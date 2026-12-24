@@ -3377,6 +3377,41 @@ it('writes the creative once the launch being generated takes changes again', as
   expect(savedCreatives()).toHaveLength(2);
 });
 
+it('carries on a creative the launch could not take while it was generated, when the window closes', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  const idle = await seams.detail();
+  seams.detail.mockImplementation(async () => ({
+    ...idle,
+    generation: {
+      id: 'active-generation',
+      requestKey: 'request',
+      inputVersion: '1',
+      state: 'running',
+      stage: 'catalog_creating',
+      stateVersion: '1',
+      progress: null,
+      errorCode: null,
+      childOperationIds: []
+    }
+  }));
+  view.rerender(at({}));
+  await screen.findByRole('region', { name: 'Generation progress' });
+  // The open window takes the file, and its launch takes no changes yet.
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  window.history.replaceState({}, '', '/');
+  clickLaunchClose();
+  // One press leaves, and what is held does not call the person back.
+  await waitFor(() => expect(window.location.pathname).toContain('/launches'));
+  window.history.replaceState({}, '', '/');
+  expect(seams.saveWorkingCopy).not.toHaveBeenCalled();
+  expect(savedCreatives()).toEqual([]);
+  seams.detail.mockImplementation(async () => idle);
+  view.rerender(at({ launchId: undefined }));
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives().filter(config => config.includes(NEW_CREATIVE))).toHaveLength(1);
+});
+
 it('says what came of an upload in another section of the space', async () => {
   const { reject, view } = await dropIntoLaunch();
   view.rerender(

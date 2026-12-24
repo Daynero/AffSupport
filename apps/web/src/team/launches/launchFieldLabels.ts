@@ -22,6 +22,7 @@ export const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
   productCount: 'launchesCatalogProductCount',
   catalog: 'launchesCatalogProductCount',
   originalUrl: 'launchesUrl',
+  notes: 'launchesNotes',
   subConfig: 'launchesSubSettings',
   sub1: 'launchesSubSettings',
   sub2: 'launchesSubSettings',
@@ -85,23 +86,33 @@ export function undoLaunchRestore(
 }
 
 /**
- * This page's notes together with what was saved elsewhere since it read them. Nothing written is
- * dropped: a note changed on both sides stands twice.
+ * This page's notes together with what was saved elsewhere since it read them. A note changed on
+ * both sides stands twice; with `onClash` this page's text stands and the clash is told instead.
+ * That is for a merge that repeats with every save: a copy each time would never stop growing.
  */
 export function mergedNotes(
   own: LaunchDraft['notes'],
   read: LaunchDraft['notes'],
-  saved: LaunchDraft['notes']
+  saved: LaunchDraft['notes'],
+  onClash?: () => void
 ): LaunchDraft['notes'] {
   if (launchValuesEqual(own, read)) return saved;
-  const next = [...(own ?? [])];
+  type Note = NonNullable<LaunchDraft['notes']>[number];
+  const inside = (notes: LaunchDraft['notes'], { id }: Note) => notes?.find(item => item.id === id);
+  // Deleted elsewhere and not touched here: it stays deleted.
+  const next = (own ?? []).filter(
+    note => inside(saved, note) || !launchValuesEqual(note, inside(read, note))
+  );
   for (const note of saved ?? []) {
-    const was = read?.find(item => item.id === note.id);
+    const was = inside(read, note);
     if (launchValuesEqual(note, was)) continue;
     const at = next.findIndex(item => item.id === note.id);
     if (at < 0) next.push(note);
     else if (launchValuesEqual(next[at], was)) next[at] = note;
-    else if (!launchValuesEqual(next[at], note)) next.push({ ...note, id: crypto.randomUUID() });
+    else if (!launchValuesEqual(next[at], note)) {
+      if (onClash) onClash();
+      else next.push({ ...note, id: crypto.randomUUID() });
+    }
   }
   return next;
 }

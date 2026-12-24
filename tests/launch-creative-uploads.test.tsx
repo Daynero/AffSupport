@@ -246,4 +246,6 @@ it('drops no note written on either side', () => {
     { ...note('', 'theirs'), id: expect.any(String) },
     note('4', 'added')
   ]);
+  // One deleted elsewhere stays deleted, unless it was written in here meanwhile.
+  expect(mergedNotes([note('1', 'mine'), note('2', 'b')], read, [])).toEqual([note('1', 'mine')]);
 });

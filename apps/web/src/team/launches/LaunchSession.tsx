@@ -617,6 +617,9 @@ export function LaunchSession({
     launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode) ||
     generation.busy ||
     generation.hasUnresolvedRequest;
+  // A launch being generated refuses the save on the way out, so what it holds does not go with
+  // it: the closed window leaves it to `creativeDelivery`, which adds it once that is over.
+  const heldForExit = creativeUploads.held && !generationLocked;
   const inputAuthority = useRef({ locked, editable, mounted: true, generationLocked });
   inputAuthority.current.locked = inputLocked;
   inputAuthority.current.editable = editable;
@@ -777,11 +780,7 @@ export function LaunchSession({
       if (leavingSection && leavingUnsaved.current) return;
       if (
         leavingSection &&
-        (draft.isDirty() ||
-          manual.isDirty() ||
-          autosaving ||
-          exitInFlight.current ||
-          creativeUploads.held)
+        (draft.isDirty() || manual.isDirty() || autosaving || exitInFlight.current || heldForExit)
       ) {
         event.preventDefault();
         // Pressed again while the edits are being saved: it is the last press that is followed.
@@ -804,7 +803,7 @@ export function LaunchSession({
     revisionId,
     t,
     autosaving,
-    creativeUploads.held,
+    heldForExit,
     copying.busy,
     copying.hasUnresolvedRequest
   ]);
@@ -1642,7 +1641,7 @@ export function LaunchSession({
     if (
       !draft.isDirty() &&
       !manual.isDirty() &&
-      !creativeUploads.held &&
+      !heldForExit &&
       !autosaving &&
       !workingRef.current &&
       !copying.busy &&
@@ -1667,7 +1666,7 @@ export function LaunchSession({
       copying.hasUnresolvedRequest
     )
       return;
-    if (creativeUploads.held) {
+    if (heldForExit) {
       // What arrived while the form was closed goes with the launch; the next pass saves it.
       creativeUploads.flush();
       return;
@@ -1677,7 +1676,7 @@ export function LaunchSession({
     exitAction.current(leave);
   }, [
     pendingExit,
-    creativeUploads.held,
+    heldForExit,
     creativeUploads.flush,
     autosaving,
     working,
