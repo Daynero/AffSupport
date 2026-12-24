@@ -788,6 +788,30 @@
       "note": "Optional secret counterpart of the dedicated workspace-bucket R2 S3 key."
     },
     {
+      "name": "SPACE_READ_GRANT_KEYS",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "057: version-to-base64 keyring that signs reads of space files. Must equal the space-read Worker secret of the same name. Required when R2 workspaces are enabled; without it no file of a space opens."
+    },
+    {
+      "name": "SPACE_READ_GRANT_KEY_VERSION",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057: the version in SPACE_READ_GRANT_KEYS that signs new grants."
+    },
+    {
+      "name": "SPACE_FILES_ORIGIN",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "url",
+      "note": "057: https origin of the files host. Beta and dev may name the local space-storage route instead; production refuses it."
+    },
+    {
       "name": "CATALOG_GLOBAL_ALIAS_KEYS",
       "surface": "functions",
       "required": [],

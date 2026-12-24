@@ -29,6 +29,13 @@ describe('environment registry', () => {
     expect([...scanUsage('deno', text)].sort()).toEqual(['RESEND_API_KEY', 'WISHLY_SITE_URL']);
   });
 
+  it('finds a secret a module reads through the reader it is given', () => {
+    // 099: the payment providers take `name => Deno.env.get(name)`, and every key of theirs was
+    // reported as declared and read by nobody.
+    const text = `const key = env('PADDLE_API_KEY');\nconst no = values.env('NOT_THIS'), nor = myenv('NOR_THIS');`;
+    expect([...scanUsage('deno', text)]).toEqual(['PADDLE_API_KEY']);
+  });
+
   it('reads env-file keys and ignores comments and blank lines', () => {
     const text = '# a comment\n\nPUBLIC_SITE_ORIGIN=https://soty.pp.ua\nAGENT_PORT=43120\n';
     expect([...scanUsage('envfile', text)].sort()).toEqual(['AGENT_PORT', 'PUBLIC_SITE_ORIGIN']);

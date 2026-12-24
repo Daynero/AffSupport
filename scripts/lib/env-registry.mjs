@@ -31,7 +31,8 @@ const REGISTRY_PATH = 'config/environments.json';
 
 /** Deliberately not `VITE_[A-Z0-9_]+`: that also matches the tail of `INVITE_TTL_DAYS`. */
 const VITE_USAGE = /(?<![A-Z0-9_])VITE_[A-Z0-9_]+/gu;
-const DENO_USAGE = /Deno\.env\.get\(\s*['"]([A-Z][A-Z0-9_]*)['"]/gu;
+/** `env('NAME')` as well: a module that is given `name => Deno.env.get(name)` reads through it. */
+const DENO_USAGE = /(?:Deno\.env\.get|(?<![\w$.])env)\(\s*['"]([A-Z][A-Z0-9_]*)['"]/gu;
 const ENV_FILE_KEY = /^([A-Z][A-Z0-9_]*)=/u;
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.js', '.mjs']);
