@@ -70,7 +70,17 @@ as $$
       'private.restitch_tail_tickets', 'private.restitch_tail_copy_demand']) as x(name)
     where pg_catalog.to_regclass(x.name) is not null
   ), found(oid, predicate) as (
-    select named.oid, 't.team_id = $1' from named where named.oid <> 'public.team_materials'::regclass
+    select named.oid, 't.team_id = $1' from named
+     where named.oid not in ('public.team_materials'::regclass, 'private.team_recovery_delegations'::regclass)
+    union all
+    -- A receipt has a key in the vault, and its delegation would take it along without one. It goes
+    -- by itself, before its delegation: receipt, then key, the way the minute's sweep takes them.
+    select x.target::regclass, x.predicate from (values
+      ('private.team_recovery_claim_receipts',
+       't.delegation_id in (select d.id from private.team_recovery_delegations d where d.team_id = $1)'),
+      ('private.team_recovery_delegations',
+       't.team_id = $1 and not exists (select 1 from private.team_recovery_claim_receipts c '
+       'where c.delegation_id = t.id)')) as x(target, predicate)
     union all
     -- What stands on a file goes before the file, what is in a trashed folder before the folder.
     select 'public.team_materials'::regclass, x.predicate from (values
@@ -113,9 +123,9 @@ revoke all on function private.space_erasure_targets() from public, anon, authen
 --
 -- Whoever calls commits after each answer, so nothing is held longer than one portion takes. The
 -- first draft kept every lock for a whole turn of ten seconds, the space's row first, and took keys
--- out of the vault before the rows that name them, while everyone else goes the other way round: a
--- computer renewing its permission and the erasing then waited for each other (40P01, 2026-12-24).
--- So here:
+-- out of the vault before the rows that name them, while everyone else goes the other way round:
+-- `prune_empty_recovery_claims`, every minute, held a receipt and waited for its key, while the
+-- erasing held the key and waited for the receipt (40P01, 2026-12-24). So here:
 --   * the space's row is only shared: a late worker may still write a row that names the space;
 --   * a row somebody holds is passed by and met on the next round, never waited for;
 --   * a key goes after the row that names it, as everywhere else;
@@ -213,10 +223,10 @@ begin
             'select gone.team_id, ''public'', gone.object_key, ''team_deleted'' from gone '
             'where gone.state <> ''purged'' on conflict (bucket_kind, object_key) do nothing)'
           -- Keys in the vault that no trigger takes away with their row.
+          when 'private.team_recovery_claim_receipts' then
+            ', keys as (delete from vault.secrets s where s.id in (select gone.response_secret_id from gone))'
           when 'private.team_recovery_delegations' then
-            ', keys as (delete from vault.secrets s where s.id in (select gone.rotation_secret_id from gone '
-            'union all select c.response_secret_id from private.team_recovery_claim_receipts c '
-            'where c.delegation_id in (select gone.id from gone)))'
+            ', keys as (delete from vault.secrets s where s.id in (select gone.rotation_secret_id from gone))'
           when 'private.drive_oauth_transactions' then
             ', keys as (delete from vault.secrets s where s.id in (select gone.pkce_verifier_secret_id from gone))'
           else '' end)

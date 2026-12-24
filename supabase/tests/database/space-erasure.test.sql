@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(50);
+select plan(51);
 
 -- 20270309110000: seven days after its deletion a space is erased in portions. Everything of it goes
 -- or is queued to go, nothing of another space moves by a byte, and a failure costs one portion.
@@ -70,7 +70,8 @@ insert into public.teams(id,name,owner_id) select id,'Drive '||n,pg_temp.owner(3
 insert into public.team_members(team_id,user_id,base_role) select id,pg_temp.owner(3),'admin' from space where n between 3 and 5;
 create function pg_temp.secret(p_name text) returns uuid language sql as $$ select id from vault.secrets where name='erasure-'||p_name $$;
 select vault.create_secret('synthetic','erasure-google'), vault.create_secret('synthetic','erasure-rotation'),
-       vault.create_secret('synthetic','erasure-other');
+       vault.create_secret('synthetic','erasure-other'), vault.create_secret('synthetic','erasure-receipt'),
+       vault.create_secret('synthetic','erasure-receipt-other');
 insert into private.google_drive_credentials(id,connected_by,google_permission_id,google_account_email,vault_secret_id,scope)
 values ('c0930000-0000-4000-8000-000000000021',pg_temp.owner(3),'erasure','erasure-3@test.invalid',pg_temp.secret('google'),
  'https://www.googleapis.com/auth/drive.file');
@@ -83,6 +84,9 @@ select ('c0930000-0000-4000-8000-00000000004'||n)::uuid,id,('c0930000-0000-4000-
 insert into private.team_recovery_delegations(team_id,actor_id,installation_id,refresh_hash,rotation_secret_id)
 select id,pg_temp.owner(3),gen_random_uuid(),decode(repeat('0'||n,32),'hex'),pg_temp.secret(case n when 3 then 'rotation' else 'other' end)
   from space where n in (3,4);
+insert into private.team_recovery_claim_receipts(delegation_id,request_id,state,response_secret_id)
+select d.id,gen_random_uuid(),'confirmed',pg_temp.secret(case d.team_id when pg_temp.space(3) then 'receipt' else 'receipt-other' end)
+  from private.team_recovery_delegations d where d.team_id in (pg_temp.space(3),pg_temp.space(4));
 insert into public.team_operations(id,team_id,actor_id,kind,state,source_material_id,idempotency_key,request_nonce)
 values ('c0930000-0000-4000-8000-000000000051',pg_temp.space(3),pg_temp.owner(3),'download','running','c0930000-0000-4000-8000-000000000043','erasure-ledger','erasure:1');
 -- A ledger of the protocol whose fence never opens: written past the admission, which is not the subject.
@@ -259,8 +263,11 @@ select pg_temp.as_user(3);
 select ok from public.delete_space(pg_temp.space(3)) \gset
 select pg_temp.lose(pg_temp.space(3));
 select is(pg_temp.turn(), 1, 'a Drive space goes with its re-stitch ledger');
-select is((select array_agg(name order by name) from vault.secrets where name like 'erasure-%'), array['erasure-google','erasure-other'],
-  'its key leaves the vault, the account of the other space stays');
+select is((select array_agg(name order by name) from vault.secrets where name like 'erasure-%'),
+  array['erasure-google','erasure-other','erasure-receipt-other'], 'its keys leave the vault, the account of the other space stays');
+select ok((with t as (select target::text as name, ordinality as n from private.space_erasure_targets() with ordinality)
+  select (select n from t where name='private.team_recovery_claim_receipts') < (select n from t where name='private.team_recovery_delegations')),
+  'a receipt goes with its key before the permission it came from, the way the minute''s sweep takes them');
 -- One counter tells every space of an account that the account holds less now.
 select set_eq($$select name, digest from pg_temp.rows_of(pg_temp.space(4)) where name !~ 'image_storage_signals'$$, $$select name, digest from before where n=4$$,
   'and that space is the same to the byte');

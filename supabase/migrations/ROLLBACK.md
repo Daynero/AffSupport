@@ -81,8 +81,8 @@ moved or renamed meanwhile stay out of the clean-up: their `private.task_owned_u
 ## 20270309120000 — a draft space is deleted like any other
 
 Takes `execute` on `public.delete_draft_team(uuid)` from everyone; nothing calls it. Undo:
-`grant execute on function public.delete_draft_team(uuid) to authenticated;` — it then erases a space
-without connected storage at once, past the week of 20270309100000.
+`grant execute on function public.delete_draft_team(uuid) to authenticated, service_role;` — it then
+erases a space without connected storage at once, past the week of 20270309100000.
 
 ## 20270309110000 — a deleted space is erased after its week
 
