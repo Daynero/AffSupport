@@ -193,6 +193,10 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
     count: 3,
     reason: "start page demo: the tools' button, icon button and drop zone"
   },
+  'apps/web/src/updates/whats-new/WhatsNew.tsx': {
+    count: 1,
+    reason: 'the dots beside the scenes: a 9px mark, with no label and no face of a button'
+  },
   // The navigation prototypes under `/design/nav` (development only: `import.meta.env.DEV`,
   // mock data, never in a production bundle). Their icon-only controls are the inventory's
   // `IconButton`. What is left here is a row with words in the shell's own navigation — the

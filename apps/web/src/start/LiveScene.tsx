@@ -31,6 +31,12 @@ export type SceneProps = {
 
 export type Scene = {
   length: number;
+  /** The second that tells the story in one still picture; the last one by default. */
+  still?: number;
+  /** How long the finished picture stands before a repeat, in seconds. */
+  hold?: number;
+  /** Below this stage width the scene draws its phone layout. */
+  phoneWidth?: number;
   /** Action → the second it happens at. */
   marks: Readonly<Record<string, number>>;
   View: ComponentType<SceneProps>;
@@ -42,15 +48,26 @@ export type Scene = {
  * One looping story of the product. The clock stops off screen and in a hidden tab; with
  * reduced motion the finished state stands still. A press on a button inside answers at once.
  */
-export function LiveScene({ scene, label }: { scene: Scene; label: string }) {
+export function LiveScene({
+  scene,
+  label,
+  play: allowed = true
+}: {
+  scene: Scene;
+  label: string;
+  /** False pauses the clock: of several scenes on one screen only the chosen one plays. */
+  play?: boolean;
+}) {
   const stage = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const ghosts = useRef<HTMLDivElement>(null);
   const calm = useCalm();
   const seen = useOnStage(stage);
+  const still = scene.still ?? scene.length;
+  const phoneWidth = scene.phoneWidth ?? PHONE_WIDTH;
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const play = useRef({
-    t: calm ? scene.length : 0,
+    t: calm ? still : 0,
     hold: 0,
     take: 0,
     inside: false,
@@ -66,7 +83,7 @@ export function LiveScene({ scene, label }: { scene: Scene; label: string }) {
     const element = stage.current;
     if (!element) return;
     const measure = () => {
-      play.current.phone = element.clientWidth > 0 && element.clientWidth < PHONE_WIDTH;
+      play.current.phone = element.clientWidth > 0 && element.clientWidth < phoneWidth;
       redraw();
     };
     measure();
@@ -74,17 +91,17 @@ export function LiveScene({ scene, label }: { scene: Scene; label: string }) {
     const watcher = new ResizeObserver(measure);
     watcher.observe(element);
     return () => watcher.disconnect();
-  }, []);
+  }, [phoneWidth]);
 
   useEffect(() => {
     const now = play.current;
-    now.t = calm ? scene.length : 0;
+    now.t = calm ? still : 0;
     now.hold = 0;
     redraw();
     return () => window.clearTimeout(saidTimer.current);
-  }, [calm, scene]);
+  }, [calm, scene, still]);
 
-  useFrames(seen && !calm, seconds => {
+  useFrames(seen && allowed && !calm, seconds => {
     const now = play.current;
     if (now.t < scene.length) {
       now.t = Math.min(scene.length, now.t + seconds);
@@ -94,7 +111,7 @@ export function LiveScene({ scene, label }: { scene: Scene; label: string }) {
     if (pane.current?.querySelector(':focus-visible')) return;
     if (now.touched && (now.inside || performance.now() - now.acted < AWAY)) return;
     now.hold += seconds;
-    if (now.hold < HOLD) return;
+    if (now.hold < (scene.hold ?? HOLD)) return;
     if (pane.current && ghosts.current) leaveGhost(pane.current, ghosts.current);
     Object.assign(now, { t: 0, hold: 0, take: now.take + 1, touched: false, pick: '' });
     redraw();
