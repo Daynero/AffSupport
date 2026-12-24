@@ -7,9 +7,10 @@ import { openNativeAppUpdate } from '../../updates/openNativeAppUpdate';
 import type { CatalogReinsertTarget } from '../catalog-updater/reinsert/CatalogReinsertWindow';
 import { LazyCatalogReinsertWindow } from '../catalog-updater/reinsert/LazyCatalogReinsertWindow';
 import { buildTeamRoute, catalogManagerRoute } from '../routes';
-import { eventKey, folderEvents, type FolderEvent } from './events';
+import { eventKey, folderEvents, type EventAct, type FolderEvent } from './events';
 import { useFolderBoard, type HeardBoard } from './program';
 import { SpaceFolderDialog } from './SpaceFolderDialog';
+import { actKey } from './SpaceFolderRows';
 import { useFolder } from './useFolder';
 import type { SpaceFolderLayerProps } from './useSpaceFolderEntry';
 import { useFolderWords } from './words';
@@ -87,9 +88,14 @@ function Folder({
   const swapped = useRef(new Set<string>());
   const manager = buildTeamRoute({ spaceId: team.id, query: { updater: true } });
 
-  const act = async (event: FolderEvent) => {
+  const act = async (event: FolderEvent, how: EventAct) => {
+    // Of several files the first is shown: the others were thrown away with it.
     const [entry] = event.entries;
-    if (event.act === 'restore') {
+    if (how === 'show') {
+      await send({ action: 'show', item: entry.newItem ?? entry.item });
+      return;
+    }
+    if (how === 'restore') {
       const ids = event.entries.map(({ item }) => item);
       for (let at = 0; at < ids.length; at += SPACE_MUTATION_BATCH)
         await spaceStorageApi.mutate({
@@ -108,7 +114,7 @@ function Folder({
       ({ videoId }) => videoId === entry.item
     );
     // Another person has seen to it, or the catalogue has gone: the manager tells the rest.
-    if (!catalogs.length || event.act === 'catalog' || !entry.newItem) {
+    if (!catalogs.length || how === 'catalog' || !entry.newItem) {
       onGo(catalogs.length ? catalogManagerRoute(team.id, catalogs[0].catalogId) : manager);
       return;
     }
@@ -125,11 +131,11 @@ function Folder({
       names: new Map(catalogs.map(({ catalogId, name }) => [catalogId, name]))
     });
   };
-  const onEvent = async (event: FolderEvent) => {
+  const onEvent = async (event: FolderEvent, how: EventAct) => {
     if (working) return;
-    setWorking(event.id);
+    setWorking(actKey(event, how));
     try {
-      await act(event);
+      await act(event, how);
     } catch {
       failedToAct();
     } finally {
@@ -153,7 +159,7 @@ function Folder({
         folder={folder}
         events={events}
         working={working}
-        onEvent={event => void onEvent(event)}
+        onEvent={(event, how) => void onEvent(event, how)}
         onEventClose={event => void dismiss(event)}
         onUpdate={openNativeAppUpdate}
         mayFree={mayFree}

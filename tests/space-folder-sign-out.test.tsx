@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { analytics } from '../apps/web/src/analytics/service';
 import { signOutGate } from '../apps/web/src/auth/sign-out-gate';
-import { translate } from '../apps/web/src/i18n';
+import { translateFolder, type FolderKey } from '../apps/web/src/team/space-folder/folder-copy';
 import SignOutGuard from '../apps/web/src/team/space-folder/SignOutGuard';
 import { SPACE_FOLDER_CAPABILITY, type SpaceFolder } from '../packages/shared/src/index';
 import { fakeAgentValue } from './support/fake-agent';
@@ -23,7 +23,7 @@ vi.mock(
   async () => (await import('./support/fake-space-folder')).programStream
 );
 
-const t = (key: Parameters<typeof translate>[1]) => translate('uk', key);
+const t = (key: FolderKey) => translateFolder('uk', key);
 const PERSON = 'b2b0a3d4-91c7-4f0e-8d55-0a9e7c3f2b22';
 const OTHER = 'c3c1b4e5-a2d8-4a1f-9e66-1bae8d4a3c33';
 const TEAM = '20000000-0000-4000-8000-000000000001';

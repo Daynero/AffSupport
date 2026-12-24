@@ -40,12 +40,18 @@ function sizes(dist) {
     ...Object.keys(manifest).filter(key => manifest[key].isEntry),
     ...FIRST_SCREEN
   ]);
+  // By the name `vite.config.ts` gives to the chunk of a dictionary.
+  const words = language => {
+    const keys = Object.keys(manifest).filter(key => manifest[key].name === `locale-${language}`);
+    if (!keys.length) throw new Error(`no dictionary "${language}" in ${dist}`);
+    return bytes(keys);
+  };
   const own = roots => (manifest[roots[0]] ? bytes(reach(roots, first)) : 0);
   return {
     'first screen, code': bytes(first, /\.js$/u),
     'first screen, styles': bytes(first, /\.css$/u),
-    'words, uk': bytes(['src/locales/uk.ts']),
-    'words, en': bytes(['src/locales/en.ts']),
+    'words, uk': words('uk'),
+    'words, en': words('en'),
     everything: readdirSync(join(dist, 'assets'))
       .filter(name => /\.(?:js|css)$/u.test(name))
       .reduce((sum, name) => sum + gzip(join('assets', name)), 0),

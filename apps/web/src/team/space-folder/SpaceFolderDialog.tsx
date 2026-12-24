@@ -1,5 +1,5 @@
 import { ArrowLeft, CircleAlert, CircleCheck, CircleFadingArrowUp, PlugZap, X } from 'lucide-react';
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type {
   SpaceFolder,
   SpaceFolderFailure,
@@ -16,7 +16,8 @@ import {
   StageProgress,
   type ProgressStage
 } from '../../components/ui/index';
-import type { FolderEvent } from './events';
+import { prefersReducedMotion } from '../../lib/navigation';
+import type { EventAct, FolderEvent } from './events';
 import { EnableArt, FolderArt } from './FolderArt';
 import { canWait, headline, type Line, type View } from './model';
 import {
@@ -57,7 +58,7 @@ export interface SpaceFolderDialogProps extends FolderFixes, FolderStorageActs {
   onWait: () => void;
   onSetAside: () => void;
   onBack: () => void;
-  onEvent: (event: FolderEvent) => void;
+  onEvent: (event: FolderEvent, act: EventAct) => void;
   onEventClose: (event: FolderEvent) => void;
 }
 
@@ -246,6 +247,15 @@ export function SpaceFolderDialog({
   const starting = view === 'connecting' || view === 'enable' || view === 'listing';
   const asking = view === 'leave' || view === 'waiting';
   const leaving = view === 'leaving';
+  const running = view === 'on' || leaving;
+  // What the window is now about is said at its top, wherever the reader had got to.
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    body.current?.parentElement?.scrollTo?.({
+      top: 0,
+      behavior: prefersReducedMotion() ? 'instant' : 'smooth'
+    });
+  }, [view, asked?.group]);
   const progress = steps(view, step, folder, words);
   const line = headline(view, folder);
   const [icon, text] = line ? said(line, folder, words) : [];
@@ -271,9 +281,42 @@ export function SpaceFolderDialog({
           </IconButton>
         </span>
       }
+      footer={
+        // Never scrolled away: however much there is to tell, what to do stands under it.
+        <div data-crossfade="off">
+          <Collapse open={running}>
+            {folder && (
+              <div className="sf-acts">
+                <Button variant="ghost" color="neutral" loading={leaving} onClick={onTurnOff}>
+                  {t('teamSpaceFolderTurnOff')}
+                </Button>
+                <Button disabled={leaving} onClick={outdated ? onUpdate : onShow}>
+                  {t(outdated ? 'teamSpaceFolderUpdate' : 'teamSpaceFolderShow')}
+                </Button>
+              </div>
+            )}
+          </Collapse>
+          <Collapse open={asking}>
+            <div className="sf-acts">
+              <Button
+                variant={moving ? 'ghost' : undefined}
+                color={moving ? 'neutral' : 'primary'}
+                onClick={onSetAside}
+              >
+                {t('teamSpaceFolderKeepHere')}
+              </Button>
+              {moving && (
+                <Button loading={view === 'waiting'} onClick={onWait}>
+                  {t('teamSpaceFolderWait')}
+                </Button>
+              )}
+            </div>
+          </Collapse>
+        </div>
+      }
     >
       {/* The window moves by itself, piece by piece: a picture of it laid over would double it. */}
-      <div className="sf-dialog-body" data-crossfade="off">
+      <div className="sf-dialog-body" data-crossfade="off" ref={body}>
         <div className="sf-hero" data-size={small ? 'small' : 'big'} data-said={line !== null}>
           <span className="sf-hero-art">
             <FolderArt mood={mood} />
@@ -334,7 +377,7 @@ export function SpaceFolderDialog({
           </div>
         </Collapse>
 
-        <Collapse open={view === 'on' || leaving}>
+        <Collapse open={running}>
           {folder && (
             <div className="sf-on">
               <Collapse open={asked !== null}>
@@ -361,14 +404,6 @@ export function SpaceFolderDialog({
                 onEventClose={onEventClose}
               />
               <SpaceFolderStorage storage={folder.storage} {...storageActs} />
-              <div className="sf-acts">
-                <Button variant="ghost" color="neutral" loading={leaving} onClick={onTurnOff}>
-                  {t('teamSpaceFolderTurnOff')}
-                </Button>
-                <Button disabled={leaving} onClick={outdated ? onUpdate : onShow}>
-                  {t(outdated ? 'teamSpaceFolderUpdate' : 'teamSpaceFolderShow')}
-                </Button>
-              </div>
             </div>
           )}
         </Collapse>
@@ -376,20 +411,6 @@ export function SpaceFolderDialog({
         <Collapse open={asking}>
           <div className="sf-on">
             <UnsentFiles files={files} />
-            <div className="sf-acts">
-              <Button
-                variant={moving ? 'ghost' : undefined}
-                color={moving ? 'neutral' : 'primary'}
-                onClick={onSetAside}
-              >
-                {t('teamSpaceFolderKeepHere')}
-              </Button>
-              {moving && (
-                <Button loading={view === 'waiting'} onClick={onWait}>
-                  {t('teamSpaceFolderWait')}
-                </Button>
-              )}
-            </div>
           </div>
         </Collapse>
       </div>

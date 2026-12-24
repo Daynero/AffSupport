@@ -3,7 +3,7 @@ import {
   type SpaceFolder,
   type SpaceFolderStorage
 } from '@video-compressor/shared';
-import type { TranslationKey } from '../../i18n';
+import type { FolderKey } from './folder-copy';
 
 /** What the window shows, worked out of the state the program sends. No words and no time here. */
 
@@ -18,8 +18,6 @@ export function stoppedBy(folder: SpaceFolder): Stopped | null {
   return folder.connection === 'offline' ? 'offline' : null;
 }
 
-const refusedFiles = (folder: SpaceFolder) => folder.files.filter(file => file.problem).length;
-
 /**
  * The number beside «Простір»: files that will not go up by themselves. When the plan has run out
  * that is every one of them at once; without a connection, once it has lasted.
@@ -28,7 +26,7 @@ export function stuckFiles(folder: SpaceFolder, now: number): number {
   const stopped =
     folder.connection === 'hold' ||
     (folder.connection === 'offline' && now - folder.since >= OFFLINE_IS_LONG_MS);
-  return stopped ? folder.unsent : refusedFiles(folder);
+  return stopped ? folder.unsent : folder.problems;
 }
 
 /** When `stuckFiles` will answer otherwise by itself, in ms from now; `null`: it will not. */
@@ -40,7 +38,7 @@ export function stuckChangesIn(folder: SpaceFolder, now: number): number | null 
 
 export type Fix = 'space-storage' | 'show' | 'again';
 /** Why a file did not go up and the one thing that helps, by the server's own word. */
-const PROBLEMS = new Map<string, { reason: TranslationKey; fix: Fix | null }>([
+const PROBLEMS = new Map<string, { reason: FolderKey; fix: Fix | null }>([
   ['QUOTA', { reason: 'teamSpaceFolderNoRoom', fix: 'space-storage' }],
   ['TOO_LARGE', { reason: 'teamSpaceFolderTooLarge', fix: 'show' }],
   ['BAD_NAME', { reason: 'teamSpaceFolderBadName', fix: 'show' }],
@@ -68,7 +66,7 @@ export type Line =
 export function headline(view: View, folder: SpaceFolder | null): Line | null {
   if (view === 'leaving') return { id: 'leaving' };
   if (!folder || (view !== 'on' && view !== 'leave' && view !== 'waiting')) return null;
-  const refused = refusedFiles(folder);
+  const refused = folder.problems;
   const moving = Math.max(0, folder.unsent - refused);
   const stopped = stoppedBy(folder);
   if (stopped) return { id: stopped, files: moving };
@@ -91,7 +89,7 @@ export function headline(view: View, folder: SpaceFolder | null): Line | null {
 
 /** There is something on its way up, so waiting for it makes sense. */
 export function canWait(folder: SpaceFolder): boolean {
-  return folder.connection === 'good' && folder.unsent > refusedFiles(folder);
+  return folder.connection === 'good' && folder.unsent > folder.problems;
 }
 
 export function meter(storage: SpaceFolderStorage) {

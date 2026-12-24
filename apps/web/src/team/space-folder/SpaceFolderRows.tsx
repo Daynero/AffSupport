@@ -4,7 +4,7 @@ import type { SpaceFolderFile } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Collapse, IconButton, Progress } from '../../components/ui/index';
 import { EntryName } from './EntryName';
-import type { FolderEvent } from './events';
+import type { EventAct, FolderEvent } from './events';
 import { problemOf, type Fix, type Stopped } from './model';
 import { useLeaving } from './motion';
 import { useFolderWords } from './words';
@@ -112,8 +112,12 @@ export function SpaceFolderProblems({
 const ACT = {
   swap: 'teamSpaceFolderSwap',
   catalog: 'teamSpaceFolderOpenIt',
-  restore: 'teamSpaceFolderPutBack'
-} as const;
+  restore: 'teamSpaceFolderPutBack',
+  show: 'teamSpaceFolderShow'
+} as const satisfies Record<EventAct, string>;
+
+/** Names the button that was pressed. */
+export const actKey = (event: FolderEvent, act: EventAct) => `${event.id} ${act}`;
 
 /** The same events the notifications tell of, for a reader who saw none of them. */
 export function SpaceFolderEvents({
@@ -123,16 +127,16 @@ export function SpaceFolderEvents({
   onEventClose
 }: {
   events: readonly FolderEvent[];
-  /** The one whose button was pressed and has not answered yet. */
+  /** The button that was pressed and has not answered yet (`actKey`). */
   working: string | null;
-  onEvent: (event: FolderEvent) => void;
+  onEvent: (event: FolderEvent, act: EventAct) => void;
   onEventClose: (event: FolderEvent) => void;
 }) {
   const { t } = useFolderWords();
   return (
     <Rows items={events} label={t('teamSpaceFolderEvents')}>
       {event => (
-        <div className="sf-problem is-event">
+        <div className="sf-problem is-event" data-acts={event.acts.length}>
           <span className="sf-problem-said">
             <span>{event.text}</span>
             {event.detail && (
@@ -141,17 +145,20 @@ export function SpaceFolderEvents({
               </span>
             )}
           </span>
-          {event.act && (
-            <Button
-              size="sm"
-              variant="outline"
-              color="neutral"
-              loading={working === event.id}
-              onClick={() => onEvent(event)}
-            >
-              {t(ACT[event.act])}
-            </Button>
-          )}
+          <span className="sf-event-acts">
+            {event.acts.map((act, at) => (
+              <Button
+                key={act}
+                size="sm"
+                variant={at ? 'ghost' : 'outline'}
+                color="neutral"
+                loading={working === actKey(event, act)}
+                onClick={() => onEvent(event, act)}
+              >
+                {t(ACT[act])}
+              </Button>
+            ))}
+          </span>
           <IconButton
             label={t('teamSpaceFolderDismiss')}
             title=""

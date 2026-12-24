@@ -6,7 +6,7 @@ import type {
 import type { FolderWords } from './words';
 
 /** What can be done about an event, besides putting it away. */
-export type EventAct = 'swap' | 'catalog' | 'restore';
+export type EventAct = 'swap' | 'catalog' | 'restore' | 'show';
 
 /** What happened to the folder and waits for the reader; the Mac's own notification says the same. */
 export interface FolderEvent {
@@ -17,7 +17,8 @@ export interface FolderEvent {
   text: string;
   /** A file's name, or how many of them. */
   detail: string | null;
-  act: EventAct | null;
+  /** The one that settles it stands first. */
+  acts: readonly EventAct[];
 }
 
 const RETURNED = {
@@ -43,7 +44,7 @@ function replaced(notice: SpaceFolderNotice, { t }: FolderWords): FolderEvent[] 
       ? t('teamSpaceFolderOldVideo', { catalog: entry.names.join(', ') })
       : t('teamSpaceFolderOldVideoAny'),
     detail: entry.newName ?? entry.name,
-    act: entry.newItem ? 'swap' : 'catalog'
+    acts: [entry.newItem ? 'swap' : 'catalog', 'show']
   }));
 }
 
@@ -61,7 +62,7 @@ function returned(notice: SpaceFolderNotice, { t, files }: FolderWords): FolderE
         entries: [entry],
         text: entry.reason === 'inUse' ? needed : t('teamSpaceFolderCatalogStays'),
         detail: entry.name,
-        act: 'catalog'
+        acts: ['catalog']
       });
       continue;
     }
@@ -76,7 +77,7 @@ function returned(notice: SpaceFolderNotice, { t, files }: FolderWords): FolderE
       entries,
       text: t(RETURNED[reason]),
       detail: entries.length === 1 ? entries[0].name : files(entries.length),
-      act: null
+      acts: ['show']
     });
   return events;
 }
@@ -89,7 +90,7 @@ function launched(notice: SpaceFolderNotice, { t, files }: FolderWords): FolderE
     : only.names.length
       ? t('teamSpaceFolderLaunched', { launch: only.names.join(', ') })
       : t('teamSpaceFolderLaunchedAny');
-  return [{ id: 'launched', notice, entries, text, detail: only?.name ?? null, act: 'restore' }];
+  return [{ id: 'launched', notice, entries, text, detail: only?.name ?? null, acts: ['restore'] }];
 }
 
 /** The rows of what has happened, in the order the program tells of it. */

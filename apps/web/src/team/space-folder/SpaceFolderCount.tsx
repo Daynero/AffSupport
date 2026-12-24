@@ -1,5 +1,5 @@
 import { Badge } from '../../components/ui/index';
-import { useLingering } from './motion';
+import { useLingering } from './lingering';
 
 /** How many files are stuck: it grows in where it stands, and moves nothing around it. */
 export function SpaceFolderCount({ value }: { value: number }) {
