@@ -97,7 +97,7 @@ final class SpaceFolder {
     deletions = try Deletions(folder: folder.appendingPathComponent("deletions"), mirror: mirror)
     board = try Board(folder: folder.appendingPathComponent("board"))
     (self.client, self.world, tidied) = (client, world, folder.appendingPathComponent("tidied"))
-    journal = Journal(client: client, mirror: mirror)
+    journal = Journal(client: client, mirror: mirror, outbox: outbox)
     courier = Courier(client: client, outbox: outbox, mirror: mirror, clock: world.clock, sleep: world.sleep)
   }
 
@@ -625,12 +625,11 @@ final class SpaceFolder {
     }
   }
 
-  /// What makes room here must still be in the space, and that may have been brought back from a copy since it was last
-  /// asked. Without a connection the list is all there is.
+  /// What makes room here must still be in the space, and a file may have been erased there, or the whole space brought
+  /// back from a copy, since it was last asked. So no room is made before it has answered now.
   func mayMakeRoom() async -> Bool {
-    _ = try? await refresh()
-    guard let state = try? board.state() else { return false }
-    return state.connection != .otherHistory
+    guard (try? await refresh()) != nil, let state = try? board.state() else { return false }
+    return !state.isOfOtherHistory
   }
 
   static let tidying: TimeInterval = 3600
@@ -849,6 +848,11 @@ final class SpaceFolder {
     if error is Journal.OtherHistory {
       try show(.otherHistory)
       return .unreachable
+    }
+    // Who is shown the door hears nothing more, and the door says it. On the disk before the folder is over: whoever
+    // takes it away must know that everything in it is to be put aside.
+    if let named = (error as? Refusal)?.details.epoch, let epoch = try mirror.epoch, named != epoch {
+      try board.change { $0.hasOtherHistory = true }
     }
     switch Verdict.of(error).step {
     case .signIn:

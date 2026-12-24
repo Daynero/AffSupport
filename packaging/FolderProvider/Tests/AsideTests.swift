@@ -145,6 +145,9 @@ func asideTests() {
     try check(notes.allSatisfy { $0.contains("Студія") && $0.contains("ніколи не видаляє") })
     let kept = URL(fileURLWithPath: "/copy")
     try check(words.noteText(.turnedOff, space: "Студія", kept: kept).contains("/copy"))
+    // Only the note lies in the folder then, and it must not say that the files are beside it.
+    let whole = words.noteText(.otherHistory, space: "Студія", kept: kept, isAll: true, isByMac: true)
+    try check(whole.contains("/copy") && whole.contains("відновили з копії") && !whole.contains("Тут лежить"), whole)
     try same(words.notSent(3), "3 файли не надіслано, вони на цьому Mac")
     try same(FolderWords("en").notSent(1), "1 file not sent; it is on this Mac")
   }

@@ -3163,6 +3163,58 @@
     "tests": ["«put back» brings back what had gone before the question too"]
   },
   {
+    "rule": "What was brought back in Soty leaves the trash of this Mac before the next change",
+    "file": "Journal.swift",
+    "edits": [
+      {
+        "find": "    try outbox?.unbin(backIn: mirror)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a file that came back leaves the trash of this Mac, however it is erased after it",
+      "what was brought back in Soty and erased later does not stay in the trash of this Mac"
+    ]
+  },
+  {
+    "rule": "What was brought back in Soty leaves the trash of this Mac before a new list",
+    "file": "Journal.swift",
+    "edits": [
+      {
+        "find": "_ = try write { try $0.replace(with: rows, from: first) }",
+        "replace": "try mirror.replace(with: rows, from: first)"
+      }
+    ],
+    "tests": ["a file that came back leaves the trash of this Mac, however it is erased after it"]
+  },
+  {
+    "rule": "The folder looks after the trash of this Mac with every change",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "Journal(client: client, mirror: mirror, outbox: outbox)",
+        "replace": "Journal(client: client, mirror: mirror)"
+      }
+    ],
+    "tests": [
+      "what was brought back in Soty and erased later does not stay in the trash of this Mac"
+    ]
+  },
+  {
+    "rule": "What was not brought back stays in the trash of this Mac",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "for item in try binned() where try mirror.item(item)?.state == .active { try unbin(item) }",
+        "replace": "for item in try binned() { try unbin(item) }"
+      }
+    ],
+    "tests": [
+      "a file that came back leaves the trash of this Mac, however it is erased after it",
+      "what was brought back in Soty and erased later does not stay in the trash of this Mac"
+    ]
+  },
+  {
     "rule": "The question names the day until which the trash holds the rest",
     "file": "SpaceFolder.swift",
     "edits": [
@@ -4835,8 +4887,8 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "record.leaving?.why == .otherHistory || state(record.domain).connection == .otherHistory",
-        "replace": "state(record.domain).connection == .otherHistory && record.leaving?.why != .otherHistory"
+        "find": "record.leaving?.why == .otherHistory || record.leaving?.hasOtherHistory == true\n      || state",
+        "replace": "record.leaving?.why != .otherHistory && state"
       }
     ],
     "tests": ["a space that went back to a copy: what was sent after the copy is put aside too"]
@@ -4846,11 +4898,128 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "record.leaving?.why == .otherHistory || state(record.domain).connection == .otherHistory",
-        "replace": "record.leaving?.why == .otherHistory"
+        "find": "\n      || state(record.domain).isOfOtherHistory\n",
+        "replace": "\n"
       }
     ],
-    "tests": ["a space that went back to a copy: what was sent after the copy is put aside too"]
+    "tests": [
+      "a space that went back to a copy: what was sent after the copy is put aside too",
+      "a space that went back to a copy closes the folder: all is put aside, and no new folder comes"
+    ]
+  },
+  {
+    "rule": "An app that begins again knows that all is to be put aside",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": " || record.leaving?.hasOtherHistory == true\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": [
+      "Soty was ended while it put aside a folder of another history, and does not believe the list after it"
+    ]
+  },
+  {
+    "rule": "That all is to be put aside is on the disk before anything is taken away",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "        try edit(domain) { $0.leaving?.hasOtherHistory = true }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "Soty was ended while it put aside a folder of another history, and does not believe the list after it"
+    ]
+  },
+  {
+    "rule": "A folder on its way out that an older Soty has written down is read",
+    "file": "App/FolderCupboard.swift",
+    "edits": [
+      {
+        "find": "    var hasOtherHistory: Bool?\n",
+        "replace": "    var hasOtherHistory = false\n"
+      }
+    ],
+    "tests": ["a folder that an older Soty has begun to take away goes to its end"]
+  },
+  {
+    "rule": "A folder that is closed says that its space is of another history",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try board.change { $0.hasOtherHistory = true }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a space that went back to a copy closes the folder: all is put aside, and no new folder comes",
+      "whoever hears that the folder is closed hears which history the space has",
+      "a closed folder names the history of the space"
+    ]
+  },
+  {
+    "rule": "A closed folder of the same history keeps its list",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let epoch = try mirror.epoch, named != epoch {",
+        "replace": "try mirror.epoch != nil {"
+      }
+    ],
+    "tests": [
+      "a folder that is closed in the same history believes its list",
+      "a closed folder names the history of the space"
+    ]
+  },
+  {
+    "rule": "Without a list there is no history to compare",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let epoch = try mirror.epoch, named != epoch {",
+        "replace": "try mirror.epoch != named {"
+      }
+    ],
+    "tests": ["a closed folder names the history of the space"]
+  },
+  {
+    "rule": "A pass that was closed still names the history of the space",
+    "file": "Client.swift",
+    "edits": [
+      {
+        "find": "      if refusal.details.epoch != nil { closed = refusal }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "only the refusal of the token itself asks the person to sign in",
+      "a closed folder names the history of the space",
+      "whoever hears that the folder is closed hears which history the space has"
+    ]
+  },
+  {
+    "rule": "The board says nothing of another history that nobody has named",
+    "file": "Board.swift",
+    "edits": [
+      {
+        "find": "    var hasOtherHistory: Bool?\n",
+        "replace": "    var hasOtherHistory = false\n"
+      }
+    ],
+    "tests": ["the app reads the board in the form it is described in"]
+  },
+  {
+    "rule": "No room is made in a folder whose space is of another history",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    return !state.isOfOtherHistory\n",
+        "replace": "    return state.connection != .otherHistory\n"
+      }
+    ],
+    "tests": ["a closed folder names the history of the space"]
   },
   {
     "rule": "Before a folder goes the space is asked which history it has",
@@ -4919,11 +5088,51 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "          if FolderAside.count(in: leaving.aside) == 0 { await say(record, words.keptBySystem, kept) }\n",
+        "find": "            await say(record, isByMac ? words.allKeptBySystem : words.keptBySystem, kept)\n",
         "replace": ""
       }
     ],
+    "tests": [
+      "what the system has laid aside by itself is told about",
+      "a folder that is off in the settings, of a space that went back to a copy, is kept whole by the system"
+    ]
+  },
+  {
+    "rule": "Of a space of another history macOS keeps what was sent too",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "mac.remove(domain, keepsAll: isByMac)",
+        "replace": "mac.remove(domain, keepsAll: false)"
+      }
+    ],
+    "tests": [
+      "a folder that is off in the settings, of a space that went back to a copy, is kept whole by the system"
+    ]
+  },
+  {
+    "rule": "What the space has macOS does not keep",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "mac.remove(domain, keepsAll: isByMac)",
+        "replace": "mac.remove(domain, keepsAll: true)"
+      }
+    ],
     "tests": ["what the system has laid aside by itself is told about"]
+  },
+  {
+    "rule": "The note does not say that the files lie beside it when macOS has them",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "isAll: isSetBack(record), isByMac: isByMac)",
+        "replace": "isAll: isSetBack(record))"
+      }
+    ],
+    "tests": [
+      "a folder that is off in the settings, of a space that went back to a copy, is kept whole by the system"
+    ]
   },
   {
     "rule": "A folder that waits stays while the system has something to send",
@@ -5279,14 +5488,67 @@
   },
   {
     "rule": "What is kept is not let go to make room",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": " && nearestPin(above(id))?.keep != true }",
+        "replace": " }"
+      }
+    ],
+    "tests": [
+      "a limit lets the oldest go, and room is made of everything that is not kept",
+      "after a «not» only what the space can bring again goes from this disk"
+    ]
+  },
+  {
+    "rule": "The last copy of a file is not let go to make room",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "try mirror.isLive(id) && nearestPin(above(id))?.keep != true",
+        "replace": "try nearestPin(above(id))?.keep != true"
+      }
+    ],
+    "tests": [
+      "no room is made of what the space no longer has, for the last copy may be this one",
+      "after a «not» only what the space can bring again goes from this disk"
+    ]
+  },
+  {
+    "rule": "The app looks at every file before it lets it go",
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "?? [] where (try? core.isKept(file.id)) == false {",
-        "replace": "?? [] {"
+        "find": "    guard (try? core.mayLetGo(file)) == true else { return false }\n",
+        "replace": ""
       }
     ],
-    "tests": ["a limit lets the oldest go, and room is made of everything that is not kept"]
+    "tests": [
+      "no room is made of what the space no longer has, for the last copy may be this one",
+      "a limit lets the oldest go, and room is made of everything that is not kept"
+    ]
+  },
+  {
+    "rule": "After a «not» only what may go is let go",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "onDisk(in: ids).filter(mayLetGo)",
+        "replace": "onDisk(in: ids)"
+      }
+    ],
+    "tests": ["after a «not» only what the space can bring again goes from this disk"]
+  },
+  {
+    "rule": "After a «not» the space is asked before anything goes",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    guard await mayMakeRoom() else { return [] }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["after a «not» only what the space can bring again goes from this disk"]
   },
   {
     "rule": "What was opened long ago goes first",
@@ -5329,11 +5591,28 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    _ = try? await refresh()\n    guard let state",
-        "replace": "    guard let state"
+        "find": "guard (try? await refresh()) != nil, let state",
+        "replace": "guard let state"
       }
     ],
-    "tests": ["no room is made of files that the space may have lost"]
+    "tests": [
+      "no room is made of files that the space may have lost",
+      "no room is made of what the space no longer has, for the last copy may be this one"
+    ]
+  },
+  {
+    "rule": "No answer is not a «yes» to making room",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "guard (try? await refresh()) != nil, let state",
+        "replace": "_ = try? await refresh()\n    guard let state"
+      }
+    ],
+    "tests": [
+      "no room is made while the space does not answer",
+      "after a «not» only what the space can bring again goes from this disk"
+    ]
   },
   {
     "rule": "Room is made to nine tenths",

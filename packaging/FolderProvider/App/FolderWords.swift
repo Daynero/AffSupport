@@ -26,7 +26,10 @@ struct FolderWords {
   private var copied: String { say("Простір відновили з копії.", "The space was restored from a copy.") }
 
   /// `kept`: where the system itself has laid what it had not handed over. `isAll`: nobody could say what was sent.
-  func noteText(_ why: FolderRecord.Farewell, space: String, kept: URL?, isAll: Bool = false) -> String {
+  /// `isByMac`: Soty could not read the folder, and all of it lies where the system has laid it.
+  func noteText(
+    _ why: FolderRecord.Farewell, space: String, kept: URL?, isAll: Bool = false, isByMac: Bool = false
+  ) -> String {
     var reason: String
     switch why {
     case .turnedOff: reason = say("Теку простору вимкнули.", "The folder of the space was turned off.")
@@ -37,19 +40,30 @@ struct FolderWords {
     case .otherHistory: reason = copied
     }
     if isAll, why != .otherHistory { reason += " \(copied)" }
+    let what: String
+    switch (isAll, isByMac) {
+    case (false, _):
+      what = say(
+        "Цих файлів немає у Soty: вони не встигли надіслатися. Вони лежать лише на цьому комп'ютері.",
+        "Soty does not have these files: they had not been sent. They are only on this computer.")
+    case (true, false):
+      what = say(
+        "У Soty може не бути й того, що вже надіслалося. Тут лежить усе, що було на цьому комп'ютері.",
+        "Soty may not have even what was sent before. Here is all that was on this computer.")
+    case (true, true):
+      what = say(
+        "У Soty може не бути й того, що вже надіслалося. Теку вимкнули в налаштуваннях Mac, і файли відклала macOS.",
+        "Soty may not have even what was sent before. The folder was off on this Mac, and macOS put the files aside.")
+    }
     var lines = [
-      say("Простір: \(space)", "Space: \(space)"), reason,
-      isAll
-        ? say(
-          "У Soty може не бути й того, що вже надіслалося. Тут лежить усе, що було на цьому комп'ютері.",
-          "Soty may not have even what was sent before. Here is all that was on this computer.")
-        : say(
-          "Цих файлів немає у Soty: вони не встигли надіслатися. Вони лежать лише на цьому комп'ютері.",
-          "Soty does not have these files: they had not been sent. They are only on this computer."),
+      say("Простір: \(space)", "Space: \(space)"), reason, what,
       say("Soty їх ніколи не видаляє.", "Soty never deletes them.")
     ]
     if let kept {
-      lines.append(say("macOS залишила свою копію тут: \(kept.path)", "macOS has kept a copy of its own here: \(kept.path)"))
+      lines.append(
+        isByMac
+          ? say("Усе, що було на цьому комп'ютері: \(kept.path)", "All that was on this computer: \(kept.path)")
+          : say("macOS залишила свою копію тут: \(kept.path)", "macOS has kept a copy of its own here: \(kept.path)"))
     }
     return lines.joined(separator: "\n") + "\n"
   }
@@ -67,6 +81,9 @@ struct FolderWords {
   }
   var keptBySystem: String {
     say("Не все встигло надіслатися. macOS відклала ці файли", "Not everything was sent. macOS has put these files aside")
+  }
+  var allKeptBySystem: String {
+    "\(copied) " + say("macOS відклала все, що було на цьому Mac", "macOS has put aside all that was on this Mac")
   }
   /// The folder stays until there is room.
   var noRoomAside: String {

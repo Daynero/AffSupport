@@ -38,6 +38,9 @@ final class Board {
     var connection = Connection.good
     /// Of `removed`: the reason the server gave.
     var why: String?
+    /// With its refusal the server has named another history of the space than that of the list here. Once said, it
+    /// stays so. Absent in what was written before there was such a field.
+    var hasOtherHistory: Bool?
     var waiting = 0
     var questions: [Question] = []
     var problems: [Problem] = []
@@ -46,6 +49,9 @@ final class Board {
     /// The extension has something to do then, in seconds since 1970. The system may have ended it meanwhile, and the
     /// app has it started again.
     var wake: Double?
+
+    /// The space was brought back from a copy: what the list and the queue here call sent it may no longer have.
+    var isOfOtherHistory: Bool { connection == .otherHistory || hasOtherHistory == true }
   }
 
   enum Kind: String, Codable, CaseIterable {

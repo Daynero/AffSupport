@@ -177,6 +177,8 @@ final class SpaceFolderClient {
     if body != nil { request.setValue("application/json", forHTTPHeaderField: "content-type") }
 
     var refused: [Secret] = []
+    /// A pass that was closed is as good as none, but the answer names the history of the space.
+    var closed: Refusal?
     while let token = try passes.token(except: refused) {
       request.setValue("Bearer \(token.value)", forHTTPHeaderField: "authorization")
       let (body, answer) = try await transport.send(request)
@@ -186,8 +188,9 @@ final class SpaceFolderClient {
       }
       let refusal = Refusal(answer, body)
       guard refusal.verdict.step == .signIn else { throw refusal }
+      if refusal.details.epoch != nil { closed = refusal }
       refused.append(token)
     }
-    throw Refusal.unauthorized
+    throw closed ?? Refusal.unauthorized
   }
 }

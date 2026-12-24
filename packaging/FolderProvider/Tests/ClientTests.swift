@@ -133,6 +133,12 @@ private func passTests() {
     try same(error as? Refusal, Refusal.unauthorized)
     try check(try place.passes().read() != nil, "the pass stays until the person signs in")
 
+    let closed = FakeServer(.refused(403, "MOUNT_CLOSED", ["reason": "REPLACED", "epoch": otherEpoch]))
+    let replaced = try place.client(closed)
+    let answer = try await failure { _ = try await replaced.changes(epoch: epoch, since: 1) }
+    try same(Verdict.of(answer).step, .signIn)
+    try same((answer as? Refusal)?.details.epoch, otherEpoch, "it may be the last thing the server says")
+
     try place.passes().erase()
     let silent = FakeServer()
     let nobody = try place.client(silent, passes: place.passes())

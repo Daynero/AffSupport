@@ -297,6 +297,22 @@ private func faceTests() {
     try same(try await desk.folder.list(.trash, after: "", english).faces.map(\.item.id), ["d"])
     try same(try await desk.folder.face(of: "f0", english), nil)
   }
+  test("what was brought back in Soty and erased later does not stay in the trash of this Mac") { place in
+    let desk = try await Desk(place, [row("d", "folder"), row("g", in: "d")] + files(2))
+    for id in ["d", "f0", "f1"] { try await desk.throwAway(id) }
+    try await desk.hear()
+    // In the browser, and not on this Mac.
+    for id in ["d", "f0"] { desk.space.change(id, ["state": "active"]) }
+    try await desk.hear()
+    try same(try await desk.folder.list(.trash, after: "", english).faces.map(\.item.id), ["f1"])
+    guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
+    for id in ["g", "d", "f0"] { desk.space.erase(id) }
+    try await desk.hear()
+    try same(try desk.folder.news(since: anchor.text, english)?.gone.sorted(), ["d", "f0", "g"])
+    for id in ["d", "f0", "g"] { try same(try await desk.folder.face(of: id, english), nil, id) }
+    try same(try await desk.folder.list(.trash, after: "", english).faces.map(\.item.id), ["f1"])
+    try same(try desk.folder.outbox.binned(), ["f1"])
+  }
   test("a list of a new history takes nothing from the disk") { place in
     let desk = try await Desk(place, files(2))
     let old = Anchor(epoch: otherEpoch, seq: 0, pins: 0).text
@@ -416,15 +432,34 @@ private func faceTests() {
       for id in ids { all.append(try await desk.folder.face(of: id, english)?.keep) }
       return all
     }
-    _ = try desk.folder.keep(["y"], true)
+    try desk.folder.keep(["y"], true)
     try same(try await keeps(["d", "e", "x", "y"]), [nil, nil, nil, true])
     guard let anchor = try desk.folder.anchor() else { throw Broken(description: "no anchor") }
     let before = try await desk.folder.face(of: "x", english)
-    try same(try desk.folder.keep(["d"], false), ["x"], "they are to go from the disk")
+    try desk.folder.keep(["d"], false)
     try same(try await keeps(["d", "e", "x", "y", "z"]), [false, false, false, false, nil])
     let news = try desk.folder.news(since: anchor.text, english)?.changed
     try same(news?.map(\.item.id), ["d", "x", "y"], "the badge of what lies on this disk")
     try check(news?.first { $0.item.id == "x" }?.version != before?.version)
+  }
+  test("after a «not» only what the space can bring again goes from this disk") { place in
+    let rows = [row("d", "folder"), row("e", in: "d", "folder"), row("x", in: "e"), row("y", in: "e"), row("z")]
+    let desk = try await Desk(place, rows + [row("k", in: "d")])
+    for id in ["k", "x", "y", "z"] { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    try desk.folder.keep(["d"], false)
+    try same(try await desk.folder.toLetGo(in: ["d"]), ["k", "x", "y"])
+    try desk.folder.keep(["k"], true)
+    try same(try await desk.folder.toLetGo(in: ["d"]), ["x", "y"], "chosen anew")
+    // Nobody on this Mac has heard it, and what lies here is the last copy.
+    desk.space.erase("y")
+    try same(try await desk.folder.toLetGo(in: ["d", "y"]), ["x"])
+    for id in ["y", "nobody"] { try check(try !desk.folder.mayLetGo(id), id) }
+    desk.space.lose = { _, _ in .request }
+    try same(try await desk.folder.toLetGo(in: ["d"]), [], "it may have been erased since the last answer")
+    desk.space.lose = { _, _ in nil }
+    try same(try await desk.folder.toLetGo(in: ["d"]), ["x"])
+    desk.space.epoch = otherEpoch
+    try same(try await desk.folder.toLetGo(in: ["d"]), [])
   }
   test("a large folder comes in pages") { place in
     let desk = try await Desk(place, files(SpaceFolder.page + 1))

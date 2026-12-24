@@ -66,12 +66,13 @@ final class FakeMac: FolderMac {
       try FileManager.default.createDirectory(at: folder(domain), withIntermediateDirectories: true)
     }
   }
-  func remove(_ domain: String) async throws -> URL? {
+  func remove(_ domain: String, keepsAll: Bool) async throws -> URL? {
     beforeRemoval(domain)
     return try locked {
       if let removeTrouble { throw removeTrouble }
       said.append("remove \(domain)")
       known.removeAll { $0.id == domain }
+      if keepsAll, let kept { try FileManager.default.moveItem(at: folder(domain), to: kept) }
       try? FileManager.default.removeItem(at: folder(domain))
       return kept
     }

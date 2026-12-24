@@ -223,12 +223,12 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
         let connection = try self.connection()
         switch Action(rawValue: name) {
         case .keep?:
-          _ = try connection.folder.keep(ids, true)
+          try connection.folder.keep(ids, true)
           try? await connection.manager.signalEnumerator(for: .workingSet)
         case .release?:
-          let files = try connection.folder.keep(ids, false)
+          try connection.folder.keep(ids, false)
           try? await connection.manager.signalEnumerator(for: .workingSet)
-          if await connection.folder.mayMakeRoom() { try await self.release(files, connection.manager) }
+          try await self.release(ids, connection)
         case .open?:
           if let id = ids.first, let row = try connection.folder.mirror.item(id) {
             try connection.folder.board.open(row.address(connection.settings.site), now: Date())
@@ -246,13 +246,14 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
 
   /// The system lets a file go only after it has heard that it is not to be kept. What is open or not yet sent stays
   /// for the app, which looks again later.
-  private func release(_ files: [String], _ manager: NSFileProviderManager) async throws {
-    var left = files
+  private func release(_ ids: [String], _ connection: Connection) async throws {
+    var left = try await connection.folder.toLetGo(in: ids)
     for pause: UInt64 in [0, 1, 3, 10] where !left.isEmpty {
       try await Task.sleep(nanoseconds: pause * 1_000_000_000)
       var still: [String] = []
-      for id in left {
-        do { try await manager.evictItem(identifier: .init(id)) } catch { still.append(id) }
+      // Meanwhile Soty may have erased one, or the person has chosen to keep it after all.
+      for id in left where (try? connection.folder.mayLetGo(id)) == true {
+        do { try await connection.manager.evictItem(identifier: .init(id)) } catch { still.append(id) }
       }
       left = still
     }

@@ -28,8 +28,10 @@ in `app.json`. The record is on the disk before anything is done about it, so an
    an address inside `site` is opened, for anybody can write such a file.
 8. **Keep on this computer.** What is to be kept and is not here is asked for, two files at a time, not on a low battery
    and not beyond the room there is. Over the limit of room the files go that nobody has opened longest. A file that was
-   open while the room was being made stays until the limit or «Звільнити» comes to it again. The server is asked first:
-   of a space that was brought back from a copy nothing goes.
+   open while the room was being made stays until the limit or «Звільнити» comes to it again. For the limit, «Звільнити»
+   and «Не зберігати» alike the server is asked first: without its answer nothing goes, nor anything of a space that was
+   brought back from a copy, nor a file that the space no longer has. What lies in the trash of the Mac, or in a folder
+   that was taken out of it, may be the last copy.
 9. **After an update** that shows the files in another way, and only then, everything is offered to the system once more:
    it reads every file that is here for it. `Face.form` counts these ways, and whoever changes `Extension/Item.swift` or
    the facts of `Face` raises it.
@@ -37,7 +39,11 @@ in `app.json`. The record is on the disk before anything is done about it, so an
     then does the domain go, with `.preserveDirtyUserData`, and after it `Folders/<domain>`. The same for «Вийти», another
     person, a right that was taken away and a space of another history. What fails is begun again after a minute, and until
     then the folder stays. Of a space of another history everything that is on the disk is put aside, sent or not: the
-    space may have lost it with the copy.
+    space may have lost it with the copy. A folder that is off in the settings of the Mac cannot be read, and there the
+    system does it, with `.preserveDownloadedUserData`; the note and the notice lead to the place it names. The server
+    may have closed the folder before this Mac has heard of the copy. It names its history (`epoch`) with the refusal,
+    and when that is another one, everything is put aside too, but no new folder comes. This is written into `app.json`
+    before anything is taken away.
 11. **What cannot be read** is no reason to take anything away. A record of a folder (`app.json`) or its files that a
     newer Soty has left, or the disk does not give: the folder stays, the page is told `update`, and it is tried again
     with every look. Only the person can end such a folder.
@@ -129,6 +135,8 @@ defaults: nothing to show. Codes the app does not know may come: they have a tex
 | `updateSoty`   | this version is too old                             | the update                                    |
 | `otherHistory` | the space was brought back from a copy              | put aside all, and add the folder anew        |
 
+- `hasOtherHistory`: `true` when the server has named another history of the space with its refusal, whatever the
+  connection is called: the list and the queue are not to be believed. Absent otherwise.
 - `why`: the reason of the server for `removed`, `SIGNED_OUT` and `UNMOUNTED` among them; absent when it gave none. A
   computer that was closed for a reason that does not end the folder (`REPLACED`, or one that is not known here) is
   `signIn`.
@@ -281,11 +289,19 @@ What only the system can answer about a file that must not be lost:
     off until after the ⌘Z. It lies in its place with its content, and in Soty it is a new file. **Write down** whether the
     extension may read it at the place the system names, whether the system takes the answer with another id, and whether
     the file stayed in the trash until it was erased in Soty. Then the same with a file whose content is only in Soty: it
-    stays with an error, and does not vanish.
+    stays with an error, and does not vanish. While an erased file still lies in the trash of the Mac, and once more when
+    it lies in a folder that was taken out of the trash: «Звільнити», a limit below what is here, and «Не зберігати» at
+    the file and at the folder. It opens after each of them. **Write down** whether the system names such a file among
+    those on this disk, and whether it lets its content go by itself when the disk is nearly full. The same three with the
+    network off: nothing goes.
 22. Delete a file and at once save another one with its name in its place: the deletion stands, and the new file is in Soty.
     **Write down** which id `getIdentifierForUserVisibleFile` gives for the new one before it was sent.
 23. Copy in a file and take the disk it comes from away in the middle. No folder with its name is in Soty.
 24. Bring the space back from a copy while the folder is on. Everything that was on the disk is in the home folder, the note
-    says why, and the folder is built anew. The same with the Mac asleep during it.
+    says why, and the folder is built anew. The same with the Mac asleep during it. The same with the folder switched off
+    in the settings of the Mac, and a file among those here that was sent after the copy was made: **write down** where
+    the system lays the files, that this one is among them, that the note and the notice lead there, and whether the
+    place is still there after the folder was built anew. Then with the folder closed for the person in Soty before this
+    Mac has heard of the copy: everything is in the home folder, and no new folder comes.
 25. Update Soty over a folder of 10,000 files: nothing is read again (`fs_usage` on the extension, the traffic of the
     server). Then a build with a greater `Face.form`: **write down** how long the system asks.

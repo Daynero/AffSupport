@@ -4,6 +4,22 @@ private let domain = Home.domain()
 private let site = "https://soty.test/team/\(studio)"
 private let window = "\(site)?spaceFolder=1"
 
+/// The list and the queue say of both files that the space has them.
+private func sent() async throws -> Home {
+  let place = try Place()
+  let home = Home(place, [row("old.txt", contentV: try place.content("old").id)])
+  try await home.turnOn()
+  home.space.change("new.txt", row("new.txt", contentV: try place.content("new").id))
+  await home.keeper.awoke()
+  await home.settle()
+  for text in ["old", "new"] {
+    try home.put("\(text).txt", text)
+    try home.outbox().setBase(of: "\(text).txt", to: place.content(text).id)
+  }
+  return home
+}
+private let both = ["Студія/new.txt": "new", "Студія/old.txt": "old"]
+
 private extension Dictionary where Key == String, Value == String {
   /// The day and the minute are left out: the tests run in every time zone.
   var short: [String: String] {
@@ -347,8 +363,32 @@ private func leavingTests() {
     await home.settle()
     let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
     try same(notice?.click, .folder(place.file("Kept")))
+    try same(notice?.body, FolderWords("uk").keptBySystem)
     try check(home.note()?.contains(place.file("Kept").path) == true)
     try same(home.mac.isKnown(domain), false)
+    try check(!FileManager.default.fileExists(atPath: place.file("Kept").path), "what was sent is in the space")
+  }
+  test("a folder that is off in the settings, of a space that went back to a copy, is kept whole by the system") { _ in
+    let home = try await sent()
+    home.mac.set(domain, isEnabled: false)
+    let kept = home.place.file("Kept")
+    home.mac.kept = kept
+    home.space.epoch = otherEpoch
+    home.space.erase("new.txt")
+    await home.keeper.awoke()
+    await home.settle(8)
+    try same(home.mac.count("remove \(domain)"), 1)
+    for text in ["old", "new"] {
+      try same(try? String(contentsOf: kept.appendingPathComponent("\(text).txt"), encoding: .utf8), text)
+    }
+    try same(home.aside(), [:], "it cannot be read")
+    let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
+    try same(notice?.click, .folder(kept))
+    try same(notice?.body, FolderWords("uk").allKeptBySystem)
+    let note = home.note() ?? "no note"
+    try check(note.contains(kept.path) && note.contains("відновили з копії"), note)
+    try check(!note.contains("Тут лежить"), note)
+    try same(home.mac.count("add Студія"), 2)
   }
   test("a space with a new history gets a new folder with the same pass") { place in
     let home = Home(place, [row("a")])
@@ -363,22 +403,7 @@ private func leavingTests() {
     try same(try home.cupboard.passes(domain)?.token(), pass)
     try same(home.space.count("/unmount"), 0)
   }
-  test("a space that went back to a copy: what was sent after the copy is put aside too") { place in
-    // The list and the queue say of both files that the space has them.
-    func sent() async throws -> Home {
-      let inner = try Place()
-      let home = Home(inner, [row("old.txt", contentV: try inner.content("old").id)])
-      try await home.turnOn()
-      home.space.change("new.txt", row("new.txt", contentV: try inner.content("new").id))
-      await home.keeper.awoke()
-      await home.settle()
-      for text in ["old", "new"] {
-        try home.put("\(text).txt", text)
-        try home.outbox().setBase(of: "\(text).txt", to: inner.content(text).id)
-      }
-      return home
-    }
-    let all = ["Студія/new.txt": "new", "Студія/old.txt": "old"]
+  test("a space that went back to a copy: what was sent after the copy is put aside too") { _ in
     let calm = try await sent()
     _ = await calm.ask(.turnOff) { $0.when = "aside" }
     await calm.settle()
@@ -389,7 +414,7 @@ private func leavingTests() {
     home.space.erase("new.txt")
     await home.keeper.awoke()
     await home.settle(8)
-    try same(home.aside().short, all)
+    try same(home.aside().short, both)
     try check(home.note()?.contains("що вже надіслалося") == true, home.note() ?? "no note")
     try same(home.mac.notices.last?.body, FolderWords("uk").laidAside(2))
     try same(home.mac.count("add Студія"), 2)
@@ -401,15 +426,120 @@ private func leavingTests() {
     other.space.lose = { _, _ in .request }
     _ = await other.ask(.turnOff) { $0.when = "aside" }
     await other.settle()
-    try same(other.aside().short, all)
+    try same(other.aside().short, both)
 
     // Nobody on this Mac has heard it yet.
     let deaf = try await sent()
     deaf.space.epoch = otherEpoch
     _ = await deaf.ask(.signOut, anna, nil)
     await deaf.settle()
-    try same(deaf.aside().short, all)
+    try same(deaf.aside().short, both)
     try same(deaf.mac.isKnown(domain), false)
+  }
+  test("a space that went back to a copy closes the folder: all is put aside, and no new folder comes") { _ in
+    let ways: [(code: String, reason: String?)] = [
+      ("FOLDER_OFF", nil), ("RIGHT_LOST", nil), ("MOUNT_CLOSED", "FOLDER_OFF"), ("MOUNT_CLOSED", "RIGHT_LOST"),
+      ("MOUNT_CLOSED", "SIGNED_OUT"), ("MOUNT_CLOSED", "UNMOUNTED")
+    ]
+    for (code, reason) in ways {
+      let home = try await sent()
+      home.space.instead["/changes"] = [.refused(403, code, ["reason": orNull(reason), "epoch": otherEpoch])]
+      await home.keeper.awoke()
+      await home.settle(8)
+      let way = "\(code) \(reason ?? "")"
+      try same(home.aside().short, both, way)
+      let note = home.note() ?? "no note"
+      try check(note.contains("що вже надіслалося") && note.contains("відновили з копії"), "\(way): \(note)")
+      try same(home.mac.notices.last?.body, FolderWords("uk").laidAside(2), way)
+      try same(home.mac.isKnown(domain), false, way)
+      try same(home.mac.count("add Студія"), 1, way)
+      try same(home.space.count("/unmount"), 1, way)
+      try same(await home.keeper.board().folders, [], way)
+    }
+  }
+  test("a folder that is closed in the same history believes its list") { _ in
+    // An older server names none.
+    let named: [Fields] = [["epoch": epoch], [:]]
+    for details in named {
+      let home = try await sent()
+      home.space.instead["/changes"] = [.refused(403, "FOLDER_OFF", details)]
+      await home.keeper.awoke()
+      await home.settle()
+      try same(home.mac.isKnown(domain), false)
+      try same(home.aside(), [:], "the space has them")
+    }
+  }
+  test("whoever hears that the folder is closed hears which history the space has") { _ in
+    // The extension, and the app is told nothing by the server.
+    let home = try await sent()
+    guard let passes = home.cupboard.passes(domain) else { throw Broken(description: "no pass") }
+    let client = SpaceFolderClient(base: FakeServer.base, passes: passes, hostHash: host, transport: home.space)
+    let inside = try SpaceFolder(folder: home.shelf(), client: client)
+    home.space.instead["/changes"] = [.refused(403, "RIGHT_LOST", ["epoch": otherEpoch])]
+    _ = try? await inside.refresh()
+    home.space.lose = { _, _ in .request }
+    await home.settle()
+    try same(home.aside().short, both)
+    try same(home.mac.isKnown(domain), false)
+
+    // The app, while the person takes the folder away. Of a pass that was replaced the server says no more than this.
+    for reason in ["SIGNED_OUT", "REPLACED"] {
+      let deaf = try await sent()
+      deaf.space.instead["/changes"] = [.refused(403, "MOUNT_CLOSED", ["reason": reason, "epoch": otherEpoch])]
+      _ = await deaf.ask(.turnOff) { $0.when = "aside" }
+      await deaf.settle()
+      try same(deaf.aside().short, both, reason)
+      try same(deaf.mac.isKnown(domain), false, reason)
+    }
+
+    // Off in the settings of the Mac, it cannot be read.
+    let off = try await sent()
+    let kept = off.place.file("Kept")
+    off.mac.kept = kept
+    off.mac.set(domain, isEnabled: false)
+    off.space.instead["/changes"] = [.refused(403, "FOLDER_OFF", ["epoch": otherEpoch])]
+    await off.keeper.awoke()
+    await off.settle()
+    try check(FileManager.default.fileExists(atPath: kept.appendingPathComponent("new.txt").path))
+    try check(off.note()?.contains(kept.path) == true, off.note() ?? "no note")
+  }
+  test("Soty was ended while it put aside a folder of another history, and does not believe the list after it") { _ in
+    let home = try await sent()
+    home.space.instead["/changes"] = [.refused(403, "FOLDER_OFF", ["epoch": otherEpoch])]
+    try home.block(true)
+    await home.keeper.awoke()
+    await home.settle()
+    try same(try await home.folder().phase, .leaving)
+    // Half of the folder is gone with the app, and the server is silent.
+    home.space.lose = { _, _ in .request }
+    try FileManager.default.removeItem(at: home.shelf().appendingPathComponent("board"))
+    home.open()
+    try home.block(false)
+    await home.later(60)
+    try same(home.aside().short, both)
+    try check(home.note()?.contains("відновили з копії") == true, home.note() ?? "no note")
+    try same(home.mac.isKnown(domain), false)
+    try same(await home.keeper.board().folders, [])
+  }
+  test("a folder that an older Soty has begun to take away goes to its end") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    try home.put("new.txt", "new")
+    try home.block(true)
+    _ = await home.ask(.turnOff) { $0.when = "aside" }
+    await home.settle()
+    let file = home.shelf().appendingPathComponent("app.json")
+    var record = fields(try Data(contentsOf: file))
+    guard var leaving = record["leaving"] as? Fields else { throw Broken(description: "it does not go") }
+    leaving["hasOtherHistory"] = nil
+    record["leaving"] = leaving
+    try JSONSerialization.data(withJSONObject: record).write(to: file)
+    home.open()
+    try home.block(false)
+    await home.later(60)
+    try same(home.aside().short, ["Студія/new.txt": "new"])
+    try same(home.mac.isKnown(domain), false)
+    try same(await home.keeper.board().folders, [])
   }
 }
 
@@ -648,6 +778,36 @@ private func roomTests() {
       await home.settle(8)
       try same(home.mac.did.filter { $0.hasPrefix("evict") }, [], action.rawValue)
       try same(home.mac.count("remove \(domain)"), 1, action.rawValue)
+    }
+  }
+  test("no room is made of what the space no longer has, for the last copy may be this one") { _ in
+    let ways: [(action: FolderAsk.Action, limit: String?)] = [(.freeUp, nil), (.limit, "10")]
+    for (action, limit) in ways {
+      let home = Home(try Place(), [row("d", "folder"), row("a", in: "d"), row("b"), row("c")])
+      try await home.turnOn()
+      home.mac.here[domain] = ["a", "b", "c", "nobody"].map { .init(id: $0, name: $0, size: 12_000_000_000) }
+      // One was erased for good, another lies in the trash of Soty, and the files are on this Mac still.
+      home.space.erase("a")
+      home.space.change("b", ["state": "trashed"])
+      try same(await home.ask(action) { $0.limit = limit }, FolderReply())
+      await home.settle()
+      try same(home.mac.did.filter { $0.hasPrefix("evict") }, ["evict c"], action.rawValue)
+    }
+  }
+  test("no room is made while the space does not answer") { _ in
+    let ways: [(action: FolderAsk.Action, limit: String?)] = [(.freeUp, nil), (.limit, "10")]
+    for (action, limit) in ways {
+      let home = Home(try Place(), [row("a")])
+      try await home.turnOn()
+      home.mac.here[domain] = [.init(id: "a", name: "a", size: 12_000_000_000)]
+      home.space.lose = { _, _ in .request }
+      try same(await home.ask(action) { $0.limit = limit }, FolderReply())
+      await home.settle()
+      try same(home.mac.did.filter { $0.hasPrefix("evict") }, [], action.rawValue)
+      home.space.lose = { _, _ in nil }
+      try same(await home.ask(action) { $0.limit = limit }, FolderReply())
+      await home.settle()
+      try same(home.mac.did.filter { $0.hasPrefix("evict") }, ["evict a"], action.rawValue)
     }
   }
   test("a limit lets the oldest go, and room is made of everything that is not kept") { place in

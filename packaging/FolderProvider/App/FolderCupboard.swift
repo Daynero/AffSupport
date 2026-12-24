@@ -11,6 +11,9 @@ struct FolderRecord: Codable, Equatable {
     let aside: URL
     /// The person is to see them.
     var isToShow = false
+    /// The space was brought back from a copy, and so all that is on the disk is put aside. It stands here because the
+    /// board of the folder may be gone before the folder is. Absent in what an older Soty has written.
+    var hasOtherHistory: Bool?
   }
 
   static let version = 1
