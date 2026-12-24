@@ -28,7 +28,7 @@ import {
   TelegramError,
   webhookSecret
 } from '../supabase/functions/support-bot/telegram';
-import { langOf, sensitiveOf, TEXTS } from '../supabase/functions/support-bot/texts';
+import { langOf, sensitiveOf, TEXTS, WORDS } from '../supabase/functions/support-bot/texts';
 
 /** The support bot's function on a stand-in Telegram, a scripted model and a recording database. */
 const SECRET = 's'.repeat(40);
@@ -86,6 +86,7 @@ function rpcOf(over: Partial<Record<keyof SupportRpc, unknown>> = {}): SupportRp
     claim: null,
     answer: 'queued',
     humanReply: 'queued',
+    deskNote: 'quiet',
     deskAction: 'taken',
     personAction: 'called',
     outboxClaim: null,
@@ -100,6 +101,7 @@ function rpcOf(over: Partial<Record<keyof SupportRpc, unknown>> = {}): SupportRp
       'tryLater',
       'answer',
       'humanReply',
+      'deskNote',
       'deskAction',
       'personAction',
       'outboxClaim',
@@ -168,6 +170,7 @@ describe('words that go to a person without a model', () => {
   it.each([
     ['Поверніть гроші', 'money'],
     ['Я двічі заплатив, що робити', 'money'],
+    ['Є знижка на тариф?', 'money'],
     ['Верните деньги', 'money'],
     ['Оплатила USDT, а тарифу нема', 'money'],
     ['I want a refund', 'money'],
@@ -193,6 +196,11 @@ describe('words that go to a person without a model', () => {
     'Де завантажити скрипт?',
     'Чи безкоштовний компресор?',
     'Зникла кнопка',
+    'У мене зламався компресор',
+    'Зник звук у відео після стискання',
+    'пропала кнопка «Стиснути» у відеокомпресорі',
+    'Як покликати людину в простір?',
+    'Як поставити знижку на товар у каталозі?',
     'Пришвидшив за рахунок іншого комп’ютера',
     'На якій платформі працює?',
     'How do I invite a person?',
@@ -231,6 +239,9 @@ describe('the answer of the model', () => {
     ['a figure from nowhere', 'Натисніть «Стиснути» і зачекайте 15 хвилин.'],
     ['an address from nowhere', 'Відкрийте https://evil.example.com і натисніть «Стиснути».'],
     ['a bare address', 'Напишіть на t.me/soty_help.'],
+    ['a short link', 'Скачайте тут: bit.ly/soty-new'],
+    ['an e-mail', 'Напишіть нам на support@soty.pp.ua'],
+    ['a name in Telegram', 'Напишіть оператору @soty_help_official'],
     ['nothing at all', ' '],
     ['Russian words', 'Откройте «Відеокомпресор» и нажмите «Стиснути», чтобы файл был меньше.'],
     ['a button named in the other language', 'Відкрийте “Video Compressor” і натисніть “Compress”.']
@@ -242,6 +253,8 @@ describe('the answer of the model', () => {
 
   it.each([
     'Ми повернемо вам гроші.',
+    'Гроші повернуть завтра.',
+    'Продовжимо вам тариф безкоштовно.',
     'Надішліть ваш пароль.',
     'Напишіть код із повідомлення.',
     'Це коштує одну чарунку.',
@@ -250,6 +263,18 @@ describe('the answer of the model', () => {
     expect(
       await ask('Як стиснути?', { topic: 'answer', source_ids: [upload.id], reply })
     ).toMatchObject({ handover: 'unknown' });
+  });
+
+  it('that fails the check is the entry the model named first, not the first in the file', async () => {
+    const formats = KNOWLEDGE.find(entry => entry.id === 'video-formats')!;
+    expect(KNOWLEDGE.indexOf(upload)).toBeLessThan(KNOWLEDGE.indexOf(formats));
+    expect(
+      await ask('а mkv?', {
+        topic: 'answer',
+        source_ids: [formats.id, upload.id],
+        reply: 'Натисніть «Нема такої».'
+      })
+    ).toMatchObject({ text: formats.uk });
   });
 
   it('without a source is «I do not know»', async () => {
@@ -267,7 +292,7 @@ describe('the answer of the model', () => {
       handover: null
     });
     expect(
-      await ask('Write me an appeal', { topic: 'off_topic', source_ids: [], reply })
+      await ask('Write me an appeal', { topic: 'off_topic', source_ids: [], reply }, { lang: 'en' })
     ).toMatchObject({ text: TEXTS.en.offTopic });
   });
 
@@ -384,7 +409,7 @@ describe('the webhook', () => {
         kind: 'text',
         lang: 'uk',
         sensitive: 'money',
-        ack: TEXTS.uk.ack
+        words: WORDS
       })
     );
     expect(deps.rpc.claim).not.toHaveBeenCalled();
@@ -445,6 +470,34 @@ describe('the webhook', () => {
       await post(deps, { update_id: 2, message: inner });
     expect(deps.rpc.humanReply).toHaveBeenCalledTimes(1);
     expect(deps.rpc.receive).not.toHaveBeenCalled();
+    // The three that a person of support may take for an answer.
+    expect(vi.mocked(deps.rpc.deskNote).mock.calls).toEqual([[55], [55], [55]]);
+    await post(deps, {
+      update_id: 3,
+      message: support({ text: undefined, reply_to_message: undefined, forum_topic_closed: {} })
+    });
+    expect(deps.rpc.deskNote).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not take «mkv» for English, or a sticker for a question', async () => {
+    const { deps } = await depsOf();
+    await post(deps, { update_id: 1, message: person({ text: 'mkv' }) });
+    expect(deps.rpc.receive).toHaveBeenLastCalledWith(expect.objectContaining({ lang: null }));
+    const from = { id: 700, first_name: 'Ann', language_code: 'en' };
+    await post(deps, { update_id: 2, message: person({ text: 'How to compress?', from }) });
+    expect(deps.rpc.receive).toHaveBeenLastCalledWith(expect.objectContaining({ lang: 'en' }));
+    await post(deps, { update_id: 3, message: person({ text: undefined, sticker: {} }) });
+    expect(deps.rpc.receive).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes a button whose message Telegram no longer shows', async () => {
+    const { deps } = await depsOf();
+    const message = { message_id: 9, date: 0, chat: { id: GROUP, type: 'supergroup' } };
+    const press = { id: 'c', from: { id: 1 }, data: `d:close:${ID}`, message };
+    await post(deps, { update_id: 3, callback_query: press });
+    expect(deps.rpc.deskAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'close', threadId: null })
+    );
   });
 
   it('takes «Беру» only from the group and a person’s button only from their chat', async () => {
@@ -603,7 +656,10 @@ describe('sending', () => {
     [403, 'Forbidden: bot was kicked', 'group', 'retry'],
     [400, 'Bad Request: message thread not found', 'group', 'thread_gone'],
     [400, 'Bad Request: TOPIC_DELETED', 'group', 'thread_gone'],
-    [400, 'Bad Request: message is too long', 'group', 'refused']
+    [400, 'Bad Request: message is too long', 'group', 'refused'],
+    [400, "Bad Request: message can't be copied", 'group', 'refused'],
+    [400, 'Bad Request: not enough rights to create a topic', 'group', 'retry'],
+    [400, 'Bad Request: TOPIC_CLOSED', 'group', 'retry']
   ] as const)('%i «%s» to the %s means %s', (status, description, target, outcome) =>
     expect(deliveryOf(new TelegramError('send', status, description), target)).toBe(outcome)
   );

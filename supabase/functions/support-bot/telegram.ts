@@ -212,7 +212,15 @@ export function deliveryOf(error: unknown, target: 'user' | 'group'): Delivery {
     return 'thread_gone';
   // 401 and 404 are about the token, 429 about the pace: Telegram took nothing.
   if (status === 429 || status === 401 || status === 404) return 'retry';
-  if (target === 'group') return status === 400 ? 'refused' : 'retry';
+  // Only the message itself can be hopeless. Any other 400 is about the group (a right taken away, a
+  // new number, a closed topic), and what waits for it is somebody's question.
+  if (target === 'group')
+    return status === 400 &&
+      /message.*(to copy|be copied|is too long|is empty)|MESSAGE_ID_INVALID|parse entities/iu.test(
+        description
+      )
+      ? 'refused'
+      : 'retry';
   if (status === 403) return 'blocked';
   if (status === 400)
     return /chat not found|user is deactivated|PEER_ID_INVALID/iu.test(description)

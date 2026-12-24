@@ -48,9 +48,7 @@ function rpcOf(client: () => RpcClient): SupportRpc {
         p_text: input.text,
         p_file_id: input.fileId,
         p_sensitive: input.sensitive,
-        p_greeting: input.greeting,
-        p_ack: input.ack,
-        p_limit: input.limit
+        p_words: input.words
       }),
     claim: conversation => call('claim', { p_conversation: conversation }),
     recordUsage: (conversation, entry) =>
@@ -82,6 +80,7 @@ function rpcOf(client: () => RpcClient): SupportRpc {
         p_by: input.by,
         p_text: input.text
       }),
+    deskNote: threadId => call('desk_note', { p_thread_id: threadId }),
     deskAction: input =>
       call('desk_action', {
         p_update_id: input.updateId,

@@ -20,7 +20,7 @@ import {
   type Answer,
   type ClaimedMessage
 } from '../../supabase/functions/support-bot/assistant.ts';
-import { sensitiveOf, TEXTS } from '../../supabase/functions/support-bot/texts.ts';
+import { langOf, sensitiveOf, TEXTS } from '../../supabase/functions/support-bot/texts.ts';
 
 /** answer:a|b — from one of these entries; hand:reason; or a fixed line of the bot. */
 type Case = [expected: string, question: string | string[]];
@@ -237,7 +237,7 @@ async function run(): Promise<void> {
         {
           conversation: 'benchmark',
           claim: 'benchmark',
-          lang: 'uk',
+          lang: langOf(parts.join('\n')) ?? 'uk',
           tries: 1,
           opens: null,
           needs_human: null,

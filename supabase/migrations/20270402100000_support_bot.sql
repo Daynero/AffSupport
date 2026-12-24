@@ -47,13 +47,16 @@ create table private.support_conversations (
   mode text not null default 'bot' check (mode in ('bot', 'human')),
   taken_by text,
   needs_human text check (needs_human in
-    ('money', 'access', 'files', 'asked', 'not_helped', 'unknown', 'media', 'budget', 'failed')),
+    ('money', 'access', 'files', 'asked', 'not_helped', 'unknown', 'media', 'budget', 'failed',
+     'limit')),
   opened_at timestamptz not null default now(),
   last_message_at timestamptz not null default now(),
   closed_at timestamptz,
   greeted_at timestamptz,
   limit_told_on date,
   human_called_at timestamptz,
+  -- When support was last told that a plain message in the topic does not reach the person.
+  hinted_at timestamptz,
   -- The first message nobody has answered yet.
   question_from bigint,
   pending_since timestamptz,
@@ -82,9 +85,12 @@ create table private.support_messages (
   kind text not null default 'text' check (kind in ('text', 'photo', 'media')),
   body text not null default '' check (char_length(body) <= 4096),
   file_id text,
-  sensitive text check (sensitive in ('money', 'access', 'files', 'asked'))
+  sensitive text check (sensitive in ('money', 'access', 'files', 'asked')),
+  -- Began a countdown: the daily limit counts questions, not the pieces they were sent in.
+  asks boolean not null default false
 );
 create index support_messages_conversation on private.support_messages (conversation_id, id);
+create index support_messages_at on private.support_messages (at);
 
 -- Telegram sends an update again until it hears 200.
 create table private.support_updates (
@@ -117,6 +123,9 @@ create table private.support_outbox (
 );
 create index support_outbox_active on private.support_outbox (conversation_id, target, id)
   where state in ('queued', 'sending');
+
+create index support_outbox_done on private.support_outbox (created_at)
+  where state not in ('queued', 'sending');
 
 create table private.support_usage (
   id bigint generated always as identity primary key,
@@ -250,31 +259,36 @@ returns text language sql immutable set search_path = '' as $$
     when 'money' then 'гроші' when 'access' then 'доступ' when 'files' then 'зникли файли'
     when 'asked' then 'просить людину' when 'not_helped' then 'порада не допомогла'
     when 'media' then 'надіслано відео або файл' when 'budget' then 'стелю ШІ вичерпано'
-    when 'failed' then 'бот не зміг відповісти' else 'бот не знає відповіді' end
+    when 'failed' then 'бот не зміг відповісти' when 'limit' then 'денний ліміт бота вичерпано' else 'бот не знає відповіді' end
 $$;
 
 -- A person writes ------------------------------------------------------------------------------
 
--- Answers: off | repeat | started | limited | human | joined | counting | soon. p_kind: start |
--- text | photo | media. The bot's own words come from the function (p_greeting, p_ack, p_limit), so
--- that all texts live in one place.
+-- Answers: off | repeat | started | flood | limited | human | joined | counting | soon. p_kind:
+-- start | text | photo | media. The bot's own words come from the function, so that all texts live in
+-- one place: p_words is {uk: {greeting, ack, limit, limit_later, wait_later}, en: {…}}; the «later»
+-- ones are for outside working hours and have {opens} where the opening goes.
 create function private.support_receive(
   p_update_id bigint, p_chat_id bigint, p_message_id bigint, p_name text, p_lang text, p_kind text,
-  p_text text, p_file_id text, p_sensitive text, p_greeting text, p_ack text, p_limit text,
+  p_text text, p_file_id text, p_sensitive text, p_words jsonb,
   p_now timestamptz default clock_timestamp()
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   s private.support_settings%rowtype;
   c private.support_conversations%rowtype;
+  words jsonb;
   working boolean;
+  midnight timestamptz := ((p_now at time zone 'Europe/Kyiv')::date)::timestamp at time zone 'Europe/Kyiv';
   today integer;
+  asked integer;
   seq bigint;
   answer text;
 begin
   select * into s from private.support_settings where id;
   if not s.enabled then return jsonb_build_object('outcome', 'off'); end if;
   if p_update_id is null or p_chat_id is null or p_message_id is null
-     or p_kind is null or p_kind not in ('start', 'text', 'photo', 'media') then
+     or p_kind is null or p_kind not in ('start', 'text', 'photo', 'media')
+     or p_words->'uk' is null or p_words->'en' is null then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
   insert into private.support_updates (update_id, at) values (p_update_id, p_now) on conflict do nothing;
@@ -282,32 +296,31 @@ begin
 
   insert into private.support_conversations (chat_id, user_name, lang, opened_at, last_message_at)
     values (p_chat_id, pg_catalog.left(coalesce(p_name, ''), 100), coalesce(p_lang, 'uk'), p_now, p_now)
-    on conflict (chat_id) do update set user_name = excluded.user_name,
-      lang = coalesce(p_lang, private.support_conversations.lang)
+    on conflict (chat_id) do update set user_name = excluded.user_name
     returning * into c;
+  -- «mkv», «ok» or a pasted error is not a change of language: whoever has written Cyrillic here is
+  -- answered in Ukrainian.
+  if p_lang is distinct from c.lang and (p_lang = 'uk' or (p_lang = 'en' and not exists (
+       select 1 from private.support_messages
+       where conversation_id = c.id and author = 'user' and body ~ '[\u0400-\u04FF]'))) then
+    update private.support_conversations set lang = p_lang where id = c.id returning * into c;
+  end if;
+  words := p_words->c.lang;
   working := private.support_working(p_now);
 
   if p_kind = 'start' then
     if c.greeted_at is null or c.greeted_at < p_now - interval '1 minute' then
       update private.support_conversations set greeted_at = p_now where id = c.id;
-      perform private.support_say(c.id, 'user', p_greeting, '', p_now, false);
+      perform private.support_say(c.id, 'user', words->>'greeting', '', p_now, false);
     end if;
     return jsonb_build_object('outcome', 'started', 'conversation', c.id);
   end if;
 
-  -- Limits. With the bot: the day's messages. With support in it: only a flood is cut.
-  select count(*) into today from private.support_messages
-    where conversation_id = c.id and author = 'user'
-      and at >= ((p_now at time zone 'Europe/Kyiv')::date)::timestamp at time zone 'Europe/Kyiv';
-  if today >= (case when c.mode = 'human' or c.needs_human is not null
-                    then s.daily_messages * 10 else s.daily_messages end) then
-    if c.limit_told_on is distinct from (p_now at time zone 'Europe/Kyiv')::date then
-      update private.support_conversations set limit_told_on = (p_now at time zone 'Europe/Kyiv')::date
-        where id = c.id;
-      perform private.support_say(c.id, 'user', p_limit, 'human', p_now);
-      perform private.support_count('limited', p_now);
-    end if;
-    return jsonb_build_object('outcome', 'limited', 'conversation', c.id);
+  select count(*), count(*) filter (where asks) into today, asked from private.support_messages
+    where conversation_id = c.id and author = 'user' and at >= midnight;
+  -- Only a flood is cut. Support is told at the last message it gets.
+  if today >= s.daily_messages * 10 then
+    return jsonb_build_object('outcome', 'flood', 'conversation', c.id);
   end if;
 
   if c.closed_at is not null then
@@ -323,19 +336,40 @@ begin
   insert into private.support_messages (conversation_id, at, author, kind, body, file_id, sensitive)
     values (c.id, p_now, 'user', p_kind, pg_catalog.left(coalesce(p_text, ''), 4096), p_file_id, p_sensitive)
     returning id into seq;
-  update private.support_conversations set last_message_at = p_now,
-      question_from = coalesce(question_from, seq)
-    where id = c.id;
+  update private.support_conversations set last_message_at = p_now where id = c.id;
   perform private.support_copy(c.id, 'group', p_chat_id, p_message_id, p_now, not working);
+  if today + 1 = s.daily_messages * 10 then
+    perform private.support_say(c.id, 'group', 'Людина написала за день ' || (today + 1)
+      || ' повідомлень. Решту сьогодні не показую.', 'desk', p_now);
+  end if;
 
   if c.mode = 'human' then
+    update private.support_conversations set question_from = coalesce(question_from, seq) where id = c.id;
+    -- In the evening nobody may be there till the morning. Said once, and not in the middle of a talk.
+    if not working and c.waiting_since is null and not exists (select 1 from private.support_messages
+         where conversation_id = c.id and author = 'human' and at > p_now - interval '2 hours') then
+      perform private.support_say(c.id, 'user', pg_catalog.replace(words->>'wait_later', '{opens}',
+        private.support_opens(p_now)), '', p_now);
+    end if;
     perform private.support_wait(c.id, p_now);
     return jsonb_build_object('outcome', 'human', 'conversation', c.id);
   end if;
 
-  if p_sensitive is not null then
-    update private.support_conversations set needs_human = coalesce(needs_human, p_sensitive) where id = c.id;
+  -- The limit silences the model, not the person: support gets the question instead.
+  if c.pending_since is null and asked >= s.daily_messages then
+    if c.needs_human is null
+       or c.limit_told_on is distinct from (p_now at time zone 'Europe/Kyiv')::date then
+      perform private.support_say(c.id, 'user', case when working then words->>'limit'
+        else pg_catalog.replace(words->>'limit_later', '{opens}', private.support_opens(p_now)) end, '', p_now);
+      perform private.support_say(c.id, 'group', 'Потрібна людина: '
+        || private.support_reason_uk('limit') || '.', 'desk', p_now, false, false, not working);
+      perform private.support_count('limited', p_now);
+    end if;
+    update private.support_conversations set needs_human = coalesce(needs_human, 'limit'),
+        limit_told_on = (p_now at time zone 'Europe/Kyiv')::date
+      where id = c.id;
     perform private.support_wait(c.id, p_now);
+    return jsonb_build_object('outcome', 'limited', 'conversation', c.id);
   end if;
 
   if c.pending_since is not null then
@@ -347,17 +381,18 @@ begin
         where id = c.id returning * into c;
     end if;
   else
-    update private.support_conversations set pending_since = p_now, tries = 0,
-        due_at = p_now + pg_catalog.make_interval(
+    update private.support_messages set asks = true where id = seq;
+    update private.support_conversations set question_from = coalesce(question_from, seq),
+        pending_since = p_now, tries = 0, due_at = p_now + pg_catalog.make_interval(
           secs => case when working then s.answer_after_seconds else s.gather_seconds end)
       where id = c.id returning * into c;
     answer := case when working then 'counting' else 'soon' end;
     if c.greeted_at is null then
       update private.support_conversations set greeted_at = p_now where id = c.id;
-      perform private.support_say(c.id, 'user', p_greeting, '', p_now);
+      perform private.support_say(c.id, 'user', words->>'greeting', '', p_now);
     end if;
     if working then
-      perform private.support_say(c.id, 'user', p_ack, '', p_now, true);
+      perform private.support_say(c.id, 'user', words->>'ack', '', p_now, true);
       perform private.support_say(c.id, 'group',
         case when p_sensitive is null then 'Нове питання.'
              else 'Потрібна людина: ' || private.support_reason_uk(p_sensitive) || '.' end
@@ -406,7 +441,9 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object('author', m.author, 'kind', m.kind, 'body', m.body,
           'file_id', m.file_id, 'sensitive', m.sensitive,
           'fresh', m.author = 'user' and m.id >= c.question_from) order by m.id), '[]'::jsonb)
+      -- What was closed long ago is not a part of this question.
       from (select * from private.support_messages where conversation_id = c.id
+              and (at >= c.opened_at - interval '1 day' or id >= c.question_from)
             order by id desc limit 20) as m));
 end;
 $$;
@@ -504,7 +541,29 @@ begin
 end;
 $$;
 
--- The buttons of the topic. p_action: take | close.
+-- Support wrote in the topic without «Reply», and the person sees nothing of it. Said when somebody
+-- waits or support leads the conversation, once an hour at most.
+create function private.support_desk_note(p_thread_id bigint, p_now timestamptz default clock_timestamp())
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  c private.support_conversations%rowtype;
+begin
+  if not (select enabled from private.support_settings where id) then return 'off'; end if;
+  select * into c from private.support_conversations where thread_id = p_thread_id for update;
+  if not found then return 'foreign'; end if;
+  if c.closed_at is not null or c.hinted_at > p_now - interval '1 hour'
+     or (c.mode = 'bot' and c.question_from is null and c.waiting_since is null) then
+    return 'quiet';
+  end if;
+  update private.support_conversations set hinted_at = p_now where id = c.id;
+  perform private.support_say(c.id, 'group', 'Це бачите лише ви. Щоб людина отримала відповідь, '
+    || 'натисніть «Відповісти» на повідомленні бота.', '', p_now, false, false, true);
+  return 'told';
+end;
+$$;
+
+-- The buttons of the topic. p_action: take | close. p_thread_id is null when Telegram no longer says
+-- where an old button is.
 create function private.support_desk_action(
   p_update_id bigint, p_conversation uuid, p_thread_id bigint, p_action text, p_by text,
   p_helped_uk text, p_helped_en text, p_now timestamptz default clock_timestamp()
@@ -517,7 +576,7 @@ begin
   end if;
   if not (select enabled from private.support_settings where id) then return 'off'; end if;
   select * into c from private.support_conversations
-    where id = p_conversation and thread_id = p_thread_id for update;
+    where id = p_conversation and (p_thread_id is null or thread_id = p_thread_id) for update;
   if not found then return 'foreign'; end if;
   insert into private.support_updates (update_id, at) values (p_update_id, p_now) on conflict do nothing;
   if not found then return 'repeat'; end if;
@@ -526,8 +585,9 @@ begin
     if c.closed_at is not null then return 'closed'; end if;
     if c.mode = 'human' then return 'already'; end if;
     perform private.support_silence_bot(c.id);
+    -- needs_human stays until support answers or closes: whoever took it may still leave.
     update private.support_conversations set mode = 'human', taken_by = pg_catalog.left(p_by, 100),
-        needs_human = null, waiting_since = null, remind_at = null, release_at = null
+        waiting_since = null, remind_at = null, release_at = null
       where id = c.id;
     -- Taken with a question open: from here the reminder watches whoever took it.
     if c.question_from is not null or c.needs_human is not null then
@@ -541,6 +601,16 @@ begin
 
   if c.closed_at is not null then return 'already'; end if;
   perform private.support_silence_bot(c.id);
+  -- Closed before anybody answered: the bot does it now, or the person would never hear a word.
+  if c.question_from is not null and (c.mode = 'bot' or not exists (select 1 from private.support_messages
+       where conversation_id = c.id and author = 'human' and at >= c.opened_at)) then
+    update private.support_conversations set mode = 'bot', taken_by = null, needs_human = null,
+        waiting_since = null, remind_at = null, release_at = null, pending_since = p_now, due_at = p_now
+      where id = c.id;
+    perform private.support_say(c.id, 'group', 'Людині ще ніхто не відповів, тому зараз відповість бот.',
+      'desk', p_now, false, false, true);
+    return 'to_bot';
+  end if;
   update private.support_conversations set mode = 'bot', taken_by = null, needs_human = null,
       waiting_since = null, remind_at = null, release_at = null, question_from = null, closed_at = p_now
     where id = c.id;
@@ -575,15 +645,15 @@ begin
   if p_action = 'worked' then
     -- Support closes what support leads; a question still open is not closed by an older button.
     if c.mode = 'human' or c.question_from is not null then return 'noted'; end if;
+    -- The button may be under an older answer, and the question that waits for support another one.
+    if c.closed_at is null and c.needs_human is not null then
+      perform private.support_say(c.id, 'group', 'Людина каже: запрацювало. Якщо відповідь уже не '
+        || 'потрібна, натисніть «Закрити».', 'desk', p_now, false, false, true);
+      return 'noted';
+    end if;
     if c.closed_at is null then
-      update private.support_conversations set closed_at = p_now, needs_human = null,
-          waiting_since = null, remind_at = null, release_at = null
-        where id = c.id;
+      update private.support_conversations set closed_at = p_now where id = c.id;
       perform private.support_count('solved_by_bot', p_now);
-      if c.needs_human is not null then
-        perform private.support_say(c.id, 'group', 'Людина каже: запрацювало. Закрито.', '', p_now,
-          false, false, true);
-      end if;
       perform private.support_say(c.id, 'user', p_solved, '', p_now);
     end if;
     return 'solved';
@@ -699,10 +769,12 @@ begin
   if p_outcome = 'thread_gone' then
     update private.support_conversations set thread_id = null where id = c.id;
   end if;
-  if p_outcome in ('retry', 'thread_gone') and o.tries < 8 then
+  -- The group may be out of order for days (a right taken from the bot), and what waits for it is
+  -- somebody's question: three days of tries, once an hour in the end.
+  if p_outcome in ('retry', 'thread_gone') and o.tries < (case when o.target = 'group' then 78 else 8 end) then
     update private.support_outbox set state = 'queued', error = p_error,
         next_at = p_now + pg_catalog.make_interval(secs => greatest(coalesce(p_retry_after, 0),
-          case when p_outcome = 'thread_gone' then 0 else least(5 * 3 ^ (o.tries - 1), 3600)::integer end))
+          case when p_outcome = 'thread_gone' then 0 else least(5 * 3 ^ least(o.tries - 1, 8), 3600)::integer end))
       where id = o.id;
     return;
   end if;
@@ -736,6 +808,10 @@ begin
           taken_by = null, needs_human = null, waiting_since = null, remind_at = null, release_at = null,
           question_from = null
         where id = c.id;
+    elsif o.is_answer and c.mode = 'bot' and c.closed_at is null then
+      -- The person may have no answer at all: support is reminded until somebody looks.
+      update private.support_conversations set needs_human = coalesce(needs_human, 'failed') where id = c.id;
+      perform private.support_wait(c.id, p_now);
     end if;
     -- A topic is not opened only to say this.
     if c.thread_id is not null then
@@ -760,34 +836,57 @@ begin
   select * into s from private.support_settings where id;
   if not s.enabled then return; end if;
 
-  -- Taken and left: the conversation goes back to the bot, with the questions still open.
+  -- Taken and left: the conversation goes back to the bot, with the questions still open. What only
+  -- a person may answer goes on waiting for one.
   for c in select * from private.support_conversations
     where release_at <= p_now and mode = 'human' and closed_at is null for update skip locked
   loop
-    update private.support_conversations set mode = 'bot', taken_by = null, waiting_since = null,
-        remind_at = null, release_at = null, tries = 0,
-        pending_since = case when question_from is not null then p_now end,
-        due_at = case when question_from is not null then p_now end
+    update private.support_conversations set mode = 'bot', taken_by = null, tries = 0, release_at = null,
+        needs_human = case when c.question_from is null then coalesce(needs_human, 'asked') else needs_human end,
+        waiting_since = case when c.question_from is null or needs_human is not null then waiting_since end,
+        remind_at = case when c.question_from is null or needs_human is not null
+          then private.support_work_deadline(p_now, s.remind_after_minutes) end,
+        pending_since = case when c.question_from is not null then p_now end,
+        due_at = case when c.question_from is not null then p_now end
       where id = c.id;
-    perform private.support_say(c.id, 'group',
-      'Довго нема відповіді людині. Розмову повернуто боту.', 'desk', p_now);
+    perform private.support_say(c.id, 'group', case when c.question_from is not null
+        then 'Довго нема відповіді людині. Розмову повернуто боту.'
+        else 'Довго нема відповіді людині. Бот її не дасть. Потрібна людина: '
+          || private.support_reason_uk(coalesce(c.needs_human, 'asked')) || '.' end, 'desk', p_now);
     perform private.support_count('released', p_now);
   end loop;
 
+  -- Again at every opening, for as long as somebody waits.
   for c in select * from private.support_conversations
     where remind_at <= p_now and waiting_since is not null and closed_at is null for update skip locked
   loop
-    update private.support_conversations set remind_at = null where id = c.id;
+    update private.support_conversations set remind_at =
+        (((p_now at time zone 'Europe/Kyiv')::date + 1) + s.work_from) at time zone 'Europe/Kyiv'
+      where id = c.id;
     perform private.support_say(c.id, 'group', 'Людина чекає відповіді з '
       || pg_catalog.to_char(c.waiting_since at time zone 'Europe/Kyiv', 'DD.MM HH24:MI') || '.', 'desk', p_now);
   end loop;
 
   -- Nobody said goodbye.
-  update private.support_conversations set closed_at = p_now, mode = 'bot', taken_by = null,
-      needs_human = null, waiting_since = null, remind_at = null, release_at = null, question_from = null
+  for c in select * from private.support_conversations
     where closed_at is null and pending_since is null
       and last_message_at < p_now - case when mode = 'bot' and needs_human is null
-        then interval '3 days' else interval '30 days' end;
+        then interval '3 days' else interval '30 days' end
+    for update skip locked
+  loop
+    update private.support_conversations set closed_at = p_now, mode = 'bot', taken_by = null,
+        needs_human = null, waiting_since = null, remind_at = null, release_at = null, question_from = null
+      where id = c.id;
+    if c.waiting_since is not null then
+      perform private.support_say(c.id, 'group', 'Місяць без руху, закрито. Людина відповіді не отримала.',
+        '', p_now);
+    end if;
+  end loop;
+
+  -- Somebody who writes every few weeks never has a closed conversation: their old words go too.
+  delete from private.support_messages where at < p_now - pg_catalog.make_interval(days => s.retention_days);
+  delete from private.support_outbox where state not in ('queued', 'sending') and kind <> 'drop_topic'
+    and created_at < p_now - pg_catalog.make_interval(days => s.retention_days);
 
   -- The words go first; the row waits for its topic to be removed from the group.
   for c in select * from private.support_conversations as old
@@ -878,10 +977,10 @@ $$;
 
 create function public.service_support_receive(
   p_update_id bigint, p_chat_id bigint, p_message_id bigint, p_name text, p_lang text, p_kind text,
-  p_text text, p_file_id text, p_sensitive text, p_greeting text, p_ack text, p_limit text
+  p_text text, p_file_id text, p_sensitive text, p_words jsonb
 ) returns jsonb language sql security definer set search_path = '' as $$
   select private.support_receive(p_update_id, p_chat_id, p_message_id, p_name, p_lang, p_kind, p_text,
-    p_file_id, p_sensitive, p_greeting, p_ack, p_limit)
+    p_file_id, p_sensitive, p_words)
 $$;
 create function public.service_support_claim(p_conversation uuid default null)
 returns jsonb language sql security definer set search_path = '' as $$
@@ -907,6 +1006,10 @@ create function public.service_support_human_reply(
   p_update_id bigint, p_group_id bigint, p_thread_id bigint, p_message_id bigint, p_by text, p_text text
 ) returns text language sql security definer set search_path = '' as $$
   select private.support_human_reply(p_update_id, p_group_id, p_thread_id, p_message_id, p_by, p_text)
+$$;
+create function public.service_support_desk_note(p_thread_id bigint)
+returns text language sql security definer set search_path = '' as $$
+  select private.support_desk_note(p_thread_id)
 $$;
 create function public.service_support_desk_action(
   p_update_id bigint, p_conversation uuid, p_thread_id bigint, p_action text, p_by text,

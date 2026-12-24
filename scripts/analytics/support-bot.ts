@@ -83,6 +83,11 @@ function findings(
             `${row.conversation_id}: something waits to be sent since ${row.unsent_since}${row.last_error ? `, ${row.last_error}` : ''}`
           ]
         : []),
+      ...(row.closed_at === null && row.undelivered > 0
+        ? [
+            `${row.conversation_id}: ${row.undelivered} not delivered or not confirmed${row.last_error ? `, ${row.last_error}` : ''}`
+          ]
+        : []),
       ...(late(row.waiting_since, 24 * 60)
         ? [`${row.conversation_id}: waits for a person of support since ${row.waiting_since}`]
         : [])

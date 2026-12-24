@@ -26,6 +26,7 @@ import {
   NOT_COPIED,
   sensitiveOf,
   TEXTS,
+  WORDS,
   type ButtonSet,
   type Lang,
   type Sensitive
@@ -66,9 +67,7 @@ export interface SupportRpc {
     text: string;
     fileId: string | null;
     sensitive: Sensitive | null;
-    greeting: string;
-    ack: string;
-    limit: string;
+    words: typeof WORDS;
   }): Promise<{ outcome: string; conversation?: string; due_at?: string }>;
   claim(conversation: string | null): Promise<Claim | null>;
   recordUsage(conversation: string, entry: UsageRecord): Promise<void>;
@@ -88,10 +87,12 @@ export interface SupportRpc {
     by: string;
     text: string;
   }): Promise<string>;
+  deskNote(threadId: number): Promise<string>;
   deskAction(input: {
     updateId: number;
     conversation: string;
-    threadId: number;
+    /** Null: Telegram no longer says where an old button is. */
+    threadId: number | null;
     action: 'take' | 'close';
     by: string;
     helped: { uk: string; en: string };
@@ -339,23 +340,23 @@ async function fromPerson(
       : CONTENT.some(part => part in message)
         ? 'media'
         : null;
-  if (!kind) return;
-  const spoken = kind === 'start' ? null : langOf(text);
-  const lang = spoken ?? langOfCode(message.from?.language_code);
-  const words = TEXTS[lang];
+  // A sticker asks nothing.
+  if (!kind || message.sticker) return;
+  // Latin letters from somebody whose Telegram is in Ukrainian are «mkv» or a pasted error. The
+  // database also keeps the language of whoever has written Cyrillic before.
+  const code = langOfCode(message.from?.language_code);
+  const spoken = kind === 'start' ? code : langOf(text);
   const got = await deps.rpc.receive({
     updateId,
     chatId: message.chat.id,
     messageId: message.message_id,
     name: fullName(message),
-    lang: spoken ?? (kind === 'start' ? lang : null),
+    lang: spoken === 'en' && code === 'uk' ? null : spoken,
     kind,
     text,
     fileId: photo?.file_id ?? null,
     sensitive: kind === 'start' ? null : sensitiveOf(text),
-    greeting: words.greeting,
-    ack: words.ack,
-    limit: words.limit
+    words: WORDS
   });
   if (got.conversation)
     goOn(
@@ -372,10 +373,19 @@ async function fromSupport(
   deps: SupportDeps
 ): Promise<void> {
   const to = message.reply_to_message;
+  if (!message.message_thread_id || message.from?.is_bot === true) return;
+  const send = () =>
+    deps.background(
+      drain(deps).catch(error => deps.log('SUPPORT_BACKGROUND_FAILED', { error: nameOf(error) }))
+    );
   // Only an explicit reply to a message of the bot's goes to the person. In a topic every plain
   // message «replies» to the notice that made the topic, and that is not an answer.
-  if (!message.message_thread_id || !to || to.forum_topic_created !== undefined) return;
-  if (to.from?.id !== telegram.botId || message.from?.id === telegram.botId) return;
+  if (!to || to.forum_topic_created !== undefined || to.from?.id !== telegram.botId) {
+    const wrote = message.text !== undefined || CONTENT.some(part => part in message);
+    if ((wrote || message.photo) && (await deps.rpc.deskNote(message.message_thread_id)) === 'told')
+      send();
+    return;
+  }
   await deps.rpc.humanReply({
     updateId,
     groupId: telegram.groupId,
@@ -384,14 +394,13 @@ async function fromSupport(
     by: message.from?.first_name ?? 'Підтримка',
     text: message.text ?? message.caption ?? ''
   });
-  deps.background(
-    drain(deps).catch(error => deps.log('SUPPORT_BACKGROUND_FAILED', { error: nameOf(error) }))
-  );
+  send();
 }
 
 const DESK_NOTES: Record<string, string> = {
   taken: 'Розмова ваша. Бот мовчить.',
   closed: 'Закрито.',
+  to_bot: 'Зараз відповість бот.',
   already: 'Уже так.',
   off: 'Бота вимкнено.',
   foreign: 'Цієї розмови вже нема.'
@@ -410,7 +419,6 @@ async function fromButton(
   if (
     side === 'd' &&
     message?.chat.id === telegram.groupId &&
-    message.message_thread_id &&
     (action === 'take' || action === 'close') &&
     conversation &&
     UUID.test(conversation)
@@ -418,7 +426,7 @@ async function fromButton(
     const outcome = await deps.rpc.deskAction({
       updateId: update.update_id,
       conversation,
-      threadId: message.message_thread_id,
+      threadId: message.message_thread_id ?? null,
       action,
       by: press.from.first_name ?? 'Підтримка',
       helped: { uk: TEXTS.uk.helped, en: TEXTS.en.helped }

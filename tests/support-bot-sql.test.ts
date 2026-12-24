@@ -23,14 +23,30 @@ const summer = (time: string, day = '2027-07-13') => `${day}T${time}+03:00`;
 const plus = (at: string, seconds: number) =>
   new Date(Date.parse(at) + seconds * 1000).toISOString();
 
+const WORDS = JSON.stringify({
+  uk: {
+    greeting: 'ВІТАННЯ',
+    ack: 'ОТРИМАЛИ',
+    limit: 'ЛІМІТ',
+    limit_later: 'ЛІМІТ ДО {opens}',
+    wait_later: 'ЧЕКАЙТЕ ДО {opens}'
+  },
+  en: { greeting: 'HELLO', ack: 'GOT IT', limit: 'LIMIT', limit_later: 'L', wait_later: 'W' }
+});
 const receive = (
   at: string,
   text = 'Як стиснути відео?',
-  over: { chat?: number; kind?: string; sensitive?: string | null; updateId?: number } = {}
+  over: {
+    chat?: number;
+    kind?: string;
+    sensitive?: string | null;
+    updateId?: number;
+    lang?: string | null;
+  } = {}
 ) => {
   update += 1;
   return call<{ outcome: string; conversation: string; due_at: string }>(
-    `private.support_receive($1,$2,$3,'Оля','uk',$4,$5,null,$6,'ВІТАННЯ','ОТРИМАЛИ','ЛІМІТ',$7)`,
+    `private.support_receive($1,$2,$3,'Оля',$8,$4,$5,null,$6,'${WORDS}',$7)`,
     [
       over.updateId ?? update,
       over.chat ?? CHAT,
@@ -38,7 +54,8 @@ const receive = (
       over.kind ?? 'text',
       text,
       over.sensitive ?? null,
-      at
+      at,
+      over.lang === undefined ? 'uk' : over.lang
     ]
   );
 };
@@ -353,6 +370,8 @@ describe('a person of support', () => {
     expect((await receive(plus(at, 400), 'Ще питання')).outcome).toBe('human');
     expect(await claim(plus(at, 3000))).toBeNull();
     expect(toPerson(await sendAll(plus(at, 400)))).toEqual([]);
+    await humanReply(plus(at, 3050));
+    expect(toPerson(await sendAll(plus(at, 3050)))).toEqual(['КОПІЯ']);
     expect(await desk(id, 'close', plus(at, 3100))).toBe('closed');
     expect(await desk(id, 'close', plus(at, 3101))).toBe('already');
     expect(toPerson(await sendAll(plus(at, 3102)))).toEqual(['ДОПОМОГЛИ?']);
@@ -423,14 +442,167 @@ describe('a person of support', () => {
   });
 });
 
+describe('nobody is left without a word', () => {
+  it('taken after the hand-over and forgotten: it waits for a person again, and says for what', async () => {
+    const at = winter('12:00:00');
+    const { conversation: id } = await receive(at, 'Поверніть гроші', { sensitive: 'money' });
+    await answer((await claim(plus(at, 300)))!, plus(at, 301), 'money', 'ПЕРЕДАВ');
+    await sendAll(plus(at, 301));
+    await desk(id, 'take', plus(at, 360));
+    await sendAll(plus(at, 360));
+    const released = plus(at, 361 + 7200);
+    await timers(released);
+    expect((await sendAll(released)).map(item => item.body)).toContain(
+      'Довго нема відповіді людині. Бот її не дасть. Потрібна людина: гроші.'
+    );
+    const row = await conversation();
+    expect(row).toMatchObject({ mode: 'bot', needs_human: 'money', due_at: null });
+    expect(row.waiting_since).not.toBeNull();
+    await timers(plus(released, 1801));
+    expect((await sendAll(plus(released, 1801))).map(item => item.body)).toEqual([
+      expect.stringMatching(/^Людина чекає відповіді з 12\.01 12:06/u)
+    ]);
+  });
+
+  it('is reminded of every morning, and support learns when the month is over', async () => {
+    const at = winter('12:00:00');
+    await receive(at, 'Поверніть гроші', { sensitive: 'money' });
+    await answer((await claim(plus(at, 300)))!, plus(at, 301), 'money', 'ПЕРЕДАВ');
+    await sendAll(plus(at, 301));
+    const reminders: string[] = [];
+    for (let day = 0; day < 32; day += 1)
+      for (const hour of [1, 9, 22]) {
+        const then = plus(at, day * 86400 + (hour + 2) * 3600);
+        await timers(then);
+        reminders.push(...(await sendAll(then)).map(item => item.body));
+      }
+    const waits = reminders.filter(body => body.startsWith('Людина чекає'));
+    expect(waits.length).toBeGreaterThanOrEqual(29);
+    expect(waits.length).toBeLessThanOrEqual(31);
+    expect(reminders.at(-1)).toBe('Місяць без руху, закрито. Людина відповіді не отримала.');
+  });
+
+  it('an older «works now» does not close a question that waits for support', async () => {
+    const at = winter('22:00:00');
+    await receive(at, 'Як встановити?');
+    await answer((await claim(plus(at, 9)))!, plus(at, 10));
+    await receive(plus(at, 600), 'Поверніть гроші', { sensitive: 'money' });
+    await answer((await claim(plus(at, 609)))!, plus(at, 610), 'money', 'ПЕРЕДАВ');
+    await sendAll(plus(at, 610));
+    expect(await press('worked', plus(at, 1200))).toBe('noted');
+    expect((await sendAll(plus(at, 1200))).map(item => item.body)).toEqual([
+      expect.stringContaining('запрацювало')
+    ]);
+    expect(await conversation()).toMatchObject({ closed_at: null, needs_human: 'money' });
+    await timers(winter('10:00:00', '2027-01-13'));
+    expect(await sendAll(winter('10:00:00', '2027-01-13'))).toHaveLength(1);
+  });
+
+  it('in the evening hears once that support answers in the morning', async () => {
+    const at = winter('12:00:00');
+    await receive(at);
+    await humanReply(plus(at, 60));
+    await sendAll(plus(at, 60));
+    // Support has just been talking: the bot does not step in.
+    await humanReply(winter('19:58:00'));
+    await sendAll(winter('19:58:00'));
+    expect((await receive(winter('20:05:00'), 'ще')).outcome).toBe('human');
+    expect(toPerson(await sendAll(winter('20:05:00')))).toEqual([]);
+    await humanReply(winter('20:06:00'));
+    await sendAll(winter('20:06:00'));
+    expect((await receive(winter('23:00:00'), 'нове питання')).outcome).toBe('human');
+    expect((await receive(winter('23:01:00'), 'і ще')).outcome).toBe('human');
+    expect(toPerson(await sendAll(winter('23:01:00')))).toEqual(['ЧЕКАЙТЕ ДО 10:00']);
+  });
+
+  it('closed before anybody answered, the question goes to the bot', async () => {
+    const at = winter('12:00:00');
+    const { conversation: id } = await receive(at);
+    await sendAll(at);
+    expect(await desk(id, 'close', plus(at, 60))).toBe('to_bot');
+    await answer((await claim(plus(at, 61)))!, plus(at, 62));
+    expect(toPerson(await sendAll(plus(at, 62)))).toEqual(['ВІДПОВІДЬ']);
+    expect(await desk(id, 'close', plus(at, 90))).toBe('closed');
+  });
+
+  it('an answer that may not have arrived keeps support reminded', async () => {
+    const at = winter('12:00:00');
+    await receive(at);
+    await sendAll(at);
+    await answer((await claim(plus(at, 300)))!, plus(at, 301));
+    await done((await nextItem(plus(at, 301)))!.id, 'unknown', plus(at, 316));
+    await sendAll(plus(at, 316));
+    expect(await conversation()).toMatchObject({ needs_human: 'failed' });
+    await timers(plus(at, 316 + 1801));
+    expect((await sendAll(plus(at, 316 + 1801))).map(item => item.body)).toEqual([
+      expect.stringMatching(/^Людина чекає/u)
+    ]);
+  });
+
+  it('what the group could not take waits for days, not for an hour', async () => {
+    const at = winter('12:00:00');
+    await receive(at);
+    let then = at;
+    for (let n = 0; n < 30; n += 1) {
+      const item = await nextItem(then);
+      if (item?.target === 'group') await done(item.id, 'retry', then);
+      else if (item) await done(item.id, 'sent', then);
+      then = plus(then, 3601);
+    }
+    expect((await sendAll(then)).filter(item => item.kind === 'copy')).toHaveLength(1);
+  });
+
+  it('support that wrote without «Reply» is told that nobody saw it, once', async () => {
+    const at = winter('12:00:00');
+    const note = (when: string) =>
+      call<string>('private.support_desk_note($1, $2)', [THREAD, when]);
+    expect(await note(at)).toBe('foreign');
+    await receive(at);
+    await sendAll(at);
+    expect(await note(plus(at, 10))).toBe('told');
+    expect(await note(plus(at, 20))).toBe('quiet');
+    expect((await sendAll(plus(at, 20))).map(item => item.body)).toEqual([
+      expect.stringContaining('Це бачите лише ви')
+    ]);
+    await answer((await claim(plus(at, 300)))!, plus(at, 301));
+    await sendAll(plus(at, 301));
+    // Answered: a note in the topic is only a note.
+    expect(await note(plus(at, 7200))).toBe('quiet');
+  });
+});
+
+describe('the language of the conversation', () => {
+  it('is not changed by a word in Latin letters', async () => {
+    const at = winter('12:00:00');
+    await receive(at, 'Не стискає');
+    await receive(plus(at, 5), 'mkv', { lang: 'en' });
+    expect(await conversation()).toMatchObject({ lang: 'uk' });
+    await receive(at, 'How to compress?', { lang: 'en', chat: 701 });
+    await receive(plus(at, 5), '123', { lang: null, chat: 701 });
+    const lang = () =>
+      db.root('select lang from private.support_conversations where chat_id = 701');
+    expect(await lang()).toEqual([{ lang: 'en' }]);
+    await receive(plus(at, 6), 'А українською можна?', { chat: 701 });
+    expect(await lang()).toEqual([{ lang: 'uk' }]);
+  });
+
+  it('chooses the words the database says', async () => {
+    const at = winter('12:00:00');
+    await receive(at, 'How to compress?', { lang: 'en' });
+    expect(toPerson(await sendAll(at))).toEqual(['HELLO', 'GOT IT']);
+  });
+});
+
 describe('money, access and lost files', () => {
   it('call a person at once and are answered by the countdown with the hand-over text', async () => {
     const at = winter('12:00:00');
     await receive(at, 'Поверніть гроші', { sensitive: 'money' });
-    expect(await conversation()).toMatchObject({ needs_human: 'money' });
     const card = (await sendAll(at)).find(item => item.body.includes('Потрібна людина'));
     expect(card?.body).toBe('Потрібна людина: гроші. О 12:05 відповість бот.');
-    await answer((await claim(plus(at, 300)))!, plus(at, 301), 'money', 'ПЕРЕДАВ');
+    const taken = await claim(plus(at, 300));
+    // Nobody waits yet, so the bot says it passes the question on, not that it adds to one.
+    expect(taken).toMatchObject({ needs_human: null });
+    await answer(taken!, plus(at, 301), 'money', 'ПЕРЕДАВ');
     expect(toPerson(await sendAll(plus(at, 301)))).toEqual(['ПЕРЕДАВ']);
     expect(await conversation()).toMatchObject({ mode: 'bot', needs_human: 'money' });
   });
@@ -510,15 +682,75 @@ describe('sending', () => {
 });
 
 describe('limits, the switch and what is kept', () => {
-  it('ten messages a day with the bot; then one line about it, and support can still be called', async () => {
-    const at = winter('21:00:00');
-    for (let n = 0; n < 10; n += 1) await receive(plus(at, n), `п${n}`);
-    expect((await receive(plus(at, 11))).outcome).toBe('limited');
-    expect((await receive(plus(at, 12))).outcome).toBe('limited');
-    expect(toPerson(await sendAll(plus(at, 12)))).toEqual(['ВІТАННЯ', 'ЛІМІТ']);
-    expect(await press('asked', plus(at, 20))).toBe('called');
-    expect((await receive(plus(at, 30), 'деталі')).outcome).not.toBe('limited');
-    expect((await receive(winter('00:00:01', '2027-01-13'))).outcome).not.toBe('limited');
+  /** Ten questions, each answered. */
+  const spendTheDay = async (at: string) => {
+    for (let n = 0; n < 10; n += 1) {
+      const then = plus(at, n * 400);
+      expect((await receive(then, `питання ${n}`)).outcome).toBe('counting');
+      await sendAll(then);
+      await answer((await claim(plus(then, 300)))!, plus(then, 301));
+      await sendAll(plus(then, 301));
+    }
+    return plus(at, 4000);
+  };
+
+  it('ten questions a day with the bot; the next ones go to support and none is lost', async () => {
+    const later = await spendTheDay(winter('12:00:00'));
+    expect((await receive(later, 'одинадцяте')).outcome).toBe('limited');
+    const first = await sendAll(later);
+    expect(first.map(item => [item.target, item.kind, item.body])).toEqual([
+      ['group', 'copy', ''],
+      ['user', 'text', 'ЛІМІТ'],
+      ['group', 'text', 'Потрібна людина: денний ліміт бота вичерпано.']
+    ]);
+    // The person is told once; support gets every word.
+    expect((await receive(plus(later, 5), 'і ще')).outcome).toBe('limited');
+    expect((await sendAll(plus(later, 5))).map(item => item.kind)).toEqual(['copy']);
+    expect(await claim(plus(later, 3000))).toBeNull();
+    expect(await conversation()).toMatchObject({ needs_human: 'limit' });
+    expect((await receive(winter('00:00:01', '2027-01-13'))).outcome).toBe('soon');
+  });
+
+  it('counts a question once, however many pieces it came in', async () => {
+    const at = winter('12:00:00');
+    await receive(at, 'рядок');
+    for (let n = 1; n < 15; n += 1)
+      expect((await receive(plus(at, n), `рядок ${n}`)).outcome).toBe('joined');
+    const copies = (await sendAll(plus(at, 20))).filter(item => item.kind === 'copy');
+    expect(copies).toHaveLength(15);
+  });
+
+  it('after support has closed it the limit still leaves nobody unheard', async () => {
+    const later = await spendTheDay(winter('12:00:00'));
+    const { conversation: id } = await receive(later, 'одинадцяте');
+    await humanReply(plus(later, 10));
+    await desk(id, 'close', plus(later, 20));
+    await sendAll(plus(later, 20));
+    expect((await receive(plus(later, 30), 'Ні, ось нова помилка')).outcome).toBe('limited');
+    const items = await sendAll(plus(later, 30));
+    expect(items.filter(item => item.target === 'group')).toHaveLength(2);
+    expect(toPerson(items)).toEqual(['ЛІМІТ']);
+    expect(await conversation()).toMatchObject({ closed_at: null, needs_human: 'limit' });
+  });
+
+  it('cuts only a flood, and tells support where it cut', async () => {
+    const at = winter('12:00:00');
+    for (let n = 0; n < 100; n += 1) await receive(plus(at, n / 10), `п${n}`);
+    expect((await receive(plus(at, 11), 'зайве')).outcome).toBe('flood');
+    const items = await sendAll(plus(at, 12));
+    expect(items.filter(item => item.kind === 'copy')).toHaveLength(100);
+    expect(items.filter(item => item.body.includes('Решту сьогодні не показую'))).toHaveLength(1);
+  });
+
+  it('keeps no word longer than a month, even for somebody who never stops coming back', async () => {
+    const at = winter('12:00:00');
+    await receive(at, 'січневе');
+    await sendAll(at);
+    await receive(plus(at, 25 * 86400), 'лютневе');
+    await sendAll(plus(at, 25 * 86400));
+    await timers(plus(at, 31 * 86400));
+    const left = await db.root<{ body: string }>('select body from private.support_messages');
+    expect(left.map(row => row.body)).toEqual(['лютневе']);
   });
 
   it('switched off, it keeps nothing, sends nothing and answers nothing', async () => {

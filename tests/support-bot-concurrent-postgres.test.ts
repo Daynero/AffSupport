@@ -50,7 +50,7 @@ const late = (statement: string, seconds = 0.7) =>
 
 const receive = (chatId: number, updateId: number) =>
   `select private.support_receive(${updateId}, ${chatId}, 1, 'Olia', 'uk', 'text', 'How?', null, null,
-     'GREETING', 'ACK', 'LIMIT');`;
+     '{"uk":{"greeting":"GREETING","ack":"ACK"},"en":{}}');`;
 const humanReply = (chatId: number) =>
   `select private.support_human_reply(${(update += 1)}, -100500, ${chatId}, 7, 'Roman', 'Hello');`;
 const take = (id: string, chatId: number) =>

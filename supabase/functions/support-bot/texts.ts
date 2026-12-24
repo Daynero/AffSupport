@@ -14,7 +14,8 @@ export const TEXTS = {
     greeting:
       'Вітаю! Це підтримка Soty. Напишіть, що сталося, можна зі знімком екрана. Відповідає ШІ, складне передаю людині.',
     ack: 'Питання отримали.',
-    limit: 'На сьогодні це все, що я можу відповісти сам. Якщо питання термінове, покличте людину.',
+    limit: 'Сьогодні я вже відповів, скільки міг, тому передав питання людині.',
+    wait: 'Питання отримали.',
     called: 'Покликав людину.',
     already: 'Людину вже покликано. Відповідь прийде сюди.',
     solved: 'Добре. Якщо повториться, пишіть сюди.',
@@ -29,7 +30,8 @@ export const TEXTS = {
     greeting:
       'Hi! This is Soty support. Tell us what happened, a screenshot is fine too. An AI answers, and it passes the hard ones to a person.',
     ack: 'We have your question.',
-    limit: 'That is all I can answer by myself today. If it is urgent, call a person.',
+    limit: 'I have answered all I can today, so I have passed your question to a person.',
+    wait: 'We have your question.',
     called: 'I have called a person.',
     already: 'A person has already been called. The answer will come here.',
     solved: 'Good. If it happens again, write here.',
@@ -94,11 +96,22 @@ export function handoverText(
   return `${first} ${when(lang, opens)}`;
 }
 
+/** What the database says by itself. It knows the hour and the language of the conversation, so it
+ *  gets both languages, and puts the opening where {opens} is. */
+const wordsIn = (lang: Lang) => ({
+  greeting: TEXTS[lang].greeting,
+  ack: TEXTS[lang].ack,
+  limit: `${TEXTS[lang].limit} ${when(lang, null)}`,
+  limit_later: `${TEXTS[lang].limit} ${when(lang, '{opens}')}`,
+  wait_later: `${TEXTS[lang].wait} ${when(lang, '{opens}')}`
+});
+export const WORDS = { uk: wordsIn('uk'), en: wordsIn('en') };
+
 export const calledText = (lang: Lang, opens: string | null): string =>
   `${TEXTS[lang].called} ${when(lang, opens)}`;
 
 export const DESK_HINT =
-  'Щоб відповісти людині, натисніть «Відповісти» на будь-якому повідомленні бота в цій темі. Решту людина не побачить.';
+  'Щоб відповісти людині, натисніть «Відповісти» на будь-якому повідомленні бота в цій темі. Решту людина не побачить. Виправлення теж: якщо помилилися, надішліть ще раз.';
 export const NOT_COPIED = 'Повідомлення людини не скопіювалося. Можливо, людина його вже видалила.';
 
 const LABELS = {
@@ -165,16 +178,19 @@ export const langOfCode = (code: string | undefined): Lang =>
  * The list is allowed to catch too much (the person of support reads one more message) and not
  * meant to catch everything: the model names the same subjects itself.
  */
-const MONEY =
-  /грош|деньг|кошти|коштів|возврат|плати(в|л)|проплат|оплат|плат[іе]ж|списа(ло|ли|но|ння)|usdt|(?<!\p{L})крипт|(?<!\p{L})(?<!за )рахун(ок|ку|ка)|знижк|скидк|промокод|виплат|выплат|refund|money|charged|charge me|\bpaid\b|payment|invoice|receipt|discount|promo ?code|payout/iu;
+export const MONEY =
+  /грош|деньг|кошти|коштів|возврат|плати(в|л)|проплат|оплат|плат[іе]ж|списа(ло|ли|но|ння)|usdt|(?<!\p{L})крипт|(?<!\p{L})(?<!за )рахун(ок|ку|ка)|(знижк|скидк)(?!\p{L}* (на|для|в|у) \p{L}*\s?(товар|каталог))|промокод|виплат|выплат|refund|money|charged|charge me|\bpaid\b|payment|invoice|receipt|discount|promo ?code|payout/iu;
 const ACCESS =
-  /злама(ли|в|но)|взлом|викрали|вкрали|украли|hacked|stolen|(втратив|втратила|втратили|зник|потерял|потеряла|потеряли|пропал|пропав) доступ|доступ (втра|зник|пропа)|lost (my )?access|no access to my|(видал|удал)\p{L}* (мій |мой )?(акаунт|аккаунт|обліков|простір|пространств)|delete (my |the )?(account|space)|(перенес|перекин|передай|передати|передать)\p{L}* (мій |мой )?(тариф|простір|пространств|акаунт|аккаунт)|transfer (my |the )?(plan|space|account)/iu;
+  /злама(ли|в|но)(?!ся)|взлом|викрали|вкрали|украли|hacked|stolen|(втратив|втратила|втратили|зник|потерял|потеряла|потеряли|пропал|пропав) доступ|доступ (втра|зник|пропа)|lost (my )?access|no access to my|(видал|удал)\p{L}* (мій |мой )?(акаунт|аккаунт|обліков|простір|пространств)|delete (my |the )?(account|space)|(перенес|перекин|передай|передати|передать)\p{L}* (мій |мой )?(тариф|простір|пространств|акаунт|аккаунт)|transfer (my |the )?(plan|space|account)/iu;
 const GONE =
   /пропа(в|л|де|да)|зник|щез|исчез|втрати(в|ла|ли|ло)|потеря(л|на|ны)|disappear|missing|vanish|\blost\b|\bgone\b/iu;
+/** A sound or a button that is gone is a fault, not a lost file. */
+const PART =
+  /(пропа|зник|щез|исчез)\p{L}* (звук|голос|кнопк)|(звук|голос|кнопк\p{L}*) (пропа|зник|щез|исчез)|(sound|audio|button)\p{L}* (is |has |have |are )?(gone|missing|disappear|vanish)/iu;
 const THINGS =
   /файл|папк|відео|видео|креатив|каталог|матеріал|материал|завдан|транскрипт|картин|прост(ір|ор)|пропало (все|всё|усе)|(все|всё|усе) (пропало|зникло|исчезло)|\bfiles?\b|folder|video|creative|catalog|everything|space/iu;
 const ASKED =
-  /покли(ч|к)|позов\p{L}* (человек|оператор|менеджер|кого)|(поговорити|зв'язатися) з (людин|оператор|менеджер|підтримк)|(поговорить|связаться) с (человек|оператор|менеджер|поддержк)|жив(а|у|ою|ої|ого|ой|ым) (людин|человек|оператор)|(?<!\p{L})оператор|(talk|speak) (to|with) (a |an )?(real |live )?(human|person|someone|agent|operator)|(real|live) (human|person|agent)|call (a )?(human|person)/iu;
+  /покли(ч|к)(?!\p{L}* .{0,25}(в|у|до) (мій |мою |свій |свою |наш |нашу )?(простір|простору|команд))|позов\p{L}* (человек|оператор|менеджер|кого)|(поговорити|зв'язатися) з (людин|оператор|менеджер|підтримк)|(поговорить|связаться) с (человек|оператор|менеджер|поддержк)|жив(а|у|ою|ої|ого|ой|ым) (людин|человек|оператор)|(?<!\p{L})оператор|(talk|speak) (to|with) (a |an )?(real |live )?(human|person|someone|agent|operator)|(real|live) (human|person|agent)|call (a )?(human|person)/iu;
 
 // \b knows ASCII letters only, so a Cyrillic word is bounded with \p{L}.
 export function sensitiveOf(raw: string): Sensitive | null {
@@ -182,7 +198,7 @@ export function sensitiveOf(raw: string): Sensitive | null {
   if (MONEY.test(text)) return 'money';
   // Access first: «втратив доступ до простору» is not a lost file.
   if (ACCESS.test(text)) return 'access';
-  if (GONE.test(text) && THINGS.test(text)) return 'files';
+  if (GONE.test(text) && THINGS.test(text) && !PART.test(text)) return 'files';
   if (ASKED.test(text)) return 'asked';
   return null;
 }

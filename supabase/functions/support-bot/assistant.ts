@@ -17,7 +17,7 @@ import {
 import { KNOWLEDGE, type KnowledgeEntry } from './knowledge.ts';
 import {
   handoverText,
-  langOf,
+  MONEY,
   TEXTS,
   type ButtonSet,
   type Handover,
@@ -164,12 +164,15 @@ const FORBIDDEN = [
   // The product does not speak of these to people here.
   /чарун|\bcells?\b|атлас|\batlas\b/iu,
   // Promises that only a person of support may make.
-  /поверне(мо|м)|відшкоду|компенсу|знижк|промокод|refund|compensat|discount|promo ?code/iu,
+  /поверне(мо|м)|повертаємо|продовжимо|подаруємо|відшкоду|компенсу|знижк|промокод|refund|compensat|discount|promo ?code/iu,
   /(надішл|напиш|скаж|повідом|введ|send|share|tell|give)\p{L}*.{0,40}(парол|password|токен|token|номер карт|card number|(?<!\p{L})код(и|у|а|ом)?(?!\p{L})(?! помилк)|(?<!error )\bcode\b)/iu
 ];
 /** Letters the language of the answer does not have: Russian ones, and any Cyrillic in English. */
 const FOREIGN: Record<Lang, RegExp> = { uk: /[ыэёъ]/iu, en: /\p{Script=Cyrillic}/u };
 const QUOTED = /«([^»]+)»|“([^”]+)”|"([^"]+)"/gu;
+/** An e-mail, an @name, or a short link of any domain: «bit.ly/x». */
+const CONTACT = /\S*@\S+|(?<![\p{L}\d@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S*/giu;
+const ABOUT_MONEY = new RegExp(MONEY.source, 'giu');
 const ADDRESS =
   /https?:\/\/[^\s)»”"]+|\bwww\.\S+|\bt\.me\/\S+|(?<![\p{L}\d@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|ua|me|ru|app|dev|info|co|site|link|xyz)(?:\/\S*)?/giu;
 
@@ -191,9 +194,12 @@ export function checkReply(
     if (!labels.includes(quote) && !spoken.includes(quote)) return 'verbatim';
   }
   // An address counts only when an entry has it, whatever the person wrote.
-  for (const [address] of reply.matchAll(ADDRESS)) {
-    if (!known.includes(plain(address).replace(/[.,!?;:]+$/u, ''))) return 'verbatim';
+  for (const [address] of [...reply.matchAll(ADDRESS), ...reply.matchAll(CONTACT)]) {
+    if (!known.includes(plain(address).replace(/[.,!?;:»”")]+$/u, ''))) return 'verbatim';
   }
+  // «The money comes back tomorrow» is a promise unless an entry speaks of money itself.
+  for (const [word] of reply.matchAll(ABOUT_MONEY))
+    if (!known.includes(plain(word))) return 'forbidden';
   for (const [figure] of reply.matchAll(/\d+/gu)) {
     const alone = new RegExp(`(?<!\\d)${figure}(?!\\d)`, 'u');
     if (!alone.test(known) && !alone.test(spoken)) return 'verbatim';
@@ -225,7 +231,7 @@ function parseReply(value: unknown): ModelReply | null {
 
 export async function answer(claim: Claim, deps: AssistantDeps): Promise<Answer> {
   const personText = freshText(claim);
-  const lang = langOf(personText) ?? claim.lang;
+  const { lang } = claim;
   const fresh = claim.messages.filter(message => message.fresh);
   const hand = (reason: Handover): Answer => ({
     text: handoverText(lang, reason, claim.opens, claim.needs_human !== null),
@@ -301,7 +307,8 @@ export async function answer(claim: Claim, deps: AssistantDeps): Promise<Answer>
         ? { text: quoted(said.reply.trim(), lang), buttons: 'human', handover: null }
         : hand('unknown');
     case 'answer': {
-      const sources = KNOWLEDGE.filter(entry => said.source_ids.includes(entry.id));
+      // In the model's order: the first is the one it answers from.
+      const sources = said.source_ids.flatMap(id => KNOWLEDGE.filter(entry => entry.id === id));
       const [first] = sources;
       if (!first) return hand('unknown');
       const verdict = checkReply(said.reply, sources, personText, lang);
