@@ -25,6 +25,7 @@ vi.mock('../apps/web/src/credits/store', async importOriginal => ({
   refreshCredits: vi.fn(async () => undefined)
 }));
 
+import { adminReferralsApi } from '../apps/web/src/api/referrals';
 import { TariffsPanel } from '../apps/web/src/pages/admin/TariffsPanel';
 
 /**
@@ -229,6 +230,34 @@ describe('the tariffs ledger', () => {
     await user.click(within(second.closest('.ui-toast')!).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(client.undo).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+
+  it('undoing a month that is paid for says so, and asks before the month is gone', async () => {
+    const user = userEvent.setup();
+    const days = vi.spyOn(adminReferralsApi, 'paymentDays').mockResolvedValue({
+      days: null,
+      paid: [{ amountUsd: 20, from: '2030-12-31', until: '2031-01-31' }]
+    });
+    const client = fakeClient({
+      extend: vi.fn(async () => ({ ...alpha, endsOn: '2031-01-31', eventId: 'event-1' })),
+      undo: vi.fn(async () => alpha)
+    });
+    renderPanel(client);
+    await screen.findByRole('table', { name: 'Plans' });
+    await user.click(within(rowOf('alpha@test.invalid')).getByRole('button', { name: /^\+1 mo/u }));
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(
+      await screen.findByText('A payment of $20 is recorded for 31 December – 31 January 2031')
+    ).toBeTruthy();
+    expect(days).toHaveBeenCalledExactlyOnceWith({
+      tariffId: 'tariff-alpha',
+      endsOn: '2030-12-31',
+      changed: false
+    });
+    expect(days.mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(client.undo).mock.invocationCallOrder[0]!
+    );
+    days.mockRestore();
   });
 
   it('says why an extension failed and leaves the row as it was', async () => {

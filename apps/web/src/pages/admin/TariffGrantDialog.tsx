@@ -26,7 +26,7 @@ import { teamErrorMessageFor } from '../../team/errors';
 import { formatTariffDay, planLabel } from '../../team/tariffs/format';
 import { FIRST_PERIOD_BONUS_DAYS } from '../../team/tariffs/offer';
 import { useOptionalToasts } from '../../components/toast';
-import { PaymentField, recordPaymentIfAny } from './PaymentField';
+import { PaymentField, recordPaymentIfAny, usePayment } from './PaymentField';
 import { TariffGrantIntentError } from './tariffGrantIntent';
 import { TariffDateField } from './TariffDateField';
 import { grantEndsOn, kyivToday } from './tariffModel';
@@ -81,7 +81,6 @@ export function TariffGrantDialog({
   const spaceId = useId();
   const paymentId = useId();
   const toasts = useOptionalToasts();
-  const [payment, setPayment] = useState('');
   const [email, setEmail] = useState(prefill.email ?? '');
   const [details, setDetails] = useState(false);
   const [plan, setPlan] = useState<string | null>(
@@ -143,6 +142,7 @@ export function TariffGrantDialog({
   const selected = plans.find(item => item.code === plan) ?? null;
   const endsOn =
     term === 'date' ? date : grantEndsOn(tariffToday ?? kyivToday(), Number(term), bonusDays);
+  const payment = usePayment({ tariffId: null, endsOn, changed: false });
 
   /* Suggestions as the address is typed: accounts, then requests. */
   useEffect(() => {
@@ -292,7 +292,7 @@ export function TariffGrantDialog({
           <Button
             color="primary"
             loading={busy}
-            disabled={!valid || !plan || !endsOn || Boolean(pendingGrant)}
+            disabled={!valid || !plan || !endsOn || !payment.ready || Boolean(pendingGrant)}
             onClick={() => void submit()}
           >
             {endsOn
@@ -446,7 +446,7 @@ export function TariffGrantDialog({
 
         {/* The note and the payment link are the admin's own bookkeeping: folded away so a
             grant fits on one screen in three actions, open when they already hold something. */}
-        <PaymentField id={paymentId} value={payment} onChange={setPayment} />
+        <PaymentField id={paymentId} payment={payment} tariffToday={tariffToday} />
         {details ? (
           <>
             <FormField label={t('adminTariffNote')} htmlFor={noteId}>

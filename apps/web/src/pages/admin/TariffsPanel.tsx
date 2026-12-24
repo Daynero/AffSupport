@@ -43,6 +43,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
 import { formatTariffDay, formatTariffShortDay, planLabel } from '../../team/tariffs/format';
 import { TariffEditDialog } from './TariffEditDialog';
+import { paidDaysText } from './PaymentField';
 import { TariffEndDialog } from './TariffEndDialog';
 import { TariffGrantDialog, type GrantPrefill } from './TariffGrantDialog';
 import { TariffHistoryDrawer } from './TariffHistoryDrawer';
@@ -248,8 +249,18 @@ export function TariffsPanel({ client = defaultClient }: { client?: AdminTariffC
                 label: t('adminTariffUndo'),
                 run: async () => {
                   try {
+                    // Asked while the month is still there: afterwards nothing says which days went.
+                    const { paid } = await adminReferralsApi
+                      .paymentDays({ tariffId: row.id, endsOn: row.endsOn, changed: false })
+                      .catch(() => ({ paid: [] }));
                     await client.undo(updated.eventId!);
                     push({ tone: 'success', text: t('adminTariffUndone') });
+                    for (const days of paid) {
+                      push({
+                        tone: 'warning',
+                        text: paidDaysText(t, language, days, row.tariffToday)
+                      });
+                    }
                   } catch (cause) {
                     push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
                   }

@@ -564,6 +564,33 @@ export function parseAdminReferralPartners(value: unknown): AdminReferralPartner
   };
 }
 
+export interface AdminPaidDays {
+  amountUsd: number;
+  from: string;
+  until: string;
+}
+export interface AdminPaymentDays {
+  days: { from: string; until: string } | null;
+  paid: AdminPaidDays[];
+}
+
+export function parsePaymentDays(value: unknown): AdminPaymentDays {
+  const row = record(value) ?? {};
+  const span = (item: unknown) => {
+    const it = record(item);
+    const from = str(it?.from);
+    const until = str(it?.until);
+    return from && until ? { from, until } : null;
+  };
+  return {
+    days: span(row.days),
+    paid: (Array.isArray(row.paid) ? row.paid : []).flatMap(item => {
+      const days = span(item);
+      return days ? [{ ...days, amountUsd: num(record(item)?.amountUsd) }] : [];
+    })
+  };
+}
+
 export const adminReferralsApi = {
   async list(): Promise<AdminReferrals> {
     return parseAdminReferrals(await untypedTeamRpc('admin_list_referrals'));
@@ -631,18 +658,39 @@ export const adminReferralsApi = {
     return num(row?.payoutFeeUsd);
   },
 
-  /** Records a payment against a tariff; the server accrues the share if the payer was brought. */
+  /**
+   * The days a payment would be for, when `endsOn` and a new plan or seats are saved with it, and the
+   * payments for the days that go if the plan ends on `endsOn` instead of later.
+   */
+  async paymentDays(input: {
+    tariffId: string | null;
+    endsOn: string;
+    changed: boolean;
+  }): Promise<AdminPaymentDays> {
+    return parsePaymentDays(
+      await adminReferralRpc('admin_tariff_payment_days', {
+        p_tariff: input.tariffId,
+        p_ends_on: input.endsOn,
+        p_changed: input.changed
+      })
+    );
+  },
+
+  /** Records a payment against a tariff, for the days from `from` to `until`; the server accrues the share if the payer was brought. */
   async recordPayment(input: {
     tariffId: string;
     amountUsd: number;
     paidOn: string;
-    note?: string | null;
+    from: string;
+    until: string;
   }): Promise<void> {
     await untypedTeamRpc('admin_record_tariff_payment', {
       p_tariff: input.tariffId,
       p_amount: input.amountUsd,
       p_paid_on: input.paidOn,
-      p_note: input.note ?? null
+      p_note: null,
+      p_from: input.from,
+      p_until: input.until
     });
   },
 

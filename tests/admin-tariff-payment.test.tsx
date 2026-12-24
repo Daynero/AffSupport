@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseAdminTariffRow, parseTariffPlan } from '../packages/shared/src/types';
+
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock('../apps/web/src/lib/supabase', async original => ({
+  ...(await original<typeof import('../apps/web/src/lib/supabase')>()),
+  withFreshSession: <T,>(run: () => PromiseLike<T>) => run(),
+  requireSupabaseClient: () => ({ rpc })
+}));
+// Calendar selection itself has its own real-component tests; the day and its first choice show here.
+vi.mock('../apps/web/src/pages/admin/TariffDateField', () => ({
+  TariffDateField: (props: {
+    value: string | null;
+    onChange: (value: string) => void;
+    minDay?: string | null;
+    label: string;
+  }) => (
+    <input
+      type="date"
+      aria-label={props.label}
+      min={props.minDay ?? undefined}
+      value={props.value ?? ''}
+      onChange={event => props.onChange(event.target.value)}
+    />
+  )
+}));
+
+import { adminTariffApi } from '../apps/web/src/api/team';
+import { TariffEditDialog } from '../apps/web/src/pages/admin/TariffEditDialog';
+import { TariffEndDialog } from '../apps/web/src/pages/admin/TariffEndDialog';
+import { TariffGrantDialog } from '../apps/web/src/pages/admin/TariffGrantDialog';
+
+/** 099: a payment written by hand is for the days from … to …; the server offers them. */
+
+const row = parseAdminTariffRow({
+  id: 'tariff',
+  ownerEmail: 'owner@test.invalid',
+  planCode: 'lead',
+  endsOn: '2030-12-31',
+  tariffToday: '2030-06-15',
+  state: 'active',
+  updatedAt: '2030-01-01T00:00:00Z'
+})!;
+const plans = [
+  parseTariffPlan({ code: 'lead', nameUk: 'Команда', nameEn: 'Team', baseSeats: 2 })!,
+  parseTariffPlan({ code: 'solo', nameUk: 'Соло', nameEn: 'Solo', baseSeats: 1 })!
+];
+const PAID = { amountUsd: 200, from: '2030-01-01', until: '2030-12-31' };
+
+type Args = { p_ends_on: string; p_changed: boolean };
+let offer: (args: Args) => unknown;
+beforeEach(() => {
+  localStorage.setItem('language', 'en');
+  offer = args => ({
+    days: { from: args.p_changed ? '2030-06-15' : '2030-12-31', until: args.p_ends_on },
+    paid: []
+  });
+  rpc.mockReset().mockImplementation(async (name: string, args: Args) => {
+    if (name === 'admin_tariff_payment_days') return { data: offer(args), error: null };
+    return { data: { payment: { id: 'p' } }, error: null };
+  });
+});
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const put = (label: string, value: string) => fireEvent.change(field(label), { target: { value } });
+const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const recorded = () => rpc.mock.calls.filter(([name]) => name === 'admin_record_tariff_payment');
+
+function edit() {
+  const update = vi.fn().mockResolvedValue(row);
+  render(
+    <TariffEditDialog
+      row={row}
+      plans={plans}
+      client={{ ...adminTariffApi, update }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+      onShowSeats={vi.fn()}
+    />
+  );
+  return update;
+}
+
+describe('changing a plan', () => {
+  it('offers the days the change adds, and writes them down with the sum', async () => {
+    const update = edit();
+    put('Last day', '2031-12-31');
+    await waitFor(() => expect(field('Paid until').value).toBe('2031-12-31'));
+    expect(field('Paid from').value).toBe('2030-12-31');
+    // A term may have begun before today, and it ends after it begins.
+    expect(field('Paid from').min).toBe('');
+    expect(field('Paid until').min).toBe('2031-01-01');
+
+    put('Payment amount, $', '200');
+    fireEvent.click(button('Save'));
+    await waitFor(() => expect(recorded()).toHaveLength(1));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ endsOn: '2031-12-31' }));
+    expect(recorded()[0]![1]).toEqual({
+      p_tariff: 'tariff',
+      p_amount: 200,
+      p_paid_on: '2030-06-15',
+      p_note: null,
+      p_from: '2030-12-31',
+      p_until: '2031-12-31'
+    });
+  });
+
+  it('does not take the money before the days for what is chosen now are known', async () => {
+    edit();
+    await waitFor(() => expect(field('Paid until').value).toBe('2030-12-31'));
+    put('Payment amount, $', '200');
+    expect(button('Save').disabled).toBe(true); // from and until are one day here
+    put('Last day', '2031-12-31');
+    expect(button('Save').disabled).toBe(true);
+    await waitFor(() => expect(button('Save').disabled).toBe(false));
+  });
+
+  it('keeps the day the administrator put, and asks again for the other one', async () => {
+    edit();
+    await waitFor(() => expect(field('Paid from').value).toBe('2030-12-31'));
+    put('Paid from', '2030-07-01');
+    put('Last day', '2031-03-31');
+    await waitFor(() => expect(field('Paid until').value).toBe('2031-03-31'));
+    expect(field('Paid from').value).toBe('2030-07-01');
+  });
+
+  it('asks about another plan as a change', async () => {
+    edit();
+    await waitFor(() => expect(field('Paid from').value).toBe('2030-12-31'));
+    expect(rpc).toHaveBeenLastCalledWith('admin_tariff_payment_days', {
+      p_tariff: 'tariff',
+      p_ends_on: '2030-12-31',
+      p_changed: false
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Plan|Team/u }));
+    fireEvent.click(await screen.findByRole('option', { name: /Solo/u }));
+    await waitFor(() => expect(field('Paid from').value).toBe('2030-06-15'));
+  });
+
+  it('without an answer saves the plan, and the money only with two days put by hand', async () => {
+    offer = () => {
+      throw new Error('offline');
+    };
+    edit();
+    await waitFor(() => expect(rpc).toHaveBeenCalled());
+    expect(button('Save').disabled).toBe(false);
+    put('Payment amount, $', '20');
+    expect(button('Save').disabled).toBe(true);
+    put('Paid from', '2030-07-01');
+    put('Paid until', '2030-08-01');
+    expect(button('Save').disabled).toBe(false);
+  });
+
+  it('says that the days which go are paid for, and only when they go', async () => {
+    offer = args => ({ days: null, paid: args.p_ends_on < '2030-12-31' ? [PAID] : [] });
+    edit();
+    put('Last day', '2030-09-30');
+    const text = 'A payment of $200 is recorded for 1 January – 31 December';
+    const warning = await screen.findByText(text);
+    expect(warning.closest('[inert]')).toBeNull();
+    put('Last day', '2031-01-31');
+    await waitFor(() => expect(screen.getByText(text).closest('[inert]')).not.toBeNull());
+  });
+});
+
+it('ending a plan says which payment is for the days that go', async () => {
+  offer = () => ({ days: null, paid: [PAID] });
+  const end = vi.fn().mockResolvedValue(row);
+  render(
+    <TariffEndDialog
+      row={row}
+      client={{ ...adminTariffApi, end }}
+      onClose={vi.fn()}
+      onEnded={vi.fn()}
+    />
+  );
+  expect(await screen.findByText(/A payment of \$200 is recorded/u)).toBeTruthy();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('admin_tariff_payment_days', {
+    p_tariff: 'tariff',
+    p_ends_on: '2030-06-15',
+    p_changed: false
+  });
+  expect(recorded()).toHaveLength(0);
+});
+
+it('a new plan is paid from today to its last day', async () => {
+  offer = args => ({ days: { from: '2030-01-31', until: args.p_ends_on }, paid: [] });
+  render(
+    <TariffGrantDialog
+      plans={plans}
+      tariffToday="2030-01-31"
+      prefill={{ email: 'owner@test.invalid', source: 'manual' }}
+      requests={[]}
+      client={{
+        ...adminTariffApi,
+        grant: vi.fn().mockResolvedValue({ ...row, id: 'new' }),
+        pendingGrant: vi.fn().mockResolvedValue(null),
+        searchUsers: undefined,
+        listOwnerSpaces: vi.fn().mockResolvedValue([]),
+        preview: vi.fn().mockResolvedValue(null)
+      }}
+      onClose={vi.fn()}
+      onGranted={vi.fn()}
+    />
+  );
+  await waitFor(() => expect(field('Paid until').value).toBe('2030-03-07'));
+  put('Payment amount, $', '20');
+  fireEvent.click(button('Grant until 7 March'));
+  await waitFor(() => expect(recorded()).toHaveLength(1));
+  expect(rpc).toHaveBeenCalledWith(
+    'admin_tariff_payment_days',
+    expect.objectContaining({ p_tariff: null })
+  );
+  expect(recorded()[0]![1]).toMatchObject({
+    p_tariff: 'new',
+    p_from: '2030-01-31',
+    p_until: '2030-03-07'
+  });
+});

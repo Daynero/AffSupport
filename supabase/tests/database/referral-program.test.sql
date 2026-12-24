@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(74);
+select plan(80);
 
 insert into auth.users (id, aud, role, email, email_confirmed_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data, created_at) values
   ('93600000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'ref-admin@test.invalid', now(), now(), '{}', '{}', now()),
@@ -143,6 +143,23 @@ select is((public.admin_void_tariff_payment((select id from public.tariff_paymen
 select set_config('request.jwt.claim.sub', '93600000-0000-4000-8000-000000000002', true);
 select is((public.my_referrals() -> 'totals' ->> 'pending')::numeric, 1.52, 'the voided amount is gone from the cabinet');
 
+-- The days a payment is for ----------------------------------------------------------------------
+select set_config('request.jwt.claim.sub', '93600000-0000-4000-8000-000000000001', true);
+select is(public.admin_tariff_payment_days((select id from public.space_tariffs where lower(owner_email::text) = 'ref-o@test.invalid'),
+    private.kyiv_today() + 330) -> 'days',
+  jsonb_build_object('from', (private.kyiv_today() + 300)::text, 'until', (private.kyiv_today() + 330)::text),
+  'the days a longer plan adds are offered');
+select throws_ok($$select public.admin_record_tariff_payment(
+  (select id from public.space_tariffs where lower(owner_email::text) = 'ref-o@test.invalid'), 30, private.kyiv_today(), null, private.kyiv_today())$$,
+  '22023', 'INVALID_INPUT', 'one day without the other is refused');
+select lives_ok($$select public.admin_record_tariff_payment(
+  (select id from public.space_tariffs where lower(owner_email::text) = 'ref-o@test.invalid'), 30, private.kyiv_today(), null,
+  private.kyiv_today() + 100, private.kyiv_today() + 200)$$, 'a payment with its days');
+select is(public.admin_tariff_payment_days((select id from public.space_tariffs where lower(owner_email::text) = 'ref-o@test.invalid'),
+    private.kyiv_today() + 150) -> 'paid' @> jsonb_build_array(jsonb_build_object('amountUsd', 30,
+    'from', (private.kyiv_today() + 100)::text, 'until', (private.kyiv_today() + 200)::text)), true,
+  'and it is named when the plan is to end sooner');
+
 -- The administrator's list -----------------------------------------------------------------------
 select set_config('request.jwt.claim.sub', '93600000-0000-4000-8000-000000000001', true);
 select is((public.admin_list_referrals() -> 'referrers' -> 0 ->> 'confirmed')::numeric, 1.52, 'the referrer''s balance');
@@ -153,8 +170,11 @@ select is((public.admin_list_referrals() -> 'byOwner' -> 0 ->> 'referrerName') i
 select set_config('request.jwt.claim.sub', '93600000-0000-4000-8000-000000000002', true);
 select throws_ok($$select public.admin_record_tariff_payment(gen_random_uuid(), 10, private.kyiv_today(), null)$$, '42501',
   'PERMISSION_DENIED', 'a person cannot record a payment');
+select throws_ok($$select public.admin_tariff_payment_days()$$, '42501', 'PERMISSION_DENIED', 'a person is not told the days of a payment');
 select throws_ok($$select public.admin_void_tariff_payment(gen_random_uuid())$$, '42501', 'PERMISSION_DENIED', 'a person cannot void');
 select throws_ok($$select public.admin_list_referrals()$$, '42501', 'PERMISSION_DENIED', 'a person cannot list everyone');
+select is((select count(*)::integer from unnest(array['anon', 'authenticated']) as r
+  where has_function_privilege(r, 'private.close_student_code()', 'execute')), 0, 'the trigger of a school''s code is nobody''s to call');
 set local role authenticated;
 select throws_ok($$select count(*) from public.referral_accruals$$, '42501', null, 'accruals are not readable directly');
 select throws_ok($$select count(*) from public.tariff_payments$$, '42501', null, 'payments are not readable directly');

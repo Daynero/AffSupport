@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AdminTariffRow } from '@video-compressor/shared';
+import { adminReferralsApi, type AdminPaidDays } from '../../api/referrals';
 import type { AdminTariffClient } from '../../api/team';
 import { Alert, Button, Modal } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
 import { pluralForm } from '../../team/tariffs/format';
-import { peopleOnSeats } from './tariffModel';
+import { PaidDaysWarning } from './PaymentField';
+import { kyivToday, peopleOnSeats } from './tariffModel';
 
 /**
  * «Відкликати» (034, US3.3, FR-015) — two ways, both named for what they do:
@@ -29,6 +31,25 @@ export function TariffEndDialog({
   const [error, setError] = useState<string | null>(null);
   const waiting = row.state === 'pending' || row.state === 'pending_expired';
   const people = peopleOnSeats(row);
+  const [paid, setPaid] = useState<AdminPaidDays[]>([]);
+  useEffect(() => {
+    let active = true;
+    void adminReferralsApi
+      .paymentDays({
+        tariffId: row.id,
+        endsOn: row.tariffToday ?? kyivToday(),
+        changed: false
+      })
+      .then(
+        answer => {
+          if (active) setPaid(answer.paid);
+        },
+        () => undefined
+      );
+    return () => {
+      active = false;
+    };
+  }, [row.id, row.tariffToday]);
 
   const end = async (now: boolean) => {
     setBusy(now ? 'now' : 'today');
@@ -118,6 +139,7 @@ export function TariffEndDialog({
           </>
         )}
         {waiting && <p className="prose">{t('adminTariffCancelGrantBody')}</p>}
+        <PaidDaysWarning paid={paid} tariffToday={row.tariffToday} />
         {error && (
           <Alert color="error" live="alert">
             {error}
