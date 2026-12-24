@@ -196,6 +196,20 @@ describe('what a link gives', () => {
     expect((await row(file.copy))!.state).toBe('purge_pending');
   });
 
+  it('says when it gives the former content, and never gives one that nobody could open', async () => {
+    const good = await copied();
+    await replaceWith(good.material, await object());
+    expect(await open(good.token)).toMatchObject({ state: 'ready', former: true });
+    await finish((await claim())!, 'copy', 980);
+    expect(await open(good.token)).toMatchObject({ state: 'ready', former: false });
+
+    const bad = await shared();
+    await finish((await claim())!, 'foreign');
+    expect(await open(bad.token)).toMatchObject({ verdict: 'foreign', former: false });
+    await replaceWith(bad.material, await object());
+    expect(await open(bad.token)).toMatchObject({ state: 'preparing', former: false });
+  });
+
   it('is «later» after failing again and again', async () => {
     const file = await shared();
     for (let n = 0; n < 5; n += 1) {
@@ -316,6 +330,36 @@ describe('closing and deleting', () => {
     expect(await claim()).toBeNull();
     await lifecycle('active');
     expect(await claim()).toMatchObject({ objectId: file.id });
+  });
+
+  it('does not put files back from the trash before the one somebody waits for', async () => {
+    const back = await shared();
+    await db.root(
+      "update private.space_share_files set priority=2,queued_at=now()-interval '1 day'"
+    );
+    await db.root(
+      "update public.team_materials set lifecycle='trashed',trashed_at=now() where id=$1",
+      [back.material]
+    );
+    await db.root(
+      "update public.team_materials set lifecycle='active',trashed_at=null where id=$1",
+      [back.material]
+    );
+    const wanted = await shared();
+    expect((await claim())!.objectId).toBe(wanted.id);
+    expect((await claim())!.objectId).toBe(back.id);
+  });
+
+  it('is let go by the tick when closing found the file busy', async () => {
+    const file = await copied();
+    // What closing leaves behind when somebody else holds the object: the row and the copy.
+    await db.root('set session_replication_role = replica');
+    await close(file.material);
+    await db.root('set session_replication_role = origin');
+    expect((await row(file.copy))?.state).toBe('committed');
+    await db.root('select private.space_share_tick()');
+    expect((await row(file.copy))?.state).toBe('purge_pending');
+    expect((await row(file.key))?.state).toBe('committed');
   });
 
   it('drops the work of an original deleted meanwhile', async () => {

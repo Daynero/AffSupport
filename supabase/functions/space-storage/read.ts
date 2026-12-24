@@ -192,13 +192,14 @@ export async function issueShareLink(
       throw new TeamFunctionError('STORAGE_UNAVAILABLE');
     const pause = deps.pause ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
     for (let waited = 0; ; waited += SHARE_LOOK_MS) {
-      const target = parseSpaceShareRows(
-        JSON.stringify(await deps.rpc('service_space_share_open', { p_token: token }))
-      );
+      const rows = await deps.rpc('service_space_share_open', { p_token: token });
+      const target = parseSpaceShareRows(JSON.stringify(rows));
       // Closed or deleted this very moment.
       if (!target) throw new TeamFunctionError('NOT_FOUND');
       if (target.state === 'later') throw new TeamFunctionError('STORAGE_UNAVAILABLE');
-      if (target.state === 'ready') {
+      // What the file held before opens meanwhile, but says nothing about what it holds now.
+      const former = (rows as { former?: boolean }[])[0]?.former === true;
+      if (target.state === 'ready' && !former) {
         // Its bytes are not what its name says: the address would answer 415 to everybody.
         if (isShareRefused(target.verdict, target.fileName, target.contentType ?? ''))
           throw new TeamFunctionError('UNSUPPORTED_MEDIA', { retryable: false });

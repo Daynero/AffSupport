@@ -7500,6 +7500,7 @@ drop trigger if exists space_share_links_gone on public.space_share_links;
 drop trigger if exists space_share_content_changed on public.team_materials;
 drop trigger if exists space_share_content_gone on public.team_materials;
 drop trigger if exists space_share_file_restored on public.team_materials;
+update public.space_share_links set previous_object_id = null where previous_object_id is not null;
 delete from private.space_share_files;
 with gone as (
   update public.space_objects set state = 'purge_pending'

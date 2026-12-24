@@ -110,6 +110,18 @@ describe('the server', () => {
     }
   });
 
+  it('does not judge a file just replaced by what it held before', async () => {
+    const former = (verdict: string) =>
+      row('ready', verdict).map(one => ({ ...one, former: true }));
+    // It was refused, and what replaced it opens.
+    const better = ask([former('foreign'), row('ready')]);
+    expect(await better.result).toEqual({ url: URL_READY });
+    // It opened, and what replaced it will answer 415 to everybody.
+    const worse = ask([former('copy'), row('ready', 'foreign')]);
+    await expect(worse.result).rejects.toMatchObject({ code: 'UNSUPPORTED_MEDIA' });
+    expect(await ask([former('copy')]).result).toEqual({ preparing: true });
+  });
+
   it('says so when the file fails again and again, or the link was closed meanwhile', async () => {
     await expect(ask([row('later')]).result).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
     await expect(ask([row('preparing'), []]).result).rejects.toMatchObject({ code: 'NOT_FOUND' });
