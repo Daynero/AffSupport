@@ -341,6 +341,12 @@ const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
 // it on 2026-12-24 for the lazy part only: what is over and up to 384 B for a build's own spread.
 // The first screen got no new room: 734 174 B, inside what it had.
 const FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE = 2_470;
+// small-fixes-24, 2026-12-24: menus, tips, dialogs and toasts seen on the full screen, a picture held
+// over a tool, and the picture on a landing's card in the Studio (232 B of it). No new dependency.
+// MEASURED in CI, gzip, both trees in one job: 2b903ea30 -> 71eff78ac, +944 B; over the ratchets by
+// 384 B of shared code and 620 B of the total. The orchestrator (t10k) allowed 850 B on 2026-12-24:
+// the 620 that are over and 230 for a build's own spread.
+const FEATURE_SMALL_FIXES_24_ALLOWANCE = 850;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -805,6 +811,7 @@ describeRequiring(
         FEATURE_099_LAZY_ALLOWANCE +
         FEATURE_099_FIRST_SCREEN_ALLOWANCE +
         FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+        FEATURE_SMALL_FIXES_24_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -978,6 +985,7 @@ describeRequiring(
             FEATURE_099_LAZY_ALLOWANCE +
             FEATURE_099_FIRST_SCREEN_ALLOWANCE +
             FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+            FEATURE_SMALL_FIXES_24_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1060,6 +1068,7 @@ describeRequiring(
             FEATURE_099_LAZY_ALLOWANCE +
             FEATURE_099_FIRST_SCREEN_ALLOWANCE +
             FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+            FEATURE_SMALL_FIXES_24_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1108,6 +1117,7 @@ describeRequiring(
         FEATURE_099_LAZY_ALLOWANCE +
         FEATURE_099_FIRST_SCREEN_ALLOWANCE +
         FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+        FEATURE_SMALL_FIXES_24_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(
