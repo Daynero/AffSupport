@@ -302,14 +302,16 @@ final class FakeSpace: Transport {
     let now = clock()
     let files = lost.reduce(0) { $0 + $1.files }
     let party = thrown.filter { id, one in
-      state(id) == "trashed" && (one.group == group || !one.isConfirmed && now.timeIntervalSince(one.at) < 600)
+      state(id) == "trashed" && !one.isConfirmed && now.timeIntervalSince(one.at) < 600
     }.reduce(0) { $0 + $1.value.files }
-    let confirmed = body["confirmed"] as? Int
-    if Deletions.isMany(files + party, of: live().count + party), confirmed ?? 0 < files + party {
+    // Fewer than ten are never many, and so to agree to them agrees to nothing.
+    let confirmed = body["confirmed"] as? Int ?? 0
+    let isAgreed = confirmed >= max(files + party, 10)
+    if !isAgreed, Deletions.isMany(files + party, of: live().count + party) {
       return .refused(409, "CONFIRM_MANY", ["files": files + party])
     }
-    if confirmed != nil { for id in thrown.keys { thrown[id]!.isConfirmed = true } }
-    for one in lost { thrown[one.top] = Thrown(group: group, files: one.files, at: now, isConfirmed: confirmed != nil) }
+    if isAgreed { for id in thrown.keys { thrown[id]!.isConfirmed = true } }
+    for one in lost { thrown[one.top] = Thrown(group: group, files: one.files, at: now, isConfirmed: isAgreed) }
     let used = launches.sorted { $0.key < $1.key }.compactMap { name, files -> Fields? in
       let items = ids.filter { files.contains($0) }
       return items.isEmpty ? nil : ["kind": "launch", "id": name, "name": name, "items": items]

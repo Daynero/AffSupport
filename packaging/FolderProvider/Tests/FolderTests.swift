@@ -234,7 +234,7 @@ private func newTests() {
   test("a file that is still written does not come") { place in
     let desk = try await Desk(place)
     // The program has it open and is silent for longer than ten seconds: the system brings an old copy.
-    let live = try desk.lies("a.mp4", String(repeating: "x", count: 16))
+    let live = try desk.lies("a.mp4", String(repeating: "x", count: 16), changed: start)
     let old = try desk.file("x", changed: start.addingTimeInterval(-60))
     desk.clock.now = start.addingTimeInterval(15)
     try same(try await desk.add("a.mp4", old), .trouble(.unfinished))
@@ -245,6 +245,54 @@ private func newTests() {
     try same(try desk.folder.board.state().problems, [], "no error at the file")
     try same(try shown(try await desk.add("a.mp4", live)).contentV, try FileContent(of: live).id)
     try same(try desk.folder.outbox.unfinished(), [])
+  }
+  test("a copy that has lost its time goes after a minute") { place in
+    let desk = try await Desk(place)
+    _ = try desk.lies("a.mp4", "whole", changed: start)
+    let copy = try desk.file("whole", changed: start.addingTimeInterval(-3600))
+    // The system asks whenever it is told that it may.
+    var last = start
+    for _ in 0..<9 {
+      if case .item = try await desk.add("a.mp4", copy) { break }
+      try same(desk.space.count("/uploads"), 0)
+      guard let again = try await desk.folder.settle().again else { throw Broken(description: "forgotten") }
+      (last, desk.clock.now) = (desk.clock.now, again)
+    }
+    try same(desk.space.live().count, 1)
+    try check(last < start.addingTimeInterval(60), "it could have gone before")
+    try check(desk.clock.now >= start.addingTimeInterval(60), "too early")
+    try check(desk.clock.now <= start.addingTimeInterval(120), "too late")
+  }
+  test("a file that stays open is named in the window after ten minutes") { place in
+    let desk = try await Desk(place, [row("f", name: "old.mp4")])
+    try desk.folder.outbox.setBase(of: "f", to: "v1")
+    func said() throws -> [String] {
+      try desk.folder.board.state().problems.map { "\($0.name) \($0.code)" }.sorted()
+    }
+    let half = try desk.file("half")
+    desk.live["f"] = try desk.lies("a.mp4", "half and more", changed: start)
+    try same(try await desk.add("a.mp4", half), .trouble(.unfinished))
+    try same(try await desk.edit("f", file: half), .trouble(.unfinished))
+    // It grows all the time.
+    desk.clock.now = start.addingTimeInterval(599)
+    let live = try desk.lies("a.mp4", "half and much more", changed: desk.clock.now)
+    try same(try await desk.add("a.mp4", half), .trouble(.unfinished))
+    _ = try await desk.folder.settle()
+    try same(try said(), [])
+    try await desk.open()
+    desk.clock.now = start.addingTimeInterval(600)
+    _ = try await desk.folder.settle()
+    try same(try said(), ["a.mp4 STILL_OPEN", "old.mp4 STILL_OPEN"])
+    for kind in Board.Kind.allCases { try same(try desk.folder.board.event(kind), nil, "no notice") }
+    // It is closed, and now it waits for something else.
+    desk.clock.now = start.addingTimeInterval(620)
+    desk.space.lose = cut
+    try same(try await desk.add("a.mp4", live), .trouble(.unreachable))
+    try same(try said(), ["old.mp4 STILL_OPEN"])
+    // The other one is no longer there.
+    desk.live["f"] = nil
+    _ = try await desk.folder.settle()
+    try same(try said(), [])
   }
   test("ten seconds without a change finish a file") { place in
     let desk = try await Desk(place, [row("f")])
@@ -308,6 +356,7 @@ private func newTests() {
     try same(try await desk.add("a.mp4", live), .trouble(.unfinished))
     desk.clock.now = start.addingTimeInterval(-day)
     try same(try await desk.add("a.mp4", live), .trouble(.unfinished))
+    try same(try desk.folder.outbox.unfinished().map(\.asked), [desk.clock.now])
     desk.clock.now = start.addingTimeInterval(10 - day)
     _ = try shown(try await desk.add("a.mp4", live))
   }
@@ -377,6 +426,13 @@ private func changeTests() {
     try same(try shown(try await desk.edit("new", name: "a.mp4", parent: "root")).name, "a.mp4")
     try same(desk.space.state("old"), "trashed")
     try same(try desk.folder.board.event(.replaced), nil)
+  }
+  test("a file waits as long as the server may take for the one it replaces") { place in
+    let desk = try await Desk(place, [row("old", name: "a.mp4"), row("new", name: "b.mp4")])
+    try await desk.remove(["old"], .erase)
+    let done = desk.clock.now.addingTimeInterval(40)
+    desk.meanwhile = { if desk.clock.now >= done { _ = try await desk.folder.settle() } }
+    try same(try shown(try await desk.edit("new", name: "a.mp4", parent: "root")).name, "a.mp4")
   }
   test("a new file in the place of the video of a catalogue is told about once") { place in
     let rows = [
@@ -681,6 +737,68 @@ private func questionTests() {
     try same(left.map(\.until), [until])
     try same(desk.space.live().count, 150)
     try same(try desk.folder.deletions.entries(), [:])
+  }
+  test("fewer than ten agreed to still count for the server") { place in
+    let desk = try await Desk(place, files(30))
+    try await desk.remove(ids(0..<10))
+    try await desk.settle()
+    try same(try desk.question().files, 10)
+    for id in ids(0..<3) { desk.space.change(id, ["state": "trashed"]) }
+    try await desk.hear()
+    try await desk.settle()
+    try same(try desk.question().files, 7)
+    try await desk.answer(.delete)
+    try same(desk.space.live().count, 20)
+    // Three are few here, and with those seven they are ten there.
+    try await desk.remove(ids(10..<13))
+    try await desk.settle()
+    try same(try desk.question().files, 10)
+    try same(desk.space.live().count, 20)
+    try await desk.answer(.delete)
+    try same(desk.space.live().count, 17)
+    // Now all of it is agreed to, and the count begins at nothing on both sides.
+    try await desk.remove(ids(13..<16))
+    try await desk.settle()
+    try same(try desk.folder.board.state().questions, [])
+    try same(desk.space.live().count, 14)
+  }
+  test("the server has forty seconds for the trash, and thirty for everything else") { place in
+    let desk = try await Desk(place, files(200))
+    try await desk.remove(["f0"])
+    try await desk.settle()
+    _ = try shown(try await desk.edit("f0", parent: "root"))
+    _ = try shown(try await desk.add("films", nil, .folder))
+    let patience = Dictionary(desk.space.asked.map { ($0.path, $0.request.timeoutInterval) }) { one, _ in one }
+    for (path, time) in ["/items/trash": 40, "/items/restore": 40, "/folders": 30, "/changes": 30] as [String: Double] {
+      try same(patience[path], time, path)
+    }
+  }
+  test("what the server was too slow for is repeated as it was, ten times") { place in
+    let desk = try await Desk(place, files(200))
+    func bodies(_ path: String) -> [Data?] { desk.space.asked.filter { $0.path == path }.map(\.request.httpBody) }
+    let slow = FakeServer.Answer.refused(500, "INTERNAL")
+    desk.space.instead = ["/items/trash": Array(repeating: slow, count: 10)]
+    try await desk.remove(["f0"])
+    for _ in 0..<20 {
+      if try !desk.folder.board.state().problems.isEmpty { break }
+      desk.clock.sleep(60)
+      try await desk.settle()
+    }
+    try same(bodies("/items/trash").count, 10)
+    try same(try desk.folder.board.state().problems.map(\.code), ["INTERNAL"])
+    try check(desk.isLive(["f0"]))
+    desk.clock.sleep(Outbox.hour)
+    try await desk.settle()
+    try same(desk.space.state("f0"), "trashed")
+    try same(bodies("/items/trash").count, 11)
+    try same(Set(bodies("/items/trash")).count, 1)
+    try await desk.remove(["f0"])
+    try same(try desk.folder.board.state().problems, [])
+    // ⌘Z is one call of the system, and it hears nothing before it is over.
+    desk.space.instead = ["/items/restore": [slow, slow, slow]]
+    try same(try shown(try await desk.edit("f0", parent: "root")).state, .active)
+    try same(bodies("/items/restore").count, 4)
+    try same(Set(bodies("/items/restore")).count, 1)
   }
   test("a question of the server is asked with its number") { place in
     let desk = try await Desk(place, files(9))

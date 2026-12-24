@@ -64,8 +64,9 @@ final class SpaceFolder {
     var home: (parent: String, name: String)
   }
 
-  /// How long a file waits for the one it replaces to go, before it takes another name.
-  static let courtesy: TimeInterval = 10
+  /// How long a file waits for the one it replaces to go, before it takes another name: the quiet that ends a
+  /// deletion, and the longest answer to it.
+  static let courtesy = Deletions.quiet + SpaceFolderClient.longPatience
   static let look: TimeInterval = 0.25
   /// The trash of Soty keeps a file so long.
   static let trash: TimeInterval = 7 * 86_400
@@ -312,6 +313,7 @@ final class SpaceFolder {
         guard let look = await self.look(at: file.item, in: file.parent, named: file.name) else {
           // It is not there any more, or under another name: the system knows.
           try self.outbox.unwatch(file.item)
+          try self.stillOpen(file, false)
           settled.isNews = true
           continue
         }
@@ -321,6 +323,7 @@ final class SpaceFolder {
           settled.isNews = true
         }
         try self.outbox.watch(file)
+        if now.timeIntervalSince(file.asked) >= Unfinished.silence { try self.stillOpen(file, true) }
         later(file.next)
       }
       func decide(send: Bool) async throws -> Bool {
@@ -407,7 +410,12 @@ final class SpaceFolder {
         refused = refusal?.refused ?? []
         try await journal.catchUp()
         for item in part.items { why[item.id] = Reason(refusal?.code) }
-      case .told(let code, let again): return try wait(for: ids, until: again, code)
+      case .told(let code, let again):
+        if let id = ids.first, code != nil || again == nil {
+          // The person must not wonder why nothing goes.
+          try trouble(at: id, mirror.item(id)?.name ?? "", code ?? "UNKNOWN")
+        }
+        return try wait(for: ids, until: again ?? world.clock().addingTimeInterval(Outbox.hour))
       case .later(let date): return try wait(for: ids, until: date)
       case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
       }
@@ -467,13 +475,8 @@ final class SpaceFolder {
     try deletions.finish(question, now: world.clock())
     return nil
   }
-  /// `code`: the server answers with something nobody expects here, and the person must not wonder why nothing goes.
-  private func wait(for ids: [String], until date: Date?, _ code: String? = nil) throws -> Date {
+  private func wait(for ids: [String], until date: Date) throws -> Date {
     try outbox.waited(ids)
-    guard let date else {
-      if let id = ids.first { try trouble(at: id, mirror.item(id)?.name ?? "", code ?? "UNKNOWN") }
-      return world.clock().addingTimeInterval(Outbox.hour)
-    }
     return date
   }
 
@@ -677,7 +680,7 @@ final class SpaceFolder {
     let now = world.clock()
     guard let given = Stillness.Look(file) else { throw ContentId.Failure.fileChanged }
     let live = await look(at: item, in: parent, named: name)
-    var watched = Unfinished(item: item, parent: parent, name: name, look: live ?? given, since: now)
+    var watched = Unfinished(item: item, parent: parent, name: name, look: live ?? given, since: now, asked: now)
     let known = try outbox.unfinished().first { $0.item == item && $0.parent == parent && $0.name == name }
     if let known {
       watched = known
@@ -690,7 +693,19 @@ final class SpaceFolder {
     }
     let content = try FileContent(of: file)
     try outbox.unwatch(item)
+    try stillOpen(watched, false)
     return content
+  }
+  /// Only the window of the folder says it, and no notice: the file leaves by itself when its program closes it.
+  private func stillOpen(_ file: Unfinished, _ isOpen: Bool) throws {
+    let name = try file.name.isEmpty ? mirror.item(file.item)?.name ?? "" : file.name
+    let now = world.clock().timeIntervalSince1970
+    try board.change { state in
+      let isSaid = state.problems.contains { $0.item == file.item && $0.code == "STILL_OPEN" }
+      if isSaid == isOpen { return }
+      state.problems.removeAll { $0.item == file.item }
+      if isOpen { state.problems.append(.init(item: file.item, name: name, code: "STILL_OPEN", at: now)) }
+    }
   }
   /// The file as it lies in the folder now.
   private func look(at item: String, in parent: String?, named name: String) async -> Stillness.Look? {

@@ -167,6 +167,10 @@ private func appTests() {
     let megabyte: Int64 = 1 << 20
     try check(!isFinished(look(megabyte, -60), look(16 * megabyte, 0), at: 15), "the program has it open")
     try check(!isFinished(look(megabyte, -60), look(megabyte, -30), at: 15), "written over")
+    // The copy has another time for good. After a minute it goes all the same, and only when it is as large.
+    try check(!isFinished(look(megabyte, -60), look(megabyte, 0), at: 59))
+    try check(isFinished(look(megabyte, -60), look(megabyte, 0), at: 60))
+    try check(!isFinished(look(megabyte - 1, 0), look(megabyte, 0), at: 3600))
     try check(!isFinished(look(megabyte, 0), look(megabyte, 0), at: 9))
     try check(isFinished(look(megabyte, 0), look(megabyte, 0), at: 10))
     try check(isFinished(look(megabyte, 0), look(megabyte, 0.0001), at: 11), "the last digits of a time")

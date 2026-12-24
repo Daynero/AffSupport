@@ -403,8 +403,8 @@
     "file": "Client.swift",
     "edits": [
       {
-        "find": "-> SpaceChange {\n    try read(await authorized(\"POST\", intent.route.rawValue, body: intent.body))",
-        "replace": "-> SpaceChange {\n    let fields = try JSONSerialization.jsonObject(with: intent.body)\n    let body = try JSONSerialization.data(withJSONObject: fields, options: .prettyPrinted)\n    return try read(await authorized(\"POST\", intent.route.rawValue, body: body))"
+        "find": "    return try read(\n      await authorized(\"POST\", intent.route.rawValue, body: intent.body, patience: isLong ? Self.longPatience : 30))\n",
+        "replace": "    let fields = try JSONSerialization.jsonObject(with: intent.body)\n    let body = try JSONSerialization.data(withJSONObject: fields, options: .prettyPrinted)\n    return try read(\n      await authorized(\"POST\", intent.route.rawValue, body: body, patience: isLong ? Self.longPatience : 30))\n"
       }
     ],
     "tests": ["the request of an intent goes out byte for byte"]
@@ -419,6 +419,39 @@
       }
     ],
     "tests": ["the whole computer is checked without a token in the header"]
+  },
+  {
+    "rule": "The trash has more time than the rest",
+    "file": "Client.swift",
+    "edits": [
+      {
+        "find": "patience: isLong ? Self.longPatience : 30",
+        "replace": "patience: 30"
+      }
+    ],
+    "tests": ["the server has forty seconds for the trash, and thirty for everything else"]
+  },
+  {
+    "rule": "Only the trash has more time",
+    "file": "Client.swift",
+    "edits": [
+      {
+        "find": "    let isLong = [.trash, .restore].contains(intent.route)\n",
+        "replace": "    let isLong = true\n"
+      }
+    ],
+    "tests": ["the server has forty seconds for the trash, and thirty for everything else"]
+  },
+  {
+    "rule": "Longer than the thirty seconds of the server",
+    "file": "Client.swift",
+    "edits": [
+      {
+        "find": "  static let longPatience: TimeInterval = 40\n",
+        "replace": "  static let longPatience: TimeInterval = 30\n"
+      }
+    ],
+    "tests": ["the server has forty seconds for the trash, and thirty for everything else"]
   },
   {
     "rule": "Names are compared in one form",
@@ -1125,7 +1158,8 @@
     "tests": [
       "bulk 4: the question is about those that are left",
       "a colleague's file in the deleted folder is asked about",
-      "the server's count is asked about and sent back, and there is no third question"
+      "the server's count is asked about and sent back, and there is no third question",
+      "fewer than ten agreed to still count for the server"
     ]
   },
   {
@@ -1907,7 +1941,7 @@
     "file": "Stillness.swift",
     "edits": [
       {
-        "find": "    if let live, !live.isSame(as: given) { return false }\n",
+        "find": "    if let live, !live.isSame(as: given) {\n      return live.size == given.size && isStill(live, since: since, now: now, for: enough)\n    }\n",
         "replace": ""
       }
     ],
@@ -1949,8 +1983,8 @@
     "file": "Stillness.swift",
     "edits": [
       {
-        "find": "Bool { now >= quietAt(look, since: since) }",
-        "replace": "Bool { now > quietAt(look, since: since) }"
+        "find": "now >= quietAt(look, since: since, for: time)",
+        "replace": "now > quietAt(look, since: since, for: time)"
       }
     ],
     "tests": [
@@ -1963,8 +1997,8 @@
     "file": "Stillness.swift",
     "edits": [
       {
-        "find": "    (look.changed <= since ? look.changed : since).addingTimeInterval(still)\n",
-        "replace": "    look.changed.addingTimeInterval(still)\n"
+        "find": "    (look.changed <= since ? look.changed : since).addingTimeInterval(time)\n",
+        "replace": "    look.changed.addingTimeInterval(time)\n"
       }
     ],
     "tests": [
@@ -2021,11 +2055,94 @@
     "file": "Stillness.swift",
     "edits": [
       {
-        "find": "      Int(file.look.size), file.look.changed.timeIntervalSince1970, file.since.timeIntervalSince1970, file.rings,\n",
-        "replace": "      Int(file.look.size), file.look.changed.timeIntervalSince1970, 0.0, file.rings,\n"
+        "find": "file.look.changed.timeIntervalSince1970, file.since.timeIntervalSince1970,\n",
+        "replace": "file.look.changed.timeIntervalSince1970, 0.0,\n"
       }
     ],
     "tests": ["the system is told when a file is finished, also after a restart"]
+  },
+  {
+    "rule": "A copy that has lost its time goes all the same",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "return live.size == given.size && isStill(live, since: since, now: now, for: enough)",
+        "replace": "return false"
+      }
+    ],
+    "tests": [
+      "a file is finished when the copy is the file and it is quiet",
+      "a copy that has lost its time goes after a minute"
+    ]
+  },
+  {
+    "rule": "But only after a minute",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "  static let enough: TimeInterval = 60\n",
+        "replace": "  static let enough: TimeInterval = 40\n"
+      }
+    ],
+    "tests": [
+      "a file is finished when the copy is the file and it is quiet",
+      "a copy that has lost its time goes after a minute"
+    ]
+  },
+  {
+    "rule": "And only when it is as large as the file",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "return live.size == given.size && isStill(",
+        "replace": "return isStill("
+      }
+    ],
+    "tests": ["a file is finished when the copy is the file and it is quiet"]
+  },
+  {
+    "rule": "The ten minutes of an open file count from the first call",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "    (look, since, rings, rung) = (now, time, 0, .distantPast)\n",
+        "replace": "    (look, since, asked, rings, rung) = (now, time, time, 0, .distantPast)\n"
+      }
+    ],
+    "tests": ["a file that stays open is named in the window after ten minutes"]
+  },
+  {
+    "rule": "The first call is on the disk",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "      file.asked.timeIntervalSince1970, file.rings,",
+        "replace": "      file.since.timeIntervalSince1970, file.rings,"
+      }
+    ],
+    "tests": ["a file that stays open is named in the window after ten minutes"]
+  },
+  {
+    "rule": "After the clock was set back they count from there",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "    asked = min(asked, time)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a clock that was set back does not keep a file waiting"]
+  },
+  {
+    "rule": "Nobody hears of an open file before ten minutes",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": "  static let silence: TimeInterval = 600\n",
+        "replace": "  static let silence: TimeInterval = 590\n"
+      }
+    ],
+    "tests": ["a file that stays open is named in the window after ten minutes"]
   },
   {
     "rule": "A file that has to wait is on the list",
@@ -2043,8 +2160,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    let content = try FileContent(of: file)\n    try outbox.unwatch(item)\n    return content\n",
-        "replace": "    return try FileContent(of: file)\n"
+        "find": "    try outbox.unwatch(item)\n    try stillOpen(watched, false)\n",
+        "replace": "    try stillOpen(watched, false)\n"
       }
     ],
     "tests": ["a file that is still written does not come"]
@@ -2090,8 +2207,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "          try self.outbox.unwatch(file.item)\n          settled.isNews = true\n          continue\n",
-        "replace": "          continue\n"
+        "find": "          try self.outbox.unwatch(file.item)\n          try self.stillOpen(file, false)\n          settled.isNews = true\n          continue\n",
+        "replace": "          try self.stillOpen(file, false)\n          continue\n"
       }
     ],
     "tests": ["the system is told when a file is finished, also after a restart"]
@@ -2838,6 +2955,61 @@
       }
     ],
     "tests": ["what is no longer wanted is let go once an hour, however often the extension starts"]
+  },
+  {
+    "rule": "A file that stays open is named",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try self.stillOpen(file, true)",
+        "replace": "_ = file"
+      }
+    ],
+    "tests": ["a file that stays open is named in the window after ten minutes"]
+  },
+  {
+    "rule": "A closed file is no longer named",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    try stillOpen(watched, false)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that stays open is named in the window after ten minutes"]
+  },
+  {
+    "rule": "Nor is one that is gone",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          try self.stillOpen(file, false)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that stays open is named in the window after ten minutes"]
+  },
+  {
+    "rule": "A file waits as long as the server may take for the old one",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "  static let courtesy = Deletions.quiet + SpaceFolderClient.longPatience\n",
+        "replace": "  static let courtesy: TimeInterval = 10\n"
+      }
+    ],
+    "tests": ["a file waits as long as the server may take for the one it replaces"]
+  },
+  {
+    "rule": "The person hears why a deletion does not go",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let id = ids.first, code != nil || again == nil {",
+        "replace": "let id = ids.first, again == nil {"
+      }
+    ],
+    "tests": ["what the server was too slow for is repeated as it was, ten times"]
   },
   {
     "rule": "Only what comes at once replaces",
