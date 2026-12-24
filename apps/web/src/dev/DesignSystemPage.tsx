@@ -1042,6 +1042,27 @@ function StorageMeterDemo() {
           />
         );
       })}
+      {[0, 20, 100].map(over => {
+        const segments = storageSegments(0.5);
+        const used = segments.reduce((sum, segment) => sum + segment.bytes, 0);
+        return (
+          <StorageMeter
+            key={`own-${over}`}
+            segments={segments}
+            reservedBytes={0}
+            capacityBytes={used}
+            mark={over ? { at: 100 / (100 + over), heat: (over - 10) / 90 } : null}
+            formatBytes={storageBytes}
+            formatShare={storageShare}
+            labels={{
+              name: 'Space storage',
+              summary: `Your files ${storageBytes(used)}`,
+              reserved: 'Being written',
+              ...(over ? { mark: `${over} % above the team’s average` } : {})
+            }}
+          />
+        );
+      })}
       <div className="flex max-w-sm flex-col gap-2">
         <StorageMeter
           compact

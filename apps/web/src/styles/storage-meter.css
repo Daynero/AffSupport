@@ -41,7 +41,75 @@
   color: var(--color-error-text);
 }
 
+/* What the mark means wears the mark: the same line stands before the words and on the bar. */
+.ui-storage-meter-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-end: auto;
+  font-size: var(--text-caption);
+  color: color-mix(
+    in oklab,
+    var(--color-warning-text) calc(var(--storage-heat) * 100%),
+    var(--color-neutral-text-muted)
+  );
+  animation: ui-storage-meter-note-in var(--motion-slow) var(--ease-out-curve) both;
+}
+.ui-storage-meter-note::before {
+  content: '';
+  flex: none;
+  width: calc(var(--space-px) * 2);
+  height: var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-text);
+}
+@keyframes ui-storage-meter-note-in {
+  from {
+    transform: translateY(var(--space-1));
+    opacity: 0;
+  }
+}
+
+.ui-storage-meter-bar {
+  position: relative;
+  /* The mark's layer is slid along the bar and past its end. */
+  overflow-x: clip;
+}
+/* Both are as wide as the bar and slid to the mark: a move is a transform, never a width. */
+.ui-storage-meter-beyond,
+.ui-storage-meter-mark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(calc(var(--storage-mark) * 100%));
+  transition:
+    transform var(--motion-slow) var(--ease-out-curve),
+    opacity var(--motion-slow) var(--ease-out-curve);
+}
+.ui-storage-meter-beyond {
+  background: var(--color-warning-solid);
+  opacity: calc(var(--storage-heat) * 0.8);
+}
+.ui-storage-meter-mark {
+  inset-block: calc(var(--space-1) * -1);
+  opacity: 0;
+}
+.ui-storage-meter[data-marked='true'] .ui-storage-meter-mark {
+  opacity: 1;
+}
+.ui-storage-meter-mark::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--space-px) * -1);
+  width: calc(var(--space-px) * 2);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-text);
+  box-shadow: 0 0 0 var(--space-px) var(--color-neutral-surface);
+}
+
 .ui-storage-meter-track {
+  position: relative;
   display: flex;
   gap: calc(var(--space-px) * 2);
   height: var(--space-3);
@@ -191,8 +259,13 @@ button.ui-storage-meter-item.is-selected {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-storage-meter-track {
+  .ui-storage-meter-track,
+  .ui-storage-meter-note {
     animation: none;
+  }
+  .ui-storage-meter-beyond,
+  .ui-storage-meter-mark {
+    transition: none;
   }
 }
 
@@ -203,6 +276,12 @@ button.ui-storage-meter-item.is-selected {
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
+}
+.space-storage-panel-action {
+  align-self: flex-start;
+}
+.space-storage-flow {
+  display: inline-block;
 }
 .space-storage-panel-note {
   max-width: 70ch;

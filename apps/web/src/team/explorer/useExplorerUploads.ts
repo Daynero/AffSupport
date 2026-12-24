@@ -226,7 +226,7 @@ export function useExplorerUploads({
       if (notice) {
         push({
           tone: notice.level === 'warning' ? 'warning' : 'error',
-          text: `${notice.title}. ${notice.text}`,
+          text: [notice.title, notice.text].filter(Boolean).join('. '),
           ...(notice.level === 'full' ? { sticky: true } : {}),
           action: { label: t('spaceStorageFreeUp'), run: () => openSpaceStorage(teamId) }
         });

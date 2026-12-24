@@ -7,21 +7,16 @@ import type { BackgroundRecoveryStatus } from '../../api/recovery';
 import type { CatalogUpdaterState } from '../../api/team';
 import { ReconnectAction } from '../../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, Popover, Spinner, StorageMeter, uiClasses } from '../../components/ui/index';
+import { Button, Popover, Spinner, uiClasses } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useUpdaterSummary } from '../catalog-updater/CatalogUpdaterChip';
 import { useOptionalBackgroundRender } from '../explorer/BackgroundRenderProvider';
 import { useOptionalLibraryProcessing } from '../library/LibraryProcessingProvider';
 import { ago, chipCopy, StorageChip, type StorageChipClient } from '../storage/StorageChip';
 import { SpaceStorageDialog } from '../storage/SpaceStorageDialog';
+import { StorageScale } from '../storage/StorageScale';
 import { spaceOnR2 } from '../storage/spaceSignals';
-import {
-  STORAGE_CATEGORY_LABEL,
-  STORAGE_LEVEL_LABEL,
-  storageLevelOf,
-  useSpaceStorage,
-  useStorageWords
-} from '../storage/useSpaceStorage';
+import { storageLevelOf, useSpaceStorage, useStorageWords } from '../storage/useSpaceStorage';
 import { useTeam } from '../TeamContext';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { agentActionKind } from '../../lib/agent-mode';
@@ -295,12 +290,12 @@ function HealthPanel({
   const smallButton = uiClasses('button', { color: 'neutral', variant: 'outline', size: 'xs' });
   const storage = useSpaceStorage(props.teamId, { enabled: onR2 });
   const words = useStorageWords();
-  const storageLevel = storageLevelOf(storage.summary);
+  const storageLevel = storageLevelOf(storage.view);
   // 057: an R2 space's storage row is its memory; a full space needs a person.
   const tones: Record<HealthSource, HealthTone> = onR2
     ? {
         ...baseTones,
-        storage: !storage.summary
+        storage: !storage.view
           ? 'idle'
           : storageLevel === 'critical' || storageLevel === 'full'
             ? 'attention'
@@ -311,34 +306,14 @@ function HealthPanel({
   const rows: Record<HealthSource, { status: string; detail?: ReactNode; action?: ReactNode }> = {
     storage: onR2
       ? {
-          status: storage.summary
-            ? words.summaryLine(storage.summary)
-            : t('spaceHealthStorageUnknown'),
-          ...(storage.summary
+          status: storage.view ? words.statusLine(storage.view) : t('spaceHealthStorageUnknown'),
+          ...(storage.view
             ? {
                 detail: (
-                  <StorageMeter
+                  <StorageScale
+                    view={storage.view}
                     summaryHidden
                     className="team-space-health-storage"
-                    level={storageLevel}
-                    segments={storage.summary.segments.map(segment => ({
-                      category: segment.category,
-                      label: t(STORAGE_CATEGORY_LABEL[segment.category]),
-                      bytes: Number(segment.bytes)
-                    }))}
-                    reservedBytes={Number(storage.summary.reservedBytes)}
-                    capacityBytes={Number(storage.summary.capacityBytes)}
-                    formatBytes={words.bytes}
-                    formatShare={words.share}
-                    labels={{
-                      name: t('spaceStorageTitle'),
-                      summary: words.summaryLine(storage.summary),
-                      reserved: t('spaceStorageReserved'),
-                      free: t('spaceStorageFree'),
-                      ...(storageLevel === 'ok'
-                        ? {}
-                        : { level: t(STORAGE_LEVEL_LABEL[storageLevel]) })
-                    }}
                   />
                 )
               }

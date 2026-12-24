@@ -1,5 +1,18 @@
 # Rollback notes
 
+## 20270328100000 — a buyer's own storage
+
+```sql
+drop function if exists public.list_own_space_storage_items(uuid, text, text, text, text, integer);
+drop function if exists public.get_space_storage_view(uuid);
+drop function if exists private.space_authored_files(uuid);
+drop function if exists private.space_storage_group(uuid, uuid);
+drop function if exists private.space_storage_is_own(uuid, uuid);
+```
+
+It only adds functions and keeps no data. The web that calls them goes back first: without them it
+shows no storage scale. `get_space_storage_summary` is untouched and is what the web before it reads.
+
 ## 20270324100000 — a catalog's copy is its own file
 
 Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and

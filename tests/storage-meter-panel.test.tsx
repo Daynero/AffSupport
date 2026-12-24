@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   SpaceStorageItem,
   SpaceStorageItemsPage,
-  SpaceStorageSummary
+  SpaceStorageSummary,
+  SpaceStorageView
 } from '@video-compressor/shared';
 import { spaceStorageLevel } from '@video-compressor/shared';
 import {
@@ -57,6 +58,12 @@ function summary(usedGb: number, reservedGb = 0): SpaceStorageSummary {
     ]
   };
 }
+
+const space = (usedGb: number, reservedGb = 0): SpaceStorageView => ({
+  scope: 'space',
+  summary: summary(usedGb, reservedGb),
+  people: false
+});
 
 function item(index: number, overrides: Partial<SpaceStorageItem> = {}): SpaceStorageItem {
   return {
@@ -425,16 +432,16 @@ describe('Warnings where bytes are added', () => {
       spaceStorageLevel({ usedBytes: 5n, reservedBytes: 3n, capacityBytes: 10n, addBytes: 2n })
     ).toBe('full');
 
-    const calm = { storageSummary: vi.fn(async () => summary(5)) };
+    const calm = { storageView: vi.fn(async () => space(5)) };
     const { container } = render(
       <SpaceStorageWarning teamId={TEAM} addBytes={1_000_000} client={calm} />
     );
-    await waitFor(() => expect(calm.storageSummary).toHaveBeenCalled());
+    await waitFor(() => expect(calm.storageView).toHaveBeenCalled());
     expect(container.textContent).toBe('');
     cleanup();
     clearSpaceStorageReads();
 
-    const nearly = { storageSummary: vi.fn(async () => summary(8.2)) };
+    const nearly = { storageView: vi.fn(async () => space(8.2)) };
     render(<SpaceStorageWarning teamId={TEAM} addBytes={500 * 1024 * 1024} client={nearly} />);
     const warning = await screen.findByRole('status');
     expect(warning.textContent).toContain('Almost full');
@@ -443,13 +450,13 @@ describe('Warnings where bytes are added', () => {
     cleanup();
     clearSpaceStorageReads();
 
-    const tight = { storageSummary: vi.fn(async () => summary(9.6)) };
+    const tight = { storageView: vi.fn(async () => space(9.6)) };
     render(<SpaceStorageWarning teamId={TEAM} client={tight} />);
     expect((await screen.findByRole('status')).textContent).toContain('Running out of space');
     cleanup();
     clearSpaceStorageReads();
 
-    const full = { storageSummary: vi.fn(async () => summary(9, 0.5)) };
+    const full = { storageView: vi.fn(async () => space(9, 0.5)) };
     render(<SpaceStorageWarning teamId={TEAM} addBytes={2 * 1024 * 1024 * 1024} client={full} />);
     const refused = await screen.findByRole('status');
     expect(refused.textContent).toContain('No space left');
@@ -462,14 +469,14 @@ describe('Warnings where bytes are added', () => {
         `${key}${values ? JSON.stringify(values) : ''}`,
       bytes: (value: bigint | number) => `${value}`
     } as Parameters<typeof spaceStorageNotice>[2];
-    const client = { storageSummary: vi.fn(async () => summary(9.9)) };
+    const client = { storageView: vi.fn(async () => space(9.9)) };
     const notice = await spaceStorageNotice(TEAM, 200_000_000, words, client);
     expect(notice?.level).toBe('full');
     expect(notice?.text).toContain('spaceStorageWarnWontFit');
     expect(await spaceStorageNotice(DRIVE, 200_000_000, words, client)).toBeNull();
     // A scale that cannot be read never holds an upload back.
     clearSpaceStorageReads();
-    const broken = { storageSummary: vi.fn(async () => Promise.reject(new Error('offline'))) };
+    const broken = { storageView: vi.fn(async () => Promise.reject(new Error('offline'))) };
     expect(await spaceStorageNotice(TEAM, 1, words, broken)).toBeNull();
   });
 });
@@ -477,7 +484,7 @@ describe('Warnings where bytes are added', () => {
 describe('StorageMeterPanel', () => {
   it('redraws on a `usage` signal without a reload, and opens a category’s list', async () => {
     let used = 2;
-    const client = { storageSummary: vi.fn(async () => summary(used)) };
+    const client = { storageView: vi.fn(async () => space(used)) };
     const items = itemsClient(() => ({
       category: 'materials',
       items: [item(1)],
@@ -495,12 +502,12 @@ describe('StorageMeterPanel', () => {
       publishSpaceStorageSignal({ teamId: TEAM, kind: 'usage', folderId: null, revision: 2 })
     );
     expect(await screen.findByText('Used 3.73 GB of 9.31 GB')).toBeTruthy();
-    expect(client.storageSummary).toHaveBeenCalledTimes(2);
+    expect(client.storageView).toHaveBeenCalledTimes(2);
     // A content signal is not a usage one.
     act(() =>
       publishSpaceStorageSignal({ teamId: TEAM, kind: 'content', folderId: null, revision: 3 })
     );
-    expect(client.storageSummary).toHaveBeenCalledTimes(2);
+    expect(client.storageView).toHaveBeenCalledTimes(2);
 
     fireEvent.click(screen.getByRole('button', { name: /^Materials · / }));
     expect(await screen.findByText('Clip 1.mp4')).toBeTruthy();
@@ -508,7 +515,7 @@ describe('StorageMeterPanel', () => {
 
   it('redraws the scale as soon as something is deleted from its list', async () => {
     let used = 2;
-    const client = { storageSummary: vi.fn(async () => summary(used)) };
+    const client = { storageView: vi.fn(async () => space(used)) };
     const items = itemsClient(() => ({
       category: 'materials',
       items: [item(1)],
@@ -539,9 +546,9 @@ describe('StorageMeterPanel', () => {
   });
 
   it('reads nothing for a Drive space', async () => {
-    const client = { storageSummary: vi.fn(async () => summary(2)) };
+    const client = { storageView: vi.fn(async () => space(2)) };
     render(<SpaceStorageWarning teamId={DRIVE} client={client} />);
     await new Promise(resolve => setTimeout(resolve, 20));
-    expect(client.storageSummary).not.toHaveBeenCalled();
+    expect(client.storageView).not.toHaveBeenCalled();
   });
 });

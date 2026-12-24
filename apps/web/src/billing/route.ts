@@ -23,6 +23,8 @@ export type BillingRoute =
   | { screen: 'invoice'; invoice: string; transaction: string | null };
 
 export const BILLING_PATH = '/billing';
+/** «Хто скільки займає» on a space's screen, as the end of its address. */
+export const PEOPLE_ANCHOR = 'people';
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu;
 const TRANSACTION = /^txn_[a-z\d]{26}$/u;
 

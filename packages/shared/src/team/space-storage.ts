@@ -691,25 +691,33 @@ export interface SpaceStorageSummary {
   poolBytes: bigint;
 }
 
+/** Each category once, adding up to `total`. */
+function parseSegments(value: unknown, total: bigint): SpaceStorageSegment[] | null {
+  if (!Array.isArray(value)) return null;
+  const segments: SpaceStorageSegment[] = [];
+  for (const segment of value) {
+    if (!isRecord(segment) || !isSpaceStorageCategory(segment.category) || !count(segment.objects))
+      return null;
+    const bytes = parseByteCount(segment.bytes);
+    const sharedBytes = parseByteCount(segment.sharedBytes);
+    if (bytes === null || sharedBytes === null || sharedBytes > bytes) return null;
+    segments.push({ category: segment.category, bytes, objects: segment.objects, sharedBytes });
+  }
+  if (new Set(segments.map(segment => segment.category)).size !== segments.length) return null;
+  if (segments.reduce((sum, segment) => sum + segment.bytes, 0n) !== total) return null;
+  return segments;
+}
+
 /** `get_space_storage_summary`: the segments must add up to `usedBytes`, each category once. */
 export function parseSpaceStorageSummary(value: unknown): SpaceParsed<SpaceStorageSummary> {
-  if (!isRecord(value) || !Array.isArray(value.segments)) return fail;
+  if (!isRecord(value)) return fail;
   const capacityBytes = parseByteCount(value.capacityBytes);
   const usedBytes = parseByteCount(value.usedBytes);
   const reservedBytes = parseByteCount(value.reservedBytes);
   if (capacityBytes === null || usedBytes === null || reservedBytes === null) return fail;
   if (!count(value.revision)) return fail;
-  const segments: SpaceStorageSegment[] = [];
-  for (const segment of value.segments) {
-    if (!isRecord(segment) || !isSpaceStorageCategory(segment.category) || !count(segment.objects))
-      return fail;
-    const bytes = parseByteCount(segment.bytes);
-    const sharedBytes = parseByteCount(segment.sharedBytes);
-    if (bytes === null || sharedBytes === null || sharedBytes > bytes) return fail;
-    segments.push({ category: segment.category, bytes, objects: segment.objects, sharedBytes });
-  }
-  if (new Set(segments.map(segment => segment.category)).size !== segments.length) return fail;
-  if (segments.reduce((sum, segment) => sum + segment.bytes, 0n) !== usedBytes) return fail;
+  const segments = parseSegments(value.segments, usedBytes);
+  if (segments === null) return fail;
   const poolBytes = value.poolBytes === undefined ? 0n : parseByteCount(value.poolBytes);
   if (poolBytes === null) return fail;
   return okValue({
@@ -719,6 +727,61 @@ export function parseSpaceStorageSummary(value: unknown): SpaceParsed<SpaceStora
     segments,
     revision: value.revision,
     poolBytes
+  });
+}
+
+/**
+ * What a buyer among buyers sees instead of the whole space: their own files with their helpers',
+ * and whether they are about to be stopped. Nobody else's bytes are in the answer.
+ */
+export interface OwnSpaceStorage {
+  usedBytes: bigint;
+  segments: SpaceStorageSegment[];
+  /** How far above the others' average, in tens of percent from 20 to 300; null: nothing to say. */
+  overPercent: number | null;
+  /** The limit the owner set for them. */
+  limit: 'near' | 'reached' | null;
+  /** What is left of it; null without a limit, and for a helper. */
+  limitRoomBytes: bigint | null;
+  /** The room of the whole team, only when it is about to run out. */
+  teamRoom: 'low' | 'full' | null;
+}
+
+export type SpaceStorageView =
+  | { scope: 'own'; own: OwnSpaceStorage }
+  /** `people`: the owner may open the list of who takes how much. */
+  | { scope: 'space'; summary: SpaceStorageSummary; people: boolean };
+
+const oneOf = <T extends string>(value: unknown, known: readonly T[]): value is T | null =>
+  value === null || known.includes(value as T);
+
+/** `get_space_storage_view`. */
+export function parseSpaceStorageView(value: unknown): SpaceParsed<SpaceStorageView> {
+  if (!isRecord(value)) return fail;
+  if (value.scope === 'space') {
+    const summary = parseSpaceStorageSummary(value);
+    return summary.ok
+      ? okValue({ scope: 'space', summary: summary.value, people: value.people === true })
+      : fail;
+  }
+  if (value.scope !== 'own') return fail;
+  const usedBytes = parseByteCount(value.usedBytes);
+  const segments = usedBytes === null ? null : parseSegments(value.segments, usedBytes);
+  const { overPercent, limit, teamRoom } = value;
+  const limitRoomBytes =
+    value.limitRoomBytes === null ? null : (parseByteCount(value.limitRoomBytes) ?? undefined);
+  if (
+    usedBytes === null ||
+    segments === null ||
+    limitRoomBytes === undefined ||
+    !(overPercent === null || (count(overPercent) && overPercent >= 20 && overPercent <= 300)) ||
+    !oneOf(limit, ['near', 'reached'] as const) ||
+    !oneOf(teamRoom, ['low', 'full'] as const)
+  )
+    return fail;
+  return okValue({
+    scope: 'own',
+    own: { usedBytes, segments, overPercent, limit, limitRoomBytes, teamRoom }
   });
 }
 
@@ -765,10 +828,13 @@ export interface SpaceStorageItem {
   materialKind: string | null;
   mimeType: string | null;
   trashed: boolean;
+  /** Where it is counted: said only by a list of several categories. */
+  category?: SpaceStorageCategory;
 }
 
 export interface SpaceStorageItemsPage {
-  category: SpaceStorageCategory;
+  /** Null: every category together (`list_own_space_storage_items`). */
+  category: SpaceStorageCategory | null;
   items: SpaceStorageItem[];
   total: number;
   nextCursor: string | null;
@@ -800,7 +866,8 @@ function parseSpaceStorageItem(value: unknown): SpaceStorageItem | null {
     !nullableText(value.materialKind, 64) ||
     !nullableText(value.mimeType, 255) ||
     (value.at !== null && value.at !== undefined && !timestamp(value.at)) ||
-    (value.trashed !== undefined && typeof value.trashed !== 'boolean')
+    (value.trashed !== undefined && typeof value.trashed !== 'boolean') ||
+    (value.category !== undefined && !isSpaceStorageCategory(value.category))
   )
     return null;
   return {
@@ -816,14 +883,15 @@ function parseSpaceStorageItem(value: unknown): SpaceStorageItem | null {
     parentFolderId: (value.parentFolderId as string | null | undefined) ?? null,
     materialKind: (value.materialKind as string | null | undefined) ?? null,
     mimeType: (value.mimeType as string | null | undefined) ?? null,
-    trashed: value.trashed === true
+    trashed: value.trashed === true,
+    ...(value.category === undefined ? {} : { category: value.category })
   };
 }
 
 export function parseSpaceStorageItemsPage(value: unknown): SpaceParsed<SpaceStorageItemsPage> {
   if (
     !isRecord(value) ||
-    !isSpaceStorageCategory(value.category) ||
+    !(value.category === null || isSpaceStorageCategory(value.category)) ||
     !Array.isArray(value.items) ||
     !count(value.total) ||
     !(

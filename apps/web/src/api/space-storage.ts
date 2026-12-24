@@ -20,7 +20,7 @@ import {
   parseSpaceReadGrantResult,
   parseSpaceShareLinkResult,
   parseSpaceStorageItemsPage,
-  parseSpaceStorageSummary,
+  parseSpaceStorageView,
   parseSpaceTrashEmptied,
   parseTeamProcessStartResult,
   parseRestitchTailVideos,
@@ -49,7 +49,7 @@ import type {
   SpaceStorageCategory,
   SpaceStorageItemSort,
   SpaceStorageItemsPage,
-  SpaceStorageSummary,
+  SpaceStorageView,
   SpaceTrashEmptied,
   StorageBackend,
   TeamProcessStartResult,
@@ -847,22 +847,25 @@ export const catalogReinsertApi = {
 };
 
 export const spaceStorageApi = {
-  /** 057 T053: the scale — capacity, used, reserved and the six segments (US9.1). */
-  storageSummary(teamId: string): Promise<SpaceStorageSummary> {
-    return readRpc('get_space_storage_summary', { p_team: teamId }, parseSpaceStorageSummary);
+  /** The scale (US9.1): the whole space, or for a buyer among buyers their own files only. */
+  storageView(teamId: string): Promise<SpaceStorageView> {
+    return readRpc('get_space_storage_view', { p_team: teamId }, parseSpaceStorageView);
   },
 
   /** One page of a category's things, biggest first or by date or author (US9.2). */
   storageItems(input: {
     teamId: string;
-    category: SpaceStorageCategory;
+    /** Null, for one's own files only: every category together. */
+    category: SpaceStorageCategory | null;
+    /** The caller's own files instead of the space's. */
+    own?: boolean;
     sort: SpaceStorageItemSort;
     search?: string;
     cursor?: string | null;
     limit?: number;
   }): Promise<SpaceStorageItemsPage> {
     return readRpc(
-      'list_space_storage_items',
+      input.own ? 'list_own_space_storage_items' : 'list_space_storage_items',
       {
         p_team: input.teamId,
         p_category: input.category,

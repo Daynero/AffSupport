@@ -1,14 +1,16 @@
 import { Suspense, useEffect, useState } from 'react';
 import type { SpaceStorageCategory } from '@video-compressor/shared';
-import { ErrorState, LoadingState, StorageMeter } from '../../components/ui/index';
+import { billingRoute, PEOPLE_ANCHOR } from '../../billing/route';
+import { Flow } from '../../billing/expansion/Flow';
+import { Button, ErrorState, LoadingState } from '../../components/ui/index';
 import {
   STORAGE_CATEGORY_LABEL,
-  STORAGE_LEVEL_LABEL,
-  storageLevelOf,
   useSpaceStorage,
   useStorageWords,
   type SpaceStorageClient
 } from './useSpaceStorage';
+import { StorageScale } from './StorageScale';
+import { navigateTo } from '../../lib/navigation';
 import { quietImport } from '../../lib/quiet-import';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
 import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
@@ -67,14 +69,16 @@ export function StorageMeterPanel({
 }) {
   const words = useStorageWords();
   const { t } = words;
-  const { summary, failed, reload } = useSpaceStorage(teamId, client ? { client } : {});
-  const [category, setCategory] = useState<SpaceStorageCategory | null>(initialCategory);
+  const { view, failed, revision, reload } = useSpaceStorage(teamId, client ? { client } : {});
+  const [category, setCategory] = useState<SpaceStorageCategory | 'biggest' | null>(
+    initialCategory
+  );
   const narrow = useCompact(compact);
   useEffect(() => {
     void itemsList.preload();
   }, []);
 
-  if (!summary)
+  if (!view)
     return failed ? (
       <ErrorState
         message={t('spaceStorageLoadFailed')}
@@ -85,53 +89,72 @@ export function StorageMeterPanel({
       <LoadingState shape="row" count={2} label={t('spaceStorageTitle')} />
     );
 
-  const level = storageLevelOf(summary);
+  const own = view.scope === 'own';
+  const { segments, usedBytes } = own ? view.own : view.summary;
+  const choose = (next: SpaceStorageCategory | 'biggest') =>
+    setCategory(current => (current === next ? null : next));
+  // «Найбільші файли» is of one's own; a space's list always names its category.
+  const listed = category === 'biggest' && !own ? null : category;
+  const kind = listed === 'biggest' ? null : listed;
   return (
     <div className="space-storage-panel" data-testid="space-storage-panel">
-      <StorageMeter
+      <StorageScale
+        view={view}
+        heading={<Flow className="space-storage-flow" text={words.statusLine(view)} />}
         compact={narrow}
-        level={level}
-        segments={summary.segments.map(segment => ({
-          category: segment.category,
-          label: t(STORAGE_CATEGORY_LABEL[segment.category]),
-          bytes: Number(segment.bytes)
-        }))}
-        reservedBytes={Number(summary.reservedBytes)}
-        capacityBytes={Number(summary.capacityBytes)}
-        formatBytes={words.bytes}
-        formatShare={words.share}
-        selected={category}
-        onSelect={next => setCategory(current => (current === next ? null : next))}
-        labels={{
-          name: t('spaceStorageTitle'),
-          summary: words.summaryLine(summary),
-          reserved: t('spaceStorageReserved'),
-          free: t('spaceStorageFree'),
-          ...(level === 'ok' ? {} : { level: t(STORAGE_LEVEL_LABEL[level]) })
-        }}
+        selected={kind}
+        onSelect={choose}
       />
-      {summary.poolBytes > 0n && (
+      {view.scope === 'space' && view.summary.poolBytes > 0n && (
         <p className="space-storage-panel-note">
-          {t('spaceStoragePool', { size: words.bytes(summary.poolBytes) })}
+          {t('spaceStoragePool', { size: words.bytes(view.summary.poolBytes) })}
         </p>
       )}
-      {category && (
+      {own && usedBytes > 0n && (
+        <Button
+          className="space-storage-panel-action"
+          size="sm"
+          variant="outline"
+          color="neutral"
+          aria-pressed={listed === 'biggest'}
+          onClick={() => choose('biggest')}
+        >
+          {t('ownStorageBiggest')}
+        </Button>
+      )}
+      {view.scope === 'space' && view.people && (
+        <Button
+          className="space-storage-panel-action"
+          size="sm"
+          variant="outline"
+          color="neutral"
+          onClick={() =>
+            navigateTo(`${billingRoute({ screen: 'home', space: teamId })}#${PEOPLE_ANCHOR}`)
+          }
+        >
+          {t('spaceStorageWho')}
+        </Button>
+      )}
+      {listed && (
         <Suspense
           fallback={
-            <LoadingState shape="row" count={3} label={t(STORAGE_CATEGORY_LABEL[category])} />
+            <LoadingState
+              shape="row"
+              count={3}
+              label={t(kind ? STORAGE_CATEGORY_LABEL[kind] : 'ownStorageBiggest')}
+            />
           }
         >
           <StorageItemsList
-            key={category}
+            key={listed}
             teamId={teamId}
-            category={category}
-            revision={summary.revision}
+            category={kind}
+            own={own}
+            revision={view.scope === 'space' ? view.summary.revision : revision}
             {...(itemsClient ? { client: itemsClient } : {})}
             {...(onOpenItem ? { onOpen: onOpenItem } : {})}
             canDelete={canDelete}
-            categoryBytes={
-              summary.segments.find(segment => segment.category === category)?.bytes ?? 0n
-            }
+            categoryBytes={segments.find(segment => segment.category === kind)?.bytes ?? 0n}
             onChanged={reload}
           />
         </Suspense>

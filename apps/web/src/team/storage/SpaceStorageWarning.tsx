@@ -1,5 +1,5 @@
 import { CircleAlert, TriangleAlert } from 'lucide-react';
-import type { SpaceStorageSummary } from '@video-compressor/shared';
+import type { SpaceStorageView } from '@video-compressor/shared';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Alert, Button } from '../../components/ui/index';
@@ -8,6 +8,7 @@ import { currentRoute, navigateTo } from '../../lib/navigation';
 import { buildTeamRoute, parseTeamRoute } from '../routes';
 import {
   STORAGE_LEVEL_LABEL,
+  fitsOwnLimit,
   lastSpaceStorage,
   readSpaceStorage,
   storageLevelOf,
@@ -36,14 +37,31 @@ export function openSpaceStorage(teamId: string): void {
   );
 }
 
+type StorageWarningWords = Pick<ReturnType<typeof useStorageWords>, 't' | 'bytes' | 'ownBlock'>;
+
 /** The warning's words for an action that adds `addBytes`, or null when there is room. */
 export function storageWarningCopy(
-  summary: SpaceStorageSummary | null,
+  view: SpaceStorageView | null,
   addBytes: number,
-  words: Pick<ReturnType<typeof useStorageWords>, 't' | 'bytes'>
+  words: StorageWarningWords
 ): { level: 'warning' | 'critical' | 'full'; title: string; text: string } | null {
-  const level = storageLevelOf(summary, addBytes);
-  if (!summary || level === 'ok') return null;
+  const level = storageLevelOf(view, addBytes);
+  if (!view || level === 'ok') return null;
+  if (view.scope === 'own') {
+    const { own } = view;
+    const takes = addBytes > 0 ? { size: words.bytes(Math.round(addBytes)) } : null;
+    const wontFit = own.limit !== 'reached' && !fitsOwnLimit(own, addBytes);
+    return {
+      level,
+      title: wontFit ? words.t('ownStorageWontFit') : (words.ownBlock(own) ?? ''),
+      text: !takes
+        ? ''
+        : wontFit
+          ? words.t('ownStorageTakesOf', { ...takes, free: words.bytes(own.limitRoomBytes ?? 0n) })
+          : words.t('ownStorageTakes', takes)
+    };
+  }
+  const { summary } = view;
   const free = summary.capacityBytes - summary.usedBytes - summary.reservedBytes;
   const values = {
     size: words.bytes(Math.max(0, Math.round(addBytes))),
@@ -75,8 +93,8 @@ export function SpaceStorageWarning({
   className?: string;
 }) {
   const words = useStorageWords();
-  const { summary } = useSpaceStorage(teamId, client ? { client } : {});
-  const copy = storageWarningCopy(summary, addBytes, words);
+  const { view } = useSpaceStorage(teamId, client ? { client } : {});
+  const copy = storageWarningCopy(view, addBytes, words);
   if (!copy) return null;
   const Icon = copy.level === 'warning' ? TriangleAlert : CircleAlert;
   return (
@@ -112,13 +130,13 @@ export function SpaceStorageWarning({
 export async function spaceStorageNotice(
   teamId: string,
   addBytes: number,
-  words: Pick<ReturnType<typeof useStorageWords>, 't' | 'bytes'>,
+  words: StorageWarningWords,
   client: SpaceStorageClient = spaceStorageApi
 ): Promise<ReturnType<typeof storageWarningCopy>> {
   if (!isR2Space(teamId)) return null;
   try {
-    const summary = lastSpaceStorage(teamId) ?? (await readSpaceStorage(client, teamId, -1));
-    return storageWarningCopy(summary, addBytes, words);
+    const view = lastSpaceStorage(teamId) ?? (await readSpaceStorage(client, teamId, -1));
+    return storageWarningCopy(view, addBytes, words);
   } catch {
     return null;
   }

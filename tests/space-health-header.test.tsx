@@ -261,7 +261,11 @@ describe('the storage row of an R2 space', () => {
 
   it('says the used space once and gives the legend the row’s width (1.8.2 QA, 10.12)', async () => {
     rememberSpaceBackend(TEAM_ID, 'r2');
-    await readSpaceStorage({ storageSummary: async () => summary }, TEAM_ID, 0);
+    await readSpaceStorage(
+      { storageView: async () => ({ scope: 'space', summary, people: false }) },
+      TEAM_ID,
+      0
+    );
     renderHealth();
     fireEvent.click(screen.getByRole('button', { name: /^Space status/u }));
     const panel = screen.getByRole('dialog', { name: 'Space status' });

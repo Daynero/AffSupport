@@ -4,7 +4,9 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Card, Collapse } from '../../components/ui/index';
 import { ShareBar } from '../../components/ui/ShareBar';
 import { useI18n } from '../../i18n';
+import { prefersReducedMotion } from '../../lib/navigation';
 import { counted, storageText } from '../format';
+import { PEOPLE_ANCHOR } from '../route';
 import { Kept } from './Kept';
 import type { ExpansionGroup, ExpansionPeople, TeamExpansion } from './replies';
 import { sizeText, useExpansionWords } from './words';
@@ -48,6 +50,15 @@ export function Dashboard({
     const frame = requestAnimationFrame(() => setDrawn(true));
     return () => cancelAnimationFrame(frame);
   }, []);
+  // Asked for from the space's storage: the list comes in late, after the browser looked for it.
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (window.location.hash === `#${PEOPLE_ANCHOR}`)
+      title.current?.scrollIntoView?.({
+        block: 'start',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+      });
+  }, []);
 
   const groups = [...people.groups].sort((a, b) => b.bytes - a.bytes);
   const waits = (group: ExpansionGroup) =>
@@ -74,7 +85,9 @@ export function Dashboard({
 
   return (
     <Card as="section" className="expansion-dash">
-      <h2 className="billing-subtitle">{w('people')}</h2>
+      <h2 ref={title} className="billing-subtitle">
+        {w('people')}
+      </h2>
       {share > 0 && (
         <div className="expansion-axis">
           <div>

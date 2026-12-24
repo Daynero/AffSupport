@@ -73,6 +73,7 @@ const SEARCH_SETTLE_MS = 250;
 export function StorageItemsList({
   teamId,
   category,
+  own = false,
   revision,
   client = spaceStorageApi,
   onOpen,
@@ -81,7 +82,10 @@ export function StorageItemsList({
   onChanged
 }: {
   teamId: string;
-  category: SpaceStorageCategory;
+  /** Null, of one's own files: the biggest of every category. */
+  category: SpaceStorageCategory | null;
+  /** Only the person's own files: no authors, and no emptying of everybody's trash. */
+  own?: boolean;
   revision: number;
   client?: StorageItemsClient;
   onOpen?: (item: StorageItemTarget) => void;
@@ -128,6 +132,7 @@ export function StorageItemsList({
       .storageItems({
         teamId,
         category,
+        ...(own ? { own } : {}),
         sort: full ? sort : 'size',
         ...(full && query ? { search: query } : {}),
         limit: full ? PAGE : STORAGE_TOP
@@ -140,7 +145,7 @@ export function StorageItemsList({
           if (seq === latest.current) setFailed(true);
         }
       );
-  }, [asked, category, client, full, query, revision, sort, teamId]);
+  }, [asked, category, client, full, own, query, revision, sort, teamId]);
 
   const more = async () => {
     if (!page?.nextCursor) return;
@@ -150,6 +155,7 @@ export function StorageItemsList({
       const next = await client.storageItems({
         teamId,
         category,
+        ...(own ? { own } : {}),
         sort,
         ...(query ? { search: query } : {}),
         cursor: page.nextCursor,
@@ -250,18 +256,18 @@ export function StorageItemsList({
   const deletable = (item: SpaceStorageItem) =>
     canDelete &&
     item.id !== null &&
-    (item.kind === 'catalog' || (item.kind === 'file' && category !== 'attachments'));
+    (item.kind === 'catalog' ||
+      (item.kind === 'file' && (item.category ?? category) !== 'attachments'));
   const deleteLabel = (item: SpaceStorageItem) =>
     item.trashed ? t('spaceStorageDeleteForever') : t('spaceStorageDelete');
-  const canEmptyTrash = canDelete && category === 'trash' && !!page && page.total > 0;
+  const label = t(category ? STORAGE_CATEGORY_LABEL[category] : 'ownStorageBiggest');
+  const canEmptyTrash = !own && canDelete && category === 'trash' && !!page && page.total > 0;
 
   return (
     <section className="space-storage-list" aria-labelledby={titleId}>
       <div className="space-storage-list-heading">
         <h3 id={titleId}>
-          {full
-            ? t(STORAGE_CATEGORY_LABEL[category])
-            : t('spaceStorageTop', { category: t(STORAGE_CATEGORY_LABEL[category]) })}
+          {full || !category ? label : t('spaceStorageTop', { category: label })}
         </h3>
         {canEmptyTrash && (
           <Button size="xs" variant="outline" color="error" onClick={() => setConfirming('trash')}>
@@ -286,7 +292,7 @@ export function StorageItemsList({
               options={[
                 { value: 'size', label: t('spaceStorageSortSize') },
                 { value: 'date', label: t('spaceStorageSortDate') },
-                { value: 'author', label: t('spaceStorageSortAuthor') }
+                ...(own ? [] : [{ value: 'author' as const, label: t('spaceStorageSortAuthor') }])
               ]}
             />
           </div>
@@ -300,7 +306,7 @@ export function StorageItemsList({
           retryLabel={t('tryAgain')}
         />
       ) : !page ? (
-        <LoadingState shape="row" count={3} label={t(STORAGE_CATEGORY_LABEL[category])} />
+        <LoadingState shape="row" count={3} label={label} />
       ) : page.items.length === 0 ? (
         <EmptyState
           title={query ? t('spaceStorageNoMatch') : t('spaceStorageEmpty')}
@@ -313,6 +319,7 @@ export function StorageItemsList({
             const name = item.kind === 'library' ? t('spaceStorageLibrary') : (item.name ?? '—');
             const meta = [
               item.kind === 'library' ? t('spaceStorageLibraryNote') : (item.authorName ?? null),
+              !category && item.category ? t(STORAGE_CATEGORY_LABEL[item.category]) : null,
               date(item.at),
               item.kind === 'file' && item.sharedBytes > 0n ? t('spaceStorageShared') : null
             ].filter(Boolean);
@@ -342,7 +349,7 @@ export function StorageItemsList({
                   )}
                   {meta.length > 0 && <span>{meta.join(' · ')}</span>}
                   {/* Under «Кошик» every row is there; elsewhere the row has to say it. */}
-                  {item.trashed && category !== 'trash' && (
+                  {item.trashed && (item.category ?? category) !== 'trash' && (
                     <Badge size="xs" className="space-storage-row-trashed">
                       {t('spaceStorageInTrash')}
                     </Badge>

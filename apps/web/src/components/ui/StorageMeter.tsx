@@ -1,4 +1,4 @@
-import { useId, useRef, type CSSProperties, type KeyboardEvent } from 'react';
+import { useId, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { CircleAlert, TriangleAlert } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../icons';
 import { Tooltip } from './Feedback';
@@ -36,9 +36,18 @@ export interface StorageMeterLabels {
   /** «Зайнято 4,2 ГБ з 15 ГБ». */
   summary: string;
   reserved: string;
-  free: string;
+  /** Absent, nothing is said of free room: the scale is of what is there. */
+  free?: string;
   /** Said beside the summary from 80 %; absent at `ok`. */
   level?: string;
+  /** What the mark on the bar means, said beside the summary. */
+  mark?: string;
+}
+
+/** A place on the bar to compare with, and how far what is beyond it has warmed, 0…1. */
+export interface StorageMeterMark {
+  at: number;
+  heat: number;
 }
 
 export interface StorageMeterProps {
@@ -52,6 +61,10 @@ export interface StorageMeterProps {
   level?: StorageMeterLevel;
   /** The phone's form: thinner bar, two-column legend. */
   compact?: boolean;
+  /** Null while there is nothing to compare: the mark fades and slides rather than jumps. */
+  mark?: StorageMeterMark | null;
+  /** The summary as drawn, where its numbers run; a reader is given `labels.summary`. */
+  heading?: ReactNode;
   /** The summary is said beside the scale already: it stays for a reader, off the screen. */
   summaryHidden?: boolean;
   /** The category whose list is open: its legend entry says so. */
@@ -80,6 +93,8 @@ export function StorageMeter({
   formatShare,
   level = 'ok',
   compact = false,
+  mark,
+  heading,
   summaryHidden = false,
   selected = null,
   onSelect,
@@ -114,7 +129,9 @@ export function StorageMeter({
   ];
   const entries: Entry[] = [
     ...filled,
-    { key: 'free', label: labels.free, bytes: free, share: share(free) }
+    ...(labels.free === undefined
+      ? []
+      : [{ key: 'free' as const, label: labels.free, bytes: free, share: share(free) }])
   ];
   const hint = (entry: Entry) =>
     `${entry.label} · ${formatBytes(entry.bytes)} · ${formatShare(entry.share)}`;
@@ -150,11 +167,25 @@ export function StorageMeter({
     <div
       className={`ui-storage-meter${compact ? ' is-compact' : ''}${className ? ` ${className}` : ''}`}
       data-level={level}
+      {...(mark === undefined
+        ? {}
+        : {
+            'data-marked': mark !== null,
+            style: {
+              '--storage-mark': clampShare(mark?.at ?? 1),
+              '--storage-heat': clampShare(mark?.heat ?? 0)
+            } as CSSProperties
+          })}
     >
       <div className="ui-storage-meter-heading">
         <strong id={`${id}-summary`} className={summaryHidden ? 'visually-hidden' : undefined}>
-          {labels.summary}
+          {heading ?? labels.summary}
         </strong>
+        {labels.mark && (
+          <span key={labels.mark} className="ui-storage-meter-note">
+            {labels.mark}
+          </span>
+        )}
         {level !== 'ok' && labels.level && (
           <span className="ui-storage-meter-level" role="status">
             {level === 'warning' ? (
@@ -177,17 +208,21 @@ export function StorageMeter({
       />
       {/* The bar is a picture of the legend: pointed at, it names a segment; pressed, it opens
           it. The keyboard and screen readers take the legend, which says the same in words. */}
-      <div className="ui-storage-meter-track" aria-hidden="true">
-        {filled.map(entry => (
-          <span
-            key={entry.key}
-            className={`ui-storage-meter-segment${entry.key === 'reserved' ? ' is-reserved' : ''}`}
-            data-category={entry.key}
-            title={hint(entry)}
-            style={{ '--storage-share': entry.share } as CSSProperties}
-            onClick={choosable(entry) && onSelect ? () => onSelect(entry.key) : undefined}
-          />
-        ))}
+      <div className="ui-storage-meter-bar" aria-hidden="true">
+        <div className="ui-storage-meter-track">
+          {filled.map(entry => (
+            <span
+              key={entry.key}
+              className={`ui-storage-meter-segment${entry.key === 'reserved' ? ' is-reserved' : ''}`}
+              data-category={entry.key}
+              title={hint(entry)}
+              style={{ '--storage-share': entry.share } as CSSProperties}
+              onClick={choosable(entry) && onSelect ? () => onSelect(entry.key) : undefined}
+            />
+          ))}
+          {mark !== undefined && <span className="ui-storage-meter-beyond" />}
+        </div>
+        {mark !== undefined && <span className="ui-storage-meter-mark" />}
       </div>
       <ul
         ref={legend}
