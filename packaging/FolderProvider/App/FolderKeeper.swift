@@ -548,8 +548,9 @@ actor FolderKeeper {
       // Nobody will answer these any more, and nothing is deleted without an answer.
       try? core?.deletions.folderLeaves()
       // The space may have been brought back from a copy since it was last asked, and then the list here calls files
-      // sent that it no longer has. Without a connection the list is all there is.
-      _ = try? await core?.refresh()
+      // sent that it no longer has. Without a connection the list is all there is, and whom the server has shown the door
+      // it tells nothing more.
+      if state(domain).connection != .removed { _ = try? await core?.refresh() }
       if let mine = try await mac.domains().first(where: { $0.id == domain }) {
         // One that is not let in cannot be read. The system itself lays aside what it has of it.
         if mine.isEnabled { try await putAside(domain, record, core) }

@@ -4857,11 +4857,22 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "      _ = try? await core?.refresh()\n",
+        "find": "      if state(domain).connection != .removed { _ = try? await core?.refresh() }\n",
         "replace": ""
       }
     ],
     "tests": ["a space that went back to a copy: what was sent after the copy is put aside too"]
+  },
+  {
+    "rule": "A server that has closed the folder is not asked about it again",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "if state(domain).connection != .removed { _ = try?",
+        "replace": "do { _ = try?"
+      }
+    ],
+    "tests": ["a signal starts the extension, and an old one does not"]
   },
   {
     "rule": "A way out that was cut off is gone to its end",
