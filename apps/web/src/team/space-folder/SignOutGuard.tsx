@@ -65,7 +65,7 @@ function SignOutQuestion({ person, answer }: Ask) {
       const ended = Promise.race([out, pause(FIRST_MS)])
         .then(endOnServer)
         .catch(() => false);
-      await Promise.race([ended.then(yes => yes || out), pause(TAKE_MS)]);
+      await Promise.race<unknown>([ended.then(yes => yes || out), pause(TAKE_MS)]);
       answer(true);
     },
     [answer, person]
