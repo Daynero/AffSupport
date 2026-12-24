@@ -653,6 +653,19 @@ private func changeTests() {
     try same(told?.reason, .inUse(["Catalogue"]))
     try same(told?.newItem.flatMap { desk.space.name($0) }, "a 2.mp4")
   }
+  test("what the space refused and has then laid beside is not owed any more") { place in
+    let desk = try await Desk(place, [row("f", name: "a.mp4")])
+    desk.live["f"] = try desk.lies("a.mp4", "mine")
+    try desk.folder.outbox.setBase(of: "f", to: "v1")
+    try desk.folder.outbox.fallsBehind("f")
+    desk.space.change("f", ["contentV": "v2"])
+    guard case .item(let item, true) = try await desk.edit("f", parent: "root", isFromTrash: true) else {
+      throw Broken(description: "the content of the other one is not brought")
+    }
+    try same(item.contentV, "v2")
+    try same(desk.space.live().count, 2)
+    try same(try desk.folder.owed(), [])
+  }
   test("after an unknown base a change lies beside") { place in
     let desk = try await Desk(place, [row("f", name: "a.mp4")])
     try desk.folder.outbox.setBase(of: "f", to: "v1")

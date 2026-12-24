@@ -338,7 +338,11 @@ final class SpaceFolder {
     let now = try await finish(change, of: intent, content: content)
     let isOurs = now.contentV == content.id
     // Until the content of somebody else has come, nobody knows what the next change on this disk is made from.
-    if !isOurs { try outbox.setBase(of: row.id, to: nil) }
+    if !isOurs {
+      try outbox.setBase(of: row.id, to: nil)
+      // What was written lies beside it. Handed over once more, it would lie there twice.
+      try outbox.catchesUp(row.id)
+    }
     if case .item(let copy)? = change.conflict {
       let catalogs = try mirror.holders(of: row.id).map(\.title)
       if !catalogs.isEmpty {

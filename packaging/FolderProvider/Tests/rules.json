@@ -2583,7 +2583,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    if !isOurs { try outbox.setBase(of: row.id, to: nil) }\n",
+        "find": "      try outbox.setBase(of: row.id, to: nil)\n",
         "replace": ""
       }
     ],
@@ -7650,6 +7650,17 @@
       "what the space refused before the deletion is sent when the file is put back",
       "a file that comes back by itself still owes what the space refused"
     ]
+  },
+  {
+    "rule": "What lies beside is not owed any more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try outbox.catchesUp(row.id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what the space refused and has then laid beside is not owed any more"]
   },
   {
     "rule": "The system hears that a content is still to come",
