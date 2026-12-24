@@ -9,9 +9,13 @@ import {
   resolvedLaunchDefaults,
   useOfferDefaults
 } from '../apps/web/src/team/launches/useOfferDefaults';
-const api = vi.hoisted(() => ({ defaults: vi.fn(), track: vi.fn() }));
-vi.mock('../apps/web/src/api/team', () => ({ launchApi: { defaults: api.defaults } }));
+const api = vi.hoisted(() => ({ defaults: vi.fn(), track: vi.fn(), restitch: vi.fn() }));
+vi.mock('../apps/web/src/api/team', () => ({
+  launchApi: { defaults: api.defaults },
+  teamApi: { getRestitchDefaults: api.restitch }
+}));
 vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track: api.track } }));
+const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
 const sub = newLaunchDraft().subConfig!;
 const profile = (count: number) => ({
   config: { campaignCount: count, maxBudget: 100 },
@@ -25,7 +29,7 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function mount(initial = newLaunchDraft(), existing = false, strict = false) {
+function mount(initial = newLaunchDraft(), existing = false, strict = false, teamId = 'team') {
   const useHarness = ({
     persisted = existing,
     disabled = false
@@ -35,7 +39,7 @@ function mount(initial = newLaunchDraft(), existing = false, strict = false) {
   }) => {
     const [config, setConfig] = useState<LaunchDraft>(initial);
     const defaults = useOfferDefaults({
-      teamId: 'team',
+      teamId,
       config,
       workspace: null,
       existing: persisted,
@@ -56,6 +60,7 @@ function mount(initial = newLaunchDraft(), existing = false, strict = false) {
 beforeEach(() => {
   api.defaults.mockReset().mockResolvedValue(null);
   api.track.mockReset();
+  api.restitch.mockReset();
 });
 afterEach(cleanup);
 it('starts a new launch at the usual minimum age instead of an empty field (1.4.3)', () => {
@@ -373,4 +378,39 @@ it('restores a saved minimum age and all form values after a new draft chooses t
   });
   expect(result.current.defaults.proposal).toBeNull();
   expect(JSON.stringify(api.track.mock.calls)).not.toContain('SYNTHETIC');
+});
+
+it.each([
+  ['names none', undefined, 'video'],
+  ['names a picture', 'image', 'image']
+] as const)('an offer that %s starts the launch on %s → %s', async (_what, restitchTail, end) => {
+  const R2 = '30000000-0000-4000-8000-0000000000c7';
+  rememberSpaceBackend(R2, 'r2');
+  api.restitch.mockResolvedValue({ endKind: 'video' });
+  api.defaults.mockImplementation(async (_team, offer) =>
+    offer
+      ? {
+          config: {
+            method: 'catalog',
+            catalog: {
+              productCount: 5,
+              restitchEnabled: true,
+              finalDurationMode: 'random-30-40',
+              customFinalDurationSeconds: null,
+              ...(restitchTail ? { restitchTail } : {})
+            }
+          },
+          subConfig: sub,
+          version: '1'
+        }
+      : null
+  );
+  const { result } = mount(newLaunchDraft(), false, false, R2);
+  await waitFor(() => expect(result.current.defaults.loading).toBe(false));
+  act(() => result.current.setConfig(old => ({ ...old, offerId: 'A' })));
+  await waitFor(() => expect(result.current.defaults.proposal).toBeTruthy());
+  act(() => result.current.defaults.apply());
+  expect(result.current.config.catalog?.restitchTail).toBe(end);
+  await waitFor(() => expect(result.current.defaults.source).toBe('offer'));
+  expect(result.current.defaults.proposal).toBeNull();
 });

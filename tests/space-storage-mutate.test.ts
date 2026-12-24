@@ -101,7 +101,18 @@ describe('commands', () => {
       { teamId: TEAM, action: 'create_folder', name: 'x', materialIds: [FILE] }
     ];
     for (const body of bad) expect(() => parseMutateCommand(body)).toThrow('INVALID_INPUT');
-    expect(parseTrashEmptyCommand({ teamId: TEAM })).toEqual({ teamId: TEAM, materialIds: null });
+    expect(parseTrashEmptyCommand({ teamId: TEAM })).toEqual({
+      teamId: TEAM,
+      materialIds: null,
+      withCatalogs: []
+    });
+    expect(
+      parseTrashEmptyCommand({ teamId: TEAM, materialIds: [FILE], withCatalogs: [ROOT, ROOT] })
+    ).toEqual({ teamId: TEAM, materialIds: [FILE], withCatalogs: [ROOT] });
+    for (const withCatalogs of ['x', ['x'], Array.from({ length: 1001 }, () => ROOT)])
+      expect(() =>
+        parseTrashEmptyCommand({ teamId: TEAM, materialIds: [FILE], withCatalogs })
+      ).toThrow('INVALID_INPUT');
     expect(() => parseTrashEmptyCommand({ teamId: TEAM, materialIds: [] })).toThrow(
       'INVALID_INPUT'
     );
@@ -180,9 +191,9 @@ describe('mutations', () => {
         deps(db.rpc)
       )
     ).rejects.toThrow('PERMISSION_DENIED');
-    await expect(emptyTrash({ teamId: TEAM, materialIds: null }, deps(db.rpc))).rejects.toThrow(
-      'PERMISSION_DENIED'
-    );
+    await expect(
+      emptyTrash({ teamId: TEAM, materialIds: null, withCatalogs: [] }, deps(db.rpc))
+    ).rejects.toThrow('PERMISSION_DENIED');
     expect(db.rpc.mock.calls.map(([name]) => name)).toEqual([
       'service_space_storage_context',
       'service_space_storage_context'
@@ -230,7 +241,7 @@ describe('a trashed catalog does not wait in the trash (20261227220000)', () => 
   // Owner, 2026-12-05: a catalog's videos stop the moment it is trashed, so the row left in the
   // trash was a catalog nobody could bring back. It is deleted for good right after the trash.
   const trashed = { ...material, lifecycle: 'trashed' };
-  const world = (purge: () => unknown) => {
+  const world = (counts: Record<string, number> = {}) => {
     const calls: Array<[string, Record<string, unknown>]> = [];
     const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
       calls.push([name, args]);
@@ -251,8 +262,7 @@ describe('a trashed catalog does not wait in the trash (20261227220000)', () => 
         name === 'service_mutate_space_materials' ||
         name === 'service_delete_space_materials_for_good'
       )
-        return { kind: 'ok', materials: [trashed], contentRevision: '5' };
-      if (name === 'service_purge_trashed_space_catalogs') return purge();
+        return { kind: 'ok', materials: [trashed], contentRevision: '5', ...counts };
       throw new Error(`unexpected rpc ${name}`);
     });
     return { rpc, calls };
@@ -263,26 +273,43 @@ describe('a trashed catalog does not wait in the trash (20261227220000)', () => 
       deps(rpc)
     );
 
-  it('asks the database to purge the catalogs among what was trashed, after the trash', async () => {
-    const db = world(() => ({ deleted: 1, kept: 0 }));
+  it('a trash is one database call: a catalog waits in the trash like everything else', async () => {
+    const db = world();
     await expect(trash(db.rpc)).resolves.toEqual({ materials: [trashed], contentRevision: '5' });
     expect(db.calls.map(([name]) => name)).toEqual([
       'service_space_storage_context',
-      'service_mutate_space_materials',
-      'service_purge_trashed_space_catalogs'
+      'service_mutate_space_materials'
     ]);
-    expect(db.calls.at(-1)![1]).toEqual({ p_actor: ACTOR, p_team: TEAM, p_ids: [FILE, FOLDER] });
   });
 
-  it('a purge that fails leaves the trash as the answer: the catalog waits in the trash', async () => {
-    const db = world(() => {
-      throw new Error('deadlock detected');
-    });
-    await expect(trash(db.rpc)).resolves.toEqual({ materials: [trashed], contentRevision: '5' });
+  it('for good, the catalogs the person was told about travel along, and the counts come back', async () => {
+    const db = world({ deleted: 0, untoldCatalogs: 2 });
+    await expect(
+      mutateMaterials(
+        parseMutateCommand({
+          teamId: TEAM,
+          action: 'trash',
+          materialIds: [FILE],
+          permanent: true,
+          withCatalogs: [FOLDER, FOLDER]
+        }),
+        deps(db.rpc)
+      )
+    ).resolves.toMatchObject({ deleted: 0, untoldCatalogs: 2 });
+    expect(db.calls.at(-1)![1]).toMatchObject({ p_input: { withCatalogs: [FOLDER] } });
+  });
+
+  it('catalogs are named only for a deletion for good, and only as ids', () => {
+    const base = { teamId: TEAM, action: 'trash', materialIds: [FILE] };
+    expect(() => parseMutateCommand({ ...base, withCatalogs: [FOLDER] })).toThrow();
+    expect(() =>
+      parseMutateCommand({ ...base, permanent: true, withCatalogs: ['a catalog'] })
+    ).toThrow();
+    expect(() => parseMutateCommand({ ...base, permanent: true, withCatalogs: FOLDER })).toThrow();
   });
 
   it('permanent goes to the one database call that skips the trash, and nothing else', async () => {
-    const db = world(() => ({ deleted: 0, kept: 0 }));
+    const db = world();
     await mutateMaterials(
       parseMutateCommand({ teamId: TEAM, action: 'trash', materialIds: [FILE], permanent: true }),
       deps(db.rpc)
@@ -304,15 +331,6 @@ describe('a trashed catalog does not wait in the trash (20261227220000)', () => 
       parseMutateCommand({ teamId: TEAM, action: 'trash', materialIds: [FILE], permanent: false })
     ).not.toHaveProperty('permanent');
   });
-
-  it('no other action asks for it', async () => {
-    const db = world(() => ({ deleted: 0, kept: 0 }));
-    await mutateMaterials(
-      parseMutateCommand({ teamId: TEAM, action: 'restore', materialIds: [FILE] }),
-      deps(db.rpc)
-    );
-    expect(db.calls.map(([name]) => name)).not.toContain('service_purge_trashed_space_catalogs');
-  });
 });
 
 describe('emptying the trash', () => {
@@ -332,15 +350,24 @@ describe('emptying the trash', () => {
           contentRevision: '4',
           rootMaterialId: ROOT
         };
-      expect(args).toEqual({ p_actor: ACTOR, p_team: TEAM, p_ids: [FILE] });
-      return { deleted: 3, purgesQueued: 1, contentRevision: '6' };
+      expect(args).toEqual({
+        p_actor: ACTOR,
+        p_team: TEAM,
+        p_ids: [FILE],
+        p_with_catalogs: [ROOT]
+      });
+      return { deleted: 0, purgesQueued: 0, contentRevision: '6', untoldCatalogs: 1 };
     });
     expect(
       await emptyTrash(
-        parseTrashEmptyCommand({ teamId: TEAM, materialIds: [FILE, FILE] }),
+        parseTrashEmptyCommand({
+          teamId: TEAM,
+          materialIds: [FILE, FILE],
+          withCatalogs: [ROOT]
+        }),
         deps(rpc)
       )
-    ).toEqual({ deleted: 3, purgesQueued: 1, contentRevision: '6' });
+    ).toEqual({ deleted: 0, purgesQueued: 0, contentRevision: '6', untoldCatalogs: 1 });
     allowDelete = false;
   });
 });

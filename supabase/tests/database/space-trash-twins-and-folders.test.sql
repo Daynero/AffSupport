@@ -106,6 +106,8 @@ select is(pg_temp.retiring_copy_is(null,'VIDEO_R2_CLEANUP_PARTIAL'),'retiring 0'
 rollback to twins;
 select is(pg_temp.act('trash',array[pg_temp.id('C1')]),'ok','the first catalog in the trash');
 select lives_ok($$select public.service_purge_trashed_space_catalogs(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('C1')])$$,'and deleted');
+-- Since 20270221110000 it waits in the trash for seven days; here they are over.
+delete from public.team_materials where id=pg_temp.id('C1') and lifecycle='trashed';
 select is(pg_temp.public_video('V1'),'ready','the public video goes on serving the second catalog');
 select is(pg_temp.for_good('V1'),'0','«Видалити назавжди» for the first file erases nothing');
 select is(pg_temp.life('V1')||' '||pg_temp.life('C2')||' '||pg_temp.public_video('V1'),'trashed active ready','it waits in the trash, the address works');
