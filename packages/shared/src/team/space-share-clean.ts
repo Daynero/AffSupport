@@ -57,6 +57,12 @@ const MAX_HEADER_BYTES = 32 * MiB;
 /** A fragmented video takes a read per fragment: 400 are a quarter of an hour at 2 s each. */
 const MAX_PLANNING_READS = 400;
 const HEAD_BYTES = 64 * KiB;
+/**
+ * A read from R2 took about 160 ms on the beta, so 399 fragments one by one took longer than a
+ * whole call. A video no larger than all we may read is read on in stretches that hold several.
+ */
+const WIDE_READ_BYTES = MiB;
+const NARROW_READS = 8;
 /** Stretches to compare that are closer than this are one read. */
 const JOIN_BYTES = 256 * KiB;
 const WINDOW_BYTES = 4 * MiB;
@@ -122,9 +128,14 @@ export async function planShare(read: ShareRead, size: number): Promise<SharePla
         async (offset, length) => {
           if (offset + length <= head.length) return head.subarray(offset, offset + length);
           reads += 1;
-          total += length;
+          const wide = Math.min(Math.max(length, WIDE_READ_BYTES), size - offset);
+          const wanted =
+            reads > NARROW_READS && size <= MAX_HEADER_BYTES && total + wide <= MAX_HEADER_BYTES
+              ? wide
+              : length;
+          total += wanted;
           if (reads > MAX_PLANNING_READS || total > MAX_HEADER_BYTES) throw new TooMuchToRead();
-          return read(offset, length);
+          return read(offset, wanted);
         },
         MAX_PLANNING_READS
       );

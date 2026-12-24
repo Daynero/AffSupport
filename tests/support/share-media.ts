@@ -67,12 +67,12 @@ export function movie(places: number, mediaBytes: number, moovLast = false): Uin
 export const trailer = text('SEFHSEFT iPhone +50.4501+030.5234/ Kyiv');
 
 /** Headers without samples, then a fragment after a fragment, with a private box among them. */
-export function fragmented(fragments: number): Uint8Array {
+export function fragmented(fragments: number, mediaBytes = 70_000): Uint8Array {
   const parts = [
     box('ftyp', text('iso5'), u32(0), text('iso5')),
     box('moov', box('mvhd', u32(0, 0xaaaaaaaa, 0xbbbbbbbb, 1000, 1000)), track('vide', []))
   ];
-  const media = box('mdat', noise(70_000));
+  const media = box('mdat', noise(mediaBytes));
   for (let n = 0; n < fragments; n += 1) {
     parts.push(box('moof', box('mfhd', u32(0, n + 1))), media);
     if (n === 150) parts.push(box('gpsd', text('iPhone +50.4501')));

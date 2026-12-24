@@ -65,11 +65,24 @@ describe('a file with metadata gets a clean copy, and only such a file', () => {
     expect(await plan(clean)).toEqual({ verdict: 'as_is' });
   });
 
-  it('plans a movie in hundreds of fragments within its reads, and refuses thousands', async () => {
+  it('reads a small movie in fragments in wide stretches, not one read a fragment', async () => {
+    // 160 ms a read on the beta: one per fragment did not fit into the 62 s of a call.
+    for (const fragments of [300, 450]) {
+      const reads: number[] = [];
+      const original = fragmented(fragments);
+      const clean = applied(original, await plan(original, reads));
+      expect(same(clean, stripMediaMetadata(original).bytes)).toBe(true);
+      expect(reads.length).toBeLessThanOrEqual(45);
+      expect(reads.reduce((sum, length) => sum + length, 0)).toBeLessThan(33 * 1024 * 1024);
+    }
+  });
+
+  it('plans a larger movie in fragments within its reads, and refuses thousands', async () => {
     const reads: number[] = [];
-    expect((await plan(fragmented(300), reads)).verdict).toBe('copy');
+    expect((await plan(fragmented(300, 120_000), reads)).verdict).toBe('copy');
     expect(reads.length).toBeLessThanOrEqual(320);
-    expect(await plan(fragmented(450))).toEqual({ verdict: 'refused' });
+    expect(Math.max(...reads)).toBeLessThan(300 * 1024);
+    expect(await plan(fragmented(500))).toEqual({ verdict: 'refused' });
   });
 
   it('lets a failed read fail: no verdict comes out of it', async () => {
