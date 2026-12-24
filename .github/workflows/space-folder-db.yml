@@ -126,8 +126,49 @@ jobs:
       - name: Stop local database
         if: always()
         run: npx supabase stop
+  # Every file, not only those that know about R2 spaces. Asked for by a mark of its own.
+  all-database-tests:
+    name: all database tests (${{ matrix.mode }}, ${{ matrix.part }} of 5)
+    if: contains(github.event.head_commit.message, '[all database tests]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [before, after]
+        part: [1, 2, 3, 4, 5]
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Take the migrations of the folder away
+        if: matrix.mode == 'before'
+        run: rm -v supabase/migrations/2027032[0-9]*.sql
+      - name: Start local database
+        run: |
+          npm run build -w @video-compressor/shared
+          npx supabase start -x studio,imgproxy,logflare,vector,mailpit,edge-runtime,postgres-meta
+          npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
+      - name: Run this part, file by file
+        run: >-
+          node tests/space-folder-db/all-tests.mjs "$RUNNER_TEMP/supabase.env"
+          ${{ matrix.mode }} ${{ matrix.part }}/5 "$RUNNER_TEMP/all-${{ matrix.mode }}-${{ matrix.part }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: all-${{ matrix.mode }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/all-${{ matrix.mode }}-${{ matrix.part }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop local database
+        if: always()
+        run: npx supabase stop
   verdict:
-    needs: [proofs, old-database-tests]
+    needs: [proofs, old-database-tests, all-database-tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -139,6 +180,9 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           path: results
-      - run: node tests/space-folder-db/verdict.mjs results ${{ contains(github.event.head_commit.message, '[old database tests]') && '--old' || '' }}
+      - run: >-
+          node tests/space-folder-db/verdict.mjs results
+          ${{ contains(github.event.head_commit.message, '[old database tests]') && '--old' || '' }}
+          ${{ contains(github.event.head_commit.message, '[all database tests]') && '--all' || '' }}
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1

@@ -21,6 +21,7 @@ import {
   proof,
   Reader,
   rename,
+  restore,
   seqOf,
   seqOfOthers,
   shownInFolder,
@@ -946,6 +947,38 @@ export async function itemProofs() {
     }
   );
 
+  await expectation(
+    'COMPANIONS-TRASH',
+    'a video leaves the folder with what belongs to it, and everything comes back',
+    async () => {
+      const s = await space();
+      const f = await folder(s, 'F');
+      const clip = await video(s, 'clip.mp4', f);
+      const text = await transcript(s, 'clip.txt', clip, f);
+      const id = await catalog(s, 'clip catalog', clip);
+      const reader = await new Reader(s).start();
+      const states = async () => {
+        const rows = await Promise.all([clip, text, id].map(one => inSoty(s, one)));
+        return rows.map(row => row.lifecycle).join(', ');
+      };
+      for (const [what, run, expected] of [
+        ['the video to the trash', () => trash(s, clip), 'trashed, trashed, trashed'],
+        ['the video back', () => restore(s, clip), 'active, active, active'],
+        ['its folder to the trash', () => trash(s, f), 'trashed, trashed, trashed'],
+        ['the folder back', () => restore(s, f), 'active, active, active'],
+        ['the video to the trash again', () => trash(s, clip), 'trashed, trashed, trashed'],
+        // A catalog that comes back brings its video.
+        ['the catalog back', () => restore(s, id), 'active, active, active']
+      ]) {
+        await run();
+        if ((await states()) !== expected) return `${what}: ${await states()}`;
+        const problem = await mirrors(s, reader);
+        if (problem) return `${what}: ${problem}`;
+      }
+      return null;
+    }
+  );
+
   await proof(
     'CATALOG-STAYS',
     'a catalog moved alone stays with its video; with the video it goes',
@@ -983,10 +1016,12 @@ export async function itemProofs() {
         }
         const own = await updateItem(computer, id, { name: 'My name' });
         if (own.item?.title !== 'My name') return `a name of its own: ${JSON.stringify(own)}`;
-        // Without its video it is a row like any other.
-        await trash(s, clip);
-        if ((await inSoty(s, id)).lifecycle !== 'active')
-          throw new Error('the catalog went with its video');
+        // Without its video it is a row like any other. Today a video takes its catalogs to the trash;
+        // before 20270221110000 it did not, and such rows are still there.
+        await db.query(
+          `update public.team_materials set lifecycle = 'trashed', trashed_at = now() where id = $1`,
+          [clip]
+        );
         const free = await updateItem(computer, id, { parent: f });
         return free.item?.parentId === f ? null : `without its video: ${JSON.stringify(free)}`;
       }
