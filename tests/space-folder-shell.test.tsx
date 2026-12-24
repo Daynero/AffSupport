@@ -70,6 +70,8 @@ beforeEach(() => {
   localStorage.setItem('language', 'uk');
   played.program = new FakeProgram();
   played.server = new FakeServer(PERSON);
+  // The journal of a signed-in person opens it at once, and jsdom has none: this one never answers.
+  vi.stubGlobal('indexedDB', { open: () => ({}) });
   vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
   vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
@@ -80,6 +82,7 @@ afterEach(() => {
   localStorage.clear();
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it('is turned on from the menu «Простір», and its window is in the address', async () => {

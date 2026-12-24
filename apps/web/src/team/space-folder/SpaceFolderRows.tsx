@@ -132,7 +132,7 @@ export function SpaceFolderEvents({
   return (
     <Rows items={events} label={t('teamSpaceFolderEvents')}>
       {event => (
-        <div className="sf-problem">
+        <div className="sf-problem is-event">
           <span className="sf-problem-said">
             <span>{event.text}</span>
             {event.detail && (

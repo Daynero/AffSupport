@@ -509,7 +509,7 @@
   }
   /* Files kept on this Mac after the folder has gone: a line over the space, not in the window. */
   .sf-aside {
-    padding-bottom: var(--space-4);
+    padding-block: var(--space-2);
   }
   .sf-aside .ui-alert {
     align-items: center;
@@ -691,6 +691,16 @@
   }
 
   @media (max-width: 480px) {
+    /* A sentence beside its button would be one word wide: the button goes under it. */
+    .sf-problem.is-event {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+    }
+    .sf-problem.is-event > .ui-button {
+      grid-row: 2;
+      justify-self: start;
+    }
     .ui-overlay:has(> .sf-dialog) {
       --sf-top: var(--space-6);
     }
