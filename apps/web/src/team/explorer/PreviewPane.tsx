@@ -24,6 +24,7 @@ import { WorkStrip } from '../../translation/TranslationProgress';
 import type { AgentQueueFileState } from './useAgentQueue';
 import { useToasts } from '../../components/toast';
 import { MaterialDetail } from '../materials/MaterialDetail';
+import { OpenLinkMark } from '../materials/OpenLinkMark';
 import { MaterialTags } from '../labels/MaterialTags';
 import { useMaterialCompanions } from '../materials/useMaterialCompanions';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
@@ -234,6 +235,7 @@ export function PreviewPane({
               : row.sizeBytes,
           modifiedAt: row.modifiedAt
         }}
+        openLink={row.kind !== 'folder' && <OpenLinkMark teamId={teamId} id={row.id} worded />}
         companions={companions}
         catalogFacts={
           row.kind === 'folder' ? null : (

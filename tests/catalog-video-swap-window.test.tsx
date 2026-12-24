@@ -75,6 +75,8 @@ const target = (catalogId = CATALOG): Target => ({
 /** Where the server stands with each catalog's swap from OLD to NEW, and what holds it. */
 let server: Record<string, 'before' | CatalogVideoSwap['state']>;
 let held: Record<string, CatalogReinsertVideo['catalogs'][number]['blocker']>;
+/** The server says the swap under way can be taken back. */
+let cancelable = false;
 
 function says(videoId: string): CatalogReinsertVideo {
   const catalogs: CatalogReinsertVideo['catalogs'] = [];
@@ -94,7 +96,8 @@ function says(videoId: string): CatalogReinsertVideo {
           fromMaterialId: OLD,
           fromName: 'TR 7.mp4',
           toMaterialId: NEW,
-          acceptedAt: '2026-12-20T10:00:00.000Z'
+          acceptedAt: '2026-12-20T10:00:00.000Z',
+          ...(cancelable && state === 'accepted' ? { cancelable: true } : {})
         }
       });
   }
@@ -106,6 +109,7 @@ let swap: MockInstance<typeof catalogReinsertApi.swap>;
 beforeEach(() => {
   server = { [CATALOG]: 'before', [OTHER]: 'before' };
   held = {};
+  cancelable = false;
   localStorage.setItem('language', 'en');
   setPrivateCacheScope(ACTOR, 'owner');
   rememberSpaceBackend(TEAM, 'r2');
@@ -216,7 +220,7 @@ describe('the window in «Swap video»', () => {
       videoMaterialId: NEW,
       expectedVideoMaterialId: OLD
     });
-    await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
     await waitFor(() =>
@@ -247,7 +251,7 @@ describe('the window in «Swap video»', () => {
     const onChanged = vi.fn<Changed>();
     view.rerender(page([target()], { onChanged }));
     await screen.findByRole('dialog', { name: 'Swap video' });
-    expect(foot().textContent?.trim()).toBe('Replacing');
+    expect(foot().textContent).toContain('Replacing');
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(swap).toHaveBeenCalledTimes(1);
     // What stood so when it opened is not told again; the next step is.
@@ -261,9 +265,119 @@ describe('the window in «Swap video»', () => {
     // Nothing of this page: the swap was sent before it was loaded.
     server[CATALOG] = 'accepted';
     open();
-    await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(swap).not.toHaveBeenCalled();
+  });
+
+  it('«Cancel» takes back a swap under way: the line says it is back, told once', async () => {
+    cancelable = true;
+    const cancel = vi.spyOn(catalogReinsertApi, 'cancelSwap').mockImplementation(async () => {
+      server[CATALOG] = 'before';
+      return { state: 'accepted', lane: 'round' };
+    });
+    const onChanged = vi.fn<Changed>();
+    open(undefined, { onChanged });
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(cancel).toHaveBeenCalledWith(TEAM, CATALOG, '88400000-0000-4000-8000-0000000000d1');
+    // It is back, and swapping again is not the thing offered at once.
+    await screen.findByText('Reverted');
+    expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(onChanged.mock.calls).toEqual([
+      [{ catalogId: CATALOG, state: 'replacing' }],
+      [{ catalogId: CATALOG, state: 'returned' }]
+    ]);
+  });
+
+  it('a way back that is a swap of its own reads «Going back» until the table links the old video', async () => {
+    cancelable = true;
+    let returning = false;
+    vi.mocked(catalogReinsertApi.read).mockImplementation(async (_team, ids) =>
+      ids.map(id => {
+        const read = says(id);
+        if (!returning || id !== OLD) return read;
+        return {
+          ...read,
+          catalogs: read.catalogs.map(catalog =>
+            catalog.catalogId === CATALOG
+              ? {
+                  ...catalog,
+                  blocker: 'updating' as const,
+                  swap: {
+                    id: '88400000-0000-4000-8000-0000000000d2',
+                    state: 'accepted' as const,
+                    fromMaterialId: NEW,
+                    fromName: 'TR 9.mp4',
+                    toMaterialId: OLD,
+                    acceptedAt: '2026-12-20T10:05:00.000Z'
+                  }
+                }
+              : catalog
+          )
+        };
+      })
+    );
+    vi.spyOn(catalogReinsertApi, 'cancelSwap').mockImplementation(async () => {
+      server[CATALOG] = 'before';
+      returning = true;
+      return { state: 'accepted', lane: 'round' };
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    const cancelButton = await screen.findByRole('button', { name: 'Cancel' });
+    // Every foot that is drawn on the way, the leaving copies included.
+    const drawn = new Set<string>();
+    const watch = new MutationObserver(() => {
+      for (const shown of document.querySelectorAll('.catalog-reinsert-foot'))
+        drawn.add(shown.textContent ?? '');
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await userEvent.click(cancelButton);
+    await waitFor(() => expect(foot().textContent).toContain('Going back'));
+    watch.disconnect();
+    expect([...drawn].filter(text => text.includes('Decline'))).toEqual([]);
+    expect(foot().textContent).not.toContain('Reverted');
+    returning = false;
+    await act(() => reinsertQueueOf(TEAM).refresh([OLD, NEW]));
+    await waitFor(() => expect(foot().textContent).toBe('Reverted'));
+  });
+
+  it('a swap taken back in another tab no longer reads «Replacing» here, and can be sent again', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
+    server[CATALOG] = 'before';
+    await act(() => reinsertQueueOf(TEAM).refresh([OLD, NEW]));
+    await waitFor(() => expect(foot().textContent).not.toContain('Replacing'));
+    expect(reinsertQueueOf(TEAM).snapshot().swaps.has(CATALOG)).toBe(false);
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(swap).toHaveBeenCalledTimes(2));
+  });
+
+  it('a «Cancel» that is held or refused says why, and the swap goes on', async () => {
+    cancelable = true;
+    server[CATALOG] = 'accepted';
+    const cancel = vi
+      .spyOn(catalogReinsertApi, 'cancelSwap')
+      .mockResolvedValueOnce({ state: 'blocked', blocker: 'publication' })
+      .mockRejectedValueOnce(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true));
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(foot().textContent).toContain('Publishing'));
+    expect(foot().textContent).toContain('Replacing');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByRole('alert');
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(foot().textContent).toContain('Replacing');
+  });
+
+  it('a swap the server cannot take back has its «Cancel» off', async () => {
+    server[CATALOG] = 'accepted';
+    open();
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true);
   });
 
   it('a held catalog has its word where the action would be', async () => {
@@ -319,7 +433,7 @@ describe('the window in «Swap video»', () => {
     expect(alert.textContent).toContain('Failed');
     expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
-    await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
     expect(swap).toHaveBeenCalledTimes(2);
   });
 

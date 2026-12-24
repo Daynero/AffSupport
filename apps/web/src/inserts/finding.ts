@@ -40,7 +40,9 @@ export function reinsertLabelsOf(
 
 /** The program's own words for a search that failed, by its code. */
 const SCAN_ERROR_KEYS: Record<string, TranslationKey> = {
-  AGENT_UPDATE_REQUIRED: 'insertsAgentUpdate'
+  AGENT_UPDATE_REQUIRED: 'insertsAgentUpdate',
+  // Not the export's sentence (`insertsErrorDiskFull`): that one names the Export button.
+  INSERTS_DISK_FULL: 'errorDiskFull'
 };
 
 /** What went wrong with the search, in the person's words. */

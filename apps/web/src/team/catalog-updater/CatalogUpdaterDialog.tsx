@@ -823,6 +823,10 @@ function CatalogUpdaterDialogScope({
             swapAvailable: reinsert.swapAvailable,
             swapOffers: reinsert.swapOffers,
             previousVideoOf: reinsert.previousVideoOf,
+            insertsChangeOf: reinsert.insertsChangeOf,
+            // Not `openReinsert`: going back needs no app on this computer.
+            openInserts: ({ videoId, videoName, catalogId }) =>
+              setReinsertWindow({ targets: [{ videoId, videoName, catalogId }], focus: videoId }),
             openSwap
           }
         : undefined

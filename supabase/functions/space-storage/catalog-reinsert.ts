@@ -15,7 +15,10 @@
  *   no ids (`sanitizeErrorDetails` drops them);
  * - `decline` closes the candidate; its file goes to the trash;
  * - `swap` (20270125100000) points one catalog at another file of the space; the files themselves
- *   are not changed, so it needs no candidate. Like accept, a blocker is an answer, not an error.
+ *   are not changed, so it needs no candidate. Like accept, a blocker is an answer, not an error;
+ * - `undo` (20270313100000) gives a replaced video its old version back, while that version waits
+ *   in the trash; it answers as accept does;
+ * - `swap-cancel` (20270313100000) takes back a swap no round has written yet; it answers as swap.
  *
  * Every route asks the `process` right of the space first (`requireSpaceRequest`); accept asks
  * `edit` too, in the database.
@@ -31,7 +34,9 @@ export const CATALOG_REINSERT_ROUTES = [
   '/catalog-reinsert/read',
   '/catalog-reinsert/accept',
   '/catalog-reinsert/decline',
-  '/catalog-reinsert/swap'
+  '/catalog-reinsert/swap',
+  '/catalog-reinsert/undo',
+  '/catalog-reinsert/swap-cancel'
 ] as const;
 export type CatalogReinsertRoute = (typeof CATALOG_REINSERT_ROUTES)[number];
 
@@ -85,6 +90,11 @@ export interface CatalogReinsertDecline {
   teamId: string;
   candidateId: string;
 }
+export interface CatalogVideoSwapCancel {
+  teamId: string;
+  catalogId: string;
+  swapId: string;
+}
 
 /** A swap's own state: `lapsed` is one the database let go (the catalog moved on, or a day passed). */
 export const CATALOG_VIDEO_SWAP_STATES = ['accepted', 'applied', 'lapsed'] as const;
@@ -105,6 +115,8 @@ export interface CatalogVideoSwapRecord {
   fromName: string | null;
   toMaterialId: string;
   acceptedAt: string;
+  /** No round has written it yet: it can be taken back. */
+  cancelable: boolean;
 }
 
 export interface CatalogReinsertCatalog {
@@ -121,6 +133,13 @@ export interface CatalogReinsertCandidate {
   originCatalogId: string | null;
   createdAt: string;
   copyReady: boolean;
+  /** This one took a replacement back: the video has its old version again. */
+  undone: boolean;
+}
+/** The replacement that can be taken back now. */
+export interface CatalogReinsertUndo {
+  candidateId: string;
+  acceptedAt: string;
 }
 export interface CatalogReinsertVideo {
   videoMaterialId: string;
@@ -128,6 +147,7 @@ export interface CatalogReinsertVideo {
   blocker: CatalogReinsertBlocker | null;
   catalogs: CatalogReinsertCatalog[];
   candidate: CatalogReinsertCandidate | null;
+  undo: CatalogReinsertUndo | null;
 }
 export type CatalogReinsertAccepted =
   | { state: 'accepted'; lanes: { catalogId: string; lane: CatalogReinsertLane }[] }
@@ -224,6 +244,18 @@ export function parseCatalogReinsertDecline(body: unknown): CatalogReinsertDecli
   return { teamId: body.teamId, candidateId: body.candidateId };
 }
 
+export function parseCatalogVideoSwapCancel(body: unknown): CatalogVideoSwapCancel {
+  if (
+    !isRecord(body) ||
+    !only(body, ['teamId', 'catalogId', 'swapId']) ||
+    !isSpaceUuid(body.teamId) ||
+    !isSpaceUuid(body.catalogId) ||
+    !isSpaceUuid(body.swapId)
+  )
+    return refuse('INVALID_INPUT');
+  return { teamId: body.teamId, catalogId: body.catalogId, swapId: body.swapId };
+}
+
 export function parseCatalogVideoSwap(body: unknown): CatalogVideoSwap {
   if (
     !isRecord(body) ||
@@ -268,7 +300,9 @@ function parseSwapRecord(value: unknown): CatalogVideoSwapRecord | null {
     fromMaterialId: value.fromMaterialId as string | null,
     fromName: value.fromName as string | null,
     toMaterialId: value.toMaterialId,
-    acceptedAt: new Date(value.acceptedAt).toISOString()
+    acceptedAt: new Date(value.acceptedAt).toISOString(),
+    // Only an explicit `true`: a database from before the cancel sends nothing.
+    cancelable: value.cancelable === true
   };
 }
 
@@ -309,7 +343,24 @@ function parseCandidate(value: unknown): CatalogReinsertCandidate | null {
     operationId: value.operationId,
     originCatalogId: value.originCatalogId as string | null,
     createdAt: new Date(value.createdAt).toISOString(),
-    copyReady: value.copyReady
+    copyReady: value.copyReady,
+    undone: value.undone === true
+  };
+}
+
+/** A database from before the undo sends no field: that is `null`. One that is there is strict. */
+function parseUndo(value: unknown): CatalogReinsertUndo | null {
+  if (value === undefined || value === null) return null;
+  if (
+    !isRecord(value) ||
+    !isSpaceUuid(value.candidateId) ||
+    typeof value.acceptedAt !== 'string' ||
+    Number.isNaN(Date.parse(value.acceptedAt))
+  )
+    return refuse('INVALID_RESPONSE');
+  return {
+    candidateId: value.candidateId,
+    acceptedAt: new Date(value.acceptedAt).toISOString()
   };
 }
 
@@ -333,7 +384,8 @@ export function parseCatalogReinsertVideos(value: unknown): {
         videoMaterialId: video.videoMaterialId,
         blocker: video.blocker as CatalogReinsertBlocker | null,
         catalogs: video.catalogs.map(parseCatalog),
-        candidate: parseCandidate(video.candidate)
+        candidate: parseCandidate(video.candidate),
+        undo: parseUndo(video.undo)
       };
     })
   };
@@ -487,6 +539,37 @@ export async function swapCatalogVideo(
   );
 }
 
+/** «Back as it was»: the video takes its old version again; the name is the new one's in the trash. */
+export async function undoCatalogReinsert(
+  command: CatalogReinsertAccept,
+  deps: CatalogReinsertDeps
+): Promise<CatalogReinsertAccepted> {
+  await space(deps, command.teamId);
+  return parseCatalogReinsertAccepted(
+    await callAgainWhenUnanswered(deps.rpc, 'service_undo_catalog_reinsert', {
+      p_team: command.teamId,
+      p_actor: deps.actorId,
+      p_candidate: command.candidateId,
+      p_previous_name: command.previousName
+    })
+  );
+}
+
+export async function cancelCatalogVideoSwap(
+  command: CatalogVideoSwapCancel,
+  deps: CatalogReinsertDeps
+): Promise<CatalogVideoSwapped> {
+  await space(deps, command.teamId);
+  return parseCatalogVideoSwapped(
+    await callAgainWhenUnanswered(deps.rpc, 'service_cancel_catalog_video_swap', {
+      p_team: command.teamId,
+      p_actor: deps.actorId,
+      p_catalog: command.catalogId,
+      p_swap: command.swapId
+    })
+  );
+}
+
 export async function declineCatalogReinsert(
   command: CatalogReinsertDecline,
   deps: CatalogReinsertDeps
@@ -518,5 +601,9 @@ export async function catalogReinsertRoute(
       return declineCatalogReinsert(parseCatalogReinsertDecline(body), deps);
     case '/catalog-reinsert/swap':
       return swapCatalogVideo(parseCatalogVideoSwap(body), deps);
+    case '/catalog-reinsert/undo':
+      return undoCatalogReinsert(parseCatalogReinsertAccept(body), deps);
+    case '/catalog-reinsert/swap-cancel':
+      return cancelCatalogVideoSwap(parseCatalogVideoSwapCancel(body), deps);
   }
 }

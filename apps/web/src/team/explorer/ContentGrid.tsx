@@ -21,6 +21,7 @@ import {
 import { ICON_STROKE } from '../../components/icons';
 import { ExternalLink, FolderOpen, Paperclip } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { OpenLinkMark } from '../materials/OpenLinkMark';
 import { QueueMark } from './QueueMark';
 import { RankEmblem } from '../ranks/RankEmblem';
 import { RankFacts } from '../ranks/RankFacts';
@@ -586,6 +587,7 @@ function Tile({
               .filter(Boolean)
               .join(' · ')}
           </span>
+          {row.kind !== 'folder' && <OpenLinkMark teamId={row.teamId} id={row.id} />}
         </span>
         {row.kind === 'landing' && row.landingRender && (
           <span className={`team-explorer-tile-render is-${row.landingRender.state}`}>

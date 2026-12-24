@@ -17,7 +17,14 @@ import {
   type ReinsertLabel
 } from '@video-compressor/shared';
 import { spaceMaterialUrl } from '../../api/space-storage';
-import { forgetFound, recalledFound, rememberFound } from './foundMemory';
+import {
+  forgetFound,
+  forgetPaid,
+  foundKnown,
+  recalledFound,
+  rememberFound,
+  rememberPaid
+} from './foundMemory';
 import { teamApi } from '../../api/team';
 import { privateCacheActor } from '../../team/private-cache-scope';
 import type { PaidJob } from '../../studio/ai/paidStep';
@@ -43,9 +50,24 @@ export function reinsertFindJob(
   };
 }
 
+/**
+ * The job at the price the button showed, or null when the person agreed to another price: it is
+ * shown first and nothing is asked. A button with no price is sent as it was shown, 0: the
+ * server answers what was paid for before, and refuses the rest (`PRICE_CHANGED`) uncharged.
+ */
+export function agreedJob(job: PaidJob, agreed: number | null | undefined): PaidJob | null {
+  if (agreed === undefined || agreed === job.price) return job;
+  return agreed === 0 ? { ...job, price: 0 } : null;
+}
+
+/** The button showed no price, and this content was not paid for: the price is to be shown. */
+export class NotPaidFor extends Error {}
+
 export interface FindInput {
   teamId: string;
   videoId: string;
+  /** The person agreed to pay nothing: a content not paid for is refused before it is read. */
+  free?: boolean;
   /** What the app says it is doing; `asking` while the shots are asked about. */
   onProgress: ReinsertScanHandlers['onProgress'];
   /** Answers the shots: the paid step, the caller's own. */
@@ -71,12 +93,22 @@ export async function findInserts(
   if (kept) return { contentId: contentKey, found: kept };
   // What is kept is of another content (the video was replaced): the button shows a price again.
   forgetFound(teamId, videoId);
+  forgetPaid(teamId, videoId, contentKey);
+  if (input.free && !foundKnown(teamId, videoId, contentKey)) throw new NotPaidFor();
   const grant = await teamApi.requestDownload(teamId, videoId, 'agent');
   if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
   signal.throwIfAborted();
   const found = await scanReinsert(
     { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
-    { onProgress: input.onProgress, ask: input.ask },
+    {
+      onProgress: input.onProgress,
+      ask: async asking => {
+        const labels = await input.ask(asking);
+        // Paid for from here on, whatever becomes of the search.
+        rememberPaid(teamId, videoId, contentKey);
+        return labels;
+      }
+    },
     signal
   );
   // A search with no places is not kept: nothing was asked, so nothing is saved by it.

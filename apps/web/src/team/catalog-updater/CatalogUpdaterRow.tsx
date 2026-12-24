@@ -39,6 +39,7 @@ import {
   REINSERT_BLOCKER_WORDS,
   REINSERT_ROW_WORDS,
   type CatalogPreviousVideo,
+  type CatalogReinsertModel,
   type ReinsertRowState
 } from './reinsert/useCatalogReinsert';
 
@@ -111,6 +112,9 @@ export interface CatalogRowContext {
     swapAvailable: boolean;
     swapOffers: (row: CatalogRegistryRow) => boolean;
     previousVideoOf: (row: CatalogRegistryRow) => CatalogPreviousVideo | null;
+    insertsChangeOf?: CatalogReinsertModel['insertsChangeOf'];
+    /** The window on this row's video, whose last replacement can be taken back there. */
+    openInserts?: (row: CatalogRegistryRow) => void;
     openSwap: (
       rows: readonly CatalogRegistryRow[],
       replacement: { materialId: string; name: string }

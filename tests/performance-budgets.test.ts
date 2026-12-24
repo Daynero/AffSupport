@@ -371,6 +371,23 @@ const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
 // first. Both parts: 4 697 + 2 590 = 7 287 B. Allowed by the orchestrator on 2026-12-23: that and
 // 384 B for a build's own spread.
 const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
+// «Close links» (a file, a folder with all in it, a selection) and public links without metadata,
+// 2026-12-24. MEASURED on one Mac, two builds side by side, gzip: base 6e5c05905 against acf68f013,
+// all assets 1 887 880 -> 1 894 406 = +6 526 B. Make-up:
+//   lazy, fetched by an action: the window with its own words 2 779
+//   with a space (the static closure of space-small, 542 751 -> 545 370 = +2 619): the marks of
+//     open links 990, the cleaner of files +830 (it was there before; memory and time no longer
+//     grow with the samples of a file, a safety fix), `space-share-clean` 246 (which files have no
+//     link), the action, its reasons and its request about 550
+//   the rest is spread over lazy pages; `link-analytics` 630 became a chunk of its own, 243 of it
+//     left AddToTask
+//   the site's entry +248
+// Allowed by the orchestrator on 2026-12-24: 6 900. Cut the same day, over the line 6d38d915d, to
+// what is over the limit without it, 6 208 B, and 392 B for a build's own spread. To be cut at the
+// next re-baseline.
+// Measured again on the merge with space-delete and catalogs-tail (8df208ff2): total 2 000 466 B,
+// 38 B over the ratchet. Raised by 100: space-delete's own allowance grew by 247 beneath it.
+const FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE = 6_700;
 // 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
 // it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
 // and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
@@ -401,6 +418,17 @@ const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
 // own spread included: 350 B here and 750 B in the total. To be cut at the next re-baseline.
 const FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE = 350;
 const FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE = 400;
+// inserts-undo, 2026-12-24: «Back as it was» for replaced inserts, «Cancel» for a swapped video, a
+// price before every paid press, and a stop that is a stop. No new dependency.
+// MEASURED in CI, gzip: 20e911ddc against line 5da160189, two builds side by side, total
+// 1 987 870 -> 1 991 058 = +3 188 B, first screen +82 B. The tightest of the four sums, shared code
+// over the 053 base, is over by 3 045 B; this is that and the 384 B of a build's own spread. The
+// orchestrator (t10k) allowed 3 450 B on 2026-12-24.
+// MEASURED again with the line in it, after the button's reason and its steady place: 92c54cbf0
+// against line 9739f14ca, total 1 992 060 -> 1 995 774 = +3 714 B, first screen +131 B; only the
+// total was over, by 49 B. t10k allowed that and up to 150 B for a build's own spread: 3 650 B. To
+// be cut at the next re-baseline.
+const FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE = 3_650;
 // The free tools as one bench (tabs, one batch bar, files dropped anywhere on the window, the 2FA
 // line on the home page), 2026-12-23. MEASURED in CI, two builds side by side, gzip: line 9d3b81583
 // against 2397ec419, which holds that line and stage A of the side panel. The tightest of the four
@@ -727,9 +755,11 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+        FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -895,9 +925,11 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -972,9 +1004,11 @@ describeRequiring(
             FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
             FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -1015,9 +1049,11 @@ describeRequiring(
         FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
         FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+        FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +

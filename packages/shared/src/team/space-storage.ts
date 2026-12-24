@@ -425,8 +425,9 @@ export function spaceStagingDerivativeKey(
   return `${spaceStagingKey(teamId, stagingId)}/${variant}`;
 }
 
+/** `d/<content>/9001/clean` is what a public link gives of a file that had metadata. */
 export const SPACE_KEY_PATTERN =
-  /^t\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:u\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\/(?:row|tile|full|poster|sprite))?|o\/[0-9a-f]{64}|d\/[0-9a-f]{64}\/[1-9][0-9]{0,3}\/(?:row|tile|full|poster|sprite))$/u;
+  /^t\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:u\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\/(?:row|tile|full|poster|sprite))?|o\/[0-9a-f]{64}|d\/[0-9a-f]{64}\/[1-9][0-9]{0,3}\/(?:row|tile|full|poster|sprite|clean))$/u;
 export const isSpaceKey = (value: unknown): value is string =>
   typeof value === 'string' && SPACE_KEY_PATTERN.test(value);
 
@@ -549,17 +550,73 @@ export interface SpaceShareLinkCommand {
   teamId: string;
   materialId: string;
 }
-export interface SpaceShareLinkResult {
-  url: string;
-}
+/** `preparing`: the link is there, its file is being checked; ask again for the address. */
+export type SpaceShareLinkResult = { url: string } | { preparing: true };
 
 export function parseSpaceShareLinkResult(
   value: unknown,
   options: { allowLocalRoute?: boolean } = {}
 ): SpaceParsed<SpaceShareLinkResult> {
+  if (isRecord(value) && value.preparing === true) return okValue({ preparing: true });
   if (!isRecord(value) || typeof value.url !== 'string' || value.url.length > 400) return fail;
   const match = /^(.*)\/s\/[A-Za-z0-9_-]{43}$/u.exec(value.url);
   return match && isSpaceFilesBase(match[1], options) ? okValue({ url: value.url }) : fail;
+}
+
+/** One asked file or folder with links that open: how many, and how many the caller may close. */
+export interface SpaceOpenLinks {
+  materialId: string;
+  open: number;
+  closable: number;
+}
+
+export function parseSpaceOpenLinks(value: unknown): SpaceParsed<SpaceOpenLinks[]> {
+  if (!Array.isArray(value) || value.length > SPACE_LINK_ITEMS_MAX) return fail;
+  const rows: SpaceOpenLinks[] = [];
+  for (const row of value) {
+    if (!isRecord(row) || !isSpaceUuid(row.material_id)) return fail;
+    if (!count(row.open_count) || !count(row.closable_count, row.open_count)) return fail;
+    rows.push({ materialId: row.material_id, open: row.open_count, closable: row.closable_count });
+  }
+  return okValue(rows);
+}
+
+/** How many files and folders one call about their links takes. */
+export const SPACE_LINK_ITEMS_MAX = 500;
+
+/** What a close would do, before it is asked for: `closable` leaves out those `inAds`. */
+export interface SpaceLinksCount {
+  closable: number;
+  inAds: number;
+  notYours: number;
+}
+
+export function parseSpaceLinksCount(value: unknown): SpaceParsed<SpaceLinksCount> {
+  if (!isRecord(value)) return fail;
+  const { closable, inAds, notYours } = value;
+  return count(closable) && count(inAds) && count(notYours)
+    ? okValue({ closable, inAds, notYours })
+    : fail;
+}
+
+/**
+ * One portion: `closed` is the whole press so far, `closedNow` this portion alone (files in the
+ * trash included), `remaining` is what the next portion takes.
+ */
+export interface SpaceLinksCloseResult {
+  closed: number;
+  closedNow: number;
+  remaining: number;
+  inAds: number;
+  notYours: number;
+}
+
+export function parseSpaceLinksClose(value: unknown): SpaceParsed<SpaceLinksCloseResult> {
+  if (!isRecord(value)) return fail;
+  const { closed, closedNow, remaining, inAds, notYours } = value;
+  return count(closed) && count(closedNow) && count(remaining) && count(inAds) && count(notYours)
+    ? okValue({ closed, closedNow, remaining, inAds, notYours })
+    : fail;
 }
 
 /**

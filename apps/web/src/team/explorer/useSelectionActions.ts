@@ -1,4 +1,13 @@
-import { createElement, Fragment, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  createElement,
+  Fragment,
+  lazy,
+  Suspense,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { createPortal } from 'react-dom';
 import { ListChecks, ListPlus, type LucideIcon } from 'lucide-react';
 import type { MaterialCategory, TeamPermissions } from '@video-compressor/shared';
@@ -21,9 +30,14 @@ import {
 } from '../materials/actions';
 import type { ProcessOrigin, ProcessableFolder, ScopeFile } from '../processing/processScope';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
+import { useOpenLinksOf } from '../materials/openLinks';
 import { launchChoice, LAUNCH_MODE_ROW } from './SelectionLaunch';
 import type { ExplorerClipboard } from './useExplorerClipboard';
 import { useSelectionDownload } from './useSelectionDownload';
+
+const CloseLinksDialog = lazy(() =>
+  import('../materials/CloseLinksDialog').then(module => ({ default: module.CloseLinksDialog }))
+);
 
 /**
  * The little a selection needs to know about each thing in it — met in a folder (a row) or in
@@ -118,7 +132,8 @@ const EVENT_ACTION_OF_ROW: Record<string, string> = {
   trash: 'trash',
   'select-all': 'select_all',
   copy: 'copyToClipboard',
-  cut: 'cutToClipboard'
+  cut: 'cutToClipboard',
+  'close-links': 'closeLink'
 };
 
 const iconOf = (id: MaterialActionId): ReactNode => {
@@ -177,6 +192,11 @@ export function useSelectionActions<T extends SelectedMaterial>({
     onNeedsApp: ability => agentLock.explain({ subject: t('materialActionDownload'), ability })
   });
   const [moving, setMoving] = useState(false);
+  const [closingLinks, setClosingLinks] = useState(false);
+  useOpenLinksOf(
+    items[0]?.teamId,
+    items.map(item => item.id)
+  );
   const [tagsOpen, setTagsOpen] = useState(false);
   const [tagsAt, setTagsAt] = useState<{ x: number; y: number } | null>(null);
   const tagsAnchor = useRef<HTMLSpanElement>(null);
@@ -550,6 +570,16 @@ export function useSelectionActions<T extends SelectedMaterial>({
     });
   }
 
+  // Only while something chosen has a link this member may close.
+  if (offers('closeLink')) {
+    more.push({
+      id: 'close-links',
+      label: t('materialActionCloseLinks'),
+      icon: iconOf('closeLink'),
+      onSelect: () => setClosingLinks(true)
+    });
+  }
+
   /** Whether a folder picked as the destination is one of the selected folders, or inside one. */
   const landsInsideSelection = async (destinationId: string): Promise<boolean> => {
     const folders = items.filter(item => item.kind === 'folder');
@@ -615,6 +645,17 @@ export function useSelectionActions<T extends SelectedMaterial>({
                   });
                 }
               })
+            : null,
+          closingLinks
+            ? createElement(
+                Suspense,
+                { fallback: null },
+                createElement(CloseLinksDialog, {
+                  teamId: first.teamId,
+                  materials: items,
+                  onClose: () => setClosingLinks(false)
+                })
+              )
             : null,
           tagsAt
             ? createPortal(

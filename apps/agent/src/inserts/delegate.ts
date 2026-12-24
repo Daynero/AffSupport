@@ -50,7 +50,8 @@ export class InsertsRunError extends Error {
 
 /** The system's own word for it, or FFmpeg's in what it wrote; neither leaves the agent. */
 export function isDiskFull(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC';
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === 'ENOSPC' || code === 'EDQUOT';
 }
 const DISK_FULL_OUTPUT = /no space left on device/iu;
 

@@ -19,6 +19,29 @@ stay completed. Undone, such items of the next pause wait for a Drive for good a
 20270305130000 applied again replaces `private.wake_space_quick_catalogs` whole and drops the piece that
 writes `private.space_openings`: apply 20270321100000 again after it.
 
+## 20270313100000 — the way back from «Replace inserts» and «Swap video»
+
+Adds `private.catalog_reinsert_candidates.undo_of` with its indexes, two service functions (undo,
+cancel of a swap) and seven private ones, and replaces the bodies of register, decline, read and
+settle of the candidates, of `private.catalog_reinsert_catalog_blocker(uuid, uuid, uuid)` and of
+`private.space_restore_within_capacity()`. When it is applied, closed candidates get the file of
+their run written on them (`result_material_id`), which nothing before it reads; the settle then
+closes runs nobody finished, which cannot be reopened. Undo, in this order: redeploy `space-storage` without
+`/catalog-reinsert/undo` and `/catalog-reinsert/swap-cancel`; re-run
+`service_register_catalog_reinsert`, `service_decline_catalog_reinsert` and
+`service_settle_catalog_reinserts` from 20270120300000, `service_read_catalog_reinserts` and
+`private.catalog_reinsert_catalog_blocker` from 20270125100000 and
+`private.space_restore_within_capacity` from 20261226380000; take
+`and coalesce(current_setting('soty.reinsert_exchange', true), '') = ''` out of the live body of
+`service_catalog_video_r2_resolve` (`pg_get_functiondef` and `replace`, not an older file); then
+`drop function public.service_undo_catalog_reinsert(uuid, uuid, uuid, text), public.service_cancel_catalog_video_swap(uuid, uuid, uuid, uuid);`
+`drop function private.catalog_reinsert_sweep(integer), private.catalog_reinsert_undo_of(uuid, uuid),`
+`private.catalog_reinsert_stop_run(uuid), private.catalog_reinsert_run_open(text, timestamptz),`
+`private.catalog_reinsert_catalog_blocker(uuid, uuid, uuid, jsonb, uuid),`
+`private.catalog_reinsert_take_off(uuid, jsonb), private.catalog_reinsert_put_away(uuid);`
+Leave `undo_of` and the partial unique index: an undo shares the run of what it undid, so the old
+unique constraint on `operation_id` cannot come back once one was made.
+
 ## 20270221120000 — a canceled quick catalog waits in the trash
 
 Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and
@@ -7531,6 +7554,87 @@ drop function if exists public.erase_removed_team_label(uuid, uuid);
 
 Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
 issued links are not touched either way.
+
+## 20270310100000 — closing public links
+
+Additive. Drop the functions; a page that asks for them then
+shows no mark and says one general sentence on "Close link":
+
+```sql
+drop function if exists public.space_share_links_close(uuid, uuid[], uuid, boolean);
+drop function if exists public.space_share_links_count(uuid, uuid[]);
+drop function if exists public.space_share_links_open(uuid, uuid[]);
+drop function if exists private.space_share_links_caller(uuid, uuid[]);
+drop function if exists private.space_share_tokens_in_ads(uuid);
+drop function if exists private.space_share_links_held(uuid, uuid[]);
+```
+
+Leave the columns `revoked_by` and `close_request`, their indexes and every `revoked_at`: a link a
+person closed has to stay closed. Never set `revoked_at` back to null: it would open addresses that
+people were told are dead.
+
+## 20270314100000 — public links give a ready clean copy
+
+Forward: the database, then `space-storage-sweeper`, then the website, then `space-storage`, then
+wait until `npm run analytics -- space-storage` shows `public_links.queued` = 0, and only then the
+files host (Worker). The website goes before `space-storage` because the former one takes the answer
+`preparing` for a failure; a tab that stayed open says so until it is reloaded. Back: the Worker
+first, then `space-storage` and the website, then the first statements below; the sweeper only when
+no copy is left, and the rest of the database last. The former sweeper does not know the address of
+a clean copy and refuses to delete it (`INVALID_INPUT`, seen on the beta). The former Worker asks
+`service_space_share_resolve`, which is still there, and cleans on the way out by itself.
+
+First stop the new work, and let the copies go while the new `service_claim_space_object_purges`
+still stands: the former one takes a copy of a living file for wanted and keeps it.
+
+```sql
+select cron.unschedule('soty-space-share-copies');
+drop trigger if exists space_share_link_issued on public.space_share_links;
+drop trigger if exists space_share_links_closed on public.space_share_links;
+drop trigger if exists space_share_links_gone on public.space_share_links;
+drop trigger if exists space_share_content_changed on public.team_materials;
+drop trigger if exists space_share_content_gone on public.team_materials;
+drop trigger if exists space_share_file_restored on public.team_materials;
+update public.space_share_links set previous_object_id = null where previous_object_id is not null;
+delete from private.space_share_files;
+with gone as (
+  update public.space_objects set state = 'purge_pending'
+  where variant = 'clean' and state <> 'purged' returning id, team_id, r2_key)
+insert into public.space_object_purges (object_id, team_id, r2_key, due_at, reason, attempts)
+select id, team_id, r2_key, now(), 'orphan', 1 from gone
+on conflict (object_id) do update set state = 'due', due_at = now(), next_attempt_at = now(), attempts = 1;
+```
+
+`attempts = 1` says that a deletion has begun, so nothing takes the copy back. When this
+is 0, put the former sweeper back and go on:
+
+```sql
+select count(*) from public.space_objects where variant = 'clean' and state <> 'purged';
+```
+
+Then:
+
+```sql
+drop view if exists public.analytics_space_share_files;
+drop function if exists public.service_space_share_open(text);
+drop function if exists public.service_claim_space_share_file();
+drop function if exists public.service_space_share_file_progress(uuid, uuid, text, boolean);
+drop function if exists public.service_finish_space_share_file(uuid, uuid, text, bigint, text);
+```
+
+Then run again the bodies of `public.service_claim_space_object_purges` and
+`private.invoke_space_storage_sweeper` from 20261226380000 as `create or replace`, and drop
+`private.space_share_tick()`, `private.space_share_link_issued()`,
+`private.space_share_links_closed()`, `private.space_share_content_changed()`,
+`private.space_share_file_restored()`,
+`private.space_share_settled(uuid)`, `private.space_share_release(uuid[])`,
+`private.space_share_ask(uuid, integer)`, `private.space_share_wake()`,
+`private.space_share_has_work()`, `private.space_share_pause(integer)`,
+`private.space_share_copy(uuid)`, `private.space_share_held(uuid)`.
+
+Keep the variant `clean` in the check and the column `previous_object_id`: rows use them. The private
+tables `space_share_files` and `space_share_unranked` may stay or go; before the migration is run
+again they have to go, for it creates them.
 
 ## 20270305130000 — a quick batch waits for its space
 

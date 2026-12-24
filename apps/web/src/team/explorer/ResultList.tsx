@@ -23,6 +23,7 @@ import { displayedSize, formatDate } from '../../format';
 import { Highlighted } from '../search/highlight';
 import { kindLabelKey } from './rowKinds';
 import { KindIcon } from './KindIcon';
+import { OpenLinkMark } from '../materials/OpenLinkMark';
 import { MaterialTags } from '../labels/MaterialTags';
 import { suppressShiftTextSelection } from './useSelectionGestures';
 import type { ResultSelection } from './useResultSelection';
@@ -307,6 +308,9 @@ export function ResultList({
                       <span className="team-explorer-tile-facts" title={pathFor(material) ?? ''}>
                         {facts}
                       </span>
+                      {material.kind !== 'folder' && (
+                        <OpenLinkMark teamId={material.teamId} id={material.id} />
+                      )}
                     </span>
                     {/* Where the file lies, one line; a press opens that folder, as in the list. */}
                     {pathFor(material) && (

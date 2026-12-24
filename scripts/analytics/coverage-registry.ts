@@ -94,7 +94,7 @@ export interface CapabilitySignal {
     | 'member_remove'
     | 'member_access_refresh'
     | `catalog_manager_${'list' | 'filter' | 'profile' | 'bulk' | 'template' | 'run' | 'retry' | 'stop' | 'restitch_claim' | 'publication' | 'video_create' | 'replace_video' | 'content' | 'search' | 'copy_link' | 'menu' | 'card' | 'history' | 'create'}`
-    | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard'}`;
+    | `material_link_${'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard' | 'close'}`;
 }
 
 export interface Capability {
@@ -571,7 +571,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       note: 'Actor-bound operations distinguish analysis, plan reuse, restoration and both export targets. Inspect attempt_id for the observed stages. A saved receipt is separate from an explicit result open. Beta disables delivery.'
     })
   ),
-  ...(['get_link', 'share', 'confirm', 'readback', 'clipboard'] as const).map(action => ({
+  ...(['get_link', 'share', 'confirm', 'readback', 'clipboard', 'close'] as const).map(action => ({
     id: `team.material_link_${action}`,
     tool: 'team' as const,
     title: `File link · ${action}`,
@@ -607,7 +607,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'A consumed write permit without a valid acknowledgement does not prove that a provider POST ran.',
       'Beta disables event delivery; a manual walkthrough is fallback evidence, not a production telemetry proof.'
     ],
-    note: 'Typed material-link flows distinguish URL availability, visibility, explicit/remembered consent, permission observation, preference persistence and clipboard outcome. Get-link never creates permission or saves consent. Permission uncertainty retains its immutable request and a per-file hold; Check is read-only. A URL-visible stage does not prove public access or clipboard success. The restricted analytics_material_share_intents projection adds server evidence without provider IDs, URLs or content. Its current state is not reconstructed history. UI producer-to-ingestion-to-SELECT-only diagnosis is verified separately from manual provider acceptance.'
+    note: 'Typed material-link flows distinguish URL availability, visibility, explicit/remembered consent, permission observation, preference persistence and clipboard outcome. Close is one press on a file, a folder or a selection: links_closed when the server closed all it was asked to, links_partly_closed on a failure after some were. Get-link never creates permission or saves consent. Permission uncertainty retains its immutable request and a per-file hold; Check is read-only. A URL-visible stage does not prove public access or clipboard success. The restricted analytics_material_share_intents projection adds server evidence without provider IDs, URLs or content. Its current state is not reconstructed history. UI producer-to-ingestion-to-SELECT-only diagnosis is verified separately from manual provider acceptance.'
   })),
   {
     id: 'team.material_sharing',
@@ -711,7 +711,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
         : []),
       ...(action === 'replace_video'
         ? [
-            'The safe catalog_video_replacements projection correlates request, publication and conditional move outcomes through inspect/investigate. Confirmed means verified cells, placement and binding; it does not prove browser delivery. UI completion requires the confirmed receipt rendered in an open dialog. Reopened checks create separate correlated attempts. Provider changes outside Soty between observations, missing browser signals, beta-disabled collection and mutable state after an as-of boundary remain unknown. Names, provider IDs, links, parent paths and source content are excluded.'
+            'The safe catalog_video_replacements projection correlates request, publication and conditional move outcomes through inspect/investigate. Confirmed means verified cells, placement and binding; it does not prove browser delivery. UI completion requires the confirmed receipt rendered in an open dialog. Reopened checks create separate correlated attempts. Provider changes outside Soty between observations, missing browser signals, beta-disabled collection and mutable state after an as-of boundary remain unknown. Names, provider IDs, links, parent paths and source content are excluded.',
+            '«Replace inserts» and «Swap video» record their ways out under the same flow step with setting_name: inserts_cancel is one press of «Cancel» on a version being made; inserts_undo («Back as it was») and swap_cancel are a flow of undo_requested, then undo_confirmed and completed, or failed with CONFLICT when a catalog of the video waits for something, or with the closed cause of the space. undo_confirmed is the server taking the way back, not the tables written: that is catalog_reinsert_candidates and catalog_video_swaps on the server.'
           ]
         : [])
     ],
@@ -872,7 +873,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
       'Bytes a member already downloaded, or a copy in their browser cache, cannot be observed or revoked.',
       'Agent R2 source ranges retry peer disconnects without moving the confirmed byte offset. Only the bounded transfer failure or existing operation terminal is available to diagnostics; individual socket retries and an abrupt process exit are not remote terminal evidence.'
     ],
-    note: '057 M1. private.space_storage_journal holds one content-free row per stage: operation, attempt, closed stage, outcome and code, exact bytes, space, ingress and client kind with version. Names, paths, bucket keys, URLs and grants are refused by the writer. The space-storage edge function journals the create stage (T015); the space-storage-sweeper journals purge (each deleted object, a deleted space emptied) and reconcile (missing objects as NOT_FOUND) from the database (T059); the other stages land with their routes, so the capability stays pending until then. The `space-storage` command reads public.analytics_space_storage (T061): ledger, purge delay, last reconciliation, orphans, derivative queue and the server side of commit → signal, unsupported (not zero) before that projection exists.'
+    note: '057 M1. private.space_storage_journal holds one content-free row per stage: operation, attempt, closed stage, outcome and code, exact bytes, space, ingress and client kind with version. Names, paths, bucket keys, URLs and grants are refused by the writer. The space-storage edge function journals the create stage (T015); the space-storage-sweeper journals purge (each deleted object, a deleted space emptied) and reconcile (missing objects as NOT_FOUND) from the database (T059); the other stages land with their routes, so the capability stays pending until then. The `space-storage` command reads public.analytics_space_storage (T061): ledger, purge delay, last reconciliation, orphans, derivative queue and the server side of commit → signal, unsupported (not zero) before that projection exists. Without a space it also answers `public_links` from public.analytics_space_share_files: how many files of public links still wait for their check or clean copy, why, and how much the copies take.'
   },
   {
     id: 'team.catalog_video_r2',
