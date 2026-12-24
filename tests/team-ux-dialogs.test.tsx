@@ -226,5 +226,11 @@ describe('the layer ladder', () => {
     const raised = [...document.querySelectorAll(over!)].map(element => element.id);
     document.body.innerHTML = '';
     expect(raised).toEqual(['asks', 'catalog', 'transcript']);
+    // A popover of that window is on the page too, and must not end up behind it.
+    expect(css).toMatch(
+      /\.team-preview-backdrop ~ \.ui-popover \{\s*--layer-anchored: var\(--layer-tooltip\);/
+    );
+    const layer = (name: string) => Number(tokens.match(new RegExp(`${name}:\\s*(\\d+)`))?.[1]);
+    expect(layer('--layer-tooltip')).toBeGreaterThan(layer('--layer-fullbleed'));
   });
 });

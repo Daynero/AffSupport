@@ -16,8 +16,9 @@ const windowChunk = recoverableLazy(
   // Fetched before anyone asks: a failure waits for the press, it does not reload the page.
   () => quietImport(() => import('./DeleteItemsDialog')),
   module => module.DeleteItemsDialog,
-  // Nothing is deleted without the question.
-  (props, retry) => <ChunkFailedWindow onClose={props.onCancel} retry={retry} />
+  // Nothing is deleted without the question. Only a reload: what names the catalogs is in the same
+  // file, and a retry by address brings the window back without it.
+  props => <ChunkFailedWindow onClose={props.onCancel} retry={null} />
 );
 const Loaded = windowChunk.Component;
 

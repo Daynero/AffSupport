@@ -6285,6 +6285,10 @@ button,
 .team-preview-backdrop ~ :is(.ui-overlay, .modal-backdrop, .transcript-modal-backdrop) {
   z-index: var(--layer-fullbleed);
 }
+/* And what such a window opens stands over the window: the surface reads its rung from here. */
+.team-preview-backdrop ~ .ui-popover {
+  --layer-anchored: var(--layer-tooltip);
+}
 .team-preview-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
