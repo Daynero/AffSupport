@@ -7682,10 +7682,15 @@ reads `waitReason` works without it. Undone, the due jobs of closed R2 spaces ar
 ## 20270320100000, 20270320110000, 20270320120000, 20270320130000, 20270320140000, 20270320150000, 20270320160000 — a space as a folder
 
 Additive: three triggers on `team_materials`, one on `team_members`, `teams`, `profiles`,
-`team_product_catalogs` and `private.catalog_video_r2_uses`, ten private tables, seventeen
+`team_product_catalogs` and `private.catalog_video_r2_uses`, ten private tables, eighteen
 `service_space_folder_*` functions, one policy on `realtime.messages`, two
 `cron` jobs, one class of Vady (`storage.folder_audit`), and `'folder'` among the values
 `space_uploads.ingress` may have. Off for every space until `service_space_folder_enable(team, true)`.
+
+If the push stops with `canceling statement due to lock timeout`, a long transaction was writing one of these
+tables. The file that stopped has left nothing and is not in the history, the ones before it are there whole:
+find the transaction in `pg_stat_activity` (the oldest `xact_start`) and repeat the same push. Do not raise
+the limit: while a trigger waits, every writer of the table waits behind it.
 
 To switch it off for one space: `select public.service_space_folder_enable(team, false)`. Its
 computers are closed with `FOLDER_OFF`, the channel gets a new name and the uploads under way are over in

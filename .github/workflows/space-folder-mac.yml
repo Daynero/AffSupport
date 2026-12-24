@@ -7,11 +7,13 @@ name: space-folder-mac
 
 on:
   push:
-    branches: ['feat/space-folder*']
-    paths:
+    branches: ['feat/space-folder*', 'feat/inserts-auto-broll', 'main']
+    paths: &paths
       - 'packaging/FolderProvider/**'
       - 'tests/space-folder-examples.test.ts'
       - '.github/workflows/space-folder-mac.yml'
+  pull_request:
+    paths: *paths
 
 concurrency:
   group: space-folder-mac-${{ github.ref }}

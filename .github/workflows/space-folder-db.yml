@@ -1,15 +1,16 @@
 # The proofs of the space-as-a-folder journal (tests/space-folder-db) against a real Postgres and a real
-# Realtime. A branch workflow: it has no secrets, and the keys it uses are the ones the local Supabase
-# prints inside this job.
+# Realtime. It has no secrets: the keys it uses are the ones the local Supabase prints inside this job.
 name: space-folder-db
 on:
   push:
-    branches: ['feat/space-folder-db']
-    paths:
+    # Also the line of the release and `main`: whoever changes later what the folder stands on hears it there.
+    branches: ['feat/space-folder-db', 'feat/inserts-auto-broll', 'main']
+    paths: &paths
       - '.github/workflows/space-folder-db.yml'
       # All of them: a migration that comes with the line can break the folder too.
       - 'supabase/migrations/**'
       - 'supabase/functions/space-folder/**'
+      - 'supabase/tests/database/space-folder-*.sql'
       - 'supabase/config.toml'
       - 'tests/space-folder-db/**'
       - 'tests/space-folder-function.test.ts'
@@ -19,6 +20,8 @@ on:
       - 'apps/web/src/team/workspace/**'
       - 'apps/web/src/locales/**'
       - 'tests/performance-budgets.test.ts'
+  pull_request:
+    paths: *paths
 permissions:
   contents: read
 concurrency:
@@ -48,6 +51,9 @@ jobs:
             groups: trash
           - part: price
             groups: price
+          # Lays the migrations of the folder by itself, as a release does.
+          - part: landing
+            groups: landing
           # The only one that needs the runtime of the edge functions.
           - part: http
             groups: http
@@ -61,6 +67,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: Keep the migrations of the folder aside
+        if: matrix.part == 'landing'
+        run: |
+          mkdir "$RUNNER_TEMP/folder-migrations"
+          mv -v supabase/migrations/202703*_space_folder_*.sql "$RUNNER_TEMP/folder-migrations"
       - name: Start local database
         run: |
           npm run build -w @video-compressor/shared
@@ -74,6 +85,7 @@ jobs:
           SPACE_FOLDER_ONLY: ${{ matrix.groups }}
         run: |
           export SPACE_FOLDER_RESULT="$RUNNER_TEMP/proofs-${{ matrix.part }}.json"
+          export SPACE_FOLDER_MIGRATIONS="$RUNNER_TEMP/folder-migrations"
           node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env"
       - name: Gates on these files
         if: (success() || failure()) && matrix.part == 'price'

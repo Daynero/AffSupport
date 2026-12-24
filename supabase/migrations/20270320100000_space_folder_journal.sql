@@ -32,6 +32,10 @@
 --   * on team_materials it would remove the tombstone together with the material.
 -- The rows of a deleted space are removed by its last stamp, all but its closed computers.
 
+-- A trigger waits for every transaction that is writing the table, and every writer that comes later waits
+-- behind it, in all spaces. So: five seconds, or nothing of this file, and the run is repeated.
+set local lock_timeout = '5s';
+
 -- 1. Names -------------------------------------------------------------------------------------
 
 -- The first p_bytes bytes of a text, cut on a character boundary.

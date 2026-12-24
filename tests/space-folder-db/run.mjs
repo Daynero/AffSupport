@@ -3,7 +3,8 @@
 // Every proof runs twice with one check: with the old rule put back (it must break) and with the rule of
 // the migrations (it must hold). SPACE_FOLDER_SABOTAGE=all keeps the old rule in both runs, so a green
 // result with it would mean that the checks see nothing. SPACE_FOLDER_ONLY=<group>,… runs only those;
-// SPACE_FOLDER_RESULT=<file> writes down which groups ran, for verdict.mjs.
+// SPACE_FOLDER_RESULT=<file> writes down which groups ran, for verdict.mjs. `landing` lays the migrations of
+// the folder by itself and needs a database without them, so it never runs beside the others.
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { closeAll, facts, results } from './lib.mjs';
 import { auditProofs } from './audit.mjs';
@@ -12,6 +13,7 @@ import { epochProofs } from './epoch.mjs';
 import { httpProofs } from './http.mjs';
 import { itemProofs } from './items.mjs';
 import { journalProofs } from './journal.mjs';
+import { landingProofs } from './landing.mjs';
 import { listProofs } from './list.mjs';
 import { passProofs } from './passes.mjs';
 import { priceProofs } from './price.mjs';
@@ -25,6 +27,7 @@ import { uploadProofs } from './uploads.mjs';
 import { writerProofs } from './writers.mjs';
 
 const groups = {
+  landing: landingProofs,
   journal: journalProofs,
   writers: writerProofs,
   channel: channelProofs,
