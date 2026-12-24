@@ -2,7 +2,7 @@
 -- given last, and nobody can move them.
 -- tests/team-pool-existing-sql.test.ts applies it over a team with files, runs this file and compares.
 --
--- What is lost: the open requests and the journal of who gave what to whom. No file, no plan, no share.
+-- What is lost: the open requests, the colours and the journal of who gave what to whom. No file, no plan, no share.
 -- Every member reads the numbers of the whole space again.
 --
 -- One transaction: it finishes whole or changes nothing. Run it with ON_ERROR_STOP, as the role that
@@ -57,6 +57,8 @@ select pg_temp.unedit('public.list_space_storage_items(uuid,text,text,text,text,
 
 -- 2. What the migration brought -------------------------------------------------------------------
 
+drop trigger space_tariffs_pool_places on public.space_tariffs;
+drop trigger team_members_pool_places on public.team_members;
 drop trigger team_members_pool_left on public.team_members;
 drop trigger team_members_seat_pool on public.team_members;
 drop trigger team_invitations_seat_pool on public.team_invitations;
@@ -70,9 +72,10 @@ drop function
   private.pool_share_summary(uuid, uuid), private.pool_share_view(uuid, uuid), private.pool_view(uuid, uuid),
   private.pool_held(uuid), private.pool_wanted(uuid), private.pool_write_down(uuid, text),
   private.pool_note(uuid, uuid, text, uuid, bigint, bigint), private.pool_begin(uuid, uuid, boolean),
+  private.pool_places_keep(), private.pool_places(uuid),
   private.pool_mine(uuid, uuid), private.pool_runs(uuid, uuid), private.pool_manager(uuid);
 
-drop table private.space_pool_log, private.space_pool_asks;
+drop table private.space_pool_log, private.space_pool_asks, private.space_pool_places;
 drop index public.space_objects_payer_size_idx;
 
 -- Postgres does not follow calls inside a body.
@@ -83,7 +86,7 @@ begin
   select string_agg(p.oid::regprocedure::text, ', ') into callers
   from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
   where n.nspname in ('public', 'private')
-    and p.prosrc ~ '\m(space_pool_log|space_pool_asks|pool_manager|pool_runs|pool_mine|pool_begin|pool_note|pool_write_down|pool_wanted|pool_held|pool_view|pool_share_view|pool_share_summary|pool_seat_take)\M';
+    and p.prosrc ~ '\m(space_pool_log|space_pool_asks|space_pool_places|pool_places|pool_places_keep|pool_manager|pool_runs|pool_mine|pool_begin|pool_note|pool_write_down|pool_wanted|pool_held|pool_view|pool_share_view|pool_share_summary|pool_seat_take)\M';
   if callers is not null then
     raise exception 'TEAM_POOL_ROLLBACK_REFUSED: still in use by %', callers using errcode = '55000';
   end if;

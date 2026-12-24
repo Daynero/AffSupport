@@ -7,6 +7,7 @@ import { GB, pool, type Team } from './support/team-pool';
 
 interface Person {
   id: string;
+  place: number;
   name: string;
   takenBytes: string;
   gb: number;
@@ -37,6 +38,7 @@ interface Mine {
   pool: true;
   scope: 'share';
   buyerId: string;
+  place: number;
   gb: number;
   usedBytes: string;
   reservedBytes: string;
@@ -255,6 +257,62 @@ describe('who runs it', () => {
     expect(await read(t, b)).toMatchObject({ managerId: null, ownerId: b });
     expect((await read<Mine>(t, c)).scope).toBe('share');
     expect((await read<Mine>(t, t.owner)).scope).toBe('share');
+  });
+});
+
+describe('the place of a buyer, which is their colour', () => {
+  let t: Team;
+  let b: string;
+  let c: string;
+  let d: string;
+  const places = async () =>
+    Object.fromEntries((await read(t, t.owner)).people.map(one => [one.id, one.place]));
+  beforeAll(async () => {
+    t = await p.team(4, 1);
+    b = await p.member(t, 'buyer');
+    c = await p.member(t, 'buyer');
+    d = await p.member(t, 'buyer');
+  });
+
+  it('is the order they came in, and the list stands in that order', async () => {
+    expect((await read(t, t.owner)).people.map(one => [one.id, one.place])).toEqual([
+      [t.owner, 0],
+      [b, 1],
+      [c, 2],
+      [d, 3]
+    ]);
+  });
+
+  it('stays when somebody else leaves, and whoever comes takes the free one', async () => {
+    await p.leave(t, b);
+    expect(await places()).toEqual({ [t.owner]: 0, [c]: 2, [d]: 3 });
+    const e = await p.member(t, 'buyer');
+    expect(await places()).toEqual({ [t.owner]: 0, [e]: 1, [c]: 2, [d]: 3 });
+    await p.leave(t, e);
+    await p.back(t, b);
+    expect(await places()).toEqual({ [t.owner]: 0, [b]: 1, [c]: 2, [d]: 3 });
+  });
+
+  it('is the same for the buyer and for their helper, and a buyer who becomes a helper frees it', async () => {
+    const helper = await p.member(t, 'helper', d);
+    expect((await read<Mine>(t, d)).place).toBe(3);
+    expect((await read<Mine>(t, helper)).place).toBe(3);
+    await db.root(
+      `update public.team_members set seat_kind = 'helper' where team_id = $1 and user_id = $2`,
+      [t.id, c]
+    );
+    expect(await places()).toEqual({ [t.owner]: 0, [b]: 1, [d]: 3 });
+    expect(
+      await db.root('select place from private.space_pool_places where team_id = $1 order by 1', [
+        t.id
+      ])
+    ).toEqual([{ place: 0 }, { place: 1 }, { place: 3 }]);
+  });
+
+  it('is counted the same way while nobody has written it down', async () => {
+    const was = await places();
+    await db.root('delete from private.space_pool_places where team_id = $1 and place = 1', [t.id]);
+    expect(await places()).toEqual(was);
   });
 });
 

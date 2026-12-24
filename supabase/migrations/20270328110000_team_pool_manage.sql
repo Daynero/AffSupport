@@ -45,10 +45,19 @@ create table private.space_pool_log (
 );
 create index space_pool_log_team_idx on private.space_pool_log (team_id, at);
 
+-- Which of the colours of the screen a buyer has, from 0.
+create table private.space_pool_places (
+  team_id uuid not null references public.teams(id) on delete cascade,
+  buyer_id uuid not null,
+  place integer not null check (place >= 0),
+  primary key (team_id, buyer_id),
+  constraint space_pool_places_one unique (team_id, place)
+);
+
 do $private$
 declare t text;
 begin
-  foreach t in array array['space_pool_asks', 'space_pool_log'] loop
+  foreach t in array array['space_pool_asks', 'space_pool_log', 'space_pool_places'] loop
     execute format('alter table private.%I enable row level security', t);
     execute format('alter table private.%I force row level security', t);
     execute format('revoke all on table private.%I from public, anon, authenticated, service_role', t);
@@ -169,6 +178,59 @@ begin
 end;
 $$;
 
+-- The place of a buyer is theirs while they are a buyer here: nobody changes colour when somebody else
+-- leaves, and whoever comes takes the smallest free one. Until it is written down (below) it is
+-- counted the same way.
+create function private.pool_places(p_team uuid)
+returns table (buyer uuid, place integer)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with heads as materialized (
+    select p.user_id, kept.place, row_number() over (
+      partition by kept.place is null order by p.user_id <> t.owner_id, m.joined_at, p.user_id) as turn
+    from private.pool_people(p_team) as p
+    join public.teams as t on t.id = p_team
+    join public.team_members as m on m.team_id = p_team and m.user_id = p.user_id and m.status = 'active'
+    left join private.space_pool_places as kept on kept.team_id = p_team and kept.buyer_id = p.user_id
+    where p.head = p.user_id
+  ), free as (
+    select n.place, row_number() over (order by n.place) as turn
+    from generate_series(0, (select count(*) from heads)::integer - 1) as n(place)
+    where not exists (select 1 from heads as h where h.place = n.place)
+  )
+  select h.user_id, coalesce(h.place, f.place) from heads as h left join free as f on h.place is null and f.turn = h.turn;
+$$;
+
+-- At the end of the transaction: a plan that is bought may turn some of the buyers into helpers first.
+create function private.pool_places_keep()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from private.pool_plan(new.team_id)) then
+    return null;
+  end if;
+  delete from private.space_pool_places as x
+   where x.team_id = new.team_id and not exists (
+     select 1 from private.pool_people(new.team_id) as p where p.user_id = x.buyer_id and p.head = p.user_id);
+  insert into private.space_pool_places (team_id, buyer_id, place)
+  select new.team_id, n.buyer, n.place from private.pool_places(new.team_id) as n order by n.place
+  on conflict do nothing;
+  return null;
+end;
+$$;
+create constraint trigger team_members_pool_places after insert or update of status, base_role, seat_kind
+  on public.team_members deferrable initially deferred
+  for each row execute function private.pool_places_keep();
+create constraint trigger space_tariffs_pool_places after insert or update of team_id on public.space_tariffs
+  deferrable initially deferred
+  for each row execute function private.pool_places_keep();
+
 -- 3. What each person sees -----------------------------------------------------------------------
 
 -- What is still asked for. A goal that is reached is not asked for any more.
@@ -262,6 +324,7 @@ as $$
     'people', (
       select jsonb_agg(jsonb_build_object(
         'id', n.buyer,
+        'place', spot.place,
         'name', me.name,
         'takenBytes', n.used::text,
         'gb', n.share_gb,
@@ -275,8 +338,9 @@ as $$
         'invited', coalesce((
           select jsonb_agg(jsonb_build_object('id', i.id, 'email', i.email) order by i.email)
           from invited as i where i.head = n.buyer and private.team_buyer_limit(p_team) is not null), '[]'::jsonb))
-        order by n.buyer <> t.owner_id, me.name, n.buyer)
-      from now as n join people as me on me.user_id = n.buyer))
+        order by spot.place)
+      from now as n join people as me on me.user_id = n.buyer
+      join private.pool_places(p_team) as spot on spot.buyer = n.buyer))
   from sums as s join public.teams as t on t.id = p_team;
 $$;
 
@@ -306,6 +370,7 @@ as $$
     'scope', 'share',
     'teamId', p_team,
     'buyerId', mine.buyer,
+    'place', (select spot.place from private.pool_places(p_team) as spot where spot.buyer = mine.buyer),
     'gb', mine.share_gb,
     'usedBytes', held.stored::text,
     'reservedBytes', held.coming::text,
@@ -851,6 +916,7 @@ begin
     'pool_manager(uuid)', 'pool_runs(uuid,uuid)', 'pool_mine(uuid,uuid)', 'pool_begin(uuid,uuid,boolean)',
     'pool_note(uuid,uuid,text,uuid,bigint,bigint)', 'pool_write_down(uuid,text)', 'pool_wanted(uuid)',
     'pool_held(uuid)', 'pool_view(uuid,uuid)', 'pool_share_view(uuid,uuid)', 'pool_share_summary(uuid,uuid)',
+    'pool_places(uuid)', 'pool_places_keep()',
     'pool_seat_take(uuid,uuid,uuid)', 'pool_invitation()', 'pool_member_comes()', 'pool_person_left()'] loop
     execute format('revoke all on function private.%s from public, anon, authenticated, service_role', f);
   end loop;
