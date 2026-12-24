@@ -31,6 +31,8 @@ bundle_id=$(value "$app" CFBundleIdentifier)
   || fail FOLDER_PROVIDER_GROUP "the extension names another group"
 [[ "$(value "$extension" NSExtension:NSExtensionPointIdentifier)" == com.apple.fileprovider-nonui ]] \
   || fail FOLDER_PROVIDER_IDENTIFIER "the extension is of another kind"
+[[ -z "$(value "$app" SotyFolderGigabyte)" || "$bundle_id" == "$(node "${0:A:h}/environment-meta.mjs" beta bundle-id)" ]] \
+  || fail FOLDER_PROVIDER_TRIAL "SotyFolderGigabyte is for a trial of the beta"
 [[ -n "$(value "$app" SotyFolderKey)" ]] || fail FOLDER_PROVIDER_PARTIAL "SotyFolderKey is missing"
 for field in CFBundleShortVersionString CFBundleVersion; do
   [[ "$(value "$extension" $field)" == "$(value "$app" $field)" ]] \

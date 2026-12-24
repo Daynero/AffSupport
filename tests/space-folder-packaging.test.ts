@@ -44,6 +44,21 @@ describe('the folder of a space in a package', () => {
     expect(await read('scripts/package-dev-mac.sh')).not.toMatch(/folder-provider|SOTY_FOLDER/u);
   });
 
+  it('counts a smaller gigabyte only in a trial of the beta', async () => {
+    const key = 'SotyFolderGigabyte';
+    expect(await read('scripts/package-beta-mac.sh')).toContain(
+      'if [[ -n "${SOTY_FOLDER_TRIAL_GIGABYTE:-}" ]]; then'
+    );
+    for (const file of [
+      'scripts/package-mac.sh',
+      'scripts/add-folder-provider.sh',
+      'packaging/Info.plist'
+    ])
+      expect(await read(file)).not.toContain(key);
+    expect(await read('scripts/verify-folder-provider.sh')).toMatch(
+      new RegExp(`${key}\\)" \\|\\| "\\$bundle_id" == .*beta bundle-id`)
+    );
+  });
   it('leaves nothing in the files that every package has', async () => {
     expect(await read('packaging/Info.plist')).not.toMatch(/SotyFolder|sotycatalog/u);
     expect(await read('packaging/macos/entitlements/launcher.plist')).not.toContain('<key>');

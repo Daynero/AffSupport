@@ -101,6 +101,13 @@ func lineTests() {
     try same(line.want([:], now: start), [.close])
     try same(line.tick(now: start.addingTimeInterval(500), chance: 0), [])
   }
+  test("a trial counts gigabytes of its own, and nobody else does") { _ in
+    try same(FolderRoom.bytes(10), 10_000_000_000)
+    FolderRoom.gigabyte = 100_000_000
+    defer { FolderRoom.gigabyte = 1_000_000_000 }
+    let files = (0..<12).map { FolderRoom.File(id: "f\($0)", size: 100_000_000, isKept: false, opened: nil) }
+    try same(await FolderRoom.release(files, limit: 10) { _ in true }, 900_000_000)
+  }
   test("the room of a folder is made by what was not opened for the longest time") { _ in
     let gigabyte: Int64 = 1_000_000_000
     func file(_ id: String, _ size: Int64, _ days: Double?, isKept: Bool = false) -> FolderRoom.File {

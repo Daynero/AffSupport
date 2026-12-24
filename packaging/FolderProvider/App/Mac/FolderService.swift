@@ -25,6 +25,7 @@ final class FolderService {
       let place = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
       let mailbox = try? FolderMailbox(folder: support.appendingPathComponent("space-folder"))
     else { return nil }
+    if let trial = info["SotyFolderGigabyte"] as? Int, trial > 0 { FolderRoom.gigabyte = Int64(trial) }
     self.mailbox = mailbox
     mail = support.appendingPathComponent("space-folder/asks")
     cupboard = FolderCupboard(group: place)

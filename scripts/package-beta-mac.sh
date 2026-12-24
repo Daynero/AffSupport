@@ -221,6 +221,15 @@ zsh scripts/build-finder-extension.sh \
 if [[ "$space_folder" == true ]]; then
   zsh scripts/add-folder-provider.sh "$app" "$bundle_id" "$SOTY_FOLDER_TEAM_ID" \
     "$beta_supabase_publishable_key" "$bundle_version" "$build_number" "$arch"
+  # A trial of the limit of room on a small disk: "10 GB" of such a build are ten of these. Nobody's menu changes, and
+  # verify-folder-provider.sh lets the key into no other app.
+  if [[ -n "${SOTY_FOLDER_TRIAL_GIGABYTE:-}" ]]; then
+    [[ "$SOTY_FOLDER_TRIAL_GIGABYTE" =~ '^[1-9][0-9]{6,9}$' ]] || {
+      print -u2 "SOTY_FOLDER_TRIAL_GIGABYTE is not a number of bytes."
+      exit 1
+    }
+    /usr/libexec/PlistBuddy -c "Add :SotyFolderGigabyte integer $SOTY_FOLDER_TRIAL_GIGABYTE" "$app/Contents/Info.plist"
+  fi
 fi
 node scripts/dev-release-meta.mjs "$version" "$bundle_version" "$build_number" "$build_id" "$api_version" "$source_revision" "$archive_name" "$arch" > "$app/Contents/Resources/release.json"
 /usr/bin/sed -i '' 's/"channel": "development"/"channel": "beta"/' "$app/Contents/Resources/release.json"

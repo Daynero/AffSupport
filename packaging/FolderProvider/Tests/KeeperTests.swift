@@ -707,6 +707,24 @@ private func livingTests() {
     try same(folder.unsent, 0)
     try same(folder.files, [])
   }
+  test("what is deleted is not on its way before there is a question, and neither is what was put back") { place in
+    let home = Home(place, files(60))
+    try await home.turnOn()
+    let shelf = home.shelf()
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: Mirror(folder: shelf))
+    let ids = (0..<60).map { "f\($0)" }
+    try deletions.add(ids.map { Vanished(id: $0, seen: 1, baseContentV: nil) }, now: home.clock.now)
+    home.mac.pending[domain] = ids.map { .init(id: $0, name: $0) }
+    await home.later(60)
+    try same(try await home.folder().files, [], "nobody has been asked yet")
+    try same(try await home.folder().unsent, 0)
+    try deletions.returned(Set(ids))
+    await home.later(FolderKeeper.looking)
+    try same(try await home.folder().files, [], "the system has not looked again")
+    try same(try await home.folder().unsent, 0)
+    await home.later(FolderKeeper.late + FolderKeeper.looking)
+    try same(try await home.folder().unsent, 60, "it still says so: then it is so")
+  }
   test("what a question is about leaves the window at once") { place in
     let home = Home(place, [row("d", "folder")] + files(60, in: "d"))
     try await home.turnOn()

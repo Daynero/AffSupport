@@ -5513,8 +5513,8 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "!troubled.contains($0.id) && !asked.contains($0.id)",
-        "replace": "!asked.contains($0.id)"
+        "find": "!troubled.contains($0.id) && !still.contains($0.id)",
+        "replace": "!still.contains($0.id)"
       }
     ],
     "tests": ["the page sees the files that are not sent, those with a problem first"]
@@ -6813,11 +6813,48 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "state.questions.isEmpty ? [] : one.vanished",
-        "replace": "[] as Set<String>"
+        "find": "var still = one.vanished",
+        "replace": "var still: Set<String> = []"
       }
     ],
     "tests": ["what a question is about is not on its way"]
+  },
+  {
+    "rule": "A trial can count a smaller gigabyte",
+    "file": "App/FolderRoom.swift",
+    "edits": [
+      {
+        "find": "Int64(gigabytes) * gigabyte }",
+        "replace": "Int64(gigabytes) * 1_000_000_000 }"
+      }
+    ],
+    "tests": ["a trial counts gigabytes of its own, and nobody else does"]
+  },
+  {
+    "rule": "A deleted file is not on its way before there is a question",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "var still = one.vanished",
+        "replace": "var still = state.questions.isEmpty ? [] : one.vanished"
+      }
+    ],
+    "tests": [
+      "what is deleted is not on its way before there is a question, and neither is what was put back"
+    ]
+  },
+  {
+    "rule": "A file that was put back is not on its way because the system still says so",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "if !back.isEmpty { live[domain]?.back = (back, now) }",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what is deleted is not on its way before there is a question, and neither is what was put back"
+    ]
   },
   {
     "rule": "A catalogue without its ending is known by its address",

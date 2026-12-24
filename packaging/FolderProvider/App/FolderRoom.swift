@@ -5,7 +5,9 @@ enum FolderRoom {
   /// So much stays free whatever the person keeps.
   static let reserve: Int64 = 5 << 30
   static let limits: [String: Int?] = ["auto": nil, "10": 10, "50": 50, "100": 100, "200": 200]
-  static func bytes(_ gigabytes: Int) -> Int64 { Int64(gigabytes) * 1_000_000_000 }
+  /// Smaller only in a trial of the beta, which has not the disk to go over ten real ones (package-beta-mac.sh).
+  static var gigabyte: Int64 = 1_000_000_000
+  static func bytes(_ gigabytes: Int) -> Int64 { Int64(gigabytes) * gigabyte }
   static func name(_ limit: Int?) -> String { limit.map(String.init) ?? "auto" }
   /// The walk through a space of a hundred thousand files is not done at every look.
   static let page = 200

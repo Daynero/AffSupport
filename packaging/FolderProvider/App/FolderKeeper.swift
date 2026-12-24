@@ -42,6 +42,8 @@ actor FolderKeeper {
     var new: [MacFile] = []
     /// Deleted here, and the server has not heard of it.
     var vanished: Set<String> = []
+    /// Put back a moment ago: the system still names them among those on their way.
+    var back: (ids: Set<String>, at: Date)?
     /// When these two were looked at, and what the queue was then.
     var newAt = Date.distantPast
     var newOf: Queue?
@@ -442,6 +444,8 @@ actor FolderKeeper {
       let known = Set(live[domain]?.unsent.map(\.id) ?? [])
       live[domain]?.new = new.filter { $0.parent != nil && !known.contains($0.item) && !$0.isForgotten }
         .map { .init(id: $0.item, name: $0.name, parent: $0.parent) }
+      let back = one.vanished.subtracting(vanished)
+      if !back.isEmpty { live[domain]?.back = (back, now) }
       live[domain]?.vanished = vanished
       live[domain]?.newAt = now
       live[domain]?.newOf = queue
@@ -984,9 +988,11 @@ actor FolderKeeper {
   private func folder(_ one: Live) -> FolderBoard.Folder {
     let (record, state) = (one.record, one.state)
     let troubled = Set(state.problems.map(\.item))
-    // Nothing of a question is on its way before the person has answered.
-    let asked = state.questions.isEmpty ? [] : one.vanished
-    let others = (one.unsent + one.new).filter { !troubled.contains($0.id) && !asked.contains($0.id) }
+    // What is deleted here is not on its way up, and what was put back lies in the space as it was. A deletion that
+    // waits for the server is in `state.waiting`.
+    var still = one.vanished
+    if let back = one.back, now.timeIntervalSince(back.at) < Self.late { still.formUnion(back.ids) }
+    let others = (one.unsent + one.new).filter { !troubled.contains($0.id) && !still.contains($0.id) }
     // The system tells how far all of it is, and so it is known of one file only.
     // At its two ends it is that of the files before.
     let part = others.count == 1 && troubled.isEmpty ? mac.sent(record.domain) : nil
