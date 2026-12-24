@@ -22,6 +22,8 @@ const WRITE_QUIET_MS = 1_000;
 
 const DIALOGS =
   '[role="dialog"],[role="alertdialog"],[role="menu"],[aria-modal="true"],dialog[open]';
+/** A task or a launch open beside its list, and over all of it on a phone: it is being read. */
+const PANELS = '.ui-side-panel';
 /** Work this tab shows as running: queues, uploads, progress toasts, busy controls. */
 const WORK = [
   '[aria-busy="true"]',
@@ -139,8 +141,8 @@ export function pageBusy(): boolean {
 }
 
 /**
- * Whether the page holds anything a whole screen must not cover: a dialog, typed text, work
- * under way, an unsaved draft, or a hand on the mouse. A page nobody watches counts as held.
+ * Whether the page holds anything a whole screen must not cover: a dialog, an open side panel,
+ * typed text, work under way, an unsaved draft, or a hand on the mouse. A page nobody watches counts as held.
  */
 export function pageHoldsWork(): boolean {
   return watching?.holds() ?? true;
@@ -237,7 +239,8 @@ export function watchForUpdates({
   };
   const holds = () => {
     const page = facts(false);
-    return page.hidden || Date.now() - movedAt < STILL_MS || busy() || !isSafeToReload(page, true);
+    if (page.hidden || Date.now() - movedAt < STILL_MS || shown(PANELS, null)) return true;
+    return busy() || !isSafeToReload(page, true);
   };
   const mine = (watching = { busy, holds, acted: () => acted });
 
