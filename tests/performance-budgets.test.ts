@@ -461,12 +461,12 @@ const FEATURE_IMAGES_UI = 4_300;
 // and the trash keeps them for seven days. No new dependency.
 // MEASURED in CI, two builds side by side, gzip. The feature: b3329d7a1 against line ce523af87,
 // total 1 964 526 -> 1 969 690 = +5 164 B, first screen +2 162 B. Then the window, the names, the
-// trash's styles and the storage list became lazy: 5300c5146 against line 01e688d9e, first screen
-// 732 315 -> 730 706 = -1 609 B, total 1 984 627 -> 1 986 930 = +2 303 B (small files compress
-// worse). 4 740 B of the two is over the ratchet; this is that and a build's own spread. The
+// trash's styles and the storage list became lazy: aa79f4973 against line 01e688d9e, first screen
+// 732 315 -> 730 982 = -1 333 B, total 1 984 627 -> 1 987 136 = +2 509 B (small files compress
+// worse). 4 946 B of the two is over the ratchet; this is that and a build's own spread. The
 // orchestrator (t10k) allowed up to 5 450 B on 2026-12-24: the first screen before the sum. To be
 // cut at the next re-baseline.
-const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_000;
+const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_200;
 // catalogs-bulk, 2026-12-24: the quick launch's table and a bulk change of the catalogs outlive a
 // closed window, a reload, a lost answer and a space that was not paid for. No new dependency.
 // MEASURED in CI, gzip: 47773445d against f2554847e, total 1 974 865 -> 1 984 577 = +9 712 B, the
