@@ -16,6 +16,9 @@
   .update-dialog p {
     margin: 0;
   }
+  .update-dialog-news {
+    margin-right: auto;
+  }
   .update-dialog-version {
     color: var(--color-text-muted);
   }

@@ -15,6 +15,8 @@ export const RETRY_MS = 3_000;
 export const FAILED_CONFIRM_MS = 60_000;
 /** A reload nobody asked for waits for this long without a touch, unless the tab is hidden. */
 export const IDLE_MS = 30_000;
+/** A screen does not open under a hand that is moving: a press on its way would land on it. */
+const STILL_MS = 1_200;
 /** Longer than the gap between two chunks, shorter than the gap between two polls. */
 const WRITE_QUIET_MS = 1_000;
 
@@ -128,12 +130,20 @@ export function noteUpdateRequested(value = true): void {
   updateRequested = value;
 }
 
-/** The mounted watcher's answer: it alone hears the page's typing and dragging. */
-let askBusy: (() => boolean) | null = null;
+/** The mounted watcher's answers: it alone hears the page's typing and dragging. */
+let watching: Record<'busy' | 'holds', () => boolean> | null = null;
 
 /** Whether a window opening by itself would interrupt the person right now (098). */
 export function pageBusy(): boolean {
-  return askBusy?.() ?? false;
+  return watching?.busy() ?? false;
+}
+
+/**
+ * Whether the page holds anything a whole screen must not cover: a dialog, typed text, work
+ * under way, an unsaved draft, or a hand on the mouse. A page nobody watches counts as held.
+ */
+export function pageHoldsWork(): boolean {
+  return watching?.holds() ?? true;
 }
 
 export interface WebReloadOptions {
@@ -213,7 +223,11 @@ export function watchForUpdates({
       Boolean(field.textContent?.trim())
     );
   };
-  askBusy = busy;
+  const holds = () => {
+    const page = facts(false);
+    return page.hidden || page.idleMs < STILL_MS || busy() || !isSafeToReload(page, true);
+  };
+  const mine = (watching = { busy, holds });
 
   const attempt = async () => {
     if (stopped || confirming || (!agentTarget && !webTarget) || Date.now() < retryAt) return;
@@ -327,7 +341,7 @@ export function watchForUpdates({
     },
     stop() {
       stopped = true;
-      if (askBusy === busy) askBusy = null;
+      if (watching === mine) watching = null;
       listeners.abort();
       window.clearInterval(timer);
     }

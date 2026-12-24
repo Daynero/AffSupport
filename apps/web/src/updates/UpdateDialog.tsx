@@ -44,6 +44,7 @@ export function UpdateDialog({
   act,
   download,
   onLater,
+  onNews,
   onClose
 }: {
   state: UpdateButtonState;
@@ -63,6 +64,8 @@ export function UpdateDialog({
   download: (label: string, quiet: boolean) => ReactNode;
   /** «Пізніше»: puts away a window that offers something. */
   onLater: () => void;
+  /** Opens the news of the version the window is about; absent when there are none to show. */
+  onNews?: () => void;
   onClose: () => void;
 }) {
   const { t, language } = useUpdateWords();
@@ -157,6 +160,11 @@ export function UpdateDialog({
       initialFocus=".update-dialog-heading h2"
       footer={
         <>
+          {onNews && (
+            <Button color="neutral" variant="ghost" className="update-dialog-news" onClick={onNews}>
+              {t('updateWindowWhatsNew')}
+            </Button>
+          )}
           {offers && (
             <Button color="neutral" variant="ghost" onClick={onLater}>
               {t('releaseNoticeLater')}
@@ -211,7 +219,7 @@ export function UpdateDialog({
       {state.kind === 'latest' && (
         <>
           <p className="update-dialog-version">Soty {state.version}</p>
-          {summary && <Lines title={t('updateWindowWhatsNew')} lines={[summary]} />}
+          {summary && !onNews && <Lines title={t('updateWindowWhatsNew')} lines={[summary]} />}
         </>
       )}
       {state.kind === 'unverified' && <p>{t('updateWindowUnverified')}</p>}
