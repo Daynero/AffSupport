@@ -50,8 +50,18 @@ vi.mock('../apps/web/src/auth/AuthContext', async importOriginal => {
 });
 
 const { QuickCatalogs, pastedLinks } = await import('../apps/web/src/team/launches/QuickCatalogs');
-const { readQuickCatalogDraft, settleSentDraft, writeQuickCatalogDraft } =
-  await import('../apps/web/src/team/launches/quickCatalogDraft');
+const {
+  changeQuickCatalogDraft,
+  endSentTable,
+  keepWindow,
+  noteSentTable,
+  quickCatalogDraftKey,
+  readQuickCatalogDraft,
+  sendTable,
+  takenRows
+} = await import('../apps/web/src/team/launches/quickCatalogDraft');
+const { useQuickCatalogCancellation } =
+  await import('../apps/web/src/team/launches/quickCatalogCancel');
 
 const TEAM = 'c0790000-0000-4000-8000-000000000001';
 const R2_TEAM = 'c0790000-0000-4000-8000-000000000057';
@@ -82,6 +92,59 @@ const links = () =>
     .map(input => input.value);
 const paste = (text: string) =>
   fireEvent.paste(link(1), { clipboardData: { getData: () => text } });
+const EMPTY = { rows: [], parked: [], sent: [], done: [] };
+const AA = {
+  materialId: 'c0790000-0000-4000-8000-0000000000aa',
+  alias: 'A',
+  copies: 1,
+  pinned: null
+};
+const kept = (id: string, sourceLink = `https://${id}.example`) => ({
+  id,
+  sourceLink,
+  kind: 'video' as const,
+  creatives: [AA]
+});
+type Kept = ReturnType<typeof kept>;
+const write = (draft: object, team = TEAM) =>
+  void changeQuickCatalogDraft(team, ACTOR, () => ({ ...EMPTY, ...draft }));
+const stored = (team = TEAM) => readQuickCatalogDraft(team, ACTOR);
+const linksOf = (rows: readonly { sourceLink: string }[]) => rows.map(row => row.sourceLink);
+const sentTable = (rows: Kept[], change: object = {}) => ({
+  key: OTHER,
+  rows,
+  accepted: false,
+  at: 0,
+  ...change
+});
+/** Another tab wrote the draft: this one hears of it. */
+const heard = () =>
+  act(
+    () =>
+      void window.dispatchEvent(
+        new StorageEvent('storage', { key: quickCatalogDraftKey(TEAM, ACTOR) })
+      )
+  );
+const fence = (key: string) => ({ id: OTHER, attemptKey: key, canceled: true, rows: [] });
+const states = (key: string, ...rows: string[]) => ({
+  ...receipt(key),
+  rows: rows.map((state, index) => ({
+    ...receipt(key).rows[0]!,
+    ordinal: index + 1,
+    state: state as 'pending'
+  }))
+});
+const Cancellation = ({ team = TEAM }: { team?: string }) => {
+  useQuickCatalogCancellation(team, ACTOR);
+  return null;
+};
+const marker = (key: string, team = TEAM) =>
+  localStorage.getItem(`soty.quick-catalog-cancel.${team}.${ACTOR}.${key}`);
+const fillOne = () => {
+  fireEvent.change(link(1), { target: { value: 'https://one.example' } });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+};
 const receipt = (key: string) => ({
   id: OTHER,
   attemptKey: key,
@@ -104,7 +167,7 @@ beforeEach(() => {
   localStorage.setItem('language', 'en');
   for (const mock of Object.values(api)) mock.mockReset();
   api.read.mockResolvedValue(null);
-  api.cancel.mockResolvedValue(null);
+  api.cancel.mockImplementation(async (_team, _actor, key: string) => fence(key));
   rememberSpaceBackend(R2_TEAM, 'r2');
 });
 afterEach(() => {
@@ -164,7 +227,7 @@ describe('the table of the quick launch', () => {
     const strip = document.querySelector<HTMLElement>('.quick-catalog-parked')!;
     fireEvent.click(within(strip).getByRole('button', { name: 'Remove' }));
     second.unmount();
-    expect(readQuickCatalogDraft(TEAM, ACTOR)).toEqual({ rows: [], parked: [], sent: null });
+    expect(stored()).toEqual(EMPTY);
   });
 
   it('keeps the links past a hundred rows for the next batch', () => {
@@ -189,7 +252,7 @@ describe('the table of the quick launch', () => {
         .map(part => String(part).padStart(2, '0'))
         .join('-')
     );
-    await waitFor(() => expect(readQuickCatalogDraft(TEAM, ACTOR).sent).toBeNull());
+    await waitFor(() => expect(stored().sent[0]?.accepted).toBe(true));
     expect(pastedLinks('a.example/1\nb.example')).toEqual([
       'https://a.example/1',
       'https://b.example'
@@ -205,11 +268,11 @@ describe('the table of the quick launch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
     expect(await screen.findByText('Sending again…')).toBeTruthy();
-    expect(readQuickCatalogDraft(TEAM, ACTOR).sent?.rows).toHaveLength(1);
+    expect(stored().sent[0]).toMatchObject({ accepted: false, rows: [{ id: expect.any(String) }] });
     act(() => void window.dispatchEvent(new Event('online')));
     await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2));
     expect(api.submit.mock.calls[1]!.slice(2, 4)).toEqual(api.submit.mock.calls[0]!.slice(2, 4));
-    await waitFor(() => expect(readQuickCatalogDraft(TEAM, ACTOR).sent).toBeNull());
+    await waitFor(() => expect(stored().sent[0]?.accepted).toBe(true));
     expect(screen.queryByText('Sending again…')).toBeNull();
   });
 
@@ -243,7 +306,8 @@ describe('the table of the quick launch', () => {
     for (const button of screen.getAllByRole('button', { name: 'pick creative' }))
       fireEvent.click(button);
     fireEvent.click(screen.getByRole('button', { name: 'Create 2 catalogs' }));
-    await waitFor(() => expect(readQuickCatalogDraft(R2_TEAM, ACTOR).sent).toBeNull());
+    await waitFor(() => expect(stored(R2_TEAM).sent[0]?.accepted).toBe(true));
+    await screen.findByText('One');
     // Under way it is no draft: the form opened again would make the same catalogs twice.
     expect(readQuickCatalogDraft(R2_TEAM, ACTOR).rows).toEqual([]);
     fireEvent.click(await screen.findByRole('button', { name: /^Cancel(?: all.*)?$/u }));
@@ -254,36 +318,215 @@ describe('the table of the quick launch', () => {
   });
 
   it('a batch the server never got gives its table back after a reload', async () => {
-    writeQuickCatalogDraft(TEAM, ACTOR, {
-      rows: [],
-      parked: [],
-      sent: {
-        key: OTHER,
-        rows: [{ sourceLink: 'https://one.example', kind: 'video', creatives: [] }]
-      }
-    });
+    write({ sent: [sentTable([kept('one')])] });
     localStorage.setItem(storageKey, OTHER);
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Back to the table' }));
     expect(links()).toEqual(['https://one.example']);
+    expect(linksOf(stored().rows)).toEqual(['https://one.example']);
+    // In any space the server is told to refuse the key: a late request makes nothing.
+    expect(marker(OTHER)).not.toBeNull();
+  });
+});
+
+describe('a batch that went out', () => {
+  it('leaves the form of another tab, and is not sent from there again', async () => {
+    write({ rows: [kept('one'), kept('two')] });
+    open();
+    expect(links()).toEqual(['https://one.example', 'https://two.example']);
+    changeQuickCatalogDraft(TEAM, ACTOR, draft => sendTable(draft, OTHER, [draft.rows[0]!]));
+    heard();
+    expect(links()).toEqual(['https://two.example']);
+    expect(screen.getByText('These rows were already sent from another tab.')).toBeTruthy();
+    // Not heard yet: the draft itself is asked at the press.
+    changeQuickCatalogDraft(TEAM, ACTOR, draft => sendTable(draft, 'k2', [kept('two')]));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+    await waitFor(() => expect(links()).toEqual(['']));
+    expect(api.submit).not.toHaveBeenCalled();
+  });
+
+  it('a tab writes its own rows and leaves the other tab its', () => {
+    const first = open();
+    fireEvent.change(link(1), { target: { value: 'https://mine.example' } });
+    changeQuickCatalogDraft(TEAM, ACTOR, draft => ({
+      ...draft,
+      rows: [kept('theirs')],
+      sent: [sentTable([kept('gone')], { at: Date.now() })]
+    }));
+    first.unmount();
+    expect(linksOf(stored().rows).sort()).toEqual([
+      'https://mine.example',
+      'https://theirs.example'
+    ]);
+    expect(stored().sent).toHaveLength(1);
+  });
+
+  it('gives back the rows it could not make, beside a clean form', async () => {
+    api.submit.mockImplementation(async (_team, _actor, key: string) =>
+      states(key, 'ready', 'failed')
+    );
+    api.read.mockImplementation(async (_team, key: string) => states(key, 'ready', 'failed'));
+    open();
+    paste('https://one.example https://two.example');
+    for (const button of screen.getAllByRole('button', { name: 'pick creative' }))
+      fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: 'Create 2 catalogs' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
+    expect(links()).toEqual(['']);
+    expect(await screen.findByText('Unfinished rows: 1')).toBeTruthy();
+    expect(linksOf(stored().parked)).toEqual(['https://two.example']);
+    expect(stored().sent).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the table' }));
+    expect(links()).toEqual(['https://two.example']);
+  });
+
+  it('opened anew, asks the server about each table it once sent', async () => {
+    const answers: Record<string, unknown> = {
+      made: states('made', 'ready'),
+      half: states('half', 'ready', 'failed'),
+      works: states('works', 'running'),
+      lost: null
+    };
+    api.read.mockImplementation(async (_team, key: string) => answers[key]);
+    write({
+      sent: [
+        sentTable([kept('a')], { key: 'made', accepted: true }),
+        sentTable([kept('b'), kept('c')], { key: 'half', accepted: true }),
+        sentTable([kept('d')], { key: 'works' }),
+        sentTable([kept('e')], { key: 'lost' }),
+        // Sent a moment ago, maybe from a window still open: left alone.
+        sentTable([kept('f')], { key: 'fresh', at: Date.now() })
+      ]
+    });
+    render(<Cancellation />);
+    open();
+    expect(await screen.findByText('Unfinished rows: 2')).toBeTruthy();
+    expect(linksOf(stored().parked).sort()).toEqual(['https://c.example', 'https://e.example']);
+    // Its rows came back only once the server had fenced the key.
+    expect(api.cancel.mock.calls.map(call => call[2])).toEqual(['lost']);
+    expect(stored().sent.map(table => [table.key, table.accepted])).toEqual([
+      ['works', true],
+      ['fresh', false]
+    ]);
+  });
+
+  it('canceled before it was read, comes back by what the server says it made', async () => {
+    api.read.mockReturnValue(new Promise(() => undefined));
+    api.cancel.mockImplementation(async (_team, _actor, key: string) => ({
+      ...states(key, 'ready', 'canceled'),
+      canceled: true
+    }));
+    write({ sent: [sentTable([kept('one'), kept('two')], { accepted: true })] }, R2_TEAM);
+    localStorage.setItem(`soty.quick-catalogs.${R2_TEAM}.${ACTOR}`, OTHER);
+    render(<Cancellation team={R2_TEAM} />);
+    open({ teamId: R2_TEAM });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(linksOf(stored(R2_TEAM).parked)).toEqual(['https://two.example']));
+    expect(stored(R2_TEAM)).toMatchObject({ rows: [], sent: [] });
+    expect(marker(OTHER, R2_TEAM)).toBeNull();
+  });
+
+  it('refused after a send that never answered, is looked for before it is offered again', async () => {
+    api.submit.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
+    api.submit.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+    // The first look, right after the send, finds nothing; by the refusal it is there.
+    api.read.mockResolvedValueOnce(null);
+    api.read.mockImplementation(async (_team, key: string) => receipt(key));
+    open();
+    fillOne();
+    await screen.findByText('Sending again…');
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(stored().sent[0]?.accepted).toBe(true));
+    expect(links()).toEqual([]);
+    expect(stored().rows).toEqual([]);
+  });
+
+  it('refused after such a send and not found, is fenced and is the table again', async () => {
+    api.submit.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
+    api.submit.mockRejectedValue(new TeamApiError('INVALID_INPUT', false));
+    open();
+    fillOne();
+    await screen.findByText('Sending again…');
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(links()).toEqual(['https://one.example']));
+    expect(marker(api.submit.mock.calls[0]![2])).not.toBeNull();
+    expect(stored().sent).toEqual([]);
+  });
+
+  it('without access to look, says so and does not call the batch lost', async () => {
+    api.read.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+    write({ sent: [sentTable([kept('one')], { accepted: true })] });
+    localStorage.setItem(storageKey, OTHER);
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
+    expect(screen.queryByText('The server did not receive this batch.')).toBeNull();
+    expect(links()).toEqual(['']);
+    expect(stored().sent).toHaveLength(1);
+    expect(stored().parked).toEqual([]);
+  });
+
+  it('keeps the moment its videos were to appear', async () => {
+    const schedule = {
+      mode: 'scheduled' as const,
+      localDateTime: '2099-01-01T10:00',
+      timeZone: 'Europe/Kyiv',
+      resolvedOffset: '+02:00',
+      dueAt: '2099-01-01T08:00:00.000Z'
+    };
+    api.submit.mockImplementation(async (_team, _actor, key: string) => receipt(key));
+    write({ parked: [{ ...kept('one'), schedule }] });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the table' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+    await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
+    expect(api.submit.mock.calls[0]![3][0].videoPublication).toEqual(schedule);
+    expect(stored().sent[0]!.rows[0]!.schedule).toEqual(schedule);
+  });
+
+  it('a cancel refused for want of access is kept and asked again', async () => {
+    vi.useFakeTimers();
+    api.cancel.mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false));
+    localStorage.setItem(`soty.quick-catalog-cancel.${TEAM}.${ACTOR}.${OTHER}`, String(Date.now()));
+    render(<Cancellation />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+    expect(marker(OTHER)).not.toBeNull();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)));
+    expect(api.cancel).toHaveBeenCalledTimes(2);
+    expect(marker(OTHER)).toBeNull();
   });
 });
 
 describe('the kept draft', () => {
-  const row = { sourceLink: 'https://one.example', kind: null, creatives: [] };
+  const draft = { ...EMPTY, rows: [kept('one'), kept('two')] };
 
-  it('is per person, forgets what the server has, and never breaks on a spoilt note', () => {
-    writeQuickCatalogDraft(TEAM, ACTOR, {
-      rows: [row],
-      parked: [],
-      sent: { key: 'k', rows: [row] }
-    });
-    expect(readQuickCatalogDraft(TEAM, OTHER).rows).toEqual([]);
-    settleSentDraft(TEAM, ACTOR, 'other');
-    expect(readQuickCatalogDraft(TEAM, ACTOR).sent?.key).toBe('k');
-    settleSentDraft(TEAM, ACTOR, 'k');
-    expect(readQuickCatalogDraft(TEAM, ACTOR)).toEqual({ rows: [row], parked: [], sent: null });
-    localStorage.setItem(`soty.quick-catalog-draft.${TEAM}.${ACTOR}`, '{"version":1,"at":');
-    expect(readQuickCatalogDraft(TEAM, ACTOR)).toEqual({ rows: [], parked: [], sent: null });
+  it('is per person, and never breaks on a spoilt note', () => {
+    write({ rows: [kept('one')] });
+    expect(readQuickCatalogDraft(TEAM, OTHER)).toEqual(EMPTY);
+    expect(stored()).toEqual({ ...EMPTY, rows: [kept('one')] });
+    localStorage.setItem(quickCatalogDraftKey(TEAM, ACTOR), '{"version":2,"at":');
+    expect(stored()).toEqual(EMPTY);
+  });
+
+  it('a row made is known by what it held; edited since, it is other work', () => {
+    const out = sendTable(draft, 'k', [kept('one')]);
+    expect(linksOf(out.rows)).toEqual(['https://two.example']);
+    expect(takenRows(out)(kept('one'))).toBe(true);
+    expect(takenRows(out)(kept('one', 'https://new.example'))).toBe(false);
+    const made = endSentTable(out, 'k', () => false);
+    expect(takenRows(made)(kept('one'))).toBe(true);
+    // Not made, it is the person's again and may go out once more.
+    const back = endSentTable(out, 'k', () => true, 'rows');
+    expect(linksOf(back.rows)).toEqual(['https://one.example', 'https://two.example']);
+    expect(takenRows(back)(kept('one'))).toBe(false);
+    expect(noteSentTable(out, 'other', { accepted: true })).toBe(out);
+  });
+
+  it('a window drops only the rows it knew', () => {
+    const own = { rows: [kept('three')], parked: [] };
+    expect(linksOf(keepWindow(draft, own, new Set(['one'])).rows)).toEqual([
+      'https://three.example',
+      'https://two.example'
+    ]);
   });
 });

@@ -179,6 +179,7 @@ export const quickCatalogApi = {
     throwRpc(error);
     if (!isReceipt(data) || data.attemptKey !== attemptKey || !data.canceled)
       throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
   },
   /** One row out of an attempt (US2.6): it is canceled, and whatever it made is cleaned up. */
   async cancelRow(teamId: string, actorId: string, attemptKey: string, ordinal: number) {

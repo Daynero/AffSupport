@@ -23,6 +23,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
 import { launchAction } from './analytics';
 import { cancelPrefix } from './quickCatalogCancel';
+import { changeQuickCatalogDraft, endSentTable } from './quickCatalogDraft';
 import { batchDurationMs, formatBatchDuration } from './QuickCatalogTimer';
 import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
 
@@ -113,6 +114,10 @@ export function QuickCatalogList({
     leaving.current.add(item.id);
     try {
       await quickCatalogApi.cancel(teamId, actorId, item.attemptKey);
+      // Deleted on purpose: its unmade rows do not come back beside the next form.
+      changeQuickCatalogDraft(teamId, actorId, draft =>
+        endSentTable(draft, item.attemptKey, () => false)
+      );
       launchAction({ flowId: item.attemptKey }, 'cancel', 'success');
     } catch (cause) {
       launchAction(

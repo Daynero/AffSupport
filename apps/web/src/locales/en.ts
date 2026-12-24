@@ -858,6 +858,7 @@ export const en = {
   quickCatalogNotReceivedKept: 'The server did not receive this batch.',
   quickCatalogBackToTable: 'Back to the table',
   quickCatalogResending: 'Sending again…',
+  quickCatalogSentElsewhere: 'These rows were already sent from another tab.',
   quickCatalogParked: 'Unfinished rows: {count}',
   quickCatalogParkedAdd: 'Add to the table',
   quickCatalogClear: 'Clear',
