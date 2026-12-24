@@ -12,10 +12,15 @@
 -- 2. Its public copy is found by the bytes, as everywhere else in an R2 space: there is one live copy
 --    of them (`catalog_video_r2_live_copy`), planned for whichever file asked first. Looked up by the
 --    file, the second catalog's spare counted as gone and was made again and again.
--- 3. A receipt that still cannot be written is a failed try of the job, not a silent loss.
--- 4. The runs already left so are settled, once.
+--    Ready, it is told to every catalog that waits for it.
+-- 3. The file that copy was planned for can leave with its catalog: the copy passes to the file of a
+--    catalog that still links it. Refused by the guard of copies, the file stayed for good with no
+--    owner. Only for what a catalog leaves behind; a person's delete is answered as before.
+-- 4. A receipt that still cannot be written is a failed try of the job, not a silent loss.
+-- 5. The runs already left so are settled, once.
 --
--- The three functions are otherwise as 20261231400000, 20261227200000 and 20261206120000 left them.
+-- The five functions are otherwise as 20261231400000, 20261227200000 (two of them), 20261206120000 and
+-- 20270221103000 left them.
 
 create function private.space_upload_is_catalog_copy(p_team uuid, p_ingress text, p_key text)
 returns boolean language plpgsql stable security definer set search_path = '' as $$
@@ -24,8 +29,11 @@ begin
      or p_key !~ '^process_output_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     return false;
   end if;
+  -- The updater's spare, or a variation of a creation or of a round.
   return exists (select 1 from private.catalog_restitch_operations run
-                  where run.operation_id = substr(p_key, 16)::uuid and run.team_id = p_team);
+                  where run.operation_id = substr(p_key, 16)::uuid and run.team_id = p_team)
+      or exists (select 1 from private.space_catalog_variants variant
+                  where variant.operation_id = substr(p_key, 16)::uuid and variant.team_id = p_team);
 end;
 $$;
 revoke all on function private.space_upload_is_catalog_copy(uuid, text, text) from public, anon, authenticated;
@@ -201,6 +209,99 @@ AS $function$
   end
   from public.team_materials as material
   where material.id = p_material;
+$function$;
+
+create or replace function private.space_catalog_spare_copy_ready()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  begin
+    insert into public.team_catalog_events (team_id, material_id, event_kind)
+    select spare.team_id, spare.catalog_material_id, 'upserted'
+    from public.team_catalog_restitch_copies as spare
+    -- 20270324100000: whichever file the copy was planned for.
+    where spare.team_id = new.team_id
+      and (spare.material_id = new.source_material_id or exists (
+        select 1 from private.catalog_video_r2_uses as link
+         where link.copy_id = new.id and link.source_material_id = spare.material_id
+           and link.catalog_material_id = spare.catalog_material_id))
+      and spare.role = 'spare' and spare.catalog_material_id is not null;
+  exception when others then
+    -- Never let a notice fail the copy that caused it.
+    null;
+  end;
+  return null;
+end;
+$function$;
+
+create or replace function private.space_catalog_file_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  -- A space that is being erased takes everything with it.
+  if not exists (select 1 from public.teams team where team.id = old.team_id) then return old; end if;
+  -- A catalog in the trash counts too: it is erased first, and then lets its files go.
+  if exists (
+      select 1 from public.team_materials companion
+       where companion.companion_of = old.id and companion.companion_kind = 'product_catalog')
+    or exists (
+      select 1 from public.team_product_catalogs catalog where catalog.video_material_id = old.id)
+    or exists (
+      select 1 from private.catalog_video_r2_uses link
+      join public.team_materials record on record.id = link.catalog_material_id
+       where link.source_material_id = old.id and record.lifecycle in ('active', 'trashed')
+         and not exists (
+           select 1 from public.team_catalog_restitch_copies given_up
+           join private.catalog_video_r2_copies copy on copy.id = link.copy_id
+           join public.team_product_catalogs catalog on catalog.material_id = link.catalog_material_id
+            where given_up.material_id = old.id and given_up.role = 'retired'
+              and given_up.catalog_material_id = link.catalog_material_id
+              and strpos(coalesce(catalog.current_video_link, ''), copy.object_key) = 0
+              and strpos(coalesce(catalog.video_link, ''), copy.object_key) = 0
+              and strpos(coalesce(catalog.settings_snapshot::text, ''), copy.object_key) = 0
+              and (copy.state = 'failed' or not (
+                exists (
+                  select 1 from public.team_catalog_updater_items item
+                   where item.catalog_material_id = catalog.material_id
+                     and (item.reconciliation_required or item.lease_expires_at > pg_catalog.clock_timestamp()))
+                or exists (
+                  select 1 from private.catalog_update_reconciliations pending
+                   where pending.catalog_material_id = catalog.material_id)))))
+  then
+    raise exception 'IN_USE' using errcode = '23503',
+      detail = 'A catalog stands on this file.';
+  end if;
+  -- 20270324100000: a catalog's own file leaves; the public copy planned for it serves another
+  -- catalog's file of the same bytes and passes to that file. Undone with a refused delete.
+  if old.connection_id is null
+     and coalesce(pg_catalog.current_setting('soty.space_purge_reason', true), '') = 'catalog_deleted' then
+    update private.catalog_video_r2_copies as copy set source_material_id = heir.id
+      from (select distinct on (link.copy_id) link.copy_id, file.id
+              from private.catalog_video_r2_uses as link
+              join private.catalog_video_r2_copies as shared on shared.id = link.copy_id
+              join public.team_materials as record on record.id = link.catalog_material_id
+               and record.lifecycle in ('active', 'trashed')
+              join public.team_materials as file on file.id = link.source_material_id
+               and file.team_id = shared.team_id and file.connection_id is null
+              join public.space_objects as object on object.id = file.space_object_id
+               and object.team_id = file.team_id and object.content_id = shared.source_version
+             where shared.source_material_id = old.id and link.source_material_id <> old.id
+             order by link.copy_id, (file.lifecycle = 'active') desc, file.created_at, file.id) as heir
+     where copy.id = heir.copy_id and copy.state <> 'deleted';
+    -- What its own catalog gave up links nothing any more: left behind, it would hold a copy that
+    -- stands on another file for as long as that catalog lives.
+    delete from private.catalog_video_r2_uses as link using private.catalog_video_r2_copies as shared
+     where link.source_material_id = old.id and shared.id = link.copy_id
+       and shared.source_material_id <> old.id;
+  end if;
+  return old;
+end;
 $function$;
 
 create or replace function public.service_record_restitch_output(p_operation uuid, p_material uuid, p_drive_file_id text, p_shared_link text)

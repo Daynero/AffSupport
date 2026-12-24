@@ -1,5 +1,5 @@
 begin;
-select plan(23);
+select plan(33);
 
 -- 20270324100000: what a catalog's re-stitch makes is a file of that catalog alone, even when the
 -- folder already holds the same bytes; a receipt that cannot be written is a failed try.
@@ -149,46 +149,60 @@ select ok(not 'output_receipt_missing' = any(private.catalog_restitch_job_blocke
   || private.catalog_restitch_job_blockers(pg_temp.second())),'both can be re-stitched again');
 select is(private.space_used_bytes(pg_temp.team()), (pg_temp.v('used')#>>'{}')::bigint,'the space is not charged for the shared bytes again');
 
--- 2. One copy goes, the other stays -------------------------------------------------------------
+-- 2. The copy is ready: both catalogs are told ----------------------------------------------------
 select is((select count(distinct shared_link)::integer from public.team_catalog_restitch_copies where team_id=pg_temp.team() and role='spare'),1,
  'both sheets will carry the one public copy of these bytes');
 select ok(private.catalog_has_usable_spare(pg_temp.catalog()) and private.catalog_has_usable_spare(pg_temp.second()),'and each spare counts as usable');
-create function pg_temp.retire(p_label text) returns void language plpgsql as $$ begin
-  update public.team_catalog_restitch_copies set role='retired', retired_at=now()-interval '30 days', next_delete_at=now()-interval '10 years'
-   where material_id=(pg_temp.v(p_label)->>'materialId')::uuid;
-  perform public.service_retire_space_restitch_copies(1);
-end $$;
--- The file the public copy was planned for: it waits until nobody links that copy.
-select pg_temp.retire('file1');
-select ok(private.catalog_has_usable_spare(pg_temp.second()) and exists (select 1 from private.catalog_video_r2_uses use
-  join private.catalog_video_r2_copies copy on copy.id=use.copy_id and copy.state not in ('retiring','deleted','failed')
-  where use.catalog_material_id=pg_temp.second()),'the first catalog''s copy goes: the second''s video stays');
-update public.team_catalog_restitch_copies set role='spare', retired_at=null, next_delete_at=null, delete_attempts=0
- where material_id=(pg_temp.v('file1')->>'materialId')::uuid;
-select pg_temp.retire('file2');
-select is((select count(*)::integer from public.team_materials where id=(pg_temp.v('file2')->>'materialId')::uuid),0,'the second catalog''s copy goes');
-select ok(private.catalog_has_usable_spare(pg_temp.catalog()),'the first''s video stays');
-select is((select lifecycle::text from public.team_materials where id=(pg_temp.v('person')->>'id')::uuid),'active','so does the person''s file');
-select is((select object.state::text from public.space_objects object join public.team_materials material on material.space_object_id=object.id
-  where material.id=(pg_temp.v('file1')->>'materialId')::uuid),'committed','and the bytes');
+create function pg_temp.copy() returns uuid language sql as $$ select id from private.catalog_video_r2_copies
+  where team_id=pg_temp.team() and source_version=repeat('b',64) and state not in ('deleted','failed') $$;
+create function pg_temp.standing(p_label text) returns boolean language sql as $$
+  select exists (select 1 from public.team_materials where id=(pg_temp.v(p_label)->>'materialId')::uuid and lifecycle='active') $$;
+create temporary table told as select coalesce(max(id),0) as id from public.team_catalog_events;
+update private.catalog_video_r2_copies set state='ready', ready_at=now(), full_hash_verified=true where id=pg_temp.copy();
+select is((select count(distinct material_id)::integer from public.team_catalog_events where id>(select id from told)
+  and material_id in (pg_temp.catalog(),pg_temp.second())),2,'each catalog hears that its video is ready');
 
 -- 3. An ordinary upload is answered as before ------------------------------------------------------
 select is(pg_temp.admit(pg_temp.owner(),'twin-person-0002','explorer',repeat('b',64),'150','Mine again.mp4')->>'materialId',
   pg_temp.v('person')->>'id','the same bytes of a person are the same file');
 
--- 4. A receipt that cannot be written is a failed try ------------------------------------------------
+-- 4. The file the public copy was planned for goes, the other catalog's video stays ----------------
+create function pg_temp.retire(p_label text) returns void language plpgsql as $$ begin
+  update public.team_catalog_restitch_copies set role='retired', retired_at=now()-interval '30 days', next_delete_at=now()-interval '10 years'
+   where material_id=(pg_temp.v(p_label)->>'materialId')::uuid;
+  perform public.service_retire_space_restitch_copies(1);
+end $$;
+select is((select source_material_id from private.catalog_video_r2_copies where id=pg_temp.copy()),(pg_temp.v('file1')->>'materialId')::uuid,
+ 'the public copy stands on the first run''s file');
+insert into seen select 'copy', to_jsonb(pg_temp.copy());
+select pg_temp.retire('file1');
+select ok(not pg_temp.standing('file1'),'the first catalog''s file goes');
+select ok(private.catalog_has_usable_spare(pg_temp.second()) and exists (select 1 from private.catalog_video_r2_uses use
+  join private.catalog_video_r2_copies copy on copy.id=use.copy_id and copy.state='ready'
+  where use.catalog_material_id=pg_temp.second() and copy.id=(pg_temp.v('copy')#>>'{}')::uuid
+    and copy.source_material_id=(pg_temp.v('file2')->>'materialId')::uuid),'the second''s keeps the same address, now on its own file');
+select is((select count(*)::integer from private.catalog_video_r2_uses where source_material_id=(pg_temp.v('file1')->>'materialId')::uuid),0,
+ 'and what the first gave up holds nothing');
+select is((select lifecycle::text from public.team_materials where id=(pg_temp.v('person')->>'id')::uuid),'active','the person''s file stays');
+select is((select object.state::text from public.space_objects object join public.team_materials material on material.space_object_id=object.id
+  where material.id=(pg_temp.v('file2')->>'materialId')::uuid),'committed','and so do the bytes');
+
+-- 5. A receipt that cannot be written is a failed try ------------------------------------------------
 select private.queue_restitch_jobs(pg_temp.team());
 insert into seen select 'run3', pg_temp.run(pg_temp.member(), 3);
 select is(private.settle_shared_restitch_outputs(),0,'nothing to settle while the run is under way');
-select is(public.service_record_restitch_output((pg_temp.v('run3')->>'op')::uuid,(pg_temp.v('file1')->>'materialId')::uuid,'space:x','https://videos.test/v/x.mp4'),
+select is(public.service_record_restitch_output((pg_temp.v('run3')->>'op')::uuid,(pg_temp.v('file2')->>'materialId')::uuid,'space:x','https://videos.test/v/x.mp4'),
   'shared','another catalog''s copy is not taken for a spare');
-select is((select state||' '||last_error_code||' '||failed_tries::text from private.catalog_restitch_jobs where catalog_material_id=(pg_temp.v('run3')->>'catalog')::uuid),
-  'queued OUTPUT_SHARED 1','the job is made again and the try is counted');
-select is((select catalog_material_id::text||' '||role from public.team_catalog_restitch_copies where material_id=(pg_temp.v('file1')->>'materialId')::uuid),
-  (pg_temp.v('run1')->>'catalog')||' spare','the owner keeps its receipt');
+create function pg_temp.job3() returns text language sql as $$
+  select state||' '||last_error_code||' '||failed_tries::text from private.catalog_restitch_jobs where catalog_material_id=(pg_temp.v('run3')->>'catalog')::uuid $$;
+select is(pg_temp.job3(),'queued OUTPUT_SHARED 1','the job is made again and the try is counted');
+select is(public.service_record_restitch_output((pg_temp.v('run3')->>'op')::uuid,(pg_temp.v('file2')->>'materialId')::uuid,'space:x','https://videos.test/v/x.mp4')||' '||pg_temp.job3(),
+  'shared queued OUTPUT_SHARED 1','told twice, it is counted once');
+select is((select catalog_material_id::text||' '||role from public.team_catalog_restitch_copies where material_id=(pg_temp.v('file2')->>'materialId')::uuid),
+  (pg_temp.v('run2')->>'catalog')||' spare','the owner keeps its receipt');
 
--- 5. The runs left behind before this migration ------------------------------------------------------
-update public.team_operations set state='succeeded', stage='completed', finished_at=now(), result_material_id=(pg_temp.v('file1')->>'materialId')::uuid
+-- 6. The runs left behind before this migration ------------------------------------------------------
+update public.team_operations set state='succeeded', stage='completed', finished_at=now(), result_material_id=(pg_temp.v('file2')->>'materialId')::uuid
  where id=(pg_temp.v('run3')->>'op')::uuid;
 update private.catalog_restitch_operations set output_recorded_at=null where operation_id=(pg_temp.v('run3')->>'op')::uuid;
 update private.catalog_restitch_jobs set state='leased', lease_token_hash=pg_temp.lease(9), lease_expires_at=now()+interval '5 minutes'
@@ -196,6 +210,60 @@ update private.catalog_restitch_jobs set state='leased', lease_token_hash=pg_tem
 select is(private.settle_shared_restitch_outputs(),0,'a job somebody holds is left alone');
 update private.catalog_restitch_jobs set state='queued', lease_token_hash=null, lease_expires_at=null where catalog_material_id=(pg_temp.v('run3')->>'catalog')::uuid;
 select is(private.settle_shared_restitch_outputs(),1,'one nobody holds is settled');
+
+-- 7. The variations of a creation ------------------------------------------------------------------
+insert into private.catalog_generation_intents(id,team_id,video_material_id,actor_id,request_key,request_digest,request_payload,variant) values
+ ('05324000-0000-4000-8000-0000000000a1',pg_temp.team(),(pg_temp.v('source')->>'id')::uuid,pg_temp.owner(),
+  'product-catalog:05324000-0000-4000-8000-0000000000a1','d1','{"catalogVideoProtocolVersion":1,"restitchEnabled":true}',3);
+select public.service_admit_space_catalog_variants(pg_temp.team(), pg_temp.owner(),
+ '05324000-0000-4000-8000-0000000000a1','05324000-0000-4000-8000-0000000000b1',(pg_temp.v('source')->>'id')::uuid,
+ array['05324000-0000-4000-8000-0000000000c0','05324000-0000-4000-8000-0000000000c1']::uuid[],
+ public.service_space_catalog_variant_defaults(pg_temp.team(), pg_temp.owner()), repeat('d',64));
+create function pg_temp.variation(p_index integer) returns uuid language plpgsql as $$
+declare v_claim jsonb; v_op uuid;
+begin
+  v_claim := public.service_space_catalog_variant_run(pg_temp.team(), pg_temp.owner(), '05324000-0000-4000-8000-0000000000b1', p_index);
+  select operation_id into v_op from public.service_start_team_operation(pg_temp.team(), pg_temp.owner(), 'process',
+    'space-variant:'||(v_claim->>'requestId')||':1', 'request:space-variant:'||(v_claim->>'requestId')||':1',
+    (v_claim->>'sourceMaterialId')::uuid, pg_temp.root(), 'clip variation '||p_index||'.mp4', now()+interval '30 minutes', 400);
+  perform public.service_set_team_operation_intent(v_op, pg_temp.owner(), 'Clip variation '||p_index||'.mp4', 'video/mp4', null, null, null, 'restitch', 2);
+  perform public.service_transition_team_operation(v_op, 'running', 'awaiting_agent', 0, null, null, false);
+  perform public.service_bind_space_catalog_variant_run(pg_temp.team(), pg_temp.owner(), '05324000-0000-4000-8000-0000000000b1', p_index, 1, v_op);
+  perform pg_temp.admit(pg_temp.owner(),'process_output_'||v_op,'agent_output',repeat('b',64),'150','Clip variation '||p_index||'.mp4');
+  perform pg_temp.finalize(pg_temp.owner(), v_op::text);
+  return (select output_material_id from private.space_catalog_variants where set_id='05324000-0000-4000-8000-0000000000b1' and ordinal=p_index);
+end $$;
+insert into seen select 'var0', jsonb_build_object('materialId',pg_temp.variation(0));
+insert into seen select 'var1', jsonb_build_object('materialId',pg_temp.variation(1));
+select is((select count(distinct id)::integer from public.team_materials where id in ((pg_temp.v('person')->>'id')::uuid,(pg_temp.v('file2')->>'materialId')::uuid,
+  (pg_temp.v('var0')->>'materialId')::uuid,(pg_temp.v('var1')->>'materialId')::uuid)),4,'each variation has a file of its own too');
+select public.service_space_catalog_video_link(pg_temp.team(), pg_temp.owner(), (pg_temp.v('var0')->>'materialId')::uuid);
+select public.service_space_catalog_video_link(pg_temp.team(), pg_temp.owner(), (pg_temp.v('var1')->>'materialId')::uuid);
+insert into seen select 'feedop3', to_jsonb(op) from public.service_start_team_operation(pg_temp.team(), pg_temp.owner(),'upload',
+ 'catalog:twin-0324-3','catalog:twin-0324-3',(pg_temp.v('source')->>'id')::uuid,pg_temp.root(),'clip catalog 3',now()+interval '1 hour',null) op;
+insert into seen select 'feed3', public.service_commit_space_catalog_feed((pg_temp.v('feedop3')->>'operation_id')::uuid,pg_temp.owner(),'clip catalog 3',1024);
+select public.service_link_space_catalog_feed(pg_temp.team(),(pg_temp.v('source')->>'id')::uuid,(pg_temp.v('feed3')->>'materialId')::uuid,null,
+ jsonb_build_object('sourceLink','https://offer.test/?s=3','productCount',4,'sheetUrl','https://catalog-videos-beta.soty.pp.ua/feeds/'||repeat('9',32)||'.csv',
+  'videoLink','https://videos.test/v/x.mp4','settingsSnapshot','{}'::jsonb,'createdBy',pg_temp.owner(),'variant',3,
+  'feedId',repeat('9',32),'feedBytes',1024,'spaceVariantSetId','05324000-0000-4000-8000-0000000000b1'),pg_temp.owner());
+select is(jsonb_array_length(public.service_space_catalog_variant_links((pg_temp.v('feed3')->>'materialId')::uuid)),2,'the updater reads an address for each');
+
+-- 8. A catalog is deleted for good -----------------------------------------------------------------
+create function pg_temp.purge(p_catalog uuid) returns void language plpgsql as $$ begin
+  perform public.service_mutate_space_materials(pg_temp.owner(), pg_temp.team(),
+    jsonb_build_object('action','trash','materialIds',jsonb_build_array(p_catalog)));
+  perform public.service_empty_space_trash(pg_temp.owner(), pg_temp.team(), array[p_catalog]);
+end $$;
+select pg_temp.purge(pg_temp.second());
+select ok(not pg_temp.standing('file2'),'the second catalog takes its own file, the one the copy stood on');
+select is((select state||' '||(source_material_id in ((pg_temp.v('var0')->>'materialId')::uuid,(pg_temp.v('var1')->>'materialId')::uuid))::text
+  from private.catalog_video_r2_copies where id=(pg_temp.v('copy')#>>'{}')::uuid),'ready true','the third keeps the address');
+select pg_temp.purge((pg_temp.v('feed3')->>'materialId')::uuid);
+select ok(not pg_temp.standing('var0') and not pg_temp.standing('var1'),'the last one takes its variations');
+select is((select count(*)::integer from private.catalog_video_r2_copies where id=(pg_temp.v('copy')#>>'{}')::uuid and state='ready'),0,
+ 'and the public copy nobody links');
+select is((select material.lifecycle::text||' '||object.state::text from public.team_materials material join public.space_objects object on object.id=material.space_object_id
+  where material.id=(pg_temp.v('person')->>'id')::uuid),'active committed','the person''s file is not touched');
 
 select * from finish();
 rollback;

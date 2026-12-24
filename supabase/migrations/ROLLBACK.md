@@ -3,7 +3,9 @@
 ## 20270324100000 — a catalog's copy is its own file
 
 Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and
-`service_record_restitch_output` (`20261206120000`), `private.catalog_spare_public_state` (`20261227200000`), then:
+`service_record_restitch_output` (`20261206120000`), `private.catalog_spare_public_state` and
+`private.space_catalog_spare_copy_ready` (`20261227200000`), `private.space_catalog_file_guard`
+(`20270221103000`), then:
 
 ```sql
 drop function if exists private.settle_shared_restitch_outputs();
