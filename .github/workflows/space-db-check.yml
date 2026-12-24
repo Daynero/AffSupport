@@ -1,0 +1,33 @@
+# Temporary: 20270309* on a fresh database of this commit. Never part of a branch that is merged.
+name: space-db-check
+on:
+  push:
+    branches: ['space-db-check/**']
+permissions:
+  contents: read
+jobs:
+  db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [before, after]
+    env:
+      PART: ${{ matrix.part }}
+      OLD: b84a7fbf3f7b920c962d475713e4ea4dd5a7ed5e
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: |
+          case $PART in before|after) bash space-lab.sh;; *) bash race.sh;; esac
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: space-lab-${{ matrix.part }}
+          path: out
