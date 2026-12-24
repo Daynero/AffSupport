@@ -477,6 +477,25 @@ describe('the search kept on this device', () => {
     expect(askedAt()).toEqual([TRUE_PRICE, 0]);
   });
 
+  it('an answer that comes after a stop was paid for all the same: the next press is free', async () => {
+    let answer!: (labels: never) => void;
+    mocks.scan.mockImplementationOnce((_input: unknown, handlers: ReinsertScanHandlers) => {
+      void handlers.ask(ASKING);
+      return Promise.reject(new DOMException('stopped', 'AbortError'));
+    });
+    const search = findInserts({
+      teamId: SPACE,
+      videoId: 'video',
+      onProgress: vi.fn(),
+      ask: () => new Promise(resolve => (answer = resolve as typeof answer)),
+      signal: new AbortController().signal
+    });
+    await expect(search).rejects.toMatchObject({ name: 'AbortError' });
+    expect(foundKnown(SPACE, 'video', 'c1')).toBe(false);
+    answer(LABELS as never);
+    await vi.waitFor(() => expect(foundKnown(SPACE, 'video', 'c1')).toBe(true));
+  });
+
   it('makes a version at price 0 from the kept search: no scan, no paid step', async () => {
     rememberFound(SPACE, 'video', 'c1', FOUND);
     const made = await makeReinsertVersion(input({ expectedPrice: 0 }));

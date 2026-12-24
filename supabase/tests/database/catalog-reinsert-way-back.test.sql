@@ -144,8 +144,8 @@ create function pg_temp.round_writes(p_catalog uuid, p_source uuid, p_content te
 
 -- What an accept or a swap wrote happened an hour ago (a test runs in one transaction).
 create function pg_temp.earlier() returns void language sql as $$
-  update private.catalog_reinsert_candidates set accepted_at = accepted_at - interval '1 hour' where team_id = pg_temp.team() and state = 'accepted';
-  update private.catalog_video_swaps set accepted_at = accepted_at - interval '1 hour' where team_id = pg_temp.team() and state = 'accepted';
+  update private.catalog_reinsert_candidates set accepted_at = accepted_at - interval '1 hour' where team_id = pg_temp.team();
+  update private.catalog_video_swaps set accepted_at = accepted_at - interval '1 hour' where team_id = pg_temp.team();
   update private.catalog_video_r2_uses set confirmed_at = confirmed_at - interval '1 hour' where team_id = pg_temp.team() $$;
 create function pg_temp.undo(p_candidate uuid, p_name text default 'Clip (inserts).mp4') returns jsonb language sql as $$
   select public.service_undo_catalog_reinsert(pg_temp.team(), pg_temp.editor(), p_candidate, p_name) $$;

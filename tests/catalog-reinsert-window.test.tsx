@@ -65,7 +65,7 @@ const { catalogReinsertApi, spaceStorageApi, rememberSpaceBackend } =
   await import('../apps/web/src/api/space-storage');
 const { teamApi, TeamApiError } = await import('../apps/web/src/api/team');
 const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
-const { foundKnown, rememberFound, resetFoundMemory } =
+const { foundKnown, rememberFound, rememberPaid, resetFoundMemory } =
   await import('../apps/web/src/inserts/reinsert/foundMemory');
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
@@ -384,6 +384,49 @@ describe('the window', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull());
   });
 
+  it('«Decline» on its way turns its own button, and no button of before comes back', async () => {
+    let answered!: (value: { state: 'declined' }) => void;
+    let read!: (value: CatalogReinsertVideo[]) => void;
+    vi.spyOn(catalogReinsertApi, 'read')
+      .mockResolvedValueOnce([video({ state: 'ready' })])
+      .mockReturnValueOnce(new Promise(resolve => (read = resolve)));
+    vi.spyOn(catalogReinsertApi, 'decline').mockReturnValue(
+      new Promise(resolve => (answered = resolve))
+    );
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    const foot = () =>
+      [...document.querySelectorAll<HTMLElement>('.catalog-reinsert-foot')].at(-1)!;
+    const waits = () => {
+      expect(foot().textContent).not.toContain('Replacing');
+      const [decline, , replace] = within(foot()).getAllByRole<HTMLButtonElement>('button');
+      expect(decline!.getAttribute('aria-busy')).toBe('true');
+      expect(replace!.textContent).toBe('Replace');
+      expect(replace!.hasAttribute('aria-busy')).toBe(false);
+      expect(replace!.disabled).toBe(true);
+    };
+    waits();
+    // The answer alone changes nothing on the screen: the state is not read yet.
+    await act(async () => answered({ state: 'declined' }));
+    await waitFor(() => expect(catalogReinsertApi.read).toHaveBeenCalledTimes(2));
+    waits();
+    await act(async () => read([video(null)]));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull());
+  });
+
+  it('a failed version that cannot be put away says why', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([
+      video({ state: 'failed', resultMaterialId: null })
+    ]);
+    vi.spyOn(catalogReinsertApi, 'decline').mockRejectedValue(new TeamApiError('FORBIDDEN', false));
+    open();
+    await screen.findByRole('button', { name: 'Decline' });
+    const before = screen.queryAllByRole('alert').length;
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await waitFor(() => expect(screen.queryAllByRole('alert')).toHaveLength(before + 1));
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
+  });
+
   it('makes with the folders and its price, and closing the window does not stop the work', async () => {
     vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
       ids.map(id => video(null, undefined, id))
@@ -580,6 +623,35 @@ describe('the window after «Replace»', () => {
     await userEvent.click(button);
     await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
     expect(make.mock.calls[0]![0]).toMatchObject({ video: { id: VIDEO }, expectedPrice: 0 });
+  }, 15_000);
+
+  it('what was paid for is free for its own content only: replaced, the video has a price again', async () => {
+    let state: 'none' | 'applied' = 'none';
+    vi.spyOn(catalogReinsertApi, 'read').mockImplementation(async (_team, ids) =>
+      ids.map(id => video(state === 'none' ? null : { state }, undefined, id))
+    );
+    rememberPaid(TEAM, VIDEO, 'c1');
+    open();
+    await chooseFolder();
+    await screen.findByRole('button', { name: 'Make' });
+    cleanup();
+    clearReinsertQueues();
+
+    state = 'applied';
+    vi.mocked(spaceStorageApi.clipFacts).mockImplementation(async (_team, ids) =>
+      ids.map(id => ({
+        id,
+        contentId: 'c2',
+        name: 'v.mp4',
+        durationMs: 90_000,
+        width: 1080,
+        height: 1920,
+        note: null
+      }))
+    );
+    open();
+    await screen.findByRole('button', { name: /^Make · 2/ });
+    expect(screen.queryByRole('button', { name: 'Make' })).toBeNull();
   }, 15_000);
 
   it('«Replace» that is taken makes the kept search forgotten; one that is blocked does not', async () => {

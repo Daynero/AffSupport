@@ -94,6 +94,29 @@ describe('a job the restarted Soty does not know', () => {
     }
   );
 
+  it('a stop does not wait for the model: the search ends at once, its late answer goes nowhere', async () => {
+    const asked = app({
+      'POST /api/reinsert/scan': [() => json({ id: 's1' })],
+      'GET /api/reinsert/scan/s1': [
+        () => json({ state: 'asking', grid: {}, durationMs: 1, frames: [] })
+      ],
+      'POST /api/reinsert/scan/s1/cancel': [() => json({})]
+    });
+    const stopping = new AbortController();
+    let answer!: (labels: never[]) => void;
+    const ask = vi.fn(() => new Promise<never[]>(resolve => (answer = resolve)));
+    const handlers = { onProgress: () => undefined, ask } as unknown as ReinsertScanHandlers;
+    const result = scanReinsert({ contentKey: 'c', transfer }, handlers, stopping.signal);
+    result.catch(() => undefined);
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    stopping.abort();
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    answer([]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(asked).toContain('POST /api/reinsert/scan/s1/cancel');
+    expect(asked).not.toContain('POST /api/reinsert/scan/s1/labels');
+  });
+
   it('does not take another refusal for a restart', async () => {
     const asked = app({
       'POST /api/inserts/analyze': [() => json({ id: 'a1' })],

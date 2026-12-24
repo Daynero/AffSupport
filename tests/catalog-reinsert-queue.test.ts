@@ -839,6 +839,45 @@ describe('the ways back', () => {
     expect(decline).toHaveBeenCalledTimes(1);
   });
 
+  it('a «Make again» stopped at its last step: the new file goes to the trash, the old version stays', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    const last = deferred<ReturnType<typeof made>>();
+    make.mockReturnValue(last.promise);
+    const register = vi.spyOn(catalogReinsertApi, 'register');
+    const decline = vi.spyOn(catalogReinsertApi, 'decline');
+    const trash = vi.spyOn(teamApi, 'trashMaterials').mockResolvedValue(undefined);
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(make).toHaveBeenCalledTimes(1));
+    queue.cancel(VIDEO_A);
+    // Seen at once, before the work has ended.
+    expect(queue.snapshot().jobs.get(VIDEO_A)).toMatchObject({ phase: 'making', stopping: true });
+    // The file was made all the same.
+    last.resolve(made(RUN));
+    await vi.waitFor(() => expect(queue.snapshot().jobs.has(VIDEO_A)).toBe(false));
+    expect(trash).toHaveBeenCalledWith(TEAM, [RESULT]);
+    expect(register).not.toHaveBeenCalled();
+    expect(decline).not.toHaveBeenCalled();
+    expect(queue.snapshot().videos.get(VIDEO_A)?.candidate?.state).toBe('ready');
+  });
+
+  it('a decision is under way until the server’s state is read, not until its answer', async () => {
+    const after = deferred<CatalogReinsertVideo[]>();
+    const read = vi
+      .spyOn(catalogReinsertApi, 'read')
+      .mockResolvedValueOnce([video(VIDEO_A, { state: 'ready' })])
+      .mockReturnValueOnce(after.promise);
+    vi.spyOn(catalogReinsertApi, 'decline').mockResolvedValue({ state: 'declined' });
+    await queue.refresh([VIDEO_A]);
+    const done = queue.decline(VIDEO_A);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(queue.snapshot().deciding.get(VIDEO_A)).toBe('decline');
+    after.resolve([video(VIDEO_A, null)]);
+    await done;
+    expect(queue.snapshot().deciding.has(VIDEO_A)).toBe(false);
+    expect(queue.snapshot().videos.get(VIDEO_A)?.candidate).toBeNull();
+  });
+
   it('«Back as it was» goes back once, and drops the stale preview addresses', async () => {
     vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([applied()]);
     await queue.refresh([VIDEO_A]);

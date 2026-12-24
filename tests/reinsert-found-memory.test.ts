@@ -149,6 +149,17 @@ describe('the memory of a search', () => {
     }
   });
 
+  it('is known of its own content: not of another, and not of one that cannot be told', () => {
+    rememberFound(TEAM, 'found', 'c1', FOUND);
+    rememberPaid(TEAM, 'paid', 'c1');
+    for (const id of ['found', 'paid']) {
+      expect(foundKnown(TEAM, id, 'c1')).toBe(true);
+      expect(foundKnown(TEAM, id, 'c2')).toBe(false);
+      expect(foundKnown(TEAM, id, null)).toBe(false);
+      expect(foundKnown(TEAM, id)).toBe(true);
+    }
+  });
+
   it('ignores an entry whose places do not read', () => {
     localStorage.setItem(
       KEY,
