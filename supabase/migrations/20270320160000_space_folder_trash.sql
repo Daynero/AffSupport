@@ -398,7 +398,8 @@ begin
     select named.id, named.seen, named.base, named.place, inside.top
       from named join inside on inside.id = named.id join tops on tops.id = inside.top
   ), tree as materialized (
-    select reached.top, reached.id, reached.video, x.parent_folder_id, x.companion_of, x.companion_kind, e.kind
+    select reached.top, reached.id, reached.video, x.parent_folder_id, x.companion_of, x.companion_kind, e.kind,
+           x.kind = 'folder' as folder
       from reached
       join tops on tops.id = reached.top
       join public.team_materials x on x.id = reached.id
@@ -450,25 +451,37 @@ begin
     union
     select above.id from kept
       join tree on tree.id = kept.id and tree.video is null
-      join tree above on above.id::text = tree.parent_folder_id and above.video is null
+      join tree above on above.id::text = tree.parent_folder_id and above.video is null and above.folder
   ), free as materialized (
-    select tree.id, tree.parent_folder_id, tree.companion_of, tree.kind from tree
+    select tree.id, tree.parent_folder_id, tree.companion_of, tree.kind, tree.folder from tree
      where tree.video is null
        and not exists (select 1 from no where no.top = tree.top)
        and not exists (select 1 from kept where kept.id = tree.id)
+  ), folders as materialized (
+    -- The planner cannot know how many rows a step has, and may compare every row of one with every row of another:
+    -- 25 million times for 5 000 files. So a file is compared with the folders only, which are few.
+    select free.id, free.parent_folder_id from free where free.folder
   ), highest as materialized (
     select free.id, free.companion_of, free.kind from free
-     where not exists (select 1 from free above where above.id::text = free.parent_folder_id)
-  ), under as (
+     where not exists (select 1 from folders above where above.id::text = free.parent_folder_id)
+  ), chosen as materialized (
     -- A transcript is not named beside its video: it follows, and comes back with it.
-    select highest.id as head, highest.id, highest.kind from highest
-     where not exists (select 1 from free video where video.id = highest.companion_of)
+    select highest.id, highest.kind from highest
+     where highest.companion_of is null
+        or not exists (select 1 from free video where video.id = highest.companion_of)
+  ), walk as (
+    select chosen.id as head, folders.id from chosen join folders on folders.id = chosen.id
     union all
-    select under.head, free.id, free.kind from under join free on free.parent_folder_id = under.id::text
+    select walk.head, folders.id from walk join folders on folders.parent_folder_id = walk.id::text
+  ), under as materialized (
+    select chosen.id as head, chosen.id, chosen.kind from chosen
+    union all
+    select walk.head, free.id, free.kind from walk join free on free.parent_folder_id = walk.id::text
   ), going as materialized (
     select under.head, under.id, under.kind from under
     union all
     select under.head, highest.id, highest.kind from highest join under on under.id = highest.companion_of
+     where highest.companion_of is not null
   ), counted as (
     select going.head, count(*) filter (where going.kind = 'file')::integer as files,
            (select chains.place from chains where chains.id = going.head) as place
@@ -482,7 +495,8 @@ begin
   select coalesce((select array_agg(counted.head order by counted.place, counted.head) from counted), '{}'),
          coalesce((select array_agg(counted.files order by counted.place, counted.head) from counted), '{}'),
          coalesce((select array_agg(going.id) from going), '{}')
-           || coalesce((select array_agg(tree.id) from tree join going on going.id = tree.video), '{}'),
+           || coalesce((select array_agg(tree.id) from tree join going on going.id = tree.video
+                          where tree.video is not null), '{}'),
          coalesce((select array_agg(refused.id order by refused.place, refused.cause) from refused), '{}'),
          coalesce((select array_agg(refused.code order by refused.place, refused.cause) from refused), '{}'),
          coalesce((select array_agg(refused.cause order by refused.place, refused.cause) from refused), '{}'),
@@ -621,11 +635,14 @@ $$;
 --                anew
 --   busy         ask again
 -- What is in the trash already, or erased, is done.
+-- A request of the API has eight seconds, and 5 000 files take half of them on a quick machine, here and in the web.
+-- Past that a large folder would never go: each new try would end in the same place. PostgREST gives the request the
+-- limit that stands on the function, here and on the way back. What does not fit into it changes nothing.
 create function public.service_space_folder_trash(
   p_token_hash text, p_host_hash text, p_op text, p_epoch uuid, p_group text, p_items jsonb,
   p_confirmed integer default null
 ) returns jsonb
-language plpgsql volatile security definer set search_path = '' as $$
+language plpgsql volatile security definer set search_path = '' set statement_timeout = '30s' as $$
 declare
   started record;
   judged record;
@@ -687,7 +704,7 @@ begin
     if exists (
         select 1 from public.team_materials x
          where x.team_id = m.team_id and x.folder_trash_root = any(judged.heads) and x.trashed_at = now()
-           and x.id <> all(judged.went))
+           and x.id not in (select known.id from unnest(judged.went) as known(id)))
        or exists (select 1 from private.space_catalog_holds(m.team_id, judged.went)) then
       raise exception 'SPACE_FOLDER_MOVED' using errcode = '55000';
     end if;
@@ -739,7 +756,7 @@ $$;
 create function public.service_space_folder_restore(
   p_token_hash text, p_host_hash text, p_op text, p_ids jsonb default null, p_group text default null
 ) returns jsonb
-language plpgsql volatile security definer set search_path = '' as $$
+language plpgsql volatile security definer set search_path = '' set statement_timeout = '30s' as $$
 declare
   started record;
   m private.space_folder_mounts%rowtype;

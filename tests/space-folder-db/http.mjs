@@ -11,11 +11,15 @@ import {
   db,
   difference,
   expectation,
+  fact,
+  mount,
   newHost,
   newToken,
+  proof,
   purge,
   readList,
   rename,
+  seqOf,
   serviceKey,
   sha256,
   shownInFolder,
@@ -82,6 +86,93 @@ async function untilSignalsCome() {
     await computer.stop();
   }
 }
+
+const SLOW = [
+  'public.service_space_folder_trash(text,text,text,uuid,text,jsonb,integer)',
+  'public.service_space_folder_restore(text,text,text,jsonb,text)'
+];
+/** The limit that stands on the two functions with a large folder in them; none: the one of the API. */
+const limited = to =>
+  SLOW.map(
+    name =>
+      `alter function ${name} ${to ? `set statement_timeout = '${to}'` : 'reset statement_timeout'};`
+  ).join(' ');
+
+let probes = 0;
+/**
+ * PostgREST reads the functions and their settings only now and then. A function made after a change is there
+ * no earlier than the change, and it says what limits a request of the edge function has.
+ */
+async function reloaded() {
+  probes += 1;
+  const name = `space_folder_probe_${probes}`;
+  await db.query(
+    `create function public.${name}() returns jsonb language sql volatile set search_path = '' as $$
+       select jsonb_build_object('role', current_user, 'statement_timeout', current_setting('statement_timeout'),
+         'lock_timeout', current_setting('lock_timeout')) $$;
+     grant execute on function public.${name}() to service_role;
+     notify pgrst, 'reload schema';`
+  );
+  try {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const response = await fetch(`${apiUrl}/rest/v1/rpc/${name}`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceKey,
+          authorization: `Bearer ${serviceKey}`,
+          'content-type': 'application/json'
+        },
+        body: '{}'
+      });
+      const answer = await response.json();
+      if (response.ok) return answer;
+      await sleep(250);
+    }
+    throw new Error('PostgREST did not read the functions again in half a minute');
+  } finally {
+    await db.query(`drop function public.${name}()`);
+  }
+}
+
+/** Everything of a request is done but its end, and then the database takes so many seconds more. */
+const slower = seconds =>
+  db.query(
+    `create function private.space_folder_slow() returns trigger language plpgsql set search_path = '' as $$
+       begin perform pg_catalog.pg_sleep(${seconds}); return null; end $$;
+     create trigger space_folder_slow after insert on private.space_folder_ops
+       for each statement execute function private.space_folder_slow()`
+  );
+const asQuickAsBefore = () =>
+  db.query('drop function if exists private.space_folder_slow() cascade');
+
+/** A folder with three files, and the requests of a computer that throws it away. */
+async function small() {
+  const { s, f } = await bigFolder({ files: 3 });
+  const computer = await mount(s, s.owner);
+  secrets.add(computer.token);
+  const headers = {
+    authorization: `Bearer ${computer.token}`,
+    'x-soty-host-hash': computer.host
+  };
+  const throwing = {
+    op: uuid(),
+    epoch: computer.epoch,
+    group: uuid(),
+    items: [{ id: f, seen: await seqOf(s) }]
+  };
+  const timed = async (path, body) => {
+    const started = performance.now();
+    const answer = await ask('POST', path, { headers, body });
+    return { ...answer, ms: Math.round(performance.now() - started) };
+  };
+  return {
+    s,
+    throwing,
+    away: () => timed('/items/trash', throwing),
+    back: () => timed('/items/restore', { op: uuid(), group: throwing.group })
+  };
+}
+const told = ({ status, body, ms }) => `${status} ${body?.error ?? 'ok'} after ${ms} ms`;
 
 export async function httpProofs() {
   await expectation(
@@ -369,6 +460,76 @@ export async function httpProofs() {
     }
   );
 
+  await proof(
+    'HTTP-SLOW',
+    'a large folder on a slow database goes and comes back, though the API gives eight seconds',
+    {
+      old: { up: limited(null), down: limited('30s') },
+      check: async ({ old }) => {
+        const limits = await reloaded();
+        if (!old) fact('the limits of a request of the edge function', limits);
+        const { away, back } = await small();
+        await slower(10);
+        try {
+          const went = await away();
+          if (went.status !== 200) return `into the trash: ${told(went)}`;
+          const came = await back();
+          if (came.status !== 200) return `back: ${told(came)}`;
+          const quick = [went, came].find(({ ms }) => ms < 10_000);
+          return quick ? `nothing was slow: ${told(quick)}` : null;
+        } finally {
+          await asQuickAsBefore();
+        }
+      }
+    }
+  );
+
+  await expectation(
+    'HTTP-LIMIT',
+    'a request that comes to its limit halfway changes nothing, and the same one goes later',
+    async () => {
+      await db.query(limited('1s'));
+      try {
+        await reloaded();
+        const { s, throwing, away } = await small();
+        const whole = () =>
+          db.one(
+            `select jsonb_build_array(
+               (select jsonb_agg(to_jsonb(x) order by x.id) from public.team_materials x where x.team_id = $1),
+               (select to_jsonb(t) from public.teams t where t.id = $1),
+               (select to_jsonb(p) from private.space_folder_streams p where p.team_id = $1),
+               (select count(*) from private.space_folder_trashed t where t.team_id = $1),
+               (select count(*) from private.space_folder_ops o where o.team_id = $1),
+               (select count(*) from public.team_audit_events e where e.team_id = $1))::text`,
+            [s.team]
+          );
+        const before = await whole();
+        await slower(5);
+        let late;
+        try {
+          late = await away();
+        } finally {
+          await asQuickAsBefore();
+        }
+        if (late.status !== 500 || late.body.error !== 'INTERNAL' || late.ms > 4000)
+          return `at the limit: ${told(late)}`;
+        if ((await whole()) !== before) return 'the space is not what it was';
+        // Nobody holds the space any more.
+        await db.query('select 1 from public.teams where id = $1 for update nowait', [s.team]);
+        const went = await away();
+        if (went.status !== 200 || went.body.repeat || went.body.files !== 3)
+          return `the same request later: ${told(went)}`;
+        const again = await away();
+        return again.status === 200 && again.body.repeat && again.body.group === throwing.group
+          ? null
+          : `and once more: ${told(again)}`;
+      } finally {
+        await db.query(limited('30s'));
+        await reloaded();
+      }
+    }
+  );
+
   await expectation(
     'HTTP-LOG',
     'the log of the function has the refusals and none of the secrets',
@@ -381,7 +542,11 @@ export async function httpProofs() {
         maxBuffer: 64 * 1024 * 1024
       });
       // Without this the search below would pass on an empty log.
-      for (const line of ['"route":"/changes","status":410', '"route":"/mount","status":403'])
+      for (const line of [
+        '"route":"/changes","status":410',
+        '"route":"/mount","status":403',
+        '"route":"/items/trash","failure":"SpaceFolderDatabaseError","code":"57014"'
+      ])
         if (!log.includes(line)) return `the log has no ${line}`;
       if (secrets.size < 7) return `only ${secrets.size} secrets to look for`;
       const found = [...secrets].filter(secret => log.includes(secret));

@@ -96,6 +96,25 @@ const throwFrom = (client, mounted, ids, seen) =>
     JSON.stringify(ids.map(id => ({ id, seen })))
   ]);
 
+/** The same by the function the web calls. */
+const inTheWeb = (client, { s, f }, action) =>
+  client.query('select public.service_mutate_space_materials($1, $2, $3)', [
+    s.owner,
+    s.team,
+    { action, materialIds: [f] }
+  ]);
+/** How many milliseconds a request to this function may take: its own limit, or the one of the API. */
+const limitOf = async signature =>
+  Number(
+    await db.one(
+      `select extract(epoch from coalesce(
+           (select substring(setting from '^statement_timeout=(.*)$') from unnest(p.proconfig) setting
+             where setting like 'statement_timeout=%'), '8s')::interval) * 1000
+         from pg_proc p where p.oid = $1::regprocedure`,
+      [signature]
+    )
+  );
+
 /** Every row of the space, whole. */
 const rowsOf = s =>
   db.one(
@@ -1559,38 +1578,143 @@ async function recordProofs() {
     }
   );
 
-  await expectation(
+  await proof(
     'PRICE-TRASH',
-    'a folder with 5 000 files goes and comes back in time',
-    async () => {
-      const { s, f } = await bigFolder({
-        s: await space({ members: { editor: { role: 'editor', overrides: { delete: false } } } })
-      });
-      const computer = await on(s);
-      const mine = new Program(await mount(s, s.people.editor));
-      await db.query('vacuum analyze');
-      const group = uuid();
-      const times = {};
-      const time = async (what, running) => {
-        const started = performance.now();
-        const answer = await running();
-        times[what] = Math.round(performance.now() - started);
-        return answer;
-      };
-      const no = await time('refused', () => throwAway(mine, [f]));
-      if (word(no) !== 'NO_DELETE') return `without the right: ${word(no, mine)}`;
-      const page = await time('a page of the list', () => listPage(mine.mounted));
-      if (page.items.length !== 1000) return `${page.items.length} rows on the page`;
-      const asked = await time('asked', () => throwAway(computer, [f], { group }));
-      if (asked.files !== 5000) return `the question: ${word(asked, computer)} ${asked.files}`;
-      const went = await time('thrown', () => throwAway(computer, [f], { group, confirmed: 5000 }));
-      if (went.status !== 200) return `the trash: ${word(went, computer)}`;
-      const back = await time('back', () => bringBack(computer, { group }));
-      if (back.status !== 200) return `back: ${word(back, computer)}`;
-      fact('5 000 files through the folder, ms', times);
-      // The gateway of the database gives a statement eight seconds.
-      const slow = Object.entries(times).filter(([, ms]) => ms > 8000);
-      return slow.length ? `too slow: ${JSON.stringify(slow)}` : null;
+    '5 000 files in one folder go and come back for little more than they cost in the web',
+    {
+      old: {
+        functions: {
+          [THROW]: swap(
+            `private.space_folder_mutate(m, 'trash', judged.heads, v_right);`,
+            `private.space_folder_mutate(m, 'trash', array[one.id], v_right)
+               from (select x.id from unnest(judged.went) as x(id) order by x.id = any(judged.heads)) one;`
+          )
+        }
+      },
+      check: async ({ old }) => {
+        const web = await bigFolder();
+        const { s, f } = await bigFolder({
+          s: await space({ members: { editor: { role: 'editor', overrides: { delete: false } } } })
+        });
+        // A live catalog in the folder keeps it, and every other file goes by itself.
+        const beside = await bigFolder();
+        const stands = await video(beside.s, 'stands.mp4', beside.f);
+        await catalog(beside.s, 'Catalog', stands, beside.f);
+        const client = await connect('postgres', { statementMs: 0 });
+        const rounds = {};
+        const time = async (what, running) => {
+          const started = performance.now();
+          const answer = await running();
+          (rounds[what] ??= []).push(Math.round(performance.now() - started));
+          return answer;
+        };
+        try {
+          const computer = await on(s, { client });
+          const mine = new Program(await mount(s, s.people.editor), { client });
+          const other = await on(beside.s, { client });
+          await db.query('vacuum analyze');
+          // The quickest of three: what else the machine is busy with only ever adds.
+          for (let round = 0; round < (old ? 1 : 3); round += 1) {
+            const group = uuid();
+            const no = await time('refused', () => throwAway(mine, [f]));
+            if (word(no) !== 'NO_DELETE') return `without the right: ${word(no, mine)}`;
+            const page = await time('a page of the list', () => listPage(mine.mounted, {}, client));
+            if (page.items.length !== 1000) return `${page.items.length} rows on the page`;
+            const asked = await time('asked', () => throwAway(computer, [f], { group }));
+            if (asked.files !== 5000)
+              return `the question: ${word(asked, computer)} ${asked.files}`;
+            await time('thrown in the web', () => inTheWeb(client, web, 'trash'));
+            const confirmed = { group, confirmed: 5000 };
+            const went = await time('thrown', () => throwAway(computer, [f], confirmed));
+            if (went.status !== 200) return `the trash: ${word(went, computer)}`;
+            await time('back in the web', () => inTheWeb(client, web, 'restore'));
+            const back = await time('back', () => bringBack(computer, { group }));
+            if (back.status !== 200) return `back: ${word(back, computer)}`;
+          }
+          if (!old) {
+            const group = uuid();
+            const confirmed = { group, confirmed: 5000 };
+            const went = await time('thrown beside a catalog', () =>
+              throwAway(other, [beside.f], confirmed)
+            );
+            if (went.status !== 200 || went.files !== 5000 || went.refused.length !== 1)
+              return `beside a catalog: ${word(went, other)} ${went.files}`;
+            const back = await time('back beside a catalog', () => bringBack(other, { group }));
+            if (back.status !== 200 || back.refused.length)
+              return `back beside a catalog: ${word(back, other)}`;
+          }
+        } finally {
+          await client.close();
+        }
+        const times = Object.fromEntries(
+          Object.entries(rounds).map(([what, list]) => [what, Math.min(...list)])
+        );
+        fact(
+          `5 000 files through the folder and in the web, ms${old ? ', file by file' : ''}`,
+          times
+        );
+        // How fast the machine is says nothing: it is the same one for both.
+        const dear = Object.entries({
+          'a page of the list': ['thrown in the web', 0.25],
+          asked: ['thrown in the web', 0.5],
+          refused: ['thrown in the web', 1],
+          thrown: ['thrown in the web', 1.5],
+          back: ['back in the web', 1.5]
+        })
+          .map(([what, [than, most]]) => ({ what, than, most, is: times[what] / times[than] }))
+          .filter(({ is, most }) => is > most)
+          .map(({ what, than, most, is }) => `${what}: ${is.toFixed(2)} of ${than}, not ${most}`);
+        if (dear.length) return dear.join('; ');
+        const limits = { thrown: await limitOf(THROW), back: await limitOf(BACK) };
+        const late = Object.keys(times).filter(
+          what => times[what] > limits[what.startsWith('back') ? 'back' : 'thrown']
+        );
+        return late.length ? `over the limit of a request: ${late.join(', ')}` : null;
+      }
+    }
+  );
+
+  await proof(
+    'PRICE-JUDGE',
+    'the planner at its worst does not make the judge compare every file with every other',
+    {
+      old: {
+        functions: {
+          [JUDGE]: swap(
+            'select free.id, free.parent_folder_id from free where free.folder',
+            'select free.id, free.parent_folder_id from free'
+          )
+        }
+      },
+      check: async ({ old }) => {
+        const web = await bigFolder();
+        const { s, f } = await bigFolder();
+        const client = await connect('postgres', { statementMs: 0 });
+        try {
+          const computer = await on(s, { client });
+          await db.query('vacuum analyze');
+          const time = async running => {
+            const started = performance.now();
+            const answer = await running();
+            return { answer, ms: Math.round(performance.now() - started) };
+          };
+          const inWeb = await time(() => inTheWeb(client, web, 'trash'));
+          // What a connection that has lived long may come to by itself.
+          await client.query(
+            'set plan_cache_mode = force_generic_plan; set enable_hashjoin = off; set enable_mergejoin = off'
+          );
+          const asked = await time(() => throwAway(computer, [f]));
+          if (asked.answer.files !== 5000) return `the question: ${word(asked.answer, computer)}`;
+          fact(`5 000 files judged by the worst plan${old ? ', the old steps' : ''}, ms`, {
+            asked: asked.ms,
+            'thrown in the web': inWeb.ms
+          });
+          const is = asked.ms / inWeb.ms;
+          return is > 0.5 ? `the judge takes ${is.toFixed(2)} of the trash of the web` : null;
+        } finally {
+          await client.close();
+        }
+      }
     }
   );
 }

@@ -189,8 +189,10 @@ select pg_temp.as_user(1);
 select ok((select ok from public.delete_space(pg_temp.space(1))), 'the owner deletes the space');
 select is(pg_temp.turn(), 0, 'nothing is erased while the week lasts');
 select is(pg_temp.portion(pg_temp.space(1), 5), 'held', 'nor when asked for by name');
+-- A space open as a folder has a mark of the running transaction, gone at its commit (20270320100000); this test
+-- never comes to one.
 select results_eq($$select name from pg_temp.rows_of(pg_temp.space(1)) where name not in
-   ('private.space_removals.team_ref') order by 1$$,
+   ('private.space_removals.team_ref','private.space_folder_commits.team_id') order by 1$$,
   $$select name from before where n=1 order by 1$$, 'every table still holds what it held');
 select is((select count(*) from private.catalog_video_r2_purges where team_ref=pg_temp.space(1))
   + (select count(*) from private.catalog_feed_removals where team_ref=pg_temp.space(1))
@@ -218,7 +220,7 @@ rollback to waiting;
 select ok((select ok from public.restore_space(pg_temp.space(1))), 'within the week it returns');
 -- A space that comes back with a tariff opens, and 20270321100000 notes when: a new row, not a lost one.
 select results_eq($$select name from pg_temp.rows_of(pg_temp.space(1)) where name not in
-    ('private.space_removals.team_ref','private.space_openings.team_id') order by 1$$,
+    ('private.space_removals.team_ref','private.space_openings.team_id','private.space_folder_commits.team_id') order by 1$$,
   $$select name from before where n=1 order by 1$$, 'with everything it had');
 select is((select count(*) from public.service_space_share_resolve(repeat('1',43))), 1::bigint, 'and the link opens again');
 select pg_temp.lose(pg_temp.space(1));
