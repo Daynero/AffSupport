@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { teamApi } from '../apps/web/src/api/team';
-import { takeOriginalsPlace } from '../apps/web/src/team/explorer/agentQueueParts';
+import { takeOriginalsPlace } from '../apps/web/src/team/explorer/originalsPlace';
 import {
   DEFAULT_UNSTITCH_PREFIX,
   unstitchJobs
@@ -67,7 +67,9 @@ describe('«instead of the originals» where the trash takes catalogs along', ()
   ])('leaves the original alone when a catalog %s', async (_, effect) => {
     const calls = watch();
     vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue(effect);
-    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe('catalog');
+    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe(
+      'teamUnstitchKeptBesideCatalog'
+    );
     expect(calls.trash).not.toHaveBeenCalled();
     expect(calls.rename).not.toHaveBeenCalled();
   });
@@ -75,14 +77,16 @@ describe('«instead of the originals» where the trash takes catalogs along', ()
   it('leaves the original alone when the catalogs could not be read', async () => {
     const calls = watch();
     vi.spyOn(spaceStorageApi, 'deletionEffect').mockRejectedValue(new Error('NETWORK'));
-    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe('unread');
+    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe(
+      'teamUnstitchKeptUnchecked'
+    );
     expect(calls.trash).not.toHaveBeenCalled();
   });
 
   it('takes the place of a video no catalog uses', async () => {
     const calls = watch();
     vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
-    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe('taken');
+    await expect(takeOriginalsPlace('t1', 'v1', 'clean', 'BD_1.mp4')).resolves.toBe(null);
     expect(calls.trash).toHaveBeenCalledWith(expect.objectContaining({ materialId: 'v1' }));
     expect(calls.rename).toHaveBeenCalledWith(
       expect.objectContaining({ materialId: 'clean', newName: 'BD_1.mp4' })

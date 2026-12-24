@@ -1,6 +1,8 @@
 import {
   createElement,
   lazy,
+  useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentType,
@@ -8,6 +10,7 @@ import {
 } from 'react';
 import { Button, Empty } from '../components/ui/index';
 import { useI18n } from '../i18n';
+import { HEAL_TIME_LIMIT_MS, healModuleGraph } from './healModuleCache';
 import { reportChunkFailure } from './navigation-analytics';
 
 /**
@@ -40,6 +43,23 @@ export function failedChunkUrl(error: unknown): string | null {
   }
 }
 
+/** The chunks that did not load on this page, by address. */
+const broken = new Set<string>();
+
+/**
+ * Fetches those chunks again past the browser's cache: a bad copy it keeps (`healModuleCache.ts`)
+ * outlives a plain reload, and the button would lead back to itself. When no address is known,
+ * everything the page's own script names is fetched. Never fails, and never takes long.
+ */
+async function refetchBroken(): Promise<void> {
+  const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src;
+  const starts = broken.size ? [...broken] : entry ? [entry] : [];
+  await Promise.race([
+    Promise.allSettled(starts.map(start => healModuleGraph(start))),
+    new Promise(resolve => window.setTimeout(resolve, HEAL_TIME_LIMIT_MS))
+  ]);
+}
+
 /**
  * A lazily loaded screen that can be loaded ahead of time and survives a
  * chunk that will not load (058, FR-007, FR-009).
@@ -58,7 +78,8 @@ export function failedChunkUrl(error: unknown): string | null {
  *   The browser keeps a failed `import()` for the page's life, so «try again»
  *   imports the same chunk once more under a new address (`?retry=1`). When
  *   the error names no address, or the retry fails too (a chunk it imports
- *   failed, and that one stays failed), only the reload is offered.
+ *   failed, and that one stays failed), only the reload is offered. A chunk of
+ *   several modules keeps each as one of its exports: the retry looks there too.
  *   (A poisoned cache mid-deploy is first handled by the one-shot reload in
  *   main.tsx; this is what is left when that is not enough.)
  */
@@ -84,11 +105,21 @@ export function recoverableLazy<Module, Props extends object>(
         ? (importChunk(`${url}${url.includes('?') ? '&' : '?'}retry=1`) as Promise<Module>)
         : load()
     )
-      .then(pick)
+      .then(module => {
+        const inside = Object.values(module as object).flatMap(
+          part => (part && typeof part === 'object' && pick(part as Module)) || []
+        );
+        const component = pick(module) ?? (inside.length === 1 ? inside[0] : null);
+        // React given nothing to draw takes the whole page down.
+        if (!component) throw new Error('chunk');
+        return component;
+      })
       .then(
         component => (loaded = component),
         (error: unknown) => {
           inflight = null;
+          const address = url ?? failedChunkUrl(error);
+          if (address) broken.add(address);
           failedAt = url ? null : failedChunkUrl(error);
           throw error;
         }
@@ -141,6 +172,22 @@ export function recoverableLazy<Module, Props extends object>(
 /** The failed state's actions: try again, when it can help, and reload the page. */
 export function ChunkFailedActions({ onRetry }: { onRetry: (() => void) | null }) {
   const { t } = useI18n();
+  const [reloading, setReloading] = useState(false);
+  // Closed, or tried again, while the files were coming: the person is at something else by now.
+  // A layout effect, because one that is only hidden (a retry on its way) counts as gone too.
+  const shown = useRef(false);
+  useLayoutEffect(() => {
+    shown.current = true;
+    return () => void (shown.current = false);
+  }, []);
+  const reload = async () => {
+    setReloading(true);
+    await refetchBroken();
+    if (!shown.current) return;
+    window.location.reload();
+    // Still here when the browser asked about unsaved work and the person stayed.
+    setReloading(false);
+  };
   return (
     <div className="chunk-failed-actions">
       {onRetry && (
@@ -151,7 +198,8 @@ export function ChunkFailedActions({ onRetry }: { onRetry: (() => void) | null }
       <Button
         color={onRetry ? undefined : 'primary'}
         variant={onRetry ? 'ghost' : undefined}
-        onClick={() => window.location.reload()}
+        loading={reloading}
+        onClick={() => void reload()}
       >
         {t('reloadPage')}
       </Button>

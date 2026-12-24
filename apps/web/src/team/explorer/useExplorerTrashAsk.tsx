@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { isR2Space } from '../../api/space-storage';
-import { DeleteItemsDialog } from '../DeleteItemsDialog';
-import type { DeletionTold } from '../deletionEffect';
+import { LazyDeleteItemsDialog } from '../LazyDeleteItemsDialog';
+import type { DeletionTold } from '../deletionAnswer';
 import type { TeamPermissions } from '@video-compressor/shared';
 import type { TrashableMaterial } from './useExplorerFileOps';
 
@@ -35,7 +35,7 @@ export function useExplorerTrashAsk({
     [teamId, mayDelete, inTrash, trashRows]
   );
   const dialog = pending ? (
-    <DeleteItemsDialog
+    <LazyDeleteItemsDialog
       teamId={teamId}
       ids={pending.map(row => row.id)}
       folder={pending.some(row => row.kind === 'folder')}
