@@ -42,7 +42,7 @@ jobs:
           plutil -lint packaging/FolderProvider/Extension/FolderProvider.entitlements
           if grep -n local.video "$built/Info.plist"; then exit 1; fi
           vtool -show-build "$built/MacOS/SotyFolderProvider" | grep 'minos 13.0'
-          nm -gU "$built/MacOS/SotyFolderProvider" | grep -F 'OBJC_CLASS_$_FolderProvider'
+          nm "$built/MacOS/SotyFolderProvider" | grep -F 'OBJC_CLASS_$_FolderProvider'
       - name: The tests, and every rule taken away
         if: ${{ !cancelled() }}
         run: node packaging/FolderProvider/Tests/prove-rules.mjs

@@ -151,6 +151,11 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
     completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
   ) -> Progress {
     let id = item.itemIdentifier
+    if id == .rootContainer || id == .trashContainer {
+      // The system gives the folder itself a colour or a time. It is not a row of the space, and «gone» as an answer
+      // would take the whole folder away.
+      return self.item(for: id, request: request) { completionHandler($0, [], false, $1) }
+    }
     let isMoved = changedFields.contains(.parentItemIdentifier)
     let isInTrash = item.parentItemIdentifier == .trashContainer
     return change(of: id, contents: newContents, completionHandler) { connection, progress in

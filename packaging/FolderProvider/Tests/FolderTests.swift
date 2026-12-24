@@ -385,8 +385,13 @@ private func changeTests() {
     let desk = try await Desk(place, rows)
     desk.space.catalogs = ["c": ["old"]]
     try await desk.remove(["old"], .erase)
-    desk.meanwhile = { _ = try await desk.folder.settle() }
+    var early: [String] = []
+    desk.meanwhile = {
+      _ = try await desk.folder.settle()
+      early += try desk.folder.board.event(.returned)?.entries.map(\.item) ?? []
+    }
     try same(try shown(try await desk.edit("new", name: "a.mp4", parent: "root")).name, "a 2.mp4")
+    try same(early, [], "not even until the new one has its name")
     try same(desk.space.state("old"), "active")
     let entry = Board.Entry(
       item: "old", name: "a.mp4", reason: .inUse(["Catalogue"]), newItem: "new", newName: "a 2.mp4")
