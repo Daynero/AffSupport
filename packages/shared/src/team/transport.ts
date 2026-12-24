@@ -80,6 +80,12 @@ export const TEAM_BACKEND_REACH_ERROR_CODES = ['BACKEND_UNREACHABLE'] as const;
  */
 export const TEAM_SEAT_ERROR_CODES = ['HELPER_NOT_ADMIN'] as const;
 
+/**
+ * 099, team auto-expansion — a seat the owner's budget does not let through, and one that waits for
+ * the owner's payment. Seeded by 20270324050000_team_expansion_error_codes.sql.
+ */
+export const TEAM_EXPANSION_ERROR_CODES = ['SEATS_BUDGET', 'SEAT_AWAITS_PAYMENT'] as const;
+
 export const TEAM_ASSISTANT_ERROR_CODES = [
   'INSUFFICIENT_CREDITS',
   'AI_MONTH_EXHAUSTED',
@@ -261,6 +267,7 @@ export const TEAM_ERROR_CODES = [
   'SEATS_FULL',
   'SEATS_IN_USE',
   ...TEAM_SEAT_ERROR_CODES,
+  ...TEAM_EXPANSION_ERROR_CODES,
   'SPACE_BLOCKED',
   'TARIFF_BOUND',
   'LEGACY_SPACES_REMAIN',

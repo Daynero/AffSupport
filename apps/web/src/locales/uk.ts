@@ -5156,6 +5156,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamSeatMakeHelper: 'Зробити помічником',
   teamSeatBuyersTaken: 'Усі місця баєрів зайняті',
   teamSeatHelperNotAdmin: 'Адміністраторові потрібне місце баєра, а вільного немає.',
+  teamSeatsBudget: 'Місце не вкладається в бюджет команди.',
+  teamSeatAwaitsPayment: 'Місце чекає на оплату власника простору.',
   teamSeatsCounter: 'Баєри {buyers} · Помічники {helpers}',
   tariffPlanNameStart: 'Старт',
   tariffPlanNameSolo: 'Соло',

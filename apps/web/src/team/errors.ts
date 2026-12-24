@@ -204,6 +204,8 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   SEATS_FULL: 'tariffErrorSeatsFull',
   SEATS_IN_USE: 'tariffErrorSeatsInUse',
   HELPER_NOT_ADMIN: 'teamSeatHelperNotAdmin',
+  SEATS_BUDGET: 'teamSeatsBudget',
+  SEAT_AWAITS_PAYMENT: 'teamSeatAwaitsPayment',
   SPACE_BLOCKED: 'tariffErrorSpaceBlocked',
   TARIFF_BOUND: 'tariffErrorBound',
   LEGACY_SPACES_REMAIN: 'tariffErrorLegacyRemain',

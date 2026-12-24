@@ -5186,6 +5186,8 @@ export const en = {
   teamSeatMakeHelper: 'Make a helper',
   teamSeatBuyersTaken: "All buyers' places are taken",
   teamSeatHelperNotAdmin: "An administrator needs a buyer's place, and none is free.",
+  teamSeatsBudget: "This seat does not fit the team's budget.",
+  teamSeatAwaitsPayment: "This seat is waiting for the space owner's payment.",
   teamSeatsCounter: 'Buyers {buyers} · Helpers {helpers}',
   tariffPlanNameStart: 'Start',
   tariffPlanNameSolo: 'Solo',
