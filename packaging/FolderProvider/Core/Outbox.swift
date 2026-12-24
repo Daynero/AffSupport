@@ -77,6 +77,7 @@ final class Outbox {
         """)
       try database.run("create table if not exists uploads(op text primary key, id text not null) without rowid")
       try database.run(Self.vanishedTable)
+      try database.run(Self.unfinishedTable)
       try database.run("create table if not exists bin(item text primary key, name text) without rowid")
       try database.run(
         "create table if not exists pins(item text primary key, keep integer not null, at integer not null) without rowid")
@@ -98,7 +99,7 @@ final class Outbox {
   ) throws -> Intent {
     try database.transaction {
       let same = try database.rows(
-        "select 1 from intents where key = ? and about = ? and epoch = ?", key, about, epoch) { _ in }
+        "select 1 from intents where key = ? and about = ? and epoch = ?", key, about, epoch) { $0.int(0) }
       if !same.isEmpty, let intent = try intent(key) { return intent }
       let op = UUID().uuidString.lowercased()
       try database.run("delete from intents where key = ?", key)
@@ -218,9 +219,12 @@ final class Outbox {
   /// 1, 2, 4 … 60 seconds.
   static func pause(_ tries: Int) -> TimeInterval { min(60, pow(2, Double(max(1, min(tries, 7)) - 1))) }
 
-  /// The person pressed «Повторити», or the file or the room has changed.
-  func retryNow(_ key: String) throws {
-    try database.run("update intents set next_at = 0, told = 0, refusals = 0, waits = 0 where key = ?", key)
+  /// The person pressed «Повторити» at one file, or an hour has gone and there may be room again.
+  func retry(_ item: String? = nil) throws {
+    let keys = item.map { [Self.creation($0), "content:\($0)", "update:\($0)", "restore:\($0)"] }
+    for key in try keys ?? database.rows("select key from intents where told = 1", read: { $0.text(0) ?? "" }) {
+      try database.run("update intents set next_at = 0, told = 0, refusals = 0, waits = 0 where key = ?", key)
+    }
   }
 
   func close(_ key: String) throws { try database.run("delete from intents where key = ?", key) }

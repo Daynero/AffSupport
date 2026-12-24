@@ -20,8 +20,8 @@ final class SpaceFolder {
     case room
     /// It waits for the person, or for `settle`. The system is quiet about it until it is told that it may ask again.
     case waits
-    /// Somebody is still writing into it. To be asked again after so many seconds.
-    case unfinished(TimeInterval)
+    /// Somebody is still writing into it. The same as `waits`, and `settle` looks when it is finished.
+    case unfinished
     /// An error at the file.
     case refused(String?)
   }
@@ -80,6 +80,8 @@ final class SpaceFolder {
   private let world: World
   private let uploads = Gate(2)
   private let settling = Gate(1)
+  /// Of this process.
+  private var hasSettled = false
 
   /// `folder` belongs to this space alone and is shared by the app and the extension.
   init(folder: URL, client: SpaceFolderClient, world: World = World()) throws {
@@ -125,8 +127,7 @@ final class SpaceFolder {
       }
       try self.outbox.takesPlace(
         key, in: new.parent, named: ItemName.forServer(new.name), now: self.world.clock())
-      let live = await self.world.place(new.parent)?.appendingPathComponent(new.name)
-      let content = try await self.finished(file, live: live, progress)
+      let content = try await self.finished(file, of: new.template, in: new.parent, named: new.name)
       try await self.waitForPlace(key, in: new.parent, named: new.name)
       let intent = try self.outbox.newFile(
         new.template, in: new.parent, named: new.name, content: content, savedAt: WallClock.text(new.savedAt),
@@ -203,7 +204,7 @@ final class SpaceFolder {
   private func write(
     _ row: SpaceItem, _ file: URL, savedAt: Date, in parent: String, _ progress: @escaping (Int64) -> Void
   ) async throws -> Reply {
-    let content = try await finished(file, live: world.place(row.id), progress)
+    let content = try await finished(file, of: row.id)
     // The answer to this very content was lost, or a program has saved the same bytes.
     if row.state == .active, row.contentV == content.id {
       try outbox.setBase(of: row.id, to: content.id)
@@ -250,7 +251,7 @@ final class SpaceFolder {
         try self.outbox.forget(vanished: id)
         return .removed
       }
-      if row.state == .trashed || !(try self.mirror.isLive(id)) {
+      if try row.state == .trashed || !self.mirror.isLive(id) {
         try self.outbox.forget(vanished: id)
         if how == .erase || row.state == .active { return .removed }
         try self.outbox.bin(id, as: name)
@@ -283,11 +284,29 @@ final class SpaceFolder {
   /// of the person.
   func settle() async throws -> Settled {
     try await settling.pass {
-      var settled = Settled()
+      // Whoever told the system to wait may have been killed before it could say that it is over, and a list that
+      // cannot be read names nobody. So a new process always says it once.
+      var settled = Settled(isNews: !self.hasSettled)
+      self.hasSettled = true
       try await self.takeBackWhatIsInPlace()
       let now = self.world.clock()
       func later(_ date: Date) {
         if date < .distantFuture { settled.again = min(settled.again ?? date, date) }
+      }
+      for var file in try self.outbox.unfinished() {
+        guard let look = await self.look(at: file.item, in: file.parent, named: file.name) else {
+          // It is not there any more, or under another name: the system knows.
+          try self.outbox.unwatch(file.item)
+          settled.isNews = true
+          continue
+        }
+        file.see(look, at: now)
+        if file.next <= now {
+          (file.rings, file.rung) = (file.rings + 1, now)
+          settled.isNews = true
+        }
+        try self.outbox.watch(file)
+        later(file.next)
       }
       func decide(send: Bool) async throws -> Bool {
         var isToSend = false
@@ -537,8 +556,9 @@ final class SpaceFolder {
     }
   }
 
-  /// Once an hour or so: what is no longer wanted.
+  /// Once an hour or so: what is no longer wanted. The system is to ask again after it, for there may be room now.
   func tidy() async throws {
+    try outbox.retry()
     let yesterday = world.clock().timeIntervalSince1970 - 86_400
     // Its file may be gone from the folder, and then nobody asks about it again.
     try board.change { state in state.problems.removeAll { $0.at < yesterday } }
@@ -580,7 +600,12 @@ final class SpaceFolder {
       try show(.good)
       return change
     case .later: throw Trouble.unreachable
-    case .told(let code, _):
+    case .told(let heard, _):
+      // It is not asked again before its time, and what was wrong then is still on the board.
+      let known = try board.state().problems.first {
+        intent.key == Outbox.creation($0.item) || intent.item == $0.item
+      }
+      let code = heard ?? known?.code
       throw code == "QUOTA" || code == "TOO_LARGE" ? Trouble.room : .refused(code)
     case .closed(.noSuchItem, _):
       try await journal.catchUp()
@@ -607,28 +632,31 @@ final class SpaceFolder {
     return row
   }
 
-  /// Waits until nobody writes into it any more, and reads it.
+  /// The content of a file nobody writes into any more. Any other is put on a list, and the system is told to wait:
+  /// a call that is held open until then would take one of its twenty places for the hour of a render.
   private func finished(
-    _ file: URL, live: URL?, _ progress: @escaping (Int64) -> Void
+    _ file: URL, of item: String, in parent: String? = nil, named name: String = ""
   ) async throws -> FileContent {
-    let since = world.clock()
-    let first = live.flatMap(Stillness.Look.init)
-    while true {
-      guard let given = Stillness.Look(file) else { throw Trouble.unfinished(Stillness.still) }
-      switch Stillness.judge(
-        given: given, live: live.flatMap(Stillness.Look.init), first: first, since: since, now: world.clock())
-      {
-      case .send:
-        do { return try FileContent(of: file) } catch ContentId.Failure.fileChanged {
-          throw Trouble.unfinished(Stillness.still)
-        }
-      case .wait(let seconds):
-        // The system lets go of a call that does not move.
-        progress(0)
-        try await world.sleep(min(seconds, 1))
-      case .stale: throw Trouble.unfinished(Stillness.still)
-      }
+    let now = world.clock()
+    guard let given = Stillness.Look(file) else { throw ContentId.Failure.fileChanged }
+    let live = await look(at: item, in: parent, named: name)
+    var watched = Unfinished(item: item, parent: parent, name: name, look: live ?? given, since: now)
+    if let known = try outbox.unfinished().first(where: { $0.item == item }), known.parent == parent, known.name == name {
+      watched = known
+      watched.see(live ?? given, at: now)
     }
+    guard Stillness.isFinished(given: given, live: live, since: watched.since, now: now) else {
+      try outbox.watch(watched)
+      throw Trouble.unfinished
+    }
+    let content = try FileContent(of: file)
+    try outbox.unwatch(item)
+    return content
+  }
+  /// The file as it lies in the folder now.
+  private func look(at item: String, in parent: String?, named name: String) async -> Stillness.Look? {
+    guard let parent else { return await world.place(item).flatMap(Stillness.Look.init) }
+    return await world.place(parent).flatMap { Stillness.Look($0.appendingPathComponent(name)) }
   }
 
   /// A file that is moved onto another one replaces it: the system says so with a deletion and a new name, a moment
@@ -662,7 +690,8 @@ final class SpaceFolder {
   func explain(_ error: Error, at item: String, _ name: String) throws -> Reply {
     switch error {
     case Ending.gone: return .noSuchItem
-    case ContentId.Failure.fileChanged: return .trouble(.unfinished(Stillness.still))
+    // The system sees that itself, and brings the new one.
+    case ContentId.Failure.fileChanged: return .trouble(.unreachable)
     case ContentId.Failure.size:
       try trouble(at: item, name, "TOO_LARGE")
       return .trouble(.room)

@@ -78,7 +78,7 @@ func outboxTests() {
     try same(try outbox.intent(key)?.isTold, true)
     try same(try outbox.due(epoch: epoch, now: hour.addingTimeInterval(-1)).count, 0)
     try same(try outbox.due(epoch: epoch, now: hour).count, 1)
-    try outbox.retryNow(key)
+    try outbox.retry("t1")
     try same(try outbox.due(epoch: epoch, now: start).count, 1)
     try same(try outbox.intent(key)?.isTold, false)
   }
@@ -121,7 +121,7 @@ func outboxTests() {
     let key = try outbox.newFolder("t1", in: "root", named: "A", epoch: epoch, now: start).key
     try same(try outbox.failed(key, Refusal(status: 409, code: "QUOTA"), now: start), .tell(again: nil))
     try same(try outbox.due(epoch: epoch, now: start.addingTimeInterval(day)).count, 0)
-    try outbox.retryNow(key)
+    try outbox.retry("t1")
     try same(try outbox.due(epoch: epoch, now: start).count, 1)
     try same(try outbox.failed(key, Refusal(status: 409, code: "TOO_LARGE"), now: start), .tell(again: nil))
     try same(try outbox.count(), 0)

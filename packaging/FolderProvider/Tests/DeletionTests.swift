@@ -374,6 +374,26 @@ func deletionTests() {
     try same(held.count, 60)
     try same(gone.map(\.group), [first], "nobody knows whether the server has it")
   }
+  test("a file that was under way when the question came joins it") { place in
+    let mirror = try place.mirror(files(30))
+    let deletions = try place.deletions(mirror)
+    try deletions.add(vanished((0..<12).map { "f\($0)" }), now: start)
+    try deletions.add(vanished(["f20"]), now: start.addingTimeInterval(3.5))
+    try same(try deletions.decide(now: start.addingTimeInterval(4)).map(\.stage), [.ask(files: 12), .wait])
+    let folder = place.file("deletions")
+    let copy = place.file("copy")
+    try FileManager.default.copyItem(at: folder, to: copy)
+    let end = start.addingTimeInterval(7)
+    let question = try only(deletions.decide(now: end))
+    try same(question.stage, .ask(files: 13))
+    // Cut off before the first question was taken away.
+    for name in try FileManager.default.contentsOfDirectory(atPath: copy.path) where name.hasSuffix(".group") {
+      if name != "\(question.id).group" {
+        try FileManager.default.copyItem(at: copy.appendingPathComponent(name), to: folder.appendingPathComponent(name))
+      }
+    }
+    try same(try only(place.deletions(mirror).decide(now: end)).stage, .ask(files: 13))
+  }
   test("a question cut off from what has joined it is still one") { place in
     let torn = try Torn(place, files(1000))
     _ = try torn.part(30)

@@ -242,7 +242,8 @@ final class Deletions {
       guard let group = groups[id], !group.isUnreadable else { return }
       try join(id, recent(before: id, now)) { held, gone in
         let own = try self.mirror.files(leavingWith: held)
-        return .serverAsked(files: refusal.details.files ?? own, own: own, gone: gone)
+        let ours = own + (try self.count(gone))
+        return .serverAsked(files: max(refusal.details.files ?? 0, ours), own: own, gone: gone)
       }
     }
   }
@@ -300,7 +301,8 @@ final class Deletions {
     let all = gone.min { $0.at < $1.at }?.all ?? group.all
     // Folders without files harm nobody.
     let isEmpty = try mirror.files(leavingWith: group.ids) == 0
-    if !isEmpty, Self.isMany(files, of: all) || gone.contains(where: { $0.files == nil }) {
+    let isUnknown = gone.contains { $0.files == nil }
+    if !isEmpty, Self.isMany(files, of: all) || isUnknown || before.contains(where: \.isQuestion) {
       return try join(id, before) { _, gone in .asked(gone: gone) }
     }
     let tops = try mirror.tops(of: group.ids)
@@ -308,18 +310,20 @@ final class Deletions {
     try write([.leaves(own, entries: group.vanished.count)], to: id)
   }
 
-  /// What left without a question within the window, only the part of it that is still young.
+  /// What belongs to the same action: the question that is there already, and what left without one within the window.
   private func recent(before id: String, _ now: Date) -> [Part] {
     groups.compactMap { other, group -> Part? in
-      let gone = group.gone.filter { Self.isFresh($0, now) }
-      guard other != id, !group.isUnreadable, group.epoch == groups[id]?.epoch, group.leaves || group.isPast,
-        !gone.isEmpty
+      let isQuestion = group.isAsked && !group.isDecided
+      let gone = group.gone.filter { isQuestion || Self.isFresh($0, now) }
+      guard other != id, !group.isUnreadable, group.epoch == groups[id]?.epoch,
+        isQuestion || !gone.isEmpty && (group.leaves || group.isPast)
       else { return nil }
-      return Part(id: other, vanished: group.vanished, gone: gone)
+      return Part(id: other, isQuestion: isQuestion, vanished: group.vanished, gone: gone)
     }.sorted { $0.id < $1.id }
   }
   private struct Part {
     let id: String
+    let isQuestion: Bool
     let vanished: [Vanished]
     let gone: [Gone]
   }
@@ -418,6 +422,9 @@ final class Deletions {
       // It was cut off between the question and the end of what had joined it.
       for (id, group) in groups where !group.isUnreadable {
         for old in group.gone where old.group != id && groups[old.group] != nil { try remove(old.group) }
+        for (old, other) in groups where other.isAsked && old != id && !other.vanished.isEmpty {
+          if group.isAsked, Set(other.ids).isSubset(of: group.ids) { try remove(old) }
+        }
       }
       return try body()
     }

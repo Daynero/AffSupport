@@ -1516,8 +1516,8 @@
     "file": "Deletions.swift",
     "edits": [
       {
-        "find": " || gone.contains(where: { $0.files == nil })",
-        "replace": ""
+        "find": "Self.isMany(files, of: all) || isUnknown ||",
+        "replace": "_ = isUnknown == Self.isMany(files, of: all) ||"
       }
     ],
     "tests": ["after a part that cannot be read the next file is asked about"]
@@ -1543,6 +1543,28 @@
       }
     ],
     "tests": ["the server's question names what has gone before it too"]
+  },
+  {
+    "rule": "What comes while a question stands joins it, however it was counted",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": " || before.contains(where: \\.isQuestion)",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that was under way when the question came joins it"]
+  },
+  {
+    "rule": "A question that has joined another one is gone",
+    "file": "Deletions.swift",
+    "edits": [
+      {
+        "find": "if group.isAsked, Set(other.ids).isSubset(of: group.ids) { try remove(old) }",
+        "replace": "_ = Set(other.ids).isSubset(of: group.ids)"
+      }
+    ],
+    "tests": ["a file that was under way when the question came joins it"]
   },
   {
     "rule": "An intent belongs to one history of the space",
