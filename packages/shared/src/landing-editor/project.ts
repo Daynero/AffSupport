@@ -277,7 +277,7 @@ export function readLandingState(value: unknown): LandingEditState | null {
 
 export function readLandingBoxes(value: unknown): Record<string, LandingBox[]> | null {
   return mapValues(value, LANDING_MAX_MEDIA, isLandingId, item => {
-    if (!Array.isArray(item) || item.length > 10) return null;
+    if (!Array.isArray(item) || item.length > 20) return null;
     const boxes: LandingBox[] = [];
     for (const one of item) {
       const box = dict(one, 6);

@@ -28,6 +28,7 @@ import {
   sameTemplateShape,
   scaleCss,
   scaledBox,
+  scaleLimit,
   scaleToSlider,
   sliderToScale,
   startHistory,
@@ -309,8 +310,34 @@ describe('size', () => {
     // 200px at 400 and 400px at 1200: 100px + 25vw.
     expect(css).toContain('width:min(calc(100px + 25vw), 100vw)!important');
     // A slide of a carousel has a basis of its own, and it would win over the width.
-    expect(css).toContain('flex-basis:auto!important');
+    expect(css).toContain('flex:0 0 auto!important');
     expect(css).not.toContain('margin-left');
+    // The landing's own `!important` under an id loses too.
+    expect(css).toMatch(/^\.a(:not\(#_\)){4}\{/u);
+  });
+
+  it('stops where the picture would be cut, and says so in per cent', () => {
+    // The owner's picture: 480 wide at the left of a block that cuts at 800.
+    const box = { v: 1440, w: 480, h: 240, x: 560, m: 800, a: 0 };
+    expect(scaledBox(box, 156)).toEqual({ w: 748.8, h: 374.4 });
+    expect(scaledBox(box, 300)).toEqual({ w: 800, h: 400 });
+    expect(scaleLimit(box)).toBe(166);
+    expect(scaleLimit({ ...box, m: 480 })).toBe(100);
+    // An old agent tells no room: the edge of the screen is all that is known.
+    expect(scaleLimit({ v: 390, w: 300, h: 150, x: 195 })).toBe(130);
+  });
+
+  it('keeps in place what the landing keeps: nothing, the middle or the right side', () => {
+    const css = (a: number) =>
+      scaleCss('.a', 150, [{ v: 1440, w: 400, h: 200, x: 700, m: 800, a }]);
+    expect(css(0)).not.toContain('margin');
+    expect(css(1)).toContain('margin-left:calc((100% - min(600px, 100vw)) / 2)!important');
+    expect(css(2)).toContain('margin-right:0!important');
+  });
+
+  it('lets a picture drawn smaller than it is laid out stay wider than the screen', () => {
+    const boxes = [390, 1440].map(v => ({ v, w: v * 1.5, h: v, x: v / 2, m: v * 1.5, a: 1 }));
+    expect(scaleCss('.a', 300, boxes)).toContain('150vw)');
   });
 
   it('keeps the proportions of a picture known on one screen only, on every other', () => {

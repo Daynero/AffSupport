@@ -29,7 +29,7 @@ export function stepScale(scale: number, direction: 1 | -1, step = STEP): number
 
 /** Screen widths a landing's pictures are measured at; the three of the stage are among them. */
 export const LANDING_MEASURE_WIDTHS = [
-  320, 360, 390, 720, 768, 834, 1024, 1280, 1440, 1920
+  320, 360, 390, 480, 600, 768, 834, 1024, 1280, 1440, 1920
 ] as const;
 
 /** One picture's original box on a screen `v` wide: its size and the middle of it, in pixels. */
@@ -124,7 +124,10 @@ export function scaleCss(
   const rule = (a: (typeof sized)[number], b: (typeof sized)[number]) => {
     // Known on one screen only: a narrower one keeps the share of itself and the proportions.
     const alone = a === b;
-    const share = alone ? round(Math.min(100, Math.max(scale, (a.w / a.v) * 100))) : 100;
+    // One drawn smaller by a transform is laid out wider than the screen, and may stay so.
+    const share = alone
+      ? round(Math.min(100, Math.max(scale, (a.w / a.v) * 100)))
+      : Math.max(100, Math.ceil((a.w / a.v) * 100), Math.ceil((b.w / b.v) * 100));
     const width = `min(${between(a.w, b.w, a.v, b.v)}, ${share}vw)`;
     const height = replaced || alone ? 'auto' : between(a.h, b.h, a.v, b.v);
     const margins =

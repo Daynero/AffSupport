@@ -337,6 +337,21 @@ describe('what the archive and the preview must agree on', () => {
     expect(written(NEW_NAME)).toContain(rule(true));
   });
 
+  it('takes the important word out of the style of a picture that has a size', async () => {
+    const style = 'width:100% !important;border:0';
+    const landing = await read({
+      'index.html': `<p>One</p><img src="a.png" style="${style}"><img src="b.png" style="${style}">`,
+      'a.png': 'a',
+      'b.png': 'b'
+    });
+    const { id } = landing.media[0]!;
+    const boxes = { [id]: [{ v: 1280, w: 200, h: 100, x: 180 }] };
+    const state = changeMedia(emptyLandingState(), id, { scale: 50 });
+    const html = build(landing, state, false, { boxes }).texts.get('index.html')!;
+    expect(html).toContain('style="width:100% ;border:0"');
+    expect(html).toContain(`<img src="b.png" style="${style}">`);
+  });
+
   it('says of a script now in UTF-8 that it is', async () => {
     const landing = await read({
       'index.html':
@@ -498,6 +513,100 @@ describe('the script inside the preview', () => {
         expect(await late()).toBe(false);
         answer();
         await waitFor(late, { describe: 'the late picture' });
+      } finally {
+        await chrome.close();
+      }
+    },
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'sizes a picture whole, whatever the landing makes of it',
+    async () => {
+      const channel = 'c'.repeat(16);
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>';
+      // Both of the owner's landings: a block that cuts, and a comment with an important width.
+      const html = `<!doctype html><html><head><style>body{margin:0}img{display:block}#c img{width:100%!important}</style>
+        <script>${LANDING_BRIDGE_SOURCE}</script></head><body>
+        <div style="overflow:hidden;width:500px;margin:auto"><div style="width:300px"><img data-soty-media="m1" src="/a.svg" style="width:100%"></div></div>
+        <div id="c" style="overflow:hidden;width:300px"><img data-soty-media="m2" src="/a.svg" style="width:100% !important"></div>
+        <img data-soty-media="m3" src="/a.svg" style="width:200px;margin:auto;transition:width .3s"></body></html>`;
+      type Box = { id: string; w: number; h: number; x: number; m?: number; a?: number };
+      type Said = { type: string; boxes: Box[]; rects: { id: string; own: number }[] };
+      const chrome = await chromium.launch();
+      try {
+        const page = await chrome.newPage();
+        await page.route('**/*', route =>
+          route.request().url().includes('.svg')
+            ? route.fulfill({ contentType: 'image/svg+xml', body: svg })
+            : route.fulfill({
+                contentType: 'text/html',
+                body: route.request().url().includes('/frame')
+                  ? html
+                  : `<script>window.said=[];addEventListener('message',e=>said.push(e.data))</script>
+                    <iframe sandbox="allow-scripts" width="600" height="900" src="/frame?soty-channel=${channel}"></iframe>`
+              })
+        );
+        await page.goto('http://preview.test/');
+        const last = (type: string) =>
+          page.evaluate(
+            wanted =>
+              (window as unknown as { said: Said[] }).said
+                .filter(one => one.type === wanted)
+                .at(-1),
+            type
+          );
+        const tell = (message: object) =>
+          page.evaluate(
+            data => document.querySelector('iframe')!.contentWindow!.postMessage(data, '*'),
+            { v: LANDING_BRIDGE_VERSION, channel, ...message }
+          );
+        await tell({ type: 'measure' });
+        await waitFor(async () => Boolean(await last('measured')), { describe: 'the sizes' });
+        const { boxes } = (await last('measured'))!;
+        expect(boxes).toMatchObject([
+          { id: 'm1', w: 300, a: 0 },
+          { id: 'm2', w: 300, m: 300 },
+          { id: 'm3', w: 200, a: 1 }
+        ]);
+        // It ends where the block cuts, to a hundredth of the picture.
+        expect(boxes[0]!.m).toBeGreaterThan(495);
+        expect(boxes[0]!.m).toBeLessThanOrEqual(500);
+
+        const draw = async (scale: number) => {
+          const css = boxes
+            .map(({ id, ...box }) =>
+              scaleCss(`[data-soty-media="${id}"]`, scale, [{ v: 600, ...box }])
+            )
+            .join('');
+          await tell({ type: 'render', blocks: {}, media: {}, css, language: 'en' });
+          const seen = async () =>
+            Object.fromEntries((await last('rects'))!.rects.map(({ id, own }) => [id, own]));
+          // The last one goes there slowly, and the number must not stay behind it.
+          const goal = 2 * scale;
+          await waitFor(async () => Math.abs((await seen()).m3! - goal) < 0.1, {
+            describe: `the picture at ${scale} %`
+          });
+          const now = await page.frames()[1]!.evaluate(() =>
+            [...document.querySelectorAll('img')].map(node => {
+              const { left, right, width, height } = node.getBoundingClientRect();
+              return { left, right, ratio: width / height };
+            })
+          );
+          for (const { ratio } of now) expect(ratio).toBeCloseTo(2, 1);
+          return { now, seen: await seen() };
+        };
+        const large = await draw(156);
+        expect(large.now[0]!.left).toBeCloseTo(50, 0);
+        expect(large.now[0]!.right).toBeCloseTo(50 + 468, 0);
+        expect(Math.abs(large.now[2]!.left + large.now[2]!.right - 600)).toBeLessThan(2);
+        const small = await draw(10);
+        expect(small.seen).toMatchObject({ m1: 30, m2: 30, m3: 20 });
+        const most = await draw(300);
+        expect(most.now[0]!.right).toBeLessThanOrEqual(550);
+        expect(most.now[1]!.right).toBeLessThanOrEqual(300);
       } finally {
         await chrome.close();
       }

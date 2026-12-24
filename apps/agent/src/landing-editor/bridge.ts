@@ -677,6 +677,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     // The load of a picture never reaches the window.
     document.addEventListener('load', queue, true);
     addEventListener('load', queue);
+    // A page's own transition brings a picture to its new size long after the rule is there.
+    for (const end of ['transitionend', 'transitioncancel', 'animationend']) document.addEventListener(end, queue, true);
     new ResizeObserver(queue).observe(document.documentElement);
     watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     send({ type: 'ready' });

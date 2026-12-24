@@ -69,8 +69,12 @@ export interface SizeTrial {
   box: LandingBox | null;
 }
 
-const sizeOf = (id: string, scale: number, boxes: readonly LandingBox[], replaced: boolean) =>
-  scaleCss(`[data-soty-media="${id}"]`, scale, boxes, replaced);
+/** Under the slider a size is there at once: a transition of the page's own would lag behind it. */
+const sizeOf = (id: string, scale: number, boxes: readonly LandingBox[], replaced: boolean) => {
+  const picture = `[data-soty-media="${id}"]`;
+  const css = scaleCss(picture, scale, boxes, replaced);
+  return css && `${css}${picture}{transition:none!important}`;
+};
 
 /** Remembers what the frame shows and says only what differs from it. */
 export class FrameDiff {
