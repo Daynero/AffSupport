@@ -114,6 +114,23 @@ export class LandingEditor {
 
     app.get(`${ROOT}/recent`, async () => ({ projects: await projects.list() }));
 
+    app.get<WithProject>(`${ROOT}/recent/:id/thumbnail`, (request, reply) =>
+      answer(reply, 'LANDING_NOT_FOUND', async () => {
+        const entry = await projects.recentEntry(request.params.id);
+        if (!entry) throw new LandingFailure('LANDING_NOT_FOUND');
+        const file = acceptingNewTasks()
+          ? await thumbnails.card(entry.folder, entry.savedAt, () => projects.show(entry.folder))
+          : null;
+        // No picture is an answer, not a failure: the card keeps its sign.
+        if (!file) return reply.code(204).send();
+        return reply
+          .header('Cache-Control', 'private, no-store')
+          .header('X-Content-Type-Options', 'nosniff')
+          .type('image/jpeg')
+          .send(await readFile(file));
+      })
+    );
+
     app.post(`${ROOT}/projects/open/upload`, async (request, reply) => {
       const part = await request.file({ limits: { fileSize: MAX_LANDING_ARCHIVE_BYTES } });
       if (!part) return reply.code(400).send({ error: 'LANDING_UNREADABLE' });

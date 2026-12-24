@@ -18,8 +18,28 @@ export interface DropKind {
   mime: RegExp;
   name: RegExp;
   folders?: boolean;
+  /**
+   * Files a part of the page takes and the page itself does not: the pictures of the start and
+   * the end. While that part is open they are not a mistake, and nothing is shown over it.
+   */
+  part?: DropPart;
   count: ((language: Language, count: number) => TranslationKey) | null;
 }
+
+export interface DropPart {
+  mime: RegExp;
+  /** Where on the tool's page they go. */
+  place: string;
+  /** Said when they are let go past it. */
+  elsewhere: TranslationKey;
+}
+
+/** The galleries of the start and the end (components/ImageEmbeddingSection.tsx). */
+const SCREENS: DropPart = {
+  mime: /^image\/(png|jpe?g|webp)$/iu,
+  place: '.image-drop-wrapper',
+  elsewhere: 'pageDropScreensElsewhere'
+};
 
 export type DropTool =
   'compressor' | 'stitcher' | 'transcription' | 'landing' | 'landingPreview' | 'landingEditor';
@@ -35,6 +55,7 @@ export const DROP_KINDS: Record<DropTool, DropKind> = {
     mime: /^video\//iu,
     // The agent's own list (queue/queue.ts, SUPPORTED_VIDEO_EXTENSIONS).
     name: /\.(mp4|mov|m4v|mkv|webm|avi|mpe?g|m2?ts)$/iu,
+    part: SCREENS,
     count: fileCountKey
   },
   stitcher: {
@@ -43,6 +64,7 @@ export const DROP_KINDS: Record<DropTool, DropKind> = {
     refusal: 'pageDropStitcherRefusal',
     mime: /^video\/(mp4|quicktime|x-m4v)$/iu,
     name: /\.(mp4|mov|m4v)$/iu,
+    part: SCREENS,
     count: fileCountKey
   },
   transcription: {
@@ -109,6 +131,16 @@ export function heldFiles(data: DataTransfer | null, kind: DropKind): HeldFiles 
       files.length > 0 &&
       files.every(item => PLAIN_TYPES.test(item.type) && !kind.mime.test(item.type))
   };
+}
+
+/** Only files for a part of the page, and that part is open. `page` is the tool's own. */
+export function forPart(data: DataTransfer | null, kind: DropKind, page: Element | null): boolean {
+  const { part } = kind;
+  if (!part || !page) return false;
+  const files = Array.from(data?.items ?? []).filter(item => item.kind === 'file');
+  if (!files.length || !files.every(item => part.mime.test(item.type))) return false;
+  // A closed panel keeps its content in the page, only out of reach.
+  return [...page.querySelectorAll(part.place)].some(place => !place.closest('[inert], [hidden]'));
 }
 
 const HAS_EXTENSION = /\.[a-z0-9]{1,5}$/iu;

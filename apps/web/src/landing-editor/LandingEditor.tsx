@@ -21,6 +21,7 @@ import {
   changeMediaAt,
   editBlock,
   findMatches,
+  hasSize,
   landingChanged,
   linkTarget,
   onPage,
@@ -339,7 +340,11 @@ export function LandingEditor({
   useEffect(() => () => window.clearTimeout(measureTimer.current), [page]);
   const measure = () => {
     const missing = media.some(
-      item => !item.sprite && item.kind !== 'background' && !boxes[item.id]
+      // One box is what the stage itself told: the twin knows more.
+      item =>
+        !item.sprite &&
+        item.kind !== 'background' &&
+        (boxes[item.id]?.filter(hasSize).length ?? 0) < 2
     );
     if (!missing || (tried.current.get(page) ?? 0) >= MEASURE_TRIES) return;
     window.clearTimeout(measureTimer.current);
@@ -610,6 +615,7 @@ export function LandingEditor({
                 onDropRefused={() => say(t('landingEditorMediaType'))}
                 onOpenLink={openLink}
                 onAddress={setAddress}
+                onBox={(id, box) => addBoxes({ [id]: [box] })}
                 actions={{
                   download: item =>
                     void downloadMedia(view.id, item.id, current().media[item.id]?.file).catch(

@@ -1907,6 +1907,7 @@ export const uk: Record<keyof typeof en, string> = {
   pageDropCompressorRefusal: 'Потрібне відео: MP4, MOV, M4V, MKV, WebM…',
   pageDropStitcher: 'Відпустіть, щоб перезашити',
   pageDropStitcherRefusal: 'Потрібне відео: MP4 або MOV',
+  pageDropScreensElsewhere: 'Відпустіть зображення на «+» початку або кінця',
   pageDropTranscription: 'Відпустіть, щоб розшифрувати',
   pageDropTranscriptionRefusal: 'Потрібне аудіо чи відео: MP4, MOV, MP3, M4A…',
   pageDropLanding: 'Відпустіть, щоб оптимізувати',

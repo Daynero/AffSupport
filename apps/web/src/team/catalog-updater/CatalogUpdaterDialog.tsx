@@ -8,6 +8,7 @@ import { withReadDeadline } from '../readCoordinator';
 import type { TeamAnalyticsStorage } from '@video-compressor/shared';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { createPortal } from 'react-dom';
+import { layerHost } from '../../lib/layerHost';
 import { TeamApiError } from '../../api/team';
 import {
   useCallback,
@@ -1229,7 +1230,7 @@ function CatalogUpdaterDialogScope({
         receipts.length > 0 &&
         createPortal(
           space?.stack ? trashPanels : <div className="team-process-stack">{trashPanels}</div>,
-          space?.stack ?? document.body
+          space?.stack ?? layerHost()
         )}
     </Modal>
   );

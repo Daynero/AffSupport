@@ -11,11 +11,13 @@ import { useAgent } from '../AgentContext';
  * them), so the browser keeps the list it was last told and a picture of each: the home draws
  * them at once, with Soty or without, and nothing jumps when Soty answers.
  *
- * A picture is taken while its landing is open — Soty draws pages of an open landing only — so
- * the editor closes a landing only once its picture is here, however fast the person left.
+ * A Soty that says when a landing was saved draws the card's picture itself: the home asks it for
+ * the missing and the outdated ones, one at a time. An older one draws pages of an open landing
+ * only, so the picture is taken then, and the editor closes the landing once it is here.
  */
 const LIST_KEY = 'soty.studio.landings';
 const PICTURES = 'soty-landing-pictures';
+const SAVED_AT = 'x-saved-at';
 const address = (id: string) => `/landing-pictures/${encodeURIComponent(id)}`;
 /** The editor's calls, fetched only once they are needed: the home does not wait for them. */
 const api = () => import('../landing-editor/api');
@@ -42,12 +44,40 @@ function keep(list: readonly LandingRecentProject[]): void {
   }
 }
 
-async function keptPicture(id: string): Promise<Blob | null> {
+/** The kept picture, with the save it shows where Soty said one. */
+async function keptPicture(id: string): Promise<{ picture: Blob; savedAt: string | null } | null> {
   try {
     const found = await (await caches.open(PICTURES)).match(address(id));
-    return found ? await found.blob() : null;
+    if (!found) return null;
+    return { picture: await found.blob(), savedAt: found.headers.get(SAVED_AT) };
   } catch {
     return null;
+  }
+}
+
+async function keepPicture(id: string, picture: Blob, savedAt?: number): Promise<void> {
+  const headers: Record<string, string> = savedAt ? { [SAVED_AT]: String(savedAt) } : {};
+  await (await caches.open(PICTURES)).put(address(id), new Response(picture, { headers }));
+}
+
+/** Saves already asked about: one that cannot be drawn is not asked again until the next visit. */
+const asked = new Set<string>();
+
+/** The missing and outdated pictures of the list, one after another. */
+async function drawCards(
+  list: readonly LandingRecentProject[],
+  stillHere: () => boolean,
+  drawn: () => void
+): Promise<void> {
+  for (const { id, savedAt } of list) {
+    if (!savedAt || typeof caches === 'undefined') continue;
+    if (asked.has(`${id}:${savedAt}`) || (await keptPicture(id))?.savedAt === String(savedAt))
+      continue;
+    if (!stillHere()) return;
+    const picture = await (await api()).readCardPicture(id);
+    asked.add(`${id}:${savedAt}`);
+    if (!picture) continue;
+    await keepPicture(id, picture, savedAt).then(drawn, () => {});
   }
 }
 
@@ -63,7 +93,7 @@ async function takePicture(id: string, page: string): Promise<void> {
   if (await keptPicture(id)) return;
   const picture = await (await api()).readThumbnail(id, page);
   if (!picture) return;
-  await (await caches.open(PICTURES)).put(address(id), new Response(picture));
+  await keepPicture(id, picture);
   for (const tell of watching) tell();
 }
 
@@ -71,6 +101,8 @@ async function takePicture(id: string, page: string): Promise<void> {
 export function noteLandingOpened(view: LandingProjectView): void {
   const entry = { id: view.id, name: view.name, openedAt: new Date().toISOString() };
   keep([entry, ...kept().filter(one => one.id !== view.id)]);
+  // Soty draws the cards itself: the home asks it, open landing or not.
+  if (kept().some(one => one.savedAt)) return;
   const page = view.pages[0];
   if (!page || typeof caches === 'undefined') return;
   // Without a picture the card shows its sign instead.
@@ -97,7 +129,15 @@ export function useRecentLandings(): readonly LandingCard[] {
       .then(
         found => {
           keep(found);
-          if (live) setList(found);
+          if (!live) return;
+          setList(found);
+          void drawCards(
+            found,
+            () => live,
+            () => {
+              for (const tell of watching) tell();
+            }
+          ).catch(() => {});
         },
         () => {}
       );
@@ -114,11 +154,11 @@ export function useRecentLandings(): readonly LandingCard[] {
     return () => void watching.delete(tell);
   }, []);
 
-  const urls = useRef(new Map<string, string>());
+  const urls = useRef(new Map<string, { url: string; savedAt: string | null }>());
   useEffect(() => {
     const made = urls.current;
     return () => {
-      for (const url of made.values()) URL.revokeObjectURL(url);
+      for (const { url } of made.values()) URL.revokeObjectURL(url);
       made.clear();
     };
   }, []);
@@ -128,13 +168,18 @@ export function useRecentLandings(): readonly LandingCard[] {
     let live = true;
     void (async () => {
       for (const id of ids.split(',').filter(Boolean)) {
-        if (urls.current.has(id)) continue;
-        const picture = await keptPicture(id);
+        const found = await keptPicture(id);
         if (!live) return;
+        const shown = urls.current.get(id);
         // A picture already shown keeps its address: the card does not blink.
-        if (picture && !urls.current.has(id)) urls.current.set(id, URL.createObjectURL(picture));
+        if (!found || (shown && shown.savedAt === found.savedAt)) continue;
+        if (shown) URL.revokeObjectURL(shown.url);
+        urls.current.set(id, {
+          url: URL.createObjectURL(found.picture),
+          savedAt: found.savedAt
+        });
       }
-      setPictures(new Map(urls.current));
+      setPictures(new Map([...urls.current].map(([id, { url }]) => [id, url])));
     })();
     return () => {
       live = false;

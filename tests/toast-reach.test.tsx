@@ -47,7 +47,7 @@ describe('a toast raised from inside a dialog', () => {
     );
     await userEvent.setup().click(screen.getByRole('button', { name: 'Detach' }));
     const region = document.querySelector('.ui-toast-region');
-    expect(region?.parentElement).toBe(document.body);
+    expect(region?.parentElement?.parentElement).toBe(document.body);
     expect(container.contains(region)).toBe(false);
   });
 

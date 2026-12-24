@@ -308,7 +308,18 @@ describe('size', () => {
     const css = scaleCss('.a', 50, boxes);
     // 200px at 400 and 400px at 1200: 100px + 25vw.
     expect(css).toContain('width:min(calc(100px + 25vw), 100vw)!important');
+    // A slide of a carousel has a basis of its own, and it would win over the width.
+    expect(css).toContain('flex-basis:auto!important');
     expect(css).not.toContain('margin-left');
+  });
+
+  it('keeps the proportions of a picture known on one screen only, on every other', () => {
+    const css = scaleCss('.a', 50, [{ v: 1440, w: 800, h: 400, x: 720 }]);
+    // Half of it here is half of the screen on a phone, where it was as wide as the screen.
+    expect(css).toContain('width:min(400px, 50vw)!important;height:auto!important');
+    expect(css).toContain('aspect-ratio:400/200!important');
+    expect(scaleCss('.a', 50, [{ v: 1440, w: 0, h: 0, x: 0 }])).toBe('');
+    expect(scaleCss('.a', 50, [{ v: 1440, w: 1, h: 1, x: 0 }])).toBe('');
   });
 });
 

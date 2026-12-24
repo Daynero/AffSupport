@@ -54,6 +54,19 @@ function scene(seed: number, zoom = 1, dx = 0, dy = 0): Uint8Array {
   return frame;
 }
 
+/** A two-colour checkerboard seen `zoom` times closer: hard edges, the same colours at any zoom. */
+function checks(zoom: number): Uint8Array {
+  const frame = new Uint8Array(CUT_FRAME_BYTES);
+  for (let y = 0; y < 64; y += 1) {
+    for (let x = 0; x < 64; x += 1) {
+      const u = Math.floor(((x - 31.5) / zoom + 31.5) / 11);
+      const v = Math.floor(((y - 31.5) / zoom + 31.5) / 11);
+      frame.set((u + v) % 2 === 0 ? [230, 200, 40] : [30, 60, 120], (y * 64 + x) * 3);
+    }
+  }
+  return frame;
+}
+
 describe('zoom match', () => {
   it('sees a 1.15× zoom of the same scene', () => {
     const match = zoomMatch(scene(1), scene(1, 1.15));
@@ -138,6 +151,38 @@ describe('joining zoom jumps', () => {
       { start: 60, end: 200 }
     ];
     expect(joinZoomJumps(slots, frameAt, 60).slots).toEqual(slots);
+  });
+
+  it('joins across a seam when the picture moves fast right after it', () => {
+    // Frame 80 is the same scene a little further on: a step worth a look, but no other clip.
+    const frameAt = video([
+      [2, 1],
+      [2, 1.2],
+      [2, 1.6]
+    ]);
+    const slots = [
+      { start: 0, end: 60 },
+      { start: 60, end: 200 }
+    ];
+    const joined = joinZoomJumps(slots, n => frameAt(n < 80 ? n : 120), 60);
+    expect(joined.slots).toEqual([{ start: 0, end: 200 }]);
+    expect(joined.kept).toEqual([]);
+  });
+
+  it('joins across a seam when the next zoom jump comes within a second of it', () => {
+    // A sharp pattern: at each jump the pixels change too much to pass for motion, so only the
+    // search over zooms can tell that frame 80 is still the same clip.
+    const near = checks(1);
+    const closer = checks(1.2);
+    const closest = checks(1.5);
+    const frameAt = (n: number) => (n < 60 ? near : n < 80 ? closer : closest);
+    const slots = [
+      { start: 0, end: 60 },
+      { start: 60, end: 200 }
+    ];
+    const joined = joinZoomJumps(slots, frameAt, 60);
+    expect(joined.slots).toEqual([{ start: 0, end: 200 }]);
+    expect(joined.joins.map(join => join.at)).toEqual([60]);
   });
 
   it('leaves a single place and an empty list alone', () => {

@@ -1,7 +1,9 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
+  hasSize,
   linkHref,
   linkTarget,
+  type LandingBox,
   type LandingLink,
   type LandingMedia,
   type LandingSite
@@ -72,6 +74,7 @@ export function Preview({
   onDropRefused,
   onOpenLink,
   onAddress,
+  onBox,
   actions,
   children
 }: {
@@ -108,6 +111,8 @@ export function Preview({
   onOpenLink: (link: LandingLink) => void;
   /** null puts back the address the link came with. */
   onAddress: (link: LandingLink, href: string | null) => void;
+  /** The original box of a picture the unseen frame has not measured, as it stands here. */
+  onBox: (mediaId: string, box: LandingBox) => void;
   actions: Omit<MediaActions, 'live' | 'pick'>;
   /** The unseen frame that measures. */
   children?: React.ReactNode;
@@ -249,6 +254,15 @@ export function Preview({
   }, [active]);
 
   const { state, files, previewUrl, boxes } = content;
+  /** Read before the slider first moves the picture: after that it is not the original. */
+  const own = useRef<{ id: string; box: LandingBox } | null>(null);
+  const readOwn = (id: string) => {
+    const kept = own.current;
+    if ((kept?.id === id && kept.box.v === natural) || boxes[id]?.some(hasSize)) return;
+    const rect = preview.rects.find(one => one.id === id && one.visible && hasSize(one));
+    if (rect)
+      own.current = { id, box: { v: natural, w: rect.w, h: rect.h, x: rect.x + rect.w / 2 } };
+  };
   const videoUrl = (item: LandingMedia) => {
     const file = state.media[item.id]?.file;
     if (file) return files[file]?.kind === 'video' ? mediaUrl(previewUrl, file) : null;
@@ -312,7 +326,6 @@ export function Preview({
                     hidden={preview.moving.has(item.id)}
                     selected={selected === item.id}
                     quiet={device === 'phone'}
-                    sizable={Boolean(boxes[item.id]?.some(({ w, h }) => w > 0 && h > 0))}
                     busy={busyMedia.has(item.id)}
                     drawnWords={hasDrawnWords(state, item.id)}
                     over={over === item.id}
@@ -321,7 +334,18 @@ export function Preview({
                       ...actions,
                       // A fresh object, so the same picture can be picked for twice in a row.
                       pick: one => setPicking({ ...one }),
-                      live: (one, next) => send({ type: 'scale', mediaId: one.id, scale: next })
+                      live: (one, next) => {
+                        readOwn(one.id);
+                        send({ type: 'scale', mediaId: one.id, scale: next });
+                      },
+                      scale: (one, next, run) => {
+                        readOwn(one.id);
+                        const known = own.current;
+                        own.current = null;
+                        if (known?.id === one.id && !boxes[one.id]?.some(hasSize))
+                          onBox(one.id, known.box);
+                        actions.scale(one, next, run);
+                      }
                     }}
                   />
                 );

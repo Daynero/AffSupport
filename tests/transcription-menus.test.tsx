@@ -162,7 +162,7 @@ describe('language combobox', () => {
     const listbox = screen.getByRole('listbox');
     expect(container.contains(listbox)).toBe(false);
     const surface = listbox.closest('.ui-popover') as HTMLElement;
-    expect(surface.parentElement).toBe(document.body);
+    expect(surface.parentElement?.parentElement).toBe(document.body);
     expect(surface.style.position).toBe('fixed');
     fireEvent.change(input, { target: { value: 'zzz' } });
     expect(screen.queryAllByRole('option')).toHaveLength(0);

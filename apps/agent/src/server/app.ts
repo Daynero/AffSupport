@@ -70,7 +70,7 @@ const TICKETABLE_PREFIXES = [
  * «Скачати», the browser's own download of one picture or video, and a page drawn small.
  */
 const TICKETABLE_LANDING_FILE =
-  /^\/api\/landing-editor\/projects\/[a-f0-9]{32}\/(?:media\/[a-z]{1,3}\d{1,6}\/file|pages\/thumbnail)$/u;
+  /^\/api\/landing-editor\/(?:projects\/[a-f0-9]{32}\/(?:media\/[a-z]{1,3}\d{1,6}\/file|pages\/thumbnail)|recent\/[a-f0-9]{32}\/thumbnail)$/u;
 
 /** Pages whose answer carries the session token. */
 const TOKEN_PAGES = new Set(['/pair', '/pair/handshake', '/local', '/local/widget']);

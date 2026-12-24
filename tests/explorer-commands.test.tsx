@@ -173,7 +173,7 @@ describe('the first right-click on the empty place', () => {
     await waitFor(() => expect(chunk.arrive).not.toBeNull());
     chunk.arrive!();
     expect(await screen.findByRole('menu')).toBeTruthy();
-    const point = [...document.body.children].find(
+    const point = [...document.querySelectorAll('[data-layer-host] > *')].find(
       element => element.tagName === 'SPAN' && element.getAttribute('aria-hidden') === 'true'
     ) as HTMLElement | undefined;
     expect(point?.style.left).toBe(`${410 + window.scrollX}px`);

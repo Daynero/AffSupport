@@ -9,6 +9,7 @@ import {
   type ReactNode
 } from 'react';
 import { createPortal } from 'react-dom';
+import { usePopupHost } from '../lib/layerHost';
 import { useI18n } from '../i18n';
 import { X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from './icons';
@@ -198,6 +199,7 @@ function ToastRegion({
   toasts: readonly ToastMessage[];
   onDismiss: (id: number) => void;
 }) {
+  const host = usePopupHost();
   const { t } = useI18n();
   /*
    * On the body, and always there (024, T113).
@@ -312,7 +314,7 @@ function ToastRegion({
       ))}
     </div>
   );
-  return typeof document === 'undefined' ? region : createPortal(region, document.body);
+  return host ? createPortal(region, host) : region;
 }
 
 export function ToastContextOverride({

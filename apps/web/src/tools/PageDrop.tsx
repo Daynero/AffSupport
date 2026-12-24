@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../i18n';
 import { prefersReducedMotion } from '../lib/navigation';
-import { heldFiles, kindOf, type DropKind, type DropTool } from './drop-kinds';
+import { layerHost } from '../lib/layerHost';
+import { forPart, heldFiles, kindOf, type DropKind, type DropTool } from './drop-kinds';
 import { flyTo, runWave, stretchFrame, type Point } from './page-drop-motion';
 import { useToolActive } from './tool-active';
 import '../styles/page-drop.lazy.css';
@@ -38,7 +39,7 @@ const claim = (event: DragEvent, zone: Element | null) => {
   return taken;
 };
 
-type Shown = { count: number; refused: boolean } | null;
+type Shown = { count: number; refused: boolean; elsewhere?: boolean } | null;
 
 /**
  * The whole window as a tool's drop target.
@@ -99,11 +100,14 @@ export function PageDrop({
       dismissed = false;
       hide();
     };
+    const toolPage = () => anchor.current?.closest(`main, .lv-viewer, ${DIALOG}`) ?? null;
     const carriesFiles = (event: DragEvent) =>
       !inner && Array.from(event.dataTransfer?.types ?? []).includes('Files');
     const look = (event: DragEvent) => {
       pointer.current = { x: event.clientX, y: event.clientY };
       if (dismissed || (visible && !refusing)) return;
+      // Pictures for the start and the end: the «+» that takes them has to stay in sight.
+      if (forPart(event.dataTransfer, live.current.kind, toolPage())) return;
       refusing = false;
       show(heldFiles(event.dataTransfer, live.current.kind));
     };
@@ -140,15 +144,17 @@ export function PageDrop({
       if (taken || live.current.disabled || dialogOpen(anchor.current) || !event.dataTransfer)
         return;
       pointer.current = { x: event.clientX, y: event.clientY };
+      // Read now: the files are out of reach once the event is over.
+      const elsewhere = forPart(event.dataTransfer, live.current.kind, toolPage());
       const took = live.current.take(event.dataTransfer);
       if (took === undefined) return;
       if (took) {
         if (prefersReducedMotion()) return;
-        const page = anchor.current?.closest(`main, .lv-viewer, ${DIALOG}`) ?? null;
+        const page = toolPage();
         flyTo(page?.querySelector('[data-file-list]') ?? page, pointer.current);
         return;
       }
-      show({ count: 0, refused: true });
+      show({ count: 0, refused: true, elsewhere });
       refusing = true;
       timer = window.setTimeout(hide, REFUSAL_MS);
     };
@@ -190,18 +196,6 @@ export function PageDrop({
     };
   }, [active]);
 
-  // A viewer on the full screen is the only thing the browser draws; the effect goes inside it.
-  const [host, setHost] = useState<Element | null>(null);
-  useEffect(() => {
-    const settle = () => {
-      const full = document.fullscreenElement;
-      setHost(full?.contains(anchor.current) ? full : null);
-    };
-    settle();
-    document.addEventListener('fullscreenchange', settle);
-    return () => document.removeEventListener('fullscreenchange', settle);
-  }, []);
-
   const on = shown !== null;
   const wasOn = useRef(false);
   useLayoutEffect(() => {
@@ -216,6 +210,7 @@ export function PageDrop({
 
   const Icon = said.refused ? TriangleAlert : kind.icon;
   const count = !said.refused && said.count > 0 && kind.count?.(language, said.count);
+  const refusal = (said.elsewhere && kind.part?.elsewhere) || kind.refusal;
   const overDialog = Boolean(anchor.current?.closest(DIALOG));
   // Rendered to a string there is no page to cover.
   if (typeof document === 'undefined') return null;
@@ -237,15 +232,15 @@ export function PageDrop({
                 </svg>
                 <Icon />
               </div>
-              <strong>{t(said.refused ? kind.refusal : kind.title)}</strong>
+              <strong>{t(said.refused ? refusal : kind.title)}</strong>
               {count && <span className="page-drop-count">{t(count, { count: said.count })}</span>}
             </div>
           </div>
           <span className="sr-only" role="alert">
-            {shown?.refused ? t(kind.refusal) : ''}
+            {shown?.refused ? t(refusal) : ''}
           </span>
         </>,
-        host ?? document.body
+        layerHost()
       )}
     </>
   );
