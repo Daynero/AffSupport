@@ -334,6 +334,16 @@ const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // first screen 4 696 B. The orchestrator took both as the new allowances.
 const FEATURE_099_LAZY_ALLOWANCE = 19_200;
 const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
+// 099, a team that grows by itself (2026-12-24), behind a second switch on the server that is off.
+// The same runner and the same line (964201df6), payments alone -> payments and this:
+// 2 027 567 -> 2 037 888, +10 321 B in all.
+//   lazy, 9 824 B: the screen 8 073 + css 449, fetched on the tariff page of a space that has the
+//     switch on; the rest is the seat and the limit in the invitation window, the dictionaries and
+//     the row both pages of the tariff share
+//   not lazy, 497 B (733 886 -> 734 383): the refusals a file or a person now meets, with their
+//     words, and the second try after the owner has paid
+const FEATURE_099_GROW_LAZY_ALLOWANCE = 9_920;
+const FEATURE_099_GROW_FIRST_SCREEN_ALLOWANCE = 550;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -797,6 +807,8 @@ describeRequiring(
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_099_LAZY_ALLOWANCE +
         FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_099_GROW_LAZY_ALLOWANCE +
+        FEATURE_099_GROW_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -969,6 +981,8 @@ describeRequiring(
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_099_LAZY_ALLOWANCE +
             FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_099_GROW_LAZY_ALLOWANCE +
+            FEATURE_099_GROW_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1050,6 +1064,8 @@ describeRequiring(
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_099_LAZY_ALLOWANCE +
             FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_099_GROW_LAZY_ALLOWANCE +
+            FEATURE_099_GROW_FIRST_SCREEN_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1097,6 +1113,8 @@ describeRequiring(
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_099_LAZY_ALLOWANCE +
         FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_099_GROW_LAZY_ALLOWANCE +
+        FEATURE_099_GROW_FIRST_SCREEN_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(

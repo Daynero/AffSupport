@@ -7095,7 +7095,8 @@ the `private.expansion_*` functions, `team_expansion`, `set_team_expansion`, `te
 `knock_team_seat`, triggers on `space_tariffs` and `team_invitations`, the job `soty-expansion`, the letter kind
 `expansion`, two analytics views and two error codes. Re-creates `private.team_pending_invites`,
 `private.assert_team_seat_free` (bodies in 20261130100000), `private.team_buyers`, `private.team_seat_kind_assign`,
-`team_seats`, `set_team_seat` (20270225200000) and `private.space_free_bytes` (20261226280000); edits
+`team_seats`, `set_team_seat`, `private.billing_fit_seats` (20270225200000) and `private.space_free_bytes`
+(20261226280000); edits
 `service_admit_space_upload` and `private.tariff_notice_still_due` in place.
 To stop it: `update private.billing_settings set expansion_enabled = false`. Paid seats and gigabytes stay; an
 invitation nobody paid a seat for goes on waiting. Deploy the edge function `tariff-notices` before switching it on:

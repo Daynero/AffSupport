@@ -220,7 +220,10 @@ select is_empty(
           -- auth.uid() must be a member; it answers only booleans and the Drive state.
           'team_catalog_creation_preflight',
           -- 099: who sits on which of the bought seats. Caller-checked: only who may manage members.
-          'team_seats'
+          'team_seats',
+          -- 099, a team that grows. `create_invitation` itself, with the kind of seat named; the
+          -- other three answer the owner of the space and nobody else.
+          'create_seat_invitation', 'team_expansion', 'team_expansion_people', 'team_expansion_renewal'
         ))
       )
   $$,
