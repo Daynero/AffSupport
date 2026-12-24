@@ -1,4 +1,14 @@
-import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode
+} from 'react';
 import { projectServer } from '../api/studio-projects';
 import { useToasts } from '../components/toast';
 import { useNotFoundNotice } from '../team/notFoundNotice';
@@ -6,6 +16,7 @@ import { EmptyState, RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { navigateTo } from '../lib/navigation';
 import { privateCacheActor, registerPrivateCache } from '../team/private-cache-scope';
+import { LANDING_TOOL } from '../team/routes';
 import { useTeam } from '../team/TeamContext';
 import { useCreateTaskForThing } from '../team/tasks/useCreateTaskForThing';
 import { useStudioWork } from './activity';
@@ -18,9 +29,21 @@ import { SyncedProjects } from './project/sync';
 import type { ProjectStore, StudioProjectSummary } from './project/types';
 import { renameProject } from './project/useProject';
 import { studioAvailable } from './availability';
+import { useRecentLandings, type LandingCard } from './landings';
 import { takeStudioSeed } from './seed';
 import { StudioHome, type VideoViewer } from './StudioHome';
 import type { StudioTool } from './tools';
+
+/** The landing editor as the shell hands it over: lazy, and absent from a build without it. */
+export type LandingEditorSlot = ComponentType<{
+  teamId: string;
+  project: string | null;
+  onOpen: (id: string) => void;
+  onLeave: (to: 'home' | 'start') => void;
+}>;
+
+/** A person who has no montages here has none of their tools either. */
+const NO_TOOLS: readonly StudioTool[] = [];
 
 /**
  * The studio, a tab of a space: its home (the person's projects) or one project open over the
@@ -41,11 +64,13 @@ export function StudioSection({
   shelf = null,
   seed = null,
   shown,
-  routeFor
+  routeFor,
+  Landing = null
 }: {
   teamId: string;
   tools: readonly StudioTool[];
   Viewer: VideoViewer;
+  Landing?: LandingEditorSlot | null;
   /** The open project's tool and id from the address; null shows the home. */
   tool: string | null;
   project: string | null;
@@ -62,13 +87,15 @@ export function StudioSection({
   const { teams } = useTeam();
   const owner = privateCacheActor();
   const scope = JSON.stringify([owner, teamId]);
-  // The space is the studio's. Projects read and write it through Soty storage and run tools,
-  // so a space on other storage, or one where this person may not run tools, has none.
-  const available = teams.some(
+  // Montages are the space's. They read and write it through Soty storage and run tools,
+  // so a space on other storage, or one where this person may not run tools, has none. The
+  // landing editor asks neither: it is there for everyone in every space.
+  const montages = teams.some(
     entry => entry.id === teamId && studioAvailable(entry.storageBackend, entry.permissions)
   );
 
-  if (!available)
+  // A montage's own address is answered the same way as ever where there are none.
+  if (!montages && (!Landing || (tool && tool !== LANDING_TOOL)))
     return (
       <section className="team-panel flex min-w-0 flex-col gap-4" aria-label={t('studioTitle')}>
         <EmptyState title={t('insertsUnavailable')} description={t('insertsUnavailableHelp')} />
@@ -76,11 +103,12 @@ export function StudioSection({
     );
   return (
     <Studio
-      key={scope}
+      key={`${scope}|${montages}`}
       teamId={teamId}
       owner={owner}
       scope={scope}
-      tools={tools}
+      tools={montages ? tools : NO_TOOLS}
+      Landing={Landing}
       Viewer={Viewer}
       tool={tool}
       project={project}
@@ -108,9 +136,11 @@ function Studio({
   shelf,
   seed,
   shown,
-  routeFor
+  routeFor,
+  Landing
 }: {
   teamId: string;
+  Landing: LandingEditorSlot | null;
   /** Whose projects these are; null while nobody is signed in. */
   owner: string | null;
   scope: string;
@@ -135,7 +165,7 @@ function Studio({
 
   // This browser's projects, kept level with the ones on the server.
   const synced = useMemo(() => {
-    if (!owner) return null;
+    if (!owner || tools === NO_TOOLS) return null;
     const device = studioDevice();
     return new SyncedProjects(scope, {
       server: projectServer(owner, teamId, device),
@@ -209,40 +239,97 @@ function Studio({
   if (open && project && openKey && !mounted.has(openKey))
     mounted.set(openKey, { tool: open, project });
 
-  return (
-    <section className="team-panel flex min-w-0 flex-col gap-4" aria-label={t('studioTitle')}>
-      {!openKey &&
-        (seeding || !media ? (
-          <RouteSkeleton variant="tiles" label={t('loading')} />
-        ) : (
-          <Home
-            teamId={teamId}
-            shelf={shelf}
-            scope={scope}
-            store={store}
-            tools={tools}
-            Viewer={Viewer}
-            media={media}
-            work={work}
-            routeFor={routeFor}
-          />
-        ))}
-      {media &&
-        [...mounted].map(([key, entry]) => (
-          <div key={key} hidden={key !== openKey}>
-            <Opened
-              teamId={teamId}
-              tool={entry.tool}
-              project={entry.project}
-              shown={shown && key === openKey}
-              store={store}
-              media={media}
-              routeFor={routeFor}
-            />
-          </div>
-        ))}
-    </section>
+  const landing = Landing && tool === LANDING_TOOL ? Landing : null;
+  const openLanding = useCallback(
+    // Over its own start: Back from the landing leads to the home, not to the choice again.
+    (id: string) => navigateTo(routeFor(LANDING_TOOL, id), true),
+    [routeFor]
   );
+  const leaveLanding = useCallback(
+    (to: 'home' | 'start') =>
+      navigateTo(routeFor(to === 'start' ? LANDING_TOOL : null), to === 'start'),
+    [routeFor]
+  );
+  const home = (landings?: readonly LandingCard[]) => (
+    <Home
+      teamId={teamId}
+      shelf={shelf}
+      scope={scope}
+      store={store}
+      tools={tools}
+      Viewer={Viewer}
+      media={media!}
+      work={work}
+      routeFor={routeFor}
+      landings={landings}
+    />
+  );
+
+  return (
+    <>
+      {landing && (
+        <div className="studio-landing">
+          <Suspense fallback={<RouteSkeleton variant="tool" label={t('loading')} />}>
+            <LandingPanel
+              Editor={landing}
+              teamId={teamId}
+              project={project}
+              onOpen={openLanding}
+              onLeave={leaveLanding}
+            />
+          </Suspense>
+        </div>
+      )}
+      <section
+        className="team-panel flex min-w-0 flex-col gap-4"
+        aria-label={t('studioTitle')}
+        hidden={Boolean(landing)}
+      >
+        {!openKey &&
+          !landing &&
+          (seeding || !media ? (
+            <RouteSkeleton variant="tiles" label={t('loading')} />
+          ) : Landing ? (
+            <WithLandings>{home}</WithLandings>
+          ) : (
+            home()
+          ))}
+        {media &&
+          [...mounted].map(([key, entry]) => (
+            <div key={key} hidden={key !== openKey}>
+              <Opened
+                teamId={teamId}
+                tool={entry.tool}
+                project={entry.project}
+                shown={shown && key === openKey}
+                store={store}
+                media={media}
+                routeFor={routeFor}
+              />
+            </div>
+          ))}
+      </section>
+    </>
+  );
+}
+
+/** Memoized: a montage's percent climbing is not the landing's business. */
+const LandingPanel = memo(function LandingPanel({
+  Editor,
+  ...props
+}: {
+  Editor: LandingEditorSlot;
+  teamId: string;
+  project: string | null;
+  onOpen: (id: string) => void;
+  onLeave: (to: 'home' | 'start') => void;
+}) {
+  return <Editor {...props} />;
+});
+
+/** The last landings are asked after only where there is an editor. */
+function WithLandings({ children }: { children: (landings: readonly LandingCard[]) => ReactNode }) {
+  return children(useRecentLandings());
 }
 
 /** One project in its tool. Memoized: another project's percent climbing is not its business. */
@@ -305,9 +392,12 @@ function Home({
   Viewer,
   media,
   work,
-  routeFor
+  routeFor,
+  landings
 }: {
   teamId: string;
+  /** The last landings; absent in a build without the editor. */
+  landings?: readonly LandingCard[] | undefined;
   shelf: 'ready' | null;
   scope: string;
   store: ProjectStore;
@@ -319,12 +409,16 @@ function Home({
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
-  const [projects, setProjects] = useState(() => lists.get(scope) ?? null);
+  // Where there are no montages there is no list of them to read.
+  const [projects, setProjects] = useState<readonly StudioProjectSummary[] | null>(() =>
+    tools.length ? (lists.get(scope) ?? null) : []
+  );
   // The list could not be read and there is none from before to show; a press on «Retry» reads it.
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!tools.length) return;
     let current = true;
     const show = (list: readonly StudioProjectSummary[]) => {
       if (!current) return;
@@ -447,6 +541,13 @@ function Home({
       Viewer={Viewer}
       projects={projects}
       failed={failed}
+      landings={
+        landings && {
+          items: landings,
+          href: id => routeFor(LANDING_TOOL, id),
+          onCreate: () => navigateTo(routeFor(LANDING_TOOL))
+        }
+      }
       media={media}
       work={work}
       shelf={shelfNow}

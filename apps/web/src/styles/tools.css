@@ -268,10 +268,10 @@
   .settings-panel .fit-mode-pictos button.is-labeled:has(> span) > svg {
     display: none;
   }
-  /* The name's ending goes under the places, which then keep one line. */
-  .settings-panel .output-control-row {
-    flex-wrap: wrap;
-  }
+}
+/* The name's ending goes under the places where the card has no room for both. */
+.settings-panel .output-control-row {
+  flex-wrap: wrap;
 }
 
 /* A gallery's name is a line's label, not a section title. */

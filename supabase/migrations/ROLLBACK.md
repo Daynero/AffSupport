@@ -1,5 +1,34 @@
 # Rollback notes
 
+## 20270324100000 — a catalog's copy is its own file
+
+Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and
+`service_record_restitch_output` (`20261206120000`), `private.catalog_spare_public_state` and
+`private.space_catalog_spare_copy_ready` (`20261227200000`), `private.space_catalog_file_guard`
+(`20270221103000`), then:
+
+```sql
+drop function if exists private.settle_shared_restitch_outputs();
+drop function if exists private.space_upload_is_catalog_copy(uuid, text, text);
+```
+
+The runs it settled keep their `output_recorded_at`: without it their catalogs could not be
+re-stitched. Undone, a re-stitch that makes bytes the folder already holds blocks its catalog again.
+
+## 20270323100000 — an ended creation keeps no open set
+
+```sql
+select cron.unschedule('soty-ended-creation-sets');
+drop trigger if exists ended_creation_settles_its_sets on private.catalog_generation_intents;
+drop function if exists private.ended_creation_settles_its_sets();
+drop function if exists private.sweep_ended_creation_sets(integer);
+drop function if exists private.settle_ended_creation_sets(uuid);
+```
+
+Nothing before it is replaced. The sets it settled stay `ready` or `canceled`: no work was waiting on
+them, and opening them again would only hold their videos. Undone, a creation that finds its catalog
+already made leaves its set `preparing` again, and «Swap video» of that video stays unavailable.
+
 ## 20270322130000 — a space copy keeps the removed tags
 
 Run `private.space_copy_finalize` again from 20261226860000 with the material-tag piece of
@@ -7040,6 +7069,38 @@ Adds the one-row table `public.app_update_settings` and the functions `public.ap
 (any signed-in page) and `public.admin_set_app_update_policy(text, integer)` (administrators).
 Nothing existing changes. To go back: drop the two functions, then the table. A page that finds no
 function reminds by its built-in defaults, so either order with the web is safe.
+
+## 20270225100000, 20270225200000 — payments core, switched off (099)
+
+Adds `private.billing_providers|settings|price_rules|storage_points|cell_packs|invoices|payments|credits|scheduled|journal`,
+`space_tariffs.extra_storage_gb` and `helper_seats`, `seat_kind` of `team_members` and `team_invitations`,
+`tariff_payments.billing_payment_id`, the source `paid`, the event kinds `paid` / `refunded` / `switched`, the
+`billing_*`, `service_billing_*` and `admin_*_billing_*` functions, the `soty-billing-expire`,
+`soty-billing-finish` and `soty-billing-switch` jobs and the trigger `space_tariffs_drop_unpaid_storage`. Re-creates `admin_record_tariff_payment` (the body moved
+to `private.record_tariff_payment`) and `private.space_capacity_bytes`.
+Also re-creates `admin_void_tariff_payment` (refuses a provider's payment) and `private.r2_space_limit`
+(a paid subscription without a space opens one more), and adds the trigger `teams_bind_paid_pilot_space`:
+to go back, their bodies are in 20270201600000 and 20261229410000. `private.space_tariff_snapshot` and
+`admin_undo_space_tariff_event` now carry `extraStorageGb`: their bodies are in 20261207110000, and they
+go back before the column `extra_storage_gb` is dropped. `private.space_tariff_reference_lost`: body in 20261206141000. `space_tariffs_unbound_email_idx` lost the plans that had a space
+(`and bound_at is null`): to go back, first end all but one waiting plan of an email, or the old index does not build, then re-create it as in 20261130100000. `private.has_guest_limit` goes after the functions that ask it. And `transfer_ownership` calls
+`private.r2_space_ordinary_limit`: put `private.r2_space_limit` back in it before dropping that one.
+To stop new payments: `update private.billing_settings set enabled = false`. Money for invoices that
+exist is still processed, and a plan bought ahead still begins; do not drop anything while an invoice is `open`, `processing` or `review`.
+Also re-creates `private.team_seat_limit` (body in 20261207110000) and `private.ai_daily_grant` (20270201700000),
+and edits `admin_update_space_tariff` in place (its plan check, 20261207110000).
+
+To go back while there is no invoice, payment or journal row: the web and the edge first, then
+`supabase/rollback/20270225_billing.sql` with `psql -v ON_ERROR_STOP=1`, as the role that applied the migrations.
+It takes back all four migrations of 099 (20270225050000 with its error code, 100000, 200000 and 300000 with its two
+views) in one transaction, with every body named above, and their rows in `supabase_migrations.schema_migrations`.
+Where 20270309100000 stands, `private.space_tariff_reference_lost` and `space_tariffs_unbound_email_idx` are its own
+as well, word for word: the file leaves them, and two waiting plans of one email are no reason to refuse.
+It refuses, and changes nothing, while there is a record of money, while two plans of one email wait for a space, or
+while a function that stays names something of 099. `tests/billing-rollback.test.ts` applies, rolls back and compares.
+Before applying 099 anywhere, save the bodies that database has of the eleven functions above: the file restores the
+line's, and that database may be ahead of the line. After a real payment leave everything in place: the rows are the
+record of money.
 
 ## 20270217100000 — «Change content»: find → replace everywhere; an undo keeps «refresh texts» off under a later change (091 wave 5b)
 

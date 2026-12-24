@@ -11,7 +11,10 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
-import { useI18n } from '../../i18n';
+import { billingRoute, type BillingRoute } from '../../billing/route';
+import { useI18n, type TranslationKey } from '../../i18n';
+import { useBillingOpen } from '../../lib/billing-open';
+import { navigateTo } from '../../lib/navigation';
 import { contactLinks, copyText } from './contactLinks';
 
 /**
@@ -36,7 +39,9 @@ export function ContactAdminButton({
   size = 'md',
   icon = true,
   className,
-  directTelegram = false
+  directTelegram = false,
+  buy = null,
+  buyLabel = 'billingToPlan'
 }: {
   contact: AdminContact | null | undefined;
   /** The text the administrator receives, already in the reader's language. */
@@ -51,8 +56,15 @@ export function ContactAdminButton({
   className?: string;
   /** Open the prepared Telegram draft directly instead of the channel picker. */
   directTelegram?: boolean;
+  /**
+   * Where the same thing is paid for (099). While paying is open the button goes there and writes
+   * to nobody; null for a person who cannot pay for it — an administrator of another's space.
+   */
+  buy?: BillingRoute | null;
+  buyLabel?: TranslationKey;
 }) {
   const { t } = useI18n();
+  const paying = useBillingOpen();
   const { push } = useToasts();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -71,6 +83,19 @@ export function ContactAdminButton({
     });
     chosen('copy');
   };
+
+  if (paying && buy)
+    return (
+      <Button
+        color={color}
+        variant={variant}
+        size={size}
+        className={className}
+        onClick={() => navigateTo(billingRoute(buy))}
+      >
+        {t(buyLabel)}
+      </Button>
+    );
 
   return (
     <>

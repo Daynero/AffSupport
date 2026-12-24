@@ -13,7 +13,7 @@ import {
 } from '../lib/acquisition';
 import { internalLink } from '../lib/navigation';
 import { PROMO_FAILURE_COPY, PROMO_FAILURE_REASON } from '../lib/promo-copy';
-import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
+import { referralUiEnabled, useReferralUi } from '../lib/referral-flag';
 import { REFERRAL } from '../lib/tariff-plans';
 
 /** Where a person with a session and a fresh plan goes next: the lobby of their spaces. */
@@ -44,12 +44,13 @@ export function PricingCode({
 }) {
   const { t } = useI18n();
   const { session } = useAuth();
+  const referralUi = useReferralUi();
   const [value, setValue] = useState(() => pendingFieldCode() ?? '');
   const [busy, setBusy] = useState(false);
   // A friend's link (`?ref=`) already left its code here: the page opens with it applied.
   const [outcome, setOutcome] = useState<Outcome | null>(() => {
     // Signed in, the same code only fills the field: «Застосувати» sends it.
-    const friend = session || !REFERRAL_UI_ENABLED ? null : pendingReferralCode();
+    const friend = session || !referralUiEnabled() ? null : pendingReferralCode();
     return friend ? { kind: 'saved', code: friend } : null;
   });
 
@@ -102,7 +103,7 @@ export function PricingCode({
       }}
     >
       <label className="public-code-label" htmlFor="public-code-input">
-        {t(REFERRAL_UI_ENABLED ? 'publicCodeLabel' : 'publicCodeLabelPromo')}
+        {t(referralUi ? 'publicCodeLabel' : 'publicCodeLabelPromo')}
       </label>
       <div className="public-code-field">
         <Input
@@ -136,7 +137,7 @@ export function PricingCode({
       ) : outcome ? (
         <p className="public-code-note is-applied" role="status">
           {outcome.kind === 'saved' && t('publicCodeSaved', { code: outcome.code })}
-          {outcome.kind === 'bound' && t(REFERRAL_UI_ENABLED ? 'referralBound' : 'codeAccepted')}
+          {outcome.kind === 'bound' && t(referralUi ? 'referralBound' : 'codeAccepted')}
           {outcome.kind === 'plan' && (
             <>
               {t('publicCodePlan')}{' '}
@@ -146,7 +147,7 @@ export function PricingCode({
             </>
           )}
         </p>
-      ) : REFERRAL_UI_ENABLED ? (
+      ) : referralUi ? (
         <p className="public-code-note">{t('publicCodeGives', { days: REFERRAL.bonusDays })}</p>
       ) : null}
     </form>

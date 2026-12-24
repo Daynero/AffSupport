@@ -332,6 +332,29 @@ const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
 // tests/space-folder-db/web-size.mjs prints this table in every run of the job.
 const FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE = 24_300;
 const FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE = 2_000;
+
+// 099 «payments in the product» (2026-12-23), behind a switch on the server that is off. Two builds
+// of one job on GitHub's Linux runner, gzip, the line 4a45eb2c1 without this branch and with it:
+// 1 886 311 -> 1 909 215, +22 904 B in all.
+//   lazy, 18 346 B: BillingPage 6 557 and the plan chooser 3 827 + css 1 378, fetched at /billing and,
+//     while paying is open, on the public price page; the parsers of the server's replies 2 050;
+//     dictionaries locale-uk +1 148, locale-en +940, keys +592; the public pages +1 299; the helpers'
+//     seats in the invitation window +554
+//   not lazy, 4 558 B (the static closure of a space's route, 721 478 -> 726 036): the «I have a code»
+//     row in a chunk of its own 1 133, the price list and its arithmetic 1 126, the address of a
+//     payment screen 781, the switch itself 619, the rest is chunks cut anew. The parsers left the first
+//     screen (it was +5 909 with them).
+// Measured again after three reviews (2026-12-24, the line 8acde6c73 -> a273b8cd4): lazy 19 199 B,
+// first screen 4 696 B. The orchestrator took both as the new allowances.
+const FEATURE_099_LAZY_ALLOWANCE = 19_200;
+const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
+// «Landings in the Studio», 2026-12-24: weighed with 099 as one line, two release builds of one job on
+// GitHub's Linux runner, gzip: 964201df6 -> 23f1c5b35, total 2 004 366 -> 2 030 415 B. Payments fit
+// what they were allowed; the landings' own 2.8 KB, fetched with the Studio and the editor, had no
+// allowance and is 2 090 B over the total and 1 858 B over the shared code. The orchestrator allowed
+// it on 2026-12-24 for the lazy part only: what is over and up to 384 B for a build's own spread.
+// The first screen got no new room: 734 174 B, inside what it had.
+const FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE = 2_470;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -798,6 +821,9 @@ describeRequiring(
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
         FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_099_LAZY_ALLOWANCE +
+        FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -970,6 +996,9 @@ describeRequiring(
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
             FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_099_LAZY_ALLOWANCE +
+            FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1051,6 +1080,9 @@ describeRequiring(
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
             FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
             FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_099_LAZY_ALLOWANCE +
+            FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1098,6 +1130,9 @@ describeRequiring(
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
         FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
         FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_099_LAZY_ALLOWANCE +
+        FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(

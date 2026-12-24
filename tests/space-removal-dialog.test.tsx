@@ -99,3 +99,10 @@ it('asks anew what the person may open after a deletion from the settings', asyn
   await hold();
   expect(recheck).toHaveBeenCalledTimes(1);
 });
+
+it('keeps the list of what goes out of a paragraph, where HTML does not allow it', async () => {
+  await holdDelete([]);
+  const list = document.querySelector('[role=alertdialog] ul, [role=dialog] ul');
+  expect(list).not.toBeNull();
+  expect(list?.closest('p')).toBeNull();
+});

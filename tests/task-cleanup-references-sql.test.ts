@@ -134,11 +134,20 @@ const POOL = ['catalog_image_journal', 'catalog_image_uses'];
 const pool = POOL.map(name => `'${name}'`).join(',');
 
 it('finds the file named in any table of the inventory, as the former body did', async () => {
-  const found = await probe(
-    `t.table_name not in ('team_operations','team_transfer_grants',${pool})`,
-    null,
-    null
+  // A call for each table: all of them in one held the thread for 52-55 s on a hosted runner.
+  const tables = await db.root<{ schema_name: string; table_name: string }>(
+    `select schema_name, table_name from private.task_cleanup_reference_tables()
+      where table_name not in ('team_operations','team_transfer_grants',${pool})`
   );
+  const found: Probe[] = [];
+  for (const table of tables)
+    found.push(
+      ...(await probe(
+        `t.schema_name = '${table.schema_name}' and t.table_name = '${table.table_name}'`,
+        null,
+        null
+      ))
+    );
   expect(found.length).toBeGreaterThan(200);
   expect(found.filter(row => row.failure)).toEqual([]);
   expect(found.filter(row => !row.former || !row.current)).toEqual([]);

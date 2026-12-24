@@ -20,10 +20,14 @@ export const TEAM_SECTIONS = [
   'launches',
   'studio',
   'uploads',
-  'landing-editor',
   'accounts',
   'members'
 ] as const;
+
+/** The landing editor's place among the Studio's tools: `/team/<id>/studio/landing` (097). */
+export const LANDING_TOOL = 'landing';
+/** Its address before it moved into the Studio: a segment of a space, and `?to=`. */
+const OLD_LANDING_SECTION = 'landing-editor';
 
 /** The settings dialog's tabs, named in the address as they are in the dialog. */
 export const TEAM_SETTINGS_TABS = ['general', 'tags', 'restitch', 'product-catalog'] as const;
@@ -164,10 +168,10 @@ export type TeamRoute =
        */
       create?: true;
       /**
-       * `?to=landing-editor` (097, the editor's old address): the section to open in whichever
+       * `?to=landing-editor` (097, the editor's old address): the editor is opened in whichever
        * space is entered. The resolver still picks the space as it always does.
        */
-      section?: 'landing-editor';
+      landing?: true;
     }
   | { kind: 'space'; spaceId: string; section: TeamSection; query: TeamRouteQuery };
 
@@ -330,7 +334,9 @@ export function parseTeamRoute(route: string): TeamRoute | null {
   const params = new URLSearchParams(search);
   if (segments.length === 1) {
     return {
-      ...(params.get('to') === 'landing-editor' ? { section: 'landing-editor' as const } : {}),
+      ...(params.get('to') === OLD_LANDING_SECTION && import.meta.env.VITE_LANDING_EDITOR === 'on'
+        ? { landing: true as const }
+        : {}),
       kind: 'resolver',
       driveReturn: trimmedParam(params, 'drive'),
       showAll: params.get('all') === '1',
@@ -339,8 +345,17 @@ export function parseTeamRoute(route: string): TeamRoute | null {
   }
 
   const spaceId = decodeURIComponent(segments[1] ?? '');
-  const rawSection = decodeURIComponent(segments[2] ?? '');
-  const rawTool = rawSection === 'studio' ? decodeURIComponent(segments[3] ?? '') : '';
+  const segment = decodeURIComponent(segments[2] ?? '');
+  // A build without the editor has no such address: it shows the files, as any unknown one does.
+  const oldLanding =
+    segment === OLD_LANDING_SECTION && import.meta.env.VITE_LANDING_EDITOR === 'on';
+  const rawSection = oldLanding ? 'studio' : segment;
+  const rawTool =
+    rawSection === 'studio'
+      ? oldLanding
+        ? LANDING_TOOL
+        : decodeURIComponent(segments[3] ?? '')
+      : '';
   const rawProject = rawTool ? decodeURIComponent(segments[4] ?? '') : '';
   const rawView = params.get('view');
   const base: TeamRouteQuery = {

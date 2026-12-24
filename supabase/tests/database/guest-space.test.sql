@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(12);
 update private.guest_space_settings set enabled = true;
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
  ('08710000-0000-4000-8000-000000000001','authenticated','authenticated','guest-one@test.invalid','{}','{}');
@@ -16,6 +16,19 @@ select is(public.service_meta_upload('08710000-0000-4000-8000-000000000001',
   (select team_id from private.guest_spaces where user_id='08710000-0000-4000-8000-000000000001'),'enabled'),
   'true'::jsonb,'Uploads are open in it');
 select is(private.create_guest_space('08710000-0000-4000-8000-000000000001'),null,'never a second one');
+
+-- A plan from an administrator or a code gives its own storage; the 300 MB are back when it ends.
+insert into public.space_tariffs(owner_email,owner_id,team_id,plan_code,ends_on,source,claimed_at,bound_at)
+ select 'guest-one@test.invalid',user_id,team_id,'solo',private.kyiv_today()+30,'manual',now(),now()
+ from private.guest_spaces where user_id='08710000-0000-4000-8000-000000000001';
+select is(private.space_capacity_bytes((select team_id from private.guest_spaces
+  where user_id='08710000-0000-4000-8000-000000000001')),
+  (select storage_gb_per_seat*base_seats*1000000000::bigint from public.tariff_plans where code='solo'),
+  'a guest with a plan has the storage of the plan');
+select is(private.r2_space_limit('08710000-0000-4000-8000-000000000001'),1,'and one space, as before');
+update public.space_tariffs set revoked_at=now() where owner_email='guest-one@test.invalid';
+select is(private.space_capacity_bytes((select team_id from private.guest_spaces
+  where user_id='08710000-0000-4000-8000-000000000001')),300000000::bigint,'300 MB again without it');
 
 -- Someone with a limit of their own already gets nothing.
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values

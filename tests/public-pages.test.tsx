@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { planFromUsd, setBillingOpenForTests } from '../apps/web/src/lib/billing-open';
 import {
   CELLS_EXAMPLE,
   TARIFF_ADDONS,
@@ -14,16 +15,16 @@ import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
 import { insertsJobPrice, translationPrice } from '../packages/shared/src/team/ai-credits';
 import { TRANSLATION_UNITS_PER_MINUTE } from '../packages/shared/src/team/transcript-translation';
+import { BILLING_CATALOG } from './fixtures/billing';
 
 vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
 vi.mock('../apps/web/src/components/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 
-// The referral surfaces are off in the product (no payments yet); each case picks its state.
+// The referral surfaces follow the payment switch on the server; each case picks its state.
 const referral = vi.hoisted(() => ({ on: true }));
 vi.mock('../apps/web/src/lib/referral-flag', () => ({
-  get REFERRAL_UI_ENABLED() {
-    return referral.on;
-  }
+  referralUiEnabled: () => referral.on,
+  useReferralUi: () => referral.on
 }));
 
 // Prices are written to two decimals, so the allowed set is too.
@@ -97,6 +98,35 @@ describe('the open pages', () => {
     const plans = publicTariffPlans();
     expect(prices).toHaveLength(plans.length);
     plans.forEach((plan, index) => expect(prices[index]).toContain(`$${plan.priceMonthUsd} `));
+  });
+
+  it('sells the plans of the home page from the list a person pays by, once paying is open', async () => {
+    const { default: Home } = await import('../apps/web/src/PublicHomePage');
+    const cells = (code: string) => (code === 'lead' ? 777 : 555);
+    const catalog = {
+      ...BILLING_CATALOG,
+      plans: BILLING_CATALOG.plans.map(plan => ({
+        ...plan,
+        cents: plan.cents + 100,
+        cells: cells(plan.code),
+        buyersMin: plan.perBuyer ? 3 : 1
+      }))
+    };
+    act(() => setBillingOpenForTests({ enabled: true, catalog }));
+    try {
+      const { container } = render(<Home />);
+      const cards = [...container.querySelectorAll('.home-plan')].map(card => card.textContent);
+      publicTariffPlans().forEach((plan, index) => {
+        const price = planFromUsd(catalog, plan.code) ?? 0;
+        expect(price, plan.code).toBeGreaterThan(plan.priceMonthUsd);
+        expect(cards[index]).toContain(`$${price} `);
+        expect(cards[index]).toContain(String(cells(plan.code)));
+      });
+      expect(container.querySelector('#accordion-getPaid')).not.toBeNull();
+      expect(container.querySelector('#accordion-get')).toBeNull();
+    } finally {
+      act(() => setBillingOpenForTests(null));
+    }
   });
 
   it('opens and closes an answer in place', async () => {

@@ -42,10 +42,11 @@ describe('transition registry (058, FR-001/FR-026)', () => {
       const route = buildTeamRoute({ spaceId: 'space-1', section, query: emptyTeamRouteQuery() });
       // The studio is a screen of its own since 092 (migration 20270128700000). The landing
       // editor has no name of its own: the database would refuse one no migration declares.
-      expect(screenOf(route)).toBe(section === 'landing-editor' ? 'other' : `team_${section}`);
+      expect(screenOf(route)).toBe(`team_${section}`);
     }
     expect(screenOf('/')).toBe('tools_home');
     expect(screenOf('/account')).toBe('account');
+    expect(screenOf('/billing?view=plans')).toBe('account');
     expect(screenOf('/admin')).toBe('admin');
     expect(screenOf('/team')).toBe('team_lobby');
     expect(screenOf('/team?all=1')).toBe('team_lobby');

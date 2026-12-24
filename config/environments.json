@@ -217,6 +217,14 @@
       "note": "Same pages, same caveat: the texts promise a contact address."
     },
     {
+      "name": "VITE_PADDLE_CLIENT_TOKEN",
+      "surface": "web",
+      "required": [],
+      "secret": false,
+      "format": "paddle-client-token",
+      "note": "Paddle's public client-side token (099). Without it an invoice paid by card through Paddle cannot open the provider's window."
+    },
+    {
       "name": "VITE_WEB_BUILD_ID",
       "surface": "web",
       "required": [],
@@ -418,6 +426,70 @@
       "secret": true,
       "format": "non-empty",
       "note": "Vady's own Claude key, with its own spend limit. Absent, the detector still works and its reports are templates."
+    },
+    {
+      "name": "BILLING_SANDBOX_SECRET",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Beta only (099): signs the events of the stand-in payment provider, 32 characters or more. Ignored unless SOTY_ENVIRONMENT=beta; the stand-in also stays off until its row in private.billing_providers is enabled. Never set it in production."
+    },
+    {
+      "name": "BILLING_SANDBOX_URL",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "Beta only (099): the stand-in provider's page, scripts/billing-sandbox.mjs. Defaults to http://127.0.0.1:5199/."
+    },
+    {
+      "name": "PADDLE_ENVIRONMENT",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "099: `sandbox` is honoured in beta only, `live` everywhere but beta; anything else keeps the provider switched off."
+    },
+    {
+      "name": "PADDLE_API_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "099: opens a card payment and reads a transaction when money goes back. Permissions: transaction read and write, adjustment read."
+    },
+    {
+      "name": "PADDLE_WEBHOOK_SECRET",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "099: the secret of the notification destination <SUPABASE_URL>/functions/v1/billing-webhook/paddle."
+    },
+    {
+      "name": "NOWPAYMENTS_ENVIRONMENT",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "099: `sandbox` is honoured in beta only, `live` everywhere but beta; anything else keeps the provider switched off."
+    },
+    {
+      "name": "NOWPAYMENTS_API_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "099: opens a crypto payment and reads the payment a second transfer follows."
+    },
+    {
+      "name": "NOWPAYMENTS_IPN_SECRET",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "099: signs what NOWPayments tells of money, 16 characters or more."
     },
     {
       "name": "META_APP_ID",
@@ -714,6 +786,30 @@
       "secret": true,
       "format": "non-empty",
       "note": "Optional secret counterpart of the dedicated workspace-bucket R2 S3 key."
+    },
+    {
+      "name": "SPACE_READ_GRANT_KEYS",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "057: version-to-base64 keyring that signs reads of space files. Must equal the space-read Worker secret of the same name. Required when R2 workspaces are enabled; without it no file of a space opens."
+    },
+    {
+      "name": "SPACE_READ_GRANT_KEY_VERSION",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057: the version in SPACE_READ_GRANT_KEYS that signs new grants."
+    },
+    {
+      "name": "SPACE_FILES_ORIGIN",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "url",
+      "note": "057: https origin of the files host. Beta and dev may name the local space-storage route instead; production refuses it."
     },
     {
       "name": "CATALOG_GLOBAL_ALIAS_KEYS",

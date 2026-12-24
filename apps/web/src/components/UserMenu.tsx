@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronDown,
   CircleUserRound,
+  CreditCard,
   Gift,
   Languages,
   LayoutGrid,
@@ -28,7 +29,7 @@ import { analytics } from '../analytics/service';
 import { useCellsKnown } from '../credits/access';
 import { REFERRAL } from '../lib/tariff-plans';
 import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
-import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
+import { useReferralUi } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
 import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
@@ -66,6 +67,7 @@ import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
  */
 export function UserMenu() {
   const cells = useCellsKnown();
+  const referralUi = useReferralUi();
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
   const holiday = useHolidayEnabled();
@@ -135,7 +137,18 @@ export function UserMenu() {
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
     },
-    ...(REFERRAL_UI_ENABLED
+    ...(referralUi
+      ? [
+          {
+            id: 'billing',
+            label: t('billingPlan'),
+            icon: icon(CreditCard),
+            trailing: here('/billing') ? hereMark : undefined,
+            onSelect: () => navigateTo('/billing')
+          } satisfies MenuEntry
+        ]
+      : []),
+    ...(referralUi
       ? [
           {
             // «Приведи друга · 15 %» (093): the rules window, the same one the pricing page opens.

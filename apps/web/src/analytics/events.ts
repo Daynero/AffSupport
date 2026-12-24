@@ -144,6 +144,9 @@ export const analyticsEventNames = [
   // (never the code), or `action_identifier` = why it was refused (not-found, expired, ...).
   'promo_code_redeemed',
   'promo_code_rejected',
+  // 099 — a screen of paying on view: `screen_identifier` = home | plans | order | invoice, once
+  // per arrival. Carries no price, plan, invoice or space; the money itself is the database's.
+  'billing_screen_viewed',
   // 093 W6 — a friend's code bound on the showcase; carries neither the code nor any person.
   'referral_code_bound',
   // 059 — creative ranks. Demotion is a two-step act of the space owner: `started` when the

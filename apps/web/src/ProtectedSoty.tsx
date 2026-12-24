@@ -25,7 +25,7 @@ import { PowerProvider } from './lib/power';
 import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
-import { parseTeamRoute } from './team/routes';
+import { buildTeamRoute, LANDING_TOOL, parseTeamRoute } from './team/routes';
 import { FolderSignOut } from './team/space-folder/FolderSignOut';
 import { useActiveHoliday } from './lib/holiday-gate';
 
@@ -47,8 +47,15 @@ const AdminPage = adminPage.Component;
  * is the space screen and the workspace shell behind it — the shell is what
  * fills the screen, and arriving without it would crossfade into a skeleton.
  */
+const billingPage = recoverableLazy(
+  () => import('./billing/BillingPage'),
+  module => module.default
+);
+const BillingPage = billingPage.Component;
+
 registerRoutePreparer(path => {
   const pathname = path.split(/[?#]/u, 1)[0] ?? path;
+  if (pathname === '/billing') return billingPage.preload();
   const tool = toolByPath(pathname);
   if (tool) return tool.preload();
   if (pathname !== '/team' && !pathname.startsWith('/team/')) return;
@@ -111,7 +118,8 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
               </TeamProvider>
             </AgentLockProvider>
           </UpdateCenter>
-          <ProfileOnboarding />
+          {/* A person who came to pay pays first: the welcome waits for the next screen. */}
+          {!path.startsWith('/billing') && <ProfileOnboarding />}
         </ReleaseTesterGate>
         <NextChannelBadge />
       </PowerProvider>
@@ -175,6 +183,18 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   if (path === '/landing-editor')
     return isInBuild('landingEditor') ? <LeadsTo to="/team?to=landing-editor" /> : <RedirectHome />;
   if (path === '/account') return <AccountPage />;
+  if (path === '/billing')
+    return (
+      <Suspense
+        fallback={
+          <main className="page-container">
+            <RouteSkeleton variant="lobby" />
+          </main>
+        }
+      >
+        <BillingPage route={route} />
+      </Suspense>
+    );
   if (path === '/admin')
     return (
       <Suspense
@@ -194,8 +214,21 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   const teamRoute = parseTeamRoute(route);
   // A space's studio is still being finished: its tab is not shown until this browser
   // has said it knows (WorkspaceShell), and its address asks first, as a locked tool's does.
-  if (teamRoute?.kind === 'space' && teamRoute.section === 'studio' && studioLocked)
+  // The landing editor lives in the Studio and is not behind its question: nor is the home
+  // that leads to it.
+  const openToAll =
+    isInBuild('landingEditor') &&
+    teamRoute?.kind === 'space' &&
+    (teamRoute.query.studioTool === undefined || teamRoute.query.studioTool === LANDING_TOOL);
+  if (teamRoute?.kind === 'space' && teamRoute.section === 'studio' && studioLocked && !openToAll)
     return <FeatureLockScreen feature="studio" />;
+  // The editor's old address in a space: the bar is left with the one it has now.
+  if (
+    isInBuild('landingEditor') &&
+    teamRoute?.kind === 'space' &&
+    /^\/team\/[^/]+\/landing-editor\/?$/u.test(path)
+  )
+    return <LeadsTo to={buildTeamRoute(teamRoute)} />;
   if (teamRoute)
     return (
       <Suspense

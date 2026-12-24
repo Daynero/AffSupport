@@ -82,6 +82,23 @@
   color: var(--color-text-muted);
 }
 
+.studio-project[data-kind='landing'] .studio-project-frame img {
+  object-position: top;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-project[data-arrived] {
+    animation: studio-arrive var(--motion-base) var(--ease-soft-out) both;
+  }
+}
+
+@keyframes studio-arrive {
+  from {
+    opacity: 0;
+    translate: 0 var(--space-2);
+  }
+}
+
 .studio-project-frame img {
   position: absolute;
   inset: 0;

@@ -43,9 +43,16 @@ vi.mock('../apps/web/src/team/assistant/AssistantWidget', () => {
 });
 
 // The landing editor's page (097), stood in for: what is held here is its tab.
+// The home asks Soty for the last landings; this file renders the shell without the agent.
+vi.mock('../apps/web/src/studio/landings', () => ({ useRecentLandings: () => [] }));
 vi.mock('../apps/web/src/landing-editor/LandingEditorPage', () => ({
-  default: ({ teamId }: { teamId: string }) => (
-    <input aria-label="open landing" defaultValue={teamId} />
+  default: ({ teamId, onOpen }: { teamId: string; onOpen: (id: string) => void }) => (
+    <>
+      <input aria-label="open landing" defaultValue={teamId} />
+      <button type="button" onClick={() => onOpen('l1')}>
+        pick a landing
+      </button>
+    </>
   )
 }));
 
@@ -230,31 +237,39 @@ describe('content-first workspace shell', () => {
   }, 20_000);
 
   // Last in the file: it asks for the tasks chunk, which the test above has to be first to do.
-  it('has the landing editor as a tab only in a build with it, and keeps it open (097)', async () => {
+  it('keeps the landing editor in the Studio, only in a build with it, and keeps it open (097)', async () => {
+    // A space without montages: the Studio has the editor and nothing else.
     const team = makeTeam();
     const client = makeClient({
       listTeams: vi.fn().mockResolvedValue([team]),
       listMaterials: vi.fn().mockResolvedValue([])
     });
     const user = userEvent.setup();
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     renderEnteredSpace(client, team.id);
     expect(await screen.findByRole('link', { name: /^Tasks/ })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Landing editor' })).toBeNull();
-    cleanup();
-
-    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
-    renderEnteredSpace(client, team.id);
-    await user.click(await screen.findByRole('link', { name: 'Landing editor' }));
+    // No «still being built» question before it.
+    await user.click(screen.getByRole('link', { name: 'Studio' }));
+    await user.click(await screen.findByRole('button', { name: 'Create' }));
     const open = await screen.findByRole('textbox', { name: 'open landing' });
-    expect(window.location.pathname).toBe(`/team/${team.id}/landing-editor`);
+    expect(window.location.pathname).toBe(`/team/${team.id}/studio/landing`);
     expect((open as HTMLInputElement).value).toBe(team.id);
 
     await user.click(screen.getByRole('link', { name: /^Tasks/ }));
     await waitFor(() =>
       expect(open.closest<HTMLElement>('[data-section-panel]')!.hidden).toBe(true)
     );
-    await user.click(screen.getByRole('link', { name: 'Landing editor' }));
+    await user.click(screen.getByRole('link', { name: 'Studio' }));
     // The same field, not a new one: what was open in it is still open.
     expect(screen.getByRole('textbox', { name: 'open landing' })).toBe(open);
+
+    // Named by `G D` from another tab, the editor comes back with the landing that was open.
+    await user.click(screen.getByRole('button', { name: 'pick a landing' }));
+    await user.click(screen.getByRole('link', { name: /^Tasks/ }));
+    await user.keyboard('gd');
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/team/${team.id}/studio/landing/l1`)
+    );
   }, 15_000);
 });

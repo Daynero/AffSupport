@@ -105,9 +105,7 @@ export function SpaceBlocked({
         title={
           noPlan
             ? t('tariffNoPlanTitle', { space: team.name })
-            : owner
-              ? t('tariffBlockedOwnerTitle')
-              : t('tariffBlockedMemberTitle', { space: team.name })
+            : t('tariffBlockedTitle', { space: team.name })
         }
       >
         <p className="prose">
@@ -132,6 +130,8 @@ export function SpaceBlocked({
               <ContactAdminButton
                 variant={canOpen ? 'outline' : 'solid'}
                 contact={contact}
+                buy={{ screen: 'home', space: team.teamId }}
+                buyLabel="billingExtend"
                 message={
                   plan
                     ? t('tariffMessageRenew', { plan, email })

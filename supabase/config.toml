@@ -124,3 +124,11 @@ verify_jwt = false
 # Authenticated with authorizeCaller inside the handler.
 [functions.meta-uploads]
 verify_jwt = false
+
+# 099 payments: starts one for the signed-in person (authorizeCaller inside).
+[functions.billing]
+verify_jwt = false
+
+# 099 payments: called by the provider; the signature over the raw body is the check.
+[functions.billing-webhook]
+verify_jwt = false

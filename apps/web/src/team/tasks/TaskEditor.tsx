@@ -144,19 +144,17 @@ function uniqueAttachments(
   current: TeamTaskAttachmentSummary[],
   incoming: TeamTaskAttachmentSummary[]
 ) {
-  const byId = new Map(current.map(item => [item.id, item]));
-  for (const item of incoming) byId.set(item.id, item);
   /*
-   * A draft tile stands in for a file until the server's own row for it arrives (024). The two
-   * have different ids, so merging by id alone kept both: one file attached read "3 attachments"
-   * with a copy stuck on "Attaching…". The real row replaces the draft for the same file.
+   * One tile per file. A tile put up before the server's own row arrives (a draft, or a file just
+   * dropped here) has another id for the same file, so merging by id kept both. The row read last
+   * wins, except that a draft never replaces a row that is already there.
    */
-  const real = new Set(
-    [...byId.values()].filter(item => !item.id.startsWith('draft:')).map(item => item.materialId)
-  );
-  return [...byId.values()]
-    .filter(item => !item.id.startsWith('draft:') || !real.has(item.materialId))
-    .sort((left, right) => left.position - right.position);
+  const byFile = new Map(current.map(item => [item.materialId, item]));
+  for (const item of incoming) {
+    if (item.id.startsWith('draft:') && byFile.has(item.materialId)) continue;
+    byFile.set(item.materialId, item);
+  }
+  return [...byFile.values()].sort((left, right) => left.position - right.position);
 }
 
 /**

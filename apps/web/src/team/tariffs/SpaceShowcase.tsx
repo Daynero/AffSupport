@@ -11,6 +11,7 @@ import { supportConfig } from '../../lib/support';
 import { ContactAdminButton } from './ContactAdminButton';
 import { PromoCodeRow } from './PromoCodeRow';
 import { FIRST_PERIOD_BONUS_DAYS } from './offer';
+import { planFromUsd, useBillingCatalog } from '../../lib/billing-open';
 import { TARIFF_PLANS } from '../../lib/tariff-plans';
 
 export interface SpaceShowcaseClient extends InvitationAnswerClient {
@@ -47,6 +48,8 @@ export function SpaceShowcase({
   const [plan, setPlan] = useState<string>(
     () => plans.find(item => item.code === 'solo')?.code ?? 'solo'
   );
+  /** Set while paying is open: the prices are then the ones a person pays by. */
+  const catalog = useBillingCatalog();
   const { busy, answer } = useInvitationAnswer(client);
 
   const viewed = useRef(false);
@@ -103,7 +106,9 @@ export function SpaceShowcase({
             <span className="tariff-plan-price">
               {!item.solo && <small>{t('tariffShowcaseFrom')} </small>}
               <strong>
-                ${item.solo ? TARIFF_PLANS.solo.priceMonthUsd : TARIFF_PLANS.lead.priceMonthUsd}
+                $
+                {planFromUsd(catalog, item.solo ? 'solo' : 'lead') ??
+                  TARIFF_PLANS[item.solo ? 'solo' : 'lead'].priceMonthUsd}
               </strong>{' '}
               <small>/ {t('tariffShowcaseMonth')}</small>
             </span>
@@ -118,7 +123,7 @@ export function SpaceShowcase({
               {t(item.solo ? 'tariffShowcaseSoloDescription' : 'tariffShowcaseTeamDescription')}
             </span>
             <span>{t(item.solo ? 'tariffShowcaseSoloSeats' : 'tariffShowcaseTeamSeats')}</span>
-            {!item.solo && (
+            {!item.solo && !catalog && (
               <span>
                 {t('tariffShowcaseExtraSeat')}{' '}
                 <strong>
@@ -129,7 +134,7 @@ export function SpaceShowcase({
           </span>
         )
       })),
-    [plans, plan, t]
+    [catalog, plans, plan, t]
   );
 
   return (
@@ -200,9 +205,11 @@ export function SpaceShowcase({
               </li>
             ))}
           </ul>
-          <p className="tariff-showcase-bonus">
-            {t('tariffShowcaseBonus', { days: FIRST_PERIOD_BONUS_DAYS })}
-          </p>
+          {!catalog && (
+            <p className="tariff-showcase-bonus">
+              {t('tariffShowcaseBonus', { days: FIRST_PERIOD_BONUS_DAYS })}
+            </p>
+          )}
         </div>
         <div className="tariff-showcase-offer">
           <h2>{t('tariffShowcasePlans')}</h2>
@@ -224,13 +231,15 @@ export function SpaceShowcase({
             message={message}
             subject={t('tariffMessageSubject')}
             onContact={contacted}
+            buy={{ screen: 'plans', space: null, plan }}
+            buyLabel="billingNext"
             icon={false}
             size="lg"
             className="tariff-showcase-contact"
           />
           <div className="tariff-showcase-aux">
             <p className="tariff-showcase-note">
-              {t('tariffShowcaseContactNote')}{' '}
+              {!catalog && `${t('tariffShowcaseContactNote')} `}
               <Link href="/pricing" target="_blank" rel="noopener noreferrer">
                 {t('tariffShowcaseAllPlans')}
               </Link>

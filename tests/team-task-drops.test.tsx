@@ -324,6 +324,45 @@ describe('files dropped on a task', () => {
     expect(screen.queryByText('app.css')).toBeNull();
   });
 
+  it('shows a dropped file once after the server’s own row for it is read', async () => {
+    // The re-read that follows a drop answers with the server's id for the same file.
+    const landed = new Map<string, string>();
+    const api = client();
+    const attach = api.attachTaskMaterials!;
+    api.attachTaskMaterials = vi.fn(async input => {
+      const result = await attach(input);
+      for (const id of input.materialIds) landed.set(id, `row-of-${id}`);
+      return result;
+    });
+    api.getTask = vi.fn(async () => ({
+      task: task(),
+      attachments: [...landed].map(([materialId, id], position) => ({
+        id,
+        taskId: TASK_ID,
+        materialId,
+        name: 'landing-page',
+        category: null,
+        kind: 'folder' as const,
+        availability: 'ready' as const,
+        previewState: 'unavailable' as const,
+        position,
+        driveVersion: null
+      }))
+    }));
+    wrap(api);
+    await screen.findByRole('heading', { name: 'Files' });
+    const reads = vi.mocked(api.getTask).mock.calls.length;
+
+    drop(attachmentsSection(), [], [directoryEntry('landing-page', [])]);
+
+    await waitFor(() => expect(screen.getByText('landing-page')).toBeTruthy());
+    await waitFor(() => expect(vi.mocked(api.getTask).mock.calls.length).toBeGreaterThan(reads), {
+      timeout: 6000
+    });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.getAllByText('landing-page')).toHaveLength(1);
+  }, 10_000);
+
   it('takes nothing from a member who may not upload', async () => {
     const api = client();
     wrap(api, 'viewer', false);

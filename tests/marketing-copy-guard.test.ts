@@ -154,7 +154,6 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'teamSyncErrorNeedsReauth',
   'teamSyncErrorPermission',
   'teamSyncErrorRateLimited',
-  'teamTaskBulkDeleteBody',
   'teamTextEditorStale',
   'teamToastDriveDetached'
 ]);
@@ -199,6 +198,7 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'teamSpaceFolderFreeUp',
   'teamSpaceFolderNoFit',
   'teamSpaceFolderWhoFrees',
+  'teamSeatHelperNotAdmin',
   'teamStorageBodyQuota',
   'teamTaskAgentIsFree',
   'updateWindowNoSpace'

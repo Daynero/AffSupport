@@ -74,6 +74,12 @@ export const TEAM_CATALOG_HANG_ERROR_CODES = ['DISK_FULL', 'AGENT_STALLED'] as c
  */
 export const TEAM_BACKEND_REACH_ERROR_CODES = ['BACKEND_UNREACHABLE'] as const;
 
+/**
+ * 099 — a helper's place cannot hold an administrator of the space.
+ * Seeded by 20270225050000_helper_not_admin_error_code.sql.
+ */
+export const TEAM_SEAT_ERROR_CODES = ['HELPER_NOT_ADMIN'] as const;
+
 export const TEAM_ASSISTANT_ERROR_CODES = [
   'INSUFFICIENT_CREDITS',
   'AI_MONTH_EXHAUSTED',
@@ -254,6 +260,7 @@ export const TEAM_ERROR_CODES = [
   // legacy rule switch and a term in the past.
   'SEATS_FULL',
   'SEATS_IN_USE',
+  ...TEAM_SEAT_ERROR_CODES,
   'SPACE_BLOCKED',
   'TARIFF_BOUND',
   'LEGACY_SPACES_REMAIN',

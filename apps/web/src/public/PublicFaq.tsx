@@ -75,7 +75,10 @@ const SHARED = {
   get: ['publicFaqGetQ', 'publicFaqGetA'],
   ends: ['publicFaqEndsQ', 'publicFaqEndsA'],
   change: ['publicFaqChangeQ', 'publicFaqChangeA'],
-  members: ['publicFaqMembersQ', 'publicFaqMembersA']
+  members: ['publicFaqMembersQ', 'publicFaqMembersA'],
+  /** The same questions while a person pays by themselves (099). */
+  getPaid: ['publicFaqGetQ', 'publicFaqGetPaidA'],
+  changePaid: ['publicFaqChangeQ', 'publicFaqChangePaidA']
 } as const satisfies Record<string, readonly [TranslationKey, TranslationKey]>;
 
 /** The questions about plans, which the home page and the pricing page both answer. */

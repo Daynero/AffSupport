@@ -60,7 +60,6 @@ const SECTION_LABEL = {
   launches: 'launchesTitle',
   studio: 'studioTitle',
   uploads: 'uploadsTitle',
-  'landing-editor': 'landingEditor',
   accounts: 'teamSectionAccounts',
   members: 'teamSectionMembers'
 } as const satisfies Record<keyof typeof SECTION_LETTERS, TranslationKey>;
@@ -74,6 +73,12 @@ export const WORKSPACE_SHORTCUTS: readonly Shortcut[] = [
     labelKey: SECTION_LABEL[section],
     scope: 'workspace' as const
   })),
+  {
+    id: 'go-landing-editor',
+    keys: `g ${SURFACE_LETTERS['landing-editor']}`,
+    labelKey: 'landingEditor',
+    scope: 'workspace'
+  },
   {
     id: 'go-catalogs',
     keys: `g ${SURFACE_LETTERS.catalogs}`,
