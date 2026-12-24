@@ -56,7 +56,10 @@ export interface ProjectFound {
 export interface InsertsProjectData {
   version: 2;
   recipe: InsertsSetup;
-  /** The `composeKey` of the recipe the montage was composed from. Null: not composed yet. */
+  /**
+   * The `composeKey` of the recipe the montage was composed from. Null: not composed yet. Every
+   * one of `docs` was paid for with it.
+   */
   composed: string | null;
   /**
    * What was paid for: what the words are about. Another rhythm is laid from it for nothing.
@@ -66,6 +69,7 @@ export interface InsertsProjectData {
   voice: ProjectVoice | null;
   /** Of the files the documents use, and of the main video. */
   facts: readonly ClipFacts[];
+  /** The recipe says how many of them are shown; the others wait for the number to grow back. */
   docs: readonly MontageDoc[];
   variation: number;
   /** When the montage was composed. */
@@ -111,14 +115,25 @@ export const RESULTS_LIMIT = 50;
 
 /**
  * What the montage is paid for: the video, the folders that are on with their descriptions, the
- * wish and how many variations. The rhythm, the motion, the hook, the music, «do not repeat»
- * and where to save are not in it: changing them never asks for a new montage.
+ * wish. The rhythm, the motion, the hook, the music, «do not repeat» and where to save are not
+ * in it: changing them never asks for a new montage. Nor is the number of variations: fewer are
+ * fewer of the ones there are, and more are paid for by themselves.
  */
 export function composeKey(setup: InsertsSetup): string {
   const folders = activeGroups(setup.folders)
     .map(group => [group.id, group.description.trim()] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return JSON.stringify([setup.voice?.id ?? null, folders, setup.wish.trim(), setup.variations]);
+  return JSON.stringify([setup.voice?.id ?? null, folders, setup.wish.trim()]);
+}
+
+/** A key as it is made now, from one kept when the number of variations was its fourth part. */
+function composeKeyOf(kept: string): string {
+  try {
+    const parts: unknown = JSON.parse(kept);
+    return Array.isArray(parts) && parts.length === 4 ? JSON.stringify(parts.slice(0, 3)) : kept;
+  } catch {
+    return kept;
+  }
 }
 
 /** The data of a project that has just been made, from the recipe last used in this space. */
@@ -173,7 +188,7 @@ export function readyOf(results: readonly MovieRecord[]): ReadyVideo[] {
 const summaryOf = ({ recipe, voice, composed, docs, results }: InsertsProjectData) => ({
   cover: recipe.voice?.id ?? null,
   // Counted only once there is a montage: before that the one document holds settings.
-  variations: composed !== null || docs.some(isLaid) ? docs.length : 0,
+  variations: composed !== null || docs.some(isLaid) ? Math.min(docs.length, recipe.variations) : 0,
   // Of this video: another one was chosen and is not read yet.
   durationMs: voice && voice.id === recipe.voice?.id ? voice.analysis.durationMs : null,
   ready: readyOf(results)
@@ -512,7 +527,7 @@ export function parseProjectData(value: unknown): InsertsProjectData | null {
   return {
     version: 2,
     recipe: parsedRecipe,
-    composed: isStr(value.composed) ? value.composed : null,
+    composed: isStr(value.composed) ? composeKeyOf(value.composed) : null,
     answer: answer(value.answer),
     voice: parsedVoice,
     facts: Array.isArray(value.facts) ? value.facts.filter(fact) : [],

@@ -323,7 +323,9 @@ export class JobQueue {
   private nextEstimatePriorityOrder = 1;
   private warning: string | null = null;
   private estimateHooks: EstimatorHooks | null = null;
-  private runtimeRecovery: ((error: MediaToolUnavailableError) => void) | null = null;
+  private runtimeRecovery:
+    | ((error: MediaToolUnavailableError, released: { id: string; running: boolean }[]) => void)
+    | null = null;
   private updateState: NonNullable<QueueState['update']> = {
     state: 'none',
     targetBuildId: null
@@ -577,7 +579,13 @@ export class JobQueue {
     return this.power?.throttlingSupported() ?? false;
   }
 
-  attachRuntimeRecovery(handler: (error: MediaToolUnavailableError) => void) {
+  /** `released` are the jobs the failure has just taken out of the running batch. */
+  attachRuntimeRecovery(
+    handler: (
+      error: MediaToolUnavailableError,
+      released: { id: string; running: boolean }[]
+    ) => void
+  ) {
     this.runtimeRecovery = handler;
   }
 
@@ -1068,6 +1076,20 @@ export class JobQueue {
   }
 
   /**
+   * Goes on with compressions an agent that died had accepted, and says how many. They keep
+   * the settings, the images and the file name they were started with: whatever has been
+   * chosen since is for the next ones.
+   */
+  async resume(ids: string[]): Promise<number> {
+    const wanted = new Set(ids);
+    const left = this.jobs
+      .filter(job => wanted.has(job.id) && job.status !== 'completed')
+      .map(job => job.id);
+    if (!left.length || !(await this.startGated(left, true, true))) return 0;
+    return left.filter(id => this.batch?.jobIds.includes(id)).length;
+  }
+
+  /**
    * Compresses videos the person chose in the file manager, and starts them at once.
    *
    * The context-menu item is the whole request — there is no Compress button to press
@@ -1179,7 +1201,7 @@ export class JobQueue {
    * queue happens to be idle, so its jobs join the batch that is already draining instead of
    * being refused like a second press of Compress.
    */
-  private async startGated(ids: string[], joinRunning: boolean) {
+  private async startGated(ids: string[], joinRunning: boolean, resuming = false) {
     // Claimed synchronously, before the first await, so the queue is single-threaded with
     // respect to starting. A caller that arrives while another start is in flight waits for
     // it and then runs the guard below against the state that start actually produced —
@@ -1192,18 +1214,18 @@ export class JobQueue {
     });
     await previous;
     try {
-      return await this.startExclusively(ids, joinRunning);
+      return await this.startExclusively(ids, joinRunning, resuming);
     } finally {
       release();
     }
   }
 
-  private async startExclusively(ids: string[], joinRunning: boolean) {
+  private async startExclusively(ids: string[], joinRunning: boolean, resuming: boolean) {
     // A file can disappear after it was added (or while Soty was closed).
     // There is nothing useful to ask here: quietly forget its card before any
     // output folder or disk-space calculation sees a path that no longer
-    // exists.
-    await this.removeMissingSources();
+    // exists. Not while going on after a crash: its drive may only be late.
+    if (!resuming) await this.removeMissingSources();
     if (
       !this.tools.ffmpeg ||
       !this.tools.ffprobe ||
@@ -1216,10 +1238,11 @@ export class JobQueue {
     const joining = joinRunning && this.batch && !this.batch.finishedAt ? this.batch : null;
     const requested = new Set(ids);
     const rerunnable = this.jobs.filter(job => requested.has(job.id) && this.finished(job));
-    for (const job of rerunnable) await this.resetForRerun(job);
+    for (const job of rerunnable) await this.resetForRerun(job, resuming);
     const jobs = this.jobs.filter(job => requested.has(job.id) && job.status === 'ready');
     if (!jobs.length) return false;
     if (
+      !resuming &&
       jobs.some(job => {
         const embedding = this.settingsFor(job).imageEmbedding;
         return (
@@ -1235,7 +1258,7 @@ export class JobQueue {
     }
 
     for (const job of jobs) {
-      if (imageEmbeddingSelectionError(this.settingsFor(job).imageEmbedding)) {
+      if (!resuming && imageEmbeddingSelectionError(this.settingsFor(job).imageEmbedding)) {
         throw new Error('IMAGE_UNAVAILABLE');
       }
     }
@@ -1257,6 +1280,22 @@ export class JobQueue {
     }[] = [];
     for (const job of jobs) {
       const jobSettings = this.settingsFor(job);
+      if (resuming) {
+        const free = await access(job.outputPath).then(
+          () => false,
+          () => true
+        );
+        const outputPath = free
+          ? job.outputPath
+          : await this.outputPathFor(
+              job.inputPath,
+              job,
+              jobSettings,
+              prepared.map(entry => entry.outputPath)
+            );
+        prepared.push({ job, imageEmbedding: job.imageEmbedding, outputPath });
+        continue;
+      }
       const estimatedEmbedding = job.imageEmbedding;
       const selectedImages = jobSettings.imageEmbedding.enabled
         ? {
@@ -1989,7 +2028,8 @@ export class JobQueue {
     return { warning: null, job };
   }
 
-  private async resetForRerun(job: CompressionJob) {
+  /** @param keep Go on as the job was started instead of taking the current settings. */
+  private async resetForRerun(job: CompressionJob, keep = false) {
     const jobSettings = this.settingsFor(job);
     const previousImages = jobImages(job);
     // Keep what the finished run produced. A repeat that is cancelled before it
@@ -2035,6 +2075,7 @@ export class JobQueue {
     job.startedAt = null;
     job.finishedAt = null;
     job.batchId = null;
+    if (keep) return;
     job.encoding = encodingFromSettings(jobSettings);
     job.imageEmbedding = draftImageEmbedding(jobSettings.imageEmbedding);
     // A repeat must not aim at the file it is repeating: reserve the finished
@@ -2447,9 +2488,12 @@ export class JobQueue {
       await unlink(job.outputPath).catch(() => {});
     }
 
+    // An input that was only being read had not been started by anyone.
+    const released = phase === 'input-analysis' ? [] : [{ id: job.id, running: true }];
     if (this.batch) {
       for (const queued of this.jobs) {
         if (queued.batchId !== this.batch.id || queued.status !== 'queued') continue;
+        released.push({ id: queued.id, running: false });
         this.transition(queued, 'ready');
         queued.batchId = null;
         queued.processingStage = null;
@@ -2460,7 +2504,10 @@ export class JobQueue {
     }
     this.notify();
     try {
-      this.runtimeRecovery?.(error);
+      this.runtimeRecovery?.(
+        error,
+        released.filter(({ id }) => !this.teamJobSettings.has(id))
+      );
     } catch {
       // The persisted recovery marker is sufficient for a later manual launch.
     }

@@ -225,6 +225,9 @@ function copyOf(
   copy.setAttribute('inert', '');
   copy.setAttribute('data-auto-ghost', '');
   copy.classList.add(...classes);
+  // A radio in the page joins every other of its name, and the browser lets one of them be on:
+  // a copy that kept the name took the choice away from the person who had just pressed it.
+  for (const radio of copy.querySelectorAll('input[type="radio"]')) radio.removeAttribute('name');
   // To the fraction of a pixel: `offsetTop` is rounded, and a copy a third of a pixel off its
   // original made every line of text under it step by one when it arrived and again when it
   // left — a jiggle on each press.
@@ -432,6 +435,13 @@ function hold(
   };
   const anchor = copy.offsetParent;
   const check = () => {
+    // The page went and took the copy with it: nothing is left to fade, and in a test the
+    // window itself may be closed by now.
+    if (!copy.isConnected) {
+      timer = null;
+      remove();
+      return;
+    }
     const at = now();
     // The box the copy is placed from is another one now (a look that positions its frame):
     // the copy stands elsewhere than what it covers. A cut is better than a picture out of place.

@@ -34,6 +34,7 @@ import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage } from '../errors';
 import { trashAppliedDespite } from '../explorer/trashTruth';
+import { keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
 import {
   defaultMaterialActionsClient,
   type MaterialActionsClient,
@@ -424,14 +425,11 @@ export function useMaterialActions(input: {
    * an uncertain acknowledgement cannot authorize a replacement request.
    */
   const trash = useCallback(
-    /**
-     * `forever`: a catalog of a space on Soty storage does not wait in the trash — the server
-     * deletes it for good right after (20261227220000). There is nothing to undo, and the toast
-     * said «У кошику» with an Undo that could only fail (click test, 2026-12-05).
-     */
-    async (options?: { forever?: boolean; permanent?: boolean }) => {
+    async (options?: { permanent?: boolean } & Partial<DeletionTold>) => {
       const owner = captureOwner();
       const permanent = Boolean(options?.permanent);
+      // What stayed in the trash although it was to be deleted for good.
+      let kept: string | null = null;
       const code = await run(
         'trash',
         async () => {
@@ -443,17 +441,21 @@ export function useMaterialActions(input: {
             progress: 'indeterminate'
           });
           try {
-            await trashMaterialWithTail({
+            const counts = await trashMaterialWithTail({
               teamId,
               material: tailMaterial,
               client,
               owner,
-              ...(permanent ? { permanent: true } : {})
+              ...(permanent ? { permanent: true, withCatalogs: options?.withCatalogs } : {})
             });
+            if (permanent && keptInTrash(counts)) kept = keptMessage(t, counts, options?.standing);
           } catch (cause) {
             // A timeout whose write went through is a delete, not an error (FR-023).
-            if (!(await trashAppliedDespite(teamId, [tailMaterial.id], cause, { permanent })))
-              throw cause;
+            const applied = await trashAppliedDespite(teamId, [tailMaterial.id], cause, {
+              permanent
+            });
+            if (!applied) throw cause;
+            if (permanent && applied === 'trashed') kept = keptMessage(t, undefined);
           } finally {
             dismiss(progressToast);
           }
@@ -463,11 +465,8 @@ export function useMaterialActions(input: {
       );
       if (code) return code;
       if (!owner.current()) return 'PERMISSION_DENIED';
-      if (options?.forever || options?.permanent)
-        push({
-          tone: 'success',
-          text: t('productCatalogRemovedForever', { name: tailMaterial.name })
-        });
+      if (kept) push({ tone: 'info', text: kept });
+      else if (permanent) push({ tone: 'success', text: t('teamToastDeletedForever') });
       else
         push({
           tone: 'success',

@@ -59,6 +59,11 @@ import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
 import { useGenerateShortcut } from './useGenerateShortcut';
 import { CANCEL_WAKE, cancelPrefix } from './quickCatalogCancel';
+import { useOptionalTeam } from '../TeamContext';
+import { useOptionalToasts } from '../../components/toast';
+import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import { keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import {
   mergeComputerPresence,
   parseComputerPresence,
@@ -467,6 +472,16 @@ export function QuickCatalogs({
    */
   const rowReached = useRef<Map<string, number>>(readReached());
   const [renaming, setRenaming] = useState(false);
+  /** A made catalog about to be deleted, from its own row. */
+  const [trashAsk, setTrashAsk] = useState<{
+    ordinal: number;
+    id: string;
+    name: string;
+    key: string;
+  } | null>(null);
+  const [trashing, setTrashing] = useState(false);
+  const canDelete = useOptionalTeam()?.can('delete') !== false;
+  const toasts = useOptionalToasts();
   const [receipt, setReceipt] = useState<QuickCatalogReceipt | null>(null);
   const [error, setError] = useState<unknown>();
   /** The server has no attempt under the remembered key: it never arrived. */
@@ -609,7 +624,6 @@ export function QuickCatalogs({
   const terminal =
     receipt?.canceled ||
     Boolean(receipt?.rows.every(row => ['ready', 'failed', 'canceled'].includes(rowState(row))));
-  const readyCount = receipt?.rows.filter(row => rowState(row) === 'ready').length ?? 0;
   /** Ready rows that still have a catalog: a deleted one has no name or link to copy. */
   const linkCount =
     receipt?.rows.filter(row => rowState(row) === 'ready' && row.name && row.url).length ?? 0;
@@ -831,15 +845,18 @@ export function QuickCatalogs({
     }
   }
 
-  /** Fence the attempt (R2 spaces), so a late admission is canceled, then forget it. */
+  /** Fence the attempt (R2 spaces), so a late admission makes nothing more, then forget it. */
   function cancelAttempt() {
     if (attempt) localStorage.setItem(cancelPrefix(teamId, actorId) + attempt, '1');
     // When people cancel a quick batch, and how far it was (096): a flow without a launch id.
     if (attempt) launchAction({ flowId: attempt }, 'cancel', 'success');
     // What this computer is making for the batch stops now, not after its 5–90 s run (096).
+    // Only for the rows still being made: a ready catalog stays and keeps what it has.
     stopVariantRuns(
       teamId,
-      (receipt?.rows ?? []).flatMap(row => (row.videoSets ?? []).map(set => set.setId)),
+      (receipt?.rows ?? [])
+        .filter(row => rowState(row) === 'pending' || rowState(row) === 'running')
+        .flatMap(row => (row.videoSets ?? []).map(set => set.setId)),
       variantOwner
     );
     window.dispatchEvent(new Event(CANCEL_WAKE));
@@ -998,6 +1015,77 @@ export function QuickCatalogs({
     }
   }
 
+  /** The batch as the server has it now; a finished one is no longer polled. */
+  async function rereadBatch(key: string) {
+    const refreshed = await quickCatalogApi.read(teamId, key).catch(() => null);
+    if (currentAttempt.current === key && refreshed) setReceipt(refreshed);
+  }
+
+  /**
+   * A made catalog goes to the trash as any material does — never `cancelRow`, which belongs
+   * to what is not made yet — so the toast can bring it back with the same link.
+   */
+  async function trashReady(permanent: boolean, told: DeletionTold) {
+    if (!attempt || !trashAsk || trashing) return;
+    const key = attempt;
+    const ask = trashAsk;
+    setTrashing(true);
+    setError(undefined);
+    try {
+      const result = await teamApi.trashMaterial({
+        teamId,
+        materialId: ask.id,
+        idempotencyKey: ask.key,
+        ...(permanent ? { permanent: true, withCatalogs: told.withCatalogs } : {})
+      });
+      requireCompletedFileOperation(result);
+      trackMaterialAction({ action: 'trash', surface: 'inline', count: 1, teamId });
+      // Shown as deleted at once; the read below says the same.
+      if (currentAttempt.current === key)
+        setReceipt(current =>
+          current
+            ? {
+                ...current,
+                rows: current.rows.map(row =>
+                  row.ordinal === ask.ordinal ? { ...row, name: null, url: null } : row
+                )
+              }
+            : current
+        );
+      if (permanent) {
+        toasts?.push(
+          keptInTrash(result.deletion)
+            ? { tone: 'info', text: keptMessage(t, result.deletion, told.standing) }
+            : { tone: 'success', text: t('teamToastDeletedForever') }
+        );
+      } else {
+        const restoreKey = crypto.randomUUID();
+        toasts?.push({
+          tone: 'success',
+          text: t('teamToastDeleted'),
+          action: {
+            label: t('teamUndo'),
+            run: () =>
+              void teamApi
+                .restoreMaterial({ teamId, materialId: ask.id, idempotencyKey: restoreKey })
+                .then(async restored => {
+                  requireCompletedFileOperation(restored);
+                  toasts.push({ tone: 'success', text: t('teamToastRestored') });
+                  await rereadBatch(key);
+                })
+                .catch(cause => toasts.push({ tone: 'error', text: teamErrorMessageFor(cause, t) }))
+          }
+        });
+      }
+      await rereadBatch(key);
+    } catch (cause) {
+      if (currentAttempt.current === key) setError(cause);
+    } finally {
+      setTrashing(false);
+      setTrashAsk(null);
+    }
+  }
+
   async function saveName() {
     if (!attempt || !rename || !rename.name.trim() || renaming) return;
     setRenaming(true);
@@ -1081,7 +1169,7 @@ export function QuickCatalogs({
                   closeWindow();
                 }}
               >
-                {readyCount > 0 ? t('quickCatalogCancelAll', { count: readyCount }) : t('cancel')}
+                {t('cancel')}
               </Button>
             )}
             {/* Done too: links copied, the way out is plain, not only «another batch». */}
@@ -1190,6 +1278,7 @@ export function QuickCatalogs({
                       key={row.ordinal}
                       className="quick-catalog-result"
                       data-state={state}
+                      data-deleted={deleted || undefined}
                       data-work-motion={progress?.motion}
                       aria-busy={progress && !waitsComputer ? true : undefined}
                       style={
@@ -1203,7 +1292,9 @@ export function QuickCatalogs({
                         {deleted && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-ink-muted">{t('quickCatalogDeleted')}</span>
+                            <span className="quick-catalog-row-deleted text-ink-muted">
+                              {t('quickCatalogDeleted')}
+                            </span>
                           </>
                         )}
                         {name && (
@@ -1388,15 +1479,35 @@ export function QuickCatalogs({
                               />
                             </IconButton>
                           )}
-                        {isR2Space(teamId) && !receipt.canceled && state !== 'canceled' && (
-                          <IconButton
-                            size="sm"
-                            label={t('quickCatalogRemoveRow', { number: row.ordinal })}
-                            onClick={() => void cancelRow(row.ordinal)}
-                          >
-                            <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                          </IconButton>
-                        )}
+                        {isR2Space(teamId) &&
+                          !receipt.canceled &&
+                          state !== 'canceled' &&
+                          // A made catalog is deleted like any other, by who may delete.
+                          // A deleted one has nothing left to trash: its bin takes the row away.
+                          (state !== 'ready' || deleted || (canDelete && row.catalogId)) && (
+                            <IconButton
+                              size="sm"
+                              label={t('quickCatalogRemoveRow', { number: row.ordinal })}
+                              disabled={trashing}
+                              onClick={() => {
+                                if (state !== 'ready' || deleted)
+                                  return void cancelRow(row.ordinal);
+                                setRename(null);
+                                setTrashAsk({
+                                  ordinal: row.ordinal,
+                                  id: row.catalogId!,
+                                  name: row.name!,
+                                  key: crypto.randomUUID()
+                                });
+                              }}
+                            >
+                              <Trash2
+                                size={ICON_SIZE}
+                                strokeWidth={ICON_STROKE}
+                                aria-hidden="true"
+                              />
+                            </IconButton>
+                          )}
                       </div>
                     </li>
                   );
@@ -1738,6 +1849,17 @@ export function QuickCatalogs({
           </>
         )}
       </div>
+      {trashAsk && (
+        <DeleteItemsDialog
+          nested
+          teamId={teamId}
+          ids={[trashAsk.id]}
+          names={[trashAsk.name]}
+          busy={trashing}
+          onCancel={() => setTrashAsk(null)}
+          onConfirm={(permanent, told) => void trashReady(permanent, told)}
+        />
+      )}
     </Modal>
   );
 }

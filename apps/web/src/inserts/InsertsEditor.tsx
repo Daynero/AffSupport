@@ -20,6 +20,7 @@ import {
 } from '@video-compressor/shared';
 import { Clapperboard } from 'lucide-react';
 import { useAgentStatus } from '../AgentContext';
+import { useAiWithheld } from '../credits/access';
 import { useToasts } from '../components/toast';
 import { Button } from '../components/ui/index';
 import { useI18n } from '../i18n';
@@ -89,6 +90,7 @@ export function InsertsEditor({
   close
 }: InsertsEditorProps) {
   const replacing = mode === REINSERT_TOOL;
+  const withheld = useAiWithheld();
   const guide = useKnowledgeAnchor(replacing ? 'studio-reinsert' : 'studio-inserts');
   const { t } = useI18n();
   const { push } = useToasts();
@@ -120,7 +122,8 @@ export function InsertsEditor({
     docs: data.docs,
     blank,
     composed: data.composed !== null,
-    index: data.variation
+    index: data.variation,
+    count: setup.variations
   });
   const { answer, at } = data;
   const untouched = data.composed === null && !data.docs.some(isLaid);
@@ -184,6 +187,7 @@ export function InsertsEditor({
     montage,
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
     composed: answer && data.composed,
+    at,
     onComposed: made => update({ data: made }),
     flow,
     mode,
@@ -260,6 +264,12 @@ export function InsertsEditor({
   // «Again» is for a montage that was paid for. The free fill of a replaced video also keeps a
   // `composed` (FILLED) and puts inserts on the timeline, but «by the words» was not done yet.
   const made = replacing ? data.composed !== null && data.composed !== FILLED : begun;
+  // Without a bought space nothing is composed and the old inserts are not looked for: the clips
+  // are laid by hand, in both modes, and what comes of it is exported as any montage is.
+  const byHand = withheld && !begun && voiceId !== null;
+  const assisted = !withheld || answer !== null || found !== null;
+  // A paid search that is not offered asks for nothing; a free one still says what it needs.
+  const aside = withheld && finding.price !== 0;
   const foot = {
     recipe,
     reading,
@@ -267,7 +277,7 @@ export function InsertsEditor({
     made,
     agent: <AgentNote />,
     mode,
-    ...(replacing ? { finding } : {})
+    ...(replacing ? { finding: aside ? { ...finding, needsAgent: false } : finding } : {})
   };
   // Where the captions may not carry over whole, in the video's own time.
   const doubts = useMemo(
@@ -313,14 +323,29 @@ export function InsertsEditor({
           hooks: library.hooks,
           music: library.music,
           hooksTitle: setup.hook.folder?.name ?? t('insertsHook'),
-          loading: reading.clips === 'running'
+          loading: reading.clips === 'running',
+          empty: setup.folders.length === 0 && (
+            <Button block variant="soft" onClick={() => pick('folder')}>
+              {t('insertsAddFolder')}
+            </Button>
+          )
         }}
         hookGapMs={Math.round(setup.timing.leadInSeconds * 1000)}
-        places={data.composed === null ? plan.places : null}
+        zoom={setup.zoom}
+        places={data.composed === null && assisted ? plan.places : null}
         panel={{
           label: t('insertsLaneInserts'),
           icon: Clapperboard,
-          content: <RecipePanel {...foot} library={media} onPick={pick} />,
+          content: toClips => (
+            <RecipePanel
+              {...foot}
+              library={media}
+              onPick={pick}
+              assisted={assisted}
+              laid={montage.kept.length}
+              onLay={byHand ? toClips : null}
+            />
+          ),
           foot: <RecipeFoot {...foot} />
         }}
         start={
@@ -346,7 +371,7 @@ export function InsertsEditor({
             flow={flow}
             doing={doing}
             shown={shown}
-            disabled={!analysis || !montage.made || (replacing && !found)}
+            disabled={!analysis || !montage.made}
             quiet={!begun}
             agent={agentReady ? null : <AgentNote />}
             onPickFolder={() => setPicking('destination')}

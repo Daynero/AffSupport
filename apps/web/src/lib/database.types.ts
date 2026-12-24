@@ -8824,6 +8824,10 @@ export type GeneratedDatabase = {
         Args: { p_team: string; p_attempt_key: string; p_expected_actor: string };
         Returns: Json;
       };
+      cancel_quick_catalog_unfinished: {
+        Args: { p_team: string; p_attempt_key: string; p_expected_actor: string };
+        Returns: Json;
+      };
       cancel_launch_batch: {
         Args: { p_cancel_key: string; p_expected_actor: string; p_key: string; p_team: string };
         Returns: Json;

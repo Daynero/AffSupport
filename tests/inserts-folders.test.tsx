@@ -96,6 +96,9 @@ function Recipe({
       made={false}
       agent={null}
       library={library}
+      assisted
+      laid={1}
+      onLay={null}
       onPick={what => {
         if (what === 'folder') recipe.addFolder({ id: 'root-1', name: 'Вставки' });
       }}

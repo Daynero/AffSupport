@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../i18n';
 import { prefersReducedMotion } from '../lib/navigation';
-import { DROP_KINDS, heldFiles, type DropTool } from './drop-kinds';
+import { heldFiles, kindOf, type DropKind, type DropTool } from './drop-kinds';
 import { flyTo, runWave, stretchFrame, type Point } from './page-drop-motion';
 import { useToolActive } from './tool-active';
 import '../styles/page-drop.lazy.css';
@@ -12,8 +12,31 @@ import '../styles/page-drop.lazy.css';
 const LOST_DRAG_MS = 700;
 const REFUSAL_MS = 2200;
 
-/** A dialog on screen owns the window: a file dropped past it goes nowhere. */
-const dialogOpen = () => document.querySelector('[aria-modal="true"], dialog[open]') !== null;
+const DIALOG = '[aria-modal="true"], dialog[open]';
+
+/**
+ * A dialog on screen owns the window: a file dropped past it goes nowhere. The zone inside the
+ * top dialog is that dialog's own (they are laid into the page in the order they open).
+ */
+const dialogOpen = (zone: Element | null) => {
+  const top = [...document.querySelectorAll(DIALOG)].at(-1);
+  return top !== undefined && !top.contains(zone);
+};
+
+/**
+ * Events a covered zone has only kept from opening the file in the browser. The page under a
+ * dialog may hold a zone of its own, which hears the drop first: without this the dialog's zone
+ * would read the prevented event as already taken, and the files would be gone without a word.
+ */
+const guarded = new WeakSet<Event>();
+/** Prevents the browser's own answer. True when a place of its own has taken the event before. */
+const claim = (event: DragEvent, zone: Element | null) => {
+  const taken = event.defaultPrevented && !guarded.has(event);
+  event.preventDefault();
+  if (!taken && dialogOpen(zone)) guarded.add(event);
+  else guarded.delete(event);
+  return taken;
+};
 
 type Shown = { count: number; refused: boolean } | null;
 
@@ -30,14 +53,17 @@ export function PageDrop({
   disabled,
   take
 }: {
-  tool: DropTool;
+  tool: DropTool | DropKind;
   disabled: boolean;
-  /** Handles the drop, in its event. False when nothing in it fits the tool. */
-  take: (data: DataTransfer) => boolean;
+  /**
+   * Handles the drop, in its event. False when nothing in it fits the tool; undefined when
+   * nothing was taken and the tool has said why in words of its own.
+   */
+  take: (data: DataTransfer) => boolean | undefined;
 }) {
   const { t, language } = useI18n();
   const active = useToolActive();
-  const kind = DROP_KINDS[tool];
+  const kind = kindOf(tool);
   const [shown, setShown] = useState<Shown>(null);
   // What was last said stays readable while the effect fades out.
   const [said, setSaid] = useState<NonNullable<Shown>>({ count: 0, refused: false });
@@ -85,9 +111,8 @@ export function PageDrop({
     const onEnter = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
       depth += 1;
-      if (event.defaultPrevented) return;
-      event.preventDefault();
-      if (!live.current.disabled && !dialogOpen()) look(event);
+      if (claim(event, anchor.current)) return;
+      if (!live.current.disabled && !dialogOpen(anchor.current)) look(event);
     };
     const onLeave = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
@@ -96,10 +121,9 @@ export function PageDrop({
     };
     const onOver = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
-      const taken = event.defaultPrevented;
-      event.preventDefault();
+      const taken = claim(event, anchor.current);
       if (taken) hide();
-      else if (live.current.disabled || dialogOpen()) {
+      else if (live.current.disabled || dialogOpen(anchor.current)) {
         if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
         return hide();
       } else {
@@ -111,14 +135,16 @@ export function PageDrop({
     };
     const onDrop = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
-      const taken = event.defaultPrevented;
-      event.preventDefault();
+      const taken = claim(event, anchor.current);
       end();
-      if (taken || live.current.disabled || dialogOpen() || !event.dataTransfer) return;
+      if (taken || live.current.disabled || dialogOpen(anchor.current) || !event.dataTransfer)
+        return;
       pointer.current = { x: event.clientX, y: event.clientY };
-      if (live.current.take(event.dataTransfer)) {
+      const took = live.current.take(event.dataTransfer);
+      if (took === undefined) return;
+      if (took) {
         if (prefersReducedMotion()) return;
-        const page = anchor.current?.closest('main, .lv-viewer') ?? null;
+        const page = anchor.current?.closest(`main, .lv-viewer, ${DIALOG}`) ?? null;
         flyTo(page?.querySelector('[data-file-list]') ?? page, pointer.current);
         return;
       }
@@ -190,6 +216,7 @@ export function PageDrop({
 
   const Icon = said.refused ? TriangleAlert : kind.icon;
   const count = !said.refused && said.count > 0 && kind.count?.(language, said.count);
+  const overDialog = Boolean(anchor.current?.closest(DIALOG));
   // Rendered to a string there is no page to cover.
   if (typeof document === 'undefined') return null;
   return (
@@ -198,7 +225,7 @@ export function PageDrop({
       {createPortal(
         <>
           <div
-            className={`page-drop ${on ? 'is-on' : ''} ${said.refused ? 'is-refused' : ''}`}
+            className={`page-drop ${on ? 'is-on' : ''} ${said.refused ? 'is-refused' : ''} ${overDialog ? 'is-over-dialog' : ''}`}
             aria-hidden="true"
           >
             <canvas ref={canvas} />
