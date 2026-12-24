@@ -82,7 +82,7 @@ export const TEAM_SEAT_ERROR_CODES = ['HELPER_NOT_ADMIN'] as const;
 
 /**
  * 099, team auto-expansion — a seat the owner's budget does not let through, and one that waits for
- * the owner's payment. Seeded by 20270324050000_team_expansion_error_codes.sql.
+ * the owner's payment. Seeded by 20270324110000_team_expansion_error_codes.sql.
  */
 export const TEAM_EXPANSION_ERROR_CODES = ['SEATS_BUDGET', 'SEAT_AWAITS_PAYMENT'] as const;
 

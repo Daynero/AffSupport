@@ -1626,7 +1626,6 @@ export const en = {
   // from "Soty is running and the browser will not let me look", and it is the
   // second one whenever someone has the app open on another tab. Claiming the
   // app is off sends people to download one they already have.
-  agentNotRunning: 'Soty not connected',
   agentReady: 'Soty found',
   agentUpdateRequired: 'Soty update required',
   webUpdateRequired: 'Page update required',
@@ -6358,6 +6357,9 @@ export const en = {
   studioShort: 'Short by · {count}',
   studioUnsaved: 'Not saved · retry',
   studioNew: 'New project',
+  studioCreate: 'Create',
+  studioLanding: 'Landing page',
+  studioLandingEmpty: 'Your landing pages will be here',
   studioSpace: 'To workspace',
   studioLocal: 'To computer',
   studioPrepare: 'Preparing',
@@ -6420,6 +6422,7 @@ export const en = {
   studioUnreachable: 'Could not open the project',
   studioBeside: 'The project was changed in two places. The other version is “{name}”',
   studioShelfProjects: 'Projects',
+  studioShelfWork: 'Projects',
   studioShelfReady: 'Finished videos',
   studioFind: 'Find by name',
   studioRename: 'Rename',
@@ -6650,7 +6653,7 @@ export const en = {
   knowledgePlaceStudio: 'Studio',
   knowledgePlaceStudioPath: 'Space → Studio',
   knowledgePlaceStudioSummary:
-    'Editing from your own videos. «New montage» — auto inserts or replaced inserts. Finished videos wait on the shelf.',
+    'Editing from your own videos: auto inserts or replaced inserts. Finished videos wait on the shelf.',
   knowledgePlaceStudioInserts: 'Auto inserts',
   knowledgePlaceStudioInsertsPath: 'Studio → Auto inserts',
   knowledgePlaceStudioInsertsSummary:
@@ -6716,7 +6719,7 @@ export const en = {
   landingEditorNoSpace: 'Not enough space on the disk',
   landingEditorRevealFailed: 'The folder could not be opened',
   landingEditorPartLeft: 'Some of the text was not translated',
-  landingEditorLeave: 'Another landing',
+  landingEditorLeave: 'To the Studio',
   landingEditorLeaveTitle: 'Leave without saving?',
   landingEditorLeaveBody: 'The latest changes are not on your computer yet. They will be lost.',
   landingEditorLeaveAnyway: 'Leave',

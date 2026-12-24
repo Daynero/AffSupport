@@ -1613,7 +1613,6 @@ export const uk: Record<keyof typeof en, string> = {
   sotyPillConnected: 'Soty {version} підключено',
   sotyPillUpdating: 'Soty оновлюється',
   agentDisconnected: 'Soty від’єднано',
-  agentNotRunning: 'Soty не підключено',
   agentReady: 'Soty знайдено',
   agentUpdateRequired: 'Потрібне оновлення Soty',
   webUpdateRequired: 'Потрібне оновлення сторінки',
@@ -2670,7 +2669,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamMemberRemoveDescription: '{name} втратить доступ до цього простору.',
   teamMemberRemoveAction: 'Вилучити',
   teamMemberExternalDriveWarning:
-    'Прямий доступ до Google Drive керується окремо й може залишитися після видалення з Soty.',
+    'Прямий доступ до Google Drive керується окремо й може залишитися після вилучення з Soty.',
   teamMemberActionsFor: 'Ще для {name}',
   teamOwnershipTransferTitle: 'Передати володіння простором',
   teamOwnershipTransferDescription:
@@ -6326,6 +6325,9 @@ export const uk: Record<keyof typeof en, string> = {
   studioShort: 'Бракує · {count}',
   studioUnsaved: 'Не збережено · повторити',
   studioNew: 'Новий монтаж',
+  studioCreate: 'Створити',
+  studioLanding: 'Лендінг',
+  studioLandingEmpty: 'Тут будуть ваші лендінги',
   studioSpace: 'У простір',
   studioLocal: 'На комп’ютер',
   studioPrepare: 'Підготовка',
@@ -6389,6 +6391,7 @@ export const uk: Record<keyof typeof en, string> = {
   studioUnreachable: 'Не вдалося відкрити монтаж',
   studioBeside: 'Монтаж змінено у двох місцях. Друга версія — «{name}»',
   studioShelfProjects: 'Монтажі',
+  studioShelfWork: 'Проєкти',
   studioShelfReady: 'Готові відео',
   studioFind: 'Знайти за назвою',
   studioRename: 'Перейменувати',
@@ -6619,7 +6622,7 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceStudio: 'Студія',
   knowledgePlaceStudioPath: 'Простір → Студія',
   knowledgePlaceStudioSummary:
-    'Монтаж із ваших відео. «Новий монтаж» — авто-вставки або заміна вставок. Готові ролики — на полиці.',
+    'Монтаж із ваших відео: авто-вставки або заміна вставок. Готові ролики — на полиці.',
   knowledgePlaceStudioInserts: 'Авто-вставки',
   knowledgePlaceStudioInsertsPath: 'Студія → Авто-вставки',
   knowledgePlaceStudioInsertsSummary:
@@ -6683,7 +6686,7 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorNoSpace: 'На диску не вистачає місця',
   landingEditorRevealFailed: 'Не вдалося відкрити папку',
   landingEditorPartLeft: 'Частина тексту не переклалася',
-  landingEditorLeave: 'Інший лендінг',
+  landingEditorLeave: 'До Студії',
   landingEditorLeaveTitle: 'Вийти без збереження?',
   landingEditorLeaveBody: 'Останні зміни ще не збережено на комп’ютері. Вони зникнуть.',
   landingEditorLeaveAnyway: 'Вийти',

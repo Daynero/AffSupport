@@ -6,11 +6,20 @@ import {
   ListTodo,
   MoreHorizontal,
   Pencil,
+  PenLine,
   Plus,
   Rocket,
   Trash2
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode
+} from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { useTeam } from '../team/TeamContext';
 import {
@@ -32,9 +41,12 @@ import {
 } from '../components/ui/index';
 import { formatMoment } from '../format';
 import { useI18n } from '../i18n';
+import { askToUnlock, isLocked } from '../lib/feature-flags';
+import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
 import { internalLink, navigateTo, plainClick } from '../lib/navigation';
 import { buildTeamRoute } from '../team/routes';
 import { useStudioPercent } from './activity';
+import type { LandingCard } from './landings';
 import { useFacts, useFactsOf, useTile } from './media/hooks';
 import type { MediaLibrary } from './montage/types';
 import { readyShelf, type ReadyEntry } from './project/store';
@@ -52,6 +64,7 @@ export type VideoViewer = ComponentType<{
 /** Cards from which a search box is worth having. */
 export const SEARCH_FROM = 9;
 export type Shelf = 'projects' | 'ready';
+const NO_LANDINGS: readonly LandingCard[] = [];
 
 /**
  * The Studio's home: the person's projects as a quiet grid of frames, newest first, the way a
@@ -67,6 +80,14 @@ interface HomeProps {
   Viewer: VideoViewer;
   /** Null while the list is being read. */
   projects: readonly StudioProjectSummary[] | null;
+  /** The landing editor's part of the home; absent in a build without the editor. */
+  landings?:
+    | {
+        items: readonly LandingCard[];
+        href: (id: string) => string;
+        onCreate: () => void;
+      }
+    | undefined;
   /** The list could not be read: no word from the server, or no storage in the browser. */
   failed: boolean;
   media: MediaLibrary;
@@ -104,7 +125,8 @@ export function StudioHome({
   onDuplicate,
   onCreateTask,
   onRemove,
-  onRetry
+  onRetry,
+  landings
 }: HomeProps) {
   const { t } = useI18n();
   const percents = useStudioPercent(teamId);
@@ -113,7 +135,21 @@ export function StudioHome({
   const [query, setQuery] = useState('');
   const [previewing, setPreviewing] = useState<ReadyEntry | null>(null);
   const toolsAnchor = useRef<HTMLDivElement>(null);
-  const single = tools.length === 1 ? tools[0] : null;
+
+  // Soty answers after the montages are drawn: what it adds makes room by moving them there.
+  const given = landings?.items ?? NO_LANDINGS;
+  const [recent, setRecent] = useState(given);
+  const grid = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (given === recent) return;
+    rememberPlaces(grid.current, '.studio-project');
+    setRecent(given);
+  }, [given, recent]);
+  useLayoutEffect(() => {
+    moveFromPlaces(grid.current);
+  }, [recent]);
+  // The ones that were there when the home was opened do not arrive.
+  const [known] = useState(() => new Set(given.map(one => one.id)));
 
   const everyReady = useMemo(() => readyShelf(projects ?? []), [projects]);
   const readyIds = useMemo(() => everyReady.map(video => video.id), [everyReady]);
@@ -138,16 +174,35 @@ export function StudioHome({
     () => filterBySearchQuery(projects ?? [], query, item => [item.name]).items,
     [projects, query]
   );
-  const shownCount = current === 'ready' ? shownReady.length : shownProjects.length;
-  const total = current === 'ready' ? ready.length : (projects?.length ?? 0);
+  const shownLandings = useMemo(
+    () => filterBySearchQuery(recent, query, item => [item.name]).items,
+    [recent, query]
+  );
+  const shownCount =
+    current === 'ready' ? shownReady.length : shownProjects.length + shownLandings.length;
+  const total = current === 'ready' ? ready.length : (projects?.length ?? 0) + recent.length;
 
+  // What can be started here: a montage in one of the tools, or a landing.
+  const starts = [
+    ...tools.map(tool => ({
+      id: tool.id,
+      label: t(tool.title),
+      icon: tool.icon,
+      run: () => askToUnlock('studio', () => onCreate(tool))
+    })),
+    ...(landings
+      ? [{ id: 'landing', label: t('studioLanding'), icon: PenLine, run: landings.onCreate }]
+      : [])
+  ];
+  const single = starts.length === 1 ? starts[0] : null;
+  const startLabel = t(landings ? 'studioCreate' : 'studioNew');
   const newButton = single ? (
     <Button
       variant="primary"
       leading={<Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-      onClick={() => onCreate(single)}
+      onClick={single.run}
     >
-      {t('studioNew')}
+      {startLabel}
     </Button>
   ) : (
     <div ref={toolsAnchor} className="studio-home-new">
@@ -158,18 +213,18 @@ export function StudioHome({
         aria-expanded={toolsOpen}
         onClick={() => setToolsOpen(open => !open)}
       >
-        {t('studioNew')}
+        {startLabel}
       </Button>
       <DropdownMenu
         open={toolsOpen}
         onClose={() => setToolsOpen(false)}
         anchor={toolsAnchor}
-        label={t('studioNew')}
-        items={tools.map(tool => ({
-          id: tool.id,
-          label: t(tool.title),
-          icon: <tool.icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: () => onCreate(tool)
+        label={startLabel}
+        items={starts.map(start => ({
+          id: start.id,
+          label: start.label,
+          icon: <start.icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+          onSelect: start.run
         }))}
       />
     </div>
@@ -186,11 +241,11 @@ export function StudioHome({
       </div>
     );
 
-  if (projects && projects.length === 0)
+  if (projects && projects.length === 0 && recent.length === 0 && given.length === 0)
     return (
       <EmptyState
         icon={<Film size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-        title={t('studioHomeEmpty')}
+        title={t(tools.length ? 'studioHomeEmpty' : 'studioLandingEmpty')}
         action={newButton}
       />
     );
@@ -209,7 +264,11 @@ export function StudioHome({
               label={t('studioTitle')}
               value={current}
               options={[
-                { value: 'projects', label: t('studioShelfProjects') },
+                // With landings beside them it is not a shelf of montages alone.
+                {
+                  value: 'projects',
+                  label: t(recent.length ? 'studioShelfWork' : 'studioShelfProjects')
+                },
                 { value: 'ready', label: t('studioShelfReady') }
               ]}
               onChange={next => {
@@ -258,22 +317,40 @@ export function StudioHome({
           ))}
         </ul>
       ) : (
-        <ul className="studio-projects">
-          {shownProjects.map(project => (
-            <ProjectCard
-              key={project.id}
-              project={project}
-              tool={toolOf(project)}
-              media={media}
-              working={work.get(project.id) ?? ''}
-              percent={percents.get(project.id) ?? null}
-              href={routeFor(project.tool, project.id)}
-              onRename={name => onRename(project, name)}
-              onDuplicate={() => onDuplicate(project)}
-              onCreateTask={onCreateTask && (() => onCreateTask(project))}
-              onRemove={() => setRemoving(project)}
-            />
-          ))}
+        <ul ref={grid} className="studio-projects">
+          {[
+            ...shownProjects.map(project => ({
+              at: project.updatedAt,
+              card: (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  tool={toolOf(project)}
+                  media={media}
+                  working={work.get(project.id) ?? ''}
+                  percent={percents.get(project.id) ?? null}
+                  href={routeFor(project.tool, project.id)}
+                  onRename={name => onRename(project, name)}
+                  onDuplicate={() => onDuplicate(project)}
+                  onCreateTask={onCreateTask && (() => onCreateTask(project))}
+                  onRemove={() => setRemoving(project)}
+                />
+              )
+            })),
+            ...shownLandings.map(landing => ({
+              at: Date.parse(landing.openedAt) || 0,
+              card: (
+                <RecentLandingCard
+                  key={landing.id}
+                  landing={landing}
+                  href={landings!.href(landing.id)}
+                  arrived={!known.has(landing.id)}
+                />
+              )
+            }))
+          ]
+            .sort((one, other) => other.at - one.at)
+            .map(entry => entry.card)}
         </ul>
       )}
       {previewing && (
@@ -307,16 +384,22 @@ function Card({
   main,
   meta,
   menuLabel,
-  items
+  items,
+  kind,
+  arrived
 }: {
+  /** A landing's picture is a page: it is shown from its top. */
+  kind?: 'landing';
+  /** It came after the home was drawn. */
+  arrived?: boolean;
   picture: string | null;
   fallback: ReactNode;
   length: number | null;
   /** The name: the link that is the card, or the field it is being renamed in. */
   main: ReactNode;
   meta: ReactNode;
-  menuLabel: string;
-  items: MenuEntry[];
+  menuLabel?: string;
+  items?: MenuEntry[];
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
@@ -324,9 +407,11 @@ function Card({
   return (
     <li
       className="studio-project"
+      data-kind={kind}
+      data-arrived={arrived || undefined}
       onContextMenu={event => {
         // The field a name is typed in has the browser's own menu, with «Paste».
-        if (event.target instanceof HTMLInputElement) return;
+        if (!items || event.target instanceof HTMLInputElement) return;
         event.preventDefault();
         setMenuAt({ x: event.clientX, y: event.clientY });
       }}
@@ -339,27 +424,34 @@ function Card({
         {main}
         <span className="studio-project-meta">{meta}</span>
       </div>
-      <div ref={anchor} className="studio-project-actions">
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label={menuLabel}
-          title=""
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen(open => !open)}
-        >
-          <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
-        <DropdownMenu
-          open={menuOpen}
-          onClose={() => setMenuOpen(false)}
-          anchor={anchor}
-          label={menuLabel}
-          items={items}
-        />
-        <ContextMenu at={menuAt} onClose={() => setMenuAt(null)} label={menuLabel} items={items} />
-      </div>
+      {items && menuLabel && (
+        <div ref={anchor} className="studio-project-actions">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={menuLabel}
+            title=""
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(open => !open)}
+          >
+            <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+          <DropdownMenu
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            anchor={anchor}
+            label={menuLabel}
+            items={items}
+          />
+          <ContextMenu
+            at={menuAt}
+            onClose={() => setMenuAt(null)}
+            label={menuLabel}
+            items={items}
+          />
+        </div>
+      )}
     </li>
   );
 }
@@ -415,6 +507,39 @@ function RenameField({
   );
 }
 
+/** A landing opened here before: its page and its name. Soty keeps it; nothing is done to it here. */
+function RecentLandingCard({
+  landing,
+  href,
+  arrived
+}: {
+  landing: LandingCard;
+  href: string;
+  arrived: boolean;
+}) {
+  const { t, language } = useI18n();
+  return (
+    <Card
+      kind="landing"
+      arrived={arrived}
+      picture={landing.picture}
+      fallback={<PenLine size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+      length={null}
+      main={
+        <Link
+          className="studio-project-link"
+          aria-label={landing.name}
+          href={href}
+          onClick={event => internalLink(event, href)}
+        >
+          {cardName(landing.name)}
+        </Link>
+      }
+      meta={`${t('studioLanding')} · ${formatMoment(Date.parse(landing.openedAt) || 0, language)}`}
+    />
+  );
+}
+
 function ProjectCard({
   project,
   tool,
@@ -465,7 +590,11 @@ function ProjectCard({
             className="studio-project-link"
             aria-label={project.name}
             href={href}
-            onClick={event => internalLink(event, href)}
+            onClick={event => {
+              if (!isLocked('studio') || !plainClick(event)) return internalLink(event, href);
+              event.preventDefault();
+              askToUnlock('studio', () => navigateTo(href));
+            }}
           >
             {cardName(project.name)}
           </Link>

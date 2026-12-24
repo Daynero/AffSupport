@@ -14,7 +14,7 @@ vi.mock('../apps/web/src/AgentContext', () => ({
 }));
 vi.mock('../apps/web/src/landing-editor/StartScreen', () => ({
   StartScreen: ({ onOpen }: { onOpen: (view: unknown) => void }) => (
-    <button onClick={() => onOpen({ id: 'p1' })}>open</button>
+    <button onClick={() => onOpen({ id: 'p1', name: 'p1', pages: [] })}>open</button>
   )
 }));
 vi.mock('../apps/web/src/landing-editor/LandingEditor', async () => {
@@ -32,11 +32,19 @@ import LandingEditorPage from '../apps/web/src/landing-editor/LandingEditorPage'
 
 afterEach(cleanup);
 
+/** The Studio's part: it gives the editor the id the address has. */
+function InStudio() {
+  const [project, setProject] = React.useState<string | null>(null);
+  return (
+    <LandingEditorPage teamId="space-1" project={project} onOpen={setProject} onLeave={() => {}} />
+  );
+}
+
 describe('a failure in the landing editor', () => {
-  it('is shown by the toasts of the space the editor is a tab of', async () => {
+  it('is shown by the toasts of the space the editor is in', async () => {
     const { container } = render(
       <ToastProvider>
-        <LandingEditorPage teamId="space-1" />
+        <InStudio />
       </ToastProvider>
     );
     fireEvent.click(screen.getByText('open'));

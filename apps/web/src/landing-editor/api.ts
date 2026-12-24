@@ -29,11 +29,18 @@ function fileForm(file: File): FormData {
 export const recentProjects = async (): Promise<LandingRecentProject[]> =>
   (await request<{ projects: LandingRecentProject[] }>(`${ROOT}/recent`)).projects;
 
-export const openArchive = (file: File) =>
-  uploadForm<LandingProjectView>(`${ROOT}/projects/open/upload`, fileForm(file));
+let opened = 0;
+/** How many times a landing was asked for: a close that waited is dropped after another one. */
+export const openings = () => opened;
+
+export const openArchive = (file: File) => {
+  opened += 1;
+  return uploadForm<LandingProjectView>(`${ROOT}/projects/open/upload`, fileForm(file));
+};
 
 /** The system's own picker; null when the person closed it. */
 export async function pickLanding(kind: 'zip' | 'folder'): Promise<LandingProjectView | null> {
+  opened += 1;
   const answer = await requestBody<LandingProjectView | { canceled: true }>(
     `${ROOT}/projects/open/select`,
     { kind }
@@ -41,8 +48,10 @@ export async function pickLanding(kind: 'zip' | 'folder'): Promise<LandingProjec
   return 'canceled' in answer ? null : answer;
 }
 
-export const openRecent = (id: string) =>
-  requestBody<LandingProjectView>(`${ROOT}/projects/open/recent`, { id });
+export const openRecent = (id: string) => {
+  opened += 1;
+  return requestBody<LandingProjectView>(`${ROOT}/projects/open/recent`, { id });
+};
 
 export const closeProject = (id: string) => request<{ ok: true }>(project(id), 'DELETE');
 

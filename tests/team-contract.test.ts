@@ -325,7 +325,7 @@ describe('team contract', () => {
       'utf8'
     );
     const expansionDelta = readFileSync(
-      'supabase/migrations/20270324050000_team_expansion_error_codes.sql',
+      'supabase/migrations/20270324110000_team_expansion_error_codes.sql',
       'utf8'
     );
     expect(createHash('sha256').update(mutationDelta.replaceAll('\r\n', '\n')).digest('hex')).toBe(

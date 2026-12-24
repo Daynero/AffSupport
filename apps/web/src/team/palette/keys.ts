@@ -22,24 +22,26 @@ export const SECTION_LETTERS: Readonly<Record<TeamSection, string>> = {
   launches: 'l',
   studio: 's',
   uploads: 'u',
-  'landing-editor': 'd',
   accounts: 'a',
   members: 'm'
 };
 
 /**
- * The space's two windows that also answer `G` then a key (092): the catalog manager and the
- * space's settings. By the key's place too — `C`, and the comma, which is the Mac's own «Settings»
+ * What also answers `G` then a key without being a section (092): the catalog manager, the
+ * space's settings and the Studio's landing editor. By the key's place too — `C`, and the comma, which is the Mac's own «Settings»
  * key (⌘,).
  */
-export type SpaceSurfaceKey = 'catalogs' | 'settings';
+export type SpaceSurfaceKey = 'catalogs' | 'settings' | 'landing-editor';
 export const SURFACE_LETTERS: Readonly<Record<SpaceSurfaceKey, string>> = {
   catalogs: 'c',
-  settings: ','
+  settings: ',',
+  // The editor lives in the Studio and keeps the letter it had as a tab.
+  'landing-editor': 'd'
 };
 const SURFACE_CODES: Readonly<Record<string, SpaceSurfaceKey>> = {
   KeyC: 'catalogs',
-  Comma: 'settings'
+  Comma: 'settings',
+  KeyD: 'landing-editor'
 };
 
 /** How long the second key of a `G` sequence is waited for. */

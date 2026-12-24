@@ -1,6 +1,6 @@
 -- Team auto-expansion (specs/099-payments/team-auto-expansion.md), part 2: gigabytes.
 --
--- An upload with no room becomes a need, as a seat does in 20270324100000: inside the budget it
+-- An upload with no room becomes a need, as a seat does in 20270324120000: inside the budget it
 -- waits for one payment of the owner, over it for the owner's decision. After the payment the room
 -- is kept for that file for a day. The free room of a space is common: nobody has a share of it,
 -- and the owner may set a limit for a buyer together with their helpers.

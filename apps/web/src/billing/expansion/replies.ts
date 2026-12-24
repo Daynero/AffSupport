@@ -1,7 +1,7 @@
 import { isRecord, type SeatKind } from '@video-compressor/shared';
 
 /**
- * What the server says about a team that grows by itself (20270324100000). Read here and not in the
+ * What the server says about a team that grows by itself (20270324120000). Read here and not in the
  * shared package: only this chunk shows it. A reply that cannot be read is no reply — the screen
  * then shows nothing, and never a price it guessed.
  */

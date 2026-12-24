@@ -8,7 +8,7 @@ import {
   type TeamExpansion
 } from './replies';
 
-/** Growing by itself (20270324100000): the database decides and names every price. */
+/** Growing by itself (20270324120000): the database decides and names every price. */
 
 export interface ExpansionSettings {
   enabled: boolean;

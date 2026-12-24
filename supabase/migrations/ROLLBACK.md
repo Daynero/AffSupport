@@ -1,5 +1,20 @@
 # Rollback notes
 
+## 20270324100000 — a catalog's copy is its own file
+
+Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and
+`service_record_restitch_output` (`20261206120000`), `private.catalog_spare_public_state` and
+`private.space_catalog_spare_copy_ready` (`20261227200000`), `private.space_catalog_file_guard`
+(`20270221103000`), then:
+
+```sql
+drop function if exists private.settle_shared_restitch_outputs();
+drop function if exists private.space_upload_is_catalog_copy(uuid, text, text);
+```
+
+The runs it settled keep their `output_recorded_at`: without it their catalogs could not be
+re-stitched. Undone, a re-stitch that makes bytes the folder already holds blocks its catalog again.
+
 ## 20270323100000 — an ended creation keeps no open set
 
 ```sql
@@ -7087,7 +7102,7 @@ Before applying 099 anywhere, save the bodies that database has of the eleven fu
 line's, and that database may be ahead of the line. After a real payment leave everything in place: the rows are the
 record of money.
 
-## 20270324050000, 100000, 200000, 300000 — a team's auto-expansion, switched off (099)
+## 20270324110000, 120000, 200000, 300000 — a team's auto-expansion, switched off (099)
 
 Adds `private.billing_expansion_spaces|needs|log|groups|limits`, `billing_settings.expansion_enabled` (false),
 the `private.expansion_*` functions, `team_expansion`, `set_team_expansion`, `team_expansion_people`,

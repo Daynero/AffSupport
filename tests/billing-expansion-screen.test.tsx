@@ -39,7 +39,7 @@ vi.mock('../apps/web/src/team/tariffs/PromoCodeRow', () => ({ PromoCodeRow: () =
 type Reply = Record<string, unknown>;
 const GB = 1_000_000_000;
 
-/** `team_expansion` as the database answers it (20270324100000). */
+/** `team_expansion` as the database answers it (20270324120000). */
 const reply = (rest: Reply = {}): Reply => ({
   available: true,
   enabled: true,

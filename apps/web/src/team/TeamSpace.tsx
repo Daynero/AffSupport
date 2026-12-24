@@ -20,6 +20,7 @@ import { RemovedSpaceList, type RemovedSpaceClient } from './lobby/RemovedSpaceL
 import { InvitationList } from './lobby/InvitationList';
 import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
 import {
+  LANDING_TOOL,
   buildTeamRoute,
   parseTeamRoute,
   teamResolverRoute,
@@ -49,6 +50,12 @@ const workspaceShell = recoverableLazy(
   module => module.WorkspaceShell
 );
 const WorkspaceShell = workspaceShell.Component;
+
+/** Where entering a space leads: its files, or the landing editor its old address asked for. */
+const entered = (spaceId: string, landing: boolean | undefined) =>
+  landing
+    ? { spaceId, section: 'studio' as const, query: { studioTool: LANDING_TOOL } }
+    : { spaceId };
 
 /** Starts loading the workspace shell's code; nothing once it is in (058). */
 export function preloadWorkspaceShell(): Promise<unknown> | void {
@@ -149,7 +156,7 @@ export function resolveTeamEntry(input: {
    * parameter still attached.
    */
   const spaceRoute = (spaceId: string) => {
-    if (!route.driveReturn) return buildTeamRoute({ spaceId, section: route.section });
+    if (!route.driveReturn) return buildTeamRoute(entered(spaceId, route.landing));
     // The built route already carries `?settings=1`, so the return code needs
     // `&`. Joined with a second `?` it became part of the settings value, the
     // panel never saw `drive=connected`, and coming back from Google landed on
@@ -773,12 +780,7 @@ export function TeamSpace({
         loading={loading}
         error={loadError}
         onEnter={teamId =>
-          navigateTo(
-            buildTeamRoute({
-              spaceId: teamId,
-              section: route.kind === 'resolver' ? route.section : undefined
-            })
-          )
+          navigateTo(buildTeamRoute(entered(teamId, route.kind === 'resolver' && route.landing)))
         }
         onResume={teamId => setFlow({ mode: 'resume', teamId })}
         onCreate={() => setFlow({ mode: 'create' })}

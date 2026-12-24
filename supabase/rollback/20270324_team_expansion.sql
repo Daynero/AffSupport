@@ -1,4 +1,4 @@
--- Team auto-expansion: takes 20270324050000, 100000, 200000 and 300000 back, to the database as it
+-- Team auto-expansion: takes 20270324110000, 120000, 200000 and 300000 back, to the database as it
 -- stood before them. Before supabase/rollback/20270225_billing.sql: this feature is built on 099.
 -- tests/billing-rollback.test.ts applies them, runs this file and compares.
 --
@@ -366,7 +366,7 @@ do $history$
 begin
   if to_regclass('supabase_migrations.schema_migrations') is not null then
     delete from supabase_migrations.schema_migrations
-     where version in ('20270324050000', '20270324100000', '20270324200000', '20270324300000');
+     where version in ('20270324110000', '20270324120000', '20270324200000', '20270324300000');
   end if;
 end $history$;
 
