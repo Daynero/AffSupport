@@ -24,6 +24,7 @@ import {
 import { compressionErrorStage } from '../apps/web/src/analytics/compression';
 import { CODE_MAP, LANDING_EDITOR_CODES, lookupCodeLocations } from '../scripts/analytics/code-map';
 import { investigatePrivacyFailure } from '../scripts/analytics/types';
+import { SPACE_FOLDER_DIAGNOSTIC_CODES } from '../packages/shared/src/space-folder';
 import { LAUNCH_ANALYTICS_CODES } from '../packages/shared/src/team/launches/lifecycle';
 
 /**
@@ -33,6 +34,13 @@ import { LAUNCH_ANALYTICS_CODES } from '../packages/shared/src/team/launches/lif
  */
 
 const ROOT = join(__dirname, '..');
+it('maps every failure a page may tell of a space as a folder', () => {
+  for (const step of ['turn_on', 'renew', 'turn_off', 'sign_out', 'answer', 'command', 'file'])
+    for (const code of SPACE_FOLDER_DIAGNOSTIC_CODES) {
+      const fingerprint = `space_folder:${step}:${code}`;
+      expect(lookupCodeLocations(fingerprint)?.matched).toBe(fingerprint);
+    }
+});
 it('maps an abandoned catalog video handoff to its lease recovery and browser owner', () => {
   const fingerprint = 'team:process:LEASE_EXPIRED';
   expect(lookupCodeLocations(fingerprint)?.matched).toBe(fingerprint);

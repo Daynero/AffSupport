@@ -49,6 +49,14 @@ export const APP_ABILITIES: readonly AppAbility[] = [
     en: 'exporting a video from the Studio'
   },
   {
+    id: 'space-folder',
+    since: null,
+    needs: { capability: 'space-folder-v1' },
+    platform: 'macos',
+    uk: 'папка простору у Finder',
+    en: 'a space as a folder in Finder'
+  },
+  {
     id: 'end-video',
     since: null,
     needs: { capability: 'compressor-end-video-v1' },

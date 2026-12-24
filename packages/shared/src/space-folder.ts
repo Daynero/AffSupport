@@ -39,6 +39,50 @@ export const SPACE_FOLDER_ERRORS = [
 ] as const;
 export type SpaceFolderError = (typeof SPACE_FOLDER_ERRORS)[number];
 
+/**
+ * Every code a page may write into its diagnostics about the folder; any other goes as `UNKNOWN`. The
+ * refusals of the server, the ways an answer is lost, and what a file did not go up for.
+ */
+export const SPACE_FOLDER_DIAGNOSTIC_CODES = [
+  ...SPACE_FOLDER_ERRORS,
+  // `/mount`
+  'UNAUTHORIZED',
+  'RIGHT_LOST',
+  'FOLDER_OFF',
+  'SPACE_BLOCKED',
+  'TOKEN_USED',
+  'BUSY',
+  'BAD_FIELD',
+  // The way there, and an answer that is not one.
+  'NO_ANSWER',
+  'CONNECTION_FAILED',
+  'TIMEOUT',
+  'INVALID_RESPONSE',
+  'PERSON_CHANGED',
+  // `failed.why` of the program, and no word from it at all.
+  'ADD_SYSTEM',
+  'ADD_SERVER',
+  'ADD_NO_ROOM',
+  'ADD_UNKNOWN',
+  'ADD_SILENT',
+  // Of a file.
+  'QUOTA',
+  'TOO_LARGE',
+  'BAD_NAME',
+  'TOO_DEEP',
+  'PROGRAM',
+  'GONE',
+  'STILL_OPEN',
+  'CHECKSUM',
+  'STORAGE_UNAVAILABLE',
+  'PARENT_GONE',
+  'CYCLE',
+  'REFUSED',
+  'INTERNAL',
+  'UNKNOWN'
+] as const;
+export type SpaceFolderDiagnosticCode = (typeof SPACE_FOLDER_DIAGNOSTIC_CODES)[number];
+
 /* ── Turning on ─────────────────────────────────────────────────────────── */
 
 export interface SpaceFolderPrepare {
@@ -101,6 +145,8 @@ export type SpaceFolderPhase = (typeof SPACE_FOLDER_PHASES)[number];
 export const SPACE_FOLDER_CONNECTIONS = ['good', 'offline', 'sign-in', 'hold', 'update'] as const;
 export type SpaceFolderConnection = (typeof SPACE_FOLDER_CONNECTIONS)[number];
 
+/** Gigabytes as the Finder counts them, and every size a page shows beside a limit is in the same. */
+export const SPACE_FOLDER_GIGABYTE = 1_000_000_000;
 /** Gigabytes; `auto` leaves it to the system. */
 export const SPACE_FOLDER_LIMITS = ['auto', '10', '50', '100', '200'] as const;
 export type SpaceFolderLimit = (typeof SPACE_FOLDER_LIMITS)[number];
@@ -201,6 +247,8 @@ export interface SpaceFolder {
   since: number;
   /** Everything that is not in the space yet, the files with a problem among them. */
   unsent: number;
+  /** Every file with a problem, also those past the end of `files`. */
+  problems: number;
   /** Those with a problem first, then by their turn; at most `SPACE_FOLDER_FILES`. */
   files: SpaceFolderFile[];
   storage: SpaceFolderStorage;
@@ -230,8 +278,12 @@ export interface SpaceFolderBoard {
 /* ── Commands ───────────────────────────────────────────────────────────── */
 
 export type SpaceFolderAct =
-  /** In the Finder: the folder, or one file in it (`files[].id`). */
+  /**
+   * In the Finder: the folder, or one file in it. `file` is one that is not sent yet (`files[].id`);
+   * `item` is one of the space (`item` or `newItem` of a notice). Never both.
+   */
   | { action: 'show'; file?: string }
+  | { action: 'show'; item: string }
   | { action: 'show-aside' }
   | { action: 'retry'; file: string }
   /** `shown` is the number the person saw. When it is another one by now, nothing is decided. */
@@ -314,6 +366,10 @@ function parseAct(input: Fields): SpaceFolderAct | null {
   const { action } = input;
   switch (action) {
     case 'show':
+      if (input.item !== undefined)
+        return matches(input.item, UUID) && input.file === undefined
+          ? { action, item: input.item }
+          : null;
       if (input.file === undefined) return { action };
       return matches(input.file, KEY) ? { action, file: input.file } : null;
     case 'retry':
@@ -415,6 +471,11 @@ function parseFolder(input: Fields): SpaceFolder | null {
     return null;
   if (!isCount(listed) || !isCount(since) || !isCount(unsent)) return null;
   const files = each(input.files, parseFile).slice(0, SPACE_FOLDER_FILES);
+  // The rows are there to be counted, so the number is never less than what they show.
+  const problems = Math.max(
+    isCount(input.problems) ? input.problems : 0,
+    files.filter(file => file.problem).length
+  );
   return {
     team,
     person,
@@ -425,7 +486,8 @@ function parseFolder(input: Fields): SpaceFolder | null {
     connection,
     since,
     // A list longer than its own number would say «Усе надіслано» above a file that is not sent.
-    unsent: Math.max(unsent, files.length),
+    unsent: Math.max(unsent, files.length, problems),
+    problems,
     files,
     storage,
     power: input.power === true,

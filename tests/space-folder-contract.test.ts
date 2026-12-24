@@ -29,6 +29,7 @@ const folder: SpaceFolder = {
   connection: 'good',
   since: 1_800_000_000_000,
   unsent: 1,
+  problems: 1,
   files: [{ id: '__fp/fs/docID(7)', name: 'a.mp4', fraction: null, problem: 'QUOTA' }],
   storage: { used: 5, kept: 2, free: 90, space: 40, limit: 'auto', whole: false, refused: null },
   power: false,
@@ -95,6 +96,15 @@ describe('the state', () => {
     expect(said?.unsent).toBe(900);
   });
 
+  it('counts the problems past the last row, and never fewer than the rows show', () => {
+    const said = (about: object) =>
+      parseSpaceFolderBoard({ ...board, folders: [{ ...folder, ...about }] })?.folders[0];
+    expect(said({ unsent: 900, problems: 73 })).toMatchObject({ unsent: 900, problems: 73 });
+    expect(said({ unsent: 900, problems: 0 })).toMatchObject({ unsent: 900, problems: 1 });
+    expect(said({ unsent: 900, problems: undefined })).toMatchObject({ problems: 1 });
+    expect(said({ unsent: 2, problems: 73 })).toMatchObject({ unsent: 73, problems: 73 });
+  });
+
   it('reads the reason of a newer program as the plain one', () => {
     const [notice] = folder.notices;
     const entries = [{ ...notice!.entries[0], reason: 'eclipse' }];
@@ -127,6 +137,7 @@ describe('commands', () => {
   it.each([
     { action: 'show' },
     { action: 'show', file: '__fp/fs/docID(7)' },
+    { action: 'show', item: ITEM },
     { action: 'show-aside' },
     { action: 'retry', file: 'f1' },
     { action: 'answer', group: 'g1', answer: 'delete', shown: 190 },
@@ -155,6 +166,8 @@ describe('commands', () => {
     { action: 'answer', group: 'g1', answer: 'yes', shown: 1 },
     { action: 'turn-off' },
     { action: 'limit', limit: 50 },
+    { action: 'show', item: 'f1' },
+    { action: 'show', item: ITEM, file: 'f1' },
     { action: 'erase' }
   ])('nothing is guessed: $action', act => {
     expect(parseSpaceFolderCommand({ ...to, ...act })).toBeNull();

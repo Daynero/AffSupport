@@ -693,6 +693,9 @@ interface Feature045Comparison {
   };
 }
 
+/** The window, its styles and what comes with them, over the first screen of a space. */
+const SPACE_FOLDER_WINDOW_GZIP = 20_000;
+
 /** Gzipped size of every built asset, plus the entry the document loads first. */
 function measure() {
   const files = readdirSync(ASSETS).filter(name => /\.(?:js|css)$/u.test(name));
@@ -1137,6 +1140,49 @@ describeRequiring(
         visit(root);
       }
       expect([...loaded]).not.toContain(own);
+    });
+
+    it('fetches the window of «Відкрити як папку» only where a program serves folders', () => {
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; css?: string[]; isEntry?: boolean; imports?: string[] }
+      >;
+      const reach = (roots: string[], before = new Set<string>()) => {
+        const seen = new Set<string>();
+        const visit = (key: string) => {
+          if (!seen.has(key) && !before.has(key)) {
+            seen.add(key);
+            manifest[key]?.imports?.forEach(visit);
+          }
+        };
+        roots.forEach(visit);
+        return seen;
+      };
+      const firstScreen = reach([
+        ...Object.keys(manifest).filter(key => manifest[key]!.isEntry),
+        'src/ProtectedSoty.tsx',
+        'src/team/TeamSpace.tsx',
+        'src/team/workspace/WorkspaceShell.tsx',
+        'src/team/explorer/ExplorerShell.tsx'
+      ]);
+      const layer = 'src/team/space-folder/SpaceFolderLayer.tsx';
+      for (const part of [layer, 'src/team/space-folder/SignOutGuard.tsx']) {
+        expect(manifest[part], `${part} is a chunk of its own`).toBeDefined();
+        expect([...firstScreen]).not.toContain(part);
+      }
+      const files = new Set(
+        [...reach([layer], firstScreen)].flatMap(key => [
+          manifest[key]!.file,
+          ...(manifest[key]!.css ?? [])
+        ])
+      );
+      const bytes = [...files].reduce(
+        (sum, file) => sum + gzipSync(readFileSync(path.join(DIST, file))).length,
+        0
+      );
+      expect(bytes, `the window comes with ${bytes} bytes of its own`).toBeLessThanOrEqual(
+        SPACE_FOLDER_WINDOW_GZIP
+      );
     });
 
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
