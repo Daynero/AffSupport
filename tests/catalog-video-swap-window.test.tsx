@@ -220,7 +220,7 @@ describe('the window in «Swap video»', () => {
       videoMaterialId: NEW,
       expectedVideoMaterialId: OLD
     });
-    await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
     await waitFor(() =>
@@ -251,7 +251,7 @@ describe('the window in «Swap video»', () => {
     const onChanged = vi.fn<Changed>();
     view.rerender(page([target()], { onChanged }));
     await screen.findByRole('dialog', { name: 'Swap video' });
-    expect(foot().textContent?.trim()).toBe('Replacing');
+    expect(foot().textContent).toContain('Replacing');
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(swap).toHaveBeenCalledTimes(1);
     // What stood so when it opened is not told again; the next step is.
@@ -265,12 +265,12 @@ describe('the window in «Swap video»', () => {
     // Nothing of this page: the swap was sent before it was loaded.
     server[CATALOG] = 'accepted';
     open();
-    await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(swap).not.toHaveBeenCalled();
   });
 
-  it('«Cancel» takes back a swap under way: the catalog can be swapped again, told once', async () => {
+  it('«Cancel» takes back a swap under way: the line says it is back, told once', async () => {
     cancelable = true;
     const cancel = vi.spyOn(catalogReinsertApi, 'cancelSwap').mockImplementation(async () => {
       server[CATALOG] = 'before';
@@ -281,7 +281,9 @@ describe('the window in «Swap video»', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(cancel).toHaveBeenCalledWith(TEAM, CATALOG, '88400000-0000-4000-8000-0000000000d1');
-    await screen.findByRole('button', { name: 'Replace' });
+    // It is back, and swapping again is not the thing offered at once.
+    await screen.findByText('Reverted');
+    expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(onChanged.mock.calls).toEqual([
       [{ catalogId: CATALOG, state: 'replacing' }],
@@ -306,11 +308,11 @@ describe('the window in «Swap video»', () => {
     expect(foot().textContent).toContain('Replacing');
   });
 
-  it('a swap the server cannot take back has no «Cancel»', async () => {
+  it('a swap the server cannot take back has its «Cancel» off', async () => {
     server[CATALOG] = 'accepted';
     open();
-    await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true);
   });
 
   it('a held catalog has its word where the action would be', async () => {
@@ -366,7 +368,7 @@ describe('the window in «Swap video»', () => {
     expect(alert.textContent).toContain('Failed');
     expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
-    await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
+    await waitFor(() => expect(foot().textContent).toContain('Replacing'));
     expect(swap).toHaveBeenCalledTimes(2);
   });
 

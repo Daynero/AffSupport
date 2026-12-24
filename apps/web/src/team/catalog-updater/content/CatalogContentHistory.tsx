@@ -3,11 +3,10 @@ import type { CatalogContentReceipt } from '@video-compressor/shared';
 import { catalogContentApi, type CatalogContentClient } from '../../../api/catalog-content';
 import { TeamApiError, type CatalogRegistryRow } from '../../../api/team';
 import { Button } from '../../../components/ui/index';
-import { useI18n, type TranslationKey } from '../../../i18n';
+import { useI18n } from '../../../i18n';
 import { privateCacheActor } from '../../private-cache-scope';
 import type { CatalogRowContext } from '../CatalogUpdaterRow';
 import { beginCatalogUiFlow } from '../analytics';
-import { REINSERT_BLOCKER_WORDS } from '../reinsert/useCatalogReinsert';
 import { CATALOG_CONTENT_DONE_WORDS, CATALOG_CONTENT_SKIP_WORDS } from './catalogContentWords';
 import {
   catalogContentNote,
@@ -46,8 +45,6 @@ export function CatalogContentHistory({
   const { t } = useI18n();
   const [receipts, setReceipts] = useState<readonly CatalogContentReceipt[] | null>(null);
   const [revision, setRevision] = useState(0);
-  /** «Revert» of the inserts: under way, or why it did not go. */
-  const [insertsWord, setInsertsWord] = useState<'working' | TranslationKey | null>(null);
   const [states, setStates] = useState<ReadonlyMap<string, 'working' | 'changed_later' | 'failed'>>(
     () => new Map()
   );
@@ -137,23 +134,6 @@ export function CatalogContentHistory({
   const previous = reinsert?.previousVideoOf?.(row) ?? null;
   const inserts = reinsert?.insertsChangeOf?.(row) ?? null;
   if (changes.length === 0 && !previous && !inserts) return null;
-  const undoInserts = async () => {
-    if (!reinsert?.undoInserts) return;
-    setInsertsWord('working');
-    const answer = await reinsert.undoInserts(
-      row,
-      t('catalogReinsertOutputName', { name: row.videoName.replace(/\.[^./\\]{1,8}$/u, '') })
-    );
-    if (answer.state === 'done') onChanged();
-    if (alive.current)
-      setInsertsWord(
-        answer.state === 'done'
-          ? null
-          : answer.state === 'blocked'
-            ? REINSERT_BLOCKER_WORDS[answer.blocker]
-            : CATALOG_CONTENT_SKIP_WORDS.failed
-      );
-  };
   return (
     <ul className="catalog-content-list" aria-label={t('catalogContentHistory')}>
       {previous && reinsert && (
@@ -175,27 +155,21 @@ export function CatalogContentHistory({
       {inserts && (
         <li>
           <span className="catalog-content-name">
-            {t('catalogReinsertChanged')} · {when(inserts.at)}
+            {t('catalogReinsertChanged')}
+            {!inserts.undone && ` · ${when(inserts.at)}`}
           </span>
           {inserts.undone ? (
+            // The server tells when it went back, not when it was replaced: the date is that word's.
             <span className="catalog-content-count catalog-content-word">
-              {t('catalogContentReverted')}
+              {t('catalogContentReverted')} · {when(inserts.at)}
             </span>
           ) : (
-            <>
-              {insertsWord && insertsWord !== 'working' && (
-                <span className="catalog-content-count catalog-content-word">{t(insertsWord)}</span>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                loading={insertsWord === 'working'}
-                disabled={insertsWord === 'working'}
-                onClick={() => void undoInserts()}
-              >
+            reinsert?.openInserts && (
+              // The video is one for every catalog that shows it: the window names them all.
+              <Button size="sm" variant="ghost" onClick={() => reinsert.openInserts?.(row)}>
                 {t('catalogContentRevert')}
               </Button>
-            </>
+            )
           )}
         </li>
       )}

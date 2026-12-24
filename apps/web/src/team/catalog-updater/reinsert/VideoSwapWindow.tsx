@@ -29,6 +29,7 @@ import {
   type VideoSwapJob
 } from './reinsertQueue';
 import { REINSERT_BLOCKER_WORDS, reinsertBlockerOf } from './useCatalogReinsert';
+import { footLeaves } from './footMotion';
 import { CatalogName } from './CatalogName';
 import { ReinsertCompare } from './ReinsertCompare';
 import { useMediaAddress } from './useMediaAddress';
@@ -85,6 +86,8 @@ export function VideoSwapWindow({
 
   // The list: what was asked, each catalog once, without what the person declined here; then
   // the swaps of other catalogs the server has not finished yet.
+  /** Taken back in this window: the line says so, and does not offer to swap again at once. */
+  const [back, setBack] = useState<ReadonlySet<string>>(() => new Set());
   const [declined, setDeclined] = useState<ReadonlySet<string>>(() => new Set());
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -193,10 +196,15 @@ export function VideoSwapWindow({
             cancelable={
               queue.cancelableSwap(current.catalogId, current.replacement.materialId) !== null
             }
+            back={back.has(current.catalogId)}
             canceling={snapshot.deciding.has(current.catalogId)}
             cancelBlocker={snapshot.blocked.get(current.catalogId)?.[0]?.blocker ?? null}
             cancelError={snapshot.decisionErrors.get(current.catalogId)}
-            onCancel={() => void queue.cancelSwap(current)}
+            onCancel={() =>
+              void queue
+                .cancelSwap(current)
+                .then(taken => taken && setBack(known => new Set([...known, current.catalogId])))
+            }
             onReplace={() => void queue.swap(current)}
             onDecline={() => decline(current.catalogId)}
           />
@@ -224,6 +232,7 @@ function SwapPane({
   name,
   standing,
   cancelable,
+  back,
   canceling,
   cancelBlocker,
   cancelError,
@@ -235,8 +244,9 @@ function SwapPane({
   target: VideoSwapTarget;
   name: string;
   standing: SwapStanding;
-  /** The swap under way can be taken back; it is being; and why the last try did not. */
+  /** The swap under way can be taken back; it was; it is being; and why the last try did not. */
   cancelable: boolean;
+  back: boolean;
   canceling: boolean;
   cancelBlocker: CatalogReinsertBlocker | null;
   cancelError: unknown;
@@ -271,11 +281,17 @@ function SwapPane({
         />
       )}
       {/* Another state is another foot: it comes in, the players above stay. */}
-      <div key={underWay ? 'under-way' : (phase ?? 'open')} className="catalog-reinsert-foot">
+      <div
+        key={underWay ? 'under-way' : (phase ?? (back ? 'back' : 'open'))}
+        ref={footLeaves}
+        className="catalog-reinsert-foot"
+      >
         {underWay ? (
           <>
             {cancelBlocker ? (
-              <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[cancelBlocker])}</Badge>
+              <span className="catalog-reinsert-word">
+                <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[cancelBlocker])}</Badge>
+              </span>
             ) : (
               Boolean(cancelError) && (
                 <p className="catalog-reinsert-error" role="alert">
@@ -286,21 +302,22 @@ function SwapPane({
             <Badge color="info">
               <Spinner /> {t('catalogReinsertReplacing')}
             </Badge>
-            {(cancelable || canceling) && (
-              <Button
-                size="sm"
-                variant="ghost"
-                color="neutral"
-                loading={canceling}
-                disabled={canceling}
-                onClick={onCancel}
-              >
-                {t('teamCancel')}
-              </Button>
-            )}
+            {/* There from the first moment: coming later it pushed the word aside. */}
+            <Button
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              loading={canceling}
+              disabled={!cancelable}
+              onClick={onCancel}
+            >
+              {t('teamCancel')}
+            </Button>
           </>
         ) : phase === 'replaced' ? (
           <Badge color="success">{t('catalogReinsertReplaced')}</Badge>
+        ) : phase === null && back ? (
+          <Badge color="success">{t('catalogContentReverted')}</Badge>
         ) : (
           <>
             {again && (

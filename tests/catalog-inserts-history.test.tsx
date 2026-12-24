@@ -11,10 +11,7 @@ import {
   insertsChangeOf,
   type CatalogInsertsChange
 } from '../apps/web/src/team/catalog-updater/reinsert/useCatalogReinsert';
-import type {
-  ReinsertSnapshot,
-  ReinsertUndoAnswer
-} from '../apps/web/src/team/catalog-updater/reinsert/reinsertQueue';
+import type { ReinsertSnapshot } from '../apps/web/src/team/catalog-updater/reinsert/reinsertQueue';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { en } from '../apps/web/src/locales/en';
 
@@ -31,86 +28,47 @@ afterEach(() => {
   setPrivateCacheScope(null, 'none');
 });
 
-function history(change: CatalogInsertsChange | null, answer?: Promise<ReinsertUndoAnswer>) {
-  const undoInserts = vi.fn(() => answer ?? Promise.resolve({ state: 'done' as const }));
-  const onChanged = vi.fn();
+function history(change: CatalogInsertsChange | null) {
+  const openInserts = vi.fn();
   const client = {
     status: vi.fn(async () => ({ receipts: [] }))
   } as unknown as CatalogContentClient;
-  const view = (now: CatalogInsertsChange | null) => (
+  render(
     <CatalogContentHistory
       teamId="team"
       row={row}
       when={iso => `at ${iso}`}
-      store={store}
+      store={createCatalogContentStore({ teamId: 'team' })}
       reinsert={
         {
           previousVideoOf: () => null,
-          insertsChangeOf: () => now,
-          undoInserts
+          insertsChangeOf: () => change,
+          openInserts
         } as unknown as CatalogRowContext['reinsert']
       }
-      onChanged={onChanged}
+      onChanged={vi.fn()}
       client={client}
     />
   );
-  const store = createCatalogContentStore({ teamId: 'team' });
-  const { rerender } = render(view(change));
-  return {
-    undoInserts,
-    onChanged,
-    show: (now: CatalogInsertsChange | null) => rerender(view(now))
-  };
+  return { openInserts };
 }
 
 const settle = () => act(async () => {});
-const revert = () =>
-  screen.getByRole<HTMLButtonElement>('button', { name: en.catalogContentRevert });
 
-it('takes the replacement back once, and says it was', async () => {
-  let done = (_: ReinsertUndoAnswer) => {};
-  const { undoInserts, onChanged, show } = history(
-    { at: 'monday', undone: false },
-    new Promise(resolve => (done = resolve))
-  );
+it('«Revert» opens the window on the video, which names every catalog that shows it', async () => {
+  const { openInserts } = history({ at: 'monday', undone: false });
   await settle();
   expect(screen.getByText(`${en.catalogReinsertChanged} · at monday`)).toBeTruthy();
-  const button = revert();
-  fireEvent.click(button);
-  expect(button.disabled).toBe(true);
-  fireEvent.click(button);
-  // The replaced version keeps a name of its own in the trash, without the old extension.
+  fireEvent.click(screen.getByRole('button', { name: en.catalogContentRevert }));
+  expect(openInserts.mock.calls).toEqual([[row]]);
+});
+
+it('a replacement taken back says when it went back, and offers nothing', async () => {
+  history({ at: 'tuesday', undone: true });
   await settle();
-  expect(undoInserts.mock.calls).toEqual([[row, 'Ad 7 — inserts.mp4']]);
-  expect(onChanged).not.toHaveBeenCalled();
-  await act(async () => done({ state: 'done' }));
-  expect(onChanged).toHaveBeenCalledTimes(1);
-  show({ at: 'tuesday', undone: true });
-  expect(screen.getByText(en.catalogContentReverted)).toBeTruthy();
+  expect(screen.getByText(en.catalogReinsertChanged)).toBeTruthy();
+  expect(screen.getByText(`${en.catalogContentReverted} · at tuesday`)).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
-});
-
-it('says what a catalog waits for, and can be asked again', async () => {
-  const { onChanged } = history(
-    { at: 'monday', undone: false },
-    Promise.resolve({ state: 'blocked', blocker: 'updating' })
-  );
-  await settle();
-  fireEvent.click(revert());
-  expect(await screen.findByText(en.catalogReinsertBlockedUpdating)).toBeTruthy();
-  expect(revert().disabled).toBe(false);
-  expect(onChanged).not.toHaveBeenCalled();
-});
-
-it('a refusal is a word beside the button, not silence', async () => {
-  history(
-    { at: 'monday', undone: false },
-    Promise.resolve({ state: 'failed' } as ReinsertUndoAnswer)
-  );
-  await settle();
-  fireEvent.click(revert());
-  expect(await screen.findByText(en.catalogContentWordFailed)).toBeTruthy();
-  expect(revert().disabled).toBe(false);
 });
 
 it('no replacement, no line', async () => {

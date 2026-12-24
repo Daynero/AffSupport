@@ -141,7 +141,7 @@ beforeEach(() => {
   vi.spyOn(spaceStorageApi, 'clipFacts').mockImplementation(async (_team, ids) =>
     ids.map(id => ({
       id,
-      contentId: null,
+      contentId: id === VIDEO ? 'c1' : null,
       name: 'v.mp4',
       durationMs: 90_000,
       width: 1080,

@@ -56,7 +56,7 @@ import {
 } from '../reinsertVersion';
 import { libraryClient } from '../useRecipe';
 import { filledDocs, reinsertPlaces } from './fill';
-import { agreedJob, findInserts, reinsertFindJob } from './find';
+import { agreedJob, findInserts, NotPaidFor, reinsertFindJob } from './find';
 import { forgetPaid } from './foundMemory';
 
 /** How often the run in the space is asked about: the editor's observer asks as often. */
@@ -113,7 +113,11 @@ function failure(kind: ReinsertVersionFailure, cause?: unknown): ReinsertVersion
       sentence = copy ? pageWords(copy) : teamErrorMessageFor(cause, pageWords);
     } else sentence = findingFailure(cause, pageWords);
   } else if (kind === 'render_failed' && cause !== undefined)
-    sentence = exportFailure(cause, pageWords);
+    // The export's sentence for a full disk names its own button, which the catalogs have not.
+    sentence =
+      cause instanceof Error && cause.message === 'INSERTS_DISK_FULL'
+        ? pageWords('errorDiskFull')
+        : exportFailure(cause, pageWords);
   const error = new ReinsertVersionError(kind, sentence);
   if (cause !== undefined) error.cause = cause;
   return error;
@@ -122,6 +126,7 @@ function failure(kind: ReinsertVersionFailure, cause?: unknown): ReinsertVersion
 /** What a caught error is, at the step it was caught in. */
 function failureOf(caught: unknown, step: 'app' | 'finding' | 'making'): ReinsertVersionError {
   if (caught instanceof ReinsertVersionError) return caught;
+  if (caught instanceof NotPaidFor) return failure('price_changed', caught);
   const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
   if (code === 'AGENT_UPDATE_REQUIRED') return failure('app_old', caught);
   if (code === 'INSUFFICIENT_CREDITS') return failure('no_credits', caught);
@@ -209,6 +214,7 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
           findInserts({
             teamId,
             videoId: video.id,
+            free: input.expectedPrice === 0,
             onProgress: (stage, progress) =>
               onStage({
                 step: 'finding',

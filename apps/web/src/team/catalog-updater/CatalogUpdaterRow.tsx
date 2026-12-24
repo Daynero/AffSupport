@@ -111,7 +111,8 @@ export interface CatalogRowContext {
     swapOffers: (row: CatalogRegistryRow) => boolean;
     previousVideoOf: (row: CatalogRegistryRow) => CatalogPreviousVideo | null;
     insertsChangeOf?: CatalogReinsertModel['insertsChangeOf'];
-    undoInserts?: CatalogReinsertModel['undoInserts'];
+    /** The window on this row's video, whose last replacement can be taken back there. */
+    openInserts?: (row: CatalogRegistryRow) => void;
     openSwap: (
       rows: readonly CatalogRegistryRow[],
       replacement: { materialId: string; name: string }

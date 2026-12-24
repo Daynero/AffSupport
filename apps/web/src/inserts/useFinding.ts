@@ -17,10 +17,11 @@ import { studioAttempt } from '../studio/diagnostics';
 import { useMissingCredits, usePaidStep } from '../studio/ai/usePaidStep';
 import type { Picked } from '../studio/montage/types';
 import type { ReinsertAsking } from './api';
+import { cellsCopy } from '../credits/access';
 import { FindingStopped, findingFailure, reinsertLabelsOf } from './finding';
 import type { FindModel } from './model';
 import type { ProjectFound } from './project';
-import { agreedJob, findInserts, reinsertFindJob } from './reinsert/find';
+import { agreedJob, findInserts, NotPaidFor, reinsertFindJob } from './reinsert/find';
 import { forgetPaid, useFoundKnown } from './reinsert/foundMemory';
 
 export interface FindingOptions {
@@ -131,6 +132,7 @@ export function useFinding(options: FindingOptions): FindModel {
             findInserts({
               teamId: press.teamId,
               videoId: file.id,
+              free: press.price === 0,
               onProgress: (stage, progress) =>
                 stands() &&
                 setRunning({ stage, fraction: progress === null ? null : progress / 100 }),
@@ -146,7 +148,9 @@ export function useFinding(options: FindingOptions): FindModel {
         if (signal.aborted) return trace('cancelled', 'cancelled');
         trace('failed', 'failed');
         // The paid step has said its own words; anything else is said here.
-        if (!(caught instanceof FindingStopped)) setError(findingFailure(caught, live.current.t));
+        if (caught instanceof NotPaidFor) setError(live.current.t(cellsCopy('aiPriceChanged')));
+        else if (!(caught instanceof FindingStopped))
+          setError(findingFailure(caught, live.current.t));
         controller.abort();
       } finally {
         if (control.current === controller) control.current = null;

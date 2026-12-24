@@ -3,7 +3,6 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reinsertFindPrice, type FoundInserts } from '@video-compressor/shared';
 import type { ReinsertAsking, ReinsertScanHandlers } from '../apps/web/src/inserts/api';
-import { TeamApiError } from '../apps/web/src/api/team';
 import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 import { reinsertLabelsOf } from '../apps/web/src/inserts/finding';
 import { useFinding, type FindingOptions } from '../apps/web/src/inserts/useFinding';
@@ -331,21 +330,21 @@ describe('a search kept on this device', () => {
     rememberFound('space', 'video', 'c0', FOUND);
     program(async () => undefined);
     const price = reinsertFindPrice(100_000);
-    mocks.invoke.mockRejectedValueOnce(new TeamApiError('PRICE_CHANGED', false, { price }));
     const onFound = vi.fn();
     const { result } = renderHook(() => useFinding(options({ onFound })));
     expect(result.current.price).toBe(0);
     act(() => result.current.run());
     await waitFor(() => expect(result.current.error).toBe('aiPriceChanged'));
-    // The server was asked at the price of the button and refused, uncharged.
-    expect(mocks.invoke.mock.calls.map(([, body]) => body.expectedPrice)).toEqual([0]);
+    // Said before anything is read: nothing is asked of the server.
+    expect(mocks.scan).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalled();
     expect(onFound).not.toHaveBeenCalled();
     expect(result.current.state).toBe('ready');
     expect(result.current.price).toBe(price);
     // The next press agrees to the price now on the button.
     act(() => result.current.run());
     await waitFor(() => expect(onFound).toHaveBeenCalled());
-    expect(mocks.invoke.mock.calls.map(([, body]) => body.expectedPrice)).toEqual([0, price]);
+    expect(mocks.invoke.mock.calls.map(([, body]) => body.expectedPrice)).toEqual([price]);
   });
 });
 

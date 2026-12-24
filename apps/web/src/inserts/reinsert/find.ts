@@ -17,7 +17,14 @@ import {
   type ReinsertLabel
 } from '@video-compressor/shared';
 import { spaceMaterialUrl } from '../../api/space-storage';
-import { forgetFound, forgetPaid, recalledFound, rememberFound, rememberPaid } from './foundMemory';
+import {
+  forgetFound,
+  forgetPaid,
+  foundKnown,
+  recalledFound,
+  rememberFound,
+  rememberPaid
+} from './foundMemory';
 import { teamApi } from '../../api/team';
 import { privateCacheActor } from '../../team/private-cache-scope';
 import type { PaidJob } from '../../studio/ai/paidStep';
@@ -53,9 +60,14 @@ export function agreedJob(job: PaidJob, agreed: number | null | undefined): Paid
   return agreed === 0 ? { ...job, price: 0 } : null;
 }
 
+/** The button showed no price, and this content was not paid for: the price is to be shown. */
+export class NotPaidFor extends Error {}
+
 export interface FindInput {
   teamId: string;
   videoId: string;
+  /** The person agreed to pay nothing: a content not paid for is refused before it is read. */
+  free?: boolean;
   /** What the app says it is doing; `asking` while the shots are asked about. */
   onProgress: ReinsertScanHandlers['onProgress'];
   /** Answers the shots: the paid step, the caller's own. */
@@ -82,6 +94,7 @@ export async function findInserts(
   // What is kept is of another content (the video was replaced): the button shows a price again.
   forgetFound(teamId, videoId);
   forgetPaid(teamId, videoId, contentKey);
+  if (input.free && !foundKnown(teamId, videoId, contentKey)) throw new NotPaidFor();
   const grant = await teamApi.requestDownload(teamId, videoId, 'agent');
   if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
   signal.throwIfAborted();

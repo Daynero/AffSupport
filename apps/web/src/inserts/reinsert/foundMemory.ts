@@ -201,13 +201,19 @@ export function forgetFound(teamId: string, videoId: string): void {
   if (rest.length !== load().length) store(rest);
 }
 
-/** A search of the video is kept here, or its answer was paid for: the button shows no price. */
-export function foundKnown(teamId: string, videoId: string): boolean {
+/**
+ * A search of the video is kept here, or its answer was paid for: the button shows no price.
+ * It is so of one content: a video that was replaced costs again. A caller that knows the
+ * content gives it, or null when it cannot be told (then nothing is known); one that does not
+ * leaves it out, and `findInserts` looks at the content before anything is read.
+ */
+export function foundKnown(teamId: string, videoId: string, contentId?: string | null): boolean {
   const actor = privateCacheActor();
+  const holds = (content: string) => contentId === undefined || content === contentId;
   return (
     actor !== null &&
-    (load().some(item => same(item, actor, teamId, videoId)) ||
-      loadPaid().some(row => paidFor(row, actor, teamId, videoId)))
+    (load().some(item => same(item, actor, teamId, videoId) && holds(item.content)) ||
+      loadPaid().some(row => paidFor(row, actor, teamId, videoId) && holds(row[3])))
   );
 }
 
@@ -217,7 +223,7 @@ const subscribe = (listener: () => void) => {
 };
 
 /** `foundKnown`, read again whenever the memory changes. */
-export function useFoundKnown(): (teamId: string, videoId: string) => boolean {
+export function useFoundKnown(): typeof foundKnown {
   useSyncExternalStore(
     subscribe,
     () => version,

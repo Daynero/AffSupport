@@ -292,8 +292,8 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
-  /* One row of buttons, whether it holds them or a state: the players above do not move. */
-  min-height: calc(var(--space-6) + var(--space-4));
+  /* As tall as the tallest of them, the steps with their names: the players above do not move. */
+  min-height: calc(2 * var(--space-6) + var(--space-3));
   /* Another state of the video is another foot: it comes in where the old one stood. */
   animation: catalog-reinsert-foot-in var(--motion-base) var(--ease-out-curve);
 }
@@ -305,8 +305,33 @@
   }
 }
 
+/* The old foot, left as a copy where it stood. */
+.catalog-reinsert-foot.is-leaving {
+  animation: catalog-reinsert-foot-out var(--motion-fast) var(--ease-fade) forwards;
+}
+
+@keyframes catalog-reinsert-foot-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Why the press was refused: it comes in beside the buttons, which stay where they are. */
+.catalog-reinsert-word,
+.catalog-reinsert-foot > .catalog-reinsert-error {
+  animation: catalog-reinsert-word-in var(--motion-base) var(--ease-fade);
+}
+
+@keyframes catalog-reinsert-word-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .catalog-reinsert-foot {
+  .catalog-reinsert-foot,
+  .catalog-reinsert-word,
+  .catalog-reinsert-foot > .catalog-reinsert-error {
     animation: none;
   }
 }
@@ -330,5 +355,19 @@
   }
   .catalog-reinsert-side {
     max-height: none;
+  }
+}
+
+/* A phone: two rows of buttons, and of the steps only the name of the one under way. */
+@media (max-width: 640px) {
+  .catalog-reinsert-foot {
+    align-content: center;
+    min-height: calc(3 * var(--space-6) + var(--space-4));
+  }
+  .catalog-reinsert-progress li:not([data-state='active']) .ui-stage-progress-label {
+    visibility: hidden;
+  }
+  .catalog-reinsert-progress li[data-state='active'] .ui-stage-progress-label {
+    overflow: visible;
   }
 }

@@ -8,7 +8,6 @@ import {
   type InsertsRunOptions
 } from '@video-compressor/shared';
 import type { ReinsertAsking, ReinsertScanHandlers } from '../apps/web/src/inserts/api';
-import { TeamApiError } from '../apps/web/src/api/team';
 import { translate } from '../apps/web/src/i18n';
 import { INITIAL_SETUP, readJournal, type InsertsRoot } from '../apps/web/src/inserts/job';
 import { blankDoc } from '../apps/web/src/inserts/plan';
@@ -194,17 +193,6 @@ function server() {
   );
 }
 
-/** A server that was paid for nothing yet: a button without a price is refused, uncharged. */
-const refusesFree = () => {
-  const answer = mocks.invoke.getMockImplementation()!;
-  mocks.invoke.mockImplementation(async (fn: string, body: { expectedPrice: number }) => {
-    if (body.expectedPrice === 0)
-      throw new TeamApiError('PRICE_CHANGED', false, {
-        price: reinsertFindPrice(ASKING.durationMs)
-      });
-    return answer(fn, body);
-  });
-};
 /** The prices the server was asked at. */
 const askedAt = () => mocks.invoke.mock.calls.map(([, body]) => body.expectedPrice);
 
@@ -508,23 +496,23 @@ describe('the search kept on this device', () => {
   });
 
   it('charges nothing when the button showed no price but nothing is kept', async () => {
-    refusesFree();
     const error = await failureOf(makeReinsertVersion(input({ expectedPrice: 0 })));
     expect(error.failure).toBe('price_changed');
-    expect(error.price).toBe(TRUE_PRICE);
-    // Asked once, at the price the button showed, and refused: never at the true one.
-    expect(askedAt()).toEqual([0]);
+    // Said before anything is read; the button has the price of the length again.
+    expect(error.price).toBeNull();
+    expect(mocks.scan).not.toHaveBeenCalled();
+    expect(askedAt()).toEqual([]);
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
   it('charges nothing when what is kept is of another content (the video was replaced)', async () => {
-    refusesFree();
     rememberFound(SPACE, 'video', 'c0', FOUND);
     const error = await failureOf(makeReinsertVersion(input({ expectedPrice: 0 })));
     expect(error.failure).toBe('price_changed');
-    expect(error.price).toBe(TRUE_PRICE);
-    // Asked once, at the price the button showed, and refused: never at the true one.
-    expect(askedAt()).toEqual([0]);
+    // Said before anything is read; the button has the price of the length again.
+    expect(error.price).toBeNull();
+    expect(mocks.scan).not.toHaveBeenCalled();
+    expect(askedAt()).toEqual([]);
     expect(mocks.start).not.toHaveBeenCalled();
     // The stale memory is gone: the next button shows the price.
     expect(foundKnown(SPACE, 'video')).toBe(false);
@@ -540,7 +528,7 @@ describe('a version that cannot be made says why', () => {
     expect(error.failure).toBe('price_changed');
     // The price for the length the app measured, for the button to show.
     expect(error.price).toBe(reinsertFindPrice(ASKING.durationMs));
-    expect(reinsertVersionFailure(error, t)).toBe('«reinsertPriceMoved»');
+    expect(reinsertVersionFailure(error, t)).toBe('«aiPriceChanged»');
     expect(mocks.invoke).not.toHaveBeenCalled();
     expect(mocks.start).not.toHaveBeenCalled();
   });

@@ -144,6 +144,16 @@ export interface ReinsertScanHandlers {
   ask(asking: ReinsertAsking): Promise<ReinsertLabel[]>;
 }
 
+/** What `work` comes to, or the stop if that is first; the work itself goes on to its end. */
+function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason ?? new Error('ABORTED'));
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
 /**
  * Looks for the old inserts of a finished video on this computer: the agent reads the video, the
  * shots it cannot tell apart are asked about (the one paid step, on the caller's side), and the
@@ -181,7 +191,7 @@ export async function scanReinsert(
         if (!answered) {
           answered = true;
           handlers.onProgress('asking', null);
-          const labels = await handlers.ask(state);
+          const labels = await untilStopped(handlers.ask(state), signal);
           signal.throwIfAborted();
           await requestBody(`/api/reinsert/scan/${id}/labels`, { labels }, 'POST', signal).catch(
             restarted

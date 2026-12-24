@@ -31,7 +31,8 @@ import { useI18n, type TranslationKey } from '../../../i18n';
 import {
   spaceStorageApi,
   type CatalogReinsertBlocker,
-  type CatalogReinsertVideo
+  type CatalogReinsertVideo,
+  type SpaceClipFacts
 } from '../../../api/space-storage';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../errors';
 import { useTeam } from '../../TeamContext';
@@ -53,6 +54,7 @@ import {
   reinsertQueueOf,
   useReinsertSnapshot,
   type ReinsertAsk,
+  type ReinsertDecision,
   type ReinsertJob
 } from './reinsertQueue';
 import {
@@ -60,6 +62,7 @@ import {
   reinsertStateOf,
   type ReinsertVideoState
 } from './useCatalogReinsert';
+import { footLeaves } from './footMotion';
 import { CatalogName, VideoName } from './CatalogName';
 import { ReinsertCompare } from './ReinsertCompare';
 import { useMediaAddress } from './useMediaAddress';
@@ -235,21 +238,33 @@ function InsertsWindow({
   const folders = setup.folders;
   const searching = folders.some(root => root.groups === null);
 
-  // The lengths of the videos, for the price; null until the space has answered.
-  const [lengths, setLengths] = useState<ReadonlyMap<string, number | null> | null>(null);
+  // The length of each video, for the price, and its content, for what was paid already; null
+  // until the space has answered.
+  const [facts, setFacts] = useState<ReadonlyMap<
+    string,
+    Pick<SpaceClipFacts, 'durationMs' | 'contentId'>
+  > | null>(null);
+  /** The videos that changed their content here: their facts are asked for again. */
+  const [traded, setTraded] = useState(0);
   const ids = items.map(item => item.videoId).join(',');
   useEffect(() => {
     if (!ids) return;
     const controller = new AbortController();
     void spaceStorageApi.clipFacts(teamId, ids.split(','), controller.signal).then(
-      facts => {
-        if (controller.signal.aborted || !facts) return;
-        setLengths(new Map(facts.map(fact => [fact.id, fact.durationMs])));
+      answer => {
+        if (controller.signal.aborted || !answer) return;
+        setFacts(new Map(answer.map(fact => [fact.id, fact])));
       },
       () => undefined
     );
     return () => controller.abort();
-  }, [teamId, ids]);
+  }, [teamId, ids, traded]);
+  /** The video has another content from now on: its kept search and its length are of the old one. */
+  const contentTraded = (videoId: string) => {
+    forgetFound(teamId, videoId);
+    setFacts(known => known && new Map([...known].filter(([id]) => id !== videoId)));
+    setTraded(times => times + 1);
+  };
 
   /*
    * Videos replaced while this window is open. Paid for and replaced a moment ago, a video next
@@ -281,7 +296,9 @@ function InsertsWindow({
   const kept = useFoundKnown();
   const priceFor = (videoId: string) =>
     measuredPrice(snapshot.jobs.get(videoId)) ??
-    (kept(teamId, videoId) ? 0 : priceOf(lengths?.get(videoId)));
+    (kept(teamId, videoId, facts?.get(videoId)?.contentId ?? null)
+      ? 0
+      : priceOf(facts?.get(videoId)?.durationMs));
   const askOf = (item: CatalogReinsertTarget): ReinsertAsk => {
     const expectedPrice = priceFor(item.videoId);
     return {
@@ -312,10 +329,13 @@ function InsertsWindow({
    * lengths there is none; a video whose length it cannot tell is not offered, for its price
    * could not be shown.
    */
-  const lengthsKnown = lengths !== null && toMake.every(item => lengths.has(item.videoId));
+  const lengthsKnown = facts !== null && toMake.every(item => facts.has(item.videoId));
   const priced = lengthsKnown ? toMake.filter(item => priceFor(item.videoId) !== null) : [];
   const price = priced.reduce((sum, item) => sum + (priceFor(item.videoId) ?? 0), 0);
   const missing = useMissingCredits(price);
+  /** With no folder yet it is the one thing to do here — if a video has no version at all. */
+  const folderFirst =
+    folders.length === 0 && toMake.some(item => !snapshot.videos.get(item.videoId)?.candidate);
 
   return (
     <Modal
@@ -369,9 +389,8 @@ function InsertsWindow({
             )}
             <Button
               size="sm"
-              // With no folder yet it is the one thing to do here.
-              variant={folders.length === 0 && toMake.length > 0 ? 'solid' : 'ghost'}
-              color={folders.length === 0 && toMake.length > 0 ? 'primary' : undefined}
+              variant={folderFirst ? 'solid' : 'ghost'}
+              color={folderFirst ? 'primary' : undefined}
               leading={<Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
               onClick={() => setPicking('folder')}
             >
@@ -443,7 +462,7 @@ function InsertsWindow({
             target={current}
             video={snapshot.videos.get(current.videoId) ?? null}
             job={snapshot.jobs.get(current.videoId) ?? null}
-            deciding={snapshot.deciding.has(current.videoId)}
+            deciding={snapshot.deciding.get(current.videoId) ?? null}
             blocked={snapshot.blocked.get(current.videoId) ?? null}
             decisionError={snapshot.decisionErrors.get(current.videoId)}
             catalogName={catalogName}
@@ -462,9 +481,8 @@ function InsertsWindow({
                   current.videoId,
                   t('catalogReinsertPreviousName', { name: baseName(current.videoName) })
                 )
-                // The video has another content from now on: its kept search is of the old one.
                 .then(accepted => {
-                  if (accepted) forgetFound(teamId, current.videoId);
+                  if (accepted) contentTraded(current.videoId);
                 })
             }
             onDecline={() => void queue.decline(current.videoId)}
@@ -475,10 +493,11 @@ function InsertsWindow({
                   t('catalogReinsertOutputName', { name: baseName(current.videoName) })
                 )
                 .then(answer => {
-                  if (answer.state === 'done')
-                    setReplacedHere(
-                      known => new Set([...known].filter(id => id !== current.videoId))
-                    );
+                  if (answer.state !== 'done') return;
+                  contentTraded(current.videoId);
+                  setReplacedHere(
+                    known => new Set([...known].filter(id => id !== current.videoId))
+                  );
                 })
             }
           />
@@ -523,7 +542,8 @@ function VideoPane({
   target: CatalogReinsertTarget;
   video: CatalogReinsertVideo | null;
   job: ReinsertJob | null;
-  deciding: boolean;
+  /** The decision on its way: the button pressed turns, the others wait. */
+  deciding: ReinsertDecision | null;
   blocked: { catalogId: string | null; blocker: keyof typeof REINSERT_BLOCKER_WORDS }[] | null;
   decisionError: unknown;
   catalogName(catalogId: string): string | undefined;
@@ -574,21 +594,24 @@ function VideoPane({
   const videoHeld = blocked?.find(entry => entry.catalogId === null)?.blocker ?? video?.blocker;
   const stale = teamErrorCodeOf(decisionError) === 'SOURCE_CHANGED';
   // The server refuses «Replace» as a whole while any catalog of the video waits.
-  const held = Boolean(videoHeld) || catalogs.some(catalog => heldBy(catalog.catalogId));
+  const held =
+    videoHeld ?? catalogs.map(catalog => heldBy(catalog.catalogId)).find(Boolean) ?? null;
 
-  /** The replacement goes back, or did. Deciding with one accepted can only be its undo. */
+  /** The replacement goes back, or did. */
   const undone = swapped && candidate.undone === true;
-  const returning = swapped && (deciding || (undone && candidate.state === 'accepted'));
-  // Which foot stands: another one comes in, the same one changes in place.
+  /** «Back as it was» is there: of the replacement under way, or of the last one. */
+  const canUndo = !job && !undone && (swapped || !candidate) && Boolean(video?.undo);
+  // Which foot stands: another one comes in, the same one changes in place. A decision on its
+  // way is the same foot: its button turns until the server's state is read.
   const foot = job
     ? job.phase
-    : candidate?.state === 'making' && deciding
-      ? 'stopping'
-      : returning
+    : undone
+      ? candidate.state === 'accepted'
         ? 'returning'
-        : deciding
-          ? 'accepted'
-          : (candidate?.state ?? 'none');
+        : 'undone'
+      : (candidate?.state ?? 'none');
+  // Why a press would be refused stands beside the button; over the players only without one.
+  const heldBeside = (review || canUndo) && held !== null;
 
   let failure: string | null = null;
   if (job?.phase === 'failed') {
@@ -604,7 +627,7 @@ function VideoPane({
       <header className="catalog-reinsert-head">
         <VideoName name={target.videoName} heading />
         <ul className="catalog-reinsert-catalogs">
-          {videoHeld && (
+          {videoHeld && !heldBeside && (
             <li>
               <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[videoHeld])}</Badge>
             </li>
@@ -612,7 +635,7 @@ function VideoPane({
           {catalogs.map(catalog => {
             const waits = heldBy(catalog.catalogId);
             // The one catalog of a video has the video's own name: said twice, it is only noise.
-            if (catalogs.length === 1 && !waits) return null;
+            if (catalogs.length === 1 && (!waits || heldBeside)) return null;
             return (
               <li key={catalog.catalogId}>
                 {catalogs.length > 1 && (
@@ -629,7 +652,17 @@ function VideoPane({
       ) : (
         <ReinsertCompare before={before} after={review || swapped ? after : null} />
       )}
-      <div key={foot} className="catalog-reinsert-foot">
+      <div key={foot} ref={footLeaves} className="catalog-reinsert-foot">
+        {!job && !undone && Boolean(decisionError) && (
+          <p className="catalog-reinsert-error" role="alert">
+            {teamErrorMessageFor(decisionError, t)}
+          </p>
+        )}
+        {heldBeside && (
+          <span className="catalog-reinsert-word">
+            <Badge color="warning">{t(REINSERT_BLOCKER_WORDS[held])}</Badge>
+          </span>
+        )}
         {job?.phase === 'waiting' ? (
           <>
             <Badge color="neutral">{t('catalogReinsertWaiting')}</Badge>
@@ -646,18 +679,12 @@ function VideoPane({
                 stepsLabel={t('catalogReinsertSteps')}
               />
             </div>
-            {!job && Boolean(decisionError) && (
-              <p className="catalog-reinsert-error" role="alert">
-                {teamErrorMessageFor(decisionError, t)}
-              </p>
-            )}
             {/* Always there: a run no page and no computer goes on with would stand for ever. */}
             <Button
               size="sm"
               variant="ghost"
               color="neutral"
-              loading={!job && deciding}
-              disabled={!job && deciding}
+              loading={job ? job.stopping : deciding === 'decline'}
               onClick={onCancel}
             >
               {t('teamCancel')}
@@ -685,12 +712,13 @@ function VideoPane({
           </>
         ) : candidate?.state === 'failed' ? (
           <>
-            <Badge color="error">{t('catalogReinsertFailed')}</Badge>
+            {/* The same look as a failure of this page's own; why, only that page knew. */}
+            <Alert color="error" title={t('catalogReinsertFailed')} />
             <Button
               size="md"
               variant="ghost"
               color="neutral"
-              disabled={deciding}
+              loading={deciding === 'decline'}
               onClick={onDecline}
             >
               {t('catalogReinsertDecline')}
@@ -701,23 +729,18 @@ function VideoPane({
               free="catalogReinsertRemake"
               price={price}
               missing={missing}
-              disabled={!canRemake || deciding}
+              disabled={!canRemake || deciding !== null}
               onPress={onRemake}
             />
           </>
-        ) : returning ? (
+        ) : foot === 'returning' ? (
           <Badge color="info">
             <Spinner /> {t('catalogReinsertReturning')}
           </Badge>
         ) : undone ? (
           <Badge color="success">{t('catalogContentReverted')}</Badge>
-        ) : swapped || (!candidate && video?.undo) ? (
+        ) : swapped || canUndo ? (
           <>
-            {Boolean(decisionError) && (
-              <p className="catalog-reinsert-error" role="alert">
-                {teamErrorMessageFor(decisionError, t)}
-              </p>
-            )}
             {candidate?.state === 'accepted' ? (
               <Badge color="info">
                 <Spinner /> {t('catalogReinsertReplacing')}
@@ -725,25 +748,29 @@ function VideoPane({
             ) : (
               <Badge color="success">{t('catalogReinsertReplaced')}</Badge>
             )}
-            {video?.undo && (
-              <Button size="md" variant="soft" color="neutral" onClick={onUndo}>
+            {canUndo && (
+              <Button
+                size="md"
+                variant="soft"
+                color="neutral"
+                loading={deciding === 'undo'}
+                onClick={onUndo}
+              >
                 {t('catalogReinsertBack')}
               </Button>
             )}
           </>
-        ) : deciding ? (
-          <Badge color="info">
-            <Spinner /> {t('catalogReinsertReplacing')}
-          </Badge>
         ) : review ? (
           <>
-            {Boolean(decisionError) && (
-              <p className="catalog-reinsert-error" role="alert">
-                {teamErrorMessageFor(decisionError, t)}
-              </p>
-            )}
             {/* The quiet one first, the one the window exists for last (docs/DESIGN.md). */}
-            <Button size="md" variant="ghost" color="neutral" onClick={onDecline}>
+            <Button
+              size="md"
+              variant="ghost"
+              color="neutral"
+              loading={deciding === 'decline'}
+              disabled={deciding !== null}
+              onClick={onDecline}
+            >
               {t('catalogReinsertDecline')}
             </Button>
             <PaidButton
@@ -753,11 +780,18 @@ function VideoPane({
               free="catalogReinsertRemake"
               price={price}
               missing={missing}
-              disabled={!canRemake}
+              disabled={!canRemake || deciding !== null}
               onPress={onRemake}
             />
             {!stale && (
-              <Button size="md" color="primary" variant="solid" disabled={held} onClick={onAccept}>
+              <Button
+                size="md"
+                color="primary"
+                variant="solid"
+                loading={deciding === 'accept'}
+                disabled={held !== null || deciding !== null}
+                onClick={onAccept}
+              >
                 {t('catalogReinsertReplace')}
               </Button>
             )}
