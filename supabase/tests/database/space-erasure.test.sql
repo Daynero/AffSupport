@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(46);
+select plan(48);
 
 -- 20270309110000: seven days after its deletion a space is erased in portions. Everything of it goes
 -- or is queued to go, nothing of another space moves by a byte, and a failure costs one portion.
@@ -176,8 +176,20 @@ drop trigger a_erasure_slow on public.team_product_catalogs;
 -- As if everything but the last table had been met and found empty.
 update private.space_removals set next_target = (select count(*) from private.space_erasure_targets()),
   quiet_targets = (select count(*) from private.space_erasure_targets()) - 1, erased_rows = 0 where team_ref=pg_temp.space(1);
-select ok(not pg_temp.erase(pg_temp.space(1), -1) and (select quiet_targets > 0 and next_target > 1 from private.space_removals
+select pg_temp.erase(pg_temp.space(1), -1) as done \gset
+select ok(not :'done'::boolean and (select quiet_targets > 0 and next_target > 1 from private.space_removals
   where team_ref=pg_temp.space(1)), 'a turn with no time loses nothing of it');
+-- As if a whole round had met nothing: the last step takes a turn of its own, and begins a new round if it fails.
+update private.space_removals set next_target = 1, last_refusal = null, quiet_targets = (select count(*) from private.space_erasure_targets())
+ where team_ref=pg_temp.space(1);
+select pg_temp.erase(pg_temp.space(1), 3) as done \gset
+select ok(not :'done'::boolean and (select quiet_targets = (select count(*) from private.space_erasure_targets())
+  from private.space_removals where team_ref=pg_temp.space(1)), 'the last step does not begin at the end of a turn');
+create function pg_temp.keep() returns trigger language plpgsql as $$ begin raise exception 'SYNTHETIC_KEPT'; end $$;
+create trigger a_erasure_keeps before delete on public.teams for each row execute function pg_temp.keep();
+select pg_temp.erase(pg_temp.space(1), 30) as done \gset
+select ok(not :'done'::boolean and (select quiet_targets = 0 and next_target = 1 and last_refusal like 'public.teams %'
+  from private.space_removals where team_ref=pg_temp.space(1)), 'and after a failure of it the round begins anew');
 rollback to slow;
 create function pg_temp.refuse() returns trigger language plpgsql as $$ begin raise exception 'SYNTHETIC_FAILURE'; end $$;
 create trigger a_erasure_refuses before delete on public.team_product_catalogs for each row

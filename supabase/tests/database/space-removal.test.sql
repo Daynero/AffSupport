@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(51);
+select plan(63);
 
 -- 20261224340000: every space has a way out. A member leaves; an owner with people in the space
 -- hands it over first; an owner alone deletes it. 20270309100000: for seven days nothing it held is
@@ -192,6 +192,47 @@ update public.space_tariffs set revoked_at = now() where id = 'c0710000-0000-400
 set local role authenticated;
 select results_eq($$select ok, workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
   $$values (true, false)$$, 'with no plan left it comes back closed, and says so');
+
+-- The person keeps that one after all and deletes the other: the plan that waits then opens it.
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000013')), 'the space that holds a plan is deleted');
+select pg_temp.as_user('c0710000-0000-4000-8000-000000000004');
+select throws_ok($$select * from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
+  'P0002', 'NOT_FOUND', 'a stranger cannot open a closed space');
+select pg_temp.as_user('c0710000-0000-4000-8000-000000000001');
+select results_eq($$select ok, workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')$$,
+  $$values (true, true)$$, 'asked for again, the closed space opens');
+reset role;
+select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000021'),
+  'c0710000-0000-4000-8000-000000000011'::uuid, 'with the plan that waited');
+set local role authenticated;
+select results_eq($$select ok, workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000013')$$,
+  $$values (true, false)$$, 'and the other one would come back without it');
+reset role;
+
+-- One in its days of grace, the other paid for: neither takes the other's plan.
+insert into public.space_tariffs(id,owner_email,owner_id,team_id,plan_code,ends_on) values
+ ('c0710000-0000-4000-8000-000000000023','removal-solo@test.invalid','c0710000-0000-4000-8000-000000000001',
+  'c0710000-0000-4000-8000-000000000013','solo',private.kyiv_today() - 1);
+set local role authenticated;
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000011')) and
+  (select ok from public.delete_space('c0710000-0000-4000-8000-000000000013')), 'both are deleted');
+select ok((select workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000013')), 'the one in grace comes back open');
+reset role;
+select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000023'),
+  'c0710000-0000-4000-8000-000000000013'::uuid, 'with its own plan');
+set local role authenticated;
+select ok((select workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000011')), 'and the paid one with the other');
+
+-- A plan nobody else waits for goes before its own that ended.
+select ok((select ok from public.delete_space('c0710000-0000-4000-8000-000000000013')), 'the one in grace is deleted again');
+reset role;
+insert into public.space_tariffs(id,owner_email,owner_id,plan_code,ends_on) values
+ ('c0710000-0000-4000-8000-000000000024','removal-solo@test.invalid','c0710000-0000-4000-8000-000000000001','solo',private.kyiv_today() + 40);
+set local role authenticated;
+select ok((select workspace_open from public.restore_space('c0710000-0000-4000-8000-000000000013')), 'a new plan was bought meanwhile');
+reset role;
+select is((select team_id from public.space_tariffs where id = 'c0710000-0000-4000-8000-000000000024'),
+  'c0710000-0000-4000-8000-000000000013'::uuid, 'and the space comes back with that one');
 
 select * from finish();
 rollback;

@@ -150,7 +150,56 @@ $$;
 
 -- ---------------------------------------------------------------------------------------------
 -- 3. Coming back, whole. Only the owner, only while the seven days last. A space whose plan went to
---    another one meanwhile comes back closed, and `workspace_open` says so.
+--    another one meanwhile comes back closed, and `workspace_open` says so. Asked for again once a
+--    plan waits, it opens with that: a space that is there takes no waiting plan by itself.
+create function private.take_waiting_tariff(p_team uuid, p_owner uuid, p_own uuid) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  tariff uuid;
+  seats integer;
+begin
+  if exists (select 1 from public.space_tariffs as t where t.team_id = p_team and t.revoked_at is null) then
+    return;
+  end if;
+  -- Its own plan if that still waits, or any other that does, as a new space would take. Its own
+  -- that ended meanwhile comes back too: the space then says so, as it would have here. The plan
+  -- another deleted space would come back with is the last to be taken.
+  select t.id, plan.base_seats + t.extra_seats into tariff, seats
+    from public.space_tariffs as t join public.tariff_plans as plan on plan.code = t.plan_code
+   where t.owner_id = p_owner and t.team_id is null and t.revoked_at is null
+     and (t.id = p_own or t.ends_on >= private.kyiv_today())
+     and plan.base_seats + t.extra_seats >= (
+       select count(*) from public.team_members as member where member.team_id = p_team and member.status = 'active')
+   order by t.id is distinct from p_own and exists (
+              select 1 from private.space_removals as other
+              where other.tariff_ref = t.id and other.owner_ref = p_owner and other.team_ref <> p_team
+                and other.restored_at is null and other.erasing_at is null
+                and other.purge_after > clock_timestamp()),
+            t.ends_on >= private.kyiv_today() desc,
+            plan.base_seats + t.extra_seats >= private.team_seats_used(p_team) desc,
+            t.id is not distinct from p_own desc, t.ends_on, t.created_at
+   limit 1 for update of t;
+  if tariff is null then
+    return;
+  end if;
+  -- Everyone in it fits, so only invitations nobody answered can be too many for a smaller plan.
+  -- The space opens; those can be sent again.
+  if seats < private.team_seats_used(p_team) then
+    update public.team_invitations as i set state = 'revoked', responded_at = clock_timestamp(), updated_at = clock_timestamp()
+     where i.team_id = p_team and i.state = 'pending';
+  end if;
+  update public.space_tariffs as t
+     set team_id = p_team, bound_at = clock_timestamp(), updated_at = clock_timestamp()
+   where t.id = tariff;
+  insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, after)
+  values (tariff, p_team, p_owner, 'bound', jsonb_build_object('teamId', p_team));
+end;
+$$;
+revoke all on function private.take_waiting_tariff(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
 create function public.restore_space(p_team uuid)
 returns table (ok boolean, workspace_open boolean)
 language plpgsql
@@ -160,9 +209,8 @@ as $$
 declare
   actor uuid := auth.uid();
   removal private.space_removals;
+  space_status text;
   is_r2 boolean;
-  tariff uuid;
-  seats integer;
 begin
   if not private.team_profile_active(actor) then
     raise exception 'AUTH_REQUIRED' using errcode = '28000';
@@ -173,59 +221,31 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(actor::text, 0));
 
   -- The team before its row here: the order deleting and erasing take them in.
-  select team.storage_backend = 'r2' into is_r2 from public.teams as team
-   where team.id = p_team and team.owner_id = actor and team.status = 'archived'
+  select team.status, team.storage_backend = 'r2' into space_status, is_r2 from public.teams as team
+   where team.id = p_team and team.owner_id = actor and team.status in ('active', 'archived')
    for update;
-  if is_r2 is null then
-    -- Pressed again after an answer that got lost: it is back already.
-    if exists (
-      select 1 from public.teams as team join private.space_removals as r on r.team_ref = team.id
-      where team.id = p_team and team.owner_id = actor and team.status = 'active'
-        and r.owner_ref = actor and r.restored_at is not null
-    ) then
-      return query select true, private.team_workspace_allowed(p_team);
-      return;
-    end if;
-    raise exception 'NOT_FOUND' using errcode = 'P0002';
-  end if;
   select * into removal from private.space_removals as r
-   where r.team_ref = p_team and r.owner_ref = actor and r.restored_at is null
-     and r.erasing_at is null and r.purge_after > clock_timestamp()
+   where r.team_ref = p_team and r.owner_ref = actor
    for update;
-  if removal.team_ref is null then
+  if space_status = 'active' then
+    -- It is there: pressed again after an answer that got lost, or closed for want of a plan.
+    if not private.team_workspace_allowed(p_team) then
+      perform private.take_waiting_tariff(p_team, actor, removal.tariff_ref);
+      perform private.restore_tariff_catalog_schedules(p_team);
+    end if;
+    return query select true, private.team_workspace_allowed(p_team);
+    return;
+  end if;
+  if space_status is null or removal.team_ref is null or removal.restored_at is not null
+     or removal.erasing_at is not null or removal.purge_after <= clock_timestamp() then
     raise exception 'NOT_FOUND' using errcode = 'P0002';
   end if;
   if is_r2 and private.r2_spaces_owned(actor) >= private.r2_space_limit(actor) then
     raise exception 'SPACE_LIMIT_REACHED' using errcode = 'P0001';
   end if;
 
-  -- Its own plan if that still waits, or any other that does, as a new space would take. Its own
-  -- that ended meanwhile comes back too: the space then says so, as it would have here.
-  if not exists (select 1 from public.space_tariffs as t where t.team_id = p_team and t.revoked_at is null) then
-    select t.id, plan.base_seats + t.extra_seats into tariff, seats
-      from public.space_tariffs as t join public.tariff_plans as plan on plan.code = t.plan_code
-     where t.owner_id = actor and t.team_id is null and t.revoked_at is null
-       and (t.id = removal.tariff_ref or t.ends_on >= private.kyiv_today())
-     order by t.ends_on >= private.kyiv_today() desc,
-              plan.base_seats + t.extra_seats >= private.team_seats_used(p_team) desc,
-              t.id is not distinct from removal.tariff_ref desc, t.ends_on, t.created_at
-     limit 1 for update of t;
-  end if;
-
   update public.teams as team set status = 'active' where team.id = p_team;
-  if tariff is not null then
-    -- Its owner was alone in it, so only invitations nobody answered can be too many for a smaller
-    -- plan. The space opens; those can be sent again.
-    if seats < private.team_seats_used(p_team) then
-      update public.team_invitations as i set state = 'revoked', responded_at = clock_timestamp(), updated_at = clock_timestamp()
-       where i.team_id = p_team and i.state = 'pending';
-    end if;
-    update public.space_tariffs as t
-       set team_id = p_team, bound_at = clock_timestamp(), updated_at = clock_timestamp()
-     where t.id = tariff;
-    insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, after)
-    values (tariff, p_team, actor, 'bound', jsonb_build_object('teamId', p_team));
-  end if;
+  perform private.take_waiting_tariff(p_team, actor, removal.tariff_ref);
   update private.space_removals as r set restored_at = clock_timestamp() where r.team_ref = p_team;
 
   -- What was in the space's own trash waited for nobody meanwhile: its seven days go on from here.

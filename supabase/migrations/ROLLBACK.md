@@ -27,12 +27,12 @@ the guard's body from 20261207159000. A space already erased cannot be brought b
 
 ## 20270309100000 — a deleted space waits a week
 
-Adds `private.space_removals`, `private.space_removal_term`, `public.restore_space` and
-`public.list_removed_spaces`; replaces the body of `public.delete_space` and patches
+Adds `private.space_removals`, `private.space_removal_term`, `private.take_waiting_tariff`,
+`public.restore_space` and `public.list_removed_spaces`; replaces the body of `public.delete_space` and patches
 `public.get_space_removal_preview`, `public.service_expire_space_trash` and
 `private.space_storage_sweeper_has_work`, `private.catalog_text_schedule_due` and
 `public.service_claim_catalog_text_schedule`. Undo after 20270309110000: re-run the six bodies as they
-stood before, drop the two public functions, then the table. Dropping the table forgets which spaces
+stood before, drop the two public functions and `take_waiting_tariff`, then the table. Dropping the table forgets which spaces
 were waiting: they stay archived, like those deleted before it.
 
 `private.space_tariff_reference_lost` and `space_tariffs_unbound_email_idx` are those of

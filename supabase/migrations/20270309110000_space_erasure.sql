@@ -229,6 +229,13 @@ begin
     end if;
     nth := nth + 1;
   end loop;
+  -- The last step is one statement that cannot stop halfway: what the round left of this turn may be
+  -- too little for it, so it waits for a turn of its own.
+  if clock_timestamp() > p_deadline - interval '5 seconds' then
+    update private.space_removals as r set erased_rows = r.erased_rows + total, last_refusal = refused,
+      next_target = 1, quiet_targets = quiet where r.team_ref = p_team;
+    return false;
+  end if;
   -- If the last step fails, the next turn begins a new round.
   update private.space_removals as r set erased_rows = r.erased_rows + total, next_target = 1, quiet_targets = 0
    where r.team_ref = p_team;
