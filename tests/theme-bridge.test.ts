@@ -167,6 +167,12 @@ describe('the stylesheet entry', () => {
     }
   );
 
+  it("keeps the trash's sheet in the soty layer through its wrapper", () => {
+    const lazy = readFileSync(path.join(root, 'apps/web/src/styles/trash.lazy.css'), 'utf8');
+    expect(lazy).toContain("@import './trash.css' layer(soty);");
+    expect(entry).not.toContain('trash.css');
+  });
+
   it('leaves the token layer unlayered, which is what gives it the last word', () => {
     expect(entry).toContain("@import './tokens.css';");
     expect(entry).not.toContain("@import './tokens.css' layer");

@@ -6281,6 +6281,14 @@ button,
   padding: var(--space-5);
   background: color-mix(in oklab, var(--grey-950) 72%, transparent);
 }
+/* A window opened from the viewer stands over it; one the viewer was opened from stays under. */
+.team-preview-backdrop ~ :is(.ui-overlay, .modal-backdrop, .transcript-modal-backdrop) {
+  z-index: var(--layer-fullbleed);
+}
+/* And what such a window opens stands over the window: the surface reads its rung from here. */
+.team-preview-backdrop ~ .ui-popover {
+  --layer-anchored: var(--layer-tooltip);
+}
 .team-preview-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -9051,26 +9059,6 @@ body {
 
 .team-invitation-identity span {
   font-size: var(--text-caption);
-  color: var(--color-text-muted);
-}
-
-/* Trash view (010 US5). */
-.team-trash-note {
-  margin: 0 0 var(--space-4);
-  font-size: var(--text-label);
-  color: var(--color-text-muted);
-}
-
-/* The trash borrows the explorer's row wholesale; all it adds is the icon cell
-   the list gets from its name button, and a restore control sized like the
-   row's own actions. */
-.team-trash-list {
-  margin: 0 0 var(--space-4);
-}
-.team-trash-row-glyph {
-  display: grid;
-  place-items: center;
-  width: 40px;
   color: var(--color-text-muted);
 }
 

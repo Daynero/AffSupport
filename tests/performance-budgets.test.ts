@@ -459,11 +459,14 @@ const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
 const FEATURE_IMAGES_UI = 4_300;
 // One delete window for every way a catalog can be deleted: it names the catalogs that go along,
 // and the trash keeps them for seven days. No new dependency.
-// MEASURED in CI, two builds side by side, gzip: b3329d7a1 against line ce523af87, total
-// 1 964 526 -> 1 969 690 = +5 164 B, first screen +2 162 B, launches +670 B; 3 340 B of it is over
-// the ratchet. The orchestrator (t10k) allowed 3 750 B on 2026-12-24, that and a build's own
-// spread. To be cut to the measure when the window and the catalog names load lazily.
-const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 3_750;
+// MEASURED in CI, two builds side by side, gzip. The feature: b3329d7a1 against line ce523af87,
+// total 1 964 526 -> 1 969 690 = +5 164 B, first screen +2 162 B. Then the window, the names, the
+// trash's styles and the storage list became lazy: aa79f4973 against line 01e688d9e, first screen
+// 732 315 -> 730 982 = -1 333 B, total 1 984 627 -> 1 987 136 = +2 509 B (small files compress
+// worse). 4 946 B of the two is over the ratchet; this is that and a build's own spread. The
+// orchestrator (t10k) allowed up to 5 450 B on 2026-12-24: the first screen before the sum. To be
+// cut at the next re-baseline.
+const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_200;
 // catalogs-bulk, 2026-12-24: the quick launch's table and a bulk change of the catalogs outlive a
 // closed window, a reload, a lost answer and a space that was not paid for. No new dependency.
 // MEASURED in CI, gzip: 47773445d against f2554847e, total 1 974 865 -> 1 984 577 = +9 712 B, the
@@ -1013,6 +1016,34 @@ describeRequiring(
         expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));
         expect(manifest['src/PublicHomePage.tsx']?.imports ?? []).not.toContain(demo);
       }
+    });
+
+    it('keeps the delete window off the space’s first screen', () => {
+      // A static import of it from the explorer would fold it back into the first screen's files.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; name?: string; isEntry?: boolean; imports?: string[] }
+      >;
+      const own = Object.keys(manifest).find(key => manifest[key]!.name === 'delete-window');
+      expect(own, 'the window has a chunk of its own').toBeDefined();
+      const loaded = new Set<string>();
+      const visit = (key: string) => {
+        if (!loaded.has(key)) {
+          loaded.add(key);
+          manifest[key]?.imports?.forEach(visit);
+        }
+      };
+      for (const key of Object.keys(manifest)) if (manifest[key]!.isEntry) visit(key);
+      for (const root of [
+        'src/ProtectedSoty.tsx',
+        'src/team/TeamSpace.tsx',
+        'src/team/workspace/WorkspaceShell.tsx',
+        'src/team/explorer/ExplorerShell.tsx'
+      ]) {
+        expect(manifest[root], `${root} is a chunk`).toBeDefined();
+        visit(root);
+      }
+      expect([...loaded]).not.toContain(own);
     });
 
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
