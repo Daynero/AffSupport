@@ -102,6 +102,7 @@ describe('rolling the referral program with money out back', () => {
     ]);
     expect(changes(ahead, await snapshot()).map(change => change.split('\n')[0])).toEqual([
       '~ functions: private.billing_unused(uuid)',
+      '+ functions: private.tariff_days_worth(date, numeric)',
       '+ functions: private.tariff_payment_left(uuid)',
       '+ history: 20270329100000'
     ]);

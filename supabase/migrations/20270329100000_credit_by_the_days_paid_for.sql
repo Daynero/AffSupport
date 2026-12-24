@@ -11,6 +11,19 @@
 --
 -- Rollback: supabase/rollback/20270329_credit_by_the_days_paid_for.sql, before the one of 20270326.
 
+-- How many days from `p_from` the price of `p_prices` months buys: a year costs ten. Ten years at most.
+create function private.tariff_days_worth(p_from date, p_prices numeric)
+returns integer
+language sql
+immutable
+set search_path = ''
+as $$
+  select (p_from + make_interval(months => floor(m.months)::integer))::date - p_from
+         + round((m.months - floor(m.months)) * 30.4375)::integer
+  from (select least(120, p_prices + 2 * floor(p_prices / 10)) as months) as m;
+$$;
+revoke all on function private.tariff_days_worth(date, numeric) from public, anon, authenticated, service_role;
+
 -- What is left of the payments whose days are known: the money, the days, and which days ahead they are.
 --
 -- The journal is walked in its order. A paid day the plan had when the money came stands where it is. One it
@@ -19,8 +32,11 @@
 -- day. Days taken away are gone; an edit that puts the last day back returns them, an extension gives new
 -- ones. A plan an administrator ended keeps nothing waiting, as in `tariff_payment_days`.
 --
--- The window offers the days of the last press only. A sum of twice its days or more was for the presses
--- before it too: its days count at the price of the plan.
+-- The window offers the days of the last press, or a month ahead, whatever the sum is. A sum of twice its days
+-- or more pays them, then what an administrator gave before and nobody paid for (that part is not counted: a
+-- plan extended twice and paid once). The rest is for days ahead, as many as it buys: they wait after the
+-- named ones. A year costs ten months. A payment said to be for more than ten years is a slip of the pen and
+-- is left to the guess.
 create function private.tariff_payment_left(p_tariff uuid)
 returns table (payment_id uuid, cents integer, unused integer, ahead date[])
 language plpgsql
@@ -40,7 +56,15 @@ declare
   had date;
   plan text;
   seats integer;
-  prices jsonb := '{}';
+  price integer;
+  -- The price of what an administrator gave so far without the money recorded so far.
+  unpaid numeric := 0;
+  -- Of one payment: what its days cost, what is over for days ahead, and how many those are.
+  months integer;
+  cost numeric;
+  rest numeric;
+  days_more integer;
+  worths jsonb := '{}';
   first_day date;
   room integer;
   given integer;
@@ -54,46 +78,81 @@ begin
            e.kind, e.after ? 'promo' as promo, (e.before ->> 'endsOn')::date as was,
            (e.after ->> 'endsOn')::date as until, e.after ->> 'planCode' as plan_code,
            (e.after ->> 'extraSeats')::integer as extra_seats,
-           null::uuid as payment, null::date as covers_from, null::date as covers_until
+           null::uuid as payment, null::integer as amount, false as counted,
+           null::date as told_from, null::date as covers_from, null::date as covers_until
     from public.space_tariff_events as e
     where e.tariff_id = p_tariff and e.undone_at is null and e.after ? 'endsOn'
     union all
     select p.created_at, 1, row_number() over (order by p.created_at, p.id), null, null, null, null, null, null,
-           p.id,
+           p.id, round(p.amount_usd * 100)::integer,
+           p.covers_until - p.covers_from <= 3660
+             -- Already a part of a later purchase.
+             and not exists (select 1 from private.billing_credits as c
+                             where c.from_payment = p.id and c.closed_at is null),
+           p.covers_from,
            -- No term begins before its money; money for days that were over by then is for those days.
            case when p.paid_on < p.covers_until then greatest(p.covers_from, p.paid_on) else p.covers_from end,
            p.covers_until
     from public.tariff_payments as p
     where p.tariff_id = p_tariff and p.billing_payment_id is null and p.voided_at is null
-      and p.covers_until is not null
-      -- Already a part of a later purchase.
-      and not exists (select 1 from private.billing_credits as c
-                      where c.from_payment = p.id and c.closed_at is null)
     order by happened, turn, place
   loop
     if step.payment is not null then
-      select whose || array_agg(step.payment order by d), paid_day || array_agg(d order by d),
-             fell || array_agg(case when d < coalesce(had, tariff.ends_on) then d end order by d)
-      into whose, paid_day, fell
-      from (select step.covers_from + n as d
-            from generate_series(0, step.covers_until - step.covers_from - 1) as n) as x;
-      prices := prices || jsonb_build_object(step.payment::text, private.billing_month_cents(
-        coalesce(plan, tariff.plan_code), coalesce(seats, tariff.extra_seats),
-        tariff.helper_seats, tariff.extra_storage_gb));
+      if step.counted then
+        price := greatest(
+          private.billing_month_cents(coalesce(plan, tariff.plan_code), coalesce(seats, tariff.extra_seats),
+            tariff.helper_seats, tariff.extra_storage_gb),
+          private.billing_month_cents(tariff.plan_code, tariff.extra_seats, tariff.helper_seats, tariff.extra_storage_gb));
+        months := greatest(1, round((step.covers_until - step.told_from) / 30.4375));
+        cost := price * (months - months / 12 * 2);
+        rest := 0;
+        days_more := 0;
+        if step.amount >= 2 * cost then
+          -- Days the plan had are among those given.
+          rest := greatest(0, step.amount - cost - greatest(0,
+            unpaid - case when step.covers_until <= coalesce(had, tariff.ends_on) then cost else 0 end));
+          if rest > 0 then
+            days_more := greatest(0, private.tariff_days_worth(step.covers_from, (cost + rest) / price)
+                                     - (step.covers_until - step.covers_from));
+          end if;
+        end if;
+        worths := worths || jsonb_build_object(step.payment::text,
+          case when step.amount >= 2 * cost then cost + rest else step.amount end);
+        select whose || array_agg(step.payment order by d), paid_day || array_agg(d order by d),
+               fell || array_agg(case when d < coalesce(had, tariff.ends_on) then d end order by d)
+        into whose, paid_day, fell
+        from (select step.covers_from + n as d
+              from generate_series(0, step.covers_until - step.covers_from - 1) as n) as x;
+        if days_more > 0 then
+          -- After every named day, and nobody else's.
+          first_day := greatest(date '3000-01-01', (select max(d) + 1 from unnest(paid_day) as x(d)));
+          select whose || array_agg(step.payment), paid_day || array_agg(first_day + n order by n),
+                 fell || array_agg(null::date)
+          into whose, paid_day, fell
+          from generate_series(0, days_more - 1) as n;
+        end if;
+      end if;
+      unpaid := unpaid - step.amount;
       continue;
     end if;
 
+    -- Approving a Google account leaves its event without `before`: the event ahead of it knows the day.
+    first_day := coalesce(step.was, had, private.kyiv_today(step.happened));
+    -- As an extension does: a plan that is over by more than its three extra days goes on from today.
+    if step.until > first_day and first_day + 3 < private.kyiv_today(step.happened) then
+      first_day := private.kyiv_today(step.happened);
+    end if;
+    if step.kind in ('granted', 'extended', 'updated', 'ended_now', 'ended_today') and not step.promo then
+      months := round((step.until - first_day) / 30.4375);
+      unpaid := unpaid + coalesce((months - months / 12 * 2) * private.billing_month_cents(
+        coalesce(step.plan_code, plan, tariff.plan_code), coalesce(step.extra_seats, seats, tariff.extra_seats),
+        tariff.helper_seats, tariff.extra_storage_gb), 0);
+    end if;
     if step.kind in ('ended_now', 'ended_today') then
       first_day := least(step.until, private.kyiv_today(step.happened));
       select array_agg(case when d is null or d >= first_day then '-infinity' else d end order by i)
       into fell from unnest(fell) with ordinality as x(d, i);
     else
-      -- Approving a Google account leaves its event without `before`: the event ahead of it knows the day.
-      first_day := coalesce(step.was, had);
-      -- As an extension does: a plan that is over by more than its three extra days goes on from today.
-      if first_day + 3 < private.kyiv_today(step.happened) then
-        first_day := private.kyiv_today(step.happened);
-      end if;
       room := step.until - first_day;
       if room > 0 then
         gives := step.kind in ('granted', 'extended', 'updated') and not step.promo;
@@ -116,20 +175,14 @@ begin
   end loop;
 
   return query
-  select p.id,
-         floor(case when round(p.amount_usd * 100 / nullif(m.price, 0)) >= 2 * m.months
-           then m.price * m.months else round(p.amount_usd * 100) end * s.unused / s.total)::integer,
+  select s.id,
+         floor((worths ->> s.id::text)::numeric * s.unused / s.total)::integer,
          s.unused, s.ahead
   from (
     select x.id, count(*) as total,
            (count(*) filter (where x.d is null or (x.d >= today and x.d < tariff.ends_on)))::integer as unused,
            coalesce(array_agg(x.d) filter (where x.d >= today and x.d < tariff.ends_on), '{}') as ahead
-    from unnest(whose, fell) as x(id, d) group by x.id) as s
-  join public.tariff_payments as p on p.id = s.id
-  cross join lateral (
-    select greatest(1, round((p.covers_until - p.covers_from) / 30.4375)) as months,
-           greatest((prices ->> p.id::text)::integer, private.billing_month_cents(
-             tariff.plan_code, tariff.extra_seats, tariff.helper_seats, tariff.extra_storage_gb)) as price) as m;
+    from unnest(whose, fell) as x(id, d) group by x.id) as s;
 end;
 $$;
 revoke all on function private.tariff_payment_left(uuid) from public, anon, authenticated, service_role;

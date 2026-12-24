@@ -2054,6 +2054,106 @@ describe('the terms change', () => {
         expect(now.creditCents).toBeLessThan(10200);
       });
 
+      it('a year paid ahead is whole although the window offers one month', async () => {
+        const { user, team, id, days } = await given('solo', 12, 200);
+        await passGiven(team, days - 20);
+        await record(id, 200.01);
+        const credit = shareLeft(20000, days, days - 20) + 20001;
+        expect(await quote(user, team, 'lead', year)).toMatchObject({ creditCents: credit });
+        await extend(id, 12);
+        const total = ((await plan(team)) as { days: number }).days;
+        expect(await quote(user, team, 'lead', year)).toMatchObject({
+          creditCents: credit,
+          creditDays: total,
+          lostDays: 0
+        });
+        // It goes by a day at a time, over the whole year.
+        await passGiven(team, 120);
+        const second = total - 20;
+        expect(await quote(user, team, 'lead', year)).toMatchObject({
+          creditCents: shareLeft(20001, second, 100),
+          creditDays: second - 100
+        });
+      });
+
+      it.each([
+        ['a third', 29.99],
+        ['a half', 30],
+        ['twice', 40],
+        ['more than twice', 45]
+      ])('a month ahead for more than its price, %s, is whole', async (_name, dollars) => {
+        const { user, team, id, days } = await given('solo', 1, 20);
+        await passGiven(team, 5);
+        await recordFor(id, dollars, await lastDay(team), 1);
+        expect(await quote(user, team, 'lead', year)).toMatchObject({
+          creditCents: shareLeft(2000, days, 5) + Math.round(dollars * 100)
+        });
+      });
+
+      it('two sums ahead, one for a year: the year waits after the month of the other', async () => {
+        const { user, team, id } = await given('solo', 1, 20);
+        await record(id, 200.01);
+        await record(id, 20.02);
+        const months = [];
+        for (let i = 0; i < 13; i += 1) {
+          await extend(id, 1);
+          months.push(((await plan(team)) as { days: number }).days);
+        }
+        // The last month but one: two of the year's own days are left for each month given.
+        await passGiven(team, months.at(-2)!);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        expect(now.creditCents).toBeGreaterThan(1500);
+        expect(now.creditCents).toBeLessThan(1800);
+      });
+
+      it('a sum for more days than the last press pays the ones before it first', async () => {
+        // Extended twice, paid once: the window offers the second month.
+        const twice = await given('solo', 1, 20);
+        await extend(twice.id, 1);
+        await extend(twice.id, 1);
+        await record(twice.id, 40);
+        const left = ((await plan(twice.team)) as { days: number }).days;
+        await passGiven(twice.team, left - 20);
+        const month = await quote(twice.user, twice.team, 'lead', year);
+        if (!month.ok) throw new Error(month.code);
+        expect(month.creditCents).toBeLessThan(2000);
+
+        // A year in two halves: the window offers the second one as a month ahead.
+        const halves = await given('solo', 12, 100);
+        await record(halves.id, 100.01);
+        await passGiven(halves.team, halves.days - 183);
+        const half = await quote(halves.user, halves.team, 'lead', year);
+        if (!half.ok) throw new Error(half.code);
+        expect(half.creditCents).toBeLessThan(10200);
+      });
+
+      it('days given back to nobody and money paid before do not make a sum ahead smaller', async () => {
+        const { user, team, id } = await given('solo', 12, 200);
+        await edit(id, 'solo', 30);
+        await record(id, 200.01);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        expect(now.creditCents).toBeGreaterThanOrEqual(20001);
+      });
+
+      it('a year typed wrong is read as if no days were told, and quickly', async () => {
+        const { user, team, id } = await given('solo', 3, 60);
+        await asAdmin(
+          `public.admin_record_tariff_payment($1, $2, private.kyiv_today(), null, $3::date, ($3::date + 36000))`,
+          [id, 20.01, await lastDay(team)]
+        );
+        const typed = await quote(user, team, 'lead', year);
+        await harness.root(
+          'update public.tariff_payments set covers_from = null, covers_until = null where tariff_id = $1 and amount_usd = 20.01',
+          [id]
+        );
+        expect(await quote(user, team, 'lead', year)).toEqual(typed);
+        expect(
+          await harness.root('select 1 from private.tariff_payment_left($1)', [id])
+        ).toHaveLength(1);
+      });
+
       it('two sums for the same days ahead are used up together', async () => {
         const { user, team, id } = await given('solo', 1, 20);
         const from = await lastDay(team);

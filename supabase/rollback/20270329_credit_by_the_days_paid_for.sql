@@ -105,6 +105,7 @@ end;
 $$;
 
 drop function private.tariff_payment_left(uuid);
+drop function private.tariff_days_worth(date, numeric);
 
 delete from supabase_migrations.schema_migrations where version = '20270329100000';
 commit;
