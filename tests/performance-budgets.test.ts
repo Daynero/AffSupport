@@ -495,6 +495,14 @@ const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
 // total 1 988 194 -> 1 989 847 = +1 653 B, shared +1 621 B, first screen +451 B; the line had 111 B
 // left, so this needs 1 542 B and a build's own spread of up to 384 B (the orchestrator's rule).
 const FEATURE_SMALL_GAPS = 1_900;
+// catalogs-tail, 2026-12-24: a canceled quick table remembers the rows already sent, an unkept
+// draft is said, and what waits for payment goes on by itself. No new dependency.
+// MEASURED in CI, gzip: 7609eaad1 against small-gaps (4b14f2ede): exclusive Launch graph
+// 108 310 -> 110 229 = +1 919 B, shared +462 B, total +2 381 B. Against the ratchets: the Launch
+// graph is 1 599 B over at the tighter of its two, the total 1 873 B; margins within the
+// orchestrator's rule (150 B, 384 B where shared code is).
+const FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE = 1_740;
+const FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE = 330;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -724,6 +732,7 @@ describeRequiring(
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
         FEATURE_SMALL_GAPS +
+        FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -739,6 +748,7 @@ describeRequiring(
         FEATURE_096_LAUNCH_ALLOWANCE +
         FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
         FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+        FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
@@ -807,7 +817,8 @@ describeRequiring(
             FEATURE_091_LAUNCH_ALLOWANCE +
             FEATURE_096_LAUNCH_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
-            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -840,7 +851,8 @@ describeRequiring(
             FEATURE_091_LAUNCH_ALLOWANCE +
             FEATURE_096_LAUNCH_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
-            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -887,6 +899,7 @@ describeRequiring(
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
             FEATURE_SMALL_GAPS +
+            FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -962,6 +975,7 @@ describeRequiring(
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
             FEATURE_SMALL_GAPS +
+            FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -1003,6 +1017,7 @@ describeRequiring(
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
         FEATURE_SMALL_GAPS +
+        FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
