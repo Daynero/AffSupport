@@ -3,7 +3,7 @@ import { Button, Card } from '../../components/ui/index';
 import { useI18n, type Language } from '../../i18n';
 import { formatTariffMoment } from '../../team/tariffs/format';
 import { addedText, money, storageText } from '../format';
-import { Row } from '../OrderScreen';
+import { Row } from '../Row';
 import type { ExpansionEntry } from './replies';
 import { useExpansionWords, type ExpansionWord } from './words';
 

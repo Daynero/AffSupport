@@ -29,7 +29,16 @@ create table private.billing_expansion_limits (
 );
 create index billing_expansion_limits_buyer_idx on private.billing_expansion_limits (buyer_id);
 
-revoke all on private.billing_expansion_groups, private.billing_expansion_limits from public, anon, authenticated;
+do $closed$
+declare
+  t text;
+begin
+  foreach t in array array['billing_expansion_groups', 'billing_expansion_limits'] loop
+    execute format('alter table private.%I enable row level security', t);
+    execute format('alter table private.%I force row level security', t);
+    execute format('revoke all on private.%I from public, anon, authenticated, service_role', t);
+  end loop;
+end $closed$;
 
 create index space_uploads_object_idx on public.space_uploads (object_id) where state = 'committed';
 

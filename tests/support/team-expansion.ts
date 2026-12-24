@@ -38,6 +38,7 @@ export interface Order {
   addStorageGb: number;
   monthCents: number;
   amountCents: number;
+  budgetCents: number;
   reason: string | null;
   over: string | null;
 }
@@ -97,6 +98,34 @@ export const paid = async (invoice: string, cents: number) =>
       [`evt-${(seq += 1)}`, invoice, `pay-${invoice}`, cents]
     )
   ).outcome;
+
+/** All of the money of an invoice went back. */
+export const refunded = async (invoice: string, cents: number) =>
+  (
+    await one<{ outcome: string }>(
+      `select public.service_billing_apply_event('sandbox', $1, 'refunded', $2, $3, $4, 'USD', now(), null) as r`,
+      [`evt-${(seq += 1)}`, invoice, `pay-${invoice}`, cents]
+    )
+  ).outcome;
+/** The owner buys other terms of the plan from the plans' page, past everything offered here. */
+export async function rebuy(
+  t: { id: string; owner: Person },
+  buyers: number,
+  helpers: number,
+  storageGb = 0
+) {
+  const quote = (
+    await harness.asUser<{ r: { amountCents: number; starts: string } }>(
+      t.owner.id,
+      `select public.billing_quote($1, 'plan', 'lead', $2, $3, $4, 'month') as r`,
+      [t.id, buyers, helpers, storageGb]
+    )
+  )[0]!.r;
+  const order = { buyers, helpers, storageGb };
+  const invoice = await pay(t.owner.id, t.id, 'plan', order, quote.amountCents);
+  expect(await paid(invoice, quote.amountCents)).toBe('paid');
+  return quote.starts;
+}
 
 /** A team on the lead's plan, bought the ordinary way. */
 export async function team(buyers = 2, helpers = 0, gb = 0) {

@@ -23,6 +23,7 @@ import { PromoCodeRow, type PromoOutcome } from '../team/tariffs/PromoCodeRow';
 import { formatTariffDay } from '../team/tariffs/format';
 import { addedText, counted, money, planTitle, refusalKey, termsText } from './format';
 import type { BillingOrder } from './route';
+import { Row } from './Row';
 import { Tween } from './Tween';
 
 type Open = Extract<BillingOverview, { enabled: true }>;
@@ -360,22 +361,5 @@ export function OrderScreen({
         </Card>
       </div>
     </>
-  );
-}
-
-export function Row({
-  name,
-  strong = false,
-  children
-}: {
-  name: React.ReactNode;
-  strong?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="billing-row">
-      <dt className={strong ? undefined : 'billing-quiet'}>{name}</dt>
-      <dd>{children}</dd>
-    </div>
   );
 }

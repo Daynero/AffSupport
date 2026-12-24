@@ -155,6 +155,37 @@ end;
 $$;
 
 -- 20270225200000
+create or replace function private.billing_fit_seats(p_team uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  over integer := private.team_buyers(p_team) - private.team_buyer_limit(p_team);
+  moved integer;
+begin
+  if coalesce(over, 0) <= 0 then
+    return;
+  end if;
+  update public.team_invitations as i set seat_kind = 'helper', updated_at = clock_timestamp()
+   where i.id in (
+     select x.id from public.team_invitations as x
+     where x.team_id = p_team and x.state = 'pending' and x.expires_at > now()
+       and x.initial_role <> 'admin' and x.seat_kind = 'buyer'
+     order by x.created_at desc limit over);
+  get diagnostics moved = row_count;
+  update public.team_members as m set seat_kind = 'helper', updated_at = clock_timestamp()
+   where m.id in (
+     select x.id from public.team_members as x join public.teams as team on team.id = x.team_id
+     where x.team_id = p_team and x.status = 'active' and x.user_id <> team.owner_id
+       and x.base_role <> 'admin' and x.seat_kind = 'buyer'
+       and not exists (select 1 from public.admin_users as staff where staff.user_id = x.user_id)
+     order by x.joined_at desc limit over - moved);
+end;
+$$;
+
+-- 20270225200000
 create or replace function public.team_seats(p_team uuid)
 returns jsonb
 language plpgsql

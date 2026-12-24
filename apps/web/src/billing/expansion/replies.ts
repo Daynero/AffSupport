@@ -19,6 +19,8 @@ export interface ExpansionOrder {
   addStorageGb: number;
   /** A month of the plan it becomes. */
   monthCents: number | null;
+  /** The budget this needs, together with everybody it already let through. */
+  budgetCents: number | null;
   /** What is paid now, until the end of the plan. */
   amountCents: number | null;
   /** Why it cannot be bought at all. */
@@ -169,6 +171,7 @@ function parseOrder(value: unknown): ExpansionOrder | null {
     addHelpers,
     addStorageGb,
     monthCents: countOrNull(value.monthCents),
+    budgetCents: countOrNull(value.budgetCents),
     amountCents: countOrNull(value.amountCents),
     reason: textOrNull(value.reason),
     // A word this page does not know still stops the payment.

@@ -7,7 +7,7 @@ import { Alert, Button, Card, Switch } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { money } from '../format';
 import type { BillingRoute } from '../route';
-import { renewal as renewalOrder } from '../SpaceScreen';
+import { renewal as renewalOrder } from '../Row';
 import { expansionApi, type ExpansionClient, type ExpansionSettings } from './api';
 import { Decisions } from './Decisions';
 import { Journal } from './Journal';
@@ -165,7 +165,7 @@ export default function Expansion({
         onPay={pay}
         onRaise={async order => {
           // The order pressed is the order paid for, whatever the reply has made of the rest.
-          if (order.monthCents !== null && (await save({ budgetCents: order.monthCents })))
+          if (order.budgetCents !== null && (await save({ budgetCents: order.budgetCents })))
             pay(order);
         }}
       />

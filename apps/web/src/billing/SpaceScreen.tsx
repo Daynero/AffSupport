@@ -25,8 +25,8 @@ import {
   storageText,
   termsText
 } from './format';
-import { Row } from './OrderScreen';
 import type { BillingOrder, BillingRoute } from './route';
+import { renewal, Row } from './Row';
 
 type ExpansionCards = typeof import('./expansion/Expansion').default;
 const nothing: ExpansionCards = () => null;
@@ -58,15 +58,6 @@ export function graceDays(endsOn: string, now = new Date()): number {
   const past = Math.round((Date.parse(today) - Date.parse(endsOn)) / DAY_MS);
   return Math.min(GRACE_DAYS, Math.max(0, GRACE_DAYS + 1 - past));
 }
-
-export const renewal = (plan: BillingSubscription): Extract<BillingOrder, { kind: 'plan' }> => ({
-  kind: 'plan',
-  planCode: plan.planCode,
-  buyers: plan.buyers,
-  helpers: plan.helpers,
-  storageGb: plan.storageGb,
-  period: 'month'
-});
 
 /** «Мої простори»: every space has a plan of its own. */
 export function SpacesScreen({

@@ -5,14 +5,14 @@ import { useI18n } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import { buildTeamRoute } from '../../team/routes';
 import { addedText, dayText, money, refusalKey } from '../format';
-import { Row } from '../OrderScreen';
+import { Row } from '../Row';
 import type { ExpansionNeed, ExpansionOrder, TeamExpansion } from './replies';
 import { sizeText, useExpansionWords } from './words';
 
 interface Paying {
   busy: boolean;
   onPay: (order: ExpansionOrder) => void;
-  /** Raises the budget to the month of this order, then pays for it. */
+  /** Raises the budget to what this order needs, then pays for it. */
   onRaise: (order: ExpansionOrder) => void;
 }
 
@@ -51,11 +51,11 @@ function Pay({
 }: Paying & { view: TeamExpansion; order: ExpansionOrder; quiet?: boolean }) {
   const { t, language } = useI18n();
   const w = useExpansionWords();
-  const { amountCents: amount, monthCents: month } = order;
+  const { amountCents: amount, budgetCents: budget } = order;
   if (order.reason !== null)
     return <p className="billing-warning">{t(refusalKey(order.reason as BillingRefusal))}</p>;
   if (order.over === 'plan_limit') return <p className="billing-warning">{w('planLimit')}</p>;
-  if (amount === null || (order.over && month === null)) return null;
+  if (amount === null || (order.over && budget === null)) return null;
   const sum = money(language, amount);
   return (
     <Button
@@ -65,7 +65,7 @@ function Pay({
       onClick={() => (order.over ? onRaise : onPay)(order)}
     >
       {order.over
-        ? w('raise', { budget: money(language, month ?? 0), sum })
+        ? w('raise', { budget: money(language, budget ?? 0), sum })
         : w('pay', { sum, date: dayText(language, view.endsOn) })}
     </Button>
   );
@@ -82,7 +82,7 @@ export function Decisions({
   const { asked, due } = view;
   const refused = view.needs.filter(need => need.state === 'refused');
   const waiting = view.needs.filter(need => need.state === 'waiting');
-  const beyond = asked?.monthCents ? asked.monthCents - view.budgetCents : 0;
+  const beyond = asked?.budgetCents ? asked.budgetCents - view.budgetCents : 0;
   // One thing to press first: while there is a decision to take, paying for the rest stands back.
   const raises =
     refused.length > 0 && asked !== null && asked.reason === null && asked.over !== 'plan_limit';

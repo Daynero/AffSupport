@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Button, FormField, InputNumber, Modal, Switch } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { dayText, money, storageText } from '../format';
-import { Row } from '../OrderScreen';
+import { Row } from '../Row';
 import type { ExpansionSettings } from './api';
 import type { TeamExpansion } from './replies';
 import { useExpansionWords } from './words';

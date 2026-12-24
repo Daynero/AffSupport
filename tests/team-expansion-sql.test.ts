@@ -11,7 +11,10 @@ import {
   one,
   paid,
   pay,
+  payDue,
   person,
+  rebuy,
+  refunded,
   seatOf,
   settings,
   team,
@@ -124,7 +127,14 @@ describe('team auto-expansion: seats', () => {
     let v = await view(t);
     expect(v.heldMonthCents).toBe(two);
     expect(v.due).toBeNull();
-    expect(v.asked).toMatchObject({ addBuyers: 1, reason: null });
+    // The budget has to hold the invitation as well, though nobody pays for it yet.
+    expect(v.asked).toMatchObject({
+      addBuyers: 1,
+      reason: null,
+      monthCents: two,
+      over: 'over_budget',
+      budgetCents: three
+    });
     expect(v.needs.map(n => [n.state, n.reason])).toContainEqual(['refused', 'over_budget']);
     v = await settings(t, three);
     expect(v.needs.map(n => n.state)).toEqual(['waiting']);
@@ -310,5 +320,186 @@ describe('team auto-expansion: seats', () => {
         [t.id]
       )
     ).toBe(true);
+  });
+});
+
+const RICH = 100_000;
+const seatNeeds = (t: { id: string }) =>
+  harness.root<{ state: string; reason: string | null }>(
+    `select state, reason from private.billing_expansion_needs
+      where team_id = $1 and resource = 'seat' order by created_at, id`,
+    [t.id]
+  );
+const kindOf = (invitation: string) =>
+  one<string>('select seat_kind as r from public.team_invitations where id = $1', [invitation]);
+const sweep = () => harness.root('select private.expansion_sweep()');
+
+describe('team auto-expansion: when money and people cross', () => {
+  it('forgets a refused request that ran out, and nothing after it stops', async () => {
+    const t = await full();
+    await settings(t, await month(2, 0));
+    const ask = () =>
+      harness.asUser(t.owner.id, `select public.ask_team_seat($1, 'buyer') as r`, [t.id]);
+    await ask();
+    expect(await seatNeeds(t)).toEqual([{ state: 'refused', reason: 'over_budget' }]);
+    await harness.root(
+      `update private.billing_expansion_needs set expires_at = now() - interval '1 minute' where team_id = $1`,
+      [t.id]
+    );
+    await settings(t, RICH);
+    expect(await seatNeeds(t)).toEqual([{ state: 'canceled', reason: null }]);
+    const next = await invite(t);
+    await knock(next);
+    await payDue(t);
+    await accept(next);
+    expect(await seatOf(t, next.who)).toBe('buyer');
+  });
+
+  it('makes helpers of those who came last when other terms are bought, never of an unpaid invitation', async () => {
+    const t = await team(4, 2);
+    const people = [await invite(t), await invite(t), await invite(t)];
+    for (const each of people) await accept(each);
+    await settings(t, await month(5, 2));
+    const waits = await invite(t);
+    expect(await rebuy(t, 3, 12)).toBe('now');
+    expect((await view(t)).buyers).toMatchObject({ total: 3, used: 3 });
+    expect(await Promise.all(people.map(each => seatOf(t, each.who)))).toEqual([
+      'buyer',
+      'buyer',
+      'helper'
+    ]);
+    // It asked for a buyer's seat, and there is still none for it.
+    expect(await kindOf(waits.id)).toBe('buyer');
+    expect(await failure(accept(waits))).toContain('SEAT_AWAITS_PAYMENT');
+  });
+
+  it('moves a paid invitation to a helper’s seat whatever the budget says', async () => {
+    const t = await team(5, 2);
+    const people = [await invite(t), await invite(t), await invite(t)];
+    for (const each of people) await accept(each);
+    const held = await invite(t);
+    await settings(t, 100);
+    expect(await rebuy(t, 3, 20)).toBe('now');
+    expect((await view(t)).buyers).toMatchObject({ total: 3, used: 3 });
+    expect(await kindOf(held.id)).toBe('helper');
+    expect(await seatNeeds(t)).toEqual([]);
+    await accept(held);
+    expect(await seatOf(t, held.who)).toBe('helper');
+  });
+
+  it('takes a refunded seat back', async () => {
+    const t = await full(1);
+    await settings(t, RICH);
+    const extra = await invite(t);
+    await knock(extra);
+    const { due, invoice } = await payDue(t);
+    await accept(extra);
+    expect(await seatOf(t, extra.who)).toBe('buyer');
+    expect(await refunded(invoice, due.amountCents)).toBe('refunded');
+    expect((await view(t)).buyers).toMatchObject({ total: 2, used: 2 });
+    expect(await seatOf(t, extra.who)).toBe('helper');
+  });
+
+  it('hands out later what a payment could not hand out at once, and to the same person', async () => {
+    const t = await full();
+    await settings(t, RICH);
+    const idle = await invite(t);
+    const here = await invite(t);
+    await knock(here);
+    await harness.db.exec(`
+      create function private.test_broken() returns trigger language plpgsql as $$ begin raise exception 'BROKEN'; end $$;
+      create trigger test_broken before update on private.billing_expansion_needs
+        for each row execute function private.test_broken();
+    `);
+    try {
+      await payDue(t);
+    } finally {
+      await harness.db.exec('drop function private.test_broken() cascade');
+    }
+    // The plan is given, counted and written down; only the seat has nobody on it yet.
+    expect((await view(t)).buyers.total).toBe(3);
+    expect((await view(t)).log).toContainEqual(
+      expect.objectContaining({ kind: 'plan', outcome: 'grown' })
+    );
+    expect(
+      await one<number>(
+        'select auto_buyers as r from private.billing_expansion_spaces where team_id = $1',
+        [t.id]
+      )
+    ).toBe(1);
+    expect((await seatNeeds(t)).map(n => n.state)).toEqual(['waiting', 'waiting']);
+    await sweep();
+    expect((await seatNeeds(t)).map(n => n.state)).toEqual(['waiting', 'done']);
+    expect(await failure(accept(idle))).toContain('SEAT_AWAITS_PAYMENT');
+    await accept(here);
+    expect(await seatOf(t, here.who)).toBe('buyer');
+  });
+
+  it('gives a paid seat to whoever came first, not to whoever was invited first', async () => {
+    const t = await full();
+    await settings(t, RICH);
+    const early = await invite(t);
+    const late = await invite(t);
+    await knock(late);
+    const due = (await view(t)).due!;
+    const invoice = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
+    await knock(early);
+    expect(await paid(invoice, due.amountCents)).toBe('paid');
+    await accept(late);
+    expect(await failure(accept(early))).toContain('SEAT_AWAITS_PAYMENT');
+  });
+
+  it('lets a manager take back a helper’s turn into a buyer', async () => {
+    const t = await full(1);
+    await settings(t, RICH);
+    const helper = await invite(t, 'helper');
+    await accept(helper);
+    const turn = (kind: string) =>
+      harness.asUser(t.owner.id, 'select public.set_team_seat($1, $2, $3) as r', [
+        t.id,
+        kind,
+        helper.who.id
+      ]);
+    await turn('buyer');
+    expect((await view(t)).due).toMatchObject({ addBuyers: 1 });
+    await turn('helper');
+    expect((await view(t)).due).toBeNull();
+    // The first is the seat they came in on.
+    expect((await seatNeeds(t)).map(n => n.state)).toEqual(['done', 'canceled']);
+  });
+
+  it('asks for the seat’s money also from somebody whose address changed since', async () => {
+    const t = await full();
+    await settings(t, RICH);
+    const i = await invite(t);
+    await harness.root(`update public.team_invitations set target_user_id = $2 where id = $1`, [
+      i.id,
+      i.who.id
+    ]);
+    await harness.root(`update auth.users set email = $2 where id = $1`, [
+      i.who.id,
+      `new-${i.who.email}`
+    ]);
+    expect(await failure(accept(i))).toContain('SEAT_AWAITS_PAYMENT');
+  });
+
+  it('gives no more seats than a smaller plan bought ahead will hold', async () => {
+    const t = await team(5, 0);
+    const inside = [await invite(t), await invite(t), await invite(t), await invite(t)];
+    for (const each of inside) await accept(each);
+    await settings(t, RICH);
+    const waits = await invite(t);
+    const gone = inside.slice(0, 2).map(each => each.who.id);
+    await harness.root(
+      `update public.team_members set status = 'removed', removed_at = now()
+        where team_id = $1 and user_id = any($2::uuid[])`,
+      [t.id, gone]
+    );
+    // Three people on five seats, and three seats from next month: the two that are free now are
+    // not given to somebody who would be over the plan then.
+    expect(await rebuy(t, 3, 0)).toBe('later');
+    await sweep();
+    expect((await seatNeeds(t)).map(n => n.state)).toEqual(['waiting']);
+    expect(await failure(accept(waits))).toContain('SEAT_AWAITS_PAYMENT');
   });
 });

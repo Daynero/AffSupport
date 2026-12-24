@@ -262,6 +262,14 @@ const dueOrder = async w => {
   const { buyers, helpers, storageGb } = v.due;
   return order({ user: w.user, team: w.team, kind: 'adjust', buyers, helpers, storage: storageGb });
 };
+/** Three buyers on three paid seats, one of them invited, and an invitation nobody paid a seat for. */
+const crowded = async () => {
+  const w = await growing();
+  return { ...w, a: await invited(w), b: await invited(w) };
+};
+/** Fewer buyers and many helpers, dearer by the month: it starts today, and one buyer is too many. */
+const otherTerms = w =>
+  order({ user: w.user, team: w.team, plan: 'lead', buyers: 2, helpers: 30, storage: 0 });
 const stranger = async () => {
   const id = await person();
   return value('select email as v from auth.users where id = $1', [id]);
@@ -605,6 +613,22 @@ const PAIRS = {
     },
     (w, on) => event('refunded', w.first, on),
     (w, on) => upload(w, w.mate, 20, on)
+  ),
+  'other terms are bought while the unpaid one comes': team(
+    async () => {
+      const w = await crowded();
+      return { ...w, bill: await otherTerms(w) };
+    },
+    (w, on) => event('paid', w.bill, on),
+    (w, on) => knock(w.b, on)
+  ),
+  'other terms are bought while the limit goes down': team(
+    async () => {
+      const w = await crowded();
+      return { ...w, bill: await otherTerms(w) };
+    },
+    (w, on) => event('paid', w.bill, on),
+    (w, on) => settings(w, on, true, 100)
   ),
   'the sweep while the owner pays': team(
     async () => {

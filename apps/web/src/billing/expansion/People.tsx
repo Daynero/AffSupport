@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Accordion, Button, Card, InputNumber, Select } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { counted } from '../format';
-import { Row } from '../OrderScreen';
+import { Row } from '../Row';
 import type { ExpansionGroup, ExpansionPeople, ExpansionPerson } from './replies';
 import { changeText, sizeText, useExpansionWords } from './words';
 

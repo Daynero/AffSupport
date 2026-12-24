@@ -75,6 +75,27 @@ describe('team auto-expansion: the letter to the owner', () => {
     expect(await letters(t)).toEqual([{ state: 'pending' }]);
   });
 
+  it('is not written again the next day about the same need, only about a new one', async () => {
+    const t = await full();
+    await settings(t, RICH);
+    await knock(await invite(t));
+    const yesterday = () =>
+      harness.root(
+        `update public.space_tariff_notices set period_end = period_end - 1
+          where kind = 'expansion' and tariff_id in (select id from public.space_tariffs where team_id = $1)`,
+        [t.id]
+      );
+    // Came the same day, after the letter: in tomorrow's.
+    await knock(await invite(t));
+    expect(await letters(t)).toHaveLength(1);
+    await yesterday();
+    await harness.root('select private.expansion_sweep()');
+    expect(await letters(t)).toHaveLength(2);
+    await yesterday();
+    await harness.root('select private.expansion_sweep()');
+    expect(await letters(t)).toHaveLength(2);
+  });
+
   it('is written by the sweep when the plan was being changed as somebody asked', async () => {
     const t = await full();
     await settings(t, RICH);
@@ -82,6 +103,10 @@ describe('team auto-expansion: the letter to the owner', () => {
     await harness.root(
       `delete from public.space_tariff_notices
         where kind = 'expansion' and tariff_id in (select id from public.space_tariffs where team_id = $1)`,
+      [t.id]
+    );
+    await harness.root(
+      'update private.billing_expansion_needs set told = false where team_id = $1',
       [t.id]
     );
     await harness.root('select private.expansion_sweep()');

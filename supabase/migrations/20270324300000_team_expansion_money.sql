@@ -15,14 +15,15 @@ set search_path = ''
 as $$ select 'owner'::text $$;
 
 -- ---------------------------------------------------------------------------------------------
--- A letter to the owner: somebody waits. One a day for a space, whatever number waits.
+-- A letter to the owner: somebody waits. One a day for a space, whatever number waits, and never
+-- twice about the same need.
 
 alter table public.space_tariff_notices drop constraint space_tariff_notices_kind_check;
 alter table public.space_tariff_notices add constraint space_tariff_notices_kind_check check (kind in (
   'warn_3d', 'warn_1d', 'grace', 'blocked', 'granted', 'renewed', 'member_nudge', 'expansion'
 ));
 
-create function private.expansion_asks_owner(p_team uuid)
+create function private.expansion_asks_owner(p_team uuid, p_untold boolean default false)
 returns boolean
 language sql
 stable
@@ -34,7 +35,8 @@ as $$
     and exists (select 1 from private.expansion_live(p_team, 'asked') as n
                 join public.teams as tm on tm.id = n.team_id
                 -- Not about the owner's own file; an invitation is due because the person came.
-                where n.invitation_id is not null or n.actor_id is distinct from tm.owner_id);
+                where (n.invitation_id is not null or n.actor_id is distinct from tm.owner_id)
+                  and not (p_untold and n.told));
 $$;
 
 do $due$
@@ -66,7 +68,7 @@ as $$
 declare
   tariff uuid := (private.expansion_tariff(p_team)).id;
 begin
-  if tariff is null or not private.expansion_asks_owner(p_team) then
+  if tariff is null or not private.expansion_asks_owner(p_team, true) then
     return;
   end if;
   perform 1 from public.space_tariffs as t where t.id = tariff for key share skip locked;
@@ -74,6 +76,11 @@ begin
     insert into public.space_tariff_notices (tariff_id, kind, period_end)
     values (tariff, 'expansion', private.kyiv_today())
     on conflict (tariff_id, kind, period_end) do nothing;
+    -- There was one today already: whoever asked since is in tomorrow's, if they still wait.
+    if found then
+      update private.billing_expansion_needs as x set told = true
+       where x.id in (select n.id from private.expansion_live(p_team, 'asked') as n) and not x.told;
+    end if;
   end if;
 end;
 $$;
@@ -111,6 +118,7 @@ set search_path = ''
 as $$
 declare
   space record;
+  started constant timestamptz := clock_timestamp();
   moved integer := 0;
 begin
   for space in
@@ -118,6 +126,8 @@ begin
     select n.team_id from private.billing_expansion_needs as n
     where n.state in ('waiting', 'refused', 'ready') group by n.team_id order by random() limit 200
   loop
+    -- Every team it has seen stays locked until the end, and its people wait: not for long.
+    exit when clock_timestamp() > started + interval '3 seconds';
     -- It holds many teams at once, so it waits for none: a busy one has its turn in five minutes.
     perform 1 from public.teams as tm where tm.id = space.team_id for no key update skip locked;
     continue when not found;

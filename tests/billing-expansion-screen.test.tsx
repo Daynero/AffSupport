@@ -70,6 +70,7 @@ const order = (rest: Reply = {}): Reply => ({
   addHelpers: 0,
   addStorageGb: 20,
   monthCents: 38_500,
+  budgetCents: 38_500,
   amountCents: 1400,
   reason: null,
   over: null,
@@ -89,7 +90,14 @@ const need = (rest: Reply = {}): Reply => ({
 });
 /** Over the budget: one more buyer than it takes. */
 const beyond = {
-  asked: order({ buyers: 10, monthCents: 53_000, amountCents: 2200, over: 'over_budget' }),
+  // The budget it needs is above its own month: an invitation nobody came by is in it too.
+  asked: order({
+    buyers: 10,
+    monthCents: 51_500,
+    budgetCents: 53_000,
+    amountCents: 2200,
+    over: 'over_budget'
+  }),
   needs: [need({ state: 'refused', reason: 'over_budget' })]
 };
 const group = (rest: Reply = {}): Reply => ({

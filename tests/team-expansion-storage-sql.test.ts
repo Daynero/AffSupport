@@ -11,6 +11,7 @@ import {
   month,
   one,
   paid,
+  pay,
   payDue,
   person,
   settings,
@@ -224,6 +225,57 @@ describe('team auto-expansion: gigabytes', () => {
     expect(await needs(t)).toMatchObject([{ state: 'waiting', reason: null }]);
     expect((await admit(t, t.owner, 10, content)).expansion).toBe('waiting');
     expect(await capacity(t)).toBe(150 * GB);
+  });
+
+  it('closes a refused file that came another way, or whose person left', async () => {
+    const t = await sized(150);
+    const other = await member(t, 'buyer');
+    await store(t, t.owner, 100);
+    const spare = await store(t, t.owner, 45);
+    await settings(t, 100);
+    const [same, theirs] = [freshHex(), freshHex()];
+    await admit(t, t.owner, 10, same);
+    await admit(t, other, 90, theirs);
+    expect((await needs(t)).map(n => n.state)).toEqual(['refused', 'refused']);
+    await harness.root(
+      `update public.team_members set status = 'removed', removed_at = now() where team_id = $1 and user_id = $2`,
+      [t.id, other.id]
+    );
+    await remove(spare);
+    // The same file from the owner's other computer is in before anybody asked again.
+    await harness.root('alter table private.billing_expansion_needs disable trigger user');
+    await harness.root(
+      `update private.billing_expansion_needs set operation_key = 'test:' || id::text where team_id = $1`,
+      [t.id]
+    );
+    await harness.root('alter table private.billing_expansion_needs enable trigger user');
+    await store(t, t.owner, 10, same);
+    await one('select private.expansion_sweep() as r');
+    expect(await needs(t)).toMatchObject([
+      { state: 'canceled', reason: null },
+      { state: 'canceled', reason: null }
+    ]);
+    // And the space goes on asking and answering.
+    await settings(t, RICH);
+    expect((await admit(t, t.owner, 90, freshHex())).expansion).toBe('waiting');
+  });
+
+  it('keeps a file an open invoice was made for, until the invoice runs out', async () => {
+    const t = await sized(150);
+    await store(t, t.owner, 100);
+    await store(t, t.owner, 45);
+    await settings(t, RICH);
+    await admit(t, t.owner, 20, freshHex());
+    const due = (await view(t)).due!;
+    const invoice = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
+    await settings(t, 100);
+    expect(await needs(t)).toMatchObject([{ state: 'waiting', reason: null }]);
+    await harness.root(
+      `update private.billing_invoices set expires_at = now() - interval '1 minute' where id = $1`,
+      [invoice]
+    );
+    await one('select private.expansion_sweep() as r');
+    expect(await needs(t)).toMatchObject([{ state: 'refused', reason: 'over_budget' }]);
   });
 
   it('hands the newest file to the owner when the budget no longer holds everything', async () => {

@@ -1,7 +1,7 @@
 import { Progress } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { money, numberText } from '../format';
-import { Row } from '../OrderScreen';
+import { Row } from '../Row';
 import type { SeatCount, TeamExpansion } from './replies';
 import { askWord, sizeText, useExpansionWords } from './words';
 
