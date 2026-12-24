@@ -118,8 +118,8 @@ async function catalog(s, name, of, parent = s.root) {
   );
   await db.query(
     `insert into public.team_product_catalogs (material_id, team_id, source_link, product_count, sheet_url, video_link, settings_snapshot)
-     values ($1, $2, 'https://offer.test/?s=1', 3, 'https://feeds.test/' || $1 || '.csv', 'https://feeds.test/x.mp4', '{}')`,
-    [id, s.team]
+     values ($1, $2, 'https://offer.test/?s=1', 3, $3, 'https://feeds.test/x.mp4', '{}')`,
+    [id, s.team, `https://feeds.test/${id}.csv`]
   );
   return id;
 }
@@ -890,7 +890,9 @@ export async function itemProofs() {
       check: async () => {
         const s = await space();
         const [f, clip] = [await folder(s, 'F'), await video(s, 'clip.mp4')];
+        // A video has one live transcript; the one before it is in the trash and stays where it was.
         const older = await transcript(s, 'older.txt', clip);
+        await trash(s, older);
         const text = await transcript(s, 'clip.txt', clip);
         const [named, other] = [
           await catalog(s, 'Space — clip +3', clip),
