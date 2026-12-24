@@ -143,6 +143,8 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
+  /* As tall as with a word in it: the word comes and goes, the players below do not move. */
+  min-height: var(--space-6);
 }
 
 .catalog-reinsert-compare {

@@ -210,11 +210,12 @@ export function VideoSwapWindow({
             canceling={snapshot.deciding.has(current.catalogId)}
             cancelBlocker={snapshot.blocked.get(current.catalogId)?.[0]?.blocker ?? null}
             cancelError={snapshot.decisionErrors.get(current.catalogId)}
-            onCancel={() =>
-              void queue
-                .cancelSwap(current)
-                .then(taken => taken && setBack(known => new Set([...known, current.catalogId])))
-            }
+            onCancel={() => {
+              // Marked with the press: it is read only once the swap is gone, and marked after the
+              // answer it would let the foot of an untouched catalog flash in between.
+              setBack(known => new Set([...known, current.catalogId]));
+              void queue.cancelSwap(current);
+            }}
             onReplace={() => void queue.swap(current)}
             onDecline={() => decline(current.catalogId)}
           />

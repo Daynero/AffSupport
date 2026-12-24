@@ -326,8 +326,18 @@ describe('the window in «Swap video»', () => {
     });
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const cancelButton = await screen.findByRole('button', { name: 'Cancel' });
+    // Every foot that is drawn on the way, the leaving copies included.
+    const drawn = new Set<string>();
+    const watch = new MutationObserver(() => {
+      for (const shown of document.querySelectorAll('.catalog-reinsert-foot'))
+        drawn.add(shown.textContent ?? '');
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await userEvent.click(cancelButton);
     await waitFor(() => expect(foot().textContent).toContain('Going back'));
+    watch.disconnect();
+    expect([...drawn].filter(text => text.includes('Decline'))).toEqual([]);
     expect(foot().textContent).not.toContain('Reverted');
     returning = false;
     await act(() => reinsertQueueOf(TEAM).refresh([OLD, NEW]));
