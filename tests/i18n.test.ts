@@ -8,6 +8,7 @@ import {
   translate,
   type TranslationKey
 } from '../apps/web/src/i18n';
+import { folderCopy, translateFolder } from '../apps/web/src/team/space-folder/folder-copy';
 import { translationKeys } from './support/translation-keys';
 
 const teamSourceDirectory = join(dirname(fileURLToPath(import.meta.url)), '../apps/web/src/team');
@@ -56,9 +57,11 @@ describe('language selection and dictionaries', () => {
   // Compiles the team UI's keys against the dictionaries: ~4 s on an idle machine, so the 5 s
   // default fails it under load (next:quick, 2026-12-09 and 12-10).
   it('compile-checks and renders every translation key used by the team UI', async () => {
-    const declaredTeamKeys = new Set<TranslationKey>(
-      translationKeys.filter((key): key is TranslationKey => key.startsWith('team'))
-    );
+    // The window of a space's folder keeps its words in its own chunk (`folder-copy.ts`).
+    const declaredTeamKeys = new Set<string>([
+      ...translationKeys.filter(key => key.startsWith('team')),
+      ...Object.keys(folderCopy.en)
+    ]);
     const usedTeamKeys = new Set<string>();
     for (const path of await teamUiSourceFiles()) {
       const source = await readFile(path, 'utf8');
@@ -69,10 +72,10 @@ describe('language selection and dictionaries', () => {
 
     expect(usedTeamKeys.size).toBeGreaterThan(100);
     for (const key of usedTeamKeys) {
-      expect(declaredTeamKeys.has(key as TranslationKey), `missing team key: ${key}`).toBe(true);
+      expect(declaredTeamKeys.has(key), `missing team key: ${key}`).toBe(true);
       const checkedKey = key as TranslationKey;
-      const english = translate('en', checkedKey);
-      const ukrainian = translate('uk', checkedKey);
+      const english = translateFolder('en', checkedKey);
+      const ukrainian = translateFolder('uk', checkedKey);
       expect(english.trim(), `empty English copy: ${key}`).not.toBe('');
       expect(ukrainian.trim(), `empty Ukrainian copy: ${key}`).not.toBe('');
       expect(placeholders(ukrainian), `placeholder drift: ${key}`).toEqual(placeholders(english));
