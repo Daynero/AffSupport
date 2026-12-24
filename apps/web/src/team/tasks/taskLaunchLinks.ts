@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { LaunchSummary } from '@video-compressor/shared';
 import { launchApi } from '../../api/team';
-import { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } from '../routes';
+import { buildTeamRoute, emptyTeamRouteQuery, LANDING_TOOL, parseTeamRoute } from '../routes';
 
 /*
  * Launches named in a task's brief (owner, 2026-12-05): «посилання на запуски закинути в
@@ -98,7 +98,13 @@ export function thingOfUrl(url: string, teamId: string): TaskThingLink | null {
     if (query.folderId) return { thing: 'folder', id: query.folderId, parent: null, url };
     return null;
   }
-  if (route.section === 'studio' && query.studioTool && query.studioProject)
+  // A montage only: a landing is kept on one computer, and nobody else could be told its name.
+  if (
+    route.section === 'studio' &&
+    query.studioTool &&
+    query.studioTool !== LANDING_TOOL &&
+    query.studioProject
+  )
     return { thing: 'project', id: query.studioProject, parent: query.studioTool, url };
   return null;
 }

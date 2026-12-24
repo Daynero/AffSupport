@@ -6634,7 +6634,7 @@ export const en = {
   knowledgePlaceStudio: 'Studio',
   knowledgePlaceStudioPath: 'Space → Studio',
   knowledgePlaceStudioSummary:
-    'Editing from your own videos. «New montage» — auto inserts or replaced inserts. Finished videos wait on the shelf.',
+    'Editing from your own videos: auto inserts or replaced inserts. Finished videos wait on the shelf.',
   knowledgePlaceStudioInserts: 'Auto inserts',
   knowledgePlaceStudioInsertsPath: 'Studio → Auto inserts',
   knowledgePlaceStudioInsertsSummary:

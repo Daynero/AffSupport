@@ -6604,7 +6604,7 @@ export const uk: Record<keyof typeof en, string> = {
   knowledgePlaceStudio: 'Студія',
   knowledgePlaceStudioPath: 'Простір → Студія',
   knowledgePlaceStudioSummary:
-    'Монтаж із ваших відео. «Новий монтаж» — авто-вставки або заміна вставок. Готові ролики — на полиці.',
+    'Монтаж із ваших відео: авто-вставки або заміна вставок. Готові ролики — на полиці.',
   knowledgePlaceStudioInserts: 'Авто-вставки',
   knowledgePlaceStudioInsertsPath: 'Студія → Авто-вставки',
   knowledgePlaceStudioInsertsSummary:
