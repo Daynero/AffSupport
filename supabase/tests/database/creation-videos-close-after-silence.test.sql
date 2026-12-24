@@ -327,9 +327,9 @@ select ok(exists (select 1 from cron.job where jobname='soty-quick-late-register
 -- The form has it back by then: «Retry» left at it made the same catalog twice.
 select pg_temp.stopped(19);
 insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,request,state,error_code)
-  select attempt_id,team_id,v.ordinal,request,v.state,v.code from private.quick_catalog_rows,
+  select r.attempt_id,r.team_id,v.ordinal,r.request,v.state,v.code from private.quick_catalog_rows r,
     (values (2,'ready',null),(3,'failed','PROCESS_FAILED')) v(ordinal,state,code)
-   where attempt_id = pg_temp.id(3,19) and ordinal = 1;
+   where r.attempt_id = pg_temp.id(3,19) and r.ordinal = 1;
 set local role authenticated;
 set local "request.jwt.claim.sub" = 'c0939500-0000-4000-8000-000000000001';
 select is((select string_agg(r->>'state', ':' order by r->>'ordinal') from jsonb_array_elements(
