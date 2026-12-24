@@ -28,7 +28,7 @@ select throws_ok($$select public.admin_ai_grant_bonus('bonus-a@test.invalid', 10
 select set_config('request.jwt.claim.sub', '64200000-0000-4000-8000-000000000003', true);
 select lives_ok($$select public.admin_ai_grant_bonus('bonus-a@test.invalid', 10, 'тест')$$, 'admin gives 10');
 select is(private.ai_credits_snapshot('64200000-0000-4000-8000-000000000001') - 'day' - 'resetsAt' - 'paidOpen',
-  '{"grant": 100, "daily": 1, "bonus": 10, "available": 11, "recent": []}'::jsonb,
+  '{"grant": 100, "daily": 1, "bonus": 10, "available": 11, "recent": [], "bonusExpires": []}'::jsonb,
   'the status shows daily and bonus apart, and no list of charges');
 
 -- A charge of 3: 1 from today, 2 from the bonus.

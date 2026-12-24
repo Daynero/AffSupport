@@ -226,7 +226,8 @@ begin
    where b.user_id = p_user and b.source = 'partner'
      and not exists (select 1 from private.ai_credit_bonus_uses as u where u.bonus_id = b.id);
   update private.ai_credit_bonuses as b
-     set amount = used.amount
+     -- Past its day too: a spend that comes back later does not bring the cells back with it.
+     set amount = used.amount, expires_on = private.kyiv_today() - 1
     from (select u.bonus_id, sum(u.amount)::integer as amount
           from private.ai_credit_bonus_uses as u where u.user_id = p_user group by u.bonus_id) as used
    where used.bonus_id = b.id and b.user_id = p_user and b.source = 'partner';

@@ -1,5 +1,17 @@
 # Rollback notes
 
+## 20270326100000, 110000, 120000, 130000 — money out of the referral program (099)
+
+Behind `referral_settings.cash_open`, off by default: `update public.referral_settings set cash_open = false;` stops
+the program and needs no rollback. To take the four away while nobody has used them, the web and the edge first, then
+`supabase/rollback/20270326_referral_cash.sql` with `psql -v ON_ERROR_STOP=1`, as the role that applied them. It is one
+transaction with the older bodies of every function they replaced, and it removes their rows in
+`supabase_migrations.schema_migrations`.
+It refuses, and changes nothing, while there is a partner, a school's code, an open payout request or one with a
+transfer hash: those are money and promises. The monthly parts of a year become one accrual again; cells that burnt
+stay burnt. It goes before `supabase/rollback/20270225_billing.sql`, which does not know these tables.
+`tests/referral-cash-rollback.test.ts` applies, rolls back and compares.
+
 ## 20270324100000 — a catalog's copy is its own file
 
 Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and

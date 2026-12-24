@@ -220,7 +220,8 @@ describe('starting a payment', () => {
       p_use_bonus: false,
       p_method: 'card',
       p_seen: 'a'.repeat(32),
-      p_expected_due: 1500
+      p_expected_due: 1500,
+      p_referral: null
     });
   });
 
@@ -247,6 +248,14 @@ describe('starting a payment', () => {
     }
   });
 
+  it('hands a friend’s code to the database as it was typed', async () => {
+    const { rpc } = await run({ ok: false }, { referral: 'k7mnp4qr' });
+    expect(rpc).toHaveBeenCalledWith(
+      'service_billing_create',
+      expect.objectContaining({ p_referral: 'k7mnp4qr' })
+    );
+  });
+
   it('passes the database’s refusal on with the new price', async () => {
     const { result } = await run({ ok: false, code: 'PRICE_CHANGED', amountCents: 2500 });
     expect(result).toEqual({ ok: false, code: 'PRICE_CHANGED', amountCents: 2500 });
@@ -268,6 +277,8 @@ describe('starting a payment', () => {
     { expectedCents: '2000' },
     { expectedCents: null },
     { dueCents: null },
+    { referral: 'два слова' },
+    { referral: 7 },
     { seen: null },
     { seen: 'x' },
     { teamId: 'x' },

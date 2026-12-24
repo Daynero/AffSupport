@@ -371,6 +371,29 @@ begin
 end;
 $$;
 
+-- What a person is told about a code that cannot be taken; null: it can. A wrong code counts
+-- against the same five an hour as a promo code, wherever it is typed.
+create function private.referral_code_refused(p_user uuid, p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  refusal text;
+begin
+  if (select count(*) from public.promo_attempts as a
+      where a.user_id = p_user and a.created_at > now() - interval '1 hour') >= 5 then
+    return jsonb_build_object('ok', false, 'code', 'PROMO_RATE_LIMITED');
+  end if;
+  refusal := private.referral_code_refusal(p_user, p_code);
+  if refusal = 'PROMO_NOT_FOUND' then
+    return private.promo_reject(p_user, refusal);
+  end if;
+  return case when refusal is not null then jsonb_build_object('ok', false, 'code', refusal) end;
+end;
+$$;
+
 -- Asked by the payment screen, so the person sees what the code gives before they pay.
 create function public.referral_code_check(p_code text)
 returns jsonb
@@ -381,21 +404,14 @@ as $$
 declare
   uid uuid := auth.uid();
   norm text := upper(btrim(coalesce(p_code, '')));
-  refusal text;
+  refused jsonb;
 begin
   if uid is null or not private.team_profile_active(uid) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
-  if (select count(*) from public.promo_attempts as a
-      where a.user_id = uid and a.created_at > now() - interval '1 hour') >= 5 then
-    return jsonb_build_object('ok', false, 'code', 'PROMO_RATE_LIMITED');
-  end if;
-  refusal := private.referral_code_refusal(uid, norm);
-  if refusal = 'PROMO_NOT_FOUND' then
-    return private.promo_reject(uid, refusal);
-  end if;
-  if refusal is not null then
-    return jsonb_build_object('ok', false, 'code', refusal);
+  refused := private.referral_code_refused(uid, norm);
+  if refused is not null then
+    return refused;
   end if;
   return (select jsonb_build_object('ok', true, 'source', owner.source,
                    'bonusDays', case when owner.source = 'personal' then s.bonus_days else 0 end,
@@ -439,7 +455,7 @@ declare
   old record;
   bonus integer := 0;
   referral text := nullif(upper(btrim(coalesce(p_referral, ''))), '');
-  refusal text;
+  refused jsonb;
 begin
   if p_user is null or p_request is null or not private.team_profile_active(p_user)
      or private.team_confirmed_email(p_user) is null then
@@ -467,10 +483,11 @@ begin
   end if;
 
   if referral is not null then
-    refusal := case when p_kind is distinct from 'plan' then 'REFERRAL_NOT_FIRST'
-                    else private.referral_code_refusal(p_user, referral) end;
-    if refusal is not null then
-      return jsonb_build_object('ok', false, 'code', refusal);
+    refused := case when p_kind is distinct from 'plan'
+                    then jsonb_build_object('ok', false, 'code', 'REFERRAL_NOT_FIRST')
+                    else private.referral_code_refused(p_user, referral) end;
+    if refused is not null then
+      return refused;
     end if;
   end if;
 
@@ -553,7 +570,8 @@ $$;
 -- ---------------------------------------------------------------------------------------------
 -- A school's codes for its students
 
-create function public.create_referral_student_code()
+-- A school takes its codes at once: all of them, or none when they do not fit the 30 days.
+create function public.create_referral_student_codes(p_count integer default 1)
 returns jsonb
 language plpgsql
 security definer
@@ -565,10 +583,13 @@ declare
   settings public.referral_settings%rowtype;
   candidate text;
   last_day date;
-  created public.promo_codes%rowtype;
+  made text[] := '{}';
 begin
   if uid is null or not private.team_profile_active(uid) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  if p_count is null or p_count not between 1 and 100 then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
   -- The row lock makes two presses at once count one after the other.
   select * into partner from private.referral_partners as p where p.user_id = uid and p.active for update;
@@ -576,21 +597,23 @@ begin
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
   if (select count(*) from public.promo_codes as c
-      where c.referrer_id = uid and c.created_at > now() - interval '30 days') >= partner.student_limit then
+      where c.referrer_id = uid and c.created_at > now() - interval '30 days') + p_count > partner.student_limit then
     raise exception 'STUDENT_CODES_LIMIT' using errcode = 'P0001';
   end if;
   select * into settings from public.referral_settings as s where s.id;
   last_day := (private.kyiv_today() + make_interval(months => settings.student_code_months))::date;
   perform pg_advisory_xact_lock(hashtextextended('code_namespace', 716));
-  loop
-    candidate := private.referral_random_code(10);
-    exit when not private.referral_code_taken(candidate);
+  for step in 1..p_count loop
+    loop
+      candidate := private.referral_random_code(10);
+      exit when not private.referral_code_taken(candidate);
+    end loop;
+    -- The days are counted when the code is used; these are only their usual number.
+    insert into public.promo_codes (code, plan_code, days, max_redemptions, expires_at, referrer_id, created_by)
+    values (candidate, 'start', settings.student_months * 30, 1, private.kyiv_day_end(last_day), uid, uid);
+    made := made || candidate;
   end loop;
-  insert into public.promo_codes (code, plan_code, days, max_redemptions, expires_at, referrer_id, created_by)
-  -- The days are counted when the code is used; these are only their usual number.
-  values (candidate, 'start', settings.student_months * 30, 1, private.kyiv_day_end(last_day), uid, uid)
-  returning * into created;
-  return jsonb_build_object('code', created.code, 'validUntil', last_day::text);
+  return jsonb_build_object('codes', to_jsonb(made), 'validUntil', last_day::text);
 end;
 $$;
 
@@ -867,13 +890,14 @@ $$;
 
 revoke all on function private.referral_code_taken(text) from public, anon, authenticated;
 revoke all on function private.referral_random_code(integer) from public, anon, authenticated;
+revoke all on function private.referral_code_refused(uuid, text) from public, anon, authenticated;
 revoke all on function public.referral_code_check(text) from public, anon;
-revoke all on function public.create_referral_student_code() from public, anon;
+revoke all on function public.create_referral_student_codes(integer) from public, anon;
 revoke all on function public.admin_set_referral_partner(text, boolean, numeric, integer, text, integer) from public, anon;
 revoke all on function public.admin_list_referral_partners() from public, anon;
 revoke all on function public.service_billing_create(uuid, uuid, integer, uuid, text, text, integer, integer, integer, text, integer, boolean, text, text, integer, text) from public, anon, authenticated;
 grant execute on function public.referral_code_check(text) to authenticated;
-grant execute on function public.create_referral_student_code() to authenticated;
+grant execute on function public.create_referral_student_codes(integer) to authenticated;
 grant execute on function public.admin_set_referral_partner(text, boolean, numeric, integer, text, integer) to authenticated;
 grant execute on function public.admin_list_referral_partners() to authenticated;
 grant execute on function public.service_billing_create(uuid, uuid, integer, uuid, text, text, integer, integer, integer, text, integer, boolean, text, text, integer, text) to service_role;

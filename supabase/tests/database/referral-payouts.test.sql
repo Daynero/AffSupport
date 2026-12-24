@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(51);
+select plan(54);
 
 insert into auth.users (id, aud, role, email, email_confirmed_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data, created_at) values
   ('94200000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'pay-admin@test.invalid', now(), now(), '{}', '{}', now()),
@@ -17,6 +17,8 @@ insert into public.referral_codes (user_id, code) values ('94200000-0000-4000-80
 insert into public.referral_attributions (referred_id, referrer_id, code) values
   ('94200000-0000-4000-8000-000000000003', '94200000-0000-4000-8000-000000000002', 'PAYTEST2'),
   ('94200000-0000-4000-8000-000000000004', '94200000-0000-4000-8000-000000000002', 'PAYTEST2');
+-- 099: money out waits for the switch of the whole feature.
+update public.referral_settings set cash_open = true;
 
 -- Settings ---------------------------------------------------------------------------------------
 select is((select hold_days from public.referral_settings), 30, 'the hold is 30 days');
@@ -97,7 +99,15 @@ select throws_ok($$select public.request_referral_payout('TQn9Y2khEsLJW1ChVWFMSM
 select is(position('TQn9Y2' in public.my_referrals()::text), 0, 'the cabinet never repeats the wallet');
 select is(position('test.invalid' in public.my_referrals()::text), 0, 'and carries no address');
 select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000001', true);
-select is(public.admin_decide_referral_request((select id from public.referral_requests where kind = 'usdt'), 'done', 'sent') ->> 'status', 'done', 'the payout is marked done');
+select throws_ok(format($$select public.admin_decide_referral_request(%L, 'done', 'sent')$$,
+  (select id from public.referral_requests where kind = 'usdt')), 'P0001', 'REFERRAL_HASH_REQUIRED',
+  'a payout does not close without the hash of its transfer');
+select is(public.admin_decide_referral_request((select id from public.referral_requests where kind = 'usdt'), 'done', 'sent', repeat('a', 64)) ->> 'status', 'done', 'the payout is marked done');
+select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000002', true);
+select is(public.my_referrals() -> 'payouts' -> 0 ->> 'txHash', repeat('a', 64), 'the person sees the hash');
+select throws_ok($$select public.request_referral_payout('TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE')$$, 'P0001', 'PAYOUT_TOO_SOON',
+  'one payout in 30 days');
+select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000001', true);
 
 -- A refund after a done request: 0, never below ---------------------------------------------------------
 select lives_ok($$select public.admin_void_tariff_payment((select id from public.tariff_payments where payer_id = '94200000-0000-4000-8000-000000000004' and amount_usd = 120))$$,
