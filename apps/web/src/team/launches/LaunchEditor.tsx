@@ -40,6 +40,7 @@ import { LaunchAccountSelector } from './LaunchAccountSelector';
 import { LaunchSelector } from './LaunchSelectors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { creativesPatch, draftCreatives, withVariationCount } from './launchCreatives';
+import type { CreativeUploads } from './useCreativeUploads';
 import { teamErrorMessageFor } from '../errors';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField.js';
 import { SubBuilder } from './SubBuilder';
@@ -81,9 +82,10 @@ export function LaunchEditor({
   onCreate,
   onDictionaryChanged,
   onDictionaryBusyChange,
+  unnamedEnd = 'image',
   disabled,
   onRefreshSources,
-  onUploadBusyChange,
+  creativeUploads,
   sourceNotice,
   submitted = false,
   submitAttempt = 0,
@@ -109,7 +111,10 @@ export function LaunchEditor({
   onDictionaryBusyChange?: (busy: boolean) => void;
   disabled: boolean;
   onRefreshSources: () => void;
-  onUploadBusyChange?: (busy: boolean) => void;
+  /** The session's own uploads: they go on while this form is closed or locked. */
+  creativeUploads?: CreativeUploads;
+  /** What a re-stitch without a named end shows; null while the person's own is not known yet. */
+  unnamedEnd?: 'image' | 'video' | null;
   /** A question the sources raised — the offer's saved settings — asked right under them. */
   sourceNotice?: ReactNode;
   submitted?: boolean;
@@ -699,7 +704,7 @@ export function LaunchEditor({
                   sources={sources}
                   config={config}
                   onChange={changed}
-                  onBusyChange={onUploadBusyChange}
+                  uploads={creativeUploads}
                   submitted={submitted}
                   disabled={disabled}
                 />
@@ -1000,7 +1005,11 @@ export function LaunchEditor({
                             <FormField label={t('launchesRestitch')}>
                               <RestitchModeControl
                                 teamId={teamId}
-                                value={restitchModeOf(config.catalog)}
+                                value={
+                                  config.catalog?.restitchEnabled && !config.catalog.restitchTail
+                                    ? unnamedEnd
+                                    : restitchModeOf(config.catalog)
+                                }
                                 disabled={disabled}
                                 onChange={mode => {
                                   const current = config.catalog!;

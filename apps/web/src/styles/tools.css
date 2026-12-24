@@ -37,27 +37,27 @@
 
 /* --- The intake: one line, the drop target and its one way in ---------------------------- */
 
-.workspace > .add-files-section .drop-zone {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone {
   min-height: 0;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
 }
-.workspace > .add-files-section .drop-zone .drop-icon svg {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone .drop-icon svg {
   width: var(--icon-size);
   height: var(--icon-size);
 }
-.workspace > .add-files-section .drop-zone > div {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone > div {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px var(--space-3);
 }
-.workspace > .add-files-section .drop-zone strong {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone strong {
   font-size: var(--text-body);
   font-weight: 650;
 }
-.workspace > .add-files-section .drop-zone > div > span {
+:is(.workspace, .drop-host) > .add-files-section .drop-zone > div > span {
   font-size: var(--text-caption);
 }
 
@@ -385,7 +385,7 @@
 
 /* A phone: what does not fit beside the zone's words goes under them. */
 @media (max-width: 640px) {
-  .workspace > .add-files-section .drop-zone {
+  :is(.workspace, .drop-host) > .add-files-section .drop-zone {
     flex-wrap: wrap;
   }
 }

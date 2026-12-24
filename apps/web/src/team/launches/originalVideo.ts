@@ -62,7 +62,7 @@ export async function prepareOriginalVideo(input: {
     throw new TeamApiError('INVALID_INPUT', false);
   const config: LaunchConfig = {
     ...parsed.value,
-    catalog: { ...parsed.value.catalog, restitchEnabled: false }
+    catalog: { ...parsed.value.catalog, restitchEnabled: false, restitchTail: undefined }
   };
   const sources = await input.selection(config);
   return { detail: latest, config, sources };

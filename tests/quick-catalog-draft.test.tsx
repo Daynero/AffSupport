@@ -12,6 +12,7 @@ import { TeamApiError } from '../apps/web/src/api/team';
 const api = vi.hoisted(() => ({
   submit: vi.fn(),
   cancel: vi.fn(),
+  cancelUnfinished: vi.fn(),
   read: vi.fn(),
   cancelRow: vi.fn(),
   retryRow: vi.fn(),
@@ -167,7 +168,7 @@ beforeEach(() => {
   localStorage.setItem('language', 'en');
   for (const mock of Object.values(api)) mock.mockReset();
   api.read.mockResolvedValue(null);
-  api.cancel.mockImplementation(async (_team, _actor, key: string) => fence(key));
+  api.cancelUnfinished.mockImplementation(async (_team, _actor, key: string) => fence(key));
   rememberSpaceBackend(R2_TEAM, 'r2');
 });
 afterEach(() => {
@@ -405,7 +406,7 @@ describe('a batch that went out', () => {
     expect(await screen.findByText('Unfinished rows: 2')).toBeTruthy();
     expect(linksOf(stored().parked).sort()).toEqual(['https://c.example', 'https://e.example']);
     // Its rows came back only once the server had fenced the key.
-    expect(api.cancel.mock.calls.map(call => call[2])).toEqual(['lost']);
+    expect(api.cancelUnfinished.mock.calls.map(call => call[2])).toEqual(['lost']);
     expect(stored().sent.map(table => [table.key, table.accepted])).toEqual([
       ['works', true],
       ['fresh', false]
@@ -414,9 +415,9 @@ describe('a batch that went out', () => {
 
   it('canceled before it was read, comes back by what the server says it made', async () => {
     api.read.mockReturnValue(new Promise(() => undefined));
-    api.cancel.mockImplementation(async (_team, _actor, key: string) => ({
-      ...states(key, 'ready', 'canceled'),
-      canceled: true
+    api.cancelUnfinished.mockImplementation(async (_team, _actor, key: string) => ({
+      // The batch lives on with what is ready: the server does not call it canceled.
+      ...states(key, 'ready', 'canceled')
     }));
     write({ sent: [sentTable([kept('one'), kept('two')], { accepted: true })] }, R2_TEAM);
     localStorage.setItem(`soty.quick-catalogs.${R2_TEAM}.${ACTOR}`, OTHER);
@@ -428,10 +429,29 @@ describe('a batch that went out', () => {
     expect(marker(OTHER, R2_TEAM)).toBeNull();
   });
 
+  it('canceled, gives no row back that was ready before the cancel arrived', async () => {
+    // The window still sees both rows under way; the first is ready by the time of the answer.
+    api.read.mockImplementation(async (_team, key: string) => states(key, 'running', 'running'));
+    api.cancelUnfinished.mockImplementation(async (_team, _actor, key: string) =>
+      states(key, 'ready', 'canceled')
+    );
+    write({ sent: [sentTable([kept('one'), kept('two')], { accepted: true })] }, R2_TEAM);
+    localStorage.setItem(`soty.quick-catalogs.${R2_TEAM}.${ACTOR}`, OTHER);
+    const { unmount } = open({ teamId: R2_TEAM });
+    fireEvent.click(await screen.findByRole('button', { name: /^Cancel(?: all.*)?$/u }));
+    await waitFor(() => expect(stored(R2_TEAM).sent).toEqual([]));
+    expect(linksOf(stored(R2_TEAM).rows)).toEqual(['https://one.example', 'https://two.example']);
+    render(<Cancellation team={R2_TEAM} />);
+    await waitFor(() => expect(marker(OTHER, R2_TEAM)).toBeNull());
+    expect(linksOf(stored(R2_TEAM).rows)).toEqual(['https://two.example']);
+    unmount();
+    expect(linksOf(stored(R2_TEAM).rows)).toEqual(['https://two.example']);
+  });
+
   it('canceled, does not bring back a row the person had taken out', async () => {
     api.read.mockReturnValue(new Promise(() => undefined));
     // What the server really says of a canceled batch: no rows at all.
-    api.cancel.mockImplementation(async (_team, _actor, key: string) => ({
+    api.cancelUnfinished.mockImplementation(async (_team, _actor, key: string) => ({
       ...states(key),
       canceled: true
     }));
@@ -502,14 +522,14 @@ describe('a batch that went out', () => {
 
   it('a cancel refused for want of access is kept and asked again', async () => {
     vi.useFakeTimers();
-    api.cancel.mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false));
+    api.cancelUnfinished.mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false));
     localStorage.setItem(`soty.quick-catalog-cancel.${TEAM}.${ACTOR}.${OTHER}`, String(Date.now()));
     render(<Cancellation />);
     await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
-    expect(api.cancel).toHaveBeenCalledTimes(1);
+    expect(api.cancelUnfinished).toHaveBeenCalledTimes(1);
     expect(marker(OTHER)).not.toBeNull();
     await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)));
-    expect(api.cancel).toHaveBeenCalledTimes(2);
+    expect(api.cancelUnfinished).toHaveBeenCalledTimes(2);
     expect(marker(OTHER)).toBeNull();
   });
 });

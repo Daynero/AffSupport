@@ -32,7 +32,8 @@ export function useLaunchListSelection({
   onDelete,
   onChanged,
   onError,
-  onCopied
+  onCopied,
+  settled
 }: {
   teamId: string;
   items: LaunchSummary[];
@@ -44,6 +45,8 @@ export function useLaunchListSelection({
   onChanged: () => void;
   onError: (error: unknown) => void;
   onCopied: () => void;
+  /** false, and said: one of these launches is still taking its files. */
+  settled: (ids: string[]) => boolean;
 }) {
   const anchor = useRef<string | null>(null);
   const [clipboard, setClipboard] = useState<Array<{ id: string; version: string }>>([]);
@@ -88,6 +91,8 @@ export function useLaunchListSelection({
   const copySelected = () => {
     const rows = items.filter(i => selected.has(i.id)).map(({ id, version }) => ({ id, version }));
     if (!rows.length) return;
+    // As in the open launch: the files on their way belong to it, not to its copy.
+    if (!settled(rows.map(row => row.id))) return;
     if (!pasting.current && !copy.hasUnresolvedRequest) pending.current = null;
     setClipboard(rows);
     onCopied();

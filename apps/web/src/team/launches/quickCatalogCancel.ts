@@ -1,18 +1,28 @@
 import { useEffect } from 'react';
 import { quickCatalogApi } from '../../api/quick-catalogs';
 import { TeamApiError } from '../../api/team';
-import { releaseSentTable } from './quickCatalogDraft';
+import { releaseSentTable, type QuickCatalogDraftRow } from './quickCatalogDraft';
 
 /**
  * A cancelled batch is told to the server from the launches page itself, so closing the dialog
- * (or losing the network) cannot lose it. Apart from the dialog, which is loaded on demand.
+ * (or losing the network) cannot lose it. Apart from the dialog, which is loaded on demand. It
+ * stops only what is not made yet: the catalogs already made stay in the batch.
  */
 export const CANCEL_WAKE = 'soty:quick-catalog-cancel';
 export const cancelPrefix = (teamId: string, actorId: string) =>
   `soty.quick-catalog-cancel.${teamId}.${actorId}.`;
 
+/** Tables the form took back at the click, by batch: a row may be ready before the cancel lands. */
+const takenBack = new Map<string, QuickCatalogDraftRow[]>();
+
 /** Have the server fence the key; what it had not made comes back beside the form. */
-export function askCancellation(teamId: string, actorId: string, attemptKey: string): void {
+export function askCancellation(
+  teamId: string,
+  actorId: string,
+  attemptKey: string,
+  rows?: QuickCatalogDraftRow[]
+): void {
+  if (rows) takenBack.set(attemptKey, rows);
   localStorage.setItem(cancelPrefix(teamId, actorId) + attemptKey, String(Date.now()));
   window.dispatchEvent(new Event(CANCEL_WAKE));
 }
@@ -40,8 +50,16 @@ export function useQuickCatalogCancellation(teamId: string, actorId: string | nu
           if (disposed) break;
           try {
             const attemptKey = key.slice(prefix.length);
-            const canceled = await quickCatalogApi.cancel(teamId, actorId, attemptKey);
-            releaseSentTable(teamId, actorId, attemptKey, canceled);
+            const answer = await quickCatalogApi.cancelUnfinished(teamId, actorId, attemptKey);
+            // The batch lives on with its ready catalogs, but nothing else of it will be made.
+            releaseSentTable(
+              teamId,
+              actorId,
+              attemptKey,
+              { canceled: true, rows: answer.rows },
+              takenBack.get(attemptKey)
+            );
+            takenBack.delete(attemptKey);
             localStorage.removeItem(key);
           } catch (cause) {
             if (!(cause instanceof TeamApiError) || cause.retryable) continue;

@@ -311,18 +311,30 @@ export function unmadeRows(
 
 /**
  * The server settled the batch — made, failed or fenced: what has no catalog waits beside the
- * form. A window that already took its rows back left no table here.
+ * form. A window that already took its rows back left no table here: `takenBack` is what it took,
+ * and a row the server made after all leaves the form, or its catalog would be made twice.
  */
 export function releaseSentTable(
   teamId: string,
   actorId: string,
   key: string,
-  batch: BatchAnswer
+  batch: BatchAnswer,
+  takenBack: readonly QuickCatalogDraftRow[] = []
 ): void {
   let released = false;
   changeQuickCatalogDraft(teamId, actorId, draft => {
     const table = draft.sent.find(candidate => candidate.key === key);
-    released = Boolean(table);
+    const made = table
+      ? []
+      : takenBack.filter((_, index) =>
+          batch.rows.some(row => row.ordinal === index + 1 && row.state === 'ready')
+        );
+    released = Boolean(table) || made.length > 0;
+    if (made.length) {
+      const next = { ...draft, done: [...draft.done, ...made.map(markOf)] };
+      const stays = (row: QuickCatalogDraftRow) => !takenRows(next)(row);
+      return { ...next, rows: draft.rows.filter(stays), parked: draft.parked.filter(stays) };
+    }
     return endSentTable(draft, key, unmadeRows(batch, table?.out));
   });
   if (released) window.dispatchEvent(new Event(DRAFT_CHANGED));

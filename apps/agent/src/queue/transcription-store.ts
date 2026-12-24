@@ -81,6 +81,8 @@ export async function loadTranscriptionState(
      * knows which models are installed; this module does not look.
      */
     fallbackQuality?: TranscriptionQualityMode;
+    /** Jobs that go on after a crash; kept while the drive with their source is not back yet. */
+    awaited?: readonly string[];
   } = {}
 ): Promise<PersistedTranscriptionState> {
   try {
@@ -113,7 +115,7 @@ export async function loadTranscriptionState(
               job.errorDetails = 'DOCUMENT_UNAVAILABLE';
               return job;
             }
-            return null;
+            return options.awaited?.includes(job.id) ? job : null;
           }
         })
       )

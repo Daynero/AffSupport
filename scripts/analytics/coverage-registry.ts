@@ -1895,7 +1895,8 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     terminal: [{ event: 'team_file_attempt_completed', correlate: 'attempt_id' }],
     platforms: BOTH,
     unobservable: [
-      'browser save-to-disk after download handoff; native destination names and folder hierarchy are never collected; clipboard contents after copying and link use in another application'
+      'browser save-to-disk after download handoff; native destination names and folder hierarchy are never collected; clipboard contents after copying and link use in another application',
+      'Delete from a Soty-storage space (files, folders, catalogs; 20270221110000): events do not say whether a delete for good erased the file or left it in the trash (a catalog nobody named, or one still using it), which catalogs went along, or whether the toast’s Undo restored them. The safe evidence is the server’s answer (deleted, held, remaining, untoldCatalogs), which reaches only that browser, and the state of the material rows in the database. A selected delete action is not proof of erasure; no file or catalog names are collected.'
     ],
     producerStatus: 'emitted',
     source: 'events',
@@ -2129,6 +2130,26 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     producerStatus: 'emitted',
     source: 'events',
     note: '094: knowledge_almanac_opened per opening (source_kind = menu, popover, palette, help or link; feature_identifier = the place it opened on, when one). knowledge_guides_toggled when the account switch is turned (success = the new state).'
+  },
+  {
+    id: 'onboarding.whats_new',
+    tool: 'onboarding',
+    title: 'What’s new · the news of a release',
+    stages: ['show', 'try', 'close'],
+    stageEvents: {
+      show: ['whats_new_shown'],
+      try: ['whats_new_tried'],
+      close: ['whats_new_closed']
+    },
+    start: [{ event: 'whats_new_shown', correlate: 'none' }],
+    terminal: [{ event: 'whats_new_closed', correlate: 'none' }],
+    platforms: BOTH,
+    unobservable: [
+      'which scenes were watched; a screen left by closing the tab (no close event); news not shown because the page was never free'
+    ],
+    producerStatus: 'emitted',
+    source: 'events',
+    note: 'whats_new_shown once per opening (source_kind = update when it opened by itself, menu or window). whats_new_tried when «Try it» leads to a feature (feature_identifier = the news id, a closed list in the code), always followed by whats_new_closed (duration_ms = the time the screen stood).'
   },
   {
     id: 'team.explorer.actions',

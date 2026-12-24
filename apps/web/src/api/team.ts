@@ -240,9 +240,12 @@ import {
   spaceRootOf,
   spaceStorageApi,
   spaceStorageRequestHeaders,
+  SPACE_DELETION_MAX,
+  type SpaceDeletionCounts,
   type SpaceMutationInput
 } from './space-storage';
 import { readSpaceText } from './space-text';
+import { emptyTrashFully } from '../team/deletionEffect';
 import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { spaceRead } from './space-reads';
@@ -2112,6 +2115,59 @@ async function mutateR2(
   };
 }
 
+/** A trash operation; `deletion` is there when a delete for good was answered with counts. */
+export type TrashMaterialResult = TeamFileOperationResult & { deletion?: SpaceDeletionCounts };
+
+/**
+ * A trash in an R2 space. For good, the counts come back with it: a file the server kept must
+ * never be reported as erased. The server cuts the erasing by time, so what it did not reach is
+ * finished here, through the trash.
+ */
+async function trashInSpace(input: {
+  teamId: string;
+  materialId: string;
+  idempotencyKey: string;
+  permanent?: boolean;
+  withCatalogs?: readonly string[];
+}): Promise<TrashMaterialResult> {
+  // What was chosen is named even by a caller that names nothing: a catalog chosen itself counts.
+  const all = [...new Set([...(input.withCatalogs ?? []), input.materialId])];
+  const withCatalogs = all.length <= SPACE_DELETION_MAX ? all : [...(input.withCatalogs ?? [])];
+  const result = await spaceStorageApi.mutate({
+    teamId: input.teamId,
+    action: 'trash',
+    materialIds: [input.materialId],
+    ...(input.permanent ? { permanent: true as const, withCatalogs } : {})
+  });
+  const receipt: TrashMaterialResult = {
+    operationId: input.idempotencyKey,
+    state: 'succeeded',
+    materialId: result.materials[0]?.id ?? input.materialId,
+    reused: false
+  };
+  const { deleted, held, remaining, untoldCatalogs } = result;
+  if (!input.permanent || (deleted === undefined && untoldCatalogs === undefined)) return receipt;
+  const counts = {
+    deleted: deleted ?? 0,
+    held: held ?? 0,
+    remaining: remaining ?? 0,
+    ...(untoldCatalogs === undefined ? {} : { untoldCatalogs })
+  };
+  if (counts.remaining > 0) {
+    // The rest is erased through the trash, where the same files are still lying.
+    const rest = await emptyTrashFully(() =>
+      spaceStorageApi.emptyTrash(input.teamId, [input.materialId], withCatalogs)
+    ).catch(() => null);
+    if (rest) {
+      counts.deleted += rest.deleted ?? 0;
+      counts.held = rest.held;
+      counts.remaining = rest.remaining;
+      if (rest.untoldCatalogs) counts.untoldCatalogs = rest.untoldCatalogs;
+    }
+  }
+  return { ...receipt, deletion: counts };
+}
+
 /** An R2 folder, made or (with `ensure`) found, in the shape the Drive ensure routes answer. */
 async function createR2Folder(
   teamId: string,
@@ -2133,6 +2189,35 @@ async function createR2Folder(
     name: folder.name,
     created: result.created ?? true
   };
+}
+
+const NEW_FOLDER_NAME_TRIES = 50;
+
+/**
+ * A folder nobody had before: `name`, or the first free `name 2`, `name 3`.
+ *
+ * R2 names are not unique, so a plain create would stand two folders of one name side by side.
+ * `ensure` says whether it made the folder or found one, under the space's lock: a found one
+ * is somebody's, and the next number is asked for.
+ */
+async function createNewR2Folder(
+  teamId: string,
+  input: { name: string; parentMaterialId: string }
+): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+  for (let number = 1; number <= NEW_FOLDER_NAME_TRIES; number += 1) {
+    const made = await createR2Folder(teamId, {
+      name: number === 1 ? input.name : `${input.name} ${number}`,
+      parentMaterialId: input.parentMaterialId,
+      ensure: true
+    });
+    if (made.created) return made;
+  }
+  // Never into somebody's folder, even when every number tried is taken.
+  return createR2Folder(teamId, {
+    name: `${input.name} ${NEW_FOLDER_NAME_TRIES + 1}`,
+    parentMaterialId: input.parentMaterialId,
+    ensure: false
+  });
 }
 
 function uploadSessionGuard(value: unknown): value is TeamUploadSession {
@@ -5659,18 +5744,11 @@ export const teamApi = {
     receiptProtocol?: 2;
     /** R2 spaces only: delete for good at once, without the trash. */
     permanent?: boolean;
-  }): Promise<TeamFileOperationResult> {
+    /** With `permanent`: the catalogs the person was shown (20270221110000). */
+    withCatalogs?: readonly string[];
+  }): Promise<TrashMaterialResult> {
     // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
-    if (isR2Space(input.teamId))
-      return mutateR2(
-        {
-          teamId: input.teamId,
-          action: 'trash',
-          materialIds: [input.materialId],
-          ...(input.permanent ? { permanent: true as const } : {})
-        },
-        input.idempotencyKey
-      );
+    if (isR2Space(input.teamId)) return trashInSpace(input);
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );
@@ -5774,7 +5852,12 @@ export const teamApi = {
   async ensureTaskDropFolder(
     teamId: string,
     /** A name makes a folder *inside* the drops — how a dropped folder stays one. */
-    input?: { name: string; parentMaterialId?: string | null }
+    input?: {
+      name: string;
+      parentMaterialId?: string | null;
+      /** A drop of its own: never the folder an earlier drop of that name made (R2 only). */
+      fresh?: boolean;
+    }
   ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
     if (isR2Space(teamId)) {
       // 057 (T031): the drops are an ordinary folder at the root, found by name or made.
@@ -5786,11 +5869,10 @@ export const teamApi = {
             ensure: true
           });
       if (!input) return drops!;
-      return createR2Folder(teamId, {
-        name: input.name,
-        parentMaterialId: input.parentMaterialId ?? drops!.materialId,
-        ensure: true
-      });
+      const parentMaterialId = input.parentMaterialId ?? drops!.materialId;
+      return input.fresh
+        ? createNewR2Folder(teamId, { name: input.name, parentMaterialId })
+        : createR2Folder(teamId, { name: input.name, parentMaterialId, ensure: true });
     }
     const value = await invokeTeamFunction(
       'drive-ops/ensure-task-drop-folder',
@@ -7720,17 +7802,21 @@ export const teamApi = {
 
   /**
    * One picture per enabled slot for a job, drawn by the server from the caller's effective
-   * pools (030). `exclude` is the one picture a failed grant said not to try again.
+   * pools (030). `exclude` is the one picture a failed grant said not to try again; `end` is what
+   * the job was frozen with, when that need not be the caller's own.
    */
   async drawRestitchScreens(
     teamId: string,
-    options: { exclude?: readonly string[] } = {}
+    options: { exclude?: readonly string[]; end?: 'image' | 'video' } = {}
   ): Promise<RestitchDrawResult> {
+    const args = { p_team: teamId, p_exclude: [...(options.exclude ?? [])] };
     const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('draw_restitch_screens', {
-        p_team: teamId,
-        p_exclude: [...(options.exclude ?? [])]
-      })
+      options.end
+        ? requireSupabaseClient().rpc('draw_restitch_screens_for_end', {
+            ...args,
+            p_end: options.end
+          })
+        : requireSupabaseClient().rpc('draw_restitch_screens', args)
     );
     throwRpc(error);
     const parsed = parseRestitchDrawResult(data);

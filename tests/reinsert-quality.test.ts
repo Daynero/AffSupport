@@ -1,7 +1,7 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   REINSERT_VIDEOTOOLBOX_FLOOR,
   REINSERT_VIDEOTOOLBOX_QUALITY,
@@ -191,6 +191,12 @@ describe('fitting a replaced video', () => {
 
 describe('the encode uses the fitted quality', () => {
   const job = { totalMs: 1000 };
+  // The filter graph is written there for FFmpeg to read.
+  let cwd = '';
+  beforeEach(async () => {
+    cwd = await mkdtemp(path.join(os.tmpdir(), 'reinsert-encode-'));
+  });
+  afterEach(() => removeTemporaryDirectory(cwd));
 
   it('passes it to VideoToolbox, inside the range', () => {
     const args = (quality?: number | null) =>
@@ -215,20 +221,20 @@ describe('the encode uses the fitted quality', () => {
   it('fits before the VideoToolbox run and only for a replaced video', async () => {
     const run = vi.fn<typeof runTool>().mockResolvedValue(done);
     const fit = vi.fn(async () => 53);
-    await encodeInserts(base, job, '/work', true, run, fit);
+    await encodeInserts(base, job, cwd, true, run, fit);
     expect(fit).toHaveBeenCalledTimes(1);
     expect(after(run.mock.calls[0]![1], '-q:v')).toBe('53');
 
     const plain: InsertRenderOptions = { ...base };
     delete plain.reinsert;
-    await encodeInserts(plain, job, '/work', true, run, fit);
-    await encodeInserts(base, job, '/work', false, run, fit);
+    await encodeInserts(plain, job, cwd, true, run, fit);
+    await encodeInserts(base, job, cwd, false, run, fit);
     expect(fit).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the fixed quality when the fit answers nothing', async () => {
     const run = vi.fn<typeof runTool>().mockResolvedValue(done);
-    await encodeInserts(base, job, '/work', true, run, async () => null);
+    await encodeInserts(base, job, cwd, true, run, async () => null);
     expect(after(run.mock.calls[0]![1], '-q:v')).toBe('60');
   });
 });

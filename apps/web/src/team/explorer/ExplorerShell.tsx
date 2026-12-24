@@ -80,7 +80,6 @@ import type { BackgroundMenuActs } from './ExplorerBackgroundMenu';
 import { LazyBackgroundMenu } from './lazyBackgroundMenu';
 import { backgroundHasActs, useExplorerContextRouting } from './explorerContextRouting';
 import { folderContentsState } from './folderContentsState';
-import { useExplorerTrashAsk } from './useExplorerTrashAsk';
 
 export type ExplorerShellClient = ExplorerClient &
   FolderResyncClient &
@@ -353,26 +352,22 @@ function ExplorerBody({
   const addToTask = useOptionalAddToTask();
   const queue = space?.queue ?? localQueue;
 
-  const { tailClient, dropMaterials, downloadOriginal, trashRows } = useExplorerFileOps({
-    teamId,
-    actionsClient,
-    page,
-    currentFolderId,
-    permissions,
-    workspaceOperations,
-    changed,
-    clearSelection,
-    select,
-    nodeOf,
-    pathTo
-  });
-
-  const { askTrash, dialog: trashDialog } = useExplorerTrashAsk({
-    teamId,
-    permissions,
-    inTrash: query.trash,
-    trashRows
-  });
+  const { tailClient, dropMaterials, downloadOriginal, askTrash, trashDialog } = useExplorerFileOps(
+    {
+      teamId,
+      actionsClient,
+      page,
+      currentFolderId,
+      permissions,
+      workspaceOperations,
+      changed,
+      clearSelection,
+      select,
+      nodeOf,
+      pathTo,
+      inTrash: query.trash
+    }
+  );
 
   /* Copy, cut and paste, in their own file for the same reason (024). */
   const clipboard = useExplorerClipboard({

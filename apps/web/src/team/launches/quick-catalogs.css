@@ -152,6 +152,10 @@
 .quick-catalog-result {
   min-height: calc(var(--control-height-md) + var(--space-2) * 2);
   --catalog-row-fill: var(--color-success-soft);
+  /* Ready → deleted → back again changes colour, never size. */
+  transition:
+    border-color var(--motion-base) var(--ease-out-curve),
+    opacity var(--motion-base) var(--ease-out-curve);
 }
 .quick-catalog-result[aria-busy='true'] {
   background-image: linear-gradient(
@@ -184,6 +188,12 @@
 }
 .quick-catalog-result[data-state='ready'] {
   border-color: var(--color-success-border);
+}
+.quick-catalog-result[data-state='ready'][data-deleted] {
+  border-color: var(--color-neutral-border);
+}
+.quick-catalog-row-deleted {
+  animation: ui-fade-in var(--motion-base) var(--ease-fade);
 }
 .quick-catalog-result[data-state='canceled'] {
   opacity: var(--catalog-disabled-opacity);

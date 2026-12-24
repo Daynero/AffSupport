@@ -830,7 +830,7 @@ function CatalogTextsSection({
             <div className="catalog-editor-close">
               <IconButton
                 title=""
-                label={t('catalogImagesClose')}
+                label={t('teamClose')}
                 disabled={busy}
                 onClick={() => setAdding(false)}
               >
@@ -1100,7 +1100,7 @@ function TextBrowser({
     <Modal nested size="lg" title={t('productCatalogTextsBrowseTitle')} onClose={onClose}>
       <div className="product-catalog-browser">
         <div className="catalog-editor-close">
-          <IconButton title="" label={t('catalogImagesClose')} onClick={onClose}>
+          <IconButton title="" label={t('teamClose')} onClick={onClose}>
             <X />
           </IconButton>
         </div>

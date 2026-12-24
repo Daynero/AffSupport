@@ -4,12 +4,14 @@
  * `toolId: 'inserts'`); the paid call is the Studio's own (studio/ai).
  */
 
-import type {
-  FoundInserts,
-  InsertWord,
-  ReinsertGrid,
-  ReinsertLabel,
-  TeamTransferGrant
+import {
+  INSERTS_CAPTIONS_MAX_BYTES,
+  INSERTS_CAPTIONS_MAX_PICTURES,
+  type FoundInserts,
+  type InsertWord,
+  type ReinsertGrid,
+  type ReinsertLabel,
+  type TeamTransferGrant
 } from '@video-compressor/shared';
 import { request, requestBody, uploadForm } from '../api/client';
 import type { PackedCaptionTrack } from '../studio/preview/captionDraw';
@@ -100,9 +102,15 @@ export async function uploadCaptions(
   width: number,
   height: number
 ): Promise<string> {
+  // Said here: the app would take the hundreds of megabytes first and refuse them after.
+  if (
+    sizes.length > INSERTS_CAPTIONS_MAX_PICTURES ||
+    pictures.byteLength > INSERTS_CAPTIONS_MAX_BYTES
+  )
+    throw new Error('INSERTS_CAPTIONS_TOO_BIG');
   const form = new FormData();
   // First what is said of the pictures: the app reads a form in its order.
-  form.append('track', JSON.stringify({ width, height, sizes, segments }));
+  form.append('track', JSON.stringify({ width, height, sizes, packed: true, segments }));
   form.append('pictures', new Blob([pictures]), 'captions');
   const { id } = await uploadForm<{ id: string }>('/api/inserts/captions', form);
   return id;

@@ -126,6 +126,10 @@ export interface ConfirmDialogProps {
   /** Destructive is the default here; a benign confirmation says so. */
   tone?: 'destructive' | 'neutral';
   busy?: boolean;
+  /** The confirm button waits for something the question still reads; cancelling stays open. */
+  waiting?: boolean;
+  /** Said above the body once it is known; bring it in with `Collapse` so nothing jumps. */
+  note?: ReactNode;
   /** Raised over a dialog that is already open — a delete inside an editor. */
   nested?: boolean;
   /** A dirty editor may put initial focus on keeping the draft. */
@@ -151,6 +155,8 @@ export function ConfirmDialog({
   cancelLabel,
   tone = 'destructive',
   busy = false,
+  waiting = false,
+  note,
   nested = false,
   initialFocus,
   forever
@@ -217,7 +223,7 @@ export function ConfirmDialog({
               <Button
                 color={tone === 'destructive' ? 'error' : 'neutral'}
                 variant={forever?.checked ? 'solid' : 'soft'}
-                loading={busy}
+                loading={busy || waiting}
                 onClick={onConfirm}
               >
                 {confirmLabel}
@@ -246,6 +252,7 @@ export function ConfirmDialog({
         )
       }
     >
+      {note !== undefined && <div aria-live="polite">{note}</div>}
       <p className="prose" id={bodyId}>
         {body}
       </p>
