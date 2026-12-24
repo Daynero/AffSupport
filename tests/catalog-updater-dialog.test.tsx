@@ -2547,14 +2547,17 @@ describe('a signal about the members of the space', () => {
     expect(screen.getByLabelText('Select second catalog')).toHaveProperty('checked', true);
   }, 20_000);
 
-  it('drops everything when it was this person whose access changed', async () => {
+  it('keeps the window and what was chosen when rights narrow, and only stops the save', async () => {
     const teams = { listTeams: vi.fn().mockResolvedValue([owned]) };
+    const patch = vi.fn();
     render(
       <TeamProvider initialTeams={[owned]} client={teams as never} realtime={false}>
         <ToastProvider>
           <CatalogUpdaterDialog
             teamId={TEAM_ID}
-            client={client([row('1', 'first'), row('2', 'second')], stopped)}
+            client={client([row('1', 'first'), row('2', 'second')], stopped, {
+              patchCatalogUpdateProfile: patch
+            })}
             onClose={vi.fn()}
             onChanged={vi.fn()}
             onReveal={vi.fn()}
@@ -2562,10 +2565,14 @@ describe('a signal about the members of the space', () => {
         </ToastProvider>
       </TeamProvider>
     );
-    const { bulk } = await openBulk();
+    const { bulk, images } = await openBulk();
+    const save = within(bulk).getByRole('button', { name: /^Save for/ });
+    expect(save).toHaveProperty('disabled', false);
     teams.listTeams.mockResolvedValue([viewing]);
     await signal('membership', 'teams');
-    await waitFor(() => expect(bulk.isConnected).toBe(false));
-    expect(screen.queryByRole('dialog', { name: 'Edit 2 catalogs' })).toBeNull();
+    await waitFor(() => expect(save).toHaveProperty('disabled', true));
+    expect(bulk.isConnected).toBe(true);
+    expect(within(images).getByRole('radio', { name: 'Turn off', checked: true })).toBeTruthy();
+    expect(patch).not.toHaveBeenCalled();
   }, 20_000);
 });

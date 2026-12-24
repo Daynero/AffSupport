@@ -66,3 +66,14 @@ it('still refuses an answer that arrives for an account that was replaced', asyn
     'PERMISSION_DENIED'
   );
 });
+
+it('somebody else joining a space does not drop an attach half way', async () => {
+  const current = catalogForegroundScope();
+  local.requestBody.mockImplementation(async () => {
+    setPrivateCacheScope(actor, 'owner+one', { [teamId]: 'owner' });
+    throw new Error('CONNECTION_FAILED');
+  });
+  await expect(attachCatalogForeground(teamId, pending, current)).resolves.toMatchObject({
+    agentUnreachable: true
+  });
+});

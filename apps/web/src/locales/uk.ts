@@ -836,7 +836,11 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogNotReceivedKept: 'Сервер не отримав цей пакет.',
   quickCatalogBackToTable: 'До таблиці',
   quickCatalogResending: 'Надсилаємо ще раз…',
+  quickCatalogDraftNotKept:
+    'Браузер не може зберегти ці рядки: немає місця. Не закривайте вікно, доки не створите каталоги.',
   quickCatalogSentElsewhere: 'Ці рядки вже надіслано в іншій вкладці.',
+  quickCatalogAlreadyMade: 'Уже створено каталогів: {count}. Вдруге не створюємо.',
+  quickCatalogParkedRemoved: 'Прибрано рядків: {count}',
   quickCatalogParked: 'Незавершені рядки: {count}',
   quickCatalogParkedAdd: 'Додати до таблиці',
   quickCatalogClear: 'Очистити',
@@ -2457,6 +2461,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamMembersCountFew: '{count} учасники',
   teamMembersCountMany: '{count} учасників',
   teamInvitationResendShort: 'Надіслати ще раз',
+  teamInviteNoRight: 'Запрошення не надіслати: у вас більше немає права керувати учасниками.',
   teamInviteTitle: 'Запросити учасника',
   teamDirectAddTitle: 'Додати учасника',
   teamInviteEmail: 'Email',
@@ -2683,6 +2688,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamOwnershipNobodyFound: 'Нікого не знайдено',
   teamOwnershipConfirmChooseFirst: 'Спершу оберіть нового власника',
   teamMemberYou: 'ви',
+  teamHistoryAccessLost: 'Історію простору закрито: її бачать лише власник і адміністратори.',
   teamAuditTitle: 'Історія простору',
   historyToday: 'Сьогодні',
   historyYesterday: 'Учора',
@@ -2967,7 +2973,7 @@ export const uk: Record<keyof typeof en, string> = {
     'У просторі «{name}» є й інші люди, і їхня робота теж там, тому видалити його не можна. Передайте права власника комусь із них — після цього ви зможете вийти, а простір залишиться іншим учасникам.',
   spaceRemovalTransferredToast: 'Права власника передано. Тепер ви можете вийти з простору.',
   spaceRemovalDeleteLead:
-    'Простір зникне назавжди, і повернути його не вийде. Разом із ним зникне все, що в ньому зроблено:',
+    'До {date} простір можна повернути. Потім він зникне назавжди, а з ним усе, що в ньому є:',
   spaceRemovalGoesFiles: 'Файли в каталозі простору',
   spaceRemovalGoesCatalogs: 'Каталоги товарів',
   spaceRemovalGoesTasks: 'Завдання',
@@ -2977,20 +2983,26 @@ export const uk: Record<keyof typeof en, string> = {
   spaceRemovalGoesInvitations: 'Запрошення, що чекають відповіді',
   spaceRemovalGoesHistory: 'Історія, теги й налаштування простору',
   spaceRemovalStaysDrive:
-    'Папка «{folder}» і всі файли у вашому Google Drive залишаться — Soty їх не видаляє. Таблиці каталогів теж лишаються у вашому Drive.',
-  spaceRemovalGoesR2Files:
-    'Файли простору у сховищі Soty видаляться разом із ним. Потрібне скачайте заздалегідь.',
+    'Папка «{folder}» і всі файли у вашому Google Drive залишаться. Таблиці каталогів теж лишаються у вашому Drive.',
+  spaceRemovalFacebookUntil: 'Каталоги простору працюватимуть у Facebook до {date}.',
+  spaceRemovalLinksClose:
+    'Посилання на файли закриються одразу. Якщо повернете простір, вони знову працюватимуть.',
   spaceRemovalStaysDriveNoFolder: 'Файли у вашому Google Drive Soty не видаляє.',
-  spaceRemovalTariffMoves:
-    'Оплачений тариф не згорить: він перейде на наступний простір, який ви створите.',
+  spaceRemovalTariffMoves: 'Оплачений тариф не згорить: він чекатиме на цей або новий простір.',
   spaceRemovalHoldHint: 'Утримуйте 5 секунд, щоб видалити',
   spaceRemovalDeleteAction: 'Видалити простір',
-  spaceRemovalDeletedToast: 'Простір «{name}» видалено.',
+  spaceRemovalDeletedToast: 'Простір «{name}» видалено. Повернути його можна до {date}.',
   spaceRemovalSettingsTitle: 'Видалення простору',
   spaceRemovalSettingsBody:
-    'Простір зникне назавжди; файли у вашому Google Drive залишаться. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
+    'Сім днів простір можна повернути, далі він зникне назавжди; файли у вашому Google Drive залишаться. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
   spaceRemovalSettingsBodyR2:
-    'Простір зникне назавжди разом із файлами у сховищі Soty. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
+    'Сім днів простір можна повернути, далі він зникне назавжди разом із файлами. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
+  removedSpacesTitle: 'Видалені простори',
+  removedSpaceUntil: 'Зникне назавжди {date}',
+  removedSpaceRestore: 'Повернути',
+  removedSpaceRestoredToast: 'Простір «{name}» повернуто.',
+  removedSpaceRestoredClosedToast: 'Простір «{name}» повернуто. Щоб відкрити його, потрібен тариф.',
+  removedSpaceLimit: 'Щоб повернути цей простір, спершу видаліть інший у сховищі Soty.',
   teamSpaceSettings: 'Налаштування простору',
   teamSettingsTabsLabel: 'Розділи налаштувань',
   teamSettingsTabGeneral: 'Основне',
@@ -3551,6 +3563,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogBulkSkippedRunning:
     'Пропущено каталогів, що зараз оновлюються: {count}. Їхні налаштування можна змінити після оновлення.',
   catalogNextTryAt: 'наступна спроба о {time}',
+  catalogNextTryAlone: 'Наступна спроба о {time}',
   catalogWorkQueued: 'чекає черги',
   catalogOtherFolderRunHint:
     'Не оновлюється: каталог у папці «{folder}», яку простір більше не використовує',
@@ -3945,6 +3958,11 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskProgressMaxSaved: 'Значення за замовчуванням збережено',
   teamTaskProgressScale: 'Шкала виконання',
   teamTaskProgressTitle: 'Виконання',
+  teamTaskUnsavedNoRight:
+    'Введений текст не збережено: у вас більше немає права редагувати це завдання.',
+  teamTaskUnsavedCopy: 'Скопіювати текст',
+  teamTaskUnsavedCopied: 'Текст скопійовано.',
+  teamTaskUnsavedCopyFailed: 'Не вдалося скопіювати текст.',
   teamTaskSaveFailed: 'Не вдалося зберегти останні зміни завдання.',
   teamTaskSaveLost: 'Зміни в завданні «{name}» не збережено.',
   teamTaskReadFailed: 'Не вдалося оновити завдання. Нічого з набраного не втрачено.',
@@ -3955,6 +3973,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskResultAttached: '{name} тепер у завданні',
   teamTaskResultTakeOff: 'Зняти',
   teamTaskEditorMenu: 'Дії із завданням',
+  teamTaskQuickAddNoRight:
+    'Завдання не додати: у вас більше немає права редагувати в цьому просторі.',
   teamTaskQuickAdd: 'Нове завдання — введіть назву',
   teamTaskQuickAddAction: 'Додати',
   teamTaskDescriptionPlaceholder: 'Додайте опис — що треба зробити і яким має бути результат',
@@ -4213,7 +4233,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamRealtimeDisabled: 'Живі оновлення вимкнено',
   teamRealtimeConnecting: 'Живих оновлень ще немає',
   teamRealtimeReconnecting: 'Перепідключаємось',
+  quickCatalogsClosedNoRight:
+    'Швидкі каталоги закрито: ваші права змінили, і створювати тут каталоги ви вже не можете.',
   teamMembershipLost: 'Вас видалили з цього простору, тому він більше не відкритий.',
+  teamRightsNarrowed: 'Ваші права в цьому просторі змінили: частина дій тепер недоступна.',
   teamInvitationFromAs: 'Від {inviter} · роль: {role}',
   teamInvitationUnknownSpace: 'Простір',
   teamInvitationUnknownInviter: 'учасника простору',
@@ -4395,6 +4418,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamAuditMemberUpdated: 'Змінено роль учасника',
   teamAuditTaskDeleted: 'Завдання видалено',
   teamAuditTeamCreated: 'Простір створено',
+  teamAuditTeamDeleted: 'Простір видалено',
+  teamAuditTeamRestored: 'Простір повернуто',
   teamAuditTeamDraftDeleted: 'Чернетку простору видалено',
   teamTaskUntitled: 'Нове завдання',
   teamTasksTomorrow: 'Завтра',
@@ -4924,6 +4949,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskTagNameInvalid: 'Тегу потрібна назва до 24 символів.',
   teamTaskTagNameConflict: 'Тег із такою назвою у просторі вже є.',
   teamTaskTagAdd: 'Додати тег',
+  teamTaskTagAddNoRight: 'Тег не додати: у вас більше немає права редагувати в цьому просторі.',
   teamTaskTagsFull: 'У просторі вже максимум тегів. Видаліть один, щоб створити інший.',
   teamTaskTagsLoading: 'Завантажуємо теги…',
   teamTaskTagsLoadFailed: 'Список може бути застарілим — не вдалося оновити.',
@@ -5273,6 +5299,12 @@ export const uk: Record<keyof typeof en, string> = {
     'Тариф завершився {date} — файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
   tariffBlockedOwnerBodyNoDate:
     'Тариф завершився. Файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
+  tariffNoPlanTitle: 'Простір «{space}» без тарифу',
+  tariffNoPlanBody:
+    'Файли й завдання збережені. Один тариф відкриває один простір, цьому потрібен свій.',
+  tariffNoPlanWaitingBody: 'Файли й завдання збережені. Ваш тариф чекає на простір.',
+  tariffNoPlanOpen: 'Відкрити зі своїм тарифом',
+  tariffNoPlanStayedClosed: 'Простір не відкрився з цим тарифом. Напишіть нам, допоможемо.',
   tariffBlockedMemberTitle: 'Простір «{space}» призупинено',
   tariffBlockedMemberBody: 'Завдання й файли збережено. Відновити доступ може власник — {owner}.',
   tariffBlockedMemberBodyNoOwner:

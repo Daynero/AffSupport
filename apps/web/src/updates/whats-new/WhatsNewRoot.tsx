@@ -7,15 +7,17 @@ import { navigateTo } from '../../lib/navigation';
 import { quietImport } from '../../lib/quiet-import';
 import { readRememberedSpaceId, useTeam } from '../../team/TeamContext';
 import { useUpdateCenter } from '../UpdateCenter';
-import { pageHoldsWork } from '../webAutoReload';
+import { pageActedOn, pageHoldsWork } from '../webAutoReload';
 import { alsoFor, newsFor, spaceFor, type NewsItem, type NewsWorld } from './news';
 import { newsVersion } from './news-version';
 import type { NewsPress } from './open';
 import { appHasNews, claimNews, keepSeen, newAccount, unseen } from './seen';
 import type { WhatsNewProps } from './WhatsNew';
 
-/** How often a page with news to show looks for a free moment. */
-export const NEWS_LOOK_MS = 3_000;
+/** How often a page with news to show, and nobody acting on it yet, looks again. */
+export const NEWS_LOOK_MS = 250;
+/** Past this long after the page is there, the news would cover somebody reading it. */
+export const NEWS_WINDOW_MS = 5_000;
 
 export interface WhatsNewRootProps {
   /** A press that has not been answered yet. */
@@ -32,7 +34,11 @@ interface Showing {
 
 const loadScreen = () => import('./WhatsNew').then(module => module.WhatsNew);
 
-/** Decides when the news are shown: once after an update in a free moment, and on a press. */
+/**
+ * Decides when the news are shown: once after an update, in the first seconds of a page and only
+ * to a person who has not begun anything on it (otherwise a later visit offers them), and on a
+ * press.
+ */
 export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const { connection, agentVersion, capabilities } = useAgentStatus();
   const { user, status } = useAuth();
@@ -44,6 +50,8 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const pressed = useRef<NewsPress | null>(null);
   /** The code did not come by itself once; from then on only a press asks for it. */
   const failed = useRef(false);
+  /** Until when the news may open by themselves on this visit. */
+  const until = useRef<number | null>(null);
 
   const connected = connection === 'connected';
   const here = activeTeamId ?? readRememberedSpaceId();
@@ -65,7 +73,7 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
       const ids = items.map(item => item.id);
       if (!pressed.current) {
         // The code took its time: the person may have begun something, or another tab was first.
-        if (pageHoldsWork()) return;
+        if (Date.now() > until.current! || pageActedOn() || pageHoldsWork()) return;
         const mine = await claimNews(ids);
         if (!pressed.current) {
           if (mine.length === 0) return;
@@ -94,12 +102,12 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   }, [asked, onAnswered, show]);
 
   // The spaces first: they decide what the list says and where its buttons lead.
-  const due =
-    status === 'authenticated' &&
-    connected &&
-    !loading &&
-    !error &&
-    appHasNews(agentVersion, newsVersion());
+  const ready = status === 'authenticated' && !loading && !error;
+  const due = ready && connected && appHasNews(agentVersion, newsVersion());
+  // Counted from the page, not from Soty: a late connection must not open over a reader.
+  useEffect(() => {
+    if (ready) until.current ??= Date.now() + NEWS_WINDOW_MS;
+  }, [ready]);
   const born = user?.created_at;
   useEffect(() => {
     if (!due) return;
@@ -108,11 +116,14 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
       return;
     }
     const look = () => {
+      // Not marked as seen: they wait in the menu and for the next visit.
+      if (Date.now() > until.current!) return window.clearInterval(timer);
       if (failed.current || unseen(newsFor(latest.current).map(item => item.id)).length === 0)
         return;
-      if (!pageHoldsWork()) void show(null);
+      if (!pageActedOn() && !pageHoldsWork()) void show(null);
     };
     const timer = window.setInterval(look, NEWS_LOOK_MS);
+    look();
     return () => window.clearInterval(timer);
   }, [born, due, show]);
 

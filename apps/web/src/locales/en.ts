@@ -841,7 +841,11 @@ export const en = {
   quickCatalogNotReceivedKept: 'The server did not receive this batch.',
   quickCatalogBackToTable: 'Back to the table',
   quickCatalogResending: 'Sending again…',
+  quickCatalogDraftNotKept:
+    'Your browser has no room to save these rows. Keep this window open until you create the catalogs.',
   quickCatalogSentElsewhere: 'These rows were already sent from another tab.',
+  quickCatalogAlreadyMade: 'Already made: {count}. Not made again.',
+  quickCatalogParkedRemoved: 'Rows removed: {count}',
   quickCatalogParked: 'Unfinished rows: {count}',
   quickCatalogParkedAdd: 'Add to the table',
   quickCatalogClear: 'Clear',
@@ -2468,6 +2472,8 @@ export const en = {
   teamMembersCountFew: '{count} members',
   teamMembersCountMany: '{count} members',
   teamInvitationResendShort: 'Send again',
+  teamInviteNoRight:
+    'The invitation cannot be sent: you no longer have the right to manage members.',
   teamInviteTitle: 'Invite a member',
   teamDirectAddTitle: 'Add a member',
   teamInviteEmail: 'Email',
@@ -2696,6 +2702,7 @@ export const en = {
   teamOwnershipNobodyFound: 'No one found',
   teamOwnershipConfirmChooseFirst: 'Choose the new owner first',
   teamMemberYou: 'you',
+  teamHistoryAccessLost: 'The space history was closed: only the owner and administrators see it.',
   teamAuditTitle: 'Space history',
   historyToday: 'Today',
   historyYesterday: 'Yesterday',
@@ -2981,7 +2988,7 @@ export const en = {
     'Other people are in “{name}” and their work is in it too, so it cannot be deleted. Make one of them the owner — then you can leave, and the space stays with the others in it.',
   spaceRemovalTransferredToast: 'Ownership transferred. You can leave the space now.',
   spaceRemovalDeleteLead:
-    'The space goes for good and cannot be brought back. Everything done in it goes too:',
+    'You can bring the space back until {date}. After that it is gone for good, with everything in it:',
   spaceRemovalGoesFiles: 'Files in the space’s catalog',
   spaceRemovalGoesCatalogs: 'Product catalogs',
   spaceRemovalGoesTasks: 'Tasks',
@@ -2991,19 +2998,26 @@ export const en = {
   spaceRemovalGoesInvitations: 'Invitations waiting for an answer',
   spaceRemovalGoesHistory: 'The space’s history, tags and settings',
   spaceRemovalStaysDrive:
-    'The “{folder}” folder and every file in your Google Drive stay — Soty does not delete them. Catalog sheets stay in your Drive too.',
-  spaceRemovalGoesR2Files:
-    'The space’s files in Soty storage are deleted with it. Download what you need first.',
+    'The “{folder}” folder and every file in your Google Drive stay. Catalog sheets stay in your Drive too.',
+  spaceRemovalFacebookUntil: 'The space’s catalogs keep working in Facebook until {date}.',
+  spaceRemovalLinksClose:
+    'Links to files close at once. If you bring the space back, they work again.',
   spaceRemovalStaysDriveNoFolder: 'Soty does not delete files in your Google Drive.',
-  spaceRemovalTariffMoves: 'Your paid plan is not lost: it moves to the next space you create.',
+  spaceRemovalTariffMoves: 'Your paid plan is not lost: it waits for this space or a new one.',
   spaceRemovalHoldHint: 'Hold for 5 seconds to delete',
   spaceRemovalDeleteAction: 'Delete space',
-  spaceRemovalDeletedToast: '“{name}” was deleted.',
+  spaceRemovalDeletedToast: '“{name}” was deleted. You can bring it back until {date}.',
   spaceRemovalSettingsTitle: 'Delete this space',
   spaceRemovalSettingsBody:
-    'The space goes for good; files in your Google Drive stay. If other people are in it, make one of them the owner first.',
+    'You can bring the space back for seven days, then it is gone for good; files in your Google Drive stay. If other people are in it, make one of them the owner first.',
   spaceRemovalSettingsBodyR2:
-    'The space is gone for good, together with its files in Soty storage. If others are in it, hand ownership to one of them first.',
+    'You can bring the space back for seven days, then it is gone for good with its files. If other people are in it, make one of them the owner first.',
+  removedSpacesTitle: 'Deleted spaces',
+  removedSpaceUntil: 'Gone for good on {date}',
+  removedSpaceRestore: 'Bring back',
+  removedSpaceRestoredToast: '“{name}” is back.',
+  removedSpaceRestoredClosedToast: '“{name}” is back. It needs a plan to open.',
+  removedSpaceLimit: 'To bring this space back, delete another one on Soty storage first.',
   teamSpaceSettings: 'Space settings',
   teamSettingsTabsLabel: 'Settings sections',
   teamSettingsTabGeneral: 'General',
@@ -3565,6 +3579,7 @@ export const en = {
   catalogBulkSkippedRunning:
     'Catalogs skipped because they are updating now: {count}. Their settings can change once the update ends.',
   catalogNextTryAt: 'next try at {time}',
+  catalogNextTryAlone: 'Next try at {time}',
   catalogWorkQueued: 'waiting its turn',
   catalogOtherFolderRunHint:
     'Not updated: the catalog is in «{folder}», a folder the space no longer uses',
@@ -3963,6 +3978,11 @@ export const en = {
   teamTaskProgressMaxSaved: 'Default maximum saved',
   teamTaskProgressScale: 'Progress scale',
   teamTaskProgressTitle: 'Progress',
+  teamTaskUnsavedNoRight:
+    'What you typed is not saved: you no longer have the right to edit this task.',
+  teamTaskUnsavedCopy: 'Copy the text',
+  teamTaskUnsavedCopied: 'The text is copied.',
+  teamTaskUnsavedCopyFailed: 'The text could not be copied.',
   teamTaskSaveFailed: 'Could not save the latest task changes.',
   teamTaskSaveLost: 'Changes to “{name}” were not saved.',
   teamTaskReadFailed: 'Could not refresh this task. Nothing you typed was lost.',
@@ -3973,6 +3993,8 @@ export const en = {
   teamTaskResultAttached: '{name} is on the task',
   teamTaskResultTakeOff: 'Take off',
   teamTaskEditorMenu: 'Task actions',
+  teamTaskQuickAddNoRight:
+    'The task cannot be added: you no longer have the right to edit in this space.',
   teamTaskQuickAdd: 'New task — type its name',
   teamTaskQuickAddAction: 'Add',
   teamTaskDescriptionPlaceholder: 'Add a description — what needs doing, and what done looks like',
@@ -4235,7 +4257,10 @@ export const en = {
   teamRealtimeDisabled: 'Live updates off',
   teamRealtimeConnecting: 'No live updates yet',
   teamRealtimeReconnecting: 'Reconnecting',
+  quickCatalogsClosedNoRight:
+    'Quick catalogs closed: your rights changed, and you can no longer create catalogs here.',
   teamMembershipLost: 'You were removed from this space, so it is no longer open.',
+  teamRightsNarrowed: 'Your rights in this space changed: some actions are no longer available.',
   teamInvitationFromAs: 'From {inviter} · joining as {role}',
   teamInvitationUnknownSpace: 'A space',
   teamInvitationUnknownInviter: 'a member of the space',
@@ -4417,6 +4442,8 @@ export const en = {
   teamAuditMemberUpdated: 'Member role changed',
   teamAuditTaskDeleted: 'Task deleted',
   teamAuditTeamCreated: 'Space created',
+  teamAuditTeamDeleted: 'Space deleted',
+  teamAuditTeamRestored: 'Space brought back',
   teamAuditTeamDraftDeleted: 'Draft space deleted',
   teamTaskUntitled: 'New task',
   teamTasksTomorrow: 'Tomorrow',
@@ -4951,6 +4978,8 @@ export const en = {
   teamTaskTagNameInvalid: 'A tag needs a name of up to 24 characters.',
   teamTaskTagNameConflict: 'This space already has a tag by that name.',
   teamTaskTagAdd: 'Add tag',
+  teamTaskTagAddNoRight:
+    'The tag cannot be added: you no longer have the right to edit in this space.',
   teamTaskTagsFull: 'This space has as many tags as it can hold. Delete one to make another.',
   teamTaskTagsLoading: 'Loading tags…',
   teamTaskTagsLoadFailed: 'This list may be out of date — it could not be refreshed.',
@@ -5303,6 +5332,12 @@ export const en = {
     'The plan ended on {date}. Files, tasks and members are kept. The space opens exactly as it was once the plan is renewed.',
   tariffBlockedOwnerBodyNoDate:
     'The plan ended. Files, tasks and members are kept. The space opens exactly as it was once the plan is renewed.',
+  tariffNoPlanTitle: '“{space}” has no plan',
+  tariffNoPlanBody:
+    'Files and tasks are kept. One plan opens one space, so this one needs its own.',
+  tariffNoPlanWaitingBody: 'Files and tasks are kept. Your plan waits for a space.',
+  tariffNoPlanOpen: 'Open with your plan',
+  tariffNoPlanStayedClosed: 'The space did not open with this plan. Write to us and we will help.',
   tariffBlockedMemberTitle: 'The “{space}” space is paused',
   tariffBlockedMemberBody: 'Tasks and files are kept. Its owner, {owner}, can restore access.',
   tariffBlockedMemberBodyNoOwner: 'Tasks and files are kept. The space owner can restore access.',

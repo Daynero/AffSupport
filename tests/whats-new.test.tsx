@@ -18,6 +18,7 @@ import {
   type NewsSpace,
   type NewsWorld
 } from '../apps/web/src/updates/whats-new/news';
+import { AutoReload } from '../apps/web/src/updates/AutoReload';
 import { openWhatsNew } from '../apps/web/src/updates/whats-new/open';
 import {
   appHasNews,
@@ -28,7 +29,7 @@ import {
 } from '../apps/web/src/updates/whats-new/seen';
 import { WhatsNew } from '../apps/web/src/updates/whats-new/WhatsNew';
 import { WhatsNewBoot } from '../apps/web/src/updates/whats-new/WhatsNewBoot';
-import { NEWS_LOOK_MS } from '../apps/web/src/updates/whats-new/WhatsNewRoot';
+import { NEWS_WINDOW_MS } from '../apps/web/src/updates/whats-new/WhatsNewRoot';
 import { fakeAgentValue } from './support/fake-agent';
 
 const SPACE = '11111111-1111-4111-8111-111111111111';
@@ -89,11 +90,11 @@ const boot = (value = app()) =>
     </>
   );
 const dialog = () => screen.findByRole('dialog', { name: /Що нового/u }, { timeout: 10_000 });
-/** Long enough for the code to arrive and for two looks. */
-const quiet = () =>
+/** Long enough for the code to arrive and for several looks, well inside the window. */
+const quiet = (ms = 2_000) =>
   act(async () => {
     await import('../apps/web/src/updates/whats-new/WhatsNew');
-    await new Promise(resolve => setTimeout(resolve, 1_200 + NEWS_LOOK_MS * 2));
+    await new Promise(resolve => setTimeout(resolve, ms));
   });
 
 beforeAll(() => loadLanguage('uk'));
@@ -211,6 +212,33 @@ describe('the screen by itself', () => {
     expect(localStorage.getItem(SEEN)).toBeNull();
     vi.stubEnv('VITE_WHATS_NEW', 'on');
     expect(behaviourFlag('whatsNew')).toBe(true);
+  }, 20_000);
+
+  // Before the showings below: nothing has been seen on this page yet.
+  it('does not open over a person who has already pressed, and keeps the news unseen', async () => {
+    render(
+      <AgentContextOverride value={app()}>
+        <AutoReload />
+        <WhatsNewBoot />
+      </AgentContextOverride>
+    );
+    fireEvent.pointerDown(document.body);
+    fireEvent.pointerUp(document.body);
+    await quiet();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(SEEN)).toBeNull();
+  }, 20_000);
+
+  it('does not open once the page has been there for a while', async () => {
+    h.holds = true;
+    boot();
+    // The code arrives first: `act` mounts it only when its scope is left.
+    await quiet(500);
+    await quiet(NEWS_WINDOW_MS + 500);
+    h.holds = false;
+    await quiet(1_000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(SEEN)).toBeNull();
   }, 20_000);
 
   it('waits for the page to be free, opens once, and stays closed after that', async () => {

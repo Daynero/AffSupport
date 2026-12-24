@@ -10,7 +10,7 @@ import {
 } from '../../api/team';
 import { taskDeleteTitleKey, useI18n } from '../../i18n';
 import { crossfadeLayout } from '../../lib/navigation';
-import { Empty, Input, Reveal, Switch } from '../../components/ui/index';
+import { Collapse, Empty, Input, PermissionState, Reveal, Switch } from '../../components/ui/index';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { useVisibleSerialRead } from '../catalog/useVisibleSerialRead';
 import { useTeam } from '../TeamContext';
@@ -477,9 +477,14 @@ export function TaskSpace({
   /** The board's quick-add: a title in, a task out, focus kept for the next. */
   const [quickTitle, setQuickTitle] = useState('');
   const quickAddInput = useRef<HTMLInputElement>(null);
+  const canAdd = can('edit');
+  /* Lost while the line is on screen: it stays, with what was typed, and only cannot add. */
+  const couldAdd = useRef(false);
+  if (canAdd) couldAdd.current = true;
+  const addLost = couldAdd.current && !canAdd;
   const quickAdd = useCallback(async () => {
     const title = quickTitle.trim();
-    if (!title) return;
+    if (!title || !canAdd) return;
     setBusy(true);
     setError(false);
     try {
@@ -491,7 +496,7 @@ export function TaskSpace({
     } finally {
       setBusy(false);
     }
-  }, [quickTitle, tasks]);
+  }, [canAdd, quickTitle, tasks]);
 
   /**
    * Closing the editor. A draft nobody gave anything to is removed rather than
@@ -856,7 +861,7 @@ export function TaskSpace({
             can be typed straight away. The button opens the editor for a task
             with more to say. Hidden while the empty state below carries the
             same invitation — two primaries for one act is one too many. */}
-        {can('edit') && !boardEmpty && (
+        {((canAdd && !boardEmpty) || (addLost && (!boardEmpty || quickTitle !== ''))) && (
           <form
             className="team-task-quick-add"
             onSubmit={event => {
@@ -876,6 +881,7 @@ export function TaskSpace({
               type={quickTitle.trim() ? 'submit' : 'button'}
               variant="primary"
               loading={busy}
+              disabled={!canAdd}
               onClick={quickTitle.trim() ? undefined : () => void startTask()}
             >
               {/* One short word either way: with a name it adds, without one it
@@ -885,6 +891,9 @@ export function TaskSpace({
           </form>
         )}
       </div>
+      <Collapse open={addLost}>
+        <PermissionState message={t('teamTaskQuickAddNoRight')} />
+      </Collapse>
       <TaskFilterBar
         query={tasks.query}
         onQueryChange={tasks.setQuery}

@@ -165,3 +165,16 @@ it('goes on with the spaces it knows while a hidden tab is not told the new list
   expect(state.walk.mock.calls.length).toBeGreaterThan(walks);
   expect(state.walk.mock.lastCall![0]).toMatchObject({ spaceIds: ['a', 'b'] });
 });
+
+it('looks after a deleted space again as soon as its owner has brought it back', async () => {
+  const view = render(<BackgroundReach listSpaces={state.list} />);
+  state.teams = [space('b', true, 'r2')];
+  view.rerender(<BackgroundReach listSpaces={state.list} />);
+  await pass(REACH_START_MS);
+  expect(scope().spaceIds).toEqual(['b']);
+  // Its return reads the page's list anew: that is all it takes, nobody turns anything on.
+  state.teams = [space('a'), space('b', true, 'r2')];
+  view.rerender(<BackgroundReach listSpaces={state.list} />);
+  await pass(REACH_EVERY_MS);
+  expect(state.walk.mock.lastCall![0]).toMatchObject({ spaceIds: ['a', 'b'] });
+});

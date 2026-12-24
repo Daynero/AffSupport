@@ -507,7 +507,7 @@ function fakeHelper(replies: (string | undefined)[]) {
   const written: string[] = [];
   const child = Object.assign(emitter, {
     stdout,
-    stdin: {
+    stdin: Object.assign(new EventEmitter(), {
       writable: true,
       write: vi.fn((chunk: string) => {
         written.push(chunk);
@@ -516,7 +516,7 @@ function fakeHelper(replies: (string | undefined)[]) {
         return true;
       }),
       end: vi.fn(() => queueMicrotask(() => emitter.emit('close', 0)))
-    },
+    }),
     kill: vi.fn(() => true)
   }) as unknown as ChildProcess;
   return { child, written };
@@ -550,6 +550,17 @@ describe('Windows load helper', () => {
     expect(parseHelperReply('101 4100:1')).toBeNull();
     expect(parseHelperReply('4.5')).toBeNull();
     expect(parseHelperReply('error')).toBeNull();
+  });
+
+  it('misses the reading when the pipe breaks under the request, and stays up', async () => {
+    const { child } = fakeHelper([undefined]);
+    const onError = vi.fn();
+    const probe = new WindowsLoadProbe({ spawnHelper: () => child, onError });
+    const pending = probe.read([7], false);
+    const broken = new Error('write EPIPE');
+    child.stdin!.emit('error', broken);
+    expect(await pending).toBeNull();
+    expect(onError).toHaveBeenCalledWith(broken, 'Could not reach the Windows load helper');
   });
 
   it('keeps one helper for every reading, and asks for graphics only when told to', async () => {

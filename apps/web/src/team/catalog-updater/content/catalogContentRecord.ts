@@ -12,8 +12,11 @@ import type { CatalogContentBatch, CatalogContentItem } from './catalogContentSt
 
 const VERSION = 1;
 const DAY_MS = 24 * 60 * 60_000;
-/** As long as the server's journal: a repeat after it would no longer be the same change. */
-const UNFINISHED_MS = 30 * DAY_MS;
+/**
+ * Less than the server's journal keeps a change (30 days from when it was made): a repeat after it
+ * would no longer be the same change. Counted from the start of the batch, with two days to spare.
+ */
+const UNFINISHED_MS = 28 * DAY_MS;
 /** A finished change keeps its «Revert» for the day; later it is in the catalog's history. */
 const FINISHED_MS = DAY_MS;
 const ITEMS_MAX = 5_000;
@@ -72,6 +75,30 @@ function itemOf(value: unknown): CatalogContentItem | null {
   };
 }
 
+/** When the batch began. A record of an older build knows only when it was last written. */
+const startOf = (value: Record<string, unknown>) =>
+  Number.isSafeInteger(value.startedAt) ? (value.startedAt as number) : (value.savedAt as number);
+
+/** The batch this page last saved: with no room in the browser its record never says when it began. */
+let begun: { id: string; at: number } | null = null;
+
+/** The start already on record for this batch, or now. */
+function startedAt(raw: string | null, batchId: string): number {
+  if (begun?.id !== batchId) begun = { id: batchId, at: startOnRecord(raw, batchId) };
+  return begun.at;
+}
+
+function startOnRecord(raw: string | null, batchId: string): number {
+  try {
+    const value: unknown = JSON.parse(raw ?? 'null');
+    if (isRecord(value) && isRecord(value.batch) && value.batch.id === batchId)
+      return startOf(value);
+  } catch {
+    // Not a record of ours: this one begins now.
+  }
+  return Date.now();
+}
+
 /** The batch in a stored text, or null when it is not one this build wrote, or its time is up. */
 export function parseCatalogContentRecord(
   raw: string | null,
@@ -102,6 +129,7 @@ export function parseCatalogContentRecord(
     const finished = batch.stage === 'done' || batch.stage === 'undone';
     const age = now - (value.savedAt as number);
     if (age < -DAY_MS || age > (finished ? FINISHED_MS : UNFINISHED_MS)) return null;
+    if (!finished && now - startOf(value) > UNFINISHED_MS) return null;
     // A finished change with nothing left to do about it needs no line after a reload.
     if (
       finished &&
@@ -159,6 +187,7 @@ export function catalogContentRecordFor(
           JSON.stringify({
             v: VERSION,
             savedAt: Date.now(),
+            startedAt: startedAt(storage.getItem(key), batch.id),
             batch: {
               id: batch.id,
               action: batch.action,

@@ -6,6 +6,7 @@ vi.mock('../apps/web/src/team/TeamContext', () => ({ useTeam: () => context }));
 import {
   useCatalogRegistry,
   useCatalogUpdater,
+  warmCatalogRegistry,
   type CatalogUpdaterClient
 } from '../apps/web/src/team/catalog-updater/useCatalogUpdater';
 import type { CatalogRegistryRow } from '../apps/web/src/api/team';
@@ -197,4 +198,20 @@ it('uses the single server snapshot instead of independently joining registry an
   expect(profiles).not.toHaveBeenCalled();
   expect(hook.result.current.rows?.[0].profile?.version).toBe(2);
   expect(hook.result.current.invalidRowCount).toBe(1);
+});
+
+it('opened while the page still reads ahead, shows that answer without waiting for its own', async () => {
+  const row = { catalogId: 'catalog', profile: null } as unknown as CatalogRegistryRow;
+  let ahead!: (value: object) => void;
+  const read = vi
+    .fn()
+    .mockReturnValueOnce(new Promise(resolve => (ahead = resolve)))
+    .mockReturnValue(new Promise(() => {}));
+  const client = { listCatalogManagerSnapshot: read } as unknown as CatalogUpdaterClient;
+  warmCatalogRegistry('team', client);
+  const { result } = renderHook(() => useCatalogRegistry('team', true, client));
+  await act(async () => undefined);
+  expect(result.current.rows).toBeNull();
+  await act(async () => ahead({ rows: [row], invalidRowCount: 0 }));
+  expect(result.current.rows).toEqual([row]);
 });
