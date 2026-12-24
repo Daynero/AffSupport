@@ -291,6 +291,8 @@ describe('team auto-expansion: gigabytes', () => {
 
   it('names the same gigabytes in the words and in the sum, with a seat asked for beside', async () => {
     const t = await sized(180);
+    await member(t, 'buyer');
+    await member(t, 'buyer');
     await store(t, t.owner, 100);
     await store(t, t.owner, 75);
     await settings(t, (await view(t)).monthCents);
@@ -315,7 +317,7 @@ describe('team auto-expansion: gigabytes', () => {
     await settings(t, RICH);
     await harness.root(
       `insert into private.billing_expansion_needs (team_id, resource, actor_id, operation_key, bytes, content_id, expires_at)
-       select $1, 'storage', $2, 'file:' || c || ':' || $2::text, 100000000, c, now() + interval '14 days'
+       select $1, 'storage', $2::uuid, 'file:' || c || ':' || $2::uuid, 100000000, c, now() + interval '14 days'
        from (select lpad(to_hex(n + 1000000), 64, 'c') as c from generate_series(1, 500) as n) as files`,
       [t.id, t.owner.id]
     );
