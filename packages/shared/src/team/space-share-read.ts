@@ -6,7 +6,7 @@ import {
   SPACE_READ_CSP,
   type SpaceReadBucket
 } from './space-read.js';
-import { planShare, shareBody, shareStretches, type SharePlanCache } from './space-share-clean.js';
+import { isShareRefused, SHARE_VERDICTS, type ShareVerdict } from './space-share-clean.js';
 import { SPACE_KEY_PATTERN } from './space-storage.js';
 
 /**
@@ -15,24 +15,31 @@ import { SPACE_KEY_PATTERN } from './space-storage.js';
  * cached as immutable. The token resolves to ONE object key; no other key is ever read, and a
  * staging key (`u/`) never resolves. Same serving rules as `handleSpaceRead` (Range/206, HEAD,
  * nosniff, no referrer); `?dl=1` downloads under the file's own name. Pictures and videos leave
- * without their metadata, as from «Download» (`space-share-clean.ts`).
+ * without their metadata, as from «Download»: the database names the object that is ready to be
+ * given (`space-share-clean.ts`), and it goes from R2 to the reader untouched, in one read.
  */
 
-export interface SpaceShareTarget {
+export interface SpaceShareFile {
+  state: 'ready';
   teamId: string;
+  /** The original where there was nothing to remove, else its clean copy. */
   key: string;
+  size: number;
+  verdict: ShareVerdict;
   fileName: string;
-  contentType?: string | null;
+  contentType: string | null;
 }
+export type SpaceShareTarget =
+  | SpaceShareFile
+  /** The link is live and its file is being checked; `later` is one that failed many times. */
+  | { state: 'preparing' | 'later' };
 
 export interface SpaceShareReadDeps {
-  /** `service_space_share_resolve(token)`; null = no live link (revoked, trashed, not R2). */
+  /** `service_space_share_open(token)`; null = no live link (revoked, trashed, not R2). */
   resolve: (token: string) => Promise<SpaceShareTarget | null>;
   bucket: SpaceReadBucket;
   /** The path in front of `/s/<token>`: `''` on the files host, the function route on beta. */
   pathPrefix?: string;
-  /** How the objects read lately are cleaned; without it every request plans afresh. */
-  plans?: SharePlanCache;
 }
 
 export const SPACE_SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
@@ -60,7 +67,7 @@ const isInlineType = (type: string): boolean =>
  * What a person sees at an address that gives no file: one plain sentence instead of a code.
  * `gone` does not say why (closed, deleted or never there) — that is nobody's business but the
  * space's. `unclean` is a file that is there and cannot be given without its metadata.
- * `later` is a failure of ours that passes.
+ * `preparing` opens the file by itself once it is ready; `later` is a failure of ours that passes.
  * No colour is spelled: the browser's own dark page and system font.
  */
 const PAGES = {
@@ -86,6 +93,17 @@ const PAGES = {
       body: 'Ask the person who shared it to send you the file itself.'
     }
   },
+  preparing: {
+    status: 503,
+    uk: {
+      title: 'Готуємо файл',
+      body: 'Він відкриється тут сам за кілька секунд.'
+    },
+    en: {
+      title: 'Getting the file ready',
+      body: 'It will open here by itself in a few seconds.'
+    }
+  },
   later: {
     status: 503,
     uk: {
@@ -99,18 +117,21 @@ const PAGES = {
   }
 } as const;
 
+/** How soon the page of a file that is being prepared asks again. */
+const PREPARING_SECONDS = 5;
+
 function pageLanguage(request: Request): 'uk' | 'en' {
   const accepted = request.headers.get('accept-language') ?? '';
   return accepted === '' || /(?:^|[\s,])(?:uk|ru)\b/iu.test(accepted) ? 'uk' : 'en';
 }
 
-function pageHtml(language: 'uk' | 'en', title: string, body: string): string {
+function pageHtml(language: 'uk' | 'en', title: string, body: string, again: boolean): string {
   return `<!doctype html>
 <html lang="${language}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex">${again ? `\n<meta http-equiv="refresh" content="${PREPARING_SECONDS}">` : ''}
 <title>${title}</title>
 <style>
 :root { color-scheme: dark; }
@@ -138,7 +159,9 @@ function page(request: Request, kind: keyof typeof PAGES): Response {
     'content-security-policy':
       "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   });
-  return new Response(request.method === 'HEAD' ? null : pageHtml(language, title, body), {
+  const again = kind === 'preparing';
+  if (again) headers.set('retry-after', String(PREPARING_SECONDS));
+  return new Response(request.method === 'HEAD' ? null : pageHtml(language, title, body, again), {
     status: PAGES[kind].status,
     headers
   });
@@ -189,50 +212,49 @@ export async function handleSpaceShareRead(
     return page(request, 'later');
   }
   if (!target) return gone(request);
+  if (target.state !== 'ready') return page(request, target.state);
   // Defence in depth: the key must be an object key of the team the link names, never staging.
   const parts = target.key.split('/');
   if (!SPACE_KEY_PATTERN.test(target.key) || parts[2] === 'u' || parts[1] !== target.teamId)
     return gone(request);
 
+  if (isShareRefused(target.verdict, target.fileName, target.contentType ?? ''))
+    return page(request, 'unclean');
+
   try {
-    const object = await deps.bucket.head(target.key);
-    if (!object) return gone(request);
-    const stored = contentTypeOf(object);
-    const declared = target.contentType?.trim();
-    const contentType =
-      stored !== 'application/octet-stream' ||
-      !declared ||
-      declared.length > 200 ||
-      /[\r\n]/u.test(declared)
-        ? stored
-        : declared;
-
-    const planId = `${target.key} ${object.httpEtag} ${target.fileName} ${contentType}`;
-    let plan = deps.plans?.get(planId);
-    if (!plan) {
-      plan = await planShare(deps.bucket, {
-        key: target.key,
-        size: object.size,
-        fileName: target.fileName,
-        contentType
-      });
-      deps.plans?.set(planId, plan);
-    }
-    if (plan.kind === 'refused') return page(request, 'unclean');
-    const size = plan.kind === 'original' ? object.size : plan.size;
-    // Other bytes than the stored object's, so another etag: nobody may join halves of the two.
-    const storedEtag = etagOf(object.httpEtag);
-    const etag =
-      plan.kind === 'original' ? storedEtag : (storedEtag?.replace(/"$/u, '-clean1"') ?? null);
-
+    const { size } = target;
     const ifRange = request.headers.get('if-range');
+    // A reader joins halves only of the same object: its etag is asked before the bytes.
+    const current = ifRange === null ? null : await deps.bucket.head(target.key);
     const range = parseRange(
-      ifRange !== null && ifRange !== etag ? null : request.headers.get('range'),
+      ifRange !== null && ifRange !== etagOf(current?.httpEtag)
+        ? null
+        : request.headers.get('range'),
       size
     );
     if (range.kind === 'bad')
       return respond(request, 416, 'RANGE_NOT_SATISFIABLE', { 'content-range': `bytes */${size}` });
     const { offset, length } = range.kind === 'ok' ? range : { offset: 0, length: size };
+    const stored =
+      request.method === 'HEAD'
+        ? { object: current ?? (await deps.bucket.head(target.key)), body: null }
+        : await deps.bucket
+            .get(target.key, range.kind === 'ok' ? { range: { offset, length } } : undefined)
+            .then(object => ({ object, body: object?.body ?? null }));
+    if (!stored.object) return gone(request);
+    if (stored.object.size !== size) {
+      await stored.body?.cancel();
+      return page(request, 'later');
+    }
+    const type = contentTypeOf(stored.object);
+    const declared = target.contentType?.trim();
+    const contentType =
+      type !== 'application/octet-stream' ||
+      !declared ||
+      declared.length > 200 ||
+      /[\r\n]/u.test(declared)
+        ? type
+        : declared;
     const inline = !download && isInlineType(contentType);
     const headers = new Headers({
       'cache-control': CACHE_CONTROL,
@@ -244,28 +266,20 @@ export async function handleSpaceShareRead(
       'content-security-policy': inline ? SPACE_SHARE_INLINE_CSP : SPACE_READ_CSP,
       'content-disposition': inline ? 'inline' : safeDownloadDisposition(target.fileName)
     });
+    const etag = etagOf(stored.object.httpEtag);
     if (etag !== null) headers.set('etag', etag);
     if (range.kind === 'ok')
       headers.set('content-range', `bytes ${offset}-${offset + length - 1}/${size}`);
-    const status = range.kind === 'ok' ? 206 : 200;
-    if (request.method === 'HEAD') return new Response(null, { status, headers });
-    if (plan.kind !== 'original') {
-      const stretches = shareStretches(plan, offset, length);
-      const body = await shareBody(deps.bucket, target.key, stretches, length);
-      return new Response(body, { status, headers });
-    }
-    const body = await deps.bucket.get(
-      target.key,
-      range.kind === 'ok' ? { range: { offset, length } } : undefined
-    );
-    if (!body) return gone(request);
-    return new Response(body.body, { status, headers });
+    return new Response(stored.body, { status: range.kind === 'ok' ? 206 : 200, headers });
   } catch {
     return page(request, 'later');
   }
 }
 
-/** A resolve that remembers answers for at most `ttlMs` (a revoked link dies within it). */
+/**
+ * A resolve that remembers answers for at most `ttlMs` (a revoked link dies within it). A file
+ * that is not ready is asked about every time, so it opens the moment it is.
+ */
 export function createCachedShareResolver(options: {
   load: (token: string) => Promise<SpaceShareTarget | null>;
   nowMs: () => number;
@@ -283,15 +297,18 @@ export function createCachedShareResolver(options: {
     const value = options.load(token);
     const entry = { at: now, value };
     entries.set(token, entry);
-    value.catch(() => {
+    const forget = () => {
       if (entries.get(token) === entry) entries.delete(token);
-    });
+    };
+    value.then(target => {
+      if (target && target.state !== 'ready') forget();
+    }, forget);
     return value;
   };
 }
 
 const MAX_ROW = 4096;
-/** One row of `service_space_share_resolve`, strictly parsed; anything odd is "no link". */
+/** One row of `service_space_share_open`, strictly parsed; no row is "no link". */
 export function parseSpaceShareRows(text: string): SpaceShareTarget | null {
   if (text.length > MAX_ROW) throw new Error('Share lookup malformed');
   const rows: unknown = JSON.parse(text);
@@ -300,15 +317,24 @@ export function parseSpaceShareRows(text: string): SpaceShareTarget | null {
   const row: unknown = rows[0];
   if (!row || typeof row !== 'object') throw new Error('Share lookup malformed');
   const r = row as Record<string, unknown>;
+  if (r.state === 'preparing' || r.state === 'later') return { state: r.state };
+  const verdict = SHARE_VERDICTS.find(known => known === r.verdict);
   if (
+    r.state !== 'ready' ||
+    !verdict ||
     typeof r.team_id !== 'string' ||
     typeof r.r2_key !== 'string' ||
-    typeof r.file_name !== 'string'
+    typeof r.file_name !== 'string' ||
+    !Number.isSafeInteger(r.byte_size) ||
+    (r.byte_size as number) < 0
   )
     throw new Error('Share lookup malformed');
   return {
+    state: 'ready',
     teamId: r.team_id,
     key: r.r2_key,
+    size: r.byte_size as number,
+    verdict,
     fileName: r.file_name,
     contentType: typeof r.content_type === 'string' ? r.content_type : null
   };

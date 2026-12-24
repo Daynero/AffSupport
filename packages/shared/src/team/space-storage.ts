@@ -425,8 +425,9 @@ export function spaceStagingDerivativeKey(
   return `${spaceStagingKey(teamId, stagingId)}/${variant}`;
 }
 
+/** `d/<content>/9001/clean` is what a public link gives of a file that had metadata. */
 export const SPACE_KEY_PATTERN =
-  /^t\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:u\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\/(?:row|tile|full|poster|sprite))?|o\/[0-9a-f]{64}|d\/[0-9a-f]{64}\/[1-9][0-9]{0,3}\/(?:row|tile|full|poster|sprite))$/u;
+  /^t\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(?:u\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\/(?:row|tile|full|poster|sprite))?|o\/[0-9a-f]{64}|d\/[0-9a-f]{64}\/[1-9][0-9]{0,3}\/(?:row|tile|full|poster|sprite|clean))$/u;
 export const isSpaceKey = (value: unknown): value is string =>
   typeof value === 'string' && SPACE_KEY_PATTERN.test(value);
 
@@ -549,14 +550,14 @@ export interface SpaceShareLinkCommand {
   teamId: string;
   materialId: string;
 }
-export interface SpaceShareLinkResult {
-  url: string;
-}
+/** `preparing`: the link is there, its file is being checked; ask again for the address. */
+export type SpaceShareLinkResult = { url: string } | { preparing: true };
 
 export function parseSpaceShareLinkResult(
   value: unknown,
   options: { allowLocalRoute?: boolean } = {}
 ): SpaceParsed<SpaceShareLinkResult> {
+  if (isRecord(value) && value.preparing === true) return okValue({ preparing: true });
   if (!isRecord(value) || typeof value.url !== 'string' || value.url.length > 400) return fail;
   const match = /^(.*)\/s\/[A-Za-z0-9_-]{43}$/u.exec(value.url);
   return match && isSpaceFilesBase(match[1], options) ? okValue({ url: value.url }) : fail;

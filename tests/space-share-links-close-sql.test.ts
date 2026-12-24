@@ -409,12 +409,21 @@ describe('ads', () => {
     );
     // A catalog or launch function here would mean ads that die with a closed link.
     expect(users.map(row => row.proname)).toEqual([
+      // What a link gives (20270314100000): its clean copy, and when that copy may go.
+      'service_claim_space_object_purges',
+      'service_claim_space_share_file',
+      'service_space_share_open',
       'service_space_share_resolve',
+      'space_share_content_changed',
+      'space_share_held',
       'space_share_link_get_or_create',
       'space_share_links_close',
+      'space_share_links_closed',
       'space_share_links_count',
       'space_share_links_held',
-      'space_share_links_open'
+      'space_share_links_open',
+      'space_share_settled',
+      'space_share_tick'
     ]);
   });
 

@@ -4032,6 +4032,7 @@ export const uk: Record<keyof typeof en, string> = {
   materialActionDetails: 'Подробиці',
   materialActionShowInFolder: 'Показати в папці',
   materialShareLinkCopied: 'Посилання скопійовано.',
+  materialShareLinkPreparing: 'Готуємо посилання…',
   materialSotyLinkCopied: 'Посилання скопійовано. Відкриється учасникам простору.',
   materialActionCopyLink: 'Копіювати посилання',
   materialActionCloseLink: 'Закрити посилання',

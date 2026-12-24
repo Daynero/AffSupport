@@ -124,7 +124,7 @@ export function useMaterialActionHost({
   popoverAnchor
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
-  const { push } = useToasts();
+  const { push, dismiss } = useToasts();
   const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | 'tags' | null>(null);
   const [closingLinks, setClosingLinks] = useState(false);
   // «Закрити посилання» is offered by what the server says of this file or folder.
@@ -285,7 +285,20 @@ export function useMaterialActionHost({
    */
   const copyShareLink = async () => {
     const address = spaceStorageApi.shareLink(teamId, material.id).then(result => result.url);
-    if (await copyPromised(address)) push({ tone: 'success', text: t('materialShareLinkCopied') });
+    // A file with metadata gets its clean copy first; most are ready before this is worth saying.
+    let waiting: number | null = null;
+    const slow = window.setTimeout(() => {
+      waiting = push({
+        tone: 'info',
+        text: t('materialShareLinkPreparing'),
+        progress: 'indeterminate',
+        sticky: true
+      });
+    }, 1_000);
+    const copied = await copyPromised(address);
+    window.clearTimeout(slow);
+    if (waiting !== null) dismiss(waiting);
+    if (copied) push({ tone: 'success', text: t('materialShareLinkCopied') });
     else push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
     // The link is open once the server gave it, whatever became of the clipboard.
     refreshOpenLinks(teamId);

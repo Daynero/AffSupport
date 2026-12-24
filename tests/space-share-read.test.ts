@@ -5,6 +5,7 @@ import {
   handleSpaceShareRead,
   parseSpaceShareRows,
   SPACE_SHARE_CACHE_MS,
+  type SpaceShareFile,
   type SpaceShareTarget
 } from '../packages/shared/src/team/space-share-read.js';
 
@@ -25,10 +26,18 @@ const BYTES = Uint8Array.from([
   ...[2, 0x4c, 0x01, 0, 0x3b]
 ]);
 
-function setup(
-  target: SpaceShareTarget | null = { teamId: TEAM, key: KEY, fileName: 'Відео "1".gif' },
-  storedType = 'image/gif'
-) {
+const ready = (patch: Partial<SpaceShareFile> = {}): SpaceShareFile => ({
+  state: 'ready',
+  teamId: TEAM,
+  key: KEY,
+  size: 100,
+  verdict: 'as_is',
+  fileName: 'Відео "1".gif',
+  contentType: null,
+  ...patch
+});
+
+function setup(target: SpaceShareTarget | null = ready(), storedType = 'image/gif') {
   const reads: string[] = [];
   const bucket: SpaceReadBucket = {
     async head(key) {
@@ -73,7 +82,7 @@ describe('handleSpaceShareRead', () => {
 
   it('never renders a non-media file: it downloads, sandboxed', async () => {
     for (const type of ['text/html', 'image/svg+xml', 'application/pdf']) {
-      const { call } = setup({ teamId: TEAM, key: KEY, fileName: 'page.html' }, type);
+      const { call } = setup(ready({ fileName: 'page.html' }), type);
       const response = await call(`/s/${TOKEN}`);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-disposition')).toMatch(/^attachment;/u);
@@ -139,6 +148,53 @@ describe('handleSpaceShareRead', () => {
     expect((await call(`/s/${TOKEN}`, { headers: { range: 'bytes=500-' } })).status).toBe(416);
   });
 
+  it('is one read of one object, whatever is asked', async () => {
+    const { call, reads } = setup();
+    for (const init of [{}, { headers: { range: 'bytes=10-19' } }, { method: 'HEAD' }]) {
+      reads.length = 0;
+      expect((await call(`/s/${TOKEN}`, init)).ok).toBe(true);
+      expect(reads).toHaveLength(1);
+    }
+  });
+
+  it('joins a part only to the same object', async () => {
+    const { call } = setup();
+    const range = 'bytes=5-9';
+    const part = (ifRange: string) =>
+      call(`/s/${TOKEN}`, { headers: { range, 'if-range': ifRange } });
+    expect((await part('"other"')).status).toBe(200);
+    expect((await part('"e1"')).status).toBe(206);
+  });
+
+  it('says that a file is being prepared, comes back by itself, and reads nothing', async () => {
+    const { call, reads } = setup({ state: 'preparing' });
+    const response = await call(`/s/${TOKEN}`);
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('5');
+    const page = await response.text();
+    expect(page).toContain('<h1>Готуємо файл</h1>');
+    expect(page).toContain('<meta http-equiv="refresh" content="5">');
+    expect((await call(`/s/${TOKEN}`, { method: 'HEAD' })).status).toBe(503);
+    const later = await setup({ state: 'later' }).call(`/s/${TOKEN}`);
+    expect(later.status).toBe(503);
+    expect(await later.text()).not.toContain('refresh');
+    expect(reads).toEqual([]);
+  });
+
+  it('never gives a file that cannot be cleaned', async () => {
+    const { call, reads } = setup(ready({ verdict: 'refused' }));
+    for (const init of [{}, { headers: { range: 'bytes=0-9' } }, { method: 'HEAD' }]) {
+      const response = await call(`/s/${TOKEN}`, init);
+      expect(response.status).toBe(415);
+      expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    }
+    expect(reads).toEqual([]);
+  });
+
+  it('gives nothing when the stored object is not the one the database knows', async () => {
+    expect((await setup(ready({ size: 99 })).call(`/s/${TOKEN}`)).status).toBe(503);
+  });
+
   it('downloads under the file name with ?dl=1, and HEAD has no body', async () => {
     const { call } = setup();
     const response = await call(`/s/${TOKEN}?dl=1`);
@@ -154,7 +210,7 @@ describe('handleSpaceShareRead', () => {
 
   it('never reads a key outside the team of the link, nor a staging key', async () => {
     for (const key of [OTHER_KEY, STAGING, `${KEY}/../x`, 'anything']) {
-      const { call, reads } = setup({ teamId: TEAM, key, fileName: 'a.mp4' });
+      const { call, reads } = setup(ready({ key, fileName: 'a.mp4' }));
       expect((await call(`/s/${TOKEN}`)).status).toBe(404);
       expect(reads).toEqual([]);
     }
@@ -177,7 +233,7 @@ describe('handleSpaceShareRead', () => {
       new Request(`${HOST}/functions/v1/space-storage/files/s/${TOKEN}`),
       {
         pathPrefix: '/functions/v1/space-storage/files',
-        resolve: async () => ({ teamId: TEAM, key: KEY, fileName: 'a.txt' }),
+        resolve: async () => ready({ size: 1, fileName: 'a.txt' }),
         bucket: {
           head: async () => ({ size: 1, httpEtag: '"e"' }),
           get: async () => ({ size: 1, httpEtag: '"e"', body: new Response('x').body! })
@@ -193,11 +249,40 @@ describe('share resolver helpers', () => {
     expect(parseSpaceShareRows('[]')).toBeNull();
     expect(
       parseSpaceShareRows(
-        JSON.stringify([{ team_id: TEAM, r2_key: KEY, file_name: 'a', content_type: 'video/mp4' }])
+        JSON.stringify([
+          {
+            team_id: TEAM,
+            state: 'ready',
+            verdict: 'copy',
+            r2_key: KEY,
+            file_name: 'a',
+            content_type: 'video/mp4',
+            byte_size: 5
+          }
+        ])
       )
-    ).toEqual({ teamId: TEAM, key: KEY, fileName: 'a', contentType: 'video/mp4' });
+    ).toEqual(ready({ verdict: 'copy', size: 5, fileName: 'a', contentType: 'video/mp4' }));
+    expect(parseSpaceShareRows('[{"state":"preparing","r2_key":null}]')).toEqual({
+      state: 'preparing'
+    });
+    // The former answer, which does not say that the file was checked.
+    expect(() =>
+      parseSpaceShareRows(JSON.stringify([{ team_id: TEAM, r2_key: KEY, file_name: 'a' }]))
+    ).toThrow();
     expect(() => parseSpaceShareRows('{}')).toThrow();
     expect(() => parseSpaceShareRows('[{"team_id":1}]')).toThrow();
+  });
+
+  it('asks again at once about a file that was not ready', async () => {
+    const answers: SpaceShareTarget[] = [{ state: 'preparing' }, ready()];
+    const resolve = createCachedShareResolver({
+      load: async () => answers.shift()!,
+      nowMs: () => 0,
+      ttlMs: SPACE_SHARE_CACHE_MS
+    });
+    expect((await resolve(TOKEN))?.state).toBe('preparing');
+    expect((await resolve(TOKEN))?.state).toBe('ready');
+    expect((await resolve(TOKEN))?.state).toBe('ready');
   });
 
   it('caches a lookup for the ttl only', async () => {

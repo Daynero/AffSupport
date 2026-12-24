@@ -1038,12 +1038,19 @@ export const spaceStorageApi = {
     });
   },
 
-  /** The public address of one R2 file (opens without Soty; view and download only). */
-  shareLink(teamId: string, materialId: string): Promise<SpaceShareLinkResult> {
+  /** The public address of one R2 file (opens without Soty), once the file behind it is ready. */
+  async shareLink(teamId: string, materialId: string): Promise<{ url: string }> {
     const allowLocalRoute = builtForEnvironment() !== 'production';
-    return callSpaceStorage('share-link', { teamId, materialId }, value =>
-      parseSpaceShareLinkResult(value, { allowLocalRoute })
-    );
+    // The server holds each request for some seconds while the file is being prepared.
+    for (let left = SHARE_LINK_REQUESTS; left > 0; left -= 1) {
+      const result = await callSpaceStorage<SpaceShareLinkResult>(
+        'share-link',
+        { teamId, materialId },
+        value => parseSpaceShareLinkResult(value, { allowLocalRoute })
+      );
+      if ('url' in result) return result;
+    }
+    throw new TeamApiError('STORAGE_UNAVAILABLE', true);
   },
 
   /** Which of these files and folders have a link that opens; at most 500 of them. */
@@ -1242,6 +1249,8 @@ export type SpaceMutationInput =
   /** `permanent`: deleted for good at once, past the trash (20270101300000). */
   | { teamId: string; action: 'trash'; materialIds: string[]; permanent?: true };
 
+/** Of a file that is being prepared: about five minutes, then the person tries again. */
+const SHARE_LINK_REQUESTS = 36;
 const READ_GRANT_REFRESH_MARGIN_MS = 60_000;
 const grants = new Map<string, { promise: Promise<SpaceReadGrantResult>; freshUntil: number }>();
 

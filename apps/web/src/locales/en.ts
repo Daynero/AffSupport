@@ -4051,6 +4051,7 @@ export const en = {
   materialActionDetails: 'Details',
   materialActionShowInFolder: 'Show in folder',
   materialShareLinkCopied: 'Link copied.',
+  materialShareLinkPreparing: 'Getting the link ready…',
   materialSotyLinkCopied: 'Link copied. It opens for the space’s members.',
   materialActionCopyLink: 'Copy link',
   materialActionCloseLink: 'Close link',

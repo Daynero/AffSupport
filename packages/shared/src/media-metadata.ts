@@ -264,40 +264,6 @@ function stripImage(format: MediaMetadataFormat, input: Uint8Array): ImageParts 
   }
 }
 
-/** A stretch of a cleaned file: bytes of the original as they are, or bytes of its own. */
-export type MediaMetadataPiece = { from: number; length: number } | { data: Uint8Array };
-
-/**
- * The cleaned picture as a recipe over the original, for a server that streams it: nothing is
- * copied, and the same recipe answers every later read without looking at the picture again.
- * Null for anything `stripMediaMetadata` would not clean as a picture.
- */
-export function planImageMetadataPieces(
-  input: Uint8Array
-): { size: number; pieces: MediaMetadataPiece[] } | null {
-  let parts: ImageParts | null;
-  try {
-    parts = stripImage(detectMediaMetadataFormat(input), input);
-  } catch {
-    return null;
-  }
-  if (!parts) return null;
-  let size = 0;
-  const pieces: MediaMetadataPiece[] = [];
-  for (const part of parts) {
-    size += part.length;
-    if (part.buffer !== input.buffer) {
-      pieces.push({ data: part });
-      continue;
-    }
-    const from = part.byteOffset - input.byteOffset;
-    const last = pieces.at(-1);
-    if (last && 'from' in last && last.from + last.length === from) last.length += part.length;
-    else pieces.push({ from, length: part.length });
-  }
-  return { size, pieces };
-}
-
 /* ------------------------------------------------------------------------------------------ */
 /* EXIF orientation                                                                             */
 /* ------------------------------------------------------------------------------------------ */
