@@ -16,7 +16,8 @@ export const TARIFF_NOTICE_KINDS = [
   'blocked',
   'granted',
   'renewed',
-  'member_nudge'
+  'member_nudge',
+  'expansion'
 ] as const;
 export type TariffNoticeKind = (typeof TARIFF_NOTICE_KINDS)[number];
 
@@ -363,6 +364,21 @@ function copyFor(notice: TariffNotice, now: number): Copy {
           uk
             ? `${tariff}${forSpace} продовжено до ${endsOn} включно.`
             : `${tariff}${forSpace} is extended through ${endsOn}.`
+        ],
+        action: uk ? 'Відкрити простір' : 'Open the space',
+        offerContact: false,
+        adminMessage
+      };
+    case 'expansion':
+      return {
+        subject: uk ? 'Команда чекає на ваше рішення' : 'Your team is waiting for your decision',
+        paragraphs: [
+          uk
+            ? `${team ? `Простору ${q(team)}` : 'Вашому простору'} бракує оплачених місць або сховища.`
+            : `${team ? `The ${q(team)} space` : 'Your space'} needs more paid seats or storage.`,
+          uk
+            ? 'Soty порахував доплату. Гроші без вас не списуються: відкрийте простір, щоб оплатити або відмовити.'
+            : 'Soty has worked out the price. Nothing is charged without you: open the space to pay or decline.'
         ],
         action: uk ? 'Відкрити простір' : 'Open the space',
         offerContact: false,

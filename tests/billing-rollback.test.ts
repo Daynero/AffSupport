@@ -22,6 +22,8 @@ const BILLING = [
   '20270225300000_billing_analytics.sql'
 ];
 const ROLLBACK = readFileSync('supabase/rollback/20270225_billing.sql', 'utf8');
+const AFTER_EXPANSION = '20270324300001';
+const EXPANSION_ROLLBACK = readFileSync('supabase/rollback/20270324_team_expansion.sql', 'utf8');
 
 const OWNER = '99000000-0000-4000-8000-000000000001';
 const TARIFF = '99000000-0000-4000-8000-000000000002';
@@ -138,9 +140,9 @@ async function forward(): Promise<void> {
 }
 
 /** Runs the file as psql with ON_ERROR_STOP does: a failure ends the transaction. */
-async function back(): Promise<string | null> {
+async function back(file = ROLLBACK): Promise<string | null> {
   try {
-    await harness.db.exec(ROLLBACK);
+    await harness.db.exec(file);
     return null;
   } catch (error) {
     await harness.db.exec('rollback');
@@ -256,6 +258,21 @@ describe('rolling 099 back', () => {
     expect(ahead.get('indexes: space_tariffs_unbound_email_idx')).toContain('bound_at IS NULL');
 
     await forward();
+    // The expansion of a team's plan stands on 099: it goes first, whole, and 099 waits for that.
+    const under = await snapshot();
+    await applyMigrationsAfter(harness, BEFORE_EXPANSION, AFTER_EXPANSION);
+    expect(changes(under, await snapshot()).map(change => change.split('\n')[0]!)).toEqual(
+      expect.arrayContaining([
+        '+ functions: team_expansion(uuid)',
+        '+ relations: private.billing_expansion_needs',
+        '+ jobs: soty-expansion',
+        '~ functions: service_admit_space_upload(uuid,jsonb)',
+        '~ functions: private.tariff_notice_still_due(space_tariff_notices)'
+      ])
+    );
+    expect(await back()).not.toBeNull();
+    expect(await back(EXPANSION_ROLLBACK)).toBeNull();
+    expect(changes(under, await snapshot())).toEqual([]);
     const both = changes(ahead, await snapshot()).map(change => change.split('\n')[0]!);
     expect(both).toContain('+ relations: private.billing_invoices');
     expect(both).not.toContain('~ indexes: space_tariffs_unbound_email_idx');

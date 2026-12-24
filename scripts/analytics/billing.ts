@@ -37,6 +37,20 @@ export interface BillingJournalRow {
   amount_cents: number | null;
   currency: string | null;
 }
+/** One step of auto-expansion: a need held, refused, paid for or used, a setting, a grown plan. */
+export interface BillingExpansionStep {
+  at: string;
+  need_id: string | null;
+  invoice_id: string | null;
+  kind: string;
+  outcome: string;
+  resource: string | null;
+  before_cents: number | null;
+  after_cents: number | null;
+  flow_id: string | null;
+  operation_id: string | null;
+  attempt_id: string | null;
+}
 export interface BillingData {
   supported: boolean;
   summary: {
@@ -56,6 +70,24 @@ export interface BillingData {
   unknown_events: number | null;
   invoice: BillingInvoiceRow | null;
   journal: BillingJournalRow[];
+  /** 099, team auto-expansion; null while its projections are absent. */
+  expansion: {
+    /** Steps of the period as `resource kind:outcome`. */
+    steps: Record<string, number>;
+    /** What waits now, whatever the period. */
+    waiting: {
+      resource: string;
+      state: string;
+      reason: string | null;
+      due: boolean;
+      needs: number;
+      /** Past its time and not closed: the five-minute job did not come. */
+      overdue: number;
+      oldest_at: string;
+    }[];
+    /** The steps of the invoice, or of the need, whose id was given. */
+    story: BillingExpansionStep[];
+  } | null;
   blind_spots: string[];
 }
 
@@ -94,12 +126,75 @@ const invoiceRow = (row: Record<string, unknown>): BillingInvoiceRow => ({
 const LIMIT = 20_000;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+async function getExpansion(
+  period: ResolvedPeriod,
+  id: string | null
+): Promise<BillingData['expansion']> {
+  const [probe] = await query<{ present: boolean }>(
+    `select count(*) = 2 as present from information_schema.tables
+      where table_schema = 'public'
+        and table_name in ('analytics_billing_expansion', 'analytics_billing_expansion_now')`,
+    []
+  );
+  if (!probe?.present) return null;
+  if (id !== null) {
+    const story = await query<Record<string, unknown>>(
+      `select * from public.analytics_billing_expansion
+        where invoice_id = $1 or need_id = $1 or operation_id = $1 or flow_id = $1
+        order by id limit 500`,
+      [id]
+    );
+    return {
+      steps: {},
+      waiting: [],
+      story: story.map(row => ({
+        at: iso(row.created_at)!,
+        need_id: text(row.need_id),
+        invoice_id: text(row.invoice_id),
+        kind: String(row.kind),
+        outcome: String(row.outcome),
+        resource: text(row.resource),
+        before_cents: row.before_cents == null ? null : num(row.before_cents),
+        after_cents: row.after_cents == null ? null : num(row.after_cents),
+        flow_id: text(row.flow_id),
+        operation_id: text(row.operation_id),
+        attempt_id: text(row.attempt_id)
+      }))
+    };
+  }
+  const steps = await query<{ step: string; n: unknown }>(
+    `select concat_ws(' ', resource, kind || ':' || outcome) as step, count(*) as n
+       from public.analytics_billing_expansion
+      where ($1::timestamptz is null or created_at >= $1::timestamptz)
+        and created_at <= $2::timestamptz
+      group by 1 order by 2 desc, 1`,
+    [period.start, period.end]
+  );
+  const waiting = await query<Record<string, unknown>>(
+    'select * from public.analytics_billing_expansion_now order by resource, state, reason, due',
+    []
+  );
+  return {
+    steps: Object.fromEntries(steps.map(row => [row.step, num(row.n)])),
+    waiting: waiting.map(row => ({
+      resource: String(row.resource),
+      state: String(row.state),
+      reason: text(row.reason),
+      due: row.due === true,
+      needs: num(row.needs),
+      overdue: num(row.overdue),
+      oldest_at: iso(row.oldest_at)!
+    })),
+    story: []
+  };
+}
+
 export async function getBilling(
   period: ResolvedPeriod,
   invoiceId: string | null = null
 ): Promise<BillingData> {
   if (invoiceId !== null && !UUID.test(invoiceId))
-    throw new Error('billing: the invoice id must be a UUID');
+    throw new Error('billing: the id must be a UUID');
   const empty: BillingData = {
     supported: false,
     summary: null,
@@ -107,6 +202,7 @@ export async function getBilling(
     unknown_events: null,
     invoice: null,
     journal: [],
+    expansion: null,
     blind_spots: []
   };
   const [probe] = await query<{ present: boolean }>(
@@ -125,6 +221,12 @@ export async function getBilling(
     'The provider’s page is outside Soty: whether the person opened it, and why a card or a wallet refused, is known only as far as the provider’s events say.',
     'A webhook with a wrong signature, and an event the database could not record, are in the edge function’s log only (BILLING_WEBHOOK_REFUSED, BILLING_EVENT_NOT_RECORDED).'
   ];
+
+  const expansion = await getExpansion(period, invoiceId);
+  if (!expansion)
+    blind_spots.push(
+      'Team auto-expansion: its projections are absent (migration 20270324300000) or not granted; unknown, not zero.'
+    );
 
   if (invoiceId !== null) {
     const [found] = await query<Record<string, unknown>>(
@@ -149,6 +251,7 @@ export async function getBilling(
         amount_cents: row.amount_cents == null ? null : num(row.amount_cents),
         currency: text(row.currency)
       })),
+      expansion,
       blind_spots
     };
   }
@@ -204,6 +307,7 @@ export async function getBilling(
     },
     attention: waiting.map(invoiceRow),
     unknown_events: num(unknown?.n ?? 0),
+    expansion,
     blind_spots
   };
 }
@@ -227,6 +331,19 @@ export function formatBilling(data: BillingData): string {
     lines.push(
       `  ${row.at}  ${row.kind} → ${row.outcome}${row.amount_cents == null ? '' : `  ${usd(row.amount_cents)}`}`
     );
+  if (data.expansion) {
+    const { steps, waiting, story } = data.expansion;
+    const parts = Object.entries(steps).map(([step, count]) => `${step} ${count}`);
+    if (parts.length) lines.push(`Auto-expansion: ${parts.join('; ')}`);
+    for (const row of waiting)
+      lines.push(
+        `  now ${row.resource} ${row.state}${row.reason ? ` ${row.reason}` : ''}${row.due ? '' : ', not due yet'}: ${row.needs} since ${row.oldest_at}${row.overdue ? `; ${row.overdue} past their time` : ''}`
+      );
+    for (const row of story)
+      lines.push(
+        `  ${row.at}  expansion ${row.resource ?? ''} ${row.kind} → ${row.outcome}${row.after_cents == null ? '' : `  ${usd(row.before_cents ?? 0)} → ${usd(row.after_cents)} a month`}`
+      );
+  }
   lines.push(...data.blind_spots.map(spot => `! ${spot}`));
   return lines.join('\n');
 }

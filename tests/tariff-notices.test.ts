@@ -230,6 +230,10 @@ describe('tariff-notices templates', () => {
     member_nudge: {
       uk: ['просить відновити доступ до простору', 'Простір призупинено'],
       en: ['asks you to restore access to', 'The space is paused']
+    },
+    expansion: {
+      uk: ['бракує оплачених місць або сховища', 'Гроші без вас не списуються'],
+      en: ['needs more paid seats or storage', 'Nothing is charged without you']
     }
   };
 

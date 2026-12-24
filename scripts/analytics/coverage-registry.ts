@@ -2839,6 +2839,24 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: '099, switched off (private.billing_settings.enabled = false), so no rows is the expected answer until it is opened. Every step is a row the database wrote in the transaction that moved the money: `billing --json` for the sums, attention and events without an invoice, `billing <invoice-id> --json` for one story. Views public.analytics_billing_invoices and analytics_billing_journal carry no person, space, page address, provider reference or payment id. An absent view is unknown, not zero.'
   },
   {
+    id: 'team.expansion',
+    tool: 'team',
+    title: 'Team · auto-expansion (need → budget → payment → seat or gigabytes)',
+    stages: ['asked', 'held_or_refused', 'paid', 'granted', 'used'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    source: 'authoritative_table',
+    producerStatus: 'emitted',
+    unobservable: [
+      'Why the owner did not pay: only that the need still waits.',
+      'A need whose request named no operation: its steps are found by the need or the invoice.',
+      'An upload or an invitation refused without a need (expansion off): the journal of the space and of the invitation only.'
+    ],
+    note: '099, switched off (private.billing_settings.expansion_enabled = false), so no rows is the expected answer until it is opened. Every step is a row the database wrote in the transaction that decided it: `billing --json` for the steps of the period and what waits now, `billing <need-id | invoice-id | operation-id> --json` for one story. Views public.analytics_billing_expansion and analytics_billing_expansion_now carry no person, space, email or file. An absent view is unknown, not zero.'
+  },
+  {
     id: 'team.creative_rank_demote',
     tool: 'team',
     title: 'Team · creative rank demotion (reason → server answer)',
