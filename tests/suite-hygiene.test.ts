@@ -118,7 +118,11 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'workspace-shell.test.tsx':
     'a wait past the 1.2 s a section gets to fill, before asserting the wait mark is still on the pressed tab — staying cannot be polled for',
   'whats-new.test.tsx':
-    'two looks of the news before asserting the screen did not open by itself — absence cannot be polled for'
+    'two looks of the news before asserting the screen did not open by itself — absence cannot be polled for',
+  'space-folder-screen.test.tsx':
+    'a pause before asserting that nothing on the page speaks of the folder — absence cannot be polled for',
+  'space-folder-sign-out.test.tsx':
+    'a pause before asserting that no question was asked, or that the page did not leave — absence cannot be polled for'
 };
 
 /**

@@ -1150,9 +1150,10 @@ describeRequiring(
       const reach = (roots: string[], before = new Set<string>()) => {
         const seen = new Set<string>();
         const visit = (key: string) => {
-          if (seen.has(key) || before.has(key)) return;
-          seen.add(key);
-          manifest[key]?.imports?.forEach(visit);
+          if (!seen.has(key) && !before.has(key)) {
+            seen.add(key);
+            manifest[key]?.imports?.forEach(visit);
+          }
         };
         roots.forEach(visit);
         return seen;

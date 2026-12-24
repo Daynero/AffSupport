@@ -112,5 +112,6 @@ it('is not in the menu nor at the address without the server’s yes', async () 
   await userEvent.click(await menu());
   await screen.findByRole('menuitem', { name: t('teamSpaceSettings') });
   expect(screen.queryByRole('menuitem', { name: new RegExp(t('teamSpaceFolderOpen')) })).toBeNull();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  // The menu itself is a nameless dialog: the window is the one with the name.
+  expect(screen.queryByRole('dialog', { name: t('teamSpaceFolderTitle') })).toBeNull();
 }, 20_000);

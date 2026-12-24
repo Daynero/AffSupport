@@ -192,7 +192,9 @@ function enter({
 /** The answers of the server and the first word of the program have come. */
 const settle = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 20))));
 const address = () => screen.getByLabelText('address').textContent;
-const menuButton = () => screen.getByRole('button', { name: new RegExp(`^${t('teamSpaceMenu')}`) });
+// The rest of the page is hidden from assistive technology while a menu or a window is open.
+const menuButton = () =>
+  screen.getByRole('button', { name: new RegExp(`^${t('teamSpaceMenu')}`), hidden: true });
 const dialog = () => screen.getByRole('dialog', { name: t('teamSpaceFolderTitle') });
 const noDialog = () => expect(screen.queryByRole('dialog')).toBeNull();
 const row = (name: string) => screen.queryByRole('menuitem', { name: new RegExp(`^${name}`) });
@@ -409,12 +411,20 @@ describe('«Відкрити як папку»', () => {
     expect(server().mounts).toEqual([]);
   }, 10_000);
 
-  it.each([
-    ['the server refused', () => server().refuses.push({ code: 'BUSY_NOT', status: 500 }), 'any'],
-    ['the program refused', () => program().refuses.set('prepare', 'SPACE_FOLDER_FAILED'), 'any'],
-    ['the system refused', () => (program().takes = 'system'), 'any'],
-    ['the disk is full', () => (program().takes = 'no-room'), 'no-room']
-  ] as const)('says so when %s, and the same button tries again', async (_, breaks, why) => {
+  it.each<[string, () => void, 'any' | 'no-room']>([
+    [
+      'the server refused',
+      () => void server().refuses.push({ code: 'INTERNAL', status: 500 }),
+      'any'
+    ],
+    [
+      'the program refused',
+      () => void program().refuses.set('prepare', 'SPACE_FOLDER_FAILED'),
+      'any'
+    ],
+    ['the system refused', () => void (program().takes = 'system'), 'any'],
+    ['the disk is full', () => void (program().takes = 'no-room'), 'no-room']
+  ])('says so when %s, and the same button tries again', async (_, breaks, why) => {
     enter();
     await settle();
     breaks();
