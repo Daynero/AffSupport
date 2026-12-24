@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { UNSAFE_PortalProvider } from 'react-aria/PortalProvider';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import { AgentLockProvider } from '../apps/web/src/agent-lock/AgentLockProvider';
 import { analytics } from '../apps/web/src/analytics/service';
@@ -14,6 +15,7 @@ import {
 } from '../apps/web/src/api/team';
 import { FOLDER_COMPUTER } from '../apps/web/src/auth/sign-out-gate';
 import { ToastProvider } from '../apps/web/src/components/toast';
+import { popupHost } from '../apps/web/src/lib/layerHost';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import type { CatalogReinsertWindowProps } from '../apps/web/src/team/catalog-updater/reinsert/CatalogReinsertWindow';
 import { translateFolder, type FolderKey } from '../apps/web/src/team/space-folder/folder-copy';
@@ -175,15 +177,18 @@ function enter({
   address = false
 }: { team?: TeamContextSnapshot; agent?: AgentContextValue; address?: boolean } = {}) {
   const tree = (next: { team: TeamContextSnapshot; agent: AgentContextValue }) => (
-    <ToastProvider>
-      <AgentContextOverride value={next.agent}>
-        <AgentLockProvider>
-          <TeamContextOverride value={teamContext()}>
-            <Space team={next.team} address={address} />
-          </TeamContextOverride>
-        </AgentLockProvider>
-      </AgentContextOverride>
-    </ToastProvider>
+    // As in Root.tsx: a menu and a window share one place, or the open menu hides the window.
+    <UNSAFE_PortalProvider getContainer={popupHost}>
+      <ToastProvider>
+        <AgentContextOverride value={next.agent}>
+          <AgentLockProvider>
+            <TeamContextOverride value={teamContext()}>
+              <Space team={next.team} address={address} />
+            </TeamContextOverride>
+          </AgentLockProvider>
+        </AgentContextOverride>
+      </ToastProvider>
+    </UNSAFE_PortalProvider>
   );
   const view = render(tree({ team, agent }));
   return {
