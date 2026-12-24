@@ -310,12 +310,25 @@ describe('the window', () => {
       state = 'going';
       return { state: 'accepted', lanes: [] };
     });
+    // The two files keep their ids and trade contents.
+    vi.mocked(teamApi.previewMaterial).mockImplementation(async (_team, id) => ({
+      kind: 'media',
+      rangeUrl: `https://files.test/${(id === VIDEO) === (state === 'applied') ? 'new' : 'old'}.mp4`,
+      mimeType: 'video/mp4',
+      expiresAt: new Date(Date.now() + 600_000).toISOString()
+    }));
+    const played = () =>
+      [...document.querySelectorAll('video')].map(player => player.getAttribute('src'));
     open();
     const foot = () => document.querySelector<HTMLElement>('.catalog-reinsert-foot')!;
     await waitFor(() => expect(foot().textContent).toContain('Replaced'));
+    const [older, newer] = ['https://files.test/old.mp4', 'https://files.test/new.mp4'];
+    await waitFor(() => expect(played()).toEqual([older, newer]));
     await userEvent.click(screen.getByRole('button', { name: 'Back as it was' }));
     expect(undo).toHaveBeenCalledWith(TEAM, CANDIDATE, 'TR 7 — inserts.mp4');
     await waitFor(() => expect(foot().textContent?.trim()).toBe('Going back'));
+    // «After» is what the catalogs show from now on.
+    await waitFor(() => expect(played()).toEqual([newer, older]));
     expect(screen.queryByRole('button', { name: 'Back as it was' })).toBeNull();
     state = 'back';
     await act(() => reinsertQueueOf(TEAM).refresh([VIDEO]));

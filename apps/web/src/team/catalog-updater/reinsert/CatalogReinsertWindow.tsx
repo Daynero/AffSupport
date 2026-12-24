@@ -548,13 +548,17 @@ function VideoPane({
    * the old one. «Before» stays the old version and «After» is what the catalogs show now.
    */
   const swapped = candidate?.state === 'accepted' || candidate?.state === 'applied';
+  // «Back as it was» trades the two contents under the same two files: both are read again.
+  const contents = swapped && candidate.undone ? candidate.id : '';
   const before = useMediaAddress(
     teamId,
-    swapped ? (candidate.resultMaterialId ?? null) : target.videoId
+    swapped ? (candidate.resultMaterialId ?? null) : target.videoId,
+    contents
   );
   const after = useMediaAddress(
     teamId,
-    review ? candidate.resultMaterialId : swapped ? target.videoId : null
+    review ? candidate.resultMaterialId : swapped ? target.videoId : null,
+    contents
   );
   // The old version can no longer be played (its file left the trash): the video alone.
   const alone = swapped && (!candidate.resultMaterialId || before.missing);
