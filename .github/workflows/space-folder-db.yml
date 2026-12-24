@@ -13,6 +13,12 @@ on:
       - 'supabase/config.toml'
       - 'tests/space-folder-db/**'
       - 'tests/space-folder-function.test.ts'
+      # The window, and what it adds to the first screen of a space.
+      - 'packages/shared/src/space-folder.ts'
+      - 'apps/web/src/team/space-folder/**'
+      - 'apps/web/src/team/workspace/**'
+      - 'apps/web/src/locales/**'
+      - 'tests/performance-budgets.test.ts'
 permissions:
   contents: read
 concurrency:
@@ -91,6 +97,38 @@ jobs:
       - name: Stop local database
         if: always()
         run: npx supabase stop
+  # What the window costs a person: the budgets of the repository, and the same build of the commit this
+  # branch grew from beside it.
+  web-budget:
+    name: web budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build this branch
+        run: |
+          npm run build:web
+          mkdir "$RUNNER_TEMP/sizes"
+          cp -R apps/web/dist "$RUNNER_TEMP/sizes/now"
+          cp tests/space-folder-db/web-size.mjs "$RUNNER_TEMP/sizes/web-size.mjs"
+      - name: The budgets of the repository
+        run: npx vitest run --project=unit tests/performance-budgets.test.ts --reporter=verbose
+      - name: The growth since the commit this branch grew from
+        if: success() || failure()
+        run: |
+          git fetch --quiet origin feat/inserts-auto-broll
+          git checkout --quiet --force --detach "$(git merge-base HEAD FETCH_HEAD)"
+          git log -1 --format='against %h'
+          npm ci
+          npm run build:web
+          node "$RUNNER_TEMP/sizes/web-size.mjs" "$RUNNER_TEMP/sizes/now" apps/web/dist | tee -a "$GITHUB_STEP_SUMMARY"
   # Once for a finished piece of work: a commit asks for it in its message. It has to change one of the paths
   # above as well: an empty commit starts nothing, whatever it says. Never after the proofs in one
   # database: the spaces of 5 000 files they leave behind make one helper of these tests thirty times slower.
@@ -173,7 +211,7 @@ jobs:
         if: always()
         run: npx supabase stop
   verdict:
-    needs: [proofs, old-database-tests, all-database-tests]
+    needs: [proofs, web-budget, old-database-tests, all-database-tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
