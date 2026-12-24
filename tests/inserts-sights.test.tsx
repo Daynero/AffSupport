@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   sort: vi.fn(),
   move: vi.fn(),
   stop: vi.fn(),
+  /** A round of work began, and ended. */
+  began: vi.fn(),
+  ended: vi.fn(),
   available: 1000
 }));
 
@@ -24,10 +27,15 @@ vi.mock('../apps/web/src/i18n', () => ({
   useI18n: () => ({ t: (key: string) => key, language: 'uk' }),
   creditsCountKey: () => 'x'
 }));
-vi.mock('../apps/web/src/studio/diagnostics', () => ({ studioAttempt: () => () => undefined }));
+vi.mock('../apps/web/src/studio/diagnostics', () => ({
+  studioAttempt: () => {
+    mocks.began();
+    return () => undefined;
+  }
+}));
 vi.mock('../apps/web/src/credits/store', () => ({
   useCredits: () => ({ status: { available: mocks.available } }),
-  refreshCredits: vi.fn(async () => undefined)
+  refreshCredits: async () => mocks.ended()
 }));
 vi.mock('../apps/web/src/api/clip-looks', () => ({
   readClipSights: (...args: unknown[]) => mocks.read(...args),
@@ -90,8 +98,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  for (const mock of [mocks.invoke, mocks.read, mocks.sort, mocks.move, mocks.stop])
-    mock.mockReset();
+  for (const mock of Object.values(mocks)) if (typeof mock === 'function') mock.mockReset();
 });
 
 const FOLDERS = [{ id: 'f' }];
@@ -312,7 +319,10 @@ describe('the clips looked at', () => {
     act(() => view.result.current.look());
     view.unmount();
     await act(async () => letGo());
-    await act(async () => new Promise(resolve => setTimeout(resolve, 20)));
+    await waitFor(() => expect(mocks.ended).toHaveBeenCalledTimes(1));
+    // What waits begins as soon as the work before it has ended.
+    await act(async () => undefined);
+    expect(mocks.began).toHaveBeenCalledTimes(1);
     expect(looks()).toHaveLength(4);
   });
 
