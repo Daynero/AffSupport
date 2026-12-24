@@ -3,9 +3,9 @@ import Foundation
 // What the program does about an answer that is not a success. The table is DESIGN section 6 with the codes the
 // server really sends; `Examples/refusals.json` is the same table for the other clients and for the server.
 //
-// The files of a person leave the disk for three answers only: `403` with RIGHT_LOST, FOLDER_OFF or
-// MOUNT_CLOSED. A proxy, a gateway or a bug on the way can produce any status, so everything that is not in the
-// table counts as a broken connection.
+// The files of a person leave the disk only when the server says that the folder is over: `403` with RIGHT_LOST or
+// FOLDER_OFF, or with MOUNT_CLOSED and one of the reasons in `Refusal.over`. A proxy, a gateway or a bug on the way
+// can produce any status, so everything that is not in the table counts as a broken connection.
 
 struct Verdict: Equatable {
   enum Step: String, Codable, CaseIterable {
@@ -104,7 +104,14 @@ struct Refusal: Error, Equatable {
   }
 
   var verdict: Verdict {
-    if let code, let known = Self.known[status]?[code] { return known }
+    if let code, let known = Self.known[status]?[code] {
+      // This pass is over, and the folder perhaps not: the person has signed in again (REPLACED), or the server is
+      // newer and has a reason of its own.
+      if known.step == .removeFolder, code == "MOUNT_CLOSED", !Self.over.contains(details.reason ?? "") {
+        return Verdict(step: .signIn)
+      }
+      return known
+    }
     switch status {
     case 426: return Verdict(step: .updateSoty)
     case 408, 429: return Verdict(step: .wait)
@@ -115,6 +122,9 @@ struct Refusal: Error, Equatable {
     default: return Verdict(step: .wait)
     }
   }
+
+  /// Why a computer is closed for good.
+  static let over: Set<String> = ["UNMOUNTED", "SIGNED_OUT", "RIGHT_LOST", "FOLDER_OFF"]
 
   /// By the status too: a code under another status did not come from this server.
   static let known: [Int: [String: Verdict]] = [

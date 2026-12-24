@@ -23,23 +23,29 @@ struct FolderWords {
       ? "\(count) \(Phrases.plural(count, "файл", "файли", "файлів"))" : "\(count) \(count == 1 ? "file" : "files")"
   }
 
-  /// `kept`: where the system itself has laid what it had not handed over.
-  func noteText(_ why: FolderRecord.Farewell, space: String, kept: URL?) -> String {
-    let reason: String
+  private var copied: String { say("Простір відновили з копії.", "The space was restored from a copy.") }
+
+  /// `kept`: where the system itself has laid what it had not handed over. `isAll`: nobody could say what was sent.
+  func noteText(_ why: FolderRecord.Farewell, space: String, kept: URL?, isAll: Bool = false) -> String {
+    var reason: String
     switch why {
     case .turnedOff: reason = say("Теку простору вимкнули.", "The folder of the space was turned off.")
     case .signedOut: reason = say("На цьому комп'ютері вийшли із Soty.", "Somebody signed out of Soty on this computer.")
     case .otherPerson: reason = say("У Soty увійшла інша людина.", "Another person signed in to Soty.")
     case .rightLost:
       reason = say("Доступу до простору більше немає.", "There is no access to the space any more.")
-    case .otherHistory:
-      reason = say("Простір відновили з копії.", "The space was restored from a copy.")
+    case .otherHistory: reason = copied
     }
+    if isAll, why != .otherHistory { reason += " \(copied)" }
     var lines = [
       say("Простір: \(space)", "Space: \(space)"), reason,
-      say(
-        "Цих файлів немає у Soty: вони не встигли надіслатися. Вони лежать лише на цьому комп'ютері.",
-        "Soty does not have these files: they had not been sent. They are only on this computer."),
+      isAll
+        ? say(
+          "У Soty може не бути й того, що вже надіслалося. Тут лежить усе, що було на цьому комп'ютері.",
+          "Soty may not have even what was sent before. Here is all that was on this computer.")
+        : say(
+          "Цих файлів немає у Soty: вони не встигли надіслатися. Вони лежать лише на цьому комп'ютері.",
+          "Soty does not have these files: they had not been sent. They are only on this computer."),
       say("Soty їх ніколи не видаляє.", "Soty never deletes them.")
     ]
     if let kept {
@@ -55,6 +61,9 @@ struct FolderWords {
     say(
       "\(files(count)) не надіслано, вони на цьому Mac",
       "\(files(count)) not sent; \(count == 1 ? "it is" : "they are") on this Mac")
+  }
+  func laidAside(_ count: Int) -> String {
+    "\(copied) " + say("\(files(count)) відкладено на цьому Mac", "\(files(count)) put aside on this Mac")
   }
   var keptBySystem: String {
     say("Не все встигло надіслатися. macOS відклала ці файли", "Not everything was sent. macOS has put these files aside")

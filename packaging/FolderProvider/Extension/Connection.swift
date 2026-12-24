@@ -24,9 +24,15 @@ final class Connection {
       throw NSFileProviderError(.serverUnreachable)
     }
     let ground = Ground()
-    let world = SpaceFolder.World(place: { id in
-      try? await manager.getUserVisibleURL(for: ground.id == id ? .rootContainer : .init(id))
-    })
+    let world = SpaceFolder.World(
+      place: { id in try? await manager.getUserVisibleURL(for: ground.id == id ? .rootContainer : .init(id)) },
+      holder: { place in
+        await withCheckedContinuation { answer in
+          NSFileProviderManager.getIdentifierForUserVisibleFile(at: place) { id, _, _ in
+            answer.resume(returning: id == .rootContainer ? ground.id : id?.rawValue)
+          }
+        }
+      })
     guard let shelf = Shelf(group: group, domain: domain.identifier.rawValue), let settings = shelf.settings(),
       let folder = try shelf.open(world, transport: WebTransport())
     else { return nil }

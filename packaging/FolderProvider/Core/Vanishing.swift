@@ -195,14 +195,23 @@ extension Outbox {
   // The trash of this Mac ----------------------------------------------------------------------------
 
   /// The trash of the folder shows what was thrown away here, and not what everybody else has. Two files of one name
-  /// lie there under other names, which only this Mac knows.
-  func bin(_ item: String, as name: String) throws {
-    try database.run("insert into bin values(?, ?) on conflict(item) do update set name = excluded.name", item, name)
+  /// lie there under other names, which only this Mac knows. The row is kept too: Soty erases it after its seven days,
+  /// and what lies here stays until the person empties the trash.
+  func bin(_ row: SpaceItem, as name: String) throws {
+    try database.run(
+      """
+      insert into bin values(?, ?, ?) on conflict(item) do update set name = excluded.name, body = excluded.body
+      """, row.id, name, try JSONEncoder().encode(row))
   }
   func unbin(_ item: String) throws { try database.run("delete from bin where item = ?", item) }
   /// Its name in the trash; nil when it is not there.
   func nameInBin(_ item: String) throws -> String? {
     try database.rows("select name from bin where item = ?", item) { $0.text(0) }.first ?? nil
+  }
+  func inBin(_ item: String) throws -> SpaceItem? {
+    try database.rows("select body from bin where item = ?", item) { row in
+      try row.data(0).map { try JSONDecoder().decode(SpaceItem.self, from: $0) }
+    }.first ?? nil
   }
   func binned() throws -> [String] {
     try database.rows("select item from bin order by item") { $0.text(0) }.compactMap { $0 }

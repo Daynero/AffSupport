@@ -162,7 +162,8 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
       let parent = isInTrash ? "" : try await connection.place(of: item.parentItemIdentifier)
       var edit = SpaceFolder.Edit(
         id: id.rawValue, base: String(decoding: version.contentVersion, as: UTF8.self), savedAt: Self.savedAt(item),
-        home: (parent: parent, name: item.filename))
+        home: (parent: parent, name: item.filename),
+        isFromTrash: Face.isFromTrash(String(decoding: version.metadataVersion, as: UTF8.self)))
       // The rest, such as tags and the last opening, stays on this computer.
       if changedFields.contains(.contents) { edit.file = newContents }
       if isInTrash && isMoved { return try await connection.folder.bin(edit, progress: progress) }
@@ -171,7 +172,7 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
         if isMoved { edit.parent = parent }
       }
       let reply = try await connection.folder.modify(edit, progress: progress)
-      if isMoved, case .item = reply, Face.isFromTrash(String(decoding: version.metadataVersion, as: UTF8.self)) {
+      if isMoved, case .item = reply, edit.isFromTrash {
         // What came back with its folder may never have been sent.
         try? await connection.manager.signalErrorResolved(NSFileProviderError(.excludedFromSync))
       }

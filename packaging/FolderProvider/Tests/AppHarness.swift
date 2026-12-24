@@ -136,20 +136,20 @@ final class Home {
     (self.place, space, mac) = (place, FakeSpace(rows), FakeMac(place.file("CloudStorage")))
     person = place.file("person")
     cupboard = FolderCupboard(group: place.file("group"), hostHash: host)
-    keeper = Home.app(cupboard, mac, space, clock, person, "1", key, wire)
+    keeper = Home.app(cupboard, mac, space, clock, person, Face.form, key, wire)
     let clock = self.clock
     space.clock = { clock.now }
   }
-  func open(build: String = "1") { keeper = Home.app(cupboard, mac, space, clock, person, build, nil, wire) }
+  func open(form: Int = Face.form) { keeper = Home.app(cupboard, mac, space, clock, person, form, nil, wire) }
   private static func app(
-    _ cupboard: FolderCupboard, _ mac: FakeMac, _ space: FakeSpace, _ clock: Clock, _ person: URL, _ build: String,
+    _ cupboard: FolderCupboard, _ mac: FakeMac, _ space: FakeSpace, _ clock: Clock, _ person: URL, _ form: Int,
     _ key: String?, _ wire: FakeWire
   ) -> FolderKeeper {
     var world = FolderKeeper.World()
     world.clock = { clock.now }
     world.sleep = { clock.sleep($0) }
     world.chance = { 0 }
-    (world.home, world.build, world.language) = (person, build, "uk")
+    (world.home, world.form, world.language) = (person, form, "uk")
     return FolderKeeper(cupboard: cupboard, mac: mac, transport: space, world: world, key: key, wire: wire)
   }
 

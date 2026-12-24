@@ -9,9 +9,74 @@
       }
     ],
     "tests": [
-      "only three answers take the folder away",
+      "only the answer that the folder is over takes it away",
       "an answer nobody knows is a broken connection or an error at the file"
     ]
+  },
+  {
+    "rule": "A closed computer loses its folder only for a reason that ends it",
+    "file": "Refusal.swift",
+    "edits": [
+      {
+        "find": ", !Self.over.contains(details.reason ?? \"\") {",
+        "replace": ", details.reason == \"REPLACED\" {"
+      }
+    ],
+    "tests": [
+      "only the answer that the folder is over takes it away",
+      "a computer that is signed in anew needs a new pass, and nothing else"
+    ]
+  },
+  {
+    "rule": "A replaced pass is not the end of the folder",
+    "file": "Refusal.swift",
+    "edits": [
+      {
+        "find": "[\"UNMOUNTED\", \"SIGNED_OUT\", \"RIGHT_LOST\", \"FOLDER_OFF\"]",
+        "replace": "[\"UNMOUNTED\", \"SIGNED_OUT\", \"RIGHT_LOST\", \"FOLDER_OFF\", \"REPLACED\"]"
+      }
+    ],
+    "tests": [
+      "only the answer that the folder is over takes it away",
+      "a pass that another one has replaced asks to sign in, and the folder stays",
+      "a computer that is signed in anew needs a new pass, and nothing else"
+    ]
+  },
+  {
+    "rule": "Who has signed out elsewhere has no folder here",
+    "file": "Refusal.swift",
+    "edits": [
+      {
+        "find": "[\"UNMOUNTED\", \"SIGNED_OUT\", ",
+        "replace": "[\"UNMOUNTED\", "
+      }
+    ],
+    "tests": [
+      "only the answer that the folder is over takes it away",
+      "every code of the server has its action"
+    ]
+  },
+  {
+    "rule": "The board says why the folder is over",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try board.change { $0.why = why }\n",
+        "replace": "      _ = why\n"
+      }
+    ],
+    "tests": ["the server switches the folders off, and they go with what was not sent beside"]
+  },
+  {
+    "rule": "The note beside the files says why the folder is over",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "state.why.flatMap { whys[$0] } ?? .rightLost",
+        "replace": "state.why.flatMap { _ in whys[\"\"] } ?? .rightLost"
+      }
+    ],
+    "tests": ["the server switches the folders off, and they go with what was not sent beside"]
   },
   {
     "rule": "A code counts only under its own status",
@@ -2269,6 +2334,17 @@
     "tests": ["what programs leave beside the files stays on this computer"]
   },
   {
+    "rule": "A file without its content does not become a folder",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if new.kind == .file, new.file == nil { throw Trouble.refused(nil) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a new file without its content is an error and not a folder"]
+  },
+  {
     "rule": "What the system finds again is not new",
     "file": "SpaceFolder.swift",
     "edits": [
@@ -2401,6 +2477,17 @@
     "tests": ["in another history of the space nothing is sent"]
   },
   {
+    "rule": "Another history is not over with the next answer",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "known == .otherHistory ? known : heard ?? known",
+        "replace": "heard ?? known"
+      }
+    ],
+    "tests": ["another history of the space is not over with the next answer"]
+  },
+  {
     "rule": "Before a deletion the space is asked what it has now",
     "file": "SpaceFolder.swift",
     "edits": [
@@ -2482,11 +2569,173 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        guard let file = edit.file else { return .noSuchItem }\n",
-        "replace": "        guard let file = edit.file, file.path.isEmpty else { return .noSuchItem }\n"
+        "find": "    guard edit.file != nil || isLeft || isBack || isBegun else { return .noSuchItem }\n",
+        "replace": "    guard isLeft || isBack || isBegun else { return .noSuchItem }\n"
       }
     ],
     "tests": ["what was written into an erased file comes as a new one"]
+  },
+  {
+    "rule": "A file is taken out of the trash also when Soty has erased it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "return .noSuchItem }\n    let there = await",
+        "replace": "return .noSuchItem }\n    if edit.file == nil { throw Trouble.refused(\"GONE\") }\n    let there = await"
+      }
+    ],
+    "tests": [
+      "a file taken out of the trash after Soty has erased it comes as a new one",
+      "the system itself knows what lay in its trash when nothing else does"
+    ]
+  },
+  {
+    "rule": "What lies in the trash of this Mac is not «gone» for the system",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let isLeft = try isInBin(edit.id)",
+        "replace": "let isLeft = try isInBin(edit.id) && edit.id.isEmpty"
+      }
+    ],
+    "tests": [
+      "a file taken out of the trash after Soty has erased it comes as a new one",
+      "what nobody has the content of any more stays with an error, and is never said to be gone"
+    ]
+  },
+  {
+    "rule": "The name the system gives in its trash brings nothing out of it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if edit.file == nil, edit.parent == nil, isLeft || isBack {",
+        "replace": "if edit.file == nil, edit.parent == nil, edit.id.isEmpty {"
+      }
+    ],
+    "tests": [
+      "a file taken out of the trash after Soty has erased it comes as a new one",
+      "the system itself knows what lay in its trash when nothing else does"
+    ]
+  },
+  {
+    "rule": "A return that the server has refused with «gone» is one still",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          isBack = true\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a file that others threw away and Soty has erased is kept by whoever puts it somewhere"
+    ]
+  },
+  {
+    "rule": "What the system knows of its trash counts too",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    var isBack = edit.isFromTrash\n",
+        "replace": "    var isBack = false\n"
+      }
+    ],
+    "tests": ["the system itself knows what lay in its trash when nothing else does"]
+  },
+  {
+    "rule": "What was begun is not «gone» the next time",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": " || outbox.intent(Outbox.creation(template)) != nil\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": [
+      "a file that others threw away and Soty has erased is kept by whoever puts it somewhere"
+    ]
+  },
+  {
+    "rule": "What has come already is not «gone» when the system asks again",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try outbox.created(template) != nil || ",
+        "replace": "try "
+      }
+    ],
+    "tests": ["a file taken out of the trash after Soty has erased it comes as a new one"]
+  },
+  {
+    "rule": "A file without its content is not sent as a new one",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "there.flatMap { world.isHere($0) ? $0 : nil }",
+        "replace": "there"
+      }
+    ],
+    "tests": [
+      "what nobody has the content of any more stays with an error, and is never said to be gone"
+    ]
+  },
+  {
+    "rule": "What has no content anywhere is an error and not «gone»",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    guard file != nil || isBegun else { throw Trouble.refused(\"GONE\") }\n",
+        "replace": "    guard file != nil || isBegun else { return .noSuchItem }\n"
+      }
+    ],
+    "tests": [
+      "what nobody has the content of any more stays with an error, and is never said to be gone"
+    ]
+  },
+  {
+    "rule": "What came as a new file is no longer in the trash of this Mac",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if case .item = reply { try outbox.unbin(edit.id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file taken out of the trash after Soty has erased it comes as a new one"]
+  },
+  {
+    "rule": "Only a file has its content on this disk",
+    "file": "Stillness.swift",
+    "edits": [
+      {
+        "find": " && state.st_mode & S_IFMT == S_IFREG\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": [
+      "what nobody has the content of any more stays with an error, and is never said to be gone"
+    ]
+  },
+  {
+    "rule": "What was laid beside an erased file is the answer",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    case (.gone(let id, _)?, .item(let copy)?):\n",
+        "replace": "    case (.gone(let id, _)?, .item(let copy)?) where id.isEmpty:\n"
+      }
+    ],
+    "tests": ["what was written into a file that somebody erases at that moment comes once"]
+  },
+  {
+    "rule": "What was laid beside an erased file is not sent once more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try outbox.done(Outbox.creation(\"lost:\\(id)\"), item: copy.id, now: world.clock())\n",
+        "replace": "      _ = id\n"
+      }
+    ],
+    "tests": ["what was written into a file that somebody erases at that moment comes once"]
   },
   {
     "rule": "The name of whoever was faster stays",
@@ -2603,7 +2852,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        try self.outbox.bin(id, as: name)\n",
+        "find": "        try self.outbox.bin(row, as: name)\n",
         "replace": ""
       }
     ],
@@ -2702,6 +2951,17 @@
       }
     ],
     "tests": ["what the person has put back at once never reaches the server"]
+  },
+  {
+    "rule": "Another file in the place does not take a deletion back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": ", await world.holder(place) ?? id == id\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": ["a deletion stands when another file has come into the place"]
   },
   {
     "rule": "What lies in the trash of the Mac is not back",
@@ -3407,6 +3667,17 @@
     "tests": ["from an anchor nobody knows everything is read anew"]
   },
   {
+    "rule": "A list of a new history takes nothing from the disk",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "since.epoch != epoch {",
+        "replace": "since.epoch != epoch, epoch.isEmpty {"
+      }
+    ],
+    "tests": ["a list of a new history takes nothing from the disk"]
+  },
+  {
     "rule": "An anchor older than the list is not known",
     "file": "Faces.swift",
     "edits": [
@@ -3618,6 +3889,83 @@
       }
     ],
     "tests": ["a folder in the trash of this Mac has everything in it still"]
+  },
+  {
+    "rule": "What Soty has erased is not taken out of the trash of this Mac",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "else if try !isInBin(row.id) {",
+        "replace": "else {"
+      }
+    ],
+    "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
+  },
+  {
+    "rule": "The files of a folder in the trash may be erased before it",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "&& mirror.item($0)?.state != .active }",
+        "replace": "&& mirror.item($0) == nil }"
+      }
+    ],
+    "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
+  },
+  {
+    "rule": "What was thrown away with a folder stays in it",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "try mirror.way(id).contains {",
+        "replace": "try [id].contains {"
+      }
+    ],
+    "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
+  },
+  {
+    "rule": "The way leads through what was erased",
+    "file": "Mirror.swift",
+    "edits": [
+      {
+        "find": "let next = try link(places.last!)?.parent { places.append(next) }",
+        "replace": "let next = try item(places.last!)?.parentId { places.append(next) }"
+      }
+    ],
+    "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
+  },
+  {
+    "rule": "The trash of this Mac lists what Soty has erased",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "try mirror.item($0) ?? outbox.inBin($0) }",
+        "replace": "try mirror.item($0) }"
+      }
+    ],
+    "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
+  },
+  {
+    "rule": "What Soty has erased has its row in the trash of this Mac",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      guard let row = try outbox.inBin(id) else { throw Trouble.waits }\n",
+        "replace": "      guard let row = try mirror.item(id) else { return nil }\n"
+      }
+    ],
+    "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
+  },
+  {
+    "rule": "A folder in the trash is not said to be empty when Soty has erased it",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      if try isInBin(place) { throw Trouble.waits }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
   },
   {
     "rule": "What lies on this disk is looked for in the folders that were chosen",
@@ -4439,7 +4787,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "      try? depart(domain, .rightLost)\n",
+        "find": "      try? depart(domain, state.why.flatMap { whys[$0] } ?? .rightLost)\n",
         "replace": ""
       }
     ],
@@ -4470,6 +4818,50 @@
       }
     ],
     "tests": ["a space with a new history gets a new folder with the same pass"]
+  },
+  {
+    "rule": "What the old history calls sent is put aside too",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    let core = isSetBack(record) ? nil : core\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a space that went back to a copy: what was sent after the copy is put aside too"]
+  },
+  {
+    "rule": "A folder that is built anew does not believe the old list",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "record.leaving?.why == .otherHistory || state(record.domain).connection == .otherHistory",
+        "replace": "state(record.domain).connection == .otherHistory && record.leaving?.why != .otherHistory"
+      }
+    ],
+    "tests": ["a space that went back to a copy: what was sent after the copy is put aside too"]
+  },
+  {
+    "rule": "Whatever takes a folder of the old history away does not believe its list",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "record.leaving?.why == .otherHistory || state(record.domain).connection == .otherHistory",
+        "replace": "record.leaving?.why == .otherHistory"
+      }
+    ],
+    "tests": ["a space that went back to a copy: what was sent after the copy is put aside too"]
+  },
+  {
+    "rule": "Before a folder goes the space is asked which history it has",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      _ = try? await core?.refresh()\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a space that went back to a copy: what was sent after the copy is put aside too"]
   },
   {
     "rule": "A way out that was cut off is gone to its end",
@@ -4560,7 +4952,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "    for stranger in known ?? [] where live[stranger.id] == nil { adopt(stranger) }\n",
+        "find": "    for stranger in known ?? [] where live[stranger.id] == nil && !read(stranger.id) { adopt(stranger) }\n",
         "replace": ""
       }
     ],
@@ -4588,9 +4980,7 @@
         "replace": "now.timeIntervalSince1970 > wake,"
       }
     ],
-    "tests": [
-      "the extension is started when its time has come, and offered everything after an update"
-    ]
+    "tests": ["the extension is started when its time has come"]
   },
   {
     "rule": "The extension is not started with every look",
@@ -4601,21 +4991,130 @@
         "replace": "now >= one.wokenAt"
       }
     ],
-    "tests": [
-      "the extension is started when its time has come, and offered everything after an update"
-    ]
+    "tests": ["the extension is started when its time has come"]
   },
   {
-    "rule": "An update offers the files once",
+    "rule": "Another look of the files offers them once, and a new Soty does not",
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "!world.build.isEmpty, record.offeredBy != world.build, ",
-        "replace": "!world.build.isEmpty, "
+        "find": "if record.form != world.form, ",
+        "replace": "if true, "
+      }
+    ],
+    "tests": ["the files are offered again when they look another way, and not for every new Soty"]
+  },
+  {
+    "rule": "Files that look another way are offered to the system again",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "if record.form != world.form, ",
+        "replace": "if record.form == nil, "
+      }
+    ],
+    "tests": ["the files are offered again when they look another way, and not for every new Soty"]
+  },
+  {
+    "rule": "A folder that was just added is not offered once more",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "($0.isAdded, $0.form) = (true, self.world.form)",
+        "replace": "($0.isAdded, $0.form) = (true, nil)"
+      }
+    ],
+    "tests": ["the files are offered again when they look another way, and not for every new Soty"]
+  },
+  {
+    "rule": "A new fact about a file raises the form",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "\"isKept\": keep == true,\n",
+        "replace": "\"isKept\": keep == true, \"isNew\": true,\n"
+      }
+    ],
+    "tests": ["what the system is told of a file changes together with its form"]
+  },
+  {
+    "rule": "A record that cannot be read is not a missing one",
+    "file": "App/FolderCupboard.swift",
+    "edits": [
+      {
+        "find": "    } catch {\n      return .unread\n",
+        "replace": "    } catch {\n      return .nothing\n"
+      }
+    ],
+    "tests": ["what is written down about a folder and cannot be read does not cost the folder"]
+  },
+  {
+    "rule": "A folder that seems unknown is looked up before it goes",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": " && !read(stranger.id) {",
+        "replace": " {"
+      }
+    ],
+    "tests": ["what is written down about a folder and cannot be read does not cost the folder"]
+  },
+  {
+    "rule": "What could not be read is read again",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "isLoaded ? live.filter({ $0.value.isUnread }).map(\\.key) : cupboard.domains",
+        "replace": "isLoaded ? [] : cupboard.domains"
+      }
+    ],
+    "tests": ["what is written down about a folder and cannot be read does not cost the folder"]
+  },
+  {
+    "rule": "A record that cannot be read is not written over",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    if one.isUnread, record.leaving == nil { throw FolderReply.Refused.failed }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what is written down about a folder and cannot be read does not cost the folder"]
+  },
+  {
+    "rule": "Who signs out loses a folder with an unreadable record too",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "if one.isUnread, record.leaving == nil {",
+        "replace": "if one.isUnread {"
+      }
+    ],
+    "tests": ["what is written down about a folder and cannot be read does not cost the folder"]
+  },
+  {
+    "rule": "Files that cannot be read are not all well",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      if !one.isUnread { note(.updateSoty, of: domain) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a folder whose files cannot be read does not say that all is well"]
+  },
+  {
+    "rule": "What is not sent is counted without the list too",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      return await askUnsent(domain, isBusy: false)\n",
+        "replace": "      return\n"
       }
     ],
     "tests": [
-      "the extension is started when its time has come, and offered everything after an update"
+      "a folder whose files cannot be read does not say that all is well",
+      "what is written down about a folder and cannot be read does not cost the folder"
     ]
   },
   {
@@ -4942,14 +5441,22 @@
     "rule": "The files with a problem are counted all, not only those that are named",
     "file": "App/FolderKeeper.swift",
     "edits": [
-      { "find": "problems: troubled.count,", "replace": "problems: min(troubled.count, 50)," }
+      {
+        "find": "problems: troubled.count,",
+        "replace": "problems: min(troubled.count, 50),"
+      }
     ],
     "tests": ["all the files with a problem are counted, and fifty are named"]
   },
   {
     "rule": "A file that is not in the folder any more is not shown",
     "file": "App/FolderKeeper.swift",
-    "edits": [{ "find": "try core.mirror.isLive(item), ", "replace": "" }],
+    "edits": [
+      {
+        "find": "try core.mirror.isLive(item), ",
+        "replace": ""
+      }
+    ],
     "tests": [
       "a file of a notice is shown while it is in the folder, and nothing else is shown for it"
     ]
@@ -4979,7 +5486,12 @@
   {
     "rule": "The Finder actions of Soty are silent in the folders of beta too",
     "file": "OurPlace.swift",
-    "edits": [{ "find": "\"SotyBeta-\", ", "replace": "" }],
+    "edits": [
+      {
+        "find": "\"SotyBeta-\", ",
+        "replace": ""
+      }
+    ],
     "tests": ["the Finder actions of Soty know its own folders"]
   }
 ]

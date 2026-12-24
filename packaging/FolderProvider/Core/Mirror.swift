@@ -280,6 +280,13 @@ final class Mirror {
     }.first
   }
 
+  /// The row and every folder it lay in, from the inside out, also when they were erased.
+  func way(_ id: String) throws -> [String] {
+    var places = [id]
+    while places.count < Self.deepest, let next = try link(places.last!)?.parent { places.append(next) }
+    return places
+  }
+
   /// Is it in the folder: neither it nor anything above it is in the trash.
   func isLive(_ id: String) throws -> Bool {
     guard let root = try root else { return false }

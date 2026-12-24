@@ -9,8 +9,7 @@ actor FolderKeeper {
     /// From 0 to 1: a thousand computers must not all do the same in one second.
     var chance: () -> Double = { .random(in: 0..<1) }
     var home = FileManager.default.homeDirectoryForCurrentUser
-    /// The Soty that runs now.
-    var build = ""
+    var form = Face.form
     var language: String?
   }
 
@@ -28,6 +27,8 @@ actor FolderKeeper {
 
   private struct Live {
     var record: FolderRecord
+    /// What is written down about it cannot be read, and `record` is what is known without it.
+    var isUnread = false
     var core: SpaceFolder?
     var state = Board.State()
     var listed: (cursor: Int, files: Int)?
@@ -266,7 +267,7 @@ actor FolderKeeper {
     load()
     cupboard.sweep(now: now)
     let known = try? await mac.domains()
-    for stranger in known ?? [] where live[stranger.id] == nil { adopt(stranger) }
+    for stranger in known ?? [] where live[stranger.id] == nil && !read(stranger.id) { adopt(stranger) }
     for domain in live.keys.sorted() { await look(at: domain, known) }
     listen()
     if live.isEmpty { checkAt = nil } else { check() }
@@ -285,19 +286,40 @@ actor FolderKeeper {
   /// All that has been begun is done. For the tests.
   func rest() async { while let job = jobs.values.first { await job.value } }
 
+  /// Once, and what could not be read then until it can.
   private func load() {
-    if isLoaded { return }
+    for domain in isLoaded ? live.filter({ $0.value.isUnread }).map(\.key) : cupboard.domains { read(domain) }
     isLoaded = true
-    for record in cupboard.records() { live[record.domain] = Live(record: record) }
+  }
+  /// False: nothing is written down about it.
+  @discardableResult
+  private func read(_ domain: String) -> Bool {
+    switch cupboard.written(domain) {
+    case .record(let record): live[domain] = Live(record: record)
+    case .nothing:
+      live[domain] = nil
+      return false
+    case .unread:
+      guard live[domain] == nil, var record = bare(domain) else { return true }
+      record.name = cupboard.shelf(domain)?.settings()?.name ?? record.name
+      (record.isListed, record.connection) = (true, .updateSoty)
+      live[domain] = Live(record: record, isUnread: true)
+    }
+    return true
+  }
+  /// As much as its id says.
+  private func bare(_ domain: String) -> FolderRecord? {
+    let parts = [domain.prefix(36), domain.dropFirst(37)].map(String.init)
+    guard parts.allSatisfy({ UUID(uuidString: $0) != nil }) else { return nil }
+    var record = FolderRecord(team: parts[0], person: parts[1], name: "Soty", now: now)
+    (record.isAdded, record.isEnabled) = (true, true)
+    return record.domain == domain ? record : nil
   }
 
   /// The system has a folder of ours and nobody knows why. It goes the way of all folders.
   private func adopt(_ stranger: MacDomain) {
-    let parts = [stranger.id.prefix(36), stranger.id.dropFirst(37)].map(String.init)
-    guard parts.allSatisfy({ UUID(uuidString: $0) != nil }) else { return }
-    var record = FolderRecord(team: parts[0], person: parts[1], name: "Soty", now: now)
-    guard record.domain == stranger.id else { return }
-    (record.isAdded, record.isEnabled) = (true, stranger.isEnabled)
+    guard var record = bare(stranger.id) else { return }
+    record.isEnabled = stranger.isEnabled
     live[stranger.id] = Live(record: record)
     try? depart(stranger.id, .turnedOff)
   }
@@ -314,8 +336,13 @@ actor FolderKeeper {
       live[domain]?.lostAt = nil
       if mine.isEnabled != one.record.isEnabled { try? edit(domain) { $0.isEnabled = mine.isEnabled } }
     }
-    guard let core = self.core(domain), heed(domain, core) else { return }
-    await serve(domain, core)
+    let core = one.isUnread ? nil : self.core(domain)
+    guard let core else {
+      // Nothing can be done for it, and nothing that is known of it says that it is over.
+      if !one.isUnread { note(.updateSoty, of: domain) }
+      return await askUnsent(domain, isBusy: false)
+    }
+    if heed(domain, core) { await serve(domain, core) }
   }
 
   /// What does not need the system. False: there is no folder yet, or no more.
@@ -338,7 +365,7 @@ actor FolderKeeper {
     while let record = live[domain]?.record, record.leaving == nil {
       do {
         try await mac.add(domain, name: record.name)
-        try edit(domain) { ($0.isAdded, $0.offeredBy) = (true, self.world.build) }
+        try edit(domain) { ($0.isAdded, $0.form) = (true, self.world.form) }
         live[domain]?.askAt = now
         return
       } catch is MacEarly where now < end {
@@ -361,13 +388,21 @@ actor FolderKeeper {
       || (error as? POSIXError)?.code == .ENOSPC || (error as? FolderAside.Unfinished)?.isRoom == true
   }
 
+  private func note(_ connection: Board.Connection, of domain: String) {
+    if connection == live[domain]?.record.connection { return }
+    try? edit(domain) { ($0.connection, $0.since) = (connection, self.now.timeIntervalSince1970) }
+  }
+  private func askUnsent(_ domain: String, isBusy: Bool) async {
+    guard let one = live[domain], isBusy || now.timeIntervalSince(one.unsentAt) >= Self.looking else { return }
+    if let unsent = try? await mac.unsent(domain) { live[domain]?.unsent = unsent.filter { !$0.isFolder } }
+    live[domain]?.unsentAt = now
+  }
+
   /// What the extension and the server have said. False: the folder goes.
   private func heed(_ domain: String, _ core: SpaceFolder) -> Bool {
     let state = self.state(domain)
     live[domain]?.state = state
-    if state.connection != live[domain]?.record.connection {
-      try? edit(domain) { ($0.connection, $0.since) = (state.connection, self.now.timeIntervalSince1970) }
-    }
+    note(state.connection, of: domain)
     if let cursor = try? core.mirror.cursor, live[domain]?.listed?.cursor != cursor {
       live[domain]?.listed = (cursor, (try? core.mirror.fileCount()) ?? 0)
       if live[domain]?.record.isListed == false { try? edit(domain) { $0.isListed = true } }
@@ -377,7 +412,8 @@ actor FolderKeeper {
       if let record = live[domain]?.record, !record.isListed {
         failed = .init(team: record.team, person: record.person, why: .server)
       }
-      try? depart(domain, .rightLost)
+      let whys: [String: FolderRecord.Farewell] = ["SIGNED_OUT": .signedOut, "UNMOUNTED": .turnedOff]
+      try? depart(domain, state.why.flatMap { whys[$0] } ?? .rightLost)
       return false
     case .otherHistory:
       try? depart(domain, .otherHistory)
@@ -404,15 +440,12 @@ actor FolderKeeper {
       if let ground = await mac.place(domain, nil) { await mac.show(ground) }
       await mac.askForNotices()
     }
-    if !world.build.isEmpty, record.offeredBy != world.build, (try? await mac.offerAgain(domain)) != nil {
-      try? edit(domain) { $0.offeredBy = self.world.build }
+    // The system asks about every file then, and reads every one that is here: not for each new Soty.
+    if record.form != world.form, (try? await mac.offerAgain(domain)) != nil {
+      try? edit(domain) { $0.form = self.world.form }
     }
 
-    let isBusy = state.waiting > 0 || !state.problems.isEmpty || !one.unsent.isEmpty
-    if isBusy || now.timeIntervalSince(one.unsentAt) >= Self.looking {
-      if let unsent = try? await mac.unsent(domain) { live[domain]?.unsent = unsent.filter { !$0.isFolder } }
-      live[domain]?.unsentAt = now
-    }
+    await askUnsent(domain, isBusy: state.waiting > 0 || !state.problems.isEmpty || !one.unsent.isEmpty)
     if record.isWaiting { await leaveIfSent(domain) }
     await tell(domain, core, state)
     if now >= one.tidyAt {
@@ -514,6 +547,9 @@ actor FolderKeeper {
       let core = self.core(domain)
       // Nobody will answer these any more, and nothing is deleted without an answer.
       try? core?.deletions.folderLeaves()
+      // The space may have been brought back from a copy since it was last asked, and then the list here calls files
+      // sent that it no longer has. Without a connection the list is all there is.
+      _ = try? await core?.refresh()
       if let mine = try await mac.domains().first(where: { $0.id == domain }) {
         // One that is not let in cannot be read. The system itself lays aside what it has of it.
         if mine.isEnabled { try await putAside(domain, record, core) }
@@ -522,6 +558,8 @@ actor FolderKeeper {
           if FolderAside.count(in: leaving.aside) == 0 { await say(record, words.keptBySystem, kept) }
         }
       }
+      // Asked while the board of the folder is still there.
+      let isAll = isSetBack(record)
       if leaving.why == .otherHistory {
         try startOver(domain)
       } else {
@@ -531,7 +569,7 @@ actor FolderKeeper {
       if count > 0, leaving.isToShow {
         await mac.show(leaving.aside)
       } else if count > 0 {
-        await say(record, words.notSent(count), leaving.aside)
+        await say(record, isAll ? words.laidAside(count) : words.notSent(count), leaving.aside)
       }
       left.at = .distantPast
     } catch {
@@ -556,6 +594,8 @@ actor FolderKeeper {
     guard let leaving = record.leaving, let ground = await mac.place(domain, nil) else {
       throw FolderAside.Unfinished(isRoom: false)
     }
+    // The list and the queue are of the history before the copy: what they call sent may be nowhere but here.
+    let core = isSetBack(record) ? nil : core
     var suspects: Set<String>?
     if let core, let system = try? await mac.unsent(domain), let outbox = try? core.outbox.touched(),
       let state = try? core.board.state()
@@ -577,8 +617,13 @@ actor FolderKeeper {
   private func note(_ record: FolderRecord, kept: URL?) throws {
     guard let leaving = record.leaving else { return }
     try FileManager.default.createDirectory(at: leaving.aside, withIntermediateDirectories: true)
-    let text = words.noteText(leaving.why, space: record.name, kept: kept)
+    let text = words.noteText(leaving.why, space: record.name, kept: kept, isAll: isSetBack(record))
     try Data(text.utf8).write(to: leaving.aside.appendingPathComponent(words.noteName), options: .atomic)
+  }
+
+  /// The space was brought back from a copy, and this folder is of what it was before.
+  private func isSetBack(_ record: FolderRecord) -> Bool {
+    record.leaving?.why == .otherHistory || state(record.domain).connection == .otherHistory
   }
 
   /// The space is of another history now. The same pass, and a new folder.
@@ -870,9 +915,12 @@ actor FolderKeeper {
   }
 
   private func edit(_ domain: String, _ change: (inout FolderRecord) -> Void) throws {
-    guard var record = live[domain]?.record else { return }
+    guard let one = live[domain] else { return }
+    var record = one.record
     change(&record)
-    if record == live[domain]?.record { return }
+    if record == one.record { return }
+    // What stands there and cannot be read is written over only for a folder that goes.
+    if one.isUnread, record.leaving == nil { throw FolderReply.Refused.failed }
     try cupboard.save(record)
     live[domain]?.record = record
   }
@@ -891,7 +939,10 @@ actor FolderKeeper {
     live[domain]?.core = new
     return new
   }
-  private func state(_ domain: String) -> Board.State { (try? core(domain)?.board.state()) ?? Board.State() }
+  /// Of what cannot be read nobody may say that all is well.
+  private func state(_ domain: String) -> Board.State {
+    (try? core(domain)?.board.state()) ?? Board.State(connection: .updateSoty)
+  }
   private func site(_ domain: String) -> URL? { cupboard.shelf(domain)?.settings()?.site }
 }
 

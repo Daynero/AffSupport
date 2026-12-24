@@ -36,6 +36,8 @@ final class Board {
   struct State: Codable, Equatable {
     var version = Board.version
     var connection = Connection.good
+    /// Of `removed`: the reason the server gave.
+    var why: String?
     var waiting = 0
     var questions: [Question] = []
     var problems: [Problem] = []

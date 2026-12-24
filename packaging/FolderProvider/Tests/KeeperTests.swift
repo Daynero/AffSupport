@@ -167,16 +167,37 @@ private func leavingTests() {
     }
   }
   test("the server switches the folders off, and they go with what was not sent beside") { place in
-    for code in ["FOLDER_OFF", "RIGHT_LOST", "MOUNT_CLOSED"] {
+    let ways: [(code: String, reason: String?, word: String)] = [
+      ("FOLDER_OFF", nil, "Доступу"), ("RIGHT_LOST", nil, "Доступу"), ("MOUNT_CLOSED", "RIGHT_LOST", "Доступу"),
+      ("MOUNT_CLOSED", "SIGNED_OUT", "вийшли"), ("MOUNT_CLOSED", "UNMOUNTED", "вимкнули")
+    ]
+    for (code, reason, word) in ways {
       let home = Home(try Place(), [row("a")])
       try await home.turnOn()
       try home.put("new.txt", "new")
-      home.space.instead["/changes"] = [.refused(403, code)]
+      home.space.instead["/changes"] = [.refused(403, code, ["reason": orNull(reason)])]
       await home.keeper.awoke()
       await home.settle()
       try same(home.aside().short, ["Студія/new.txt": "new"], code)
       try same(home.mac.isKnown(domain), false, code)
+      try check(home.note()?.contains(word) == true, "\(code) \(reason ?? ""): \(home.note() ?? "no note")")
     }
+  }
+  test("a pass that another one has replaced asks to sign in, and the folder stays") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    try home.put("new.txt", "new")
+    // The server has given a new pass, and the page was closed before the app had it.
+    home.space.instead["/changes"] = [.refused(403, "MOUNT_CLOSED", ["reason": "REPLACED"])]
+    await home.keeper.awoke()
+    await home.settle()
+    try same(try await home.folder().connection, "sign-in")
+    try same(home.aside(), [:])
+    try check(home.mac.isKnown(domain))
+    try check(await home.ask(.prepare).pass != nil, "and it can be asked for again")
+    try same(await home.connect(), FolderReply())
+    await home.settle()
+    try same(try await home.folder().connection, "good")
   }
   test("a folder that cannot be put aside stays until it can") { place in
     let home = Home(place)
@@ -250,6 +271,62 @@ private func leavingTests() {
     try same(home.mac.isKnown(domain), false)
     try same(home.aside().short, ["Soty/new.txt": "new"])
   }
+  test("what is written down about a folder and cannot be read does not cost the folder") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    try home.put("new.txt", "new")
+    home.mac.pending[domain] = [.init(id: "new", name: "new.txt")]
+    let (record, all) = (home.shelf().appendingPathComponent("app.json"), home.shelf().deletingLastPathComponent())
+    let good = try Data(contentsOf: record)
+    func isClosed(_ isClosed: Bool) throws {
+      try FileManager.default.setAttributes([.posixPermissions: isClosed ? 0 : 0o700], ofItemAtPath: all.path)
+    }
+    defer { try? isClosed(false) }
+    let ways: [(name: String, spoil: () throws -> Void, mend: () throws -> Void)] = [
+      ("Студія", { try Data("{}".utf8).write(to: record) }, { try good.write(to: record) }),
+      ("Soty", { try isClosed(true) }, { try isClosed(false) }),
+    ]
+    for (name, spoil, mend) in ways {
+      try spoil()
+      home.open()
+      await home.settle()
+      await home.later(120)
+      let folder = try await home.folder()
+      try same([folder.name, folder.connection], [name, "update"])
+      try same(folder.unsent, 1)
+      try check(await home.ask(.limit) { $0.limit = "50" }.error != nil, "nothing is written over it")
+      try mend()
+      await home.settle()
+      try same(try await home.folder().connection, "good")
+      try same(try await home.folder().name, "Студія")
+    }
+    try same(home.mac.did.filter { $0.hasPrefix("add") || $0.hasPrefix("remove") }.count, 1)
+    try same(home.aside(), [:])
+
+    try Data("{}".utf8).write(to: record)
+    home.open()
+    try same(await home.ask(.signOut, anna, nil), FolderReply())
+    await home.settle()
+    try check(!home.mac.isKnown(domain), "the person has said so")
+    try same(home.aside().short, ["Студія/new.txt": "new"])
+  }
+  test("a folder whose files cannot be read does not say that all is well") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    home.mac.pending[domain] = [.init(id: "new", name: "new.txt")]
+    let settings = home.shelf().appendingPathComponent("folder.json")
+    let good = try Data(contentsOf: settings)
+    // As a newer Soty has left them.
+    try Data(#"{"version":2}"#.utf8).write(to: settings)
+    home.open()
+    await home.settle()
+    try same(try await home.folder().connection, "update")
+    try same(try await home.folder().unsent, 1)
+    try good.write(to: settings)
+    await home.settle()
+    try same(try await home.folder().connection, "good")
+    try same(home.mac.did.filter { $0.hasPrefix("add") || $0.hasPrefix("remove") }.count, 1)
+  }
   test("a folder that the person has taken away in the settings is forgotten, but not at once") { place in
     let home = Home(place)
     try await home.turnOn()
@@ -286,12 +363,60 @@ private func leavingTests() {
     try same(try home.cupboard.passes(domain)?.token(), pass)
     try same(home.space.count("/unmount"), 0)
   }
+  test("a space that went back to a copy: what was sent after the copy is put aside too") { place in
+    // The list and the queue say of both files that the space has them.
+    func sent() async throws -> Home {
+      let inner = try Place()
+      let home = Home(inner, [row("old.txt", contentV: try inner.content("old").id)])
+      try await home.turnOn()
+      home.space.change("new.txt", row("new.txt", contentV: try inner.content("new").id))
+      await home.keeper.awoke()
+      await home.settle()
+      for text in ["old", "new"] {
+        try home.put("\(text).txt", text)
+        try home.outbox().setBase(of: "\(text).txt", to: inner.content(text).id)
+      }
+      return home
+    }
+    let all = ["Студія/new.txt": "new", "Студія/old.txt": "old"]
+    let calm = try await sent()
+    _ = await calm.ask(.turnOff) { $0.when = "aside" }
+    await calm.settle()
+    try same(calm.aside(), [:], "the space has them")
+
+    let home = try await sent()
+    home.space.epoch = otherEpoch
+    home.space.erase("new.txt")
+    await home.keeper.awoke()
+    await home.settle(8)
+    try same(home.aside().short, all)
+    try check(home.note()?.contains("що вже надіслалося") == true, home.note() ?? "no note")
+    try same(home.mac.notices.last?.body, FolderWords("uk").laidAside(2))
+    try same(home.mac.count("add Студія"), 2)
+    try same(try await home.folder().phase, .on)
+
+    // The extension has heard it, and the person turns the folder off before the app has looked.
+    let other = try await sent()
+    try other.board().change { $0.connection = .otherHistory }
+    other.space.lose = { _, _ in .request }
+    _ = await other.ask(.turnOff) { $0.when = "aside" }
+    await other.settle()
+    try same(other.aside().short, all)
+
+    // Nobody on this Mac has heard it yet.
+    let deaf = try await sent()
+    deaf.space.epoch = otherEpoch
+    _ = await deaf.ask(.signOut, anna, nil)
+    await deaf.settle()
+    try same(deaf.aside().short, all)
+    try same(deaf.mac.isKnown(domain), false)
+  }
 }
 
 // Day by day -------------------------------------------------------------------------------------------
 
 private func livingTests() {
-  test("the extension is started when its time has come, and offered everything after an update") { place in
+  test("the extension is started when its time has come") { place in
     let home = Home(place, [row("a")])
     try await home.turnOn()
     func signals() -> Int { home.mac.count("signal \(domain)") }
@@ -303,14 +428,20 @@ private func livingTests() {
     try same(signals(), before + 1)
     await home.later(1)
     try same(signals(), before + 1)
-    try home.board().change { $0.wake = nil }
-    try same(home.mac.count("offer \(domain)"), 0)
-    home.open(build: "2")
+  }
+  test("the files are offered again when they look another way, and not for every new Soty") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    func offers() -> Int { home.mac.count("offer \(domain)") }
+    home.open()
     await home.settle()
-    try same(home.mac.count("offer \(domain)"), 1)
-    home.open(build: "2")
+    try same(offers(), 0)
+    home.open(form: Face.form + 1)
     await home.settle()
-    try same(home.mac.count("offer \(domain)"), 1)
+    try same(offers(), 1)
+    home.open(form: Face.form + 1)
+    await home.settle()
+    try same(offers(), 1)
   }
   test("what is decided while the server is being asked stays decided") { place in
     let home = Home(place, [row("a")])

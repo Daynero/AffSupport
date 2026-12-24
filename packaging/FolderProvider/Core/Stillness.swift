@@ -37,6 +37,15 @@ enum Stillness {
     }
   }
 
+  /// Its content is on this disk. The system would ask us for any other, and what was erased nobody can bring.
+  static func isHere(_ url: URL) -> Bool {
+    let isOpened = url.startAccessingSecurityScopedResource()
+    defer { if isOpened { url.stopAccessingSecurityScopedResource() } }
+    var state = stat()
+    return lstat(url.path, &state) == 0 && state.st_mode & S_IFMT == S_IFREG
+      && state.st_flags & UInt32(SF_DATALESS) == 0
+  }
+
   /// `since` is when it was first seen like this. A time from the future, from a camera with a wrong clock, says
   /// nothing, and then only `since` counts.
   static func isStill(_ look: Look, since: Date, now: Date, for time: TimeInterval = still) -> Bool {

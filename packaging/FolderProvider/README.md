@@ -7,7 +7,7 @@ falls without it; it runs only in the cloud (`space-folder-mac.yml`). `build.sh`
 ## What the app does
 
 `App` is this side of the folders. The launcher compiles `Core/*.swift`, `App/*.swift` and `App/Mac/*.swift` and calls
-only `FolderService(support:build:)` and `start()`. `FolderKeeper` decides and is tested; `App/Mac` asks the system and is
+only `FolderService(support:)` and `start()`. `FolderKeeper` decides and is tested; `App/Mac` asks the system and is
 only compiled. Each folder has its place in the group of app and extension: `Folders/<domain>/`, with the record of the app
 in `app.json`. The record is on the disk before anything is done about it, so an app that was ended goes on from there.
 
@@ -29,11 +29,17 @@ in `app.json`. The record is on the disk before anything is done about it, so an
 8. **Keep on this computer.** What is to be kept and is not here is asked for, two files at a time, not on a low battery
    and not beyond the room there is. Over the limit of room the files go that nobody has opened longest. A file that was
    open while the room was being made stays until the limit or «Звільнити» comes to it again.
-9. **After an update** everything is offered to the system once more, for a new version may show it in another way.
+9. **After an update** that shows the files in another way, and only then, everything is offered to the system once more:
+   it reads every file that is here for it. `Face.form` counts these ways, and whoever changes `Extension/Item.swift` or
+   the facts of `Face` raises it.
 10. **Turn off.** What has not been sent is copied to `~/Soty – не надіслано/<space>, <day> <time>`, compared, and only
     then does the domain go, with `.preserveDirtyUserData`, and after it `Folders/<domain>`. The same for «Вийти», another
     person, a right that was taken away and a space of another history. What fails is begun again after a minute, and until
-    then the folder stays.
+    then the folder stays. Of a space of another history everything that is on the disk is put aside, sent or not: the
+    space may have lost it with the copy.
+11. **What cannot be read** is no reason to take anything away. A record of a folder (`app.json`) or its files that a
+    newer Soty has left, or the disk does not give: the folder stays, the page is told `update`, and it is tried again
+    with every look. Only the person can end such a folder.
 
 ### The agent and the app
 
@@ -47,7 +53,9 @@ The agent is a child of the launcher and has no way to the system. They speak th
 `Examples/app.json` has every question, every answer and a full board. The tests of both sides hold themselves against it.
 
 A session that is over is not «Вийти». The agent says who is signed in, and says nothing when nobody is: only `sign-out`,
-which the page sends for the button, and another person take the folders away.
+which the page sends for the button, and another person take the folders away. Who is signed in is said again, with
+pauses of a second up to a minute, until the app has answered. `sign-out`, `turn-off` and `answer` need no fresh word of the
+server about the subscription; the rest does.
 
 ## In a package
 
@@ -116,10 +124,13 @@ defaults: nothing to show. Codes the app does not know may come: they have a tex
 | `offline`      | no connection, or the server is not well            | «Немає мережі, 3 файли чекають»               |
 | `signIn`       | the pass is over; files and queue stay              | «Увійдіть у Soty»                             |
 | `hold`         | the space is closed for changes: its plan has ended | «Тариф скінчився, 3 файли чекають»            |
-| `removed`      | the person no longer has this folder                | what was not sent is put aside, then turn off |
+| `removed`      | the person no longer has this folder: `why`         | what was not sent is put aside, then turn off |
 | `updateSoty`   | this version is too old                             | the update                                    |
-| `otherHistory` | the space was brought back from a copy              | take the folder away and add it anew          |
+| `otherHistory` | the space was brought back from a copy              | put aside all, and add the folder anew        |
 
+- `why`: the reason of the server for `removed`, `SIGNED_OUT` and `UNMOUNTED` among them; absent when it gave none. A
+  computer that was closed for a reason that does not end the folder (`REPLACED`, or one that is not known here) is
+  `signIn`.
 - `waiting`: changes that have not left, those of an answered question too.
 - `questions`: usually one. `files` is the whole sum. `gone` of them are in the trash of Soty already, until `until`;
   `until` is absent when `gone` is 0. `folder` is the name for the title; absent when the files lay in several, and
@@ -131,14 +142,18 @@ defaults: nothing to show. Codes the app does not know may come: they have a tex
   `board.change { $0.left.removeAll { $0.group == … } }`.
 - `wake`: see «Wake» above. Absent: nothing to do.
 
-| `code` of a problem  | Text                              | Button                            |
-| -------------------- | --------------------------------- | --------------------------------- |
-| `STILL_OPEN`         | «Програма ще не закрила файл»     | none: it leaves when it is closed |
-| `QUOTA`              | no room in the space              | «Пам'ять простору»                |
-| `TOO_LARGE`          | larger than the space lets in     | «Показати у Finder»               |
-| `PROGRAM`            | a program for the Mac stays here  | «Показати у Finder»               |
-| `GONE`               | its seven days in the trash ended | «Показати у Finder»               |
-| any other, `UNKNOWN` | «Не вдалося надіслати»            | «Повторити»                       |
+| `code` of a problem  | Text                             | Button                            |
+| -------------------- | -------------------------------- | --------------------------------- |
+| `STILL_OPEN`         | «Програма ще не закрила файл»    | none: it leaves when it is closed |
+| `QUOTA`              | no room in the space             | «Пам'ять простору»                |
+| `TOO_LARGE`          | larger than the space lets in    | «Показати у Finder»               |
+| `PROGRAM`            | a program for the Mac stays here | «Показати у Finder»               |
+| `GONE`               | Soty has erased it, see below    | «Показати у Finder»               |
+| any other, `UNKNOWN` | «Не вдалося надіслати»           | «Повторити»                       |
+
+`GONE`: a file was taken out of the trash of this Mac after its seven days in Soty. When its content is on this Mac it
+goes to Soty as a new file, and there is no such row. The row is for a file nobody has the content of any more, and for a
+folder: what lies in it is sent when it is copied out.
 
 ### `replaced.json`, `returned.json`, `launched.json`: the notices
 
@@ -258,3 +273,18 @@ What the app adds to look at:
     also when Soty was not running.
 19. The actions of Soty in the Finder are not there in the folder, and are there everywhere else.
 20. An older Soty over a folder, and a newer one over that.
+
+What only the system can answer about a file that must not be lost:
+
+21. Delete a file that is on this Mac, erase it in Soty, and take it out of the trash of the Mac; the same with the network
+    off until after the ⌘Z. It lies in its place with its content, and in Soty it is a new file. **Write down** whether the
+    extension may read it at the place the system names, whether the system takes the answer with another id, and whether
+    the file stayed in the trash until it was erased in Soty. Then the same with a file whose content is only in Soty: it
+    stays with an error, and does not vanish.
+22. Delete a file and at once save another one with its name in its place: the deletion stands, and the new file is in Soty.
+    **Write down** which id `getIdentifierForUserVisibleFile` gives for the new one before it was sent.
+23. Copy in a file and take the disk it comes from away in the middle. No folder with its name is in Soty.
+24. Bring the space back from a copy while the folder is on. Everything that was on the disk is in the home folder, the note
+    says why, and the folder is built anew. The same with the Mac asleep during it.
+25. Update Soty over a folder of 10,000 files: nothing is read again (`fs_usage` on the extension, the traffic of the
+    server). Then a build with a greater `Face.form`: **write down** how long the system asks.

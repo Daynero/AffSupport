@@ -11,6 +11,9 @@ final class SpaceFolder {
     var sleep: (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1e9)) }
     /// The file in the folder; nil when it cannot be found or seen.
     var place: (String) async -> URL? = { _ in nil }
+    var isHere: (URL) -> Bool = Stillness.isHere
+    /// Whose file lies there; nil when nobody can say.
+    var holder: (URL) async -> String? = { _ in nil }
   }
 
   enum Trouble: Error, Equatable {
@@ -62,6 +65,8 @@ final class SpaceFolder {
     var savedAt: Date
     /// Where it lies and how it is called now, for a file the space has lost meanwhile. Empty: in the trash.
     var home: (parent: String, name: String)
+    /// It lay in the trash of this Mac before.
+    var isFromTrash = false
   }
 
   /// How long a file waits for the one it replaces to go, before it takes another name: the quiet that ends a
@@ -120,6 +125,8 @@ final class SpaceFolder {
         if let twin, (twin.kind == .folder) == (new.kind == .folder) { return .item(twin, fetch: false) }
         if new.kind == .file { return .removed }
       }
+      // The space has never had its content, and this disk has not either.
+      if new.kind == .file, new.file == nil { throw Trouble.refused(nil) }
       guard new.kind == .file, let file = new.file else {
         try await self.waitForPlace(key, in: new.parent, named: new.name)
         let intent = try self.outbox.newFolder(
@@ -143,16 +150,12 @@ final class SpaceFolder {
   // Changed ----------------------------------------------------------------------------------------
 
   func modify(_ edit: Edit, progress: @escaping (Int64) -> Void = { _ in }) async throws -> Reply {
-    try await answer(edit.id, edit.home.name) {
+    var isBack = edit.isFromTrash
+    return try await answer(
+      edit.id, edit.home.name, lost: { try await self.lost(edit, isBack: isBack, progress) }
+    ) {
       _ = try await self.epoch()
-      guard var row = try await self.known(edit.id) else {
-        guard let file = edit.file else { return .noSuchItem }
-        // Erased by somebody while this computer was away. What the person has written lies in the nearest folder.
-        return try await self.create(
-          Newcomer(
-            template: "lost:\(edit.id)", parent: edit.parent ?? edit.home.parent, name: edit.name ?? edit.home.name,
-            kind: .file, file: file, savedAt: edit.savedAt), progress: progress)
-      }
+      guard var row = try await self.known(edit.id) else { throw Ending.gone }
       if edit.parent != nil {
         // ⌘Z, and the server may not have heard of the deletion at all.
         try self.deletions.returned([row.id])
@@ -161,7 +164,10 @@ final class SpaceFolder {
           try await self.journal.catchUp()
           row = try self.mirror.item(row.id) ?? row
         }
-        if row.state == .trashed { row = try await self.restore(row) }
+        if row.state == .trashed {
+          isBack = true
+          row = try await self.restore(row)
+        }
       } else if row.state == .trashed, edit.file == nil {
         // The system gives files in its trash names of its own. What somebody else has thrown away goes from here.
         return try self.outbox.nameInBin(row.id) == nil ? .noSuchItem : .item(row, fetch: false)
@@ -201,6 +207,35 @@ final class SpaceFolder {
       }
       return .item(row, fetch: fetch)
     }
+  }
+
+  /// The space has erased it. What the person has written, or has taken out of the trash, is on this disk only: it
+  /// goes to the space as a new file, and as long as that has not happened the system never hears that there is no
+  /// such file, for it would take it away.
+  private func lost(
+    _ edit: Edit, isBack: Bool, _ progress: @escaping (Int64) -> Void
+  ) async throws -> Reply {
+    let template = "lost:\(edit.id)"
+    let isLeft = try isInBin(edit.id)
+    if edit.file == nil, edit.parent == nil, isLeft || isBack {
+      // The system gives files in its trash names of its own.
+      guard let row = try outbox.inBin(edit.id) else { throw Trouble.waits }
+      return .item(row, fetch: false)
+    }
+    let isBegun = try outbox.created(template) != nil || outbox.intent(Outbox.creation(template)) != nil
+    guard edit.file != nil || isLeft || isBack || isBegun else { return .noSuchItem }
+    let there = await edit.file == nil ? world.place(edit.id) : nil
+    let isOpened = there?.startAccessingSecurityScopedResource() ?? false
+    defer { if isOpened { there?.stopAccessingSecurityScopedResource() } }
+    let file = edit.file ?? there.flatMap { world.isHere($0) ? $0 : nil }
+    // Nobody has its content any more, or it is a folder.
+    guard file != nil || isBegun else { throw Trouble.refused("GONE") }
+    let reply = try await create(
+      Newcomer(
+        template: template, parent: edit.parent ?? edit.home.parent, name: edit.name ?? edit.home.name, kind: .file,
+        file: file, savedAt: edit.savedAt), progress: progress)
+    if case .item = reply { try outbox.unbin(edit.id) }
+    return reply
   }
 
   /// It went into the trash of the Mac, perhaps before what was written last had left. That goes first, or the trash
@@ -269,7 +304,7 @@ final class SpaceFolder {
       if try row.state == .trashed || !self.mirror.isLive(id) {
         try self.outbox.forget(vanished: id)
         if how == .erase || row.state == .active { return .removed }
-        try self.outbox.bin(id, as: name)
+        try self.outbox.bin(row, as: name)
         return .item(row, fetch: false)
       }
       if row.kind == .catalog {
@@ -525,8 +560,9 @@ final class SpaceFolder {
   private func takeBackWhatIsInPlace() async throws {
     var back = Set<String>()
     for id in try deletions.entries().values.flatMap({ $0 }) {
+      // Another file may have come into its place, under its name.
       if let place = await world.place(id), !place.pathComponents.contains(".Trash"),
-        Stillness.Look(place) != nil
+        Stillness.Look(place) != nil, await world.holder(place) ?? id == id
       {
         back.insert(id)
       }
@@ -538,13 +574,7 @@ final class SpaceFolder {
 
   private func restore(_ row: SpaceItem) async throws -> SpaceItem {
     let intent = try outbox.restore(row, epoch: try await epoch(), now: world.clock())
-    let change: SpaceChange
-    do {
-      change = try await deliver(intent)
-    } catch Ending.gone {
-      // Its seven days are over. The file is on this disk only, and the person must know that.
-      throw Trouble.refused("GONE")
-    }
+    let change = try await deliver(intent)
     try outbox.close(intent.key)
     try await journal.absorb(change)
     try outbox.unbin(row.id)
@@ -678,7 +708,15 @@ final class SpaceFolder {
   private func finish(
     _ change: SpaceChange, of intent: Outbox.Intent, content: FileContent? = nil
   ) async throws -> SpaceItem {
-    guard case .item(let row)? = change.item else { throw Trouble.unreachable }
+    let row: SpaceItem
+    switch (change.item, change.conflict) {
+    case (.item(let item)?, _): row = item
+    case (.gone(let id, _)?, .item(let copy)?):
+      // Somebody has erased it, and what was written lies beside. Asked again, it is that one and not one more.
+      row = copy
+      try outbox.done(Outbox.creation("lost:\(id)"), item: copy.id, now: world.clock())
+    default: throw Trouble.unreachable
+    }
     if let content, row.contentV == content.id { try outbox.setBase(of: row.id, to: content.id) }
     try outbox.done(intent.key, item: row.id, now: world.clock())
     try await journal.absorb(change)
@@ -741,9 +779,14 @@ final class SpaceFolder {
   }
 
   /// Every answer goes through here: what can be thrown becomes what the system understands, and the app sees it.
-  private func answer(_ item: String, _ name: String, _ body: () async throws -> Reply) async throws -> Reply {
+  /// `lost`: what is to be done when the space has no such file any more.
+  private func answer(
+    _ item: String, _ name: String, lost: () async throws -> Reply = { throw Ending.gone },
+    _ body: () async throws -> Reply
+  ) async throws -> Reply {
     do {
-      let reply = try await body()
+      let reply: Reply
+      do { reply = try await body() } catch Ending.gone { reply = try await lost() }
       try show(nil)
       switch reply {
       case .trouble, .excluded: break
@@ -804,6 +847,8 @@ final class SpaceFolder {
       try show(.signIn)
       return .signIn
     case .removeFolder:
+      let why = (error as? Refusal)?.details.reason
+      try board.change { $0.why = why }
       try show(.removed)
       return .unreachable
     case .hold:
@@ -818,10 +863,12 @@ final class SpaceFolder {
     }
   }
 
-  /// nil: nobody has asked the server.
+  /// nil: nobody has asked the server. Another history is not over with the next answer: the files here are of the old
+  /// one until the app has put them aside and made the folder anew, with a new board.
   private func show(_ heard: Board.Connection?) throws {
     let now = world.clock()
-    let connection = try heard ?? board.state().connection
+    let known = try board.state().connection
+    let connection = known == .otherHistory ? known : heard ?? known
     let stages = try deletions.stages(now: now)
     let entries = try deletions.entries()
     var questions: [Board.Question] = []

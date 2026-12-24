@@ -2,6 +2,11 @@ import Foundation
 
 /// A row as the Finder shows it.
 struct Face: Equatable {
+  /// Of all that `Extension/Item.swift` tells the system about a file. The system keeps what it was told, so whoever
+  /// changes what is said there of an unchanged row, a new fact for a condition of Info.plist for one, raises this, and
+  /// every file is offered once more. That costs a look at every file, and a new Soty alone is no reason for it.
+  static let form = 1
+
   let item: SpaceItem
   /// The version of all that is here beside the content.
   let version: String
@@ -95,8 +100,19 @@ extension SpaceFolder {
   /// nil: the space has no such file. Asked from the journal when the mirror does not know it.
   func face(of id: String, _ phrases: Phrases) async throws -> Face? {
     if try mirror.cursor == nil || mirror.item(id) == nil { _ = try await refresh() }
+    if try isInBin(id) {
+      guard let row = try outbox.inBin(id) else { throw Trouble.waits }
+      return try face(row, phrases)
+    }
     guard let row = try mirror.item(id), try isShown(row) else { return nil }
     return try face(row, phrases)
+  }
+
+  /// Soty has erased it, and it lies in the trash of this Mac still, by itself or with a folder: there it stays until
+  /// the person empties the trash. The files of a folder may be erased before the folder is.
+  func isInBin(_ id: String) throws -> Bool {
+    if try mirror.item(id) != nil { return false }
+    return try mirror.way(id).contains { try outbox.nameInBin($0) != nil && mirror.item($0)?.state != .active }
   }
 
   /// In its folder, or in the trash of this Mac: by itself, or with a folder. What somebody else has thrown away is
@@ -118,7 +134,7 @@ extension SpaceFolder {
     return (try rows.map { try face($0, phrases) }, rows.count == Self.page ? rows.last?.id : nil)
   }
   func trash(_ phrases: Phrases) throws -> [Face] {
-    try outbox.binned().compactMap { try mirror.item($0) }.filter { $0.state == .trashed }
+    try outbox.binned().compactMap { try mirror.item($0) ?? outbox.inBin($0) }.filter { $0.state == .trashed }
       .map { try face($0, phrases) }
   }
   /// What lies on this disk: the system keeps it up to date without a window that shows it.
@@ -146,6 +162,7 @@ extension SpaceFolder {
       guard let place = try folder ?? mirror.root else { throw Trouble.unreachable }
       // An empty page would say that the folder is empty.
       if place != (try mirror.root), try await face(of: place, phrases) == nil { throw Ending.gone }
+      if try isInBin(place) { throw Trouble.waits }
       page = try children(of: place, after: id, phrases)
     }
     // The server lets nobody throw away what they have not seen. Until something changes this list is all they have.
@@ -190,6 +207,11 @@ extension SpaceFolder {
     } catch {
       if Task.isCancelled || Verdict.of(error).step == .signIn { throw error }
     }
+    // The list is of a new history, and the files on this disk are of the one before: read anew, the system would take
+    // away all that is not in it. The app puts them aside first.
+    if let since = Anchor(text), let epoch = try mirror.epoch, since.epoch != epoch {
+      throw Journal.OtherHistory(epoch: epoch)
+    }
     return try news(since: text, phrases)
   }
 
@@ -216,7 +238,7 @@ extension SpaceFolder {
     for (row, _) in rows {
       if case .item(let item) = row, try isShown(item) {
         news.changed.append(try face(item, phrases))
-      } else {
+      } else if try !isInBin(row.id) {
         news.gone.append(row.id)
       }
     }

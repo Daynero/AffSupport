@@ -32,8 +32,8 @@ struct FolderRecord: Codable, Equatable {
   /// It goes as soon as everything is sent.
   var isWaiting = false
   var leaving: Leaving?
-  /// The Soty that has offered the files to the system last.
-  var offeredBy: String?
+  /// `Face.form` as the system has the files.
+  var form: Int?
   /// Gigabytes; nil leaves it to the system.
   var limit: Int?
   var refused: FolderBoard.Refused?
@@ -85,13 +85,23 @@ final class FolderCupboard {
   func passes(_ domain: String) -> PassStore? {
     shelf(domain).map { PassStore(file: $0.folder.appendingPathComponent("pass.json"), hostHash: hostHash) }
   }
-  func records() -> [FolderRecord] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: group.appendingPathComponent("Folders").path)) ?? []
-    return names.sorted().compactMap { name in
-      guard let file = shelf(name)?.folder.appendingPathComponent("app.json"), let bytes = try? Data(contentsOf: file),
-        let record = try? JSONDecoder().decode(FolderRecord.self, from: bytes), record.domain == name
-      else { return nil }
-      return record
+  var domains: [String] {
+    let all = group.appendingPathComponent("Folders")
+    return ((try? FileManager.default.contentsOfDirectory(atPath: all.path)) ?? []).sorted()
+  }
+
+  /// `unread`: something is written down about the folder, and this Soty cannot tell what. That is no word about the
+  /// folder itself, and nothing is taken away for it.
+  enum Written { case record(FolderRecord), unread, nothing }
+  func written(_ domain: String) -> Written {
+    guard let file = shelf(domain)?.folder.appendingPathComponent("app.json") else { return .nothing }
+    do {
+      let record = try JSONDecoder().decode(FolderRecord.self, from: Data(contentsOf: file))
+      return record.domain == domain ? .record(record) : .unread
+    } catch CocoaError.fileReadNoSuchFile {
+      return .nothing
+    } catch {
+      return .unread
     }
   }
   func save(_ record: FolderRecord) throws {
