@@ -17,7 +17,6 @@ export type FeatureId =
   | 'transcription'
   | 'teamWorkspace'
   | 'videoStitcher'
-  | 'twoFactorNotebook'
   | 'studio'
   | 'landingEditor';
 
@@ -42,12 +41,6 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
   // so every build that can open the page can also run it. The acknowledgement
   // was there for the window before that release, and that window is closed.
   videoStitcher: { protected: false },
-  // Released. It needs nothing from the local app and no agent contract, so
-  // nothing gates it but this line — which means the migration that creates
-  // `private.two_factor_entries` and its four functions MUST be in production
-  // before a web deploy carries this. Without it every account opens the tool
-  // and every account sees it fail on its first call.
-  twoFactorNotebook: { protected: false },
   // The studio, a tab of a space, is still being finished: its auto inserts need an agent
   // with the `inserts` contract and the `inserts-plan` function with its migration, neither of
   // which is in production yet. Locked, the tab is not shown; its address asks first.
@@ -153,7 +146,7 @@ export const workspaceAnnouncementEnabled = true;
  * Unlike the acknowledgements above these gate nothing — they choose between two working
  * paths, and the old one stays intact until the flag is removed.
  */
-export type BehaviourFlag = 'explorerInlineSearch' | 'updateButton';
+export type BehaviourFlag = 'explorerInlineSearch' | 'updateButton' | 'whatsNew';
 
 const BEHAVIOUR_PREFIX = 'soty.flag.';
 
@@ -164,7 +157,9 @@ const BEHAVIOUR_DEFAULTS: Record<BehaviourFlag, () => boolean> = {
     import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta',
   // 098: the header's update button and its reminders. Off everywhere until the owner's word;
   // a build that is to show it says so in its own environment, as the beta does.
-  updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on'
+  updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on',
+  // «What's new»: off until the release's contents are settled; the beta's build says `on`.
+  whatsNew: () => import.meta.env.VITE_WHATS_NEW === 'on'
 };
 
 export function behaviourFlag(flag: BehaviourFlag): boolean {

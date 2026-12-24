@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  /** Set by vite.config.ts: true in the beta's build and nowhere else. */
+  readonly VITE_SIDE_PANEL?: boolean;
   readonly VITE_SUPABASE_URL?: string;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
   readonly VITE_SITE_URL?: string;
@@ -21,6 +23,8 @@ interface ImportMetaEnv {
   readonly VITE_APP_ENVIRONMENT?: string;
   /** `on` shows the header's update button (098) in this build; unset leaves the notices. */
   readonly VITE_UPDATE_BUTTON?: string;
+  /** `on` shows the release's news once after an update, and in the account menu. */
+  readonly VITE_WHATS_NEW?: string;
   /** `on` puts the landing editor (097) in this build; unset leaves it out entirely. */
   readonly VITE_LANDING_EDITOR?: string;
   readonly VITE_WEB_REVISION?: string;

@@ -84,6 +84,10 @@ const UpdateMockPage = import.meta.env.DEV
 const SpaceFolderMockPage = import.meta.env.DEV
   ? lazy(() => import('./dev/space-folder/SpaceFolderMockPage'))
   : null;
+/** The release's news without a session: dev only, for the same reason. */
+const WhatsNewDemoPage = import.meta.env.DEV
+  ? lazy(() => import('./dev/whats-new/WhatsNewDemoPage'))
+  : null;
 const MetaConnectPage = lazy(() =>
   import('./team/uploads/MetaConnectPage').then(module => ({ default: module.MetaConnectPage }))
 );
@@ -205,6 +209,13 @@ function Routes() {
     return (
       <Suspense fallback={<AuthLoadingScreen />}>
         <SpaceFolderMockPage />
+      </Suspense>
+    );
+  }
+  if (path === '/design/whats-new' && WhatsNewDemoPage) {
+    return (
+      <Suspense fallback={<AuthLoadingScreen />}>
+        <WhatsNewDemoPage />
       </Suspense>
     );
   }

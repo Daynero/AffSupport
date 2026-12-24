@@ -10,7 +10,7 @@
 
 import { useLayoutEffect } from 'react';
 
-type RootMark = 'publicHome' | 'environmentBar';
+type RootMark = 'publicHome' | 'environmentBar' | 'landingOpen' | 'landingTab';
 
 const held = new Map<RootMark, number>();
 

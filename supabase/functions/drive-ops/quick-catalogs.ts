@@ -101,6 +101,12 @@ async function claimQuickCatalogRows(
   return rpc(service, 'service_claim_quick_catalog_rows', args);
 }
 
+/** A day as names write it: `YYYY-MM-DD`, and one the calendar has. */
+const isNameDate = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+  Number.isFinite(Date.parse(`${value}T00:00:00Z`));
+
 export async function admitQuickCatalogs(
   service: ServiceRpcClient,
   actorId: string,
@@ -110,6 +116,9 @@ export async function admitQuickCatalogs(
   // The member's own catalog name template (1.8.2), frozen with each row in place of the space's;
   // an unusable one is no template, and the space's names the catalogs.
   const catalogNameTemplate = personalCatalogTemplate(command.catalogNameTemplate);
+  // The sender's own day for the names: by UTC a batch sent after midnight in Kyiv was dated
+  // yesterday. Judged by its form alone, so a batch sent again under its key reads the same.
+  const nameDate = isNameDate(command.nameDate) ? command.nameDate : null;
   if (
     !isLaunchUuid(teamId) ||
     !isLaunchUuid(attemptKey) ||
@@ -140,7 +149,11 @@ export async function admitQuickCatalogs(
     void ignoredKey;
     void ignoredReplacement;
     void ignoredOperation;
-    return catalogNameTemplate ? { ...request, catalogNameTemplate } : request;
+    return {
+      ...request,
+      ...(catalogNameTemplate ? { catalogNameTemplate } : {}),
+      ...(nameDate ? { nameDate } : {})
+    };
   });
   // The form says this before it sends (`quickCatalogBatchTooLarge`); the database refuses too.
   if (
@@ -258,7 +271,7 @@ export async function runQuickCatalogRows(
         onLost: () => console.warn('[quick catalogs] row lease lost', attemptId, ordinal)
       });
       try {
-        const { nameSnapshot, ...request } = row.request;
+        const { nameSnapshot, nameDate, ...request } = row.request;
         if (
           nameSnapshot === undefined ||
           (isRecord(nameSnapshot) && nameSnapshot.catalog === null)
@@ -275,7 +288,12 @@ export async function runQuickCatalogRows(
           // the same way (before, only this worker knew the template).
           const parsed = parseCreateProductCatalogRequest({
             ...request,
-            nameTemplate: { catalog: nameSnapshot.catalog, date: nameSnapshot.date, ordinal }
+            nameTemplate: {
+              catalog: nameSnapshot.catalog,
+              // A row admitted before the day travelled with it has the server's own.
+              date: isNameDate(nameDate) ? nameDate : nameSnapshot.date,
+              ordinal
+            }
           });
           outcome = await execute(parsed, row.actorId);
         }

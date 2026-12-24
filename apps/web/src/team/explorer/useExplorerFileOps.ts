@@ -9,6 +9,7 @@ import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { trashAppliedDespite } from './trashTruth';
+import { eraseReport, type DeletionTold, type Erased } from '../deletionAnswer';
 import { downloadMaterial } from '../materials/download-material';
 import { createRestoreBatch } from '../materials/restore-batch';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
@@ -17,6 +18,7 @@ import type { MaterialActionsClient } from '../catalog/material-actions-client';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { moveWorkspaceMaterials } from './moveCoordinator';
 import { ROOT_DROP, TRASH_DROP } from './materialDrag';
+import { useExplorerTrashAsk } from './useExplorerTrashAsk';
 import { markRowsWorking, pruneRowsWorking, releaseRowsWorking } from './workingRows';
 import type { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import type { useExplorer } from './ExplorerProvider';
@@ -30,7 +32,10 @@ export type TrashableMaterial = Pick<TeamMaterialRow, 'id' | 'name' | 'category'
   kind: string;
   parentFolderId?: string | null;
   driveFileId?: string;
+  companionKind?: string | null;
 };
+
+type TrashOptions = { permanent?: boolean } & Partial<DeletionTold>;
 
 /**
  * What the explorer does to files it already has, out of `ExplorerShell` (070, FR-001): the
@@ -48,7 +53,8 @@ export function useExplorerFileOps({
   clearSelection,
   select,
   nodeOf,
-  pathTo
+  pathTo,
+  inTrash
 }: {
   teamId: string;
   actionsClient: MaterialActionsClient;
@@ -61,6 +67,7 @@ export function useExplorerFileOps({
   select: ReturnType<typeof useExplorer>['select'];
   nodeOf: ReturnType<typeof useExplorer>['nodeOf'];
   pathTo: ReturnType<typeof useExplorer>['pathTo'];
+  inTrash: boolean | undefined;
 }) {
   const agent = useOptionalAgent();
   const { t, language } = useI18n();
@@ -247,7 +254,7 @@ export function useExplorerFileOps({
   const trashNow = useCallback(
     async (
       rows: readonly TrashableMaterial[],
-      options: { permanent?: boolean } | undefined,
+      options: TrashOptions | undefined,
       applied: (ids: readonly string[]) => void
     ) => {
       const permanent = options?.permanent === true;
@@ -289,6 +296,8 @@ export function useExplorerFileOps({
       if (!owner.current()) return;
       const trashed: string[] = [];
       const failures: unknown[] = [];
+      // Deleted for good is only what the server says is gone (20270221110000).
+      const erased: Erased[] = [];
       const progressToast = push({
         tone: 'info',
         sticky: true,
@@ -298,7 +307,16 @@ export function useExplorerFileOps({
       const selectedFolders = new Set(
         rows.flatMap(row => (row.kind === 'folder' && row.driveFileId ? [row.driveFileId] : []))
       );
-      for (const row of rows) {
+      // For good, catalogs go first: a video deleted before its chosen catalog would take it
+      // along, and the catalog's own call would then find nothing.
+      const ordered = permanent
+        ? [...rows].sort(
+            (a, b) =>
+              Number(b.companionKind === 'product_catalog') -
+              Number(a.companionKind === 'product_catalog')
+          )
+        : rows;
+      for (const row of ordered) {
         if (
           row.parentFolderId &&
           pathTo(row.parentFolderId).some(folder => selectedFolders.has(folder.driveFileId))
@@ -311,16 +329,19 @@ export function useExplorerFileOps({
             return;
           }
           try {
-            await trashMaterialWithTail({
+            const counts = await trashMaterialWithTail({
               owner,
               teamId,
               material: { id: row.id, name: row.name, category: row.category },
               client: tailClient,
-              ...(permanent ? { permanent: true } : {})
+              ...(permanent ? { permanent: true, withCatalogs: options?.withCatalogs } : {})
             });
+            erased.push(counts);
           } catch (cause) {
             // A timeout whose write went through is a delete (FR-023).
-            if (!(await trashAppliedDespite(teamId, [row.id], cause, { permanent }))) throw cause;
+            const applied = await trashAppliedDespite(teamId, [row.id], cause, { permanent });
+            if (!applied) throw cause;
+            erased.push(applied === 'trashed' ? applied : undefined);
           }
           if (!owner.current()) {
             dismiss(progressToast);
@@ -345,7 +366,9 @@ export function useExplorerFileOps({
       clearSelection();
       changed();
       if (permanent) {
-        push({ tone: 'success', text: deletedText(trashed.length, true) });
+        const { gone, kept } = await eraseReport(t, erased, options?.standing);
+        if (gone > 0) push({ tone: 'success', text: deletedText(gone, true) });
+        if (kept) push({ tone: 'info', text: kept });
         return;
       }
       const restore = createRestoreBatch({
@@ -390,7 +413,7 @@ export function useExplorerFileOps({
    * through the rows are given back; when it did, they leave with the next read of the folder.
    */
   const trashRows = useCallback(
-    async (rows: readonly TrashableMaterial[], options?: { permanent?: boolean }) => {
+    async (rows: readonly TrashableMaterial[], options?: TrashOptions) => {
       if (!permissions?.delete) return;
       const ids = rows.map(row => row.id);
       markRowsWorking(ids);
@@ -413,6 +436,14 @@ export function useExplorerFileOps({
     if (!page.loading) pruneRowsWorking(new Set(page.rows.map(row => row.id)));
   }, [page.loading, page.rows]);
 
+  /** In an R2 space every way to the trash, the drag included, asks first. */
+  const { askTrash, dialog: trashDialog } = useExplorerTrashAsk({
+    teamId,
+    permissions,
+    inTrash,
+    trashRows
+  });
+
   /**
    * Where a drop can land (FR-029): a folder of the tree or the list, «Усі файли» (the root), and the
    * trash. The last two are named by the words from `materialDrag`, so every place that takes a drop
@@ -426,8 +457,7 @@ export function useExplorerFileOps({
             if (target === TRASH_DROP) {
               if (!permissions?.delete) return;
               trackMaterialAction({ action: 'trash', surface: 'drag', count: ids.length, teamId });
-              // The same trash as the keyboard and the menu: no question, with the way back.
-              void trashRows(
+              askTrash(
                 ids.map(id => {
                   const row = rowOf(id);
                   return {
@@ -436,7 +466,8 @@ export function useExplorerFileOps({
                     category: row?.category ?? null,
                     kind: row?.kind ?? 'file',
                     parentFolderId: row?.parentFolderId ?? null,
-                    ...(row?.driveFileId ? { driveFileId: row.driveFileId } : {})
+                    ...(row?.driveFileId ? { driveFileId: row.driveFileId } : {}),
+                    ...(row?.companionKind ? { companionKind: row.companionKind } : {})
                   };
                 })
               );
@@ -463,8 +494,8 @@ export function useExplorerFileOps({
             void moveTo(destination, movable);
           }
         : undefined,
-    [moveTo, page.rows, pathTo, permissions?.delete, permissions?.edit, teamId, trashRows]
+    [askTrash, moveTo, page.rows, pathTo, permissions?.delete, permissions?.edit, teamId]
   );
 
-  return { tailClient, dropMaterials, downloadOriginal, trashRows };
+  return { tailClient, dropMaterials, downloadOriginal, trashRows, askTrash, trashDialog };
 }

@@ -526,6 +526,21 @@ export const STITCH_CODES: Readonly<Record<string, CodeSpec>> = {
     stage: 'stitch',
     agent: [AGENT_STITCH_BODY],
     check: 'The concat of the body head, middle and tail.'
+  },
+  STITCH_VIDEO_UNKNOWN: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_ROUTES],
+    check: 'Whether the chosen end video is still in the video library of this computer.'
+  },
+  STITCH_DURATION_INVALID: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_ROUTES, 'packages/shared/src/stitcher.ts'],
+    check: 'The range the page sent: two whole minutes from 1 to 60, in order.'
+  },
+  STITCH_VIDEO_UNAVAILABLE: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_PIPELINE],
+    check: 'Why neither an own video nor the shared pool could be used and no picture was left.'
   }
 };
 
@@ -683,12 +698,18 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
   },
   'boot:started': {
     files: [AGENT_INDEX],
-    check: 'A boot record: compare with the failure time to see whether the local app restarted.'
+    check:
+      'A boot record: compare with the failure time to see whether the local app restarted. startReason=restart: the previous agent stopped by itself (crash, kill, exit 75) and the host brought it back; several in a row are a crash loop, paced by AgentRestart in the Windows host and the macOS launcher.'
   },
   'boot:login_item_changed': {
     files: ['apps/agent/src/login-item/service.ts', AGENT_INDEX],
     check:
-      'The person flipped «Запускати Soty під час входу» on the page: enabled is the choice, confirmed whether the host applied it within 6 s, status what the system says (blocked + task-manager = Task Manager → Startup apps; requires-approval = System Settings → Login Items). boot:started carries startReason (login, manual, update, install or unknown) and loginItem for every run; the native side is LoginItem in the Windows host and the macOS launcher.'
+      'The person flipped «Запускати Soty під час входу» on the page: enabled is the choice, confirmed whether the host applied it within 6 s, status what the system says (blocked + task-manager = Task Manager → Startup apps; requires-approval = System Settings → Login Items). boot:started carries startReason (login, manual, update, install, restart or unknown) and loginItem for every run; the native side is LoginItem in the Windows host and the macOS launcher.'
+  },
+  'boot:work_resumed': {
+    files: ['apps/agent/src/queue/crash-resume.ts', AGENT_INDEX],
+    check:
+      'After a crash the queues went on by themselves: how many files of each tool, and how many refused to start (their rows wait for a manual start). A file that was running when the agent died twice is left interrupted on purpose.'
   },
   'boot:tools_probed': {
     files: [AGENT_INDEX, AGENT_FFMPEG_TOOLS],

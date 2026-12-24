@@ -110,7 +110,8 @@ function scopeOf(control: Element): HTMLElement | null {
   return (
     document.querySelector<HTMLElement>(
       '.team-space-shell-body > [data-section-panel]:not([hidden])'
-    ) ?? document.querySelector<HTMLElement>('.page-viewport > main')
+    ) ??
+    document.querySelector<HTMLElement>('.page-viewport > main, .tool-pane:not([inert]) > main')
   );
 }
 
@@ -120,13 +121,15 @@ function scopeOf(control: Element): HTMLElement | null {
  * Both trees are still the same shape here; `prune` comes after.
  */
 function copyState(from: HTMLElement, to: HTMLElement): Array<() => void> {
-  const source = from.querySelectorAll<HTMLElement>('*');
-  const target = to.querySelectorAll<HTMLElement>('*');
+  // The part itself may be what scrolls: left out, its copy was drawn from the top under it.
+  const source = [from, ...from.querySelectorAll<HTMLElement>('*')];
+  const target = [to, ...to.querySelectorAll<HTMLElement>('*')];
   const count = Math.min(source.length, target.length);
   const scrolls: Array<() => void> = [];
-  for (let index = 0; index < count; index += 1) {
-    const a = source[index]!;
-    const b = target[index]!;
+  // From -1, the part itself: a list that scrolls in its own box was copied from its top.
+  for (let index = -1; index < count; index += 1) {
+    const a = source[index] ?? from;
+    const b = target[index] ?? to;
     const { scrollTop, scrollLeft } = a;
     if (scrollTop || scrollLeft)
       scrolls.push(() => {
@@ -222,6 +225,9 @@ function copyOf(
   copy.setAttribute('inert', '');
   copy.setAttribute('data-auto-ghost', '');
   copy.classList.add(...classes);
+  // A radio in the page joins every other of its name, and the browser lets one of them be on:
+  // a copy that kept the name took the choice away from the person who had just pressed it.
+  for (const radio of copy.querySelectorAll('input[type="radio"]')) radio.removeAttribute('name');
   // To the fraction of a pixel: `offsetTop` is rounded, and a copy a third of a pixel off its
   // original made every line of text under it step by one when it arrived and again when it
   // left — a jiggle on each press.
@@ -319,12 +325,25 @@ const LEAVE_REMOVE_MS = 600;
  * page that is unmounted — the copy is what is seen going. Call it while the
  * node is still in the page (a ref's cleanup is early enough).
  */
-export function leaveCopy(node: HTMLElement | null | undefined, className: string) {
+export function leaveCopy(
+  node: HTMLElement | null | undefined,
+  className: string,
+  /** `sheet`: a node fixed to the window leaves a copy too, placed from the window. */
+  { sheet = false }: { sheet?: boolean } = {}
+) {
   if (!node?.isConnected || !node.parentElement || still()) return;
   // A sheet fixed to the window is placed from the window, which a copy in the page is not.
-  if (getComputedStyle(node).position === 'fixed') return;
+  const fixed = getComputedStyle(node).position === 'fixed';
+  // Only the side panel asks for it.
+  if (fixed && !(import.meta.env.VITE_SIDE_PANEL && sheet)) return;
   const copy = copyOf(node, ['auto-leaving', className]);
   if (!copy) return;
+  if (import.meta.env.VITE_SIDE_PANEL && fixed) {
+    const rect = node.getBoundingClientRect();
+    copy.style.position = 'fixed';
+    copy.style.left = `${rect.left}px`;
+    copy.style.top = `${rect.top}px`;
+  }
   const scrolls = copyState(node, copy);
   node.after(copy);
   for (const scroll of scrolls) scroll();
@@ -416,6 +435,13 @@ function hold(
   };
   const anchor = copy.offsetParent;
   const check = () => {
+    // The page went and took the copy with it: nothing is left to fade, and in a test the
+    // window itself may be closed by now.
+    if (!copy.isConnected) {
+      timer = null;
+      remove();
+      return;
+    }
     const at = now();
     // The box the copy is placed from is another one now (a look that positions its frame):
     // the copy stands elsewhere than what it covers. A cut is better than a picture out of place.

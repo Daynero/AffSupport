@@ -1,7 +1,12 @@
 export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
 export * from './native-app-updates.js';
 export * from './login-item.js';
-export { STITCH_ERROR_CODES, type StitchErrorCode } from './stitch-errors.js';
+export {
+  STITCH_ERROR_CODES,
+  STITCH_FINAL_ERROR_CODES,
+  type StitchErrorCode,
+  type StitchFinalErrorCode
+} from './stitch-errors.js';
 export {
   SPACE_LIMIT_ERROR_CODES,
   SPACE_STORAGE_ERROR_CODES,
@@ -198,6 +203,11 @@ export interface ImageEmbeddingSettings {
   replaceExisting: boolean;
   finalDurationMode: FinalImageDurationMode;
   customFinalDurationSeconds: number;
+  /**
+   * The person's own "from–to" (whole minutes, in seconds). Only with `random-centered`, which
+   * without it stays the ±5 minute window; so an older app still draws something close.
+   */
+  finalDurationRangeSeconds?: readonly [number, number] | null;
   startDurationMode: StartImageDurationMode;
   customStartDurationMs: number;
   fitMode: ImageFitMode;
@@ -223,6 +233,8 @@ export interface JobImageEmbedding {
   finalDurationSeconds: number | null;
   /** Center point used by the launch screen's moving 10-minute random window. */
   finalDurationCenterSeconds?: number | null;
+  /** The custom range frozen with the job; absent unless `random-centered` has one. */
+  finalDurationRangeSeconds?: readonly [number, number] | null;
   fitMode: ImageFitMode;
   replaceExisting: boolean;
   /** Seconds removed from the source edges before the new images are embedded. */
@@ -398,6 +410,8 @@ export function imageEmbeddingKey(settings: JobImageEmbedding | null): string {
     settings.replaceExisting,
     settings.sourceTrimStartSeconds,
     settings.sourceTrimEndSeconds,
+    // Added only when set, so existing keys do not move.
+    ...(settings.finalDurationRangeSeconds ? [settings.finalDurationRangeSeconds] : []),
     // Only a video tail adds a member, so the key of every picture job is the one it always was.
     ...(settings.endKind === 'video' ? ['video'] : [])
   ]);
@@ -458,6 +472,11 @@ export function draftImageEmbedding(settings: ImageEmbeddingSettings): JobImageE
       hasEnd && settings.finalDurationMode === 'random-centered'
         ? settings.customFinalDurationSeconds
         : null,
+    ...(hasEnd &&
+    settings.finalDurationMode === 'random-centered' &&
+    settings.finalDurationRangeSeconds
+      ? { finalDurationRangeSeconds: settings.finalDurationRangeSeconds }
+      : {}),
     fitMode: settings.fitMode,
     replaceExisting: settings.replaceExisting,
     sourceTrimStartSeconds: 0,
@@ -468,9 +487,11 @@ export function draftImageEmbedding(settings: ImageEmbeddingSettings): JobImageE
 
 export function finalImageDurationRange(
   mode: Exclude<FinalImageDurationMode, 'custom'>,
-  centerSeconds = DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
+  centerSeconds = DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+  range?: readonly [number, number] | null
 ): readonly [number, number] {
   if (mode === 'random-centered') {
+    if (range) return range;
     const minimum = 60;
     const maximum = 60 * 60;
     const center = Math.min(maximum, Math.max(minimum, Math.round(centerSeconds / 60) * 60));
@@ -484,9 +505,10 @@ export function finalImageDurationRange(
 export function randomFinalImageDurationSeconds(
   mode: Exclude<FinalImageDurationMode, 'custom'>,
   random = Math.random,
-  centerSeconds = DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
+  centerSeconds = DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+  range?: readonly [number, number] | null
 ): number {
-  const [minimum, maximum] = finalImageDurationRange(mode, centerSeconds);
+  const [minimum, maximum] = finalImageDurationRange(mode, centerSeconds, range);
   return (
     minimum + Math.floor(Math.min(0.999999999, Math.max(0, random())) * (maximum - minimum + 1))
   );
@@ -499,7 +521,8 @@ export function estimatedFinalImageDurationSeconds(settings: JobImageEmbedding |
   if (settings.finalDurationMode === 'custom') return 0;
   const [minimum, maximum] = finalImageDurationRange(
     settings.finalDurationMode,
-    settings.finalDurationCenterSeconds ?? DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
+    settings.finalDurationCenterSeconds ?? DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+    settings.finalDurationRangeSeconds
   );
   return Math.round((minimum + maximum) / 2);
 }
@@ -894,6 +917,12 @@ export const AGENT_CAPABILITIES = [
    * offers that button on a stalled round only where this is advertised (2026-11-24).
    */
   'team-background-recovery-lost-handle',
+  /**
+   * This computer keeps background work for 50 spaces, not six (0905983d7). An older one that is
+   * full refuses the next space for good, so the page sets up only the space in front of the
+   * person there and leaves the others their places.
+   */
+  'team-background-recovery-many-spaces',
   'catalog-video-foreground-v1',
   /**
    * One connection carries every channel, instead of one connection per tool.
@@ -945,9 +974,18 @@ export const AGENT_CAPABILITIES = [
    * `options.tailVideos` on `/api/team/process` and in its background claims. The page sends
    * `tailVideo` with a variation request only where this is advertised.
    */
-  'restitch-tail-video-v1'
+  'restitch-tail-video-v1',
+  /**
+   * The local stitcher takes a final part of its own (`StitchFinalChoice`): a video instead of the
+   * picture, and a length of whole minutes, exact or drawn from a range. An older agent ignores the
+   * fields and holds a picture, so the page offers both only where this is advertised.
+   * The compressor's `finalDurationRangeSeconds` ships in the same app build and has no
+   * capability of its own: the page gates it on this one too.
+   */
+  'stitcher-end-video-v1'
 ] as const;
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];
+export const STITCHER_END_VIDEO_CAPABILITY = 'stitcher-end-video-v1' satisfies AgentCapability;
 
 /**
  * The closed set of things the agent's local diagnostics journal may speak about (031 FR-054).

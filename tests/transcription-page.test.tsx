@@ -193,6 +193,21 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/** The queue bar above the list; rows carry buttons with the same words. */
+const bar = () => within(document.querySelector<HTMLElement>('.batch-toolbar')!);
+const yellow = () => document.querySelector<HTMLElement>('.batch-toolbar .batch-primary');
+const NEWER_AND_OLDER =
+  'Транскрипція 1: newer.mp4\n' +
+  'Новіший текст.\n\n' +
+  'Транскрипція 2: older.mp4\n' +
+  'Старіший текст.';
+
+async function shown(jobs: TranscriptionJob[]) {
+  api.request.mockResolvedValue({ ...state, jobs });
+  render(<TranscriptionPage />);
+  await screen.findByRole('checkbox', { name: 'Вибрати все' });
+}
+
 describe('a drop on the transcription page', () => {
   const file = (name: string) => new File(['x'], name, { type: 'video/mp4', lastModified: 7 });
   const added = (name: string) => ({
@@ -204,7 +219,9 @@ describe('a drop on the transcription page', () => {
     render(<TranscriptionPage />);
     const zone = () => document.querySelector('.drop-zone')!;
     await waitFor(() => expect(zone().getAttribute('aria-disabled')).toBe('false'));
-    fireEvent.drop(zone(), { dataTransfer: { files: [file('one.mp4'), file('two.mp4')] } });
+    fireEvent.drop(zone(), {
+      dataTransfer: { files: [file('one.mp4'), file('two.mp4')], types: ['Files'], items: [] }
+    });
     await waitFor(() => expect(api.transcriptionUpload).toHaveBeenCalledTimes(1));
     await act(async () => {
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -239,35 +256,23 @@ describe('transcription page batch copy', () => {
   it('copies only finished original transcripts from the toolbar', async () => {
     render(<TranscriptionPage />);
 
-    const button = await screen.findByRole('button', { name: 'Копіювати завершені (2)' });
-    // The control belongs to the queue toolbar above the list, not below it.
-    expect(button.closest('.batch-toolbar')).not.toBeNull();
-    expect(document.querySelector('.transcription-list-actions')).toBeNull();
+    await screen.findByRole('checkbox', { name: 'Вибрати все' });
     expect(screen.getByText(/вашому комп’ютері/)).toBeTruthy();
-
-    fireEvent.click(button);
+    fireEvent.click(bar().getByRole('button', { name: 'Скопіювати всі (2)' }));
 
     await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-        'Транскрипція 1: newer.mp4\n' +
-          'Новіший текст.\n\n' +
-          'Транскрипція 2: older.mp4\n' +
-          'Старіший текст.'
-      )
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(NEWER_AND_OLDER)
     );
     expect(api.transcriptionDocument).toHaveBeenCalledTimes(2);
     expect(api.transcriptionDocument).not.toHaveBeenCalledWith('waiting');
     expect(api.transcriptionDocument).not.toHaveBeenCalledWith('silent');
   });
 
-  it('switches the copy scope and content through the dropdown', async () => {
+  it('copies the picked transcripts only', async () => {
     render(<TranscriptionPage />);
 
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Вибрати newer.mp4' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Параметри копіювання' }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Вибрані (1)' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Копіювати вибрані (1)' }));
+    fireEvent.click(bar().getByRole('button', { name: 'Скопіювати вибрані (1)' }));
 
     await waitFor(() =>
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
@@ -277,58 +282,114 @@ describe('transcription page batch copy', () => {
     expect(api.transcriptionDocument).toHaveBeenCalledTimes(1);
   });
 
-  it('disables copying an empty original transcript', async () => {
-    api.request.mockResolvedValue({
-      ...state,
-      jobs: [{ ...job('silent', 1, 'completed'), characters: 0 }]
-    });
-    render(<TranscriptionPage />);
-    const button = await screen.findByRole('button', { name: 'Копіювати завершені (0)' });
-    expect(button).toHaveProperty('disabled', true);
-    expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+  it('offers no batch copy when the only transcript is empty', async () => {
+    await shown([{ ...job('silent', 1, 'completed'), characters: 0 }]);
+    expect(bar().queryByRole('button', { name: /Скопіювати|Експортувати/ })).toBeNull();
+    expect(yellow()).toBeNull();
   });
 });
 
-describe('re-transcribing and stopping the queue', () => {
+describe('the one yellow button', () => {
+  it('starts what has not been started, and nothing else', async () => {
+    render(<TranscriptionPage />);
+    await screen.findByRole('checkbox', { name: 'Вибрати все' });
+
+    expect(yellow()!.textContent).toBe('Транскрибувати (1)');
+    fireEvent.click(yellow()!);
+    await waitFor(() => expect(api.transcriptionStart).toHaveBeenCalledWith(['waiting']));
+  });
+
+  it('transcribes the picked files, finished ones included, and lets go of them', async () => {
+    render(<TranscriptionPage />);
+
+    const box = await screen.findByRole('checkbox', { name: 'Вибрати newer.mp4' });
+    fireEvent.click(box);
+    fireEvent.click(bar().getByRole('button', { name: 'Транскрибувати (1)' }));
+
+    await waitFor(() => expect(api.transcriptionStart).toHaveBeenCalledWith(['newer']));
+    await waitFor(() => expect((box as HTMLInputElement).checked).toBe(false));
+  });
+
+  it('keeps the choice when the start is refused', async () => {
+    api.transcriptionStart.mockRejectedValue(new Error('TRANSCRIBE_FAILED'));
+    render(<TranscriptionPage />);
+
+    const box = await screen.findByRole('checkbox', { name: 'Вибрати newer.mp4' });
+    fireEvent.click(box);
+    fireEvent.click(bar().getByRole('button', { name: 'Транскрибувати (1)' }));
+
+    await waitFor(() => expect(api.transcriptionStart).toHaveBeenCalled());
+    expect((box as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('retries the failed ones, with the finished text still to copy', async () => {
+    await shown([job('newer', 2, 'completed'), job('broken', 1, 'failed')]);
+
+    expect(yellow()!.textContent).toBe('Повторити (1)');
+    expect(bar().getByRole('button', { name: 'Скопіювати всі (1)' })).toBeTruthy();
+    fireEvent.click(yellow()!);
+    await waitFor(() => expect(api.transcriptionStart).toHaveBeenCalledWith(['broken']));
+  });
+
+  it('copies everything once all is done, with the export beside it', async () => {
+    await shown([job('older', 1, 'completed'), job('newer', 2, 'completed')]);
+
+    expect(yellow()!.textContent).toBe('Скопіювати всі (2)');
+    expect(bar().getByRole('button', { name: 'Експортувати' })).toBeTruthy();
+    expect(bar().queryByRole('button', { name: 'Зупинити' })).toBeNull();
+  });
+
+  it('pauses and stops while something runs, and finished text stays within reach', async () => {
+    await shown([
+      job('newer', 2, 'completed'),
+      job('running', 6, 'processing'),
+      job('waiting', 7, 'queued')
+    ]);
+
+    expect(yellow()!.textContent).toBe('Пауза');
+    expect(bar().getByRole('button', { name: 'Скопіювати всі (1)' })).toBeTruthy();
+    fireEvent.click(bar().getByRole('button', { name: 'Зупинити' }));
+    await waitFor(() => expect(api.transcriptionCancelAll).toHaveBeenCalled());
+  });
+
   it('transcribes a finished file again from its row', async () => {
     render(<TranscriptionPage />);
 
     const rows = await screen.findAllByRole('article');
-    const repeat = within(rows[0]).getByRole('button', { name: 'Транскрибувати знову' });
-    fireEvent.click(repeat);
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Транскрибувати знову' }));
 
     await waitFor(() => expect(api.transcriptionStart).toHaveBeenCalledWith(['silent']));
   });
+});
 
-  it('transcribes the selected files, finished ones included', async () => {
-    render(<TranscriptionPage />);
-
-    const selected = await screen.findByRole('checkbox', { name: 'Вибрати newer.mp4' });
-    fireEvent.click(selected);
-
-    // The primary action names the selection and how many of it can run; there is no
-    // separate "1 selected" line, the button is the count.
-    fireEvent.click(screen.getByRole('button', { name: 'Транскрибувати вибрані (1)' }));
-
-    await waitFor(() => expect(api.transcriptionStart).toHaveBeenCalledWith(['newer']));
-  });
-
-  it('offers Stop all only while something is running and stops the whole queue', async () => {
-    render(<TranscriptionPage />);
-
-    await screen.findByRole('button', { name: 'Транскрибувати все' });
-    expect(screen.queryByRole('button', { name: 'Зупинити все' })).toBeNull();
-
-    cleanup();
-    api.request.mockResolvedValue({
-      ...state,
-      running: true,
-      jobs: [job('running', 6, 'processing'), job('waiting', 7, 'queued')]
+describe('exporting the queue', () => {
+  it('saves every finished transcript into one text file', async () => {
+    const saved: Array<{ name: string; blob: Blob }> = [];
+    let blob: Blob | null = null;
+    URL.createObjectURL = vi.fn((value: Blob | MediaSource) => {
+      blob = value as Blob;
+      return 'blob:batch';
     });
-    render(<TranscriptionPage />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Зупинити все' }));
-    await waitFor(() => expect(api.transcriptionCancelAll).toHaveBeenCalled());
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      saved.push({ name: this.download, blob: blob! });
+    });
+    try {
+      await shown([job('older', 1, 'completed'), job('newer', 2, 'completed')]);
+      fireEvent.click(bar().getByRole('button', { name: 'Експортувати' }));
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0]!.name).toBe('Транскрипції.txt');
+      const text = await new Promise<string>(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsText(saved[0]!.blob);
+      });
+      expect(text).toBe(NEWER_AND_OLDER);
+    } finally {
+      click.mockRestore();
+    }
   });
 });
 
@@ -402,7 +463,7 @@ describe('losing and recovering the link (032)', () => {
     await screen.findByRole('checkbox', { name: 'Вибрати все' });
     expect(api.request).toHaveBeenCalledTimes(1);
     const zone = () =>
-      screen.getByRole('button', { name: 'Перетягніть аудіо чи відео сюди або виберіть файли' });
+      screen.getByRole('button', { name: /^Додати ще\. Перетягніть аудіо чи відео сюди/ });
     expect(zone().getAttribute('aria-disabled')).toBe('false');
 
     agent.connection = 'disconnected';

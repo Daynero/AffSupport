@@ -8,7 +8,11 @@ import type {
   SpaceStorageSummary
 } from '@video-compressor/shared';
 import { spaceStorageLevel } from '@video-compressor/shared';
-import { clearSpaceStorageCaches, rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import {
+  clearSpaceStorageCaches,
+  rememberSpaceBackend,
+  spaceStorageApi
+} from '../apps/web/src/api/space-storage';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { publishSpaceStorageSignal } from '../apps/web/src/team/storage/spaceSignals';
 import {
@@ -92,6 +96,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   clearSpaceStorageCaches();
   clearSpaceStorageReads();
   localStorage.clear();
@@ -187,9 +192,8 @@ describe('StorageItemsList', () => {
         trashed: false
       });
       fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }));
-      const move = await screen.findAllByRole('button', { name: 'Move to trash' });
-      expect(move).toHaveLength(2);
-      fireEvent.click(move[move.length - 1]!);
+      // A file of an R2 space is asked in the one delete window (20270221110000).
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
       await waitFor(() =>
         expect(client.mutate).toHaveBeenCalledWith({
           teamId: TEAM,
@@ -200,7 +204,9 @@ describe('StorageItemsList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
       const confirm = await screen.findAllByRole('button', { name: 'Delete forever' });
       fireEvent.click(confirm[confirm.length - 1]!);
-      await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [item(2).id]));
+      await waitFor(() =>
+        expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [item(2).id], [item(2).id])
+      );
     }
   );
 
@@ -241,7 +247,7 @@ describe('StorageItemsList', () => {
     expect(numbers.textContent).toContain('Takes1.66 KB');
     expect(numbers.textContent).toContain('Shared with other catalogs — stays1.46 KB');
     expect(numbers.textContent).toContain('Deleting frees200 B');
-    expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move to trash' })).toBeTruthy();
     cleanup();
     render(
       <ToastProvider>
@@ -258,9 +264,24 @@ describe('StorageItemsList', () => {
     expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull();
   });
 
+  it('marks a catalog that already lies in the trash, under «Catalogs»', async () => {
+    const client = itemsClient(() => ({
+      category: 'catalogs',
+      items: [item(1, { kind: 'catalog', name: 'Catalog one', trashed: true })],
+      total: 1,
+      nextCursor: null
+    }));
+    render(
+      <ToastProvider>
+        <StorageItemsList teamId={TEAM} category="catalogs" revision={1} client={client} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('In the trash')).toBeTruthy();
+  });
+
   // 057 T124: the owner frees space from the list itself (US9.2, US10).
   it(
-    'deletes a catalog at once and for good, saying what it frees in words a person reads (owner 2026-12-05)',
+    'asks about a catalog in the one window, and names what erasing a trashed video takes along',
     { timeout: 30_000 },
     async () => {
       const onChanged = vi.fn();
@@ -271,12 +292,14 @@ describe('StorageItemsList', () => {
         sharedBytes: 1500n,
         freedBytes: 200n
       });
-      const trashed = item(2, {
-        kind: 'catalog',
-        name: 'Old catalog',
-        trashed: true,
-        sharedBytes: 0n
-      });
+      const trashed = item(2, { name: 'Old.mp4', trashed: true, sharedBytes: 0n });
+      vi.spyOn(spaceStorageApi, 'deletionEffect').mockImplementation(async (_team, ids) => ({
+        leaving: [],
+        standing: [],
+        waiting: ids?.includes(trashed.id!)
+          ? [{ id: '7c000000-0000-4000-8000-000000000009', name: 'Summer sale' }]
+          : []
+      }));
       const library = item(3, {
         kind: 'library',
         id: null,
@@ -303,26 +326,20 @@ describe('StorageItemsList', () => {
         </ToastProvider>
       );
       await waitFor(() => expect(document.querySelectorAll('.space-storage-row')).toHaveLength(3));
+      const rowOf = (name: string) =>
+        [...document.querySelectorAll<HTMLElement>('.space-storage-row')].find(row =>
+          row.textContent?.includes(name)
+        )!;
       // The shared library only shows what it holds.
       const libraryRow = document.querySelector('.space-storage-row[data-kind="library"]')!;
       expect(libraryRow.querySelectorAll('button')).toHaveLength(0);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete catalog' }));
+      fireEvent.click(within(rowOf('Catalog one')).getByRole('button', { name: 'Move to trash' }));
       const dialog = await screen.findByRole('dialog');
-      expect(dialog.textContent).toContain('Delete catalog “Catalog one” forever?');
-      expect(dialog.textContent).toContain('deleted for good');
-      expect(dialog.textContent).toContain('The original video stays in the space.');
-      expect(dialog.textContent).toContain('Frees 200 B.');
-      // What stays is said in words: megabytes of «shared» told a person nothing.
-      expect(dialog.textContent).toContain(
-        'Library pictures and whatever other catalogs use stay.'
-      );
-      expect(dialog.textContent).not.toContain('1.46 KB');
-      expect(dialog.textContent).not.toMatch(/trash|30 days/iu);
+      expect(dialog.textContent).toContain('Delete “Catalog one”?');
+      expect(dialog.textContent).toContain('It stays in the trash for 7 days.');
       expect(dialog.textContent).not.toMatch(/Google|Drive/u);
-      const dialogButtons = within(dialog).getAllByRole('button', { name: 'Delete forever' });
-      fireEvent.click(dialogButtons[dialogButtons.length - 1]!);
-      // No waiting in the trash: trashed and purged in one go.
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
       await waitFor(() =>
         expect(client.mutate).toHaveBeenCalledWith({
           teamId: TEAM,
@@ -330,19 +347,24 @@ describe('StorageItemsList', () => {
           materialIds: [catalog.id]
         })
       );
-      await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [catalog.id]));
       await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+      // It waits in the trash: nothing erases it behind the person's back.
+      expect(client.emptyTrash).not.toHaveBeenCalled();
 
-      // A catalog that was already in the trash asks the same question, without a «shared» line
-      // when nothing of it is shared.
-      const rowForever = await screen.findAllByRole('button', { name: 'Delete forever' });
-      fireEvent.click(rowForever[0]!);
+      fireEvent.click(within(rowOf('Old.mp4')).getByRole('button', { name: 'Delete forever' }));
       const second = await screen.findByRole('dialog');
-      expect(second.textContent).toContain('Delete catalog “Old catalog” forever?');
-      expect(second.textContent).not.toContain('Library pictures');
+      expect(second.textContent).toContain('Delete “Old.mp4” forever?');
+      await waitFor(() => expect(second.textContent).toContain('Summer sale'));
+      expect(client.emptyTrash).not.toHaveBeenCalled();
       const forever = within(second).getAllByRole('button', { name: 'Delete forever' });
       fireEvent.click(forever[forever.length - 1]!);
-      await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [trashed.id]));
+      await waitFor(() =>
+        expect(client.emptyTrash).toHaveBeenCalledWith(
+          TEAM,
+          [trashed.id],
+          ['7c000000-0000-4000-8000-000000000009', trashed.id]
+        )
+      );
       await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
       expect(client.mutate).toHaveBeenCalledTimes(1);
     }
@@ -376,6 +398,8 @@ describe('StorageItemsList', () => {
         />
       </ToastProvider>
     );
+    // Emptying asks what goes along (№ 12); nothing does here.
+    vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
     fireEvent.click(await screen.findByRole('button', { name: 'Empty trash' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('Empty the trash?');
@@ -509,8 +533,7 @@ describe('StorageMeterPanel', () => {
     );
     expect(await screen.findByText('Used 1.86 GB of 9.31 GB')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }));
-    const confirm = await screen.findAllByRole('button', { name: 'Move to trash' });
-    fireEvent.click(confirm[confirm.length - 1]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     // No signal was published: the list told the scale itself.
     expect(await screen.findByText('Used 954 MB of 9.31 GB')).toBeTruthy();
   });

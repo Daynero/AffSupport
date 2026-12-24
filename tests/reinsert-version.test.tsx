@@ -747,6 +747,11 @@ describe('the run in the space', () => {
     const making = makeReinsertVersion(input({ onStage: stage => stages.push(stage) })).finally(
       () => (settled = true)
     );
+    // Up to the first handing over the maker works in real time, longer on a busy machine: the clock
+    // below must not run out before it.
+    const deadline = performance.now() + 10_000;
+    while (!mocks.handOver.mock.calls.length && performance.now() < deadline)
+      await new Promise(resolve => setImmediate(resolve));
     // The space is asked every six seconds until it says the run ended.
     for (let polls = 0; polls < 5 && !settled; polls += 1) {
       await vi.advanceTimersByTimeAsync(6_000);
@@ -772,7 +777,7 @@ describe('the same run as the editor’s', () => {
     const base = blankDoc('none');
     const montage = {
       editAll: vi.fn(),
-      settle: vi.fn(),
+      settleAll: vi.fn(),
       snapshot: () => replaced.at(-1) ?? [base],
       replace: (docs: MontageDoc[]) => void replaced.push(docs)
     };

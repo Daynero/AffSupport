@@ -16,6 +16,7 @@ import {
   encodingFromSettings,
   defaultImageEmbeddingSettings,
   draftImageEmbedding,
+  parseFinalDurationRange,
   COMPRESSION_ERROR_CODES,
   ESTIMATE_ERROR_CODES,
   RESTITCH_TAIL_VIDEO_EXTENSIONS,
@@ -60,7 +61,14 @@ export function defaultStatePath() {
   return process.env.AGENT_STATE_PATH ?? path.join(applicationSupportRoot(), 'state.json');
 }
 
-export async function loadState(file = defaultStatePath()): Promise<PersistedState> {
+/**
+ * `awaited` are the jobs that go on after a crash: they stay in the list even when their source
+ * cannot be reached, because the drive it is on may only be late (crash-resume.ts).
+ */
+export async function loadState(
+  file = defaultStatePath(),
+  awaited: readonly string[] = []
+): Promise<PersistedState> {
   try {
     const data = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
     const settings = migrateSettings(data.settings);
@@ -74,7 +82,7 @@ export async function loadState(file = defaultStatePath()): Promise<PersistedSta
           try {
             await access(pathToCheck);
           } catch {
-            return null;
+            return job.status !== 'completed' && awaited.includes(job.id) ? job : null;
           }
           // A2(ii). A record still saying `processing` is one whose agent died mid-encode:
           // nothing got the chance to clean up, so a truncated file is sitting next to the
@@ -369,6 +377,10 @@ function migrateImageEmbeddingSettings(value: unknown): ImageEmbeddingSettings {
   if (!value || typeof value !== 'object') return defaults;
   const raw = value as Record<string, unknown>;
   const duration = Number(raw.customFinalDurationSeconds);
+  const range =
+    raw.finalDurationMode === 'random-centered'
+      ? parseFinalDurationRange(raw.finalDurationRangeSeconds)
+      : null;
   return {
     enabled: raw.enabled === true,
     selectedStartImageId:
@@ -399,6 +411,7 @@ function migrateImageEmbeddingSettings(value: unknown): ImageEmbeddingSettings {
       duration <= MAX_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
         ? duration
         : DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+    ...(range ? { finalDurationRangeSeconds: range } : {}),
     startDurationMode:
       raw.startDurationMode === 'ms-2' ||
       raw.startDurationMode === 'ms-5' ||
@@ -455,6 +468,9 @@ function migrateJobImageEmbedding(value: unknown): JobImageEmbedding | null {
       (endImage || videoTail) && settings.finalDurationMode === 'random-centered'
         ? settings.customFinalDurationSeconds
         : null,
+    ...((endImage || videoTail) && settings.finalDurationRangeSeconds
+      ? { finalDurationRangeSeconds: settings.finalDurationRangeSeconds }
+      : {}),
     fitMode: settings.fitMode,
     replaceExisting: raw.replaceExisting === true,
     sourceTrimStartSeconds: nonNegativeNumber(raw.sourceTrimStartSeconds),

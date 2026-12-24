@@ -27,13 +27,37 @@ vi.mock('../apps/web/src/team/tasks/TaskSpace', async importOriginal => {
   return actual;
 });
 
+// The assistant is off in the product (no videos yet).
+const assistantUi = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/assistant-flag', () => ({
+  get ASSISTANT_UI_ENABLED() {
+    return assistantUi.on;
+  }
+}));
+
+// Counts the widget's chunk being asked for: a hidden assistant must not load at all.
+const widgetChunk = vi.hoisted(() => ({ asked: 0 }));
+vi.mock('../apps/web/src/team/assistant/AssistantWidget', () => {
+  widgetChunk.asked += 1;
+  return { AssistantWidget: () => <div data-testid="assistant-widget" /> };
+});
+
+// The landing editor's page (097), stood in for: what is held here is its tab.
+vi.mock('../apps/web/src/landing-editor/LandingEditorPage', () => ({
+  default: ({ teamId }: { teamId: string }) => (
+    <input aria-label="open landing" defaultValue={teamId} />
+  )
+}));
+
 const STORAGE_KEY = 'wishly.active-team.v1';
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
   window.history.replaceState(null, '', '/');
+  assistantUi.on = false;
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 function renderEnteredSpace(client: ReturnType<typeof makeClient>, teamId: string) {
@@ -46,6 +70,24 @@ function renderEnteredSpace(client: ReturnType<typeof makeClient>, teamId: strin
 }
 
 describe('content-first workspace shell', () => {
+  // First in the file: the widget's module is asked for once per file, so «never» is read here.
+  it('neither draws nor loads the assistant while it is hidden, and draws it when on', async () => {
+    const team = makeTeam();
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([team]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    renderEnteredSpace(client, team.id);
+    expect(await screen.findByText('This folder is empty.')).toBeTruthy();
+    expect(screen.queryByTestId('assistant-widget')).toBeNull();
+    expect(widgetChunk.asked).toBe(0);
+    cleanup();
+
+    assistantUi.on = true;
+    renderEnteredSpace(client, team.id);
+    expect(await screen.findByTestId('assistant-widget')).toBeTruthy();
+  }, 15_000);
+
   // Functional navigation includes cold lazy-module startup; product latency is measured separately.
   it('opens an empty space with no filters and no side panels, management behind settings', async () => {
     const team = makeTeam();
@@ -186,4 +228,33 @@ describe('content-first workspace shell', () => {
       timeout: 5_000
     });
   }, 20_000);
+
+  // Last in the file: it asks for the tasks chunk, which the test above has to be first to do.
+  it('has the landing editor as a tab only in a build with it, and keeps it open (097)', async () => {
+    const team = makeTeam();
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([team]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+    expect(await screen.findByRole('link', { name: /^Tasks/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Landing editor' })).toBeNull();
+    cleanup();
+
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    renderEnteredSpace(client, team.id);
+    await user.click(await screen.findByRole('link', { name: 'Landing editor' }));
+    const open = await screen.findByRole('textbox', { name: 'open landing' });
+    expect(window.location.pathname).toBe(`/team/${team.id}/landing-editor`);
+    expect((open as HTMLInputElement).value).toBe(team.id);
+
+    await user.click(screen.getByRole('link', { name: /^Tasks/ }));
+    await waitFor(() =>
+      expect(open.closest<HTMLElement>('[data-section-panel]')!.hidden).toBe(true)
+    );
+    await user.click(screen.getByRole('link', { name: 'Landing editor' }));
+    // The same field, not a new one: what was open in it is still open.
+    expect(screen.getByRole('textbox', { name: 'open landing' })).toBe(open);
+  }, 15_000);
 });

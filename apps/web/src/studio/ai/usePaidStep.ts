@@ -27,6 +27,8 @@ export interface PaidRun<Result> extends PaidJob {
    * the step itself.
    */
   failed?(): void;
+  /** The server counts another price than the button showed: nothing was charged or made. */
+  repriced?(price: number): void;
 }
 
 export interface PaidStepHandle {
@@ -79,6 +81,8 @@ export function usePaidStep(action: StudioAction, flow: string): PaidStepHandle 
           void refreshCredits();
           job.failed?.();
           const details = (caught as { details?: Record<string, unknown> } | null)?.details;
+          if (teamErrorCodeOf(caught) === 'PRICE_CHANGED' && typeof details?.price === 'number')
+            job.repriced?.(details.price);
           const { copy, freshKey } = paidFailure(teamErrorCodeOf(caught), details);
           trace(details?.refunded ? 'refunded' : 'uncertain', 'failed');
           if (freshKey) salt.current = crypto.randomUUID();

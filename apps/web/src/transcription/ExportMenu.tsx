@@ -62,7 +62,10 @@ export function ExportMenu({
       <Button
         variant="secondary"
         className="transcription-export-action"
+        size={compact ? 'sm' : undefined}
+        square={compact}
         title={t('transcriptionExport')}
+        aria-label={t('transcriptionExport')}
         loading={busy}
         disabled={disabled}
         onClick={() => onExport('txt', 'transcript')}
@@ -74,6 +77,7 @@ export function ExportMenu({
         ref={toggle}
         variant="secondary"
         className="transcription-export-toggle"
+        size={compact ? 'sm' : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t('transcriptionExportOptions')}

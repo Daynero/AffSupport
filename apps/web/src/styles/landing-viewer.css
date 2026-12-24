@@ -222,6 +222,8 @@
 .lv-btn {
   display: inline-flex;
   height: var(--lv-control-h);
+  /* The page's own floor for a button (44px) is taller than a frame of them. */
+  min-height: 0;
   min-width: var(--lv-control-h);
   flex: 0 0 auto;
   align-items: center;
@@ -1040,33 +1042,6 @@
   color: inherit;
 }
 
-/* Drop overlay while a folder is dragged over the open viewer. */
-.lv-drop-overlay {
-  position: fixed;
-  z-index: var(--layer-fullbleed);
-  inset: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 8px;
-  border: 2px dashed var(--honey-400);
-  border-radius: var(--radius-xl);
-  color: var(--honey-400);
-  background: color-mix(in oklab, var(--honey-800) 55%, var(--color-bg));
-  backdrop-filter: blur(10px);
-  pointer-events: none;
-}
-
-.lv-drop-overlay > strong {
-  font-size: var(--text-8xl);
-}
-
-.lv-drop-overlay > span {
-  color: var(--color-text);
-  opacity: 0.8;
-}
-
 /* Loading ------------------------------------------------------------------ */
 
 .lv-loading {
@@ -1099,7 +1074,8 @@
   }
 
   .lv-sidebar {
-    position: fixed;
+    position: absolute;
+    grid-area: auto;
     z-index: var(--layer-header);
     top: var(--lv-toolbar-h);
     bottom: 0;
@@ -1111,7 +1087,8 @@
   /* The tree is a sheet over the page here; the page behind it dims and a tap on it closes
      the sheet, as a sheet should. */
   .lv-viewer:not(.sidebar-collapsed) .lv-scrim {
-    position: fixed;
+    position: absolute;
+    grid-area: auto;
     z-index: var(--layer-sticky);
     inset: var(--lv-toolbar-h) 0 0;
     display: block;

@@ -25,6 +25,8 @@ export interface PaidJob {
   body: Readonly<Record<string, unknown>>;
   /** What it is asked about: the same request about another video is another job. Not sent. */
   about: unknown;
+  /** Sent with the job and no part of its key: where it is asked from, not what. */
+  beside?: Readonly<Record<string, unknown>>;
 }
 
 /** What every paid function answers with, the result itself beside it. */
@@ -57,6 +59,7 @@ export async function askPaid(job: PaidJob, salt = ''): Promise<PaidAnswer> {
     job.fn,
     {
       ...job.body,
+      ...job.beside,
       jobKey: await paidJobKey(job, salt),
       expectedPrice: job.price,
       priceVersion: AI_PRICE_VERSION

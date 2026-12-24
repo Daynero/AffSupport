@@ -6,7 +6,8 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Trash2, Wrench } from 'lucide-react';
 import type { AssistantCard } from '@video-compressor/shared';
-import { Button } from '../../components/ui/index.js';
+import { Button, Collapse } from '../../components/ui/index.js';
+import { leavingSentence, useDeletionEffect, usePressAfterNames } from '../deletionEffect';
 import { ICON_STROKE } from '../../components/icons.js';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { spaceOnR2 } from '../storage/spaceSignals';
@@ -358,6 +359,7 @@ export function ToolReviewCard({
   const tool = String(payload.tool ?? '');
   const items =
     (payload.items as Array<{
+      id?: unknown;
       label: string;
       from?: string | null;
       to?: string | null;
@@ -378,6 +380,19 @@ export function ToolReviewCard({
   const danger = payload.danger === true;
   const done = card.state === 'confirmed';
   const dismissed = card.state === 'stale' || card.state === 'undone';
+  // A delete in an R2 space takes catalogs along: the card names them as the delete window does.
+  const trashed =
+    onR2 && !done && !dismissed && (tool === 'trash_materials' || tool === 'trash_catalogs')
+      ? items.flatMap(item => (typeof item.id === 'string' ? [item.id] : []))
+      : [];
+  const { effect, pending: reading } = useDeletionEffect(team?.activeTeamId ?? '', trashed);
+  const along = leavingSentence(t, effect, trashed);
+  const press = usePressAfterNames({
+    choice: trashed.join('\n'),
+    pending: trashed.length > 0 && reading,
+    along,
+    run: onRun
+  });
   const active = items.filter(item => !item.exists && !item.unchanged);
   const money = tool === 'set_finance';
   const show = (value: string | null | undefined) =>
@@ -506,6 +521,13 @@ export function ToolReviewCard({
             {t('assistantToolTrashFolders', { count: payload.folderCount })}
           </p>
         )}
+      {trashed.length > 0 && (
+        <Collapse open={Boolean(along)}>
+          <p className="assistant-note" aria-live="polite">
+            {along}
+          </p>
+        </Collapse>
+      )}
       {danger && !done && !dismissed && (
         <p className="assistant-note">
           {t(
@@ -532,10 +554,10 @@ export function ToolReviewCard({
               size="sm"
               variant={danger ? 'soft' : 'primary'}
               color={danger ? 'error' : undefined}
-              loading={pending}
+              loading={pending || press.waiting}
               disabled={disabled}
               leading={danger ? <Trash2 size={16} strokeWidth={ICON_STROKE} /> : undefined}
-              onClick={onRun}
+              onClick={press.press}
             >
               {t(REVIEW_GO[tool] ?? 'assistantToolGoApply', { count: active.length })}
             </Button>

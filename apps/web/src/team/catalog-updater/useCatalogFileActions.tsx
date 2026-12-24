@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import type { CatalogRegistryRow } from '../../api/team';
-import { isR2Space } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useOptionalAgent } from '../../AgentContext';
@@ -98,11 +97,6 @@ export function useCatalogFileActions({
       setForgetting(false);
     }
   };
-  /*
-   * In a space on Soty storage a catalog does not wait in the trash: it is deleted at once and
-   * for good (owner, 2026-12-05). The item says what it does, and asks first.
-   */
-  const foreverDelete = isR2Space(teamId) && !detached;
   const feed = useCatalogFeedSpace(teamId);
   const addToTask = useOptionalAddToTask();
 
@@ -122,7 +116,8 @@ export function useCatalogFileActions({
     // 057: an R2 space has no Drive connection; Soty storage is always there.
     storageConnected: space?.connectionState === 'connected' || space?.storageBackend === 'r2',
     restitchConfigured: true,
-    catalogSettingsReady: true
+    catalogSettingsReady: true,
+    copiesCatalogAddress: true
   };
   const host = useMaterialActionHost({
     teamId,
@@ -134,7 +129,6 @@ export function useCatalogFileActions({
     replaceMaterialId: row.catalogId,
     onChanged,
     onTrashStarted,
-    spaceCatalog: foreverDelete,
     // «Copy link» on a catalog is the catalog's address, not the file's own link.
     catalogAddress: { url: row.sheetUrl, feed }
   });

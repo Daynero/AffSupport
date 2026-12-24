@@ -104,6 +104,7 @@ import { buildTeamRoute } from '../team/routes';
 import { useOptionalTeam } from '../team/TeamContext';
 import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
 import { SettingsSection } from '../team/workspace/SettingsSection';
+import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 
 /**
  * 094 — the switch brings the guide's store and its calls with it, so it arrives with the
@@ -188,9 +189,18 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
   const invitationClient = useMemo<InvitationListClient>(() => {
     let listing: ReturnType<typeof teamApi.listMyInvitations> | null = null;
     return {
-      listMyInvitations: () => (listing ??= teamApi.listMyInvitations()),
-      acceptInvitation: (id, token) => teamApi.acceptInvitation(id, token),
-      declineInvitation: (id, token) => teamApi.declineInvitation(id, token)
+      // A failed read is not kept: the list offers to read again.
+      listMyInvitations: options => {
+        if (options?.fresh) listing = null;
+        return (listing ??= teamApi.listMyInvitations().catch((cause: unknown) => {
+          listing = null;
+          throw cause;
+        }));
+      },
+      acceptInvitation: id => teamApi.acceptInvitation(id),
+      declineInvitation: id => teamApi.declineInvitation(id),
+      readLinkedInvitation: id => teamApi.readLinkedInvitation(id),
+      listTeams: () => teamApi.listTeams()
     };
   }, []);
 
@@ -218,24 +228,24 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
 
   return (
     <>
-      {showInvitations && (
-        <Card
-          as="section"
-          role="section"
-          className="team-panel settings-section account-invitations"
-          aria-labelledby="invitation-inbox-heading"
-        >
-          <ToastProvider>
+      {/* Around the card, not in it: the last answer takes the card away, and its toast stays. */}
+      <ToastProvider>
+        {showInvitations && (
+          <Card
+            as="section"
+            role="section"
+            className="team-panel settings-section account-invitations"
+            aria-labelledby="invitation-inbox-heading"
+          >
             <InvitationList
               client={invitationClient}
               headingId="invitation-inbox-heading"
               linkedInvitationId={linkedInvitationId}
-              linkedToken={linked?.get('invite') ?? undefined}
               onAnswered={() => setPending(count => (count === null ? count : count - 1))}
             />
-          </ToastProvider>
-        </Card>
-      )}
+          </Card>
+        )}
+      </ToastProvider>
       <ProfileSection profile={profile} provider={provider} />
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
@@ -425,6 +435,8 @@ function ProfileSection({ profile, provider }: { profile: Profile; provider: str
 function AppearanceSection() {
   const { t } = useI18n();
   const holiday = useHolidayEnabled();
+  // Outside a holiday, with the guides hidden, there is nothing to switch: no empty section.
+  if (!KNOWLEDGE_UI_ENABLED && !holiday.holiday) return null;
   return (
     <SettingsSection
       icon={Palette}
@@ -434,25 +446,27 @@ function AppearanceSection() {
       className="account-appearance"
     >
       {/* The same row as the holiday's: the word and its mark on the left, the switch on the right. */}
-      <div className="account-preference">
-        <span className="account-preference-label" id="account-knowledge-guides-label">
-          <CirclePlay size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          {t('knowledgeGuidesSwitch')}
-        </span>
-        <Suspense
-          fallback={
-            <Switch
-              size="sm"
-              aria-labelledby="account-knowledge-guides-label"
-              checked
-              disabled
-              onChange={() => undefined}
-            />
-          }
-        >
-          <KnowledgeGuidesSwitch aria-labelledby="account-knowledge-guides-label" />
-        </Suspense>
-      </div>
+      {KNOWLEDGE_UI_ENABLED && (
+        <div className="account-preference">
+          <span className="account-preference-label" id="account-knowledge-guides-label">
+            <CirclePlay size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t('knowledgeGuidesSwitch')}
+          </span>
+          <Suspense
+            fallback={
+              <Switch
+                size="sm"
+                aria-labelledby="account-knowledge-guides-label"
+                checked
+                disabled
+                onChange={() => undefined}
+              />
+            }
+          >
+            <KnowledgeGuidesSwitch aria-labelledby="account-knowledge-guides-label" />
+          </Suspense>
+        </div>
+      )}
       {/* Only in a holiday's season: outside it there is nothing to switch. */}
       {holiday.holiday && (
         <div className="account-preference">

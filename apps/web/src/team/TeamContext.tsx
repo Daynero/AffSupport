@@ -141,9 +141,16 @@ export function TeamProvider({
       .map(team => [team.id, team.permissions])
       .sort((left, right) => String(left[0]).localeCompare(String(right[0])))
   ]);
-  setPrivateCacheScope(actor, privateAccessScope);
+  // Without the revision: a signal about members alone must not rebuild an open form of a space.
+  const spacesAccess = Object.fromEntries(
+    teams.map(team => [
+      team.id,
+      JSON.stringify([client ? privateClientId(client) : null, team.permissions])
+    ])
+  );
+  setPrivateCacheScope(actor, privateAccessScope, spacesAccess);
   useEffect(() => {
-    setPrivateCacheScope(actor, privateAccessScope);
+    setPrivateCacheScope(actor, privateAccessScope, spacesAccess);
     const epoch = privateCacheEpoch();
     return () => {
       if (privateCacheEpoch() === epoch) setPrivateCacheScope(null, '');
@@ -214,6 +221,9 @@ export function TeamProvider({
   }, [setActiveTeamId]);
 
   const replaceTeams = useCallback((nextTeams: TeamContextSnapshot[]) => {
+    // A read still on its way was asked before this and would put the old list back.
+    teamsReadGeneration.current += 1;
+    setLoadingTeams(false);
     setTeams(nextTeams);
   }, []);
 

@@ -3,7 +3,13 @@ import { flushSync } from 'react-dom';
 import { dropAutoGhost } from './auto-crossfade';
 import { fetchPendingSince } from './fetch-activity';
 import { isLiteMotion, reportAnimatedTransition } from './motion-quality';
-import { motionBetween, screenOf, type MotionKind, type ScreenKind } from './motion-registry';
+import {
+  motionBetween,
+  screenOf,
+  toolTabIndex,
+  type MotionKind,
+  type ScreenKind
+} from './motion-registry';
 import {
   beginNavigationAttempt,
   type NavHistory,
@@ -110,6 +116,8 @@ let routeTransitionActive = false;
 let activeTransition: ViewTransition | null = null;
 let transitionSeq = 0;
 let navigationSeq = 0;
+/** The move that still waits for its screen's code, while it can be called off. */
+let waiting: { attempt: NavigationAttempt | null } | null = null;
 let lastCommitAt = Number.NEGATIVE_INFINITY;
 let fallbackEnterTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -148,6 +156,24 @@ function now(): number {
 export type ScrollPlaceOf = (route: string) => string | null;
 let scrollPlaceOf: ScrollPlaceOf | null = null;
 const placeScrolls = new Map<string, number>();
+
+/** Between the tools' tabs each tool is a place of its own: it comes back where it was left. */
+function toolPlace(route: string): string | null {
+  const index = toolTabIndex(route);
+  return index === -1 ? null : `tool:${index}`;
+}
+
+/** Tools kept mounted by the tabs are gone once the strip is left, and so is where they stood. */
+function forgetToolPlaces() {
+  for (const place of [...placeScrolls.keys()])
+    if (place.startsWith('tool:')) placeScrolls.delete(place);
+}
+
+/** How long a swipe between tools is counted as moving; mirrors `--motion-tab`. */
+const SWIPE_MS = 380;
+/** The analytics vocabulary knows two moves; a swipe changes the body under a still shell. */
+const reportedMotion = (motion: Exclude<MotionKind, 'none'>) =>
+  motion === 'swipe' ? ('section' as const) : motion;
 
 export function registerScrollPlaces(placeOf: ScrollPlaceOf): () => void {
   scrollPlaceOf = placeOf;
@@ -442,7 +468,7 @@ function settleFocus(motion: Exclude<MotionKind, 'none'>) {
   if (!lost) return;
   const target =
     (motion === 'section' ? document.querySelector('.team-space-shell-body') : null) ??
-    document.querySelector('.page-viewport > main') ??
+    pageSurface() ??
     document.querySelector('.page-viewport');
   if (!(target instanceof HTMLElement)) return;
   if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
@@ -565,8 +591,10 @@ function commitRouteChange(
   lastCommitAt = now();
   // Where the page stood is kept for its place before the screen changes under it; where it
   // arrives is the entry's own record, else what the place last had, else the top.
-  const placeFrom = scrollPlaceOf?.(from) ?? null;
-  const placeTo = scrollPlaceOf?.(to) ?? null;
+  if (motion === 'page') forgetToolPlaces();
+  const placeOf = motion === 'swipe' ? toolPlace : scrollPlaceOf;
+  const placeFrom = placeOf?.(from) ?? null;
+  const placeTo = placeOf?.(to) ?? null;
   if (placeFrom && typeof window !== 'undefined') placeScrolls.set(placeFrom, window.scrollY);
   const scrollTop =
     entryScroll ?? (placeTo && placeTo !== placeFrom ? (placeScrolls.get(placeTo) ?? 0) : 0);
@@ -576,6 +604,17 @@ function commitRouteChange(
   }
   pendingArrival = { motion, scrollTop };
   markNavigationRecent();
+  if (motion === 'swipe') {
+    // The deck moves its own panes (tools/ToolDeck.tsx), so a press in the middle of a move
+    // can take it over from where it stands — which a snapshot transition cannot do.
+    activeTransition?.skipTransition();
+    const still = prefersReducedMotion();
+    attempt?.committed(still ? 'instant_reduced' : 'animated', 'none');
+    if (!still) attempt?.animationStarted();
+    apply();
+    if (!still) setTimeout(() => reportAnimatedTransition(attempt?.animationDone() ?? 0), SWIPE_MS);
+    return;
+  }
   const instant = instantMode(motion);
   if (instant) {
     activeTransition?.skipTransition();
@@ -712,7 +751,9 @@ function onScreen(node: HTMLElement): boolean {
 }
 
 function pageSurface(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('.page-viewport > main');
+  return document.querySelector<HTMLElement>(
+    '.page-viewport > main, .tool-pane:not([inert]) > main'
+  );
 }
 
 function heroCard(key: string): HTMLElement | null {
@@ -908,8 +949,16 @@ export function navigateTo(
       ? replaceOrOptions
       : { replace: replaceOrOptions, ...(animate ? {} : { motion: 'none' as const }) };
   const from = currentRoute();
-  if (path === from) return;
   const replace = options.replace ?? false;
+  if (path === from) {
+    // The tab one stands on, pressed while the next one loads: stay here.
+    if (waiting && !replace) {
+      navigationSeq += 1;
+      waiting.attempt?.finish('cancelled');
+      waiting = null;
+    }
+    return;
+  }
   // A replace right after a navigation is a redirect finishing it, not a move of its own —
   // unless the caller said how it moves (a folder opened soon after arriving).
   const redirect =
@@ -921,7 +970,12 @@ export function navigateTo(
   const start =
     motion === 'none'
       ? null
-      : { from: screenOf(from), to: screenOf(path), motion, history: historyKind };
+      : {
+          from: screenOf(from),
+          to: screenOf(path),
+          motion: reportedMotion(motion),
+          history: historyKind
+        };
 
   if (!navigationAllowed(path, replace, motion !== 'none')) {
     if (start) beginNavigationAttempt(start, { standalone: true }).finish('cancelled');
@@ -929,11 +983,13 @@ export function navigateTo(
   }
 
   const seq = ++navigationSeq;
+  waiting = null;
   const attempt = start ? beginNavigationAttempt(start) : null;
   const go = () => {
     // A newer navigation was asked for while this one waited; it owns the
     // screen now, and this one never happens.
     if (seq !== navigationSeq) return;
+    waiting = null;
     attempt?.prepared();
     rememberScroll();
     const state = entryStateFor(path, replace);
@@ -964,6 +1020,7 @@ export function navigateTo(
     go();
     return;
   }
+  waiting = { attempt };
   const settled = pending.then(
     () => true,
     () => true
@@ -1064,7 +1121,7 @@ function onPopStateEvent() {
       : beginNavigationAttempt({
           from: screenOf(from),
           to: screenOf(next),
-          motion,
+          motion: reportedMotion(motion),
           history: 'pop'
         });
   attempt?.prepared();

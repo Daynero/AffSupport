@@ -10,14 +10,17 @@ import {
   LogOut,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Snowflake,
   type LucideIcon
 } from 'lucide-react';
-import { Button, DropdownMenu, type MenuEntry } from './ui/index';
+import { DropdownMenu, StatusPill, type MenuEntry } from './ui/index';
 import { ICON_SIZE, ICON_STROKE } from './icons';
 import { useAuth } from '../auth/AuthContext';
 import { useOptionalAgentStatus } from '../AgentContext';
 import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
+import { openWhatsNew } from '../updates/whats-new/open';
+import { behaviourFlag } from '../lib/feature-flags';
 import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
@@ -28,6 +31,7 @@ import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
 import { REFERRAL_UI_ENABLED } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
+import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 
 /**
  * The account menu (024, US27).
@@ -57,9 +61,8 @@ import { UserAvatar } from './UserAvatar';
  *   said.
  * - Sign out is last, on its own, in the error colour — the destructive item
  *   is quieter than its neighbours and never next to them.
- * - The trigger is the inventory `Button`: avatar, name and a chevron in
- *   a pill at the small control height, so it stands on the same baseline as
- *   the chips beside it. Under 720px only the avatar remains.
+ * - The trigger is the bar's `StatusPill`: avatar, name and a chevron. On a
+ *   narrow bar only the avatar remains.
  */
 export function UserMenu() {
   const cells = useCellsKnown();
@@ -155,6 +158,17 @@ export function UserMenu() {
           } satisfies MenuEntry
         ]
       : []),
+    ...(behaviourFlag('whatsNew')
+      ? [
+          {
+            id: 'whats-new',
+            // Two words not worth a line in the locale files every reader downloads first.
+            label: language === 'uk' ? 'Що нового' : 'What’s new',
+            icon: icon(Sparkles),
+            onSelect: () => openWhatsNew('menu', trigger.current)
+          } satisfies MenuEntry
+        ]
+      : []),
     {
       id: 'support',
       label: t('technicalSupport'),
@@ -162,15 +176,19 @@ export function UserMenu() {
       onSelect: openTechnicalSupport
     },
     /* 094 — the atlas of the product's places, one entry; its code arrives on the press. */
-    {
-      id: 'knowledge',
-      label: t('knowledgeAtlas'),
-      icon: icon(BookOpen),
-      onSelect: () =>
-        void import('../knowledge/KnowledgeRoot').then(root =>
-          root.openKnowledgeAtlas({ source: 'menu' })
-        )
-    },
+    ...(KNOWLEDGE_UI_ENABLED
+      ? [
+          {
+            id: 'knowledge',
+            label: t('knowledgeAtlas'),
+            icon: icon(BookOpen),
+            onSelect: () =>
+              void import('../knowledge/KnowledgeRoot').then(root =>
+                root.openKnowledgeAtlas({ source: 'menu' })
+              )
+          } satisfies MenuEntry
+        ]
+      : []),
     ...(isAdmin
       ? [
           {
@@ -225,28 +243,30 @@ export function UserMenu() {
 
   return (
     <div className="user-menu">
-      <Button
+      <StatusPill
         ref={trigger}
-        variant="ghost"
-        size="sm"
         className="user-menu-trigger"
-        aria-label={t('userMenu')}
+        label={t('userMenu')}
         aria-haspopup="menu"
         aria-expanded={open}
-        leading={
-          <UserAvatar
-            url={profile?.avatar_url}
-            name={fullName}
-            email={email}
-            alt={t('avatarAlt')}
-            size="small"
-          />
-        }
+        folds="lg"
+        mark={{
+          id: 'avatar',
+          node: (
+            <UserAvatar
+              url={profile?.avatar_url}
+              name={fullName}
+              email={email}
+              alt={t('avatarAlt')}
+              size="small"
+            />
+          )
+        }}
         trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         onClick={() => setOpen(true)}
       >
         {shortName}
-      </Button>
+      </StatusPill>
       <DropdownMenu
         open={open}
         onClose={() => setOpen(false)}

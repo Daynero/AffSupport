@@ -1,5 +1,5 @@
-/* Winter holidays (Christmas and the New Year): the bee in a knitted hat and scarf and a
-   sprig of holly on the space banner, snow settled on blocks in heaps of a few shapes, icicles under the space's
+/* Winter holidays (Christmas and the New Year): the bee in a knitted hat and scarf,
+   snow settled on blocks in heaps of a few shapes, icicles under the space's
    header, a garland of warm lights along it, and two depths of snow falling behind the page.
 
    Loaded only by the lazy holiday layer, and only inside the season with the
@@ -16,57 +16,6 @@
    and the decorations are wanted; outside it, or switched off, the usual bee is back. */
 :root[data-holiday='winter'] .home-tile-bee {
   content: url('../holiday/winter/bee.webp');
-}
-
-/* ---- A sprig of holly ---------------------------------------------------------------
-   Two leaves and three berries in the banner's top corner, beside the bee and not on it,
-   so it stays wherever a redrawn bee stands. */
-:root[data-holiday='winter'] .home-tile-boxes-frame::after {
-  content: '';
-  position: absolute;
-  top: calc(var(--space-1) * -1);
-  right: var(--space-6);
-  width: calc(var(--space-6) * 3);
-  height: calc(var(--space-6) * 2.1);
-  background:
-    radial-gradient(
-      circle at 44% 54%,
-      var(--holiday-berry-light) 0 1px,
-      var(--holiday-berry) 2.5px,
-      var(--holiday-berry-deep) 4.5px,
-      transparent 5px
-    ),
-    radial-gradient(
-      circle at 56% 57%,
-      var(--holiday-berry-light) 0 1px,
-      var(--holiday-berry) 2.5px,
-      var(--holiday-berry-deep) 4.5px,
-      transparent 5px
-    ),
-    radial-gradient(
-      circle at 49% 68%,
-      var(--holiday-berry-light) 0 1px,
-      var(--holiday-berry) 2.5px,
-      var(--holiday-berry-deep) 4.5px,
-      transparent 5px
-    ),
-    linear-gradient(
-      160deg,
-      var(--holiday-holly-light),
-      var(--holiday-holly) 50%,
-      var(--holiday-holly-deep)
-    );
-  -webkit-mask:
-    url('../holiday/winter/holly.svg') 50% 50% / contain no-repeat,
-    radial-gradient(circle at 44% 54%, var(--holiday-snow) 5px, transparent 5.5px),
-    radial-gradient(circle at 56% 57%, var(--holiday-snow) 5px, transparent 5.5px),
-    radial-gradient(circle at 49% 68%, var(--holiday-snow) 5px, transparent 5.5px);
-  mask:
-    url('../holiday/winter/holly.svg') 50% 50% / contain no-repeat,
-    radial-gradient(circle at 44% 54%, var(--holiday-snow) 5px, transparent 5.5px),
-    radial-gradient(circle at 56% 57%, var(--holiday-snow) 5px, transparent 5.5px),
-    radial-gradient(circle at 49% 68%, var(--holiday-snow) 5px, transparent 5.5px);
-  pointer-events: none;
 }
 
 /* ---- Snow settled on blocks ---------------------------------------------------------

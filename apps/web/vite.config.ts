@@ -1,14 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { build, defineConfig, type Plugin } from 'vite';
+import { build, defineConfig, runnerImport, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import optimizeLocales from '@react-aria/optimize-locales-plugin';
 import { compactLocalesPlugin } from '../../scripts/lib/compact-locales.mjs';
 import { PRODUCTION_SITE_ORIGIN } from '../../packages/shared/src/release';
 import { supportEmail } from './src/lib/support';
-import { staticPublicPages } from './src/static-public-pages';
 
 function currentRevision() {
   if (process.env.VITE_WEB_REVISION) return process.env.VITE_WEB_REVISION;
@@ -40,13 +39,18 @@ function staticPublicPagesPlugin(): Plugin {
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
     },
-    closeBundle() {
+    async closeBundle() {
       const indexPath = path.join(outDir, 'index.html');
       // A build that failed earlier wrote no index.html. Reading it anyway replaced the real
       // error on the screen with «ENOENT dist/index.html» from this plugin; now it stays silent.
       if (!existsSync(indexPath)) return;
       const index = readFileSync(indexPath, 'utf8');
-      for (const page of staticPublicPages(index, supportEmail)) {
+      // Loaded here and not imported above: the pages read the dictionaries, and what this file
+      // imports restarts the development server on every edit.
+      const { module } = await runnerImport<typeof import('./src/static-public-pages')>(
+        path.join(import.meta.dirname, 'src/static-public-pages.ts')
+      );
+      for (const page of module.staticPublicPages(index, supportEmail)) {
         writeFileSync(path.join(outDir, page.fileName), page.html);
       }
     }
@@ -194,6 +198,21 @@ function widgetPagePlugin(mode: string, revision: string): Plugin {
 
 const entryPreload = entryPreloadPlugin();
 
+/** The beta's agent accepts only 127.0.0.1; a page opened by the other name stood without Soty. */
+const betaHostPlugin = (mode: string): Plugin => ({
+  name: 'soty-beta-host',
+  apply: 'serve',
+  configureServer(server) {
+    if (mode !== 'beta') return;
+    server.middlewares.use((request, response, next) => {
+      const port = /^localhost:(\d+)$/.exec(request.headers.host ?? '')?.[1];
+      if (!port || !request.headers.accept?.includes('text/html')) return next();
+      response.writeHead(302, { Location: `http://127.0.0.1:${port}${request.url ?? '/'}` });
+      response.end();
+    });
+  }
+});
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     // Root's I18nProvider supports uk-UA and en-GB. React Aria uses en-US as
@@ -201,6 +220,7 @@ export default defineConfig(({ mode }) => ({
     optimizeLocales.vite({ locales: ['en-US', 'en-GB', 'uk-UA'] }),
     compactLocalesPlugin(),
     react(),
+    betaHostPlugin(mode),
     tailwindcss(),
     siteOriginPlugin(),
     staticPublicPagesPlugin(),
@@ -208,7 +228,11 @@ export default defineConfig(({ mode }) => ({
     entryPreload.plugin
   ],
   envDir: '../..',
-  define: { 'import.meta.env.VITE_WEB_REVISION': JSON.stringify(currentRevision()) },
+  define: {
+    'import.meta.env.VITE_WEB_REVISION': JSON.stringify(currentRevision()),
+    // A literal, so a build without the side panel carries none of its code (`side-panel-flag.ts`).
+    'import.meta.env.VITE_SIDE_PANEL': JSON.stringify(mode === 'beta')
+  },
   server: {
     port: 5173,
     strictPort: true,
@@ -330,7 +354,70 @@ export default defineConfig(({ mode }) => ({
              */
             {
               name: 'space-core',
-              test: /[\\/]src[\\/](?:analytics[\\/]file-attempt-errors|api[\\/]recovery|team[\\/](?:notFoundNotice|useScopedRefresh|useScopedRows)|team[\\/]catalog[\\/](?:housekeeping|useCatalogSearch|useMaterialActions|useVisibleSerialRead)|team[\\/]catalog-updater[\\/](?:CatalogGrowCount|analytics|captureCatalogMutationOwner|catalogCommandCoordinator|catalogCommandJournal|catalogRowActivity|updateSoty|useCatalogUpdater)|team[\\/]explorer[\\/](?:BulkTrashPanel|ExplorerProvider|KindIcon|TileHoverFrames|bulkTrashPanelShown|readSettle|selectionGestures|uploadVideoChoice|useSelectionDownload|useSelectionGestures)|team[\\/]labels[\\/]MaterialTags|team[\\/]launches[\\/]quickLaunchHost|team[\\/]palette[\\/](?:keys|recent|shortcuts)|team[\\/]preview[\\/]useFreshAddress|team[\\/]processing[\\/]processScope|team[\\/]product-catalog[\\/](?:CatalogFeedAddress|useProductCountMax)|team[\\/]restitch[\\/](?:images|screens)|team[\\/]storage[\\/](?:SpaceStorageWarning|useSpaceStorage)|team[\\/]tasks[\\/](?:TaskStatusControl|useCreateTaskForThing)|team[\\/]workspace[\\/](?:mutationJournal|operationAnalytics)|team[\\/]workspace[\\/]restitch[\\/]restitch-row)\.tsx?$/u,
+              test: /[\\/]src[\\/](?:analytics[\\/]file-attempt-errors|api[\\/]recovery|team[\\/](?:notFoundNotice|useScopedRefresh|useScopedRows)|team[\\/]catalog[\\/](?:housekeeping|useCatalogSearch|useMaterialActions|useVisibleSerialRead)|team[\\/]catalog-updater[\\/](?:CatalogGrowCount|analytics|captureCatalogMutationOwner|catalogCommandCoordinator|catalogCommandJournal|catalogRowActivity|updateSoty|useCatalogUpdater)|team[\\/]explorer[\\/](?:BulkTrashPanel|ExplorerProvider|KindIcon|TileHoverFrames|bulkTrashPanelShown|readSettle|selectionGestures|uploadVideoChoice|useSelectionDownload|useSelectionGestures)|team[\\/]labels[\\/]MaterialTags|team[\\/]launches[\\/]quickLaunchHost|team[\\/]materials[\\/]restore-batch|team[\\/]palette[\\/](?:keys|recent|shortcuts)|team[\\/]preview[\\/]useFreshAddress|team[\\/]processing[\\/]processScope|team[\\/]product-catalog[\\/](?:CatalogFeedAddress|useProductCountMax)|team[\\/]restitch[\\/](?:images|screens)|team[\\/]storage[\\/](?:SpaceStorageWarning|useSpaceStorage)|team[\\/]tasks[\\/](?:TaskStatusControl|useCreateTaskForThing)|team[\\/]workspace[\\/](?:mutationJournal|operationAnalytics)|team[\\/]workspace[\\/]restitch[\\/]restitch-row)\.tsx?$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * Everything a deletion needs, one chunk that comes when a file's menu opens: the
+             * window, the catalogs it names, the erasing for good, a result taking the original's
+             * place. The windows that ask it and
+             * the trash each want a different part. Only these modules, not what they import.
+             */
+            {
+              name: 'delete-window',
+              test: /[\\/]src[\\/](?:api[\\/]space-deletion|team[\\/](?:DeleteItemsDialog|deleteForeverPreference|deletionEffect|explorer[\\/]originalsPlace|useErasedAlong))\.tsx?$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * What the queue tools share around their files (the free-tools redesign), one chunk:
+             * each piece is wanted by a different two or three of the tools. Only these modules.
+             */
+            {
+              name: 'tool-bench',
+              test: /[\\/]src[\\/](?:components[\\/](?:BatchBar|FileRow|batch-next|useSettingsOpen)|lib[\\/](?:use-tool-readiness|use-tool-state-read)|tools[\\/]FileList)\.tsx?$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * Leaves the entry always loads, which import nothing of ours: no circle to make. A dozen
+             * other chunks want two or three of them, and each paid an import and a preload for every one.
+             */
+            {
+              name: 'first-leaves',
+              test: /(?:[\\/]src[\\/](?:api[\\/]recovery-installation|lib[\\/](?:before-change|browser|feature-flags|fetch-activity|motion-registry))|shared[\\/]dist[\\/](?:release|stitcher|team[\\/](?:catalog-publication|contract|launches[\\/]naming)))\.(?:tsx?|js)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * What nearly every part of a space reads first, and a visitor never does: whose cache
+             * this is, what the person may do, a launch's defaults and what a search is. They import
+             * only libraries, the shared contract, the leaves above and each other: `tariffs` stands between `access` and `recovery`, and
+             * from a file of its own it made the two load in a circle.
+             */
+            {
+              name: 'space-leaves',
+              test: /(?:[\\/]src[\\/](?:credits[\\/]access|team[\\/]private-cache-scope)|shared[\\/]dist[\\/]team[\\/](?:catalog-search|launches[\\/]defaults|recovery|tariffs))\.(?:ts|js)$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
+             * What the signed-in page keeps awake for updates and news, one chunk: the reload
+             * watcher, who may take a candidate and the press that opens the news. The first screen
+             * loads all three; the update window and the news want different pairs of them, and each
+             * pair became a file of a few hundred bytes. Nothing they import imports them back.
+             */
+            {
+              name: 'page-watch',
+              test: /[\\/]src[\\/](?:lib[\\/]release-tester|updates[\\/](?:webAutoReload|whats-new[\\/]open))\.ts$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /* The home page's 2FA strip and a space's accounts draw the same code, one chunk. */
+            {
+              name: 'two-factor-code',
+              test: /(?:[\\/]src[\\/]two-factor[\\/](?:clipboard|clock-skew|totp-clock)|shared[\\/]dist[\\/]totp)\.(?:ts|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },
@@ -371,7 +458,7 @@ export default defineConfig(({ mode }) => ({
              */
             {
               name: 'space-small',
-              test: /[\\/](?:src[\\/](?:AgentContext|agent-lock[\\/](?:AgentLockProvider|AgentLockedState)|analytics[\\/](?:errors|link|readiness|tools)|api[\\/](?:agent-link|assistant|event-stream|over-link|reconcile-queue|stream-client|useAgentEventStream|useSubresourceUrl)|components[\\/](?:DropZone|ImageEmbeddingSection|InstallerDownload|LabeledSkeleton|LocalAppDialog|ReconnectAction|SettingsPanelHeader|StatusBadge|SupportDialog|UserAvatar|toast|useIntakeHeight)|credits[\\/](?:CreditsButton|store)|format|lib[\\/](?:agent-mode|end-video-pool-session|install-handoff|layoutFallback|link-loss|realtimeTopic|useMediaQuery|useSustained)|queue-ui|stitcher[\\/]api|studio[\\/](?:activity|availability|tools)|team[\\/](?:TeamContext|catalog[\\/](?:CatalogFreshness|FolderPicker|material-actions-client)|catalog-updater[\\/](?:LazyCatalogUpdaterDialog|backgroundSetupAnalytics)|catalogEventDomains|drive[\\/](?:BetaFolderPicker|BetaStorageNotice|DriveDataUseNotice|authorizationReturn|commercialDiagnostics|resumableUpload)|errors|explorer[\\/](?:ProcessPanel|agentQueueParts|cancel-until-heard|explorerCommands|moveCoordinator|queueFailure|r2ResultPictures|rowKinds|sort|tileRetry|trashTruth|useAgentQueue|useThumbnailSession|compressPlan)|labels[\\/](?:MaterialTagChips|TaskLabelChip|materialTagStore)|lobby[\\/](?:InvitationList|SpaceCard|SpaceRemovalDialog)|materials[\\/](?:actions|browser-download|download-material|file-operation-outcome|materialActionAnalytics|tail)|members[\\/]OwnershipTransferDialog|persistedView|library[\\/]LibraryProcessingProvider|processing[\\/](?:AgentQueueProvider|agent-run|useTeamOperation)|restitch[\\/](?:restitch-version|useRestitchPreparation)|routes|storage[\\/](?:loadPicker|spaceCache|spaceDerivatives|spaceHash|spaceSignals|spaceUpload|spaceUploadJournal)|tariffs[\\/](?:ContactAdminButton|TariffBanner|contactLinks|format|useSpaceAccess)|tasks[\\/](?:TaskAttachmentPicker|taskAnalytics|taskAttachmentEvents|useCoalescedWrite)|useTeamRealtime|useWakeCatalogSync|workspace[\\/](?:SettingsSection|history-rules|restitch[\\/]useRestitchReadiness))|transcription[\\/](?:LanguageCombobox|language)|translation[\\/](?:TextVariantViews|TranslateLauncher|TranslationProgress|analytics|api|useTextVariants)|updates[\\/]openNativeAppUpdate)|shared[\\/]dist[\\/](?:lifecycle|team[\\/](?:ai-credits|assistant|space-storage-md5|transcript-translation)))\.(?:tsx?|js)$/u,
+              test: /[\\/](?:src[\\/](?:AgentContext|agent-lock[\\/](?:AgentLockProvider|AgentLockedState)|analytics[\\/](?:errors|link|readiness|tools)|api[\\/](?:agent-link|assistant|event-stream|over-link|reconcile-queue|stream-client|useAgentEventStream|useSubresourceUrl)|components[\\/](?:ui[\\/](?:SidePanel|useSidePanelWidth)|DropZone|ImageEmbeddingSection|InstallerDownload|LabeledSkeleton|LocalAppDialog|ReconnectAction|SettingsPanelHeader|StatusBadge|SupportDialog|UserAvatar|toast|useIntakeHeight)|credits[\\/](?:CreditsButton|store)|format|lib[\\/](?:agent-mode|end-video-pool-session|install-handoff|layout-move|layoutFallback|link-loss|realtimeTopic|useMediaQuery|useSustained)|queue-ui|stitcher[\\/]api|studio[\\/](?:activity|availability|tools)|team[\\/](?:TeamContext|deletionAnswer|catalog[\\/](?:CatalogFreshness|FolderPicker|material-actions-client)|catalog-updater[\\/](?:LazyCatalogUpdaterDialog|backgroundSetupAnalytics)|catalogEventDomains|drive[\\/](?:BetaFolderPicker|BetaStorageNotice|DriveDataUseNotice|authorizationReturn|commercialDiagnostics|resumableUpload)|errors|explorer[\\/](?:ProcessPanel|agentQueueParts|cancel-until-heard|explorerCommands|moveCoordinator|queueFailure|r2ResultPictures|rowKinds|sort|tileRetry|trashTruth|useAgentQueue|useLocalRunProgress|useQueueHold|useQueueWait|useThumbnailSession|compressPlan)|labels[\\/](?:MaterialTagChips|TaskLabelChip|materialTagStore)|lobby[\\/](?:InvitationList|enter-space|invitation-answer|SpaceCard|SpaceRemovalDialog)|materials[\\/](?:actions|browser-download|download-material|file-operation-outcome|materialActionAnalytics|tail)|members[\\/]OwnershipTransferDialog|persistedView|library[\\/](?:LibraryProcessingProvider|process-library-contract)|processing[\\/](?:AgentQueueProvider|agent-run|interrupted-run|useTeamOperation)|restitch[\\/](?:restitch-version|useRestitchPreparation)|routes|storage[\\/](?:loadPicker|spaceCache|spaceDerivatives|spaceHash|spaceSignals|spaceUpload|spaceUploadJournal)|tariffs[\\/](?:ContactAdminButton|TariffBanner|contactLinks|format|useSpaceAccess)|tasks[\\/](?:AttachmentGridMotion|TaskAttachmentPicker|taskAnalytics|taskAttachmentEvents|useCoalescedWrite)|useTeamRealtime|useWakeCatalogSync|workspace[\\/](?:SettingsSection|history-rules|restitch[\\/]useRestitchReadiness))|transcription[\\/](?:LanguageCombobox|language)|translation[\\/](?:TextVariantViews|TranslateLauncher|TranslationProgress|analytics|api|useTextVariants)|updates[\\/]openNativeAppUpdate)|shared[\\/]dist[\\/](?:lifecycle|team[\\/](?:ai-credits|assistant|space-storage-md5|transcript-translation)))\.(?:tsx?|js)$/u,
               includeDependenciesRecursively: false,
               priority: 1
             },

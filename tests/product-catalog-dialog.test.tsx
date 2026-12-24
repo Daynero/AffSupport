@@ -448,7 +448,7 @@ describe('creating a catalog', () => {
     renderDialog(client);
     const user = userEvent.setup();
     await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
-    await user.click(await screen.findByRole('button', { name: 'Exact' }));
+    await user.click(await screen.findByRole('radio', { name: 'Exact' }));
     const minutes = screen.getByRole('slider', { name: 'Duration, minutes' });
     fireEvent.keyDown(minutes, { key: 'Home' });
     fireEvent.keyDown(minutes, { key: 'ArrowLeft' });
@@ -637,7 +637,7 @@ describe('creating a catalog', () => {
     const user = userEvent.setup();
     renderDialog(client);
     await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
-    await user.click(await screen.findByRole('button', { name: 'Exact' }));
+    await user.click(await screen.findByRole('radio', { name: 'Exact' }));
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
     await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
@@ -677,7 +677,7 @@ describe('creating a catalog', () => {
     expect(
       (await screen.findAllByRole('slider')).map(n => n.getAttribute('aria-valuenow'))
     ).toEqual(['35', '45']);
-    expect(screen.getByRole('button', { name: 'Exact' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Exact' })).toBeTruthy();
   });
 
   it('keeps following space defaults until the user actually changes duration', async () => {
@@ -1341,6 +1341,59 @@ describe('a video’s catalogs (024, US15)', () => {
     await userEvent.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' })).toBeTruthy();
   });
+
+  // 20270221110000: in an R2 space removing a catalog asks in the one delete window.
+  it.each([
+    ['a catalog nobody named', { deleted: 0, untoldCatalogs: 1 }, /Nothing was erased/u],
+    ['the sheet is held', { deleted: 0, held: 1 }, /Not erased for good/u]
+  ])(
+    'in an R2 space names the catalog before deleting it, and is honest when %s',
+    async (_case, deletion, said) => {
+      const { rememberSpaceBackend, spaceStorageApi } =
+        await import('../apps/web/src/api/space-storage');
+      const { resetDeleteForeverForTests } =
+        await import('../apps/web/src/team/deleteForeverPreference');
+      resetDeleteForeverForTests();
+      rememberSpaceBackend(TEAM_ID, 'r2');
+      vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
+        leaving: [{ id: second.id, name: second.name }],
+        standing: []
+      });
+      try {
+        const trashMaterial = vi.fn().mockResolvedValue({
+          operationId: 'op',
+          state: 'succeeded',
+          materialId: second.id,
+          reused: false,
+          deletion
+        });
+        renderList(listClient({ trashMaterial }));
+        const user = userEvent.setup();
+        await user.click(
+          await screen.findByRole('button', { name: 'Actions for clip_v2_catalog' })
+        );
+        await user.click(await screen.findByRole('menuitem', { name: /Delete|Remove/ }));
+        expect(await screen.findByRole('dialog', { name: /clip_v2_catalog/ })).toBeTruthy();
+        expect(trashMaterial).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('checkbox', { name: /Delete forever/ }));
+        const confirmButton = screen.getByRole('button', { name: 'Delete' });
+        await waitFor(() => expect(confirmButton.getAttribute('aria-busy')).not.toBe('true'));
+        await user.click(confirmButton);
+        expect(await screen.findByText(said)).toBeTruthy();
+        expect(screen.queryByText(/deleted forever/iu)).toBeNull();
+        expect(trashMaterial).toHaveBeenCalledWith(
+          expect.objectContaining({
+            materialId: second.id,
+            permanent: true,
+            withCatalogs: [second.id]
+          })
+        );
+      } finally {
+        resetDeleteForeverForTests();
+        rememberSpaceBackend(TEAM_ID, 'drive');
+      }
+    }
+  );
 });
 // @ts-nocheck — dialog fixture keeps the historical minimal settings shape.
 
@@ -1890,6 +1943,49 @@ describe('beta durable video creation', () => {
     );
     expect(screen.getByText('clip_v20_catalog')).toBeTruthy();
     expect(screen.queryByText('clip_v21_catalog')).toBeNull();
+  });
+
+  it('reopens on the picture it was sent with, where the person’s own end is a video', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    const { teamApi } = await import('../apps/web/src/api/team');
+    const ownEnd = vi
+      .spyOn(teamApi, 'getRestitchDefaults')
+      .mockResolvedValue({ ...restitchDefaults, endKind: 'video' } as never);
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const key = 'product-catalog:47000000-0000-4000-8000-000000000013';
+      const storageKey = `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`;
+      localStorage.setItem(storageKey, key);
+      localStorage.setItem(
+        `${storageKey}:form`,
+        JSON.stringify({
+          key,
+          link: 'https://offer.example.test/',
+          count: '5',
+          restitch: true,
+          tail: 'image',
+          copyVideoToR2: false,
+          videoDraft: { variationCount: '5', delayed: false, date: '', time: '12:00', zone: 'UTC' },
+          name: 'clip_v4_catalog'
+        })
+      );
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        createProductCatalogVideo: vi.fn().mockResolvedValue(pending),
+        readProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 }),
+        resumeProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 })
+      });
+      renderDialog(client);
+      expect(await screen.findByText('Videos ready: 5 of 5')).toBeTruthy();
+      await waitFor(() => expect(ownEnd).toHaveBeenCalled());
+      await act(async () => {});
+      const checked = (name: string) =>
+        screen.getByRole('radio', { name }).getAttribute('aria-checked');
+      expect(checked('Re-stitch with a picture')).toBe('true');
+      expect(checked('Re-stitch with a video')).toBe('false');
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
   });
 
   it('forgets the remembered form together with the finished creation', async () => {

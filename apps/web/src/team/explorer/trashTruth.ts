@@ -21,22 +21,27 @@ export function isUncertainTrashFailure(cause: unknown): boolean {
  * success told the person two opposite things. Before an uncertain failure becomes a message, the
  * state is read again. Only a clean read that shows every item trashed (or, for a delete for good,
  * gone) counts; any doubt keeps the failure. Drive spaces are not read: their behaviour stays.
+ *
+ * `'gone'` is the only answer that may be reported as deleted for good: an item still lying in
+ * the trash is `'trashed'`, whatever was asked (20270221110000).
  */
 export async function trashAppliedDespite(
   teamId: string,
   materialIds: readonly string[],
   cause: unknown,
   options: { permanent?: boolean } = {}
-): Promise<boolean> {
+): Promise<false | 'trashed' | 'gone'> {
   if (!isUncertainTrashFailure(cause) || !isR2Space(teamId) || materialIds.length === 0)
     return false;
   try {
     const found = await spaceStorageApi.readMaterials(teamId, materialIds);
     const byId = new Map(found.map(item => [item.id, item]));
-    return materialIds.every(id => {
+    const applied = materialIds.every(id => {
       const item = byId.get(id);
       return item ? item.lifecycle === 'trashed' : options.permanent === true;
     });
+    if (!applied) return false;
+    return materialIds.some(id => byId.has(id)) ? 'trashed' : 'gone';
   } catch {
     return false;
   }

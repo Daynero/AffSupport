@@ -64,11 +64,8 @@ describe('compression settings UI', () => {
       />
     );
     expect(markup).toContain('settings-primary-row');
-    // The mode is a pair of pictos, so the chosen one is spelled out under
-    // them with the preset's numbers; the same numbers are the row's tip.
-    expect(markup).toMatch(
-      /<span class="optimal-summary" title="Original FPS · original resolution · CRF 26">Optimal · Original FPS · original resolution · CRF 26<\/span>/
-    );
+    // Each choice of the row carries its word; the preset's numbers are its tip, which the
+    // button takes once it is on the page (image-embedding-ui looks at it there).
     expect(picto(markup, 'Optimal', true)).toBe(true);
     // Custom settings stay mounted for smooth expand/collapse, but they are
     // hidden from assistive tech and their controls are disabled.
@@ -208,6 +205,7 @@ describe('drop zone and list selection', () => {
   it('renders a keyboard-focusable multiple-file drop target', () => {
     const markup = renderToStaticMarkup(
       <DropZone
+        tool="compressor"
         disabled={false}
         importing={false}
         chooseFiles={() => {}}
@@ -433,12 +431,17 @@ describe('tooltip accessibility and responsive layout', () => {
   it('contains narrow-screen stacking rules and avoids forced horizontal layout', async () => {
     const css = await readFile(new URL('../apps/web/src/styles.css', import.meta.url), 'utf8');
     expect(css).toContain('@media (max-width: 768px)');
-    // `.media-grid` is what a job row actually renders; `.job-comparison` was
-    // the name of a layout that has not been on screen for some time, and the
-    // dead-rule pass (021, T150) took its CSS with it.
-    expect(css).toContain('.media-grid');
     expect(css).toContain('grid-template-columns: minmax(0, 1fr)');
     expect(css).not.toContain('overflow-x: scroll');
+    // The row every queue tool renders: under 1024 px its result and actions go below the name.
+    const row = await readFile(
+      new URL('../apps/web/src/styles/tool-bench.css', import.meta.url),
+      'utf8'
+    );
+    expect(row).toMatch(
+      /@media \(max-width: 1024px\) \{\s*\.file-row \{\s*grid-template-columns: 18px minmax\(0, 1fr\);/
+    );
+    expect(row).not.toContain('overflow-x: scroll');
   });
 });
 

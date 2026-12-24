@@ -16,11 +16,12 @@ import {
   Upload,
   UserPlus,
   UserRound,
-  Users
+  Users,
+  PenLine
 } from 'lucide-react';
 import { currentRoute, navigateTo } from '../../lib/navigation';
 import { motionBetween } from '../../lib/motion-registry';
-import { askToUnlock, isLocked } from '../../lib/feature-flags';
+import { askToUnlock, isInBuild, isLocked } from '../../lib/feature-flags';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { analytics } from '../../analytics/service';
 import { Button } from '../../components/ui/index';
@@ -42,6 +43,7 @@ import { WorkspacePalette, type PaletteResult } from './WorkspacePalette';
 import { runExplorerCommand } from '../explorer/explorerCommands';
 import { usePaletteResults, type PaletteCommand } from './usePaletteResults';
 import { SECTION_LETTERS, SHEET_KEYS, SURFACE_LETTERS, formatShortcut } from './keys';
+import { KNOWLEDGE_UI_ENABLED } from '../../lib/knowledge-flag';
 
 export { ShortcutSheet } from './ShortcutSheet';
 
@@ -89,6 +91,7 @@ const SECTION_LABEL: Record<TeamSection, TranslationKey> = {
   launches: 'launchesTitle',
   studio: 'studioTitle',
   uploads: 'uploadsTitle',
+  'landing-editor': 'landingEditor',
   accounts: 'teamSectionAccounts',
   members: 'teamSectionMembers'
 };
@@ -99,6 +102,7 @@ const SECTION_ICON = {
   launches: Rocket,
   studio: Clapperboard,
   uploads: Upload,
+  'landing-editor': PenLine,
   accounts: UserRound,
   members: Users
 } satisfies Record<TeamSection, PaletteResult['icon']>;
@@ -213,7 +217,9 @@ export function PaletteHost({
   const commands = useMemo<PaletteCommand[]>(() => {
     const filesWritable = can('upload') && (space?.browsable ?? true) && !space?.readOnly;
     const list: PaletteCommand[] = TEAM_SECTIONS.filter(
-      section => section !== 'uploads' || space?.uploads
+      section =>
+        (section !== 'uploads' || space?.uploads) &&
+        (section !== 'landing-editor' || isInBuild('landingEditor'))
     ).map(section => ({
       id: section,
       kind: 'section' as const,
@@ -276,14 +282,15 @@ export function PaletteHost({
         run: () => go(hereHref({ storage: true }))
       });
     // 094 — the atlas of the product's places, over the section where the person is.
-    list.push({
-      id: 'knowledge',
-      kind: 'surface',
-      name: t('knowledgeAtlas'),
-      keywords: [t('knowledgeAtlasKeywords')],
-      icon: BookOpen,
-      run: () => go(hereHref({ knowledge: '1' }))
-    });
+    if (KNOWLEDGE_UI_ENABLED)
+      list.push({
+        id: 'knowledge',
+        kind: 'surface',
+        name: t('knowledgeAtlas'),
+        keywords: [t('knowledgeAtlasKeywords')],
+        icon: BookOpen,
+        run: () => go(hereHref({ knowledge: '1' }))
+      });
     list.push({
       id: 'shortcuts',
       kind: 'surface',

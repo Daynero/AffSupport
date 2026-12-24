@@ -54,12 +54,17 @@ describe('Soty brand identity', () => {
 
   it('brands the web document metadata', () => {
     const html = readFileSync('apps/web/index.html', 'utf8');
-    expect(html).toContain('<title>Soty — Твій помічник у медіабаїнгу</title>');
-    expect(html).toContain('content="Твій помічник у медіабаїнгу."');
+    expect(html).toContain('<title>Soty — безкоштовні інструменти для медіабаєрів</title>');
+    expect(html).toContain('content="Безкоштовні інструменти для медіабаєрів."');
+    // The script that turns the head English before the app runs says the app's own words.
+    expect(html).toContain(`document.title = '${translate('en', 'pageTitleHome')}'`);
+    expect(html).toContain(`'content', '${translate('en', 'publicHomeTitle')}'`);
     expect(html).toContain('href="/icon-192.png"');
     expect(html).toContain('rel="apple-touch-icon"');
     expect(html).toContain('rel="manifest"');
-    expect(html).toMatch(/property="og:title" content="Soty — Твій помічник у медіабаїнгу"/);
+    expect(html).toMatch(
+      /property="og:title" content="Soty — безкоштовні інструменти для медіабаєрів"/
+    );
     expect(html).toContain('content="%SITE_ORIGIN%/soty-share-preview-v2.png"');
     expect(html).toContain('property="og:image:width" content="1200"');
     expect(html).toContain('property="og:image:height" content="630"');
@@ -182,10 +187,15 @@ describe('Soty design system', () => {
   });
 
   it('reserves tabular numbers for timers, progress and metrics', () => {
-    // `.batch-counts` went with the dead-rule pass (021, T150) — nothing had
-    // rendered it for some time; the batch heading is what counts on screen now.
-    for (const selector of ['.job-timer', '.job-progress-meta', '.batch-progress-heading > span']) {
-      const block = css.slice(css.indexOf(selector));
+    // The free tools' queue has its own sheet: the run line, the outcome and a file's sizes.
+    const bench = readFileSync('apps/web/src/styles/tool-bench.css', 'utf8');
+    for (const [sheet, selector] of [
+      [css, '.job-timer {'],
+      [bench, '.batch-outcome {'],
+      [bench, '.file-row-sizes {']
+    ] as const) {
+      expect(sheet).toContain(selector);
+      const block = sheet.slice(sheet.indexOf(selector));
       expect(block.slice(0, block.indexOf('}'))).toContain('font-variant-numeric: tabular-nums');
     }
   });

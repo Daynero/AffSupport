@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Clapperboard, Link2, LockKeyhole } from 'lucide-react';
 import { SyncStatusPanel } from '../team/explorer/SyncStatusPanel';
 import type { FolderSyncStatus } from '../team/syncStatus';
@@ -41,6 +41,9 @@ import {
   Skeleton,
   Slider,
   Spinner,
+  pillDot,
+  pillSpinner,
+  StatusPill,
   Splitter,
   Switch,
   Table,
@@ -63,6 +66,8 @@ import {
   type UiSize,
   type UiVariant
 } from '../components/ui/index';
+import { SidePanel } from '../components/ui/SidePanel';
+import { useInnerWidth, useSidePanelWidth } from '../components/ui/useSidePanelWidth';
 import { useI18n } from '../i18n';
 import { ActivityWidget } from '../widget/ActivityWidget';
 import { widgetTranslator } from '../widget/widget-i18n';
@@ -133,6 +138,27 @@ function syncStatusSample(state: (typeof SYNC_STATES)[number]): FolderSyncStatus
     cancelable: !terminal && state !== 'blocked',
     sharedWith: state === 'running' ? 1 : 0
   };
+}
+
+const PILL_STEPS = ['Soty 1.8.5', 'Оновити до 1.8.6', 'Завантажується 45%', 'Soty 1.8.6'];
+function PillMorphSample() {
+  const [step, setStep] = useState(0);
+  const text = PILL_STEPS[step % PILL_STEPS.length]!;
+  return (
+    <span className="topbar-actions" data-pill-row="">
+      <StatusPill mark={pillDot('off')} label="Neighbour" onClick={() => {}}>
+        {String(99 + step)}
+      </StatusPill>
+      <StatusPill
+        tone={step % PILL_STEPS.length === 1 ? 'action' : 'calm'}
+        mark={step % PILL_STEPS.length === 2 ? pillSpinner : pillDot('on')}
+        label={text}
+        onClick={() => setStep(value => value + 1)}
+      >
+        {text}
+      </StatusPill>
+    </span>
+  );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -322,6 +348,32 @@ export default function DesignSystemPage() {
                   />
                 </svg>
               </IconButton>
+            </Row>
+          </Section>
+
+          <Section title="StatusPill — the header's one control">
+            <Row title="tones">
+              <StatusPill mark={pillDot('on')} label="Calm" onClick={() => {}}>
+                Soty 1.8.5
+              </StatusPill>
+              {(['attention', 'action', 'error'] as const).map(tone => (
+                <StatusPill
+                  key={tone}
+                  tone={tone}
+                  mark={{ id: 'link', node: <Link2 size={16} aria-hidden="true" /> }}
+                  label={tone}
+                  onClick={() => {}}
+                >
+                  {tone}
+                </StatusPill>
+              ))}
+              <StatusPill mark={pillSpinner} label="A fact, not a button">
+                Soty оновлюється
+              </StatusPill>
+              <StatusPill mark={pillDot('off')} label="Mark only" onClick={() => {}} />
+            </Row>
+            <Row title="press it: the words and the row flow">
+              <PillMorphSample />
             </Row>
           </Section>
 
@@ -621,6 +673,9 @@ export default function DesignSystemPage() {
               />
               <div className="ds-split-pane">List</div>
             </div>
+          </Row>
+          <Row title="side panel">
+            <SidePanelStory />
           </Row>
           <Row title="accordion">
             <Accordion
@@ -961,6 +1016,44 @@ function StorageMeterDemo() {
           free: 'Free'
         }}
       />
+    </div>
+  );
+}
+
+/** A list and the panel its rows open in: the edge moves, Escape puts the panel away. */
+function SidePanelStory() {
+  const [open, setOpen] = useState<string | null>('First row');
+  const host = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const size = useSidePanelWidth({
+    section: 'design',
+    owner: 'design',
+    hostWidth: useInnerWidth(host),
+    reserve: 200
+  });
+  return (
+    <div ref={host} className="ds-side-panel">
+      <div ref={list}>
+        {['First row', 'Second row'].map(name => (
+          <Button key={name} variant="ghost" onClick={() => setOpen(name)}>
+            {name}
+          </Button>
+        ))}
+      </div>
+      {open && (
+        <SidePanel
+          label="Details"
+          title={open}
+          closeLabel="Close"
+          widthLabel="Panel width"
+          size={size}
+          onClose={() => setOpen(null)}
+          returnFocus={() => list.current?.querySelector('button')}
+          footer={<Button size="sm">Action</Button>}
+        >
+          <p>{Math.round(size.width)}px</p>
+        </SidePanel>
+      )}
     </div>
   );
 }

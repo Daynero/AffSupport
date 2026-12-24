@@ -886,6 +886,20 @@
   flex: none;
   color: var(--color-text-muted);
 }
+.launch-change-review-edits {
+  display: grid;
+  gap: var(--space-3);
+}
+.launch-change-review-edits h4 {
+  margin: 0;
+  font-size: var(--text-label);
+}
+.launch-change-review-edits p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
 .launch-change-review-footer {
   display: flex;
   flex-wrap: wrap;
@@ -905,6 +919,8 @@
   gap: var(--space-2);
 }
 .launch-detail {
+  /* How narrow it is, is its own matter: a window on a phone and the side panel on a desk. */
+  container: launch / inline-size;
   box-sizing: border-box;
   min-width: 0;
 }
@@ -943,7 +959,7 @@
   background: transparent;
   outline: none;
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-result-warning {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -1086,7 +1102,12 @@
 .launch-editor-budget-currency {
   color: var(--color-text-muted);
 }
+/* The two kinds of a length stand beside the scale, and above it where the row is short. */
 .restitch-duration-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
   width: 100%;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
@@ -1096,6 +1117,8 @@
 }
 .duration-slider {
   position: relative;
+  flex: 1 1 16rem;
+  min-width: 0;
   padding-top: calc(var(--space-6) * 2);
 }
 .duration-slider-value {
@@ -1186,13 +1209,6 @@
   height: var(--space-2);
   background: var(--color-text-muted);
   content: '';
-}
-.duration-slider-mode {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: max-content;
-  /* Initial collision positioning must settle before paint, without a slide on every open. */
 }
 .launch-editor-fields-row {
   display: flex;
@@ -1362,7 +1378,7 @@
   padding-inline-start: var(--space-1);
   border-inline-start: 1px solid var(--color-neutral-border);
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-editor-source-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3125,6 +3141,20 @@
 .ui-overlay.is-closing > .ui-modal,
 .modal-backdrop.is-closing > .modal {
   animation: ui-surface-out var(--motion-base) var(--ease-fade) both;
+}
+/* A loading frame giving way to its window: that window already stands there, solid, so only the
+   frame's content fades, without a second veil and without shrinking away from the same title. A
+   skeleton in it is already on screen, and does not wait out its delay again. */
+.is-closing.is-handover {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+  animation: ui-fade-out var(--motion-base) var(--ease-fade) both;
+}
+.ui-overlay.is-handover > .ui-modal,
+.modal-backdrop.is-handover > .modal,
+.is-handover .ui-route-skeleton {
+  animation: none;
 }
 .ui-popover.is-closing {
   pointer-events: none;
@@ -5442,7 +5472,7 @@
 .launch-account-browser .team-task-picker-item-copy small.text-warning-text {
   color: var(--color-warning-text);
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-editor-budget-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, max-content));
@@ -5594,6 +5624,11 @@
 .modal-search .team-task-picker-path[data-search-active='true'] {
   display: none;
 }
+/* The list that is giving way covers the one under it until it has faded (lib/auto-crossfade.ts),
+   and the path leaves with it (styles.css, `.is-leaving`). */
+.modal-search-results[data-auto-ghost] {
+  background: var(--color-surface);
+}
 @media (max-height: 480px) {
   .modal.modal-search {
     padding: var(--space-3);
@@ -5638,7 +5673,7 @@
 }
 
 /* On narrow screens, show the name instead of making a copy target a tiny scroll strip. */
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-result-row .ui-button.launch-result-value {
     height: auto;
   }
@@ -6136,17 +6171,6 @@ a.task-launch-chip:hover {
   min-width: 0;
   white-space: nowrap;
 }
-.file-name-head {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
-}
-.file-name-tail {
-  flex: none;
-  white-space: pre;
-}
-
 /* A file, folder or project of this space as a chip (089): the launch chip's shape with the
    kind's mark before the name. A thing that is gone keeps the mark and loses the name. */
 .task-thing-chip {

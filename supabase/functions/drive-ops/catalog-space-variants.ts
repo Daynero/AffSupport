@@ -195,7 +195,16 @@ export function spaceCatalogVideoAuthority(input: {
       const settings =
         input.frozenSettings ??
         spaceVariantSettings(
-          await rpc('service_space_catalog_variant_defaults', { p_team: teamId, p_actor: actorId }),
+          plan.preferences.restitchTail
+            ? await rpc('service_restitch_settings_for_end', {
+                p_team: teamId,
+                p_actor: actorId,
+                p_end: plan.preferences.restitchTail
+              })
+            : await rpc('service_space_catalog_variant_defaults', {
+                p_team: teamId,
+                p_actor: actorId
+              }),
           plan.preferences.restitchDuration,
           plan.preferences.restitchTail
         );

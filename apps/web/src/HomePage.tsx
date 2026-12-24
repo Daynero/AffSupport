@@ -11,7 +11,7 @@ import { workspaceAnnouncementEnabled } from './lib/feature-flags';
  *   exists for" (docs/DESIGN.md); seven of them is none of them.
  * - «Готово до роботи», six times. It was never about the tool: it printed the
  *   local app's connection state under every tile, so one fact was said six
- *   times and the only tile it did not apply to — the browser-only 2FA notebook
+ *   times and the only tile it did not apply to — the browser-only 2FA tool
  *   — said it too.
  * - A paragraph of pitch per tile. Read once, on the first day, then scrolled
  *   past forever; it made every tile 290px tall and pushed half the tools under
@@ -90,6 +90,7 @@ import { ArrowRight, LayoutDashboard, Lock, Plus } from 'lucide-react';
 import { Onboarding } from './App';
 import { useAgent, type Availability } from './AgentContext';
 import { useI18n, type TranslationKey } from './i18n';
+import { QuickCodeStrip } from './two-factor/QuickCodeStrip';
 import { analytics } from './analytics/service';
 import { agentKnown } from './api/pairing-token';
 import { teamApi, type TeamContextSnapshot } from './api/team';
@@ -122,8 +123,7 @@ const HOME_SPACES = 1;
 
 const GROUP_LABEL: Record<WebToolGroup, TranslationKey> = {
   video: 'homeGroupVideo',
-  landing: 'homeGroupLanding',
-  other: 'homeGroupOther'
+  landing: 'homeGroupLanding'
 };
 
 /** The same words the header's badge uses: one fact must not have two spellings. */
@@ -767,14 +767,11 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
 
         {spacesKnown && spacesFirst && spacesSection}
 
+        <QuickCodeStrip />
+
         {/*
-         * One column per errand, side by side (024).
-         *
-         * Three rows of a three-wide grid left the right half of two of them empty, so six tools
-         * read as a small cluster in a large panel — and every visit began by reading captions,
-         * because a tool moved whenever the row above it changed length. A column per group fills
-         * the width, and every tool keeps the same place for ever: the compressor is the top of
-         * the first column, and after a week nobody reads to find it.
+         * One row per errand, three wide. Every tool keeps the same place for ever: the compressor
+         * is the first of the first row, and after a week nobody reads to find it.
          */}
         {phoneWithoutSpace && (
           <Card role="panel" title={t('homePhoneTitle')} description={t('homePhoneBody')}>

@@ -19,7 +19,7 @@ import {
   type InsertZoom
 } from '@video-compressor/shared';
 import { ChevronRight, Film, Folder, Pencil, Plus, Replace, X } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
   Button,
@@ -33,7 +33,12 @@ import {
   Spinner,
   Textarea
 } from '../components/ui/index';
-import { reinsertFoundKey, useI18n, type TranslationKey } from '../i18n';
+import { montageAddKey, reinsertFoundKey, useI18n, type TranslationKey } from '../i18n';
+import { useAiWithheld } from '../credits/access';
+import { useCellsVisible } from '../credits/useCellsVisible';
+import { crossfadePart, leaveCopy } from '../lib/auto-crossfade';
+import { BeforeChange } from '../lib/before-change';
+import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
 import { PaidButton } from '../studio/ai/PaidButton';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
@@ -85,7 +90,7 @@ export interface RecipeFootState {
     | { kind: 'stopped' }
     | { kind: 'reading'; step: TranslationKey; fraction: number | null; search?: true }
     | { kind: 'composing' }
-    | { kind: 'compose'; price: number; missing: number; again: boolean }
+    | { kind: 'compose'; price: number; missing: number; again: boolean; adding: number }
     | { kind: 'problem'; text: TranslationKey }
     | null;
   /** In the person's words, over the button. */
@@ -144,7 +149,13 @@ export function recipeFoot({
   if (plan.problem) return done({ kind: 'problem', text: PROBLEM[plan.problem] });
   return done(
     plan.state === 'ready' && plan.price !== null
-      ? { kind: 'compose', price: plan.price, missing: plan.missing, again: made }
+      ? {
+          kind: 'compose',
+          price: plan.price,
+          missing: plan.missing,
+          again: made,
+          adding: plan.adding
+        }
       : null
   );
 }
@@ -154,11 +165,44 @@ export interface RecipeFootProps extends RecipeFootInput {
   agent: ReactNode;
 }
 
+/**
+ * The foot's box, and how it changes: what it said dissolves into what it says now, a taller or
+ * shorter foot travels to its new edge, and one with nothing left to say fades where it stood.
+ */
+function Foot({ shows, children }: { shows: string | null; children?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const change = () => {
+    if (shows === null) return leaveCopy(box.current, 'is-leaving');
+    rememberPlaces(box.current?.parentElement, '.montage-panel-foot, .montage-panel-foot > *');
+    crossfadePart(box.current, { keep: true, brief: true });
+  };
+  useLayoutEffect(() => {
+    moveFromPlaces(box.current?.parentElement);
+  }, [shows]);
+  return (
+    <>
+      <BeforeChange of={shows} run={change} />
+      {shows !== null && (
+        <div ref={box} className="montage-panel-foot">
+          {children}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const withheld = useAiWithheld();
+  const cells = useCellsVisible();
   const foot = recipeFoot(input);
-  if (!foot) return null;
-  const { body, error, retry } = foot;
+  if (!foot) return <Foot shows={null} />;
+  const { error, retry } = foot;
+  // Without a bought space the montage is made by hand: composing it, and what stands in the way
+  // of composing it, are the AI's.
+  const kind = foot.body?.kind;
+  const body = withheld && (kind === 'compose' || kind === 'problem') ? null : foot.body;
+  if (!body && !error) return <Foot shows={null} />;
   const { plan, reading, finding } = input;
   // One cross for one line: it stops all that the line stands for.
   const stop = () => {
@@ -166,8 +210,10 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
     if (body.search) finding?.cancel();
     if (reading.voice === 'running' || reading.clips === 'running') reading.cancel();
   };
+  // Not the share read so far: its bar moves by itself.
+  const shows = JSON.stringify([body && { ...body, fraction: null }, error, retry, cells]);
   return (
-    <div className="montage-panel-foot">
+    <Foot shows={shows}>
       {error && (
         <p className="montage-foot-error" role="alert">
           {error}
@@ -214,22 +260,26 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
       {body?.kind === 'compose' && (
         <PaidButton
           label={
-            input.mode === REINSERT_TOOL
-              ? body.again
-                ? 'reinsertComposeAgain'
-                : 'reinsertCompose'
-              : body.again
-                ? 'montageComposeAgain'
-                : 'montageCompose'
+            body.adding > 0
+              ? montageAddKey(language, body.adding)
+              : input.mode === REINSERT_TOOL
+                ? body.again
+                  ? 'reinsertComposeAgain'
+                  : 'reinsertCompose'
+                : body.again
+                  ? 'montageComposeAgain'
+                  : 'montageCompose'
           }
           price={body.price}
           missing={body.missing}
-          quiet={body.again}
+          count={body.adding}
+          // Variations that were asked for and are not there are not «another one instead».
+          quiet={body.again && body.adding === 0}
           onPress={plan.run}
         />
       )}
       {body?.kind === 'problem' && <p className="montage-muted">{t(body.text)}</p>}
-    </div>
+    </Foot>
   );
 }
 
@@ -238,12 +288,24 @@ export function RecipeFoot({ agent, ...input }: RecipeFootProps) {
 export interface RecipePanelProps extends RecipeFootProps {
   library: MediaLibrary;
   onPick(what: 'video' | 'folder' | 'hook' | 'music'): void;
+  /** The tool lays inserts on this montage by itself, now or since it was paid for once. */
+  assisted: boolean;
+  /** How many variations the montage has, the ones not shown among them. */
+  laid: number;
+  /** Set while nothing lies on the timeline and only the person can lay it: to the clips. */
+  onLay: (() => void) | null;
 }
 
-export function RecipePanel({ library, onPick, ...foot }: RecipePanelProps) {
+export function RecipePanel({ library, onPick, assisted, laid, onLay, ...foot }: RecipePanelProps) {
   const { t } = useI18n();
+  const withheld = useAiWithheld();
   const { recipe, reading, mode, finding } = foot;
   const replacing = mode === REINSERT_TOOL;
+  // The search is a paid step but for a video whose places are kept here.
+  const search =
+    replacing &&
+    finding &&
+    (!withheld || finding.state === 'done' || finding.price === 0 || finding.error !== null);
   const { setup } = recipe;
   return (
     <>
@@ -256,32 +318,47 @@ export function RecipePanel({ library, onPick, ...foot }: RecipePanelProps) {
             onPick={() => onPick('video')}
           />
         </section>
-        {replacing && finding && (
+        {search && (
           <section className="montage-section">
             <Finding finding={finding} />
           </section>
         )}
         <section className="montage-section">
           <Folders recipe={recipe} reading={reading} onAdd={() => onPick('folder')} />
-          <Checkbox
-            size="sm"
-            label={t('insertsMemory')}
-            checked={setup.rememberAcrossJobs}
-            onChange={rememberAcrossJobs => recipe.change({ rememberAcrossJobs })}
-          />
+          {onLay && reading.library.clips.length > 0 && (
+            <Button block color="primary" onClick={onLay}>
+              {t('montageLayClips')}
+            </Button>
+          )}
+          {assisted && (
+            <Checkbox
+              size="sm"
+              label={t('insertsMemory')}
+              checked={setup.rememberAcrossJobs}
+              onChange={rememberAcrossJobs => recipe.change({ rememberAcrossJobs })}
+            />
+          )}
         </section>
         <section className="montage-section">
-          <Textarea
-            size="sm"
-            className="montage-wish"
-            rows={2}
-            maxLength={400}
-            value={setup.wish}
-            placeholder={t('montageWish')}
-            aria-label={t('montageWish')}
-            onChange={event => recipe.change({ wish: event.target.value })}
+          {!withheld && (
+            <Textarea
+              size="sm"
+              className="montage-wish"
+              rows={2}
+              maxLength={400}
+              value={setup.wish}
+              placeholder={t('montageWish')}
+              aria-label={t('montageWish')}
+              onChange={event => recipe.change({ wish: event.target.value })}
+            />
+          )}
+          <Settings
+            recipe={recipe}
+            onPick={onPick}
+            replacing={replacing}
+            assisted={assisted}
+            mostVariations={withheld ? laid : INSERTS_MAX_VARIATIONS}
           />
-          <Settings recipe={recipe} onPick={onPick} replacing={replacing} />
         </section>
       </div>
       <RecipeFoot {...foot} />
@@ -630,6 +707,8 @@ function Describe({
   part: 'button' | 'line';
 }) {
   const { t } = useI18n();
+  // What is written of a folder is read by the model alone.
+  if (useAiWithheld()) return null;
   if (part === 'button') {
     if (group.off) return null;
     return (
@@ -721,12 +800,18 @@ function leadInAsked(value: number, before: number): number {
 function Settings({
   recipe,
   onPick,
-  replacing
+  replacing,
+  assisted,
+  mostVariations
 }: {
   recipe: RecipeModel;
   onPick(what: 'hook' | 'music'): void;
   /** The inserts of a finished video are replaced: no rhythm, no opening, no music. */
   replacing: boolean;
+  /** The rhythm is what the tool lays inserts by: with nothing for it to lay there is none. */
+  assisted: boolean;
+  /** Without a bought space no more are composed: there are the ones that were made. */
+  mostVariations: number;
 }) {
   const { t, language } = useI18n();
   const { setup } = recipe;
@@ -745,7 +830,7 @@ function Settings({
 
   return (
     <ul className="montage-rows">
-      {!replacing && (
+      {!replacing && assisted && (
         <SettingRow label={t('montageRhythm')}>
           <PanelValue label={t('montageRhythm')} value={rhythm}>
             <div className="montage-fields">
@@ -892,24 +977,26 @@ function Settings({
           />
         </SettingRow>
       )}
-      <SettingRow label={t('insertsVariations')}>
-        <InputNumber
-          size="sm"
-          steppers
-          aria-label={t('insertsVariations')}
-          value={setup.variations}
-          min={1}
-          max={INSERTS_MAX_VARIATIONS}
-          step={1}
-          stepUpLabel={t('insertsMoreVariations')}
-          stepDownLabel={t('insertsFewerVariations')}
-          onChange={value =>
-            recipe.change({
-              variations: Math.min(INSERTS_MAX_VARIATIONS, Math.max(1, Math.round(value || 1)))
-            })
-          }
-        />
-      </SettingRow>
+      {mostVariations > 1 && (
+        <SettingRow label={t('insertsVariations')}>
+          <InputNumber
+            size="sm"
+            steppers
+            aria-label={t('insertsVariations')}
+            value={Math.min(mostVariations, setup.variations)}
+            min={1}
+            max={mostVariations}
+            step={1}
+            stepUpLabel={t('insertsMoreVariations')}
+            stepDownLabel={t('insertsFewerVariations')}
+            onChange={value =>
+              recipe.change({
+                variations: Math.min(mostVariations, Math.max(1, Math.round(value || 1)))
+              })
+            }
+          />
+        </SettingRow>
+      )}
     </ul>
   );
 }

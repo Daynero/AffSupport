@@ -34,6 +34,7 @@ import {
   useSpaceAccess,
   type SpaceAccessClient
 } from './tariffs/useSpaceAccess';
+import type { InvitationAnswerClient } from './lobby/invitation-answer';
 import { SpaceShowcase } from './tariffs/SpaceShowcase';
 import { PromoFlashNotice } from './tariffs/PromoFlashNotice';
 import { SpaceBlocked, type SpaceBlockedClient } from './tariffs/SpaceBlocked';
@@ -61,6 +62,7 @@ export type TeamSpaceClient = {
   listMyInvitations: () => Promise<TeamInvitationSummary[]>;
   acceptInvitation: (invitationId: string, token?: string) => Promise<unknown>;
   declineInvitation: (invitationId: string, token?: string) => Promise<unknown>;
+  readLinkedInvitation?: InvitationAnswerClient['readLinkedInvitation'];
 } & CreateSpaceWizardClient &
   WorkspaceShellClient &
   SpaceRemovalClient;
@@ -144,7 +146,7 @@ export function resolveTeamEntry(input: {
    * parameter still attached.
    */
   const spaceRoute = (spaceId: string) => {
-    if (!route.driveReturn) return buildTeamRoute({ spaceId });
+    if (!route.driveReturn) return buildTeamRoute({ spaceId, section: route.section });
     // The built route already carries `?settings=1`, so the return code needs
     // `&`. Joined with a second `?` it became part of the settings value, the
     // panel never saw `drive=connected`, and coming back from Google landed on
@@ -497,19 +499,13 @@ export function TeamSpace({
         email={authEmail}
         client={{
           joinWaitlist: (plan, channel) => tariffClient.joinWaitlist(plan, channel),
-          acceptInvitation: invitationId => client.acceptInvitation(invitationId)
+          acceptInvitation: invitationId => client.acceptInvitation(invitationId),
+          declineInvitation: invitationId => client.declineInvitation(invitationId),
+          readLinkedInvitation: client.readLinkedInvitation,
+          listTeams: () => client.listTeams()
         }}
-        onPlanGranted={() => spaceAccess.recheck()}
-        onAccepted={teamId => {
-          spaceAccess.recheck();
-          void client
-            .listTeams()
-            .then(replaceTeams)
-            .catch(() => undefined)
-            .finally(() =>
-              navigateTo(teamId ? buildTeamRoute({ spaceId: teamId }) : teamResolverRoute(), true)
-            );
-        }}
+        onPlanGranted={() => void spaceAccess.recheck()}
+        onAnswered={() => void spaceAccess.recheck()}
       />
     );
   }
@@ -690,7 +686,14 @@ export function TeamSpace({
         teams={teams}
         loading={loading}
         error={loadError}
-        onEnter={teamId => navigateTo(buildTeamRoute({ spaceId: teamId }))}
+        onEnter={teamId =>
+          navigateTo(
+            buildTeamRoute({
+              spaceId: teamId,
+              section: route.kind === 'resolver' ? route.section : undefined
+            })
+          )
+        }
         onResume={teamId => setFlow({ mode: 'resume', teamId })}
         onCreate={() => setFlow({ mode: 'create' })}
         onRemove={setRemoving}

@@ -1,7 +1,7 @@
 /*
  * Landing editor (097).
  *
- * The start is an ordinary tool page. An opened landing takes the whole window: a bar the height
+ * A tab of a space. An opened landing takes the window under the space's tabs: a bar the height
  * of the app's own, the landing in its frame, the panel of replacements on the right.
  */
 
@@ -49,19 +49,61 @@
 
 /* The window --------------------------------------------------------------- */
 
+/* In a low window the space's tabs are what stays in reach, and the page scrolls to the editor.
+   Isolated, so nothing of it lies over them. */
 .landing-editor {
-  position: fixed;
-  z-index: var(--layer-modal);
-  inset: 0;
+  position: relative;
+  isolation: isolate;
   display: flex;
+  overflow: hidden;
+  min-width: 0;
+  height: calc(100dvh - var(--topbar-h) - var(--space-4));
   flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   color: var(--color-text);
   background: var(--color-bg);
 }
 
+/* Otherwise an open landing makes the space exactly the window high: the page does not scroll, the
+   editor takes what the space's header and tabs leave, and only its own parts scroll — so its bar
+   is never under the tabs. Only while its tab is on screen: the other sections are as they were.
+   Not on a phone held sideways, where what is left would be too low to work in. The editor says
+   that a landing is open and the space that its tab is shown (`useRootMark`): the page itself is
+   never asked with `:has()`. */
+@media (height >= 480px) {
+  :root[data-landing-open][data-landing-tab] .app-shell {
+    display: flex;
+    height: 100dvh;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  :root[data-landing-open][data-landing-tab]
+    .app-shell
+    :is(
+      .page-viewport,
+      .team-space-page,
+      .team-space-shell,
+      .team-space-shell-body,
+      [data-section-panel='landing-editor'],
+      .landing-editor
+    ) {
+    display: flex;
+    height: auto;
+    min-height: 0;
+    flex: 1 1 0;
+    flex-direction: column;
+  }
+
+  :root[data-landing-open][data-landing-tab] .app-shell .team-space-page {
+    padding-bottom: var(--space-4);
+  }
+}
+
 .landing-editor-bar {
   display: flex;
-  min-height: var(--topbar-h, 62px);
+  min-height: var(--app-header-height);
   flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
@@ -97,6 +139,12 @@
   min-height: 0;
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) 320px;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+/* Changed in another tab: nothing here would be written, so nothing here takes a hand. */
+.landing-editor-work[inert] {
+  opacity: var(--catalog-disabled-opacity);
 }
 
 .landing-editor-work[data-pages] {
@@ -175,6 +223,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--space-2) var(--space-1);
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
 }
 
 .landing-editor-center {
@@ -202,17 +251,65 @@
 
 /* The landing -------------------------------------------------------------- */
 
+/* After a remount nothing may be painted yet: the ground would stand empty. */
+.landing-editor-waiting {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+}
+
+.landing-editor-stages:not(:has(> .landing-editor-stage:not([data-opening], [data-away])))
+  > .landing-editor-waiting {
+  display: grid;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) var(--motion-slow) both;
+}
+
 .landing-editor-stage {
   position: absolute;
   inset: 0;
   overflow: hidden;
   background: color-mix(in oklab, var(--color-bg) 92%, var(--color-black));
   outline: none;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade);
 }
 
-/* Kept in its frame, so it comes back scrolled as it was left. */
+/* The page on the stage comes in over the one that was there. */
+.landing-editor-stage:not([aria-hidden]) {
+  z-index: var(--layer-raised);
+}
+
+/* Nothing is painted in the frame yet: it would be a white sheet. */
+.landing-editor-stage[data-opening] {
+  opacity: 0;
+  animation: none;
+}
+
+/* Kept in its frame, so it comes back scrolled as it was left. It goes once it is covered. */
 .landing-editor-stage[data-away] {
   visibility: hidden;
+  animation: none;
+  transition: visibility var(--motion-base);
+}
+
+/* Another device: the frame travels to its new width in the browser's own pictures of it. */
+:root.is-theming .landing-editor-stage:not([aria-hidden], [data-opening]) > .landing-editor-frame {
+  view-transition-name: landing-frame;
+}
+
+::view-transition-group(landing-frame) {
+  overflow: clip;
+  animation-duration: var(--motion-base);
+  animation-timing-function: var(--ease-soft-out);
+}
+
+/* At its own scale all the way: a stretched page is not read as the same one. */
+::view-transition-old(landing-frame),
+::view-transition-new(landing-frame) {
+  height: 100%;
+  object-fit: none;
+  object-position: top;
+  animation-duration: var(--motion-base);
 }
 
 .landing-editor-frame {
@@ -260,6 +357,26 @@
 .landing-editor-layer {
   overflow: hidden;
   pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-fade);
+}
+
+/* The places of the buttons are still those of the other width. */
+.landing-editor-layer[data-turning] {
+  visibility: hidden;
+  opacity: 0;
+  transition: none;
+}
+
+.landing-editor-media,
+.landing-editor-tools,
+.landing-editor-rest,
+.landing-editor-card .ui-icon-button svg {
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+.landing-editor-layer.is-leaving,
+.landing-editor-rest.is-leaving {
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
 }
 
 .landing-editor-media {
@@ -351,6 +468,15 @@
 
 .landing-editor-link .landing-editor-plate {
   max-width: 100%;
+}
+
+.landing-editor-link form > .landing-editor-plate {
+  width: 100%;
+}
+
+.landing-editor-link form .ui-input {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .landing-editor-address {
@@ -529,6 +655,9 @@
   }
 
   .landing-editor-pages {
+    /* A scrolling box has no least height, and the row would squeeze it to a line. */
+    overflow: visible;
+    min-width: 0;
     border-right: 0;
     border-bottom: 1px solid var(--color-border);
   }
@@ -543,5 +672,27 @@
     overflow: visible;
     border-top: 1px solid var(--color-border);
     border-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-editor-bar {
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+
+  .landing-editor-name {
+    display: none;
+  }
+
+  .landing-editor-languages {
+    min-width: 0;
+    max-width: none;
+    flex: 0 1 auto;
+  }
+
+  .landing-editor-pages > ul {
+    grid-auto-columns: 128px;
   }
 }

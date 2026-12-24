@@ -2,20 +2,34 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
+import { homeWords } from '../apps/web/src/start/home-words';
+import { sceneWords } from '../apps/web/src/start/scene-words';
+import { showWords } from '../apps/web/src/start/showcase-words';
 import { updateWords } from '../apps/web/src/updates/update-words';
 
 /**
  * 093, FR-007 — what the interface may say about price, Google and the server.
  *
  * Soty sells a plan for a space, so a line that promises "free" or "no subscriptions" is
- * untrue; a new person has no Google Drive, so a line about it is noise. The lists below are
+ * untrue, except for the six tools on the start page (the owner's words of 2026-12-23,
+ * TOOLS_ARE_FREE); a new person has no Google Drive, so a line about it is noise. The lists below are
  * the lines that are allowed to differ: keep them short, and add to them only on purpose.
  */
 
 const LOCALES = {
-  uk: { ...uk, ...updateWords.uk },
-  en: { ...en, ...updateWords.en }
+  uk: { ...uk, ...updateWords.uk, ...startPage('uk') },
+  en: { ...en, ...updateWords.en, ...startPage('en') }
 } as const;
+
+/** The start page keeps its words in its own chunks; here their keys carry the file's name. */
+function startPage(language: 'uk' | 'en'): Record<string, string> {
+  const files = { home: homeWords, scene: sceneWords, show: showWords };
+  return Object.fromEntries(
+    Object.entries(files).flatMap(([file, words]) =>
+      Object.entries(words[language]).map(([key, value]) => [`${file}.${key}`, value])
+    )
+  );
+}
 
 /** Lines that name Google, Drive, Sheets or Gmail on purpose: Google sign-in, spaces that still live on Drive, and the errors that Drive spaces get. */
 const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
@@ -61,6 +75,7 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'creativeLibraryShareUnavailable',
   'driveSpaceNotMoved',
   'googleDataUseLink',
+  'home.step1Text',
   'loginDescription',
   'materialLinkUnavailable',
   'oauthCancelled',
@@ -68,7 +83,6 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'oauthLoading',
   'productCatalogErrorShare',
   'productCatalogPreflightDrive',
-  'publicStep1',
   'searchIndexNotReady',
   'spaceCardReconnect',
   'spaceCardReconnectHint',
@@ -155,14 +169,12 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'assistantStateFree',
   'catalogFixOpenGoogleStorage',
   'catalogImagesCapacityFull',
-  'catalogImagesFree',
   'catalogImagesLibraryDeleting',
-  'catalogImagesOwnerAside',
   'catalogImagesRemoveHint',
-  'catalogImagesStorageMeter',
   'catalogImagesWaitingCapacity',
   'catalogVideoR2ErrorQuota',
   'errorDiskFull',
+  'insertsErrorDiskFull',
   'spaceStorageErrorQuota',
   'spaceStorageFree',
   'spaceStorageFreeUp',
@@ -186,6 +198,16 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'updateWindowNoSpace'
 ]);
 
+/** The start page's lines about the six tools, which cost nothing. Never about the space. */
+const TOOLS_ARE_FREE: ReadonlySet<string> = new Set([
+  'home.faqPayA',
+  'home.toolsFree',
+  'home.toolsTitle',
+  'pageTitleHome',
+  'publicHomeSignIn',
+  'publicHomeTitle'
+]);
+
 const PRICE_WORDS = /безкоштовн|безоплатн|без підписок|no subscriptions|subscription required/iu;
 const GOOGLE_WORDS = /google|гугл|\bdrive\b|sheets|gmail|(?<![\p{L}])Диск/u;
 const FREE_WORD = /\bfree\b/iu;
@@ -201,14 +223,17 @@ function entries(): Array<{ locale: string; key: string; value: string }> {
 }
 
 describe('marketing copy guard', () => {
-  it('never promises free or subscription-less use', () => {
-    const offenders = entries().filter(({ value }) => PRICE_WORDS.test(value));
+  it('never promises free or subscription-less use, but for the tools on the start page', () => {
+    const offenders = entries().filter(
+      ({ key, value }) => PRICE_WORDS.test(value) && !TOOLS_ARE_FREE.has(key)
+    );
     expect(offenders.map(item => `${item.locale}:${item.key}`)).toEqual([]);
   });
 
   it('uses the word "free" only where it is not about price', () => {
     const offenders = entries().filter(
-      ({ key, value }) => FREE_WORD.test(value) && !FREE_ALLOWED.has(key)
+      ({ key, value }) =>
+        FREE_WORD.test(value) && !FREE_ALLOWED.has(key) && !TOOLS_ARE_FREE.has(key)
     );
     expect(
       offenders.map(item => `${item.locale}:${item.key}`),
@@ -233,7 +258,9 @@ describe('marketing copy guard', () => {
 
   it('keeps the allowed lists honest: every key in them still exists', () => {
     const known = new Set(entries().map(item => item.key));
-    const stale = [...GOOGLE_ALLOWED, ...FREE_ALLOWED].filter(key => !known.has(key));
+    const stale = [...GOOGLE_ALLOWED, ...FREE_ALLOWED, ...TOOLS_ARE_FREE].filter(
+      key => !known.has(key)
+    );
     expect(stale).toEqual([]);
   });
 

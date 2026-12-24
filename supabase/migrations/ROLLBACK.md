@@ -1,5 +1,110 @@
 # Rollback notes
 
+## 20270221120000 — a canceled quick catalog waits in the trash
+
+Replaces `service_clean_canceled_quick_r2_catalogs` (it erases nothing now) and
+`private.quick_catalog_cleanup_due`; adds `public.cancel_quick_catalog_unfinished`,
+`private.quick_catalog_delete_refused`, `private.quick_catalogs_in_trash_are_away` with their lines in
+`cancel_quick_catalog_row` and `cancel_quick_catalog_attempt`, the column
+`private.quick_catalog_rows.put_away_at`, and `and r.put_away_at is null` in the view
+`private.meta_ready_catalogs`.
+
+Undo this one first, then 20270221110000, then 20270221106000:
+
+0. Put the older web and the older `space-storage` back first: the new ones call functions that go
+   away here.
+1. Look for catalogs somebody brought back (`put_away_at is not null` and an active catalog). The
+   old clean-up erases them at once and for good. While there is one, do not undo this migration:
+   20270221110000 cannot be undone without it either.
+2. In one transaction: re-run the first body from 20261226650000 and the second from
+   20270220110000; take the added lines out of the two cancels; take the condition out of the view
+   (`create or replace view … with (security_invoker = true)`); drop the three new functions; drop
+   the column.
+
+## 20270221110000 — a catalog waits seven days in the R2 trash with its video
+
+Replaces whole `service_purge_trashed_space_catalogs` (it erases nothing now),
+`service_delete_space_materials_for_good` and `service_empty_space_trash(uuid, uuid, uuid[])` (both
+need `withCatalogs` to erase a catalog). Patches, one place each:
+`private.catalog_video_r2_release_removed` and `service_catalog_video_r2_retire_orphans` (the
+condition of a trashed catalog), `private.queue_orphan_cleanups`,
+`service_sweep_launch_creative_images`, `private.space_catalog_publication_claimable`,
+`public.mark_team_bulk_trash_request`; two places of
+`private.space_trash_delete_until`; three lines of `service_mutate_space_materials`. Adds
+`private.space_trash_companions`, `private.space_restore_companions`,
+`private.space_restore_transcripts_apart`, `private.space_trash_catalogs_along`,
+`private.retire_catalog_creative_images`, `service_empty_space_trash(uuid, uuid, uuid[], uuid[])`,
+`public.space_deletion_effect`, `public.space_trash_catalogs`. No row changes when it is applied.
+
+Undo, after the older web and `space-storage` are back and 20270221120000 is undone. Steps 2–5 are
+one transaction:
+
+1. Bring back what must live: after an undo a catalog that lies in the trash loses its public videos
+   within a minute and comes back without an address.
+2. What lies in the trash under a video would be seen by nobody and erased by nothing. Give it rows
+   of its own:
+   `update public.team_materials c set folder_trash_root = null from public.team_materials r
+where c.folder_trash_root = r.id and r.kind = 'file' and c.connection_id is null and
+c.lifecycle = 'trashed';`
+3. Turn every patch round in the live body (`pg_get_functiondef` and `replace`), do not re-run an old
+   migration: in the first two functions `(m.lifecycle='trashed' and m.connection_id is not null)`
+   goes back to `m.lifecycle='trashed'`. Their files (20261207400200 for the first, 20261207193000
+   and later ones up to 20261231500000 for the second) lack later patches, which a re-run would lose.
+4. Re-run the three whole bodies as `create or replace function`, the bodies only:
+   `service_purge_trashed_space_catalogs` from 20261227220000,
+   `service_delete_space_materials_for_good` from 20270101300000, the three-argument
+   `service_empty_space_trash` from 20270221100000.
+5. Drop the eight new functions.
+
+## 20270221106000 — a twin confirms the shared video
+
+Patches four places in `service_catalog_video_r2_confirm_use` and one condition in
+`service_catalog_video_r2_resolve`, for R2 spaces only. Undo: run the five replacements of the
+migration the other way round. No row changes when it is applied.
+
+## 20270312110000 — a quick look for references
+
+Replaces the body of `private.task_cleanup_has_reference`; adds `private.uuids_in` and five indexes.
+No row changes. Undo: re-run the body from 20261226180000, then
+`drop index private.catalog_generation_intent_parts_uuids_idx, private.catalog_generation_intents_uuids_idx,`
+`private.catalog_image_selections_uuids_idx, public.team_product_catalogs_uuids_idx,`
+`public.agent_journal_records_received_brin;` and `drop function private.uuids_in(jsonb);`
+
+## 20270312100000 — a kept task file stays
+
+Adds the trigger `space_task_upload_kept` on `public.team_materials` and replaces the body of
+`public.service_claim_task_cleanup`. No row changes when it is applied. Undo:
+`drop trigger space_task_upload_kept on public.team_materials;`
+`drop function private.space_task_upload_kept();` and re-run the body from 20261226180000. Files
+moved or renamed meanwhile stay out of the clean-up: their `private.task_owned_uploads` rows are gone.
+
+## 20270221105000 — a trashed folder leaves empty
+
+Replaces the body of `private.space_trash_delete_until`. Undo: re-run it from 20270221100000.
+
+## 20270221104000 — one public video serves two files
+
+Replaces the body of `private.space_catalog_use_copy` and writes the missing rows of
+`private.catalog_video_r2_uses`. Undo: re-run the body from 20261226250000. The rows stay: each names
+the copy its catalog links, and leaves with the catalog.
+
+## 20270221103000 — a retired spare leaves past the guard
+
+Replaces the bodies of `private.space_catalog_file_guard` and `private.space_catalog_copy_guard`.
+Undo: re-run both from 20270221100000.
+
+## 20270221100000 — the R2 trash keeps what live catalogs stand on
+
+Adds two guards, `private.space_catalog_holds`, `private.space_trash_delete_until`,
+`private.space_trash_repaired_at` and an index; replaces the bodies of `private.space_trash_delete`,
+`public.service_empty_space_trash` (its answer gains `remaining` and `held`) and
+`public.service_expire_space_trash`. No row changes when it is applied. Undo, in this order: re-run
+the three bodies from 20261226380000 (with `7 days` for `30 days` in the last one), then
+`drop trigger space_catalog_file_guard on public.team_materials;`
+`drop trigger a_space_catalog_copy_guard on private.catalog_video_r2_copies;` and drop the new
+functions. Undoing brings back the error that stops the whole trash when a video leaves before its
+transcript. What the trash erased for good after the repair cannot be brought back.
+
 ## 20270101400000 — name matches come in name order
 
 Recreates `public.search_materials` with one more key in both `ORDER BY` lists. Undo: re-run the
@@ -6895,6 +7000,20 @@ to every ten seconds, idle but for one run a minute while nothing is accepted. N
 that function from 20270125100000 as `create or replace`, and `cron.schedule` both jobs with `* * * * *` and their
 old commands (20270120200000, 20270125100000).
 
+## 20270215100000 — a task and a launch on an agent are made once per request
+
+Adds `create_team_task_once` and `add_team_agent_run_once` beside the functions they call, and their receipts. A web
+that does not find them calls `create_team_task` and `add_team_agent_run` as before, so leaving them is harmless and
+no web has to go back first. To go back:
+
+```sql
+drop function if exists public.create_team_task_once(uuid, uuid, text, text, uuid, uuid);
+drop function if exists public.add_team_agent_run_once(uuid, uuid, uuid, text);
+drop function if exists private.write_once_begin(uuid, uuid, uuid, text);
+drop function if exists private.write_once_end(uuid, uuid, uuid, text, uuid);
+drop table if exists private.write_once_receipts;
+```
+
 ## 20270218100000 — the tariff reply says whether a paid tariff is current
 
 Re-creates `private.team_tariff_json(uuid, uuid)` with one more key, `current`. A web without it
@@ -7161,3 +7280,227 @@ drop index concurrently if exists private.space_catalog_variant_sets_preparing_i
 drop index concurrently if exists private.catalog_video_sets_cancel_requested_idx;
 drop index concurrently if exists private.process_upload_ownership_unpublished_idx;
 ```
+
+## 20270311100000_launch_video_end_choice.sql
+
+Roll the web, drive-ops and space-storage back first: all three call functions dropped here, and with the comparison below, a drive-ops that reads an absent
+`restitchTail` as a picture has its Launches refused in a space whose end is a video. After this a
+Launch with «Зашити відео» stops starting again in a space whose end is a picture, and a profile
+with a video end cannot be saved. Profiles already saved with `restitchTail` keep it; the next save
+of such a profile is refused until the key is taken out.
+
+An older drive-ops drops a named picture when it reads a Launch, and then every start from the list
+is refused with `LAUNCH_VERSION_CONFLICT`: run this as soon as drive-ops is back. Its first
+statement takes the name out of the drafts; without it a picture is what they mean anyway. A page
+opened before the web went back can still write one: run that statement again a day later.
+
+```sql
+update public.team_launches set draft_config = draft_config #- '{catalog,restitchTail}'
+ where draft_config #>> '{catalog,restitchTail}' = 'image';
+do $rollback$
+declare
+  d text;
+begin
+  d := pg_get_functiondef('public.service_accept_launch_catalog_video_generation(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb,jsonb)'::regprocedure);
+  if strpos(d, 'launch_video_end_allowed') = 0 then raise exception 'LAUNCH_VIDEO_END_NOT_APPLIED'; end if;
+  d := replace(d,
+    $s$base:=private.effective_restitch_defaults_json(p_team,p_actor,coalesce(settings->>'endKind','image'));$s$,
+    $r$base:=private.effective_restitch_defaults_json(p_team,p_actor);$r$);
+  execute replace(d,
+    $s$(settings-'updatedAt'-'updatedBy'-'builtin'-'endKind') is distinct from (base-'updatedAt'-'updatedBy'-'builtin'-'endKind') or not private.launch_video_end_allowed(p_team,settings->'endKind',private.effective_restitch_defaults_json(p_team,p_actor)->'endKind',p_config#>'{catalog,restitchTail}')$s$,
+    $r$(settings-'updatedAt'-'updatedBy'-'builtin') is distinct from (base-'updatedAt'-'updatedBy'-'builtin')$r$);
+  d := pg_get_functiondef('private.validate_launch_defaults_row()'::regprocedure);
+  execute replace(d,
+    $s$'videoPublication','restitchTail')) or (c ? 'restitchTail' and c->'restitchTail' not in ('"image"'::jsonb,'"video"'::jsonb)) or not private.launch_profile_catalog_video_valid(c)$s$,
+    $r$'videoPublication')) or not private.launch_profile_catalog_video_valid(c)$r$);
+  d := pg_get_functiondef('private.effective_restitch_defaults_json(uuid,uuid,text)'::regprocedure);
+  d := private.restitch_patch_once(d, 'p_actor uuid, p_end text)', 'p_actor uuid)');
+  execute private.restitch_patch_once(d,
+    $s$  -- The end chosen for this video, over the member's own; null keeps theirs.
+  if p_end = 'image' then
+    base := base - 'endKind';
+  elsif p_end = 'video' and private.space_is_r2(p_team) then
+    base := base || jsonb_build_object('endKind', 'video');
+  end if;
+$s$, '');
+end
+$rollback$;
+drop function private.launch_video_end_allowed(uuid, jsonb, jsonb, jsonb);
+drop function private.effective_restitch_defaults_json(uuid, uuid, text);
+drop function public.service_restitch_settings_for_end(uuid, uuid, text);
+drop function public.service_draw_restitch_screens_for_settings(uuid, uuid, jsonb, uuid[]);
+drop function public.draw_restitch_screens_for_end(uuid, text, uuid[]);
+drop function private.restitch_pool_user(uuid, uuid);
+```
+
+## 20270311110000_launch_carries_manual_edits.sql
+
+Roll the web back first, or its «Перенести» is accepted and does nothing. Revisions already written
+with carried edits stay as they are: every reader takes `result_overrides` from any revision.
+
+```sql
+do $rollback$
+declare
+  d text := pg_get_functiondef('public.service_accept_launch_generation_unfenced(uuid,uuid,uuid,text,text,text,jsonb,jsonb,jsonb)'::regprocedure);
+begin
+  if strpos(d, 'launch_carried_overrides') = 0 then raise exception 'LAUNCH_CARRY_NOT_APPLIED'; end if;
+  execute replace(replace(d,
+    'config,sources,original_url,generated_url,sub_values,result_overrides,created_by)',
+    'config,sources,original_url,generated_url,sub_values,created_by)'),
+    $s$p_preview->'subValues',private.launch_carried_overrides(p_preview->'carryOverrides',(p_config->>'campaignCount')::integer),p_actor);$s$,
+    $r$p_preview->'subValues',p_actor);$r$);
+end
+$rollback$;
+drop function private.launch_carried_overrides(jsonb, integer);
+```
+
+## 20270311120000_launch_draft_snapshots.sql
+
+Roll the web back first: its «History» and «Restore» call both functions. The kept drafts are lost;
+launches, their versions and their current settings are not touched.
+
+```sql
+drop function public.keep_launch_draft(uuid, uuid);
+drop function public.list_launch_draft_snapshots(uuid, uuid);
+drop table private.launch_draft_snapshots;
+```
+
+## 20270301100000 — a paid AI job charges only for the units not paid for yet
+
+Adds the columns `subject` and `units` (both empty in every existing row), the check `ai_jobs_units_check`
+and the index `private.ai_jobs_subject` to `private.ai_jobs`, and
+`public.service_ai_job_claim_units(uuid,text,text,text,integer,integer,integer,integer)` (service role only).
+No existing function is changed, so the `inserts-plan` deployed before it keeps working. Undo: deploy the
+previous `inserts-plan` first, then drop the function, the index, the check and the two columns. What was
+charged stays charged; one variation more is again priced as a new job.
+
+## 20270303100000 — a computer busy in one space is not silent in the person's others
+
+Stores nothing. Put the function back as 20261231934500 made it (its grants stay):
+
+```sql
+create or replace function private.catalog_executor_last_seen(
+  p_team uuid, p_actor uuid, p_installation uuid
+) returns timestamptz
+language sql stable security definer set search_path = '' as $$
+  select greatest(
+    (select max(greatest(coalesce(d.last_claim_at, '-infinity'), coalesce(d.last_probe_at, '-infinity'),
+                         coalesce(d.last_rotation_at, '-infinity'), d.created_at))
+       from private.team_recovery_delegations as d
+      where d.team_id = p_team and d.actor_id = p_actor and d.revoked_at is null
+        and (p_installation is null or d.installation_id = p_installation)),
+    (select max(v.heartbeat_at)
+       from private.catalog_video_sets as s
+       join private.catalog_video_variants as v on v.video_set_id = s.id and v.state = 'working'
+      where s.team_id = p_team and s.actor_id = p_actor
+        and s.state in ('accepted', 'preparing', 'unknown')
+        and (p_installation is null or s.executor_id = p_installation)))
+$$;
+```
+
+## 20270228100000 — nobody gives in a space more than they hold
+
+Reverse steps, in this order, inside one transaction. They bring back the hole: anyone with
+"Manage members" can make themselves an admin. Reverse 20270228110000 first: it calls the rule.
+
+1. Run again the previous bodies of the ten functions, from the files that own them:
+   `public.update_membership` and `public.remove_member` from 20260801100000,
+   `public.resend_invitation` from 20261130100000, `public.create_invitation`,
+   `public.service_direct_add_registered_member` and `private.revoke_departed_inviter_links` from
+   20261207110000 (each as `create or replace`), `public.accept_invitation` from 20261228000000,
+   `private.team_invitation_identity_matches`, `public.revoke_invitation` and
+   `public.decline_invitation` from 20260801095000.
+2. Only then drop what is new, the rule they called last:
+
+```sql
+drop trigger if exists revoke_former_owner_links on public.teams;
+drop function if exists private.revoke_former_owner_links();
+drop function if exists private.membership_only_lowers(uuid, uuid, text, jsonb);
+drop function if exists private.member_authority_covers(uuid, uuid, text, jsonb);
+drop function if exists private.member_role_within(uuid, uuid, text);
+```
+
+The migration revokes, once, the pending invitations their inviter could not write under the rule.
+Those, and the ones revoked since because their inviter was lowered or handed the space over, stay
+revoked; send them again.
+
+## 20270228110000 — what an invitation link means to the person who opened it
+
+```sql
+drop function if exists public.read_linked_invitation(uuid);
+```
+
+Reads only, no data. A page that asks for it and does not find it says one general sentence.
+
+## 20270228120000 — keys stay on the server, a link takes "Download", erasing takes "Delete"
+
+Roll the web back first, the database second (and forward the other way round: the database, then
+the web). The new page reads `list_team_account_two_factor_accounts` together with the accounts:
+without it the Accounts page, the account picker in tasks and the account search in the palette
+fail for everybody.
+
+Reverse steps, inside one transaction. They hand every 2FA key of a space to all its members again.
+
+1. Run again the previous bodies (each as `create or replace`):
+   `public.list_team_account_two_factor_seeds` from 20260929100000,
+   `public.space_share_link_get_or_create` from 20270105100000, `public.delete_team_account` and
+   `public.delete_team_account_agent` from 20260905100000 with
+   `perform private.account_workspace_lock(p_team, auth.uid());` first in the body (20261202142000),
+   `public.delete_team_label` from 20260906220000.
+2. Drop what is new, once no page of the new web is served:
+
+```sql
+drop function if exists public.list_team_account_two_factor_accounts(uuid);
+drop function if exists public.get_team_account_two_factor_code(uuid, uuid);
+drop function if exists public.get_team_account_two_factor_seed(uuid, uuid);
+drop function if exists private.totp_code(text, timestamptz);
+drop function if exists public.list_removed_team_labels(uuid, text);
+drop function if exists public.restore_team_label(uuid, uuid);
+drop function if exists public.erase_removed_team_label(uuid, uuid);
+```
+
+Leave `private.removed_labels`: it is the only copy of the tags removed since. Stored keys and
+issued links are not touched either way.
+
+## 20270305130000 — a quick batch waits for its space
+
+Undo in one transaction: reverse the seven pieces its `$patch$` block lists (each `new` text back to
+its `old`; the claim has its piece three times), then
+`drop function if exists private.wake_space_quick_catalogs(uuid);`. No row changed when it was applied.
+Rows admitted meanwhile keep the sender's day in `nameSnapshot.date`, which every worker reads. Undone,
+a row made while its space is closed ends `failed` with PERMISSION_DENIED again.
+
+## 20270305120000 — picture catalogs are live
+
+Undo first of the three. Re-run the bodies of `private.live_product_catalogs`,
+`private.catalog_schedule_hold_reason`, `private.settle_catalog_schedule_holds` (20261231933000 or the
+last migration that names each), `private.vady_catalog_live` and `private.catalog_settings_observation`,
+then `drop view private.live_catalog_sources;`. No row changed when it was applied. After the undo the
+next minute's pass holds the schedules of picture catalogs again (`source_unavailable`); the hold keeps
+the interval, so nothing is lost.
+
+## 20270305110000 — a paused round outlives the sweepers
+
+In `service_sweep_catalog_updater_rounds`, `private.settle_catalog_round_limits`,
+`private.settle_catalog_stuck_shapes` and `private.vady_check_catalog_attempt_stuck` remove the
+conditions that name `private.catalog_round_paused_by_tariff`; in `private.dispatch_workspace_recovery`
+drop `entry.kind='catalog_round' and` before the attempts check and set `round_due_at=entry.round_due_at`
+again; then drop the function. No row changed. Undone, a space closed in the middle of a round loses
+that catalog's schedule when it is paid for.
+
+## 20270305100000 — an R2 publication waits and returns
+
+Undo in one transaction: reverse the fourteen pieces its `$patch$` block lists (each `new` text back to
+its `old`), then
+
+```sql
+drop function if exists private.requeue_space_catalog_publications(uuid);
+drop function if exists private.space_catalog_publication_parked(uuid);
+update private.catalog_video_publication_jobs set preparation_error_code = null, preparation_error_at = null
+ where preparation_error_code = 'STORAGE_QUOTA_EXCEEDED';
+```
+
+and put the check `catalog_video_publication_jobs_preparation_error_code_check` back without
+`STORAGE_QUOTA_EXCEEDED`. Keep the change of 20270221110000 in
+`private.space_catalog_publication_claimable`: patch the body, do not re-run an old one. The page that
+reads `waitReason` works without it. Undone, the due jobs of closed R2 spaces are blocked again.

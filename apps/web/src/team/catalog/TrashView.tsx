@@ -10,7 +10,7 @@ import {
 import { parseTeamFileOperationResult, type TeamErrorCode } from '@video-compressor/shared';
 import type { TeamTrashedMaterial } from '../../api/team';
 import { teamApi, TeamApiError } from '../../api/team';
-import { isR2Space, spaceStorageApi } from '../../api/space-storage';
+import { isR2Space, spaceStorageApi, type SpaceTrashCatalog } from '../../api/space-storage';
 import { useOptionalTeam } from '../TeamContext';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
@@ -22,6 +22,9 @@ import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
+import { catalogNames, emptyTrashFully } from '../deletionEffect';
+import { useErasedAlong } from '../useErasedAlong';
+import { useTrashCatalogs } from '../useTrashCatalogs';
 import {
   beginWorkspaceOperation,
   type WorkspaceOperationFlow
@@ -29,6 +32,7 @@ import {
 import { formatMoment } from '../../format';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { RotateCcw, Trash2 } from 'lucide-react';
+import '../../styles/trash.lazy.css';
 import { useKnowledgeAnchor } from '../../knowledge/useKnowledgePlace';
 import { KindIcon } from '../explorer/KindIcon';
 import { suppressShiftTextSelection } from '../explorer/useSelectionGestures';
@@ -70,16 +74,24 @@ export interface TrashViewClient {
    * 057: an R2 space's own trash is emptied for good at once (FR-048) — all of it, or the
    * items named (owner, 2026-12-04: one file, not only the whole bin).
    */
-  emptyTrash?: (teamId: string, materialIds?: readonly string[]) => Promise<unknown>;
+  emptyTrash?: (
+    teamId: string,
+    materialIds?: readonly string[],
+    withCatalogs?: readonly string[]
+  ) => Promise<unknown>;
   /** Rows whose catalog's schedule is on hold while they are here; it resumes when they return. */
   listCatalogScheduleHolds?: (input: { teamId: string; signal?: AbortSignal }) => Promise<string[]>;
+  /** The catalogs rows hold without showing them; without it a row says nothing of them. */
+  trashCatalogs?: (teamId: string, materialIds: readonly string[]) => Promise<SpaceTrashCatalog[]>;
 }
 
 const defaultClient: TrashViewClient = {
   listTrashedMaterials: input => teamApi.listTrashedMaterials(input),
   restoreMaterial: input => teamApi.restoreMaterial(input),
-  emptyTrash: (teamId, materialIds) => spaceStorageApi.emptyTrash(teamId, materialIds),
-  listCatalogScheduleHolds: input => teamApi.listCatalogScheduleHolds(input)
+  emptyTrash: (teamId, materialIds, withCatalogs) =>
+    spaceStorageApi.emptyTrash(teamId, materialIds, withCatalogs),
+  listCatalogScheduleHolds: input => teamApi.listCatalogScheduleHolds(input),
+  trashCatalogs: (teamId, materialIds) => spaceStorageApi.trashCatalogs(teamId, materialIds)
 };
 const PAGE_SIZE = 50;
 
@@ -143,10 +155,13 @@ function TrashViewScope({
   const r2 = isR2Space(teamId);
   const canDelete = useOptionalTeam()?.can('delete') !== false;
   const canPurge = r2 && canDelete && Boolean(client.emptyTrash);
-  const [confirmingEmpty, setConfirmingEmpty] = useState(false);
   const [emptying, setEmptying] = useState(false);
   /** What is asked about before it goes for good: one row, or the chosen ones. */
   const [purging, setPurging] = useState<TeamTrashedMaterial[] | null>(null);
+  // Erasing a video also erases its catalogs lying in the trash: the question names them.
+  const [confirmingEmpty, setConfirmingEmpty] = useState(false);
+  const purgingIds = confirmingEmpty ? null : (purging?.map(item => item.id) ?? []);
+  const { withCatalogs: erasedIds, ...erasedAlong } = useErasedAlong(teamId, purgingIds);
   /** Chosen rows (090, FR-040), the anchor a Shift press counts from, and the open row menu. */
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
   const anchor = useRef<string | null>(null);
@@ -360,13 +375,24 @@ function TrashViewScope({
     restoreFeedback.current.set(toast, outcomes);
   };
 
+  const alongOf = (catalogs: readonly SpaceTrashCatalog[]) =>
+    t(catalogs.length === 1 ? 'teamTrashAlongOne' : 'teamTrashAlongMany', {
+      names: catalogNames(t, catalogs)
+    });
+
   const emptyTrash = async () => {
     if (!client.emptyTrash) return;
     setEmptying(true);
     try {
-      await client.emptyTrash(teamId);
+      const empty = client.emptyTrash;
+      const emptied = await emptyTrashFully(() => empty(teamId));
       if (!owner.current()) return;
-      push({ tone: 'success', text: t('spaceStorageTrashEmptied') });
+      const left = emptied.held + emptied.remaining;
+      push(
+        left > 0
+          ? { tone: 'info', text: t('spaceStorageTrashKept', { count: left }) }
+          : { tone: 'success', text: t('spaceStorageTrashEmptied') }
+      );
       setConfirmingEmpty(false);
       setChosen(new Set());
       // What a task or a catalog still uses stays in the trash: the list is read again.
@@ -382,31 +408,43 @@ function TrashViewScope({
     if (!client.emptyTrash) return;
     setEmptying(true);
     try {
-      const result = (await client.emptyTrash(
-        teamId,
-        targets.map(item => item.id)
-      )) as { deleted?: number } | null;
+      const empty = client.emptyTrash;
+      const result = await emptyTrashFully(() =>
+        empty(
+          teamId,
+          targets.map(item => item.id),
+          erasedIds
+        )
+      );
       if (!owner.current()) return;
       setPurging(null);
+      if (result.untoldCatalogs) {
+        if ((result.deleted ?? 0) > 0) {
+          setChosen(new Set());
+          requestPage(null);
+        }
+        push({ tone: 'info', text: t('deleteEraseRefused') });
+        return;
+      }
       // A task or a catalog still holding it keeps it in the trash; saying "done" would lie.
-      const deleted = result?.deleted ?? targets.length;
-      if (deleted === 0) {
+      // What goes along with a video is counted too, so «stayed» is the server's own figure.
+      const deleted = result.deleted ?? targets.length;
+      const kept = result.held + result.remaining || Math.max(0, targets.length - deleted);
+      if (kept > 0 || deleted === 0) {
+        const done = targets.length - kept;
+        // Which ones stayed is the server's to say: the list is read again.
+        if (deleted > 0) {
+          setChosen(new Set());
+          requestPage(null);
+        }
         push({
           tone: 'info',
           text:
-            targets.length === 1
-              ? t('teamTrashDeleteKept', { name: targets[0]!.name })
-              : t('teamTrashDeleteKeptMany', { count: targets.length })
-        });
-        return;
-      }
-      if (deleted < targets.length) {
-        // Which ones stayed is the server's to say: the list is read again.
-        setChosen(new Set());
-        requestPage(null);
-        push({
-          tone: 'info',
-          text: t('teamTrashDeletedPartial', { done: deleted, kept: targets.length - deleted })
+            done > 0 && deleted > 0
+              ? t('teamTrashDeletedPartial', { done, kept })
+              : targets.length === 1
+                ? t('teamTrashDeleteKept', { name: targets[0]!.name })
+                : t('teamTrashDeleteKeptMany', { count: targets.length })
         });
         return;
       }
@@ -428,6 +466,7 @@ function TrashViewScope({
   // The folder list's grammar: a press chooses the row, ⌘ adds or takes away one, Shift takes the
   // run from the anchor; the box chooses or takes away just that one, and Shift on it takes the run.
   const ids = useMemo(() => (items ?? []).map(item => item.id), [items]);
+  const heldCatalogs = useTrashCatalogs(teamId, r2 ? ids : [], client.trashCatalogs);
   const press = (item: TeamTrashedMaterial, modifiers: { shift: boolean; add: boolean }) => {
     if (modifiers.shift) {
       const run = trashRange(ids, anchor.current, item.id);
@@ -556,6 +595,7 @@ function TrashViewScope({
           onConfirm={() => void emptyTrash()}
           title={t('spaceStorageEmptyTrashTitle')}
           body={t('teamTrashEmptyBodyR2')}
+          {...erasedAlong}
           confirmLabel={t('spaceStorageEmptyTrash')}
           cancelLabel={t('cancel')}
         />
@@ -573,6 +613,7 @@ function TrashViewScope({
               : t('teamTrashDeleteForeverManyTitle', { count: purging.length })
           }
           body={t('teamTrashDeleteForeverBody')}
+          {...erasedAlong}
           confirmLabel={t('spaceStorageDeleteForever')}
           cancelLabel={t('cancel')}
         />
@@ -678,6 +719,14 @@ function TrashViewScope({
                     <span className="team-trash-row-name-text" title={item.name}>
                       {item.name}
                     </span>
+                    {heldCatalogs.has(item.id) && (
+                      <span
+                        className="team-trash-row-along"
+                        title={alongOf(heldCatalogs.get(item.id)!)}
+                      >
+                        {alongOf(heldCatalogs.get(item.id)!)}
+                      </span>
+                    )}
                     {scheduleHolds.has(item.id) && (
                       <Badge color="warning" size="xs">
                         {t('teamTrashSchedulePaused')}

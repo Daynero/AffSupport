@@ -7,9 +7,9 @@ import {
 import { useAgent } from '../AgentContext';
 import { analytics } from '../analytics/service';
 import { InstallerDownload } from '../components/InstallerDownload';
-import { useI18n } from '../i18n';
 import { siteChannel } from '../lib/config';
 import { currentBrowserPlatform, platformFromAgentCapabilities } from '../lib/platform';
+import { behaviourFlag } from '../lib/feature-flags';
 import { useReleaseTester } from '../lib/release-tester';
 import { getSupabaseClient } from '../lib/supabase';
 import { fetchUpdatePolicy } from '../lib/update-policy';
@@ -43,11 +43,13 @@ import {
 } from './update-reminder';
 import type { UpdateCenterValue, UpdateEngineProps, UpdateSubject } from './UpdateCenter';
 import { UpdateDialog, type AskedAct } from './UpdateDialog';
+import { updateFace } from './update-face';
+import { useUpdateWords } from './update-words';
 import { useNativeAppUpdate } from './useNativeAppUpdate';
 import { windowsNeedsManualUpdate } from './windows-manual-update';
 import { pageBusy } from './webAutoReload';
-
-export { UpdateButtonView } from './UpdateButtonView';
+import { newsVersion } from './whats-new/news-version';
+import { openWhatsNew } from './whats-new/open';
 
 /** How often a tab with a reminder due looks for a quiet moment. */
 export const REMINDER_LOOK_MS = 3_000;
@@ -72,7 +74,7 @@ const REMINDED: ReadonlySet<UpdateButtonState['kind']> = new Set<UpdateButtonSta
  */
 export default function UpdateEngine({ publish }: UpdateEngineProps) {
   const agent = useAgent();
-  const { language } = useI18n();
+  const { t, language } = useUpdateWords();
   const connection = agent.settledConnection ?? agent.connection;
   const answers = appAnswers(connection);
   const { agentRuntime, agentVersion, capabilities, refreshRelease, releaseManifest } = agent;
@@ -338,10 +340,11 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
   const value = useMemo<UpdateCenterValue>(
     () => ({
       state,
+      face: state && updateFace(state, t),
       press: () => latest.current.press(),
       explain: what => latest.current.explain(what)
     }),
-    [state]
+    [state, t]
   );
   useEffect(() => publish(value), [publish, value]);
   useEffect(() => () => publish(null), [publish]);
@@ -412,6 +415,11 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
   }, [agentVersion, fetchedOn, missesCore, policy, reminds, show, since, status]);
 
   if (!open || !state) return null;
+  const hasNews =
+    behaviourFlag('whatsNew') &&
+    (state.kind === 'available' || state.kind === 'latest') &&
+    !goingBack &&
+    state.version === newsVersion();
   return (
     <UpdateDialog
       state={state}
@@ -439,6 +447,14 @@ export default function UpdateEngine({ publish }: UpdateEngineProps) {
         analytics.track('update_dismissed', {});
         close();
       }}
+      onNews={
+        hasNews
+          ? () => {
+              close();
+              openWhatsNew('window');
+            }
+          : undefined
+      }
       onClose={close}
     />
   );

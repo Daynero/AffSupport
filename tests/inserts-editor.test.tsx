@@ -163,7 +163,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(data: InsertsProjectData, close = vi.fn()) {
+async function open(
+  data: InsertsProjectData,
+  close = vi.fn(),
+  ready = () => screen.findByRole('textbox', { name: /show more/iu })
+) {
   const store = projectStore(SCOPE);
   await store.save({
     id: PROJECT,
@@ -191,7 +195,7 @@ async function open(data: InsertsProjectData, close = vi.fn()) {
       />
     </ToastProvider>
   );
-  await screen.findByRole('textbox', { name: /show more/iu });
+  await ready();
   return { store, view, close };
 }
 
@@ -289,6 +293,30 @@ describe('the editor of auto inserts', () => {
     expect(button.disabled).toBe(true);
     expect(button.className).toContain('ui-button--soft');
   });
+
+  it('lets a person without a bought space lay the clips by hand and export', async () => {
+    primeCellsVisible(false);
+    const user = userEvent.setup();
+    await open({ ...blankData(RECIPE), voice: made().voice }, vi.fn(), () =>
+      screen.findByText('Motion')
+    );
+    expect(screen.queryByText('Rhythm')).toBeNull();
+    // Nothing on the screen leads to the AI, and no lane says where it would lay the inserts.
+    expect(screen.queryByRole('textbox', { name: /show more/iu })).toBeNull();
+    expect(screen.queryByText('Variations')).toBeNull();
+    expect(document.body.querySelector('.montage-clip.is-place')).toBeNull();
+    const exporting = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
+    expect(exporting().disabled).toBe(true);
+    await user.click(
+      await screen.findByRole('button', { name: 'Place clips' }, { timeout: 5_000 })
+    );
+    await user.click(await screen.findByRole('button', { name: 'a1.mp4' }));
+    await waitFor(() => expect(blocks()).toHaveLength(1));
+    await waitFor(() => expect(exporting().disabled).toBe(false));
+    expect(
+      screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
+    ).toBeNull();
+  }, 30_000);
 
   it('leaves for the list of montages from the bar', async () => {
     const user = userEvent.setup();

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type {
   TeamAnalyticsStorage,
   TeamMaterialRow,
@@ -9,7 +9,6 @@ import { Button, type FileTriggerHandle } from '../../components/ui/index';
 import { usePaneArrival } from './usePaneArrival';
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
-import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { useOptionalAgent } from '../../AgentContext';
@@ -35,7 +34,8 @@ import {
   type ExplorerSort
 } from './sort';
 import { ExplorerFolderPane } from './ExplorerFolderPane';
-import { DetailsSummary } from './DetailsSummary';
+import { ExplorerSidePane } from './ExplorerSidePane';
+import { useExplorerRoom, useExplorerSidePanel } from './useExplorerSidePanel';
 import {
   NO_DETAILS,
   useExplorerDetails,
@@ -57,12 +57,7 @@ import { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import { useExplorerRestitch } from './useExplorerRestitch';
 import { useExplorerResync } from './useExplorerResync';
 import { useExplorerReveal } from './useExplorerReveal';
-import {
-  expectedFolderCount,
-  LIST_MOVERS,
-  usePreparedIds,
-  useStorageKind
-} from './useExplorerRowFacts';
+import { expectedFolderCount, usePreparedIds, useStorageKind } from './useExplorerRowFacts';
 import { useExplorerFileOps } from './useExplorerFileOps';
 import { useExplorerUploads } from './useExplorerUploads';
 import { useExplorerKeyboard } from './useExplorerKeyboard';
@@ -85,7 +80,6 @@ import type { BackgroundMenuActs } from './ExplorerBackgroundMenu';
 import { LazyBackgroundMenu } from './lazyBackgroundMenu';
 import { backgroundHasActs, useExplorerContextRouting } from './explorerContextRouting';
 import { folderContentsState } from './folderContentsState';
-import { useExplorerTrashAsk } from './useExplorerTrashAsk';
 
 export type ExplorerShellClient = ExplorerClient &
   FolderResyncClient &
@@ -301,11 +295,8 @@ function ExplorerBody({
     () => sortRows(page.rows, sort, ranks.ranks, kind => t(KIND_LABEL[kind])),
     [page.rows, sort, ranks.ranks, t]
   );
-  const { folded, openedCompanions, toggleCompanions } = useCompanionFold(
-    allRows,
-    view,
-    currentFolderId
-  );
+  const companions = useCompanionFold(allRows, view, currentFolderId, page, query);
+  const { folded, held, openedCompanions, toggleCompanions } = companions;
   const sortedRows = folded.rows;
   const rowIds = useMemo(() => sortedRows.map(row => row.id), [sortedRows]);
   captureAnchorRef.current = useVisibleRowAnchor(
@@ -327,6 +318,7 @@ function ExplorerBody({
     explorer,
     currentFolderId,
     page,
+    held,
     onPreview,
     onQueryChange,
     onNotFound
@@ -360,36 +352,22 @@ function ExplorerBody({
   const addToTask = useOptionalAddToTask();
   const queue = space?.queue ?? localQueue;
 
-  const { tailClient, dropMaterials, downloadOriginal, trashRows } = useExplorerFileOps({
-    teamId,
-    actionsClient,
-    page,
-    currentFolderId,
-    permissions,
-    workspaceOperations,
-    changed,
-    clearSelection,
-    select,
-    nodeOf,
-    pathTo
-  });
-
-  const { askTrash, dialog: trashDialog } = useExplorerTrashAsk({
-    teamId,
-    permissions,
-    inTrash: query.trash,
-    trashRows
-  });
-
-  const treePane = useExplorerTreePane({
-    teamId,
-    currentFolderId,
-    elsewhere: query.trash || searching,
-    inTrash: query.trash,
-    onOpenTrash: () => onQueryChange({ trash: true }),
-    onDropMaterials: dropMaterials,
-    onReset
-  });
+  const { tailClient, dropMaterials, downloadOriginal, askTrash, trashDialog } = useExplorerFileOps(
+    {
+      teamId,
+      actionsClient,
+      page,
+      currentFolderId,
+      permissions,
+      workspaceOperations,
+      changed,
+      clearSelection,
+      select,
+      nodeOf,
+      pathTo,
+      inTrash: query.trash
+    }
+  );
 
   /* Copy, cut and paste, in their own file for the same reason (024). */
   const clipboard = useExplorerClipboard({
@@ -465,6 +443,7 @@ function ExplorerBody({
      search's results show beside them is still theirs, and arrives with a selection. */
   const { open: detailsOpen, toggle: toggleDetails } = useExplorerDetails() ?? NO_DETAILS;
   const resultPaneShown = usePaneArrival(!query.trash && searching && resultPane);
+  const letGoOfResult = useRef<(() => void) | null>(null);
   const paneShown = searching ? resultPaneShown : !query.trash && detailsOpen;
   /* What the open pane describes: one file in full; several as a summary; none, the folder. */
   const described =
@@ -475,13 +454,27 @@ function ExplorerBody({
         : selectedRows.length === 1
           ? selectedRows
           : [];
-  // The pane narrows the list by a third, and the read-only note above it wraps to a second
-  // line: every tile and row is somewhere else in the next frame. They travel there (058) —
-  // the list used to dissolve and come back lower, and the eye lost the file it was on.
-  const rememberListPlaces = useCallback(() => rememberPlaces(mainRef.current, LIST_MOVERS), []);
-  useLayoutEffect(() => {
-    moveFromPlaces(mainRef.current);
-  }, [paneShown]);
+  const room = useExplorerRoom(explorerSurfaceRef, view);
+  const treePane = useExplorerTreePane({
+    crowdedBy: paneShown ? room : null,
+    teamId,
+    currentFolderId,
+    elsewhere: query.trash || searching,
+    inTrash: query.trash,
+    onOpenTrash: () => onQueryChange({ trash: true }),
+    onDropMaterials: dropMaterials,
+    onReset
+  });
+  // The pane narrows the list: every tile and row is somewhere else in the next frame. They
+  // travel there (058), and the file the eye is on keeps its height.
+  const sidePanel = useExplorerSidePanel({
+    room,
+    mainRef,
+    shown: paneShown,
+    view,
+    treePane,
+    selectedId
+  });
 
   /* What a selection can be handed to, the same in the folder and in the results (T024). */
   const selectionActs: SelectionActs<SelectedMaterial> = {
@@ -580,13 +573,13 @@ function ExplorerBody({
       onPointerDown={marquee.onPointerDown}
       /* The detail pane arrives with a selection (024, FR-091) — a folder row's, or a search
          result's (070, T023); at rest it is not there to say "choose a file". */
-      className={`team-panel team-explorer${paneShown ? ' has-pane' : ''}${
+      className={`team-panel team-explorer${sidePanel.className}${
         treePane.asDrawer ? ' has-tree-drawer' : ''
       }`}
-      style={treePane.surfaceStyle}
+      style={sidePanel.style}
     >
       {treePane.tree}
-      <BeforeChange of={paneShown} run={rememberListPlaces} />
+      <BeforeChange of={sidePanel.flow} run={sidePanel.beforeFlow} />
       <ExplorerHeader
         headerRef={explorerHeaderRef}
         surfaceRef={explorerSurfaceRef}
@@ -680,7 +673,7 @@ function ExplorerBody({
             query={query}
             currentFolderId={currentFolderId}
             search={search}
-            hosts={{ strip: stripHost, pane: paneShown ? paneHost : null }}
+            hosts={{ strip: stripHost, pane: paneShown ? paneHost : null, letGo: letGoOfResult }}
             onPaneShown={setResultPane}
             acts={selectionActs}
             revision={revision}
@@ -715,9 +708,10 @@ function ExplorerBody({
             pending={pending}
             browseClient={client}
             onStepItem={itemId => onQueryChange({ itemId })}
-            grid={{ companionRows: folded.children }}
+            grid={{ companionRows: folded.children, partialId: folded.partial }}
             list={{
               companionCounts: folded.counts,
+              partialId: folded.partial,
               openedCompanions,
               onToggleCompanions: toggleCompanions,
               sort,
@@ -726,35 +720,36 @@ function ExplorerBody({
           />
         )}
       </ExplorerDropZone>
-      {paneShown && !searching && described.length !== 1 && (
-        <DetailsSummary
-          rows={described}
-          folderName={
-            currentFolderId ? (nodeOf(currentFolderId)?.name ?? '') : t('teamExplorerRootLabel')
-          }
-          folderCount={page.rows.length}
-          onClose={toggleDetails}
-        />
-      )}
-      {paneShown && !searching && described.length === 1 && (
-        <ExplorerFolderPane
-          row={described[0]!}
-          client={client}
-          revision={revision}
-          permissions={permissions}
-          currentFolderId={currentFolderId}
-          queue={queue}
-          onChanged={changed}
-          onPreview={onPreview}
-          onCreateTask={onCreateTask}
-          onDownload={row => void downloadOriginal(row)}
-          onDeliverRestitched={rows => void deliverRestitched(rows)}
-          onTrash={askTrash}
-          onClose={toggleDetails}
-        />
-      )}
-      {/* The search's details pane lands here (070, T023); it takes the same column. */}
-      <div ref={setPaneHost} className="team-explorer-pane-host" />
+      <ExplorerSidePane
+        shown={paneShown}
+        searching={searching}
+        described={described}
+        folderName={
+          currentFolderId ? (nodeOf(currentFolderId)?.name ?? '') : t('teamExplorerRootLabel')
+        }
+        folderCount={page.total ?? page.rows.length}
+        size={sidePanel.size}
+        setHost={setPaneHost}
+        list={() => mainRef.current?.querySelector<HTMLElement>('.team-explorer-content-keys')}
+        onClose={() => (searching ? letGoOfResult.current?.() : toggleDetails())}
+        renderFile={row => (
+          <ExplorerFolderPane
+            row={row}
+            client={client}
+            revision={revision}
+            permissions={permissions}
+            currentFolderId={currentFolderId}
+            queue={queue}
+            onChanged={changed}
+            onPreview={onPreview}
+            onCreateTask={onCreateTask}
+            onDownload={file => void downloadOriginal(file)}
+            onDeliverRestitched={rows => void deliverRestitched(rows)}
+            onTrash={askTrash}
+            onClose={toggleDetails}
+          />
+        )}
+      />
       {/* One corner, one stack: both panels are reachable from the same
           selection, and pinned to the same pixel the second hid the first. */}
       <ExplorerProcessStack

@@ -10,6 +10,8 @@ import { translate } from '../apps/web/src/i18n';
 describe('protected routing and safe OAuth returns', () => {
   it('preserves only known internal Soty routes', () => {
     expect(safeReturnPath('/compressor')).toBe('/compressor');
+    // 097 — no tool any more, and still an address a person can be on the way to.
+    expect(safeReturnPath('/landing-editor')).toBe('/landing-editor');
     expect(safeReturnPath('/account?tab=privacy')).toBe('/account?tab=privacy');
     expect(safeReturnPath('/admin#users')).toBe('/admin#users');
     expect(safeReturnPath('https://evil.example/steal')).toBe('/');
@@ -100,11 +102,11 @@ describe('protected routing and safe OAuth returns', () => {
     );
     expect(root).toContain('<PublicHomePage />');
     expect(publicHome).toContain("t('publicHomeDescription')");
-    expect(publicHome).toContain("t('publicHomeEyebrow')");
     expect(publicHome).toContain("t('publicHomeTitle')");
-    expect(publicHome).toContain("'publicHomeSignIn'");
+    expect(publicHome).toContain("t('publicHomeSignIn')");
     // The home page is drawn inside the shared public shell, whose footer carries the legal links.
     expect(publicHome).toContain('<PublicShell page="home">');
+    expect(publicShell).toContain("t('publicHomeFooter')");
     expect(publicShell).toContain('href="/privacy"');
     expect(publicShell).toContain('href="/terms"');
   });

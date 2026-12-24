@@ -59,6 +59,11 @@ export interface AccountsClient {
     accountId: string;
     seed: string | null;
   }): Promise<void>;
+  getAccountTwoFactorCode(input: {
+    teamId: string;
+    accountId: string;
+  }): Promise<{ code: string; expiresInMs: number }>;
+  getAccountTwoFactorSeed(input: { teamId: string; accountId: string }): Promise<string | null>;
   deleteAccount(input: { teamId: string; accountId: string }): Promise<true>;
   addAccountAgent(input: {
     teamId: string;
@@ -103,6 +108,12 @@ export interface AccountsClient {
     labelId: string;
   }): Promise<TeamAccountAgentSummary>;
 }
+
+/** What changes something: the reads go without a signal of their own. */
+type RetainedOperation = Exclude<
+  keyof AccountsClient,
+  'listAccounts' | 'getAccountTwoFactorCode' | 'getAccountTwoFactorSeed'
+>;
 
 type AgentWriteOperation =
   | 'updateAccountAgent'
@@ -203,13 +214,13 @@ export function useAccounts({
   const appliedSignals = useRef<
     {
       flowId: string;
-      operation: Exclude<keyof AccountsClient, 'listAccounts'>;
+      operation: RetainedOperation;
       day?: AccountSignal['day'];
     }[]
   >([]);
   const retained = useCallback(
     async <T>(
-      operation: Exclude<keyof AccountsClient, 'listAccounts'>,
+      operation: RetainedOperation,
       execute: () => Promise<T>,
       day?: AccountSignal['day']
     ): Promise<T> => {
@@ -467,7 +478,7 @@ export function useAccounts({
       setAccounts(current =>
         replaceAccount(current, accountId, account => ({
           ...account,
-          twoFactorSeed: seed
+          hasTwoFactor: seed !== null
         }))
       );
     },

@@ -1,11 +1,13 @@
+import { useToolActive, useToolOpened } from './tools/tool-active';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useIntakeHeight } from './components/useIntakeHeight';
 import { openNativeAppUpdate } from './updates/openNativeAppUpdate';
-import { UpdateButton, useUpdateSpeaksForLink } from './updates/UpdateButton';
-import { AlertTriangle, Ban, Broom, Check, Files, Loader, Pause, Play, Trash2 } from 'lucide-react';
+import { SotyPill } from './components/SotyPill';
+import { Ban, FolderOpen, Pause, Play, RefreshCw } from 'lucide-react';
 import {
   COMPRESSION_LIFECYCLE,
   imageSelectionSupported,
+  STITCHER_END_VIDEO_CAPABILITY,
   calculateQueueSummary,
   isSettled,
   type AgentSettingsPatch,
@@ -30,7 +32,6 @@ import { InstallerDownload } from './components/InstallerDownload';
 import { InstallStepsMac } from './components/InstallStepsMac';
 import { type ConnectionState } from './connection';
 import { formatSize } from './format';
-import { useAgentLock } from './agent-lock/AgentLockProvider';
 import { fileCountKey, type TranslationKey, useI18n, type Translate } from './i18n';
 import { mergeSettingsPatches } from './settings-patch';
 import {
@@ -40,11 +41,14 @@ import {
   newestJobsFirst,
   removableSelectedIds,
   selectableJobIds,
-  startableSelectedIds,
+  startable,
   stoppable,
   toggleSelection
 } from './queue-ui';
 import { DropZone } from './components/DropZone';
+import { BatchBar } from './components/BatchBar';
+import { FileList } from './tools/FileList';
+import { batchNext } from './components/batch-next';
 import { JobRow } from './components/JobRow';
 import { MediaActionsPanel } from './components/MediaActionsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -68,17 +72,7 @@ import {
   safeCompressionProperties
 } from './analytics/compression';
 import { trackToolReady } from './analytics/readiness';
-import {
-  Alert,
-  Button,
-  Checkbox,
-  EmptyState,
-  IconButton,
-  Progress,
-  Spinner,
-  uiClasses,
-  useCompactToolbar
-} from './components/ui/index';
+import { Alert, Button, Spinner, uiClasses } from './components/ui/index';
 import { ReconnectAction } from './components/ReconnectAction';
 
 const COMPRESSOR_SELECTION_KEY = 'wishly.compressor.selection.v1';
@@ -117,16 +111,17 @@ export default function CompressorPage() {
   // Freshly imported rows glow honey for three seconds — easing in, holding,
   // fading out — so the eye finds them in a long list without hunting.
   const [freshJobs, setFreshJobs] = useState<ReadonlySet<string>>(new Set());
+  const freshTimer = useRef<number | undefined>(undefined);
   const markFresh = (ids: string[]) => {
     if (!ids.length) return;
     setFreshJobs(new Set(ids));
-    window.setTimeout(() => setFreshJobs(new Set()), 3000);
+    window.clearTimeout(freshTimer.current);
+    freshTimer.current = window.setTimeout(() => setFreshJobs(new Set()), 3000);
   };
   // The toolbar collapses its action labels the moment the row would overflow,
   // measured rather than guessed at a breakpoint: the same window is wide
   // enough in English and too narrow in Ukrainian.
   // The same measurement the stitcher's toolbar uses; see `useCompactToolbar`.
-  const { ref: toolbarRow, compactActions, compactChips } = useCompactToolbar();
 
   const [intake, setIntake] = useState<'ok' | 'fail' | null>(null);
   const [intakeMessage, setIntakeMessage] = useState<string | null>(null);
@@ -172,23 +167,22 @@ export default function CompressorPage() {
   const estimateStartedAt = useRef(new Map<string, number>());
   const connected = connection === 'connected';
 
-  useEffect(() => {
-    document.title = t('pageTitleCompressor');
-    analytics.track('tool_opened', { tool_identifier: 'compressor' });
-  }, []);
+  useToolOpened('compressor', t('pageTitleCompressor'));
 
   /*
    * 031 FR-051 — `tool_ready` for the compressor. Its first read is not this page's: the
    * provider reads `/api/queue` as part of connecting and applies that snapshot before it
    * reports `connected`, so the first render that sees `connected` already holds the queue.
-   * One verdict per connected period, timed from the page opening or the link coming back.
+   * One verdict each time the tool is on screen and connected, timed from the page opening
+   * or the link coming back; a tab returned to is ready at once.
    */
-  const readySince = useRef(Date.now());
+  const onScreen = useToolActive();
+  const readySince = useRef<number | null>(Date.now());
   const readyReported = useRef(false);
   useEffect(() => {
-    if (connection !== 'connected') {
+    if (!onScreen || connection !== 'connected') {
       readyReported.current = false;
-      readySince.current = Date.now();
+      readySince.current = onScreen ? Date.now() : null;
       return;
     }
     if (readyReported.current) return;
@@ -196,9 +190,9 @@ export default function CompressorPage() {
     trackToolReady({
       tool: 'compressor',
       outcome: 'success',
-      durationMs: Date.now() - readySince.current
+      durationMs: readySince.current === null ? 0 : Date.now() - readySince.current
     });
-  }, [connection]);
+  }, [connection, onScreen]);
 
   useEffect(() => {
     if (!previousJobs.current) {
@@ -523,8 +517,7 @@ export default function CompressorPage() {
     }
   };
 
-  const startSelected = async () => {
-    const ids = startableSelectedIds(state.jobs, selected);
+  const start = async (ids: string[]) => {
     if (
       !ids.length ||
       !embeddingFormValid ||
@@ -620,10 +613,6 @@ export default function CompressorPage() {
   // Derived from the job list and the selection, so they change when those do
   // and not when a progress tick arrives. Each of these walks every job; three
   // walks per render, several times a second, on a list with no upper bound.
-  const selectedStartable = useMemo(
-    () => startableSelectedIds(state.jobs, selected),
-    [state.jobs, selected]
-  );
   const selectedRemovable = useMemo(
     () => removableSelectedIds(state.jobs, selected),
     [state.jobs, selected]
@@ -652,19 +641,80 @@ export default function CompressorPage() {
     [state.jobs]
   );
   const summary = useMemo(() => calculateQueueSummary(state.jobs), [state.jobs]);
+  const activeCount = state.jobs.filter(
+    job => job.status === 'queued' || job.status === 'processing'
+  ).length;
+  const next = useMemo(
+    () =>
+      batchNext({
+        // Between two files nothing is being encoded, yet the queue is still going.
+        running: activeCount > 0,
+        selected,
+        ready: state.jobs.filter(job => job.status === 'ready').map(job => job.id),
+        repeatable: state.jobs
+          .filter(job => job.status !== 'ready' && startable(job))
+          .map(job => job.id),
+        failed: state.jobs
+          .filter(job => ['failed', 'interrupted', 'cancelled'].includes(job.status))
+          .map(job => job.id),
+        done: counts.completed
+      }),
+    [activeCount, selected, state.jobs, counts.completed]
+  );
+  const startCount = next.kind === 'start' || next.kind === 'repeat' ? next.ids.length : 0;
   const blocked = compressBlock({
     running: state.running,
     embeddingEnabled: state.settings.imageEmbedding.enabled,
     // 086: a video end needs no picture, same as the agent's own rule.
     embeddingHasImages: embeddingHasSource(state.settings.imageEmbedding),
     embeddingFormValid,
-    selectedCount: selected.size,
-    startableCount: selectedStartable.length,
+    selectedCount: startCount,
+    startableCount: startCount,
     // Counted from the same list the batch panel renders, so the button and
     // the numbers beside it can no longer tell different stories.
-    activeCount: state.jobs.filter(job => job.status === 'queued' || job.status === 'processing')
-      .length
+    activeCount
   });
+
+  const empty = state.jobs.length === 0;
+  const settingsUnfit =
+    state.settings.imageEmbedding.enabled &&
+    !(embeddingHasSource(state.settings.imageEmbedding) && embeddingFormValid);
+  const folder = {
+    label: t('openResultsFolder'),
+    icon: <FolderOpen size={18} strokeWidth={1.75} aria-hidden="true" />,
+    disabled: !connected,
+    run: () => void action('/api/output/reveal')
+  };
+  // Whatever the queue needs next: hold it, run it, run it again, or go to what it made.
+  const primary =
+    next.kind === 'running'
+      ? {
+          label: t(allPaused ? 'jobResume' : 'jobPause'),
+          icon: allPaused ? (
+            <Play size={18} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Pause size={18} strokeWidth={1.75} aria-hidden="true" />
+          ),
+          disabled: !connected || !runningJob,
+          run: () =>
+            runningJob &&
+            void action(`/api/jobs/${runningJob.id}/pause`, 'POST', { paused: !allPaused })
+        }
+      : next.kind === 'start' || next.kind === 'repeat'
+        ? {
+            label: `${t(next.kind === 'start' ? 'compressOne' : 'retry')} (${next.ids.length})`,
+            icon:
+              next.kind === 'start' ? (
+                <Play size={18} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <RefreshCw size={18} strokeWidth={1.75} aria-hidden="true" />
+              ),
+            disabled: !connected || blocked !== null,
+            run: () => void start(next.ids)
+          }
+        : next.kind === 'folder'
+          ? folder
+          : null;
 
   if (connection === 'checking') {
     return (
@@ -705,8 +755,11 @@ export default function CompressorPage() {
 
         <section ref={intakeRef} className="add-files-section" aria-label={t('chooseFiles')}>
           <DropZone
+            tool="compressor"
+            onSkipped={message => addToast(message, 'warning')}
             disabled={!connected || importing || !state.tools.ffprobe}
             importing={importing}
+            spacious={empty}
             outcome={intake}
             outcomeMessage={intakeMessage}
             chooseFiles={() => void selectNativeFiles()}
@@ -721,6 +774,8 @@ export default function CompressorPage() {
         </section>
 
         <SettingsPanel
+          // What stops the run is said inside the settings, so they stay open until it is put right.
+          empty={empty || settingsUnfit}
           explicitImageChoice={imageSelectionSupported(toolContracts)}
           settings={state.settings}
           disabled={!connected}
@@ -730,189 +785,69 @@ export default function CompressorPage() {
           removeImage={removeImage}
           uploadEndVideos={endVideoCapable ? setEndVideos : undefined}
           removeEndVideo={endVideoCapable ? removeEndVideo : undefined}
+          durationRange={capabilities.includes(STITCHER_END_VIDEO_CAPABILITY)}
           onEmbeddingValidityChange={setEmbeddingFormValid}
           t={t}
         />
 
-        {state.jobs.length > 0 && (
-          <>
-            <section
-              className="batch-toolbar"
-              aria-label={t('fileActions', { name: t('appName') })}
-            >
-              <div
-                className={`batch-toolbar-row ${compactActions ? 'is-compact' : ''} ${
-                  compactChips ? 'is-compact-chips' : ''
-                }`.trim()}
-                ref={toolbarRow}
-              >
-                <div className="selection-actions">
-                  <Checkbox
-                    className="select-all-box"
-                    checked={selectableIds.length > 0 && selected.size === selectableIds.length}
-                    disabled={!connected || selectableIds.length === 0}
-                    onChange={all => setSelected(all ? new Set(selectableIds) : new Set())}
-                    label={<strong>{t('selectAll')}</strong>}
-                  />
-                  <Button
-                    color="neutral"
-                    variant="ghost"
-                    disabled={!connected || selected.size === 0}
-                    onClick={() => {
-                      setSelected(new Set());
-                      setLastSelectedIndex(null);
-                    }}
-                  >
-                    {selected.size > 0
-                      ? t('clearSelectionCount', { count: selected.size })
-                      : t('clearSelection')}
-                  </Button>
-                </div>
-                <div className="batch-chips" aria-hidden="true">
-                  <span
-                    className="batch-chip"
-                    title={t('chipFilesMany', { count: state.jobs.length })}
-                  >
-                    {/* The word folds away on a narrow bar; the icon stays, so a count is never a
-                        bare digit told apart by colour alone (070, the tools pass). */}
-                    <span className="chip-icon">
-                      <Files size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
-                    <b>{state.jobs.length}</b>
-                    <span className="chip-word">
-                      {' '}
-                      {t(fileCountKey(language, state.jobs.length), { count: state.jobs.length })
-                        .replace(String(state.jobs.length), '')
-                        .trim()}
-                    </span>
-                  </span>
-                  {/* All four counters stay on screen — a zero is information too. */}
-                  <span
-                    className="batch-chip is-processing"
-                    title={t('chipProcessing', { count: counts.processing })}
-                  >
-                    <span className="chip-icon">
-                      <Loader size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
-                    <b>{counts.processing}</b>
-                    <span className="chip-word">
-                      {' '}
-                      {t('chipProcessing', { count: counts.processing })
-                        .replace(String(counts.processing), '')
-                        .trim()}
-                    </span>
-                  </span>
-                  <span
-                    className="batch-chip is-done"
-                    title={t('chipCompleted', { count: counts.completed })}
-                  >
-                    <span className="chip-icon">
-                      <Check size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
-                    <b>{counts.completed}</b>
-                    <span className="chip-word">
-                      {' '}
-                      {t('chipCompleted', { count: counts.completed })
-                        .replace(String(counts.completed), '')
-                        .trim()}
-                    </span>
-                  </span>
-                  <span
-                    className="batch-chip is-failed"
-                    title={t('chipFailed', { count: counts.failed })}
-                  >
-                    <span className="chip-icon">
-                      <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
-                    <b>{counts.failed}</b>
-                    <span className="chip-word">
-                      {' '}
-                      {t('chipFailed', { count: counts.failed })
-                        .replace(String(counts.failed), '')
-                        .trim()}
-                    </span>
-                  </span>
-                </div>
-                <div className="primary-actions">
-                  {/* While something is encoding the primary button becomes
-                    pause/resume for the whole run — the reason text it used to
-                    sit beside said the same thing and did nothing. */}
-                  {runningJob ? (
-                    <Button
-                      color="primary"
-                      variant="solid"
-                      disabled={!connected}
-                      title={t(allPaused ? 'resumeAll' : 'pauseAll')}
-                      onClick={() =>
-                        void action(`/api/jobs/${runningJob.id}/pause`, 'POST', {
-                          paused: !allPaused
-                        })
-                      }
-                    >
-                      {allPaused ? (
-                        <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-                      ) : (
-                        <Pause size={18} strokeWidth={1.75} aria-hidden="true" />
-                      )}
-                      <span className="action-label">
-                        {t(allPaused ? 'resumeAll' : 'pauseAll')}
-                      </span>
-                    </Button>
-                  ) : (
-                    <Button
-                      color="primary"
-                      variant="solid"
-                      disabled={!connected || blocked !== null}
-                      title={t('compressSelected')}
-                      onClick={() => void startSelected()}
-                    >
-                      <Play size={18} strokeWidth={1.75} aria-hidden="true" />
-                      <span className="action-label">
-                        {`${t('compressSelected')}${selected.size ? ` (${selected.size})` : ''}`}
-                      </span>
-                    </Button>
-                  )}
-                  {anythingStoppable && (
-                    <Button
-                      color="error"
-                      variant="soft"
-                      disabled={!connected || stopInFlight}
-                      title={t('stopAll')}
-                      onClick={() => void stopAll()}
-                    >
-                      <Ban size={18} strokeWidth={1.75} aria-hidden="true" />
-                      <span className="action-label">{t('stopAll')}</span>
-                    </Button>
-                  )}
-                  {/* The two housekeeping actions are icons beside the one primary (070, the
-                      tools pass): two more worded buttons made the bar fold all three to
-                      icons, and the run itself lost its name. */}
-                  <IconButton
-                    color="error"
-                    label={t('removeSelected')}
-                    disabled={!connected || selectedRemovable.length === 0}
-                    onClick={() => void removeSelected()}
-                  >
-                    <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                  </IconButton>
-                  {state.jobs.some(job => isSettled(COMPRESSION_LIFECYCLE, job.status)) && (
-                    <IconButton
-                      label={t('clearFinished')}
-                      disabled={!connected}
-                      onClick={() => void action('/api/jobs/completed', 'DELETE')}
-                    >
-                      <Broom size={18} strokeWidth={1.75} aria-hidden="true" />
-                    </IconButton>
-                  )}
-                </div>
-              </div>
-              {/* Only while something runs: a bar at 0% under an idle queue was a promise of
-                  progress with nothing behind it (070, the tools pass). */}
-              {state.batch && (state.running || metrics.processing > 0) && (
-                <BatchProgress metrics={metrics} t={t} />
-              )}
-            </section>
-          </>
+        {!empty && (
+          <BatchBar
+            label={t('fileActions', { name: t('appName') })}
+            connected={connected}
+            ids={selectableIds}
+            selected={selected}
+            onSelected={ids => {
+              setSelected(ids);
+              setLastSelectedIndex(null);
+            }}
+            total={{
+              count: state.jobs.length,
+              phrase: t(fileCountKey(language, state.jobs.length), { count: state.jobs.length })
+            }}
+            counts={{
+              active: activeCount,
+              completed: counts.completed,
+              failed: counts.failed
+            }}
+            primary={primary}
+            secondary={counts.completed > 0 && next.kind === 'repeat' ? folder : null}
+            stop={
+              anythingStoppable
+                ? {
+                    label: t('batchStop'),
+                    icon: <Ban size={18} strokeWidth={1.75} aria-hidden="true" />,
+                    disabled: !connected || stopInFlight,
+                    run: () => void stopAll()
+                  }
+                : null
+            }
+            remove={{
+              disabled: selectedRemovable.length === 0,
+              run: () => void removeSelected()
+            }}
+            clear={{
+              disabled: !state.jobs.some(job => isSettled(COMPRESSION_LIFECYCLE, job.status)),
+              run: () => void action('/api/jobs/completed', 'DELETE')
+            }}
+            progress={
+              state.batch && (state.running || metrics.processing > 0)
+                ? {
+                    value: metrics.progress,
+                    paused: allPaused,
+                    done: metrics.completed + metrics.failed,
+                    total: metrics.total
+                  }
+                : null
+            }
+            saved={
+              summary.successful > 0
+                ? {
+                    sizes: `${formatSize(summary.originalSize, language)} → ${formatSize(summary.finalSize, language)}`,
+                    percent: summary.savedPercent
+                  }
+                : null
+            }
+          />
         )}
 
         {/* Not a live region.
@@ -923,49 +858,34 @@ export default function CompressorPage() {
             user could not interrupt it to do anything else. Progress belongs to
             each row's own progressbar, which announces a value when asked
             rather than shouting it. */}
-        <section className="video-list">
-          {state.jobs.length === 0 ? (
-            /* An empty queue is filled by choosing files, so the state carries
-               the same control the intake above it does (FR-021). */
-            <EmptyState
-              className="soty-empty-state"
-              title={t('queueEmpty')}
-              description={t('queueEmptyBody')}
-              action={
-                <Button color="neutral" variant="outline" onClick={() => void selectNativeFiles()}>
-                  {t('chooseFiles')}
-                </Button>
-              }
+        <FileList>
+          {visibleJobs.map((job, index) => (
+            <JobRow
+              key={job.id}
+              job={job}
+              selected={selected.has(job.id)}
+              fresh={freshJobs.has(job.id)}
+              disabled={!connected}
+              connected={connected}
+              compressionRunning={state.running}
+              language={language}
+              onSelected={(checked, shiftKey) => {
+                const update = toggleSelection(
+                  selected,
+                  job.id,
+                  checked,
+                  selectableIds,
+                  lastSelectedIndex,
+                  shiftKey
+                );
+                setSelected(update.selected);
+                setLastSelectedIndex(update.lastIndex ?? index);
+              }}
+              action={(url, method, body) => void action(url, method, body)}
+              t={t}
             />
-          ) : (
-            visibleJobs.map((job, index) => (
-              <JobRow
-                key={job.id}
-                job={job}
-                selected={selected.has(job.id)}
-                fresh={freshJobs.has(job.id)}
-                disabled={!connected}
-                connected={connected}
-                compressionRunning={state.running}
-                language={language}
-                onSelected={(checked, shiftKey) => {
-                  const update = toggleSelection(
-                    selected,
-                    job.id,
-                    checked,
-                    selectableIds,
-                    lastSelectedIndex,
-                    shiftKey
-                  );
-                  setSelected(update.selected);
-                  setLastSelectedIndex(update.lastIndex ?? index);
-                }}
-                action={(url, method, body) => void action(url, method, body)}
-                t={t}
-              />
-            ))
-          )}
-        </section>
+          ))}
+        </FileList>
 
         <MediaActionsPanel
           mediaActions={state.mediaActions}
@@ -974,32 +894,6 @@ export default function CompressorPage() {
           onStopAll={() => void mediaAction('/api/media-actions/cancel-all')}
           t={t}
         />
-
-        {(summary.successful > 0 || summary.failed > 0) && (
-          <section className="result-summary" aria-labelledby="summary-title">
-            <h2 id="summary-title">{t('summaryTitle')}</h2>
-            <dl>
-              <div>
-                <dt>{t('summaryFiles')}</dt>
-                <dd>{summary.successful}</dd>
-              </div>
-              <div>
-                <dt>{t('summaryOriginal')}</dt>
-                <dd>{formatSize(summary.originalSize, language)}</dd>
-              </div>
-              <div>
-                <dt>{t('summaryResult')}</dt>
-                <dd>{formatSize(summary.finalSize, language)}</dd>
-              </div>
-              <div>
-                <dt>{t('summarySaved')}</dt>
-                <dd>
-                  {formatSize(summary.savedBytes, language)} · {summary.savedPercent}%
-                </dd>
-              </div>
-            </dl>
-          </section>
-        )}
       </main>
       <ToastRegion toasts={toasts} />
     </>
@@ -1015,18 +909,8 @@ export default function CompressorPage() {
  * number, and the theme and language move into the account menu. The beta
  * badge sits beside the mark in every width rather than floating over content.
  */
-export function Header({
-  connection,
-  t,
-  reconnect = true
-}: {
-  connection: ConnectionState;
-  t: Translate;
-  /** False where the page beside it already offers the reconnect (a space's header). */
-  reconnect?: boolean;
-}) {
+export function Header({ connection, t }: { connection: ConnectionState; t: Translate }) {
   const narrow = useMediaQuery(NARROW_SM_QUERY);
-  const updateSpeaks = useUpdateSpeaksForLink();
   return (
     <header className="topbar">
       <div className="topbar-lead">
@@ -1043,98 +927,16 @@ export function Header({
         </h1>
         <EnvironmentBadge placement="bar" />
       </div>
-      <div className="topbar-actions">
+      {/* One control, four facts (`StatusPill`): what one of them says moves the others. */}
+      <div className="topbar-actions" data-pill-row="">
         <CreditsButton compact={narrow} />
         <PowerThrottle />
-        {!updateSpeaks && (
-          <ConnectionBadge state={connection} t={t} narrow={narrow} reconnect={reconnect} />
-        )}
-        <UpdateButton />
+        <SotyPill connection={connection} />
         <UserMenu />
       </div>
     </header>
   );
 }
-
-export function ConnectionBadge({
-  state,
-  t,
-  narrow = false,
-  reconnect = true
-}: {
-  state: ConnectionState;
-  t: Translate;
-  /** A phone's bar: the reconnect is its arrow, not its word. */
-  narrow?: boolean;
-  /** False where the page already shows the same reconnect (070 T069). */
-  reconnect?: boolean;
-}) {
-  const keys: Record<ConnectionState, TranslationKey> = {
-    checking: 'connectingAgent',
-    connecting: 'lookingForAgent',
-    connected: 'agentConnected',
-    // Not a fault to report (077): the site works without the app, and says which way it is.
-    not_installed_or_not_running: 'agentChipNone',
-    pairing_required: 'agentReady',
-    agent_update_required: 'agentUpdateRequired',
-    web_update_required: 'webUpdateRequired',
-    connection_blocked: 'linkBrowserBlocked',
-    entitlement_blocked: 'entitlementBlocked',
-    disconnected: 'agentDisconnected'
-  };
-  // 077: with no Soty the badge is the one place that says so, and the way to what it means.
-  // The page finds the app by itself once it runs, so the fact needs no "reconnect" beside it.
-  const { explain } = useAgentLock();
-  const without = state === 'not_installed_or_not_running';
-  // Its own element, so a phone can keep the dot and drop the words from sight without
-  // dropping them from the page (024): cut to fit, the chip read "підк".
-  const words = <span className="connection-badge-text">{t(keys[state])}</span>;
-  return (
-    <>
-      {without ? (
-        // The inventory's button wearing the badge's skin: the press, the focus ring and the
-        // keyboard come from the one place every other control takes them from.
-        <Button
-          color="neutral"
-          variant="soft"
-          size="sm"
-          className={`connection-badge connection-badge-action connection-${state}`}
-          aria-label={t('agentChipNoneLabel')}
-          aria-haspopup="dialog"
-          leading={<i />}
-          onClick={() => explain()}
-        >
-          {words}
-        </Button>
-      ) : (
-        <span className={`connection-badge connection-${state}`} title={t(keys[state])}>
-          <i aria-hidden="true" />
-          {words}
-        </span>
-      )}
-      {/* The way out, beside the fact (032, FR-010). A browser that blocks
-          loopback blocks every retry, so there the one action is the Agent's
-          own copy of this page. */}
-      {reconnect && RECONNECTABLE.has(state) && (
-        <ReconnectAction surface="header_badge" compact iconOnly={narrow} />
-      )}
-      {state === 'connection_blocked' && (
-        <a
-          className={uiClasses('button', { color: 'neutral', variant: 'outline', size: 'xs' })}
-          href={agentLocalUrl()}
-        >
-          {t('linkOpenInSoty')}
-        </a>
-      )}
-    </>
-  );
-}
-
-/** The states the header offers to reconnect from: Soty is, or was, reachable. */
-const RECONNECTABLE: ReadonlySet<ConnectionState> = new Set<ConnectionState>([
-  'disconnected',
-  'pairing_required'
-]);
 
 export function Onboarding({
   state,
@@ -1353,19 +1155,6 @@ function BlockingMessage({
     >
       {body}
     </Alert>
-  );
-}
-
-function BatchProgress({ metrics, t }: { metrics: ReturnType<typeof batchMetrics>; t: Translate }) {
-  return (
-    <div className="batch-progress" aria-label={t('batchProgress')}>
-      <Progress
-        value={metrics.progress}
-        label={t('overallProgress')}
-        color={metrics.processing > 0 ? 'primary' : 'neutral'}
-      />
-      <span className="batch-progress-value">{Math.round(metrics.progress)}%</span>
-    </div>
   );
 }
 
