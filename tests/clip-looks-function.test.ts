@@ -197,11 +197,11 @@ describe('clip-looks: look', () => {
         return rangeGet(key, ...rest);
       }
     };
-    // Three are left, which is another price than the page counted: it asks again without it.
-    await expect(look([1, 2, 3, 4], w.deps)).rejects.toMatchObject({ code: 'PRICE_CHANGED' });
+    // Three are left, which cost less than the page counted.
+    await expect(look([1, 2, 3, 4], w.deps)).resolves.toMatchObject({ looked: 4, price: 1 });
     expect(saved(w)).toEqual([null]);
-    expect(calls).toHaveLength(0);
-    expect(w.balance()).toBe(100);
+    expect(pictures(calls[0]!)).toEqual([1, 3, 4]);
+    expect(w.balance()).toBe(99);
   });
 
   it('writes and charges nothing without a model, a bucket or a bought space', async () => {

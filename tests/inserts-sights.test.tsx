@@ -216,7 +216,7 @@ describe('the clips looked at', () => {
     folder.clips = Array.from({ length: 20 }, (_, n) => clip(n));
     mocks.available = 4;
     const view = await open();
-    expect(view.result.current).toMatchObject({ price: 7, missing: 0, today: 11 });
+    expect(view.result.current).toMatchObject({ price: 7, missing: 0, today: 9 });
   });
 
   it('are sorted for nothing when there is not enough to look at the rest', async () => {
