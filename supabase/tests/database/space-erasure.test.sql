@@ -216,7 +216,9 @@ update private.space_removals set erasing_at=clock_timestamp() where team_ref=pg
 select throws_ok(format('select * from public.restore_space(%L)', pg_temp.space(1)), 'P0002', 'NOT_FOUND', 'nor its owner once the erasing began');
 rollback to waiting;
 select ok((select ok from public.restore_space(pg_temp.space(1))), 'within the week it returns');
-select results_eq($$select name from pg_temp.rows_of(pg_temp.space(1)) where name <> 'private.space_removals.team_ref' order by 1$$,
+-- A space that comes back with a tariff opens, and 20270321100000 notes when: a new row, not a lost one.
+select results_eq($$select name from pg_temp.rows_of(pg_temp.space(1)) where name not in
+    ('private.space_removals.team_ref','private.space_openings.team_id') order by 1$$,
   $$select name from before where n=1 order by 1$$, 'with everything it had');
 select is((select count(*) from public.service_space_share_resolve(repeat('1',43))), 1::bigint, 'and the link opens again');
 select pg_temp.lose(pg_temp.space(1));
