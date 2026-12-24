@@ -75,6 +75,7 @@ const kept = setKept(startEntries(), ['moon-1', 'reviews', 'sale'], true).map((e
   entry.place === 'loading' ? { ...entry, place: 'kept', keep: undefined } : entry
 );
 const VERSION = newVersion();
+const VERSION_NOTICE = versionNotice(VERSION, 'Зимовий розпродаж');
 const withVersion = [...startEntries(), VERSION];
 const HELD = heldNotice('Зимовий розпродаж');
 const LEFT = putAside({ ...REST, entries: sending });
@@ -176,7 +177,7 @@ export const GROUPS = [
           entries: withVersion,
           notices: [
             { ...heldNotice('Ваги кухонні 03'), quiet: true },
-            { ...versionNotice(VERSION), quiet: true }
+            { ...VERSION_NOTICE, quiet: true }
           ]
         }
       }
@@ -356,7 +357,7 @@ export const GROUPS = [
         world: {
           entries: withVersion,
           swap: VERSION.id,
-          notices: [{ ...versionNotice(VERSION), quiet: true }]
+          notices: [{ ...VERSION_NOTICE, quiet: true }]
         }
       },
       {
@@ -410,7 +411,7 @@ export const GROUPS = [
       {
         id: 'version',
         label: 'Нова версія',
-        world: inFinder({ entries: withVersion, notices: [versionNotice(VERSION)] })
+        world: inFinder({ entries: withVersion, notices: [VERSION_NOTICE] })
       }
     ]
   }

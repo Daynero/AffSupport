@@ -576,6 +576,8 @@
     right: var(--space-4);
     z-index: var(--layer-toast);
     display: grid;
+    /* A long file name shortens; it does not push the buttons off the screen. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     width: min(496px, 100vw - var(--space-4) * 2);
     padding: 0;
@@ -585,6 +587,7 @@
   }
   .sf-notice {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-3);
     align-items: center;
     padding: var(--space-3);
@@ -613,7 +616,8 @@
   }
   .sf-notice-said {
     display: grid;
-    flex: 1;
+    flex: 1 1 180px;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     min-width: 0;
     line-height: var(--leading-caption);

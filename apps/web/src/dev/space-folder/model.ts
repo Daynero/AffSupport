@@ -312,9 +312,10 @@ export const heldNotice = (catalog: string): Notice => ({
   text: `Відео потрібне каталогу ${quoted(catalog)}`,
   action: { label: 'Відкрити', does: 'open-catalog', what: catalog }
 });
-export const versionNotice = (entry: Entry): Notice => ({
+/** Both facts at once: the catalogue still plays the old video, and here is the new one. */
+export const versionNotice = (entry: Entry, catalog: string): Notice => ({
   id: `version-${entry.id}`,
-  text: 'Нова версія лежить поруч',
+  text: `Каталог ${quoted(catalog)} лишився на старому відео. Нове поруч:`,
   detail: entry.name,
   action: { label: 'Підмінити в каталозі', does: 'swap', what: entry.id }
 });
