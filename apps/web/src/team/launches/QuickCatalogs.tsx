@@ -1953,8 +1953,8 @@ export function QuickCatalogs({
                   const name =
                     state === 'ready'
                       ? row.name
-                      : (state === 'pending' || state === 'running') &&
-                          sentNames?.key === receipt.attemptKey
+                      : // A refused row too: «Каталог 1» alone does not say which video it was.
+                        sentNames?.key === receipt.attemptKey
                         ? (sentNames.names[row.ordinal - 1] ?? null)
                         : null;
                   return (

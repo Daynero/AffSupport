@@ -2663,9 +2663,9 @@ export const uk: Record<keyof typeof en, string> = {
   teamPermissionProcess: 'Запуск обробки',
   teamPermissionManageMembers: 'Керування учасниками',
   teamPermissionManageMetadata: 'Відомості й спільні налаштування',
-  teamMemberRemoveTitle: 'Видалити учасника',
-  teamMemberRemoveDescription: 'Видалити {name} із цього простору?',
-  teamMemberRemoveAction: 'Видалити учасника',
+  teamMemberRemoveTitle: 'Вилучити з простору',
+  teamMemberRemoveDescription: '{name} втратить доступ до цього простору.',
+  teamMemberRemoveAction: 'Вилучити',
   teamMemberExternalDriveWarning:
     'Прямий доступ до Google Drive керується окремо й може залишитися після видалення з Soty.',
   teamMemberActionsFor: 'Ще для {name}',
@@ -4312,7 +4312,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskBulkDeleteTitleFew: 'Видалити {count} завдання?',
   teamTaskBulkDeleteTitleMany: 'Видалити {count} завдань?',
   teamTaskBulkDeleteBody:
-    'Назавжди. Вкладення лишаться на Диску, але самі завдання, їхні теги й прогрес не повернути.',
+    'Назавжди. Вкладені файли лишаться в просторі, але самі завдання, їхні теги й прогрес не повернути.',
   teamTasksSelectLoaded: 'Вибрати завантажені завдання',
   teamTaskSelectedCount: 'Обрано: {count}',
   teamTaskClearSelection: 'Зняти виділення ({count})',

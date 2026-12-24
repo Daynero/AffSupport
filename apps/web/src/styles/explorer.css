@@ -1396,6 +1396,22 @@
     padding-block: var(--space-1);
     scrollbar-width: none;
   }
+  /* What is past the edge fades, as the space's tabs do (space-shell.css). */
+  .team-explorer-selection-bar[data-more] .ui-selection-actions {
+    mask-image: linear-gradient(to left, transparent, var(--color-text) var(--space-6));
+  }
+  .team-explorer-selection-bar[data-before] .ui-selection-actions {
+    mask-image: linear-gradient(to right, transparent, var(--color-text) var(--space-6));
+  }
+  .team-explorer-selection-bar[data-before][data-more] .ui-selection-actions {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--color-text) var(--space-6),
+      var(--color-text) calc(100% - var(--space-6)),
+      transparent
+    );
+  }
 }
 /* The acts never shrink under their own content: a squeezed «⋯» read as a stray dot. */
 .team-explorer-selection-bar .ui-selection-actions > * {

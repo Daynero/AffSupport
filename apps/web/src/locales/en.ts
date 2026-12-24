@@ -2676,9 +2676,9 @@ export const en = {
   teamPermissionProcess: 'Run processing',
   teamPermissionManageMembers: 'Manage members',
   teamPermissionManageMetadata: 'File details and shared settings',
-  teamMemberRemoveTitle: 'Remove member',
-  teamMemberRemoveDescription: 'Remove {name} from this space?',
-  teamMemberRemoveAction: 'Remove member',
+  teamMemberRemoveTitle: 'Remove from space',
+  teamMemberRemoveDescription: '{name} will lose access to this space.',
+  teamMemberRemoveAction: 'Remove',
   teamMemberExternalDriveWarning:
     'Direct Google Drive access is managed separately and may remain after removal from Soty.',
   teamMemberActionsFor: 'More for {name}',
@@ -4336,7 +4336,7 @@ export const en = {
   teamTaskBulkDeleteTitleFew: 'Delete {count} tasks?',
   teamTaskBulkDeleteTitleMany: 'Delete {count} tasks?',
   teamTaskBulkDeleteBody:
-    'They go for good — their attachments stay on the Drive, but the tasks, their tags and their progress do not come back.',
+    'They go for good — the attached files stay in the space, but the tasks, their tags and their progress do not come back.',
   teamTasksSelectLoaded: 'Select loaded tasks',
   teamTaskSelectedCount: 'Selected: {count}',
   teamTaskClearSelection: 'Clear the selection ({count})',

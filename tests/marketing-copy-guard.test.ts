@@ -153,7 +153,6 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'teamSyncErrorNeedsReauth',
   'teamSyncErrorPermission',
   'teamSyncErrorRateLimited',
-  'teamTaskBulkDeleteBody',
   'teamTextEditorStale',
   'teamToastDriveDetached'
 ]);
