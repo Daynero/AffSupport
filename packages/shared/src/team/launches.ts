@@ -44,10 +44,11 @@ export interface LaunchCatalogConfig {
   /** Inclusive random bounds, in seconds; absent for legacy centered windows. */
   finalDurationRangeSeconds?: readonly [number, number];
   /**
-   * 086: a video, not a picture, follows the video. Only `'video'` is ever present and only with
-   * `restitchEnabled`; absent is the picture, so every Launch saved before 086 is unchanged.
+   * 086: what follows the video, present only with `restitchEnabled`. A Launch without it ends on
+   * a picture, so every Launch saved before 086 is unchanged; defaults without it name no end, and
+   * what is made from them starts on the person's own.
    */
-  restitchTail?: 'video';
+  restitchTail?: 'image' | 'video';
 }
 /** Characters of a creative alias that prefix a product ID. */
 export const CATALOG_ID_PREFIX_MAX = 40;

@@ -55,6 +55,8 @@ export const SPACE_STORAGE_ROUTES = [
   '/catalog-reinsert/read',
   '/catalog-reinsert/accept',
   '/catalog-reinsert/decline',
+  '/catalog-reinsert/undo',
+  '/catalog-reinsert/swap-cancel',
   '/catalog-reinsert/swap',
   '/updater/claim',
   '/updater/heartbeat',

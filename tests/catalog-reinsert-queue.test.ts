@@ -776,3 +776,212 @@ describe('«Replace» tells whether it was taken', () => {
     expect(await queue.accept(VIDEO_B, 'b — before.mp4')).toBe(false);
   });
 });
+
+describe('the ways back', () => {
+  const RUN = '88000000-0000-4000-8000-0000000000a1';
+  const NAME = 'a — inserts.mp4';
+  const applied = (): CatalogReinsertVideo => ({
+    ...video(VIDEO_A, { state: 'applied' }),
+    undo: { candidateId: CANDIDATE, acceptedAt: '2026-12-20T10:00:00.000Z' }
+  });
+
+  it('a video no work of this page makes: «Cancel» stops the app and closes the candidate', async () => {
+    vi.spyOn(catalogReinsertApi, 'read')
+      .mockResolvedValueOnce([video(VIDEO_A, { state: 'making', resultMaterialId: null })])
+      .mockResolvedValue([video(VIDEO_A, null)]);
+    const decline = vi
+      .spyOn(catalogReinsertApi, 'decline')
+      .mockResolvedValue({ state: 'declined' });
+    cancelAgent.mockRejectedValue(new Error('no app here'));
+    await queue.refresh([VIDEO_A]);
+    queue.cancel(VIDEO_A);
+    await vi.waitFor(() => expect(decline).toHaveBeenCalledWith(TEAM, CANDIDATE));
+    expect(cancelAgent).toHaveBeenCalledWith(RUN);
+    await vi.waitFor(() =>
+      expect(queue.snapshot().videos.get(VIDEO_A)?.candidate ?? null).toBeNull()
+    );
+  });
+
+  it('a video that waits for a decision is not stopped by «Cancel»', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    const decline = vi.spyOn(catalogReinsertApi, 'decline');
+    await queue.refresh([VIDEO_A]);
+    queue.cancel(VIDEO_A);
+    await Promise.resolve();
+    expect(decline).not.toHaveBeenCalled();
+  });
+
+  it('a stop after the run was registered closes its candidate, even when registering ends later', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([]);
+    const registered = deferred<{ candidateId: string }>();
+    const register = vi
+      .spyOn(catalogReinsertApi, 'register')
+      .mockImplementation(() => registered.promise);
+    const decline = vi
+      .spyOn(catalogReinsertApi, 'decline')
+      .mockResolvedValue({ state: 'declined' });
+    make.mockImplementation(
+      (input: { onStarted?: (id: string) => void; signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          input.signal.addEventListener('abort', () =>
+            reject(new DOMException('stopped', 'AbortError'))
+          );
+          input.onStarted?.(RUN);
+        })
+    );
+    queue.enqueue([ask(VIDEO_A)], folders);
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    queue.cancel(VIDEO_A);
+    await vi.waitFor(() => expect(queue.snapshot().jobs.has(VIDEO_A)).toBe(false));
+    expect(decline).not.toHaveBeenCalled();
+    registered.resolve({ candidateId: CANDIDATE });
+    await vi.waitFor(() => expect(decline).toHaveBeenCalledWith(TEAM, CANDIDATE));
+    expect(decline).toHaveBeenCalledTimes(1);
+  });
+
+  it('a «Make again» stopped at its last step: the new file goes to the trash, the old version stays', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    const last = deferred<ReturnType<typeof made>>();
+    make.mockReturnValue(last.promise);
+    const register = vi.spyOn(catalogReinsertApi, 'register');
+    const decline = vi.spyOn(catalogReinsertApi, 'decline');
+    const trash = vi.spyOn(teamApi, 'trashMaterials').mockResolvedValue(undefined);
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(make).toHaveBeenCalledTimes(1));
+    queue.cancel(VIDEO_A);
+    // Seen at once, before the work has ended.
+    expect(queue.snapshot().jobs.get(VIDEO_A)).toMatchObject({ phase: 'making', stopping: true });
+    // The file was made all the same.
+    last.resolve(made(RUN));
+    await vi.waitFor(() => expect(queue.snapshot().jobs.has(VIDEO_A)).toBe(false));
+    expect(trash).toHaveBeenCalledWith(TEAM, [RESULT]);
+    expect(register).not.toHaveBeenCalled();
+    expect(decline).not.toHaveBeenCalled();
+    expect(queue.snapshot().videos.get(VIDEO_A)?.candidate?.state).toBe('ready');
+  });
+
+  it('a «Make again» tried once more replaces its version only while that version still stands', async () => {
+    const read = vi
+      .spyOn(catalogReinsertApi, 'read')
+      .mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    make.mockRejectedValueOnce(new Error('offline'));
+    const register = vi
+      .spyOn(catalogReinsertApi, 'register')
+      .mockResolvedValue({ candidateId: CANDIDATE });
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(queue.snapshot().jobs.get(VIDEO_A)?.phase).toBe('failed'));
+    // Declined meanwhile in another tab.
+    read.mockResolvedValue([video(VIDEO_A, null)]);
+    make.mockResolvedValue(made(RUN));
+    queue.retry(VIDEO_A);
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    expect(register.mock.calls[0]![0].replaces ?? null).toBeNull();
+  });
+
+  it('a stop between two tries of registering is the last of them: the old version stays', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    make.mockResolvedValue(made(RUN));
+    const register = vi
+      .spyOn(catalogReinsertApi, 'register')
+      .mockRejectedValue(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true));
+    const trash = vi.spyOn(teamApi, 'trashMaterials').mockResolvedValue(undefined);
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    queue.cancel(VIDEO_A);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(register).toHaveBeenCalledTimes(1);
+    // The person's own stop is not a failure, and the file nobody took is put away.
+    expect(queue.snapshot().jobs.has(VIDEO_A)).toBe(false);
+    expect(trash).toHaveBeenCalledWith(TEAM, [RESULT]);
+    expect(queue.snapshot().videos.get(VIDEO_A)?.candidate?.state).toBe('ready');
+  });
+
+  it('a «Make again» stopped as its file was being saved: the run is asked for the file', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([video(VIDEO_A, { state: 'ready' })]);
+    await queue.refresh([VIDEO_A]);
+    make.mockImplementation(
+      (input: { onStarted?: (id: string) => void; signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          input.signal.addEventListener('abort', () =>
+            reject(new DOMException('stopped', 'AbortError'))
+          );
+          input.onStarted?.(RUN);
+        })
+    );
+    const register = vi.spyOn(catalogReinsertApi, 'register');
+    const getOperation = vi
+      .spyOn(teamApi, 'getOperation')
+      .mockResolvedValue({ id: RUN, resultMaterialId: RESULT } as never);
+    const trash = vi.spyOn(teamApi, 'trashMaterials').mockResolvedValue(undefined);
+    queue.remake(ask(VIDEO_A), folders);
+    await vi.waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
+    queue.cancel(VIDEO_A);
+    await vi.waitFor(() => expect(trash).toHaveBeenCalledWith(TEAM, [RESULT]));
+    expect(getOperation).toHaveBeenCalledWith(TEAM, RUN);
+    expect(register).not.toHaveBeenCalled();
+    expect(queue.snapshot().jobs.has(VIDEO_A)).toBe(false);
+  });
+
+  it('a decision is under way until the server’s state is read, not until its answer', async () => {
+    const after = deferred<CatalogReinsertVideo[]>();
+    const read = vi
+      .spyOn(catalogReinsertApi, 'read')
+      .mockResolvedValueOnce([video(VIDEO_A, { state: 'ready' })])
+      .mockReturnValueOnce(after.promise);
+    vi.spyOn(catalogReinsertApi, 'decline').mockResolvedValue({ state: 'declined' });
+    await queue.refresh([VIDEO_A]);
+    const done = queue.decline(VIDEO_A);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(queue.snapshot().deciding.get(VIDEO_A)).toBe('decline');
+    after.resolve([video(VIDEO_A, null)]);
+    await done;
+    expect(queue.snapshot().deciding.has(VIDEO_A)).toBe(false);
+    expect(queue.snapshot().videos.get(VIDEO_A)?.candidate).toBeNull();
+  });
+
+  it('«Back as it was» goes back once, and drops the stale preview addresses', async () => {
+    vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([applied()]);
+    await queue.refresh([VIDEO_A]);
+    const answer = deferred<{ state: 'accepted'; lanes: [] }>();
+    const undo = vi.spyOn(catalogReinsertApi, 'undo').mockImplementation(() => answer.promise);
+    clearPreview.mockClear();
+    const first = queue.undo(VIDEO_A, NAME);
+    expect(queue.snapshot().deciding.has(VIDEO_A)).toBe(true);
+    // A second press while the first is on its way asks nothing.
+    await expect(queue.undo(VIDEO_A, NAME)).resolves.toEqual({ state: 'failed' });
+    answer.resolve({ state: 'accepted', lanes: [] });
+    await expect(first).resolves.toEqual({ state: 'done' });
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(undo).toHaveBeenCalledWith(TEAM, CANDIDATE, NAME);
+    expect(clearPreview).toHaveBeenCalled();
+    expect(queue.snapshot().deciding.has(VIDEO_A)).toBe(false);
+  });
+
+  it('«Back as it was» blocked keeps who holds what; refused keeps the error; without one, nothing', async () => {
+    const read = vi.spyOn(catalogReinsertApi, 'read').mockResolvedValue([applied()]);
+    await queue.refresh([VIDEO_A]);
+    const blockers = [{ catalogId: CATALOG_1, blocker: 'updating' as const }];
+    const undo = vi
+      .spyOn(catalogReinsertApi, 'undo')
+      .mockResolvedValueOnce({ state: 'blocked', blockers })
+      .mockRejectedValueOnce(new TeamApiError('NOT_FOUND', false));
+    clearPreview.mockClear();
+    await expect(queue.undo(VIDEO_A, NAME)).resolves.toEqual({
+      state: 'blocked',
+      blocker: 'updating'
+    });
+    expect(queue.snapshot().blocked.get(VIDEO_A)).toEqual(blockers);
+    await expect(queue.undo(VIDEO_A, NAME)).resolves.toEqual({ state: 'failed' });
+    expect(teamErrorCode(queue.snapshot().decisionErrors.get(VIDEO_A))).toBe('NOT_FOUND');
+    expect(clearPreview).not.toHaveBeenCalled();
+
+    read.mockResolvedValue([{ ...applied(), undo: null }]);
+    await queue.refresh([VIDEO_A]);
+    await expect(queue.undo(VIDEO_A, NAME)).resolves.toEqual({ state: 'failed' });
+    expect(undo).toHaveBeenCalledTimes(2);
+  });
+});

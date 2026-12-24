@@ -192,7 +192,8 @@ function TitledToggleButton({
 }
 
 export interface SegmentedControlProps<T extends string> {
-  value: T;
+  /** null: which one holds is not known yet, so none is shown as chosen. */
+  value: T | null;
   options: ReadonlyArray<{
     value: T;
     label: ReactNode;
@@ -221,7 +222,7 @@ export function SegmentedControl<T extends string>({
     <ToggleButtonGroup
       selectionMode="single"
       disallowEmptySelection
-      selectedKeys={[value]}
+      selectedKeys={value === null ? [] : [value]}
       onSelectionChange={keys => {
         const [first] = [...keys];
         if (first !== undefined) onChange(String(first) as T);

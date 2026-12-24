@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   CATALOG_VARIANT_COUNT_MAX,
   CATALOG_VIDEO_R2_LIMITS,
-  addCreatives,
   balanceCopies,
   dragCopies,
   evenCopies,
@@ -11,7 +10,6 @@ import {
   setCopies,
   classifyMaterial,
   launchAutoCreativeLabel,
-  launchCreativeAlias,
   normalizeLaunchSub,
   removeCreative,
   type LaunchCreative,
@@ -23,8 +21,6 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
 import { MaterialPreview } from '../preview/MaterialPreview.js';
 import { TaskAttachmentPicker } from '../tasks/TaskAttachmentPicker.js';
 import { isR2Space, spaceMaterialOf } from '../../api/space-storage.js';
-import { teamApi } from '../../api/team.js';
-import { uploadTeamFile } from '../catalog/material-actions-client.js';
 import {
   Button,
   DropdownMenu,
@@ -35,19 +31,8 @@ import {
 } from '../../components/ui/index.js';
 import { creativeSelectKey, useI18n } from '../../i18n.js';
 import { useCreativePictures } from './creativePictures.js';
-import { privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
-import { teamErrorMessageFor } from '../errors.js';
+import { privateCacheSpaceEpoch, usePrivateCacheSpaceEpoch } from '../private-cache-scope.js';
 import { useOptionalToasts } from '../../components/toast.js';
-import {
-  completeTeamFileAttempt,
-  startTeamFileAttempt,
-  teamAnalyticsSizeBucket
-} from '../../analytics/service.js';
-import {
-  analyticsOutcome,
-  reportFileAttemptError,
-  retryableError
-} from '../../analytics/file-attempt-errors.js';
 import {
   LaunchCreativeLabelField,
   LaunchCreativeRow,
@@ -55,12 +40,18 @@ import {
   LaunchCreativeThumbnail
 } from './LaunchCreativeList.js';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
-import { creativesPatch, draftCreatives } from './launchCreatives.js';
-
-type PickerError =
-  | { kind: 'selection' | 'mixed' | 'duplicate' | 'limit' | 'oversize' }
-  | { kind: 'upload'; cause?: unknown };
-type Picked = { id: string; name: string; kind: LaunchCreativeKind };
+import { creativeErrorText } from './creativeErrorText.js';
+import {
+  addPickedCreatives,
+  creativesPatch,
+  draftCreatives,
+  type PickedCreative
+} from './launchCreatives.js';
+import {
+  useCreativeUploads,
+  type CreativePickError,
+  type CreativeUploads
+} from './useCreativeUploads.js';
 
 function kindOf(category: string | null | undefined): LaunchCreativeKind | null {
   return category === 'video' || category === 'image' ? category : null;
@@ -78,6 +69,7 @@ export function LaunchCreativePicker({
   onChange,
   disabled,
   onBusyChange,
+  uploads,
   submitted = false,
   compact = false
 }: {
@@ -87,6 +79,8 @@ export function LaunchCreativePicker({
   onChange: (patch: LaunchDraft) => void;
   disabled: boolean;
   onBusyChange?: (busy: boolean) => void;
+  /** Uploads owned outside the form, which outlive it; without them the form owns its own. */
+  uploads?: CreativeUploads;
   submitted?: boolean;
   compact?: boolean;
 }) {
@@ -97,9 +91,8 @@ export function LaunchCreativePicker({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuWasOpen = useRef(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState<PickerError | null>(null);
+  const [error, setError] = useState<CreativePickError | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const [touchedAliases, setTouchedAliases] = useState<Set<string>>(new Set());
   const catalogMode = config.method === 'catalog';
@@ -113,14 +106,13 @@ export function LaunchCreativePicker({
   const kind: LaunchCreativeKind | null =
     config.creativeKind ??
     (creatives.length > 0 ? (sources?.materialType ?? (catalogMode ? 'video' : null)) : null);
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(teamId);
   const scope = `${epoch}:${teamId}:${config.materialId ?? ''}:${config.method}:${disabled}`;
   const authority = useRef({ scope, revision: 0 });
   if (authority.current.scope !== scope) {
     authority.current = { scope, revision: authority.current.revision + 1 };
   }
   const mounted = useRef(true);
-  const active = useRef<{ revision: number; finish: () => void } | null>(null);
   // The latest draft, so a long upload adds to what is there when it finishes.
   const latest = useRef(config);
   latest.current = config;
@@ -128,7 +120,6 @@ export function LaunchCreativePicker({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      active.current?.finish();
     };
   }, []);
   useEffect(() => {
@@ -136,8 +127,6 @@ export function LaunchCreativePicker({
     setMenuOpen(false);
     setDragging(false);
     setError(null);
-    if (active.current && active.current.revision !== authority.current.revision)
-      active.current.finish();
   }, [scope]);
   const pictures = useCreativePictures(
     teamId,
@@ -150,7 +139,7 @@ export function LaunchCreativePicker({
     mounted.current &&
     !disabled &&
     revision === authority.current.revision &&
-    actorEpoch === privateCacheEpoch();
+    actorEpoch === privateCacheSpaceEpoch(teamId);
 
   /** Every picked file must be of one kind, and of the kind already chosen. */
   const admissible = (
@@ -169,38 +158,22 @@ export function LaunchCreativePicker({
     return { ok: true as const, kind: [...kinds][0] as LaunchCreativeKind };
   };
 
-  const add = (picked: Picked[]) => {
-    const draft = latest.current;
-    const current = draftCreatives(draft);
-    if (!catalogMode) {
-      const [one] = picked;
-      if (!one) return;
-      onChange({
-        materialId: one.id,
-        creativeAlias: launchCreativeAlias(one.name),
-        creatives: undefined,
-        creativeKind: undefined,
-        creativeLabel: undefined
-      });
-      return;
-    }
-    const known = new Set(current.map(creative => creative.materialId));
-    const fresh = picked.filter(item => !known.has(item.id));
-    if (fresh.length === 0) {
-      setError({ kind: 'duplicate' });
-      return;
-    }
-    const next = addCreatives(
-      current,
-      fresh.map(item => ({ materialId: item.id, alias: launchCreativeAlias(item.name) })),
-      draft.catalog?.productCount ?? current.length
-    );
-    if (fresh.length < picked.length) setError({ kind: 'duplicate' });
-    onChange(creativesPatch(draft, next.creatives, picked[0]!.kind, next.productCount));
+  const add = (picked: PickedCreative[]) => {
+    const { patch, refusal } = addPickedCreatives(latest.current, picked);
+    if (patch) onChange(patch);
+    return refusal;
+  };
+  const own = useCreativeUploads({ teamId, scope, ready: true, onArrived: add, onBusyChange });
+  const transfer = uploads ?? own;
+  const busy = transfer.transferring || transfer.held;
+
+  const clearErrors = () => {
+    setError(null);
+    transfer.clearError();
   };
 
-  const upload = async (files: File[]) => {
-    if (!allowed(currentRevision) || active.current) return;
+  const upload = (files: File[]) => {
+    if (!allowed(currentRevision) || busy) return;
     const classified = files.map(file => ({
       file,
       sizeBytes: file.size,
@@ -217,101 +190,16 @@ export function LaunchCreativePicker({
       setError(verdict.error);
       return;
     }
-    const revision = currentRevision;
-    // One observed attempt per file, started before the destination is found.
-    const attempts = classified.map(({ file }) => ({
-      attempt: startTeamFileAttempt({
-        action: 'upload',
-        storageKind: 'unknown',
-        sizeBucket: teamAnalyticsSizeBucket(file.size),
-        stage: 'finding'
-      }),
-      stage: 'finding' as 'finding' | 'uploading' | 'finalizing',
-      done: false
-    }));
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      // Leaving the form ends this observation, not the independently owned upload.
-      for (const entry of attempts)
-        if (!entry.done) {
-          entry.done = true;
-          completeTeamFileAttempt(entry.attempt, {
-            outcome: 'skipped',
-            retryable: false,
-            stage: entry.stage
-          });
-        }
-      if (active.current?.revision === revision) active.current = null;
-      if (mounted.current) setBusy(false);
-      onBusyChange?.(false);
-    };
-    active.current = { revision, finish };
-    setBusy(true);
     setMenuOpen(false);
-    setError(null);
-    onBusyChange?.(true);
-    const picked: Picked[] = [];
-    let current: (typeof attempts)[number] | undefined;
-    try {
-      const folder = await teamApi.ensureTaskDropFolder(teamId);
-      // A navigation, disabled edit or actor change revokes the old form's authority.
-      if (!allowed(revision)) return;
-      for (const [index, { file, kind: fileKind }] of classified.entries()) {
-        current = attempts[index]!;
-        current.stage = 'uploading';
-        const result = await uploadTeamFile({
-          teamId,
-          destinationFolderId: folder.materialId,
-          file,
-          conflictMode: 'keep_both',
-          replaceMaterialId: null,
-          versionOfMaterialId: null
-        });
-        if (!allowed(revision)) return;
-        if (!result.materialId || result.state !== 'succeeded') throw new Error('INVALID_RESPONSE');
-        current.stage = 'finalizing';
-        picked.push({ id: result.materialId, name: file.name, kind: fileKind! });
-        current.done = true;
-        completeTeamFileAttempt(current.attempt, {
-          outcome: 'success',
-          retryable: false,
-          stage: current.stage
-        });
-      }
-    } catch (cause) {
-      if (allowed(revision)) {
-        // The failing file (or, before any upload, every file) carries the cause.
-        for (const entry of current ? [current] : attempts) {
-          entry.done = true;
-          reportFileAttemptError(entry.attempt, cause);
-          completeTeamFileAttempt(entry.attempt, {
-            outcome: analyticsOutcome(cause),
-            retryable: retryableError(cause),
-            stage: entry.stage
-          });
-        }
-        setError({ kind: 'upload', cause });
-      }
-    } finally {
-      // Files already uploaded stay chosen even when a later one fails.
-      if (picked.length && allowed(revision)) {
-        setNames(previous => ({
-          ...previous,
-          ...Object.fromEntries(picked.map(item => [item.id, item.name]))
-        }));
-        add(picked);
-      }
-      finish();
-    }
+    clearErrors();
+    transfer.start(classified.map(({ file, kind: fileKind }) => ({ file, kind: fileKind! })));
   };
 
   const remove = (index: number) => {
     const draft = latest.current;
     const current = draftCreatives(draft);
     const next = removeCreative(current, index, draft.catalog?.productCount ?? current.length);
-    setError(null);
+    clearErrors();
     onChange(creativesPatch(draft, next, next.length ? kind : null));
   };
 
@@ -321,7 +209,7 @@ export function LaunchCreativePicker({
     const draft = latest.current;
     const before = draftCreatives(draft);
     if (before.length === 0) return;
-    setError(null);
+    clearErrors();
     onChange(creativesPatch(draft, [], null));
     toasts?.push({
       tone: 'info',
@@ -356,20 +244,8 @@ export function LaunchCreativePicker({
       ? `${kind}/*`
       : 'video/*,image/*'
     : 'video/*,image/*';
-  const errorText =
-    error === null
-      ? null
-      : error.kind === 'upload'
-        ? teamErrorMessageFor(error.cause, t)
-        : error.kind === 'mixed'
-          ? t('launchCreativesMixed')
-          : error.kind === 'duplicate'
-            ? t('launchCreativeDuplicate')
-            : error.kind === 'limit'
-              ? t('launchCreativesLimit')
-              : error.kind === 'oversize'
-                ? t('launchCreativeVideoSizeLimit')
-                : t('launchesOneFile');
+  const shownError = error ?? transfer.error;
+  const errorText = shownError && creativeErrorText(shownError, t);
   const previewed = creatives.find(creative => creative.materialId === previewId);
   const n = config.catalog?.productCount ?? creatives.length;
   const shareMax = maxCopiesFor(n, creatives.length);
@@ -414,7 +290,7 @@ export function LaunchCreativePicker({
           event.preventDefault();
           setDragging(false);
           if (!unavailable && event.dataTransfer.files.length)
-            void upload(Array.from(event.dataTransfer.files));
+            upload(Array.from(event.dataTransfer.files));
         }}
       >
         {compact && creatives.length > 0 && (
@@ -592,7 +468,7 @@ export function LaunchCreativePicker({
               return !(catalogMode && creatives.length > 0 && kind && category !== kind);
             }}
             onAdd={items => {
-              if (!allowed(currentRevision) || active.current) return;
+              if (!allowed(currentRevision) || busy) return;
               const picked = items.map(item => ({
                 id: item.id,
                 name: item.name,
@@ -605,12 +481,15 @@ export function LaunchCreativePicker({
                 setError(verdict.error);
                 return;
               }
-              setError(null);
+              clearErrors();
               setNames(previous => ({
                 ...previous,
                 ...Object.fromEntries(items.map(item => [item.id, item.name]))
               }));
-              add(picked.map(item => ({ ...item, kind: verdict.kind })));
+              const refusal = add(
+                picked.map(item => ({ id: item.id, name: item.name, kind: verdict.kind }))
+              );
+              if (refusal) setError({ kind: refusal });
             }}
             trigger={open => (
               <>
@@ -661,7 +540,7 @@ export function LaunchCreativePicker({
                       label: t('launchCreativeComputer'),
                       icon: <Monitor size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
                       onSelect: () => {
-                        if (allowed(currentRevision) && !active.current) fileInput.current?.open();
+                        if (allowed(currentRevision) && !busy) fileInput.current?.open();
                       }
                     },
                     {
@@ -669,7 +548,7 @@ export function LaunchCreativePicker({
                       label: t('launchCreativeWorkspace'),
                       icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
                       onSelect: () => {
-                        if (allowed(currentRevision) && !active.current) open();
+                        if (allowed(currentRevision) && !busy) open();
                       }
                     }
                   ]}
@@ -685,7 +564,7 @@ export function LaunchCreativePicker({
             allowsMultiple={catalogMode}
             label={t('launchCreativeComputer')}
             onSelect={files => {
-              if (!unavailable) void upload(files);
+              if (!unavailable) upload(files);
             }}
           />
         </div>
@@ -709,7 +588,11 @@ export function LaunchCreativePicker({
           teamId={teamId}
           material={{
             id: previewed.materialId,
-            name: names[previewed.materialId] ?? previewed.alias ?? t('launchesCreative'),
+            name:
+              names[previewed.materialId] ??
+              transfer.names[previewed.materialId] ??
+              previewed.alias ??
+              t('launchesCreative'),
             category: kind
           }}
           onClose={() => setPreviewId(null)}

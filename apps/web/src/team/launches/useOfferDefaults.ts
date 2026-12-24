@@ -9,11 +9,16 @@ import { launchApi } from '../../api/team';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchBrowserTimezone } from './launchTimezone';
 import { applyProfileValues, profileValues } from './profileValues';
+import { withNamedEnd, withSpaceEndKind } from './RestitchModeControl';
 
 type Profile = Awaited<ReturnType<typeof launchApi.defaults>>;
 export function resolvedLaunchDefaults(profile: Profile): LaunchDraft {
   return profileValues(resolveLaunchDefaults(profile, new Date(), launchBrowserTimezone()));
 }
+
+/** Whether a launch holds these values; without an end of its own it ends on a picture. */
+const holds = (config: LaunchDraft, values: LaunchDraft) =>
+  launchValuesEqual(withNamedEnd(profileValues(config), 'image'), withNamedEnd(values, 'image'));
 
 export function useOfferDefaults({
   teamId,
@@ -83,7 +88,7 @@ export function useOfferDefaults({
   const applyRef = useRef(apply);
   applyRef.current = apply;
   useEffect(() => {
-    if (applied.current && launchValuesEqual(profileValues(config), baseline.current)) {
+    if (applied.current && holds(config, baseline.current)) {
       applied.current.finish('success');
       applied.current = null;
     }
@@ -136,13 +141,17 @@ export function useOfferDefaults({
               : await launchApi.defaults(teamId)
           : null;
         if (!active) return;
-        setState({ offerId, loading: false, profile });
         const nextSource = profile ? 'offer' : general ? 'workspace' : 'builtin';
-        const values = shaped(resolvedLaunchDefaults(profile ?? general));
+        // Defaults that name no end start on the person's own, as a new launch does.
+        const values = await withSpaceEndKind(
+          teamId,
+          shaped(resolvedLaunchDefaults(profile ?? general))
+        );
+        if (!active) return;
+        setState({ offerId, loading: false, profile });
         // No reset decision when there is no saved profile, or nothing would change.
         const available: typeof proposal =
-          nextSource !== 'builtin' &&
-          !launchValuesEqual(profileValues(latest.current.config), values)
+          nextSource !== 'builtin' && !holds(latest.current.config, values)
             ? { offerId, values, source: nextSource }
             : null;
         observation.finish('success');
@@ -170,9 +179,7 @@ export function useOfferDefaults({
   return {
     ...state,
     loading: state.loading || state.offerId !== config.offerId,
-    source: !launchValuesEqual(profileValues(config), baseline.current)
-      ? ('current' as const)
-      : source,
+    source: !holds(config, baseline.current) ? ('current' as const) : source,
     proposal: !disabled && state.offerId === config.offerId ? proposal : null,
     buyerMissing,
     apply: () => {

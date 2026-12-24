@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
+import { closeLinksWords } from '../apps/web/src/team/materials/close-links-words';
 import { homeWords } from '../apps/web/src/start/home-words';
 import { sceneWords } from '../apps/web/src/start/scene-words';
 import { showWords } from '../apps/web/src/start/showcase-words';
@@ -17,8 +18,8 @@ import { updateWords } from '../apps/web/src/updates/update-words';
  */
 
 const LOCALES = {
-  uk: { ...uk, ...updateWords.uk, ...startPage('uk') },
-  en: { ...en, ...updateWords.en, ...startPage('en') }
+  uk: { ...uk, ...updateWords.uk, ...closeLinksWords.uk, ...startPage('uk') },
+  en: { ...en, ...updateWords.en, ...closeLinksWords.en, ...startPage('en') }
 } as const;
 
 /** The start page keeps its words in its own chunks; here their keys carry the file's name. */
@@ -152,7 +153,6 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'teamSyncErrorNeedsReauth',
   'teamSyncErrorPermission',
   'teamSyncErrorRateLimited',
-  'teamTaskBulkDeleteBody',
   'teamTextEditorStale',
   'teamToastDriveDetached'
 ]);
@@ -169,14 +169,12 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'assistantStateFree',
   'catalogFixOpenGoogleStorage',
   'catalogImagesCapacityFull',
-  'catalogImagesFree',
   'catalogImagesLibraryDeleting',
-  'catalogImagesOwnerAside',
   'catalogImagesRemoveHint',
-  'catalogImagesStorageMeter',
   'catalogImagesWaitingCapacity',
   'catalogVideoR2ErrorQuota',
   'errorDiskFull',
+  'insertsErrorDiskFull',
   'spaceStorageErrorQuota',
   'spaceStorageFree',
   'spaceStorageFreeUp',

@@ -66,3 +66,5 @@ export * from './tail-copies.js';
 export * from './space-storage-md5.js';
 export * from './space-read-grant.js';
 export * from './space-share-read.js';
+export * from './space-share-clean.js';
+export * from './space-share-refusal.js';

@@ -403,6 +403,52 @@ export class SpaceR2 {
     return etag ? { etag } : invalidResponse();
   }
 
+  /**
+   * One part of an open upload with bytes made here, and below a whole small object. Only for the
+   * clean copies of public links: every other byte comes from the uploader's own computer.
+   */
+  async putPart(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    bytes: Uint8Array,
+    signal: AbortSignal
+  ): Promise<{ etag: string }> {
+    const url = this.endpoint(key);
+    validUploadId(uploadId);
+    validPartNumber(partNumber);
+    url.searchParams.set('partNumber', String(partNumber));
+    url.searchParams.set('uploadId', uploadId);
+    return this.putBytes(url, key, bytes, {}, signal);
+  }
+
+  async put(
+    key: string,
+    bytes: Uint8Array,
+    contentType: string,
+    signal: AbortSignal
+  ): Promise<{ etag: string }> {
+    if (!/^[\w.+-]{1,64}\/[\w.+-]{1,128}$/u.test(contentType)) invalidInput();
+    return this.putBytes(this.endpoint(key), key, bytes, { 'Content-Type': contentType }, signal);
+  }
+
+  private async putBytes(
+    url: URL,
+    key: string,
+    bytes: Uint8Array,
+    headers: Record<string, string>,
+    signal: AbortSignal
+  ): Promise<{ etag: string }> {
+    if (!key.endsWith('/clean') || bytes.length < 1) invalidInput();
+    const signed = await this.signer.sign(new Request(url, { method: 'PUT', headers }));
+    const response = await this.send(signed, signal, bytes as BodyInit);
+    await this.text(response);
+    if (response.status === 404) throw new TeamFunctionError('NOT_FOUND', { retryable: false });
+    if (!response.ok) providerFailure(response.status);
+    const etag = normalizePartEtag(response.headers.get('etag'));
+    return etag ? { etag } : invalidResponse();
+  }
+
   /** Every uploaded part with the ETag R2 computed from the bytes it received, in order. */
   async listParts(key: string, uploadId: string, signal: AbortSignal): Promise<SpaceListedPart[]> {
     validUploadId(uploadId);

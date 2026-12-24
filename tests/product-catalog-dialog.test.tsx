@@ -24,7 +24,7 @@ const { AuthContextOverride } = await import('../apps/web/src/auth/AuthContext')
 const { catalogDurationPreferenceKey } =
   await import('../apps/web/src/team/product-catalog/duration-preference');
 let preferenceUserId = 'catalog-user-a';
-const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
+const { TeamProvider, useTeam } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
 const { TeamApiError } = await import('../apps/web/src/api/team');
 const { CreateProductCatalogDialog, CATALOG_VIDEO_RESUME_GRACE_MS } =
@@ -883,6 +883,45 @@ describe('creating a catalog', () => {
     expect(writeText).toHaveBeenCalledWith(catalog.sheetUrl);
   });
 
+  it('shows the answer of a creation sent while this person’s rights changed', async () => {
+    let answer: (result: ProductCatalogCreateResult) => void;
+    const client = dialogClient({
+      createProductCatalog: vi.fn(
+        () => new Promise<ProductCatalogCreateResult>(resolve => (answer = resolve))
+      )
+    });
+    let team: ReturnType<typeof useTeam>;
+    const Probe = () => {
+      team = useTeam();
+      return null;
+    };
+    render(
+      wrap(
+        <>
+          <Probe />
+          <CreateProductCatalogDialog
+            teamId={TEAM_ID}
+            video={VIDEO}
+            client={client}
+            onClose={vi.fn()}
+          />
+        </>
+      )
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalledTimes(1));
+    await act(async () =>
+      team.replaceTeams([
+        { ...owned, role: 'editor', permissions: DEFAULT_ROLE_PERMISSIONS.editor }
+      ])
+    );
+    await act(async () => answer(created));
+    expect(await screen.findByText('The catalog is ready')).toBeTruthy();
+  });
+
   it('keeps the R2 choice when the video link is scheduled (050)', async () => {
     const { teamApi } = await import('../apps/web/src/api/team');
     const availability = vi.spyOn(teamApi.catalogVideoR2, 'availability').mockResolvedValue({
@@ -1341,6 +1380,59 @@ describe('a video’s catalogs (024, US15)', () => {
     await userEvent.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' })).toBeTruthy();
   });
+
+  // 20270221110000: in an R2 space removing a catalog asks in the one delete window.
+  it.each([
+    ['a catalog nobody named', { deleted: 0, untoldCatalogs: 1 }, /Nothing was erased/u],
+    ['the sheet is held', { deleted: 0, held: 1 }, /Not erased for good/u]
+  ])(
+    'in an R2 space names the catalog before deleting it, and is honest when %s',
+    async (_case, deletion, said) => {
+      const { rememberSpaceBackend, spaceStorageApi } =
+        await import('../apps/web/src/api/space-storage');
+      const { resetDeleteForeverForTests } =
+        await import('../apps/web/src/team/deleteForeverPreference');
+      resetDeleteForeverForTests();
+      rememberSpaceBackend(TEAM_ID, 'r2');
+      vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
+        leaving: [{ id: second.id, name: second.name }],
+        standing: []
+      });
+      try {
+        const trashMaterial = vi.fn().mockResolvedValue({
+          operationId: 'op',
+          state: 'succeeded',
+          materialId: second.id,
+          reused: false,
+          deletion
+        });
+        renderList(listClient({ trashMaterial }));
+        const user = userEvent.setup();
+        await user.click(
+          await screen.findByRole('button', { name: 'Actions for clip_v2_catalog' })
+        );
+        await user.click(await screen.findByRole('menuitem', { name: /Delete|Remove/ }));
+        expect(await screen.findByRole('dialog', { name: /clip_v2_catalog/ })).toBeTruthy();
+        expect(trashMaterial).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('checkbox', { name: /Delete forever/ }));
+        const confirmButton = screen.getByRole('button', { name: 'Delete' });
+        await waitFor(() => expect(confirmButton.getAttribute('aria-busy')).not.toBe('true'));
+        await user.click(confirmButton);
+        expect(await screen.findByText(said)).toBeTruthy();
+        expect(screen.queryByText(/deleted forever/iu)).toBeNull();
+        expect(trashMaterial).toHaveBeenCalledWith(
+          expect.objectContaining({
+            materialId: second.id,
+            permanent: true,
+            withCatalogs: [second.id]
+          })
+        );
+      } finally {
+        resetDeleteForeverForTests();
+        rememberSpaceBackend(TEAM_ID, 'drive');
+      }
+    }
+  );
 });
 // @ts-nocheck — dialog fixture keeps the historical minimal settings shape.
 
@@ -1890,6 +1982,49 @@ describe('beta durable video creation', () => {
     );
     expect(screen.getByText('clip_v20_catalog')).toBeTruthy();
     expect(screen.queryByText('clip_v21_catalog')).toBeNull();
+  });
+
+  it('reopens on the picture it was sent with, where the person’s own end is a video', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    const { teamApi } = await import('../apps/web/src/api/team');
+    const ownEnd = vi
+      .spyOn(teamApi, 'getRestitchDefaults')
+      .mockResolvedValue({ ...restitchDefaults, endKind: 'video' } as never);
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const key = 'product-catalog:47000000-0000-4000-8000-000000000013';
+      const storageKey = `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`;
+      localStorage.setItem(storageKey, key);
+      localStorage.setItem(
+        `${storageKey}:form`,
+        JSON.stringify({
+          key,
+          link: 'https://offer.example.test/',
+          count: '5',
+          restitch: true,
+          tail: 'image',
+          copyVideoToR2: false,
+          videoDraft: { variationCount: '5', delayed: false, date: '', time: '12:00', zone: 'UTC' },
+          name: 'clip_v4_catalog'
+        })
+      );
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        createProductCatalogVideo: vi.fn().mockResolvedValue(pending),
+        readProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 }),
+        resumeProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 })
+      });
+      renderDialog(client);
+      expect(await screen.findByText('Videos ready: 5 of 5')).toBeTruthy();
+      await waitFor(() => expect(ownEnd).toHaveBeenCalled());
+      await act(async () => {});
+      const checked = (name: string) =>
+        screen.getByRole('radio', { name }).getAttribute('aria-checked');
+      expect(checked('Re-stitch with a picture')).toBe('true');
+      expect(checked('Re-stitch with a video')).toBe('false');
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
   });
 
   it('forgets the remembered form together with the finished creation', async () => {

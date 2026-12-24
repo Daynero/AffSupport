@@ -132,7 +132,8 @@ export function CatalogContentHistory({
       ['applied', 'output_pending', 'output_by_round', 'undone'].includes(receipt.state)
   );
   const previous = reinsert?.previousVideoOf?.(row) ?? null;
-  if (changes.length === 0 && !previous) return null;
+  const inserts = reinsert?.insertsChangeOf?.(row) ?? null;
+  if (changes.length === 0 && !previous && !inserts) return null;
   return (
     <ul className="catalog-content-list" aria-label={t('catalogContentHistory')}>
       {previous && reinsert && (
@@ -149,6 +150,27 @@ export function CatalogContentHistory({
           >
             {t('catalogContentRevert')}
           </Button>
+        </li>
+      )}
+      {inserts && (
+        <li>
+          <span className="catalog-content-name">
+            {t('catalogReinsertChanged')}
+            {!inserts.undone && ` · ${when(inserts.at)}`}
+          </span>
+          {inserts.undone ? (
+            // The server tells when it went back, not when it was replaced: the date is that word's.
+            <span className="catalog-content-count catalog-content-word">
+              {t('catalogContentReverted')} · {when(inserts.at)}
+            </span>
+          ) : (
+            reinsert?.openInserts && (
+              // The video is one for every catalog that shows it: the window names them all.
+              <Button size="sm" variant="ghost" onClick={() => reinsert.openInserts?.(row)}>
+                {t('catalogContentRevert')}
+              </Button>
+            )
+          )}
         </li>
       )}
       {changes.map(receipt => {

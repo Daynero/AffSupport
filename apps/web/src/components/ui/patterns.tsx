@@ -126,6 +126,10 @@ export interface ConfirmDialogProps {
   /** Destructive is the default here; a benign confirmation says so. */
   tone?: 'destructive' | 'neutral';
   busy?: boolean;
+  /** The confirm button waits for something the question still reads; cancelling stays open. */
+  waiting?: boolean;
+  /** Said above the body once it is known; bring it in with `Collapse` so nothing jumps. */
+  note?: ReactNode;
   /** Raised over a dialog that is already open — a delete inside an editor. */
   nested?: boolean;
   /** A dirty editor may put initial focus on keeping the draft. */
@@ -151,11 +155,15 @@ export function ConfirmDialog({
   cancelLabel,
   tone = 'destructive',
   busy = false,
+  waiting = false,
+  note,
   nested = false,
   initialFocus,
   forever
 }: ConfirmDialogProps) {
   const bodyId = useId();
+  /* A list or a few paragraphs do not fit inside one. */
+  const Body = typeof body === 'string' ? 'p' : 'div';
   return (
     /* The question is announced with its body (024, T032). It stays a
        `dialog` rather than becoming an `alertdialog`: the workspace's keyboard
@@ -217,7 +225,7 @@ export function ConfirmDialog({
               <Button
                 color={tone === 'destructive' ? 'error' : 'neutral'}
                 variant={forever?.checked ? 'solid' : 'soft'}
-                loading={busy}
+                loading={busy || waiting}
                 onClick={onConfirm}
               >
                 {confirmLabel}
@@ -246,9 +254,10 @@ export function ConfirmDialog({
         )
       }
     >
-      <p className="prose" id={bodyId}>
+      {note !== undefined && <div aria-live="polite">{note}</div>}
+      <Body className="prose" id={bodyId}>
         {body}
-      </p>
+      </Body>
       {forever && (
         <Checkbox
           label={forever.label}
@@ -277,6 +286,14 @@ export interface SelectionBarProps {
 /** An act's word in a selection bar: the part the bar may let go of when room runs out. */
 const SELECTION_ACT_LABEL = 'ui-selection-act-label';
 
+/** Which edges of the acts hide some of them. */
+function markEdges(bar: HTMLElement, actions: HTMLElement | null) {
+  if (!actions) return;
+  const past = actions.scrollWidth - actions.clientWidth - actions.scrollLeft;
+  bar.toggleAttribute('data-more', past > 1);
+  bar.toggleAttribute('data-before', actions.scrollLeft > 1);
+}
+
 /**
  * Fits the bar to the room it has, measured rather than guessed (owner, 25.11): a width
  * threshold could not know that the explorer's card takes 380 px beside the list, that Ukrainian
@@ -286,6 +303,9 @@ const SELECTION_ACT_LABEL = 'ui-selection-act-label';
  * (`data-fit="tight"`), then the acts' words one at a time from the last (`data-bare`), so a bar
  * one word too narrow loses one word, not all of them. Every name stays for a reader and the
  * tooltip.
+ *
+ * On a phone even the bare icons can be wider than the bar: they scroll, and the edge that hides
+ * some is marked (`data-more`, `data-before`), so «Delete» past it is not simply missing.
  */
 function useSelectionFit() {
   const probe = useRef<HTMLSpanElement>(null);
@@ -300,12 +320,14 @@ function useSelectionFit() {
       (actions !== null && actions.scrollWidth > actions.clientWidth + 1);
     for (const word of words) delete word.dataset.bare;
     bar.dataset.fit = 'full';
-    if (!over()) return;
-    bar.dataset.fit = 'tight';
-    for (const word of words.reverse()) {
-      if (!over()) return;
-      word.dataset.bare = '';
+    if (over()) {
+      bar.dataset.fit = 'tight';
+      for (const word of words.reverse()) {
+        if (!over()) break;
+        word.dataset.bare = '';
+      }
     }
+    markEdges(bar, actions);
   };
   // Every render: the count, the caveat and the acts change what fits.
   useLayoutEffect(() => fit.current());
@@ -314,7 +336,13 @@ function useSelectionFit() {
     if (!bar || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => fit.current());
     observer.observe(bar);
-    return () => observer.disconnect();
+    const actions = bar.querySelector<HTMLElement>('.ui-selection-actions');
+    const scrolled = () => markEdges(bar, actions);
+    actions?.addEventListener('scroll', scrolled, { passive: true });
+    return () => {
+      observer.disconnect();
+      actions?.removeEventListener('scroll', scrolled);
+    };
   }, []);
   return probe;
 }

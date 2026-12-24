@@ -17,7 +17,8 @@ import {
   runOverLink,
   type AgentLook
 } from '../apps/web/src/team/processing/agent-run';
-import { TeamApiError, type TeamOperationSnapshot } from '../apps/web/src/api/team';
+import { TeamApiError, teamApi, type TeamOperationSnapshot } from '../apps/web/src/api/team';
+import { spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 
 /**
@@ -389,6 +390,32 @@ describe('the explorer’s queue', () => {
     expect(mocks.run).toHaveBeenCalledTimes(1);
     expect(mocks.cancel).not.toHaveBeenCalled();
     expect(errors()).toHaveLength(0);
+  });
+
+  it.each([
+    ['takes the place of an original no catalog uses', [], 1],
+    ['leaves an original a catalog uses, and says so', [{ id: 'c1', name: 'C' }], 0]
+  ])('%s', async (_, leaving, trashed) => {
+    const trash = vi.spyOn(teamApi, 'trashMaterial').mockResolvedValue({} as never);
+    const rename = vi.spyOn(teamApi, 'renameMaterial').mockResolvedValue({} as never);
+    vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving, standing: [] });
+    mocks.start.mockResolvedValue({ operationId: 'op-1' });
+    mocks.run.mockResolvedValueOnce(made('op-1'));
+    const hook = setup();
+    act(() => hook.result.current.enqueue([{ ...job('a'), tool: 'restitch', replaces: 'a' }]));
+    await advance(3_000);
+    // The step's code is a chunk of its own: it loads in real time, which this clock does not move.
+    await act(() => vi.dynamicImportSettled());
+    await advance(3_000);
+    expect(hook.result.current.finished).toMatchObject({ id: 'a', ok: true });
+    expect(trash).toHaveBeenCalledTimes(trashed);
+    expect(rename).toHaveBeenCalledTimes(trashed);
+    expect(mocks.push.mock.calls.map(([toast]) => toast.text)).toEqual(
+      trashed
+        ? expect.not.arrayContaining(['teamUnstitchKeptBesideCatalog'])
+        : expect.arrayContaining(['teamUnstitchKeptBesideCatalog'])
+    );
+    vi.restoreAllMocks();
   });
 
   it('sends the same operation again when the request never arrived', async () => {

@@ -1,4 +1,5 @@
 // @deno-types="../../../packages/shared/dist/team/catalog-video-r2.d.ts"
+import { callWithLockRetry } from '../catalog-updater/rpc-error.ts';
 import { isCatalogVideoR2PublicUrl } from '../../../packages/shared/dist/team/catalog-video-r2.js';
 import { catalogFeedKey, type CatalogFeedStore } from '../_shared/catalog-feed.ts';
 import type { DriveFileMetadata } from '../_shared/drive.ts';
@@ -36,6 +37,36 @@ export type SpaceCatalogRpc = (
   name: string,
   parameters: Record<string, unknown>
 ) => Promise<unknown>;
+
+/** Between tries of the link: each try itself waits for its turn as long as a statement may. */
+const LINK_RETRY_DELAYS_MS = [250, 1000, 2000] as const;
+
+/**
+ * The database under the seam. Catalogs of one video are linked in turn: the link locks the
+ * video's row, so the second of two Launches made together waits for the first — and on a busy
+ * database can wait past its statement's time (beta 2026-12-24: the Launch stopped on «Каталог»
+ * with INVALID_RESPONSE and passed when pressed again). A cancelled link was rolled back whole,
+ * so it is tried again here instead of by the person.
+ */
+export function spaceCatalogRpc(
+  client: {
+    rpc(
+      name: string,
+      parameters: Record<string, unknown>
+    ): PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
+  },
+  failure: (error: { code?: string; message?: string }) => Error,
+  sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+): SpaceCatalogRpc {
+  return async (name, parameters) => {
+    const { data, error } = await callWithLockRetry(() => client.rpc(name, parameters), {
+      sleep,
+      delaysMs: name === 'service_link_space_catalog_feed' ? LINK_RETRY_DELAYS_MS : []
+    });
+    if (error) throw failure(error);
+    return data;
+  };
+}
 
 export type SpaceCatalogDeps = Pick<
   ProductCatalogDeps,

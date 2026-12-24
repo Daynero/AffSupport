@@ -17,11 +17,12 @@ import { studioAttempt } from '../studio/diagnostics';
 import { useMissingCredits, usePaidStep } from '../studio/ai/usePaidStep';
 import type { Picked } from '../studio/montage/types';
 import type { ReinsertAsking } from './api';
+import { cellsCopy } from '../credits/access';
 import { FindingStopped, findingFailure, reinsertLabelsOf } from './finding';
 import type { FindModel } from './model';
 import type { ProjectFound } from './project';
-import { findInserts, reinsertFindJob } from './reinsert/find';
-import { useFoundKnown } from './reinsert/foundMemory';
+import { agreedJob, findInserts, NotPaidFor, reinsertFindJob } from './reinsert/find';
+import { forgetPaid, useFoundKnown } from './reinsert/foundMemory';
 
 export interface FindingOptions {
   teamId: string;
@@ -93,26 +94,37 @@ export function useFinding(options: FindingOptions): FindModel {
       new Promise<ReturnType<typeof reinsertLabelsOf>>((resolve, reject) => {
         const asked = asking.frames.map(frame => frame.n);
         const job = reinsertFindJob(press.teamId, file.id, asking);
-        const charged = job.price;
         // The person agreed to the price on the button. If the app measured another length and
         // the price moved with it, nothing is charged: the button shows the true price and the
         // next press agrees to it.
         // The price of the press, not of the screen now: a button that showed no price (a kept
         // search that turned out to be of another content) must not pay the one drawn since.
-        if (charged !== press.price) {
-          setMeasured({ videoId: file.id, durationMs: asking.durationMs });
+        const agreed = agreedJob(job, press.price);
+        const measure = () => setMeasured({ videoId: file.id, durationMs: asking.durationMs });
+        if (!agreed) {
+          measure();
           setError(live.current.t('reinsertPriceMoved'));
           reject(new FindingStopped());
           return;
         }
         const started = live.current.pay.run({
-          ...job,
+          ...agreed,
           read: answer => reinsertLabelsOf(answer, asked),
           stands,
           done: resolve,
-          failed: () => reject(new FindingStopped())
+          failed: () => reject(new FindingStopped()),
+          // «Paid for» was not true: nothing was charged, the button shows the price, and the
+          // paid step says that it changed (not by the length, so not in the words above).
+          repriced: () => {
+            forgetPaid(press.teamId, file.id);
+            measure();
+          }
         });
-        if (!started) reject(new FindingStopped());
+        if (!started) {
+          // An answer asked for before a stop is still on its way.
+          setError(live.current.t('aiBusy'));
+          reject(new FindingStopped());
+        }
       });
 
     void (async () => {
@@ -124,6 +136,7 @@ export function useFinding(options: FindingOptions): FindModel {
             findInserts({
               teamId: press.teamId,
               videoId: file.id,
+              free: press.price === 0,
               onProgress: (stage, progress) =>
                 stands() &&
                 setRunning({ stage, fraction: progress === null ? null : progress / 100 }),
@@ -139,7 +152,9 @@ export function useFinding(options: FindingOptions): FindModel {
         if (signal.aborted) return trace('cancelled', 'cancelled');
         trace('failed', 'failed');
         // The paid step has said its own words; anything else is said here.
-        if (!(caught instanceof FindingStopped)) setError(findingFailure(caught, live.current.t));
+        if (caught instanceof NotPaidFor) setError(live.current.t(cellsCopy('aiPriceChanged')));
+        else if (!(caught instanceof FindingStopped))
+          setError(findingFailure(caught, live.current.t));
         controller.abort();
       } finally {
         if (control.current === controller) control.current = null;

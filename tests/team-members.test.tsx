@@ -172,7 +172,7 @@ describe('team membership management', () => {
     await user.click(screen.getByRole('button', { name: 'More for Alex Editor' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Remove from space' }));
     expect(screen.getByText(/direct Google Drive access is managed separately/i)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Remove member' }));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(client.removeMember).toHaveBeenCalledWith(TEAM_ID, MEMBER_ID));
   });
 });
@@ -221,12 +221,12 @@ it('prevents duplicate removal and closing the confirmation while the request is
   renderMembers(client);
   await user.click(await screen.findByRole('button', { name: 'More for Alex Editor' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Remove from space' }));
-  const button = screen.getByRole('button', { name: 'Remove member' });
+  const button = screen.getByRole('button', { name: 'Remove' });
   await user.dblClick(button);
   expect(client.removeMember).toHaveBeenCalledOnce();
   expect((button as HTMLButtonElement).disabled).toBe(true);
   await user.keyboard('{Escape}');
-  expect(screen.getByRole('dialog', { name: 'Remove member' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Remove from space' })).toBeTruthy();
   resolve({ ok: true, warningCode: 'EXTERNAL_DRIVE_ACCESS_REMAINS' });
   await waitFor(() => expect(screen.queryByText('Alex Editor')).toBeNull());
 });

@@ -17,6 +17,20 @@ vi.mock('../apps/web/src/team/explorer/WorkspaceOperationsProvider', () => ({
   useOptionalWorkspaceOperations: () => hostedWorkspace.value
 }));
 
+const realtime = vi.hoisted(() => ({
+  refetch: null as ((domains: readonly never[]) => unknown) | null
+}));
+vi.mock('../apps/web/src/team/useTeamRealtime', async importOriginal => {
+  const original = await importOriginal<typeof import('../apps/web/src/team/useTeamRealtime')>();
+  return {
+    ...original,
+    useTeamRealtime: (input: Parameters<typeof original.useTeamRealtime>[0]) => {
+      realtime.refetch = input.onRefetch;
+      return original.useTeamRealtime(input);
+    }
+  };
+});
+
 /**
  * Feature 023, and a schedule per catalog in 024: the catalog updater's dialog — the registry and
  * search, each catalog's own interval saved the moment it is chosen, "update now" on a row, and
@@ -284,6 +298,10 @@ it('keeps unsaved bulk changes until explicit discard and never sends cancelled 
 });
 it('explains that closing an unknown bulk result does not discard an accepted write', async () => {
   const api = client([row('1', 'first')], stopped, {
+    listCatalogUpdateProfiles: vi
+      .fn()
+      .mockResolvedValueOnce([profileFor(row('1', '').catalogId)])
+      .mockRejectedValue(new TypeError('offline')),
     patchCatalogUpdateProfile: vi.fn().mockRejectedValue(new TypeError('reply lost'))
   });
   renderDialog(api);
@@ -1850,6 +1868,11 @@ it('does not keep the previous actor navigation guard before its effect cleanup'
 
 it('guards an unconfirmed inline save when closing the manager', async () => {
   const api = client([row('1', 'polo.mp4')], stopped, {
+    // The settings cannot be read back either: only then is the result unknown.
+    listCatalogUpdateProfiles: vi
+      .fn()
+      .mockResolvedValueOnce([profileFor(row('1', '').catalogId)])
+      .mockRejectedValue(new TypeError('offline')),
     patchCatalogUpdateProfile: vi.fn().mockRejectedValue(new TypeError('reply lost'))
   });
   const { onClose } = renderDialog(api);
@@ -1871,6 +1894,11 @@ it('guards an unconfirmed inline save during app navigation with the correct exp
   const { BEFORE_NAVIGATION_EVENT } = await import('../apps/web/src/lib/navigation');
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const api = client([row('1', 'polo.mp4')], stopped, {
+    // The settings cannot be read back either: only then is the result unknown.
+    listCatalogUpdateProfiles: vi
+      .fn()
+      .mockResolvedValueOnce([profileFor(row('1', '').catalogId)])
+      .mockRejectedValue(new TypeError('offline')),
     patchCatalogUpdateProfile: vi.fn().mockRejectedValue(new TypeError('reply lost'))
   });
   renderDialog(api);
@@ -2343,4 +2371,208 @@ it('has no «Change content» in a Drive space, nor for a viewer in an R2 space'
   } finally {
     rememberSpaceBackend(TEAM_ID, 'drive');
   }
+});
+
+describe('the selection takes only what is shown', () => {
+  const pick = async (...names: string[]) => {
+    for (const name of names)
+      await userEvent.click(await screen.findByLabelText(`Select ${name} catalog`));
+  };
+  const bar = () => screen.getByRole('group', { name: 'Selected catalogs' });
+
+  it('updates the shown part, says how many are outside, and gives the selection back', async () => {
+    const first = row('1', 'first');
+    const api = client([first, row('2', 'second')], stopped);
+    renderDialog(api);
+    await pick('first', 'second');
+    expect(within(bar()).getByText('2 catalogs selected')).toBeTruthy();
+    await userEvent.type(screen.getByRole('searchbox'), 'first');
+    await waitFor(() => expect(screen.queryByLabelText('Select second catalog')).toBeNull());
+    expect(bar().textContent).toContain('1 catalog selected');
+    expect(bar().textContent).toContain('1 selected outside this filter');
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Update' }));
+    await waitFor(() =>
+      expect(api.runCatalogUpdateNow).toHaveBeenCalledWith(TEAM_ID, [first.catalogId])
+    );
+    await userEvent.clear(screen.getByRole('searchbox'));
+    // Nobody unticked the hidden one, so it is still ticked.
+    expect(await screen.findByLabelText('Select second catalog')).toHaveProperty('checked', true);
+  });
+
+  it('deletes only what is shown', async () => {
+    renderDialog(client([row('1', 'first'), row('2', 'second')], stopped));
+    await pick('first', 'second');
+    await userEvent.type(screen.getByRole('searchbox'), 'first');
+    await waitFor(() => expect(screen.queryByLabelText('Select second catalog')).toBeNull());
+    await userEvent.click(within(bar()).getByRole('button', { name: 'More actions' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getAllByRole('dialog').at(-1)!.textContent).toContain('1 selected catalog');
+  });
+});
+
+it('keeps the way back from a bulk save after its window is closed', async () => {
+  const item = row('1', 'first');
+  let stored: CatalogUpdateProfile = profileFor(item.catalogId);
+  renderDialog(
+    client([item], stopped, {
+      listCatalogUpdateProfiles: vi.fn(async () => [stored]),
+      patchCatalogUpdateProfile: vi.fn(async (_team, _id, version, patch) => {
+        if (version !== stored.version) throw new TeamApiError('STALE_RESULT', false);
+        stored = { ...stored, ...patch, version: version + 1 };
+        return stored;
+      })
+    })
+  );
+  await userEvent.click(await screen.findByLabelText('Select first catalog'));
+  await userEvent.click(
+    within(screen.getByRole('group', { name: 'Selected catalogs' })).getByRole('button', {
+      name: 'Configure'
+    })
+  );
+  const bulk = screen.getByRole('dialog', { name: 'Edit 1 catalog' });
+  await userEvent.click(
+    within(within(bulk).getByRole('radiogroup', { name: 'Images' })).getByRole('radio', {
+      name: 'Turn off'
+    })
+  );
+  await userEvent.click(within(bulk).getByRole('button', { name: /^Save for/ }));
+  await waitFor(() => expect(stored.refreshImages).toBe(false));
+  // The window may close by itself after a full success; if it is still here, it is closed.
+  const close = within(bulk).queryByRole('button', { name: 'Close' });
+  if (close && bulk.isConnected) await userEvent.click(close);
+  const strip = await screen.findByRole('group', { name: 'Undo saved changes' });
+  expect(strip.textContent).toContain('Saved 1 catalogs');
+  await userEvent.click(within(strip).getByRole('button', { name: 'Undo saved changes' }));
+  await waitFor(() => expect(stored).toMatchObject({ refreshImages: true, version: 3 }));
+  expect(await within(strip).findByText('Settings restored: 1')).toBeTruthy();
+  await userEvent.click(within(strip).getByRole('button', { name: 'Hide' }));
+  expect(screen.queryByRole('group', { name: 'Undo saved changes' })).toBeNull();
+}, 20_000);
+
+it('takes a second quick press on a row instead of opening the card, and saves both', async () => {
+  const item = row('1', 'polo.mp4');
+  let stored: CatalogUpdateProfile = profileFor(item.catalogId);
+  const finish: Array<() => void> = [];
+  const patch = vi.fn((_team: string, _id: string, version: number, change: object) => {
+    stored = { ...stored, ...change, version: version + 1 };
+    const saved = stored;
+    return new Promise<CatalogUpdateProfile>(resolve => finish.push(() => resolve(saved)));
+  });
+  renderDialog(client([item], stopped, { patchCatalogUpdateProfile: patch as never }));
+  const tableRow = (await screen.findByLabelText('polo.mp4 catalog')).closest('tr')!;
+  const field = (name: string) =>
+    tableRow.querySelector<HTMLElement>(`[data-catalog-field="${name}"]`)!;
+  await userEvent.click(field('restitch'));
+  await userEvent.click(field('refreshTexts'));
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  await act(async () => finish[0]!());
+  await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+  await act(async () => finish[1]!());
+  expect(stored).toMatchObject({ restitch: true, refreshTexts: false, version: 3 });
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+});
+
+it('says «Not saved · Retry» on the row for a change that never arrived', async () => {
+  const item = row('1', 'polo.mp4');
+  const patch = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValue({ ...profileFor(item.catalogId), restitch: true, version: 2 });
+  renderDialog(client([item], stopped, { patchCatalogUpdateProfile: patch }));
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Replace video · Off: polo.mp4 catalog' })
+  );
+  const problem = await screen.findByText('Not saved');
+  await userEvent.click(within(problem).getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+  expect(patch.mock.calls.map(call => call[2])).toEqual([1, 1]);
+  await waitFor(() => expect(screen.queryByText('Not saved')).toBeNull());
+});
+
+describe('a signal about the members of the space', () => {
+  const signal = (...domains: string[]) =>
+    act(async () => {
+      await realtime.refetch!(domains as never[]);
+    });
+  /** The settings of both catalogs, open, with «Images · Turn off» chosen. */
+  async function openBulk() {
+    await userEvent.click(await screen.findByLabelText('Select first catalog'));
+    await userEvent.click(screen.getByLabelText('Select second catalog'));
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Selected catalogs' })).getByRole('button', {
+        name: 'Configure'
+      })
+    );
+    const bulk = screen.getByRole('dialog', { name: 'Edit 2 catalogs' });
+    const images = within(bulk).getByRole('radiogroup', { name: 'Images' });
+    await userEvent.click(within(images).getByRole('radio', { name: 'Turn off' }));
+    return { bulk, images };
+  }
+
+  it('leaves an open bulk change, its selection and the save on its way alone', async () => {
+    const rows = [row('1', 'first'), row('2', 'second')];
+    const stored = new Map<string, CatalogUpdateProfile>(
+      rows.map(item => [item.catalogId, profileFor(item.catalogId)])
+    );
+    const finish: Array<() => void> = [];
+    const patch = vi.fn(
+      (_team: string, id: string, version: number, change: object) =>
+        new Promise<CatalogUpdateProfile>(resolve =>
+          finish.push(() => {
+            const next = { ...stored.get(id)!, ...change, version: version + 1 };
+            stored.set(id, next);
+            resolve(next);
+          })
+        )
+    );
+    renderDialog(
+      client(rows, stopped, {
+        listCatalogUpdateProfiles: vi.fn(async () => [...stored.values()]),
+        patchCatalogUpdateProfile: patch as never
+      })
+    );
+    const { bulk, images } = await openBulk();
+    await signal('membership');
+    expect(bulk.isConnected).toBe(true);
+    expect(within(images).getByRole('radio', { name: 'Turn off', checked: true })).toBeTruthy();
+    await userEvent.click(within(bulk).getByRole('button', { name: /^Save for/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    await signal('membership');
+    await act(async () => finish.forEach(done => done()));
+    expect(await within(bulk).findByText('Saved 2 catalogs')).toBeTruthy();
+    expect([...stored.values()].map(item => item.refreshImages)).toEqual([false, false]);
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Select first catalog')).toHaveProperty('checked', true);
+    expect(screen.getByLabelText('Select second catalog')).toHaveProperty('checked', true);
+  }, 20_000);
+
+  it('keeps the window and what was chosen when rights narrow, and only stops the save', async () => {
+    const teams = { listTeams: vi.fn().mockResolvedValue([owned]) };
+    const patch = vi.fn();
+    render(
+      <TeamProvider initialTeams={[owned]} client={teams as never} realtime={false}>
+        <ToastProvider>
+          <CatalogUpdaterDialog
+            teamId={TEAM_ID}
+            client={client([row('1', 'first'), row('2', 'second')], stopped, {
+              patchCatalogUpdateProfile: patch
+            })}
+            onClose={vi.fn()}
+            onChanged={vi.fn()}
+            onReveal={vi.fn()}
+          />
+        </ToastProvider>
+      </TeamProvider>
+    );
+    const { bulk, images } = await openBulk();
+    const save = within(bulk).getByRole('button', { name: /^Save for/ });
+    expect(save).toHaveProperty('disabled', false);
+    teams.listTeams.mockResolvedValue([viewing]);
+    await signal('membership', 'teams');
+    await waitFor(() => expect(save).toHaveProperty('disabled', true));
+    expect(bulk.isConnected).toBe(true);
+    expect(within(images).getByRole('radio', { name: 'Turn off', checked: true })).toBeTruthy();
+    expect(patch).not.toHaveBeenCalled();
+  }, 20_000);
 });

@@ -84,7 +84,11 @@ export function resolveMaterialActions(
     // the quiet failure; the test in tests/material-action-surfaces.test.tsx
     // is the loud one.
     if (!run) continue;
-    resolved.push({ action, availability: action.available(material, context), run });
+    const named =
+      action.folderLabelKey && material.kind === 'folder'
+        ? { ...action, labelKey: action.folderLabelKey }
+        : action;
+    resolved.push({ action: named, availability: action.available(material, context), run });
   }
 
   const groups: ActionGroupList[] = [];

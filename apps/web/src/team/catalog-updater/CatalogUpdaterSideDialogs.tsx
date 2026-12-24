@@ -8,6 +8,8 @@ import { CatalogPublicationDialog } from '../product-catalog/CatalogPublicationD
 import { LazyCatalogRenameDialog } from '../product-catalog/LazyCatalogRenameDialog.js';
 import { LazyCatalogVideoReplacementDialog } from '../product-catalog/LazyCatalogVideoReplacementDialog';
 import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuDialog';
+import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import type { DeletionTold } from '../deletionEffect';
 import type { useCatalogVideoR2Team } from '../product-catalog/useCatalogVideoR2Team';
 import type { useCatalogInlineChanges } from './useCatalogInlineChanges';
 import type { useCatalogRegistry } from './useCatalogUpdater';
@@ -49,7 +51,7 @@ export interface CatalogUpdaterSideDialogsProps {
   setVideoCatalogsRow: Setter<CatalogRegistryRow | null>;
   confirmDelete: string[];
   setConfirmDelete: Setter<string[]>;
-  deleteSelected: () => Promise<void>;
+  deleteSelected: (permanent?: boolean, told?: DeletionTold) => Promise<void>;
 }
 
 export function CatalogUpdaterSideDialogs({
@@ -85,9 +87,11 @@ export function CatalogUpdaterSideDialogs({
   videoR2
 }: CatalogUpdaterSideDialogsProps) {
   const { t, language } = useI18n();
-  // A space on Soty storage deletes a catalog at once and for good (owner, 2026-12-05): its
-  // videos stop the moment it is trashed, so a trash it could not come back from is not offered.
-  const forever = isR2Space(teamId);
+  const r2 = isR2Space(teamId);
+  // A catalog left in a previous Drive folder is only taken out of Soty, which its own words say.
+  const detached = confirmDelete.some(
+    id => rowsById.get(id)?.driveConnection?.state === 'detached'
+  );
   return (
     <>
       {replaceVideoCatalogId && (
@@ -199,20 +203,29 @@ export function CatalogUpdaterSideDialogs({
           }}
         />
       )}
-      {confirmDelete.length > 0 && (
+      {confirmDelete.length > 0 && r2 && !detached && (
+        <DeleteItemsDialog
+          nested
+          teamId={teamId}
+          ids={confirmDelete}
+          names={confirmDelete.map(id => rowsById.get(id)?.name ?? '')}
+          busy={busyIds.size > 0}
+          onCancel={() => setConfirmDelete([])}
+          onConfirm={(permanent, told) => void deleteSelected(permanent, told)}
+        />
+      )}
+      {confirmDelete.length > 0 && (!r2 || detached) && (
         <ConfirmDialog
           nested
           title={t('catalogUpdaterDeleteSelected')}
           body={[
-            t(catalogDeleteConfirmKey(language, confirmDelete.length, forever), {
+            t(catalogDeleteConfirmKey(language, confirmDelete.length), {
               count: confirmDelete.length
             }),
-            !forever && confirmDelete.some(id => videoR2.row(id).enabled)
+            !r2 && confirmDelete.some(id => videoR2.row(id).enabled)
               ? t('catalogVideoR2DeleteWarning')
               : null,
-            confirmDelete.some(id => rowsById.get(id)?.driveConnection?.state === 'detached')
-              ? t('catalogDeleteDetachedNote')
-              : null
+            detached ? t('catalogDeleteDetachedNote') : null
           ]
             .filter(Boolean)
             .join(' ')}

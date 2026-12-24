@@ -25,6 +25,9 @@ import { formatTariffDay, formatTariffMoment, planName } from './format';
  * cannot, so the one thing they are offered is to remind the owner, at most
  * once a day (the server keeps the count, and says when the next one is
  * allowed).
+ *
+ * A space with no plan at all is a different story: nothing ended here, its plan opens another
+ * space. Its owner is told that, and opens this one if a plan of theirs waits.
  */
 
 export interface SpaceBlockedClient {
@@ -36,6 +39,7 @@ export function SpaceBlocked({
   contact,
   email,
   driveFolderUrl = null,
+  onOpen,
   client
 }: {
   team: SpaceAccessTeam;
@@ -43,15 +47,31 @@ export function SpaceBlocked({
   email: string;
   /** The space's Drive folder, when the page knows it; the button is left out otherwise. */
   driveFolderUrl?: string | null;
+  /** Opens the space with a plan of its owner's that waits; false when it stayed closed. */
+  onOpen?: () => Promise<boolean>;
   client: SpaceBlockedClient;
 }) {
   const { t, language } = useI18n();
   const { push } = useToasts();
   const owner = team.role === 'owner' || team.tariff.isOwner;
+  const noPlan = owner && team.tariff.state === 'none';
+  const canOpen = noPlan && onOpen !== undefined;
+  const [opening, setOpening] = useState(false);
   const [nudging, setNudging] = useState(false);
   const [nudge, setNudge] = useState<SpaceOwnerNudgeResult | null>(null);
   const plan = planName(team.tariff, language);
   const ended = formatTariffDay(team.tariff.endsOn, language, team.tariff.tariffToday);
+
+  const openSpace = async () => {
+    setOpening(true);
+    try {
+      if (!(await onOpen?.())) push({ tone: 'error', text: t('tariffNoPlanStayedClosed') });
+    } catch (cause) {
+      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const remind = async () => {
     setNudging(true);
@@ -83,22 +103,32 @@ export function SpaceBlocked({
         icon={<PauseCircle size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
         titleId={`tariff-blocked-${team.teamId}`}
         title={
-          owner ? t('tariffBlockedOwnerTitle') : t('tariffBlockedMemberTitle', { space: team.name })
+          noPlan
+            ? t('tariffNoPlanTitle', { space: team.name })
+            : t('tariffBlockedTitle', { space: team.name })
         }
       >
         <p className="prose">
-          {owner
-            ? ended
-              ? t('tariffBlockedOwnerBody', { date: ended })
-              : t('tariffBlockedOwnerBodyNoDate')
-            : team.ownerName
-              ? t('tariffBlockedMemberBody', { owner: team.ownerName })
-              : t('tariffBlockedMemberBodyNoOwner')}
+          {noPlan
+            ? t(canOpen ? 'tariffNoPlanWaitingBody' : 'tariffNoPlanBody')
+            : owner
+              ? ended
+                ? t('tariffBlockedOwnerBody', { date: ended })
+                : t('tariffBlockedOwnerBodyNoDate')
+              : team.ownerName
+                ? t('tariffBlockedMemberBody', { owner: team.ownerName })
+                : t('tariffBlockedMemberBodyNoOwner')}
         </p>
         <div className="flex flex-wrap items-center gap-2">
+          {canOpen && (
+            <Button color="primary" loading={opening} onClick={() => void openSpace()}>
+              {t('tariffNoPlanOpen')}
+            </Button>
+          )}
           {owner ? (
             <>
               <ContactAdminButton
+                variant={canOpen ? 'outline' : 'solid'}
                 contact={contact}
                 buy={{ screen: 'home', space: team.teamId }}
                 buyLabel="billingExtend"

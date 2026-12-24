@@ -201,9 +201,9 @@ function catalogConfig(value: unknown, required: boolean): LaunchCatalogConfig |
     ...(typeof value.copyVideoToR2 === 'boolean' ? { copyVideoToR2: value.copyVideoToR2 } : {}),
     productCount: value.productCount,
     restitchEnabled: value.restitchEnabled,
-    // 086: only 'video' is a stored value; anything else reads as the picture and is dropped.
-    ...(value.restitchEnabled && value.restitchTail === 'video'
-      ? { restitchTail: 'video' as const }
+    // 086: the end chosen; anything else is dropped and reads as the picture.
+    ...(value.restitchEnabled && (value.restitchTail === 'image' || value.restitchTail === 'video')
+      ? { restitchTail: value.restitchTail }
       : {}),
     finalDurationMode: mode,
     customFinalDurationSeconds: seconds,

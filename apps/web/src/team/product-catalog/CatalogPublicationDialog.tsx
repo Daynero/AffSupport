@@ -10,7 +10,11 @@ import {
   type CatalogPublicationCommand,
   type CatalogPublicationSnapshot
 } from '@video-compressor/shared';
-import { privateCacheActor, privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope';
+import {
+  privateCacheActor,
+  privateCacheSpaceEpoch,
+  usePrivateCacheSpaceEpoch
+} from '../private-cache-scope';
 import { teamApi } from '../../api/team';
 import { Modal } from '../../components/Modal';
 import { Alert, Button } from '../../components/ui/index';
@@ -38,7 +42,7 @@ export function CatalogPublicationDialog({
 }) {
   const { t } = useI18n(),
     title = useId(),
-    epoch = usePrivateCacheEpoch(),
+    epoch = usePrivateCacheSpaceEpoch(teamId),
     actor = privateCacheActor();
   const feed = useCatalogFeedSpace(teamId);
   const flow = useRef<ReturnType<typeof beginCatalogUiFlow> | null>(null);
@@ -49,7 +53,7 @@ export function CatalogPublicationDialog({
 
   const saving = useRef(false);
   const clock = useRef<{ serverNow: number; observedAt: number } | null>(null);
-  const owns = () => privateCacheActor() === actor && privateCacheEpoch() === epoch;
+  const owns = () => privateCacheActor() === actor && privateCacheSpaceEpoch(teamId) === epoch;
   const live = useRef(0),
     [snapshot, setSnapshot] = useState<CatalogPublicationSnapshot | null>(null),
     [pending, setPending] = useState(false),

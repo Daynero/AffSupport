@@ -217,6 +217,17 @@
   gap: var(--space-3);
   text-align: start;
 }
+/* A phone has no room for both beside each other: the state goes under the name and the date. */
+@media (max-width: 640px) {
+  .quick-catalog-batch .ui-button-label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+  }
+  .quick-catalog-batch .quick-catalog-batch-state {
+    align-items: flex-start;
+  }
+}
 
 /* Launches use their own container-driven grid and reserve expansion space.
    Progress/status updates consume this space without moving neighbouring rows. */
@@ -885,6 +896,20 @@
 .launch-change-review-items svg {
   flex: none;
   color: var(--color-text-muted);
+}
+.launch-change-review-edits {
+  display: grid;
+  gap: var(--space-3);
+}
+.launch-change-review-edits h4 {
+  margin: 0;
+  font-size: var(--text-label);
+}
+.launch-change-review-edits p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
 }
 .launch-change-review-footer {
   display: flex;
@@ -6156,6 +6181,18 @@ a.task-launch-chip:hover {
   display: flex;
   min-width: 0;
   white-space: nowrap;
+}
+/* FileName builds these two names itself, so a search for them finds no use. `pre` keeps the space
+   on which a name was cut. */
+.file-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.file-name-tail {
+  flex: none;
+  white-space: pre;
 }
 /* A file, folder or project of this space as a chip (089): the launch chip's shape with the
    kind's mark before the name. A thing that is gone keeps the mark and loses the name. */

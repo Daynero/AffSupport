@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
+import { setImmediate as setImmediateNow } from 'node:timers';
 import { PGlite, type Extensions } from '@electric-sql/pglite';
 
 /**
@@ -144,6 +145,29 @@ const KEEP_OUT_OF_PICTURE_POOL = `do $$ begin
   end if;
 end $$;`;
 
+/** Bound once: a suite with fake timers must not stop the turn below. */
+const afterThisTurn = setImmediateNow;
+
+/**
+ * PGlite computes on this very thread and resolves in microtasks, so a suite that only awaits the
+ * database never returns to the event loop. After 60 s of that, vitest gives up on its own message
+ * («Timeout calling "onTaskUpdate"») and fails a run whose every test passed. One turn after each
+ * call lets its answers in. A single call cannot be interrupted: keep each one well under a minute.
+ */
+function letTheLoopTurn(db: PGlite): void {
+  const turning =
+    <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      try {
+        return await call(...args);
+      } finally {
+        await new Promise<void>(resolve => afterThisTurn(() => resolve()));
+      }
+    };
+  db.query = turning(db.query.bind(db)) as PGlite['query'];
+  db.exec = turning(db.exec.bind(db)) as PGlite['exec'];
+}
+
 export async function createTeamTestDb(
   options: {
     throughMigration?: string;
@@ -166,6 +190,7 @@ export async function createTeamTestDb(
   } = {}
 ): Promise<TeamTestDb> {
   const db = await PGlite.create(options.extensions ? { extensions: options.extensions } : {});
+  letTheLoopTurn(db);
   await db.exec(SUPABASE_STUBS);
   if (options.supabaseServiceDefaultPrivileges)
     await db.exec('alter default privileges in schema public grant all on tables to service_role;');

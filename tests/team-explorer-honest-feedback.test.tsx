@@ -171,7 +171,8 @@ describe('a delete of several ends like a delete of one', () => {
       clearSelection: vi.fn(),
       select: vi.fn(),
       nodeOf: () => null,
-      pathTo: () => []
+      pathTo: () => [],
+      inTrash: false
     });
     return <button onClick={() => void ops.trashRows(rows)}>Go</button>;
   }

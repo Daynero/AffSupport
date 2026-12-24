@@ -141,9 +141,17 @@ export function TeamProvider({
       .map(team => [team.id, team.permissions])
       .sort((left, right) => String(left[0]).localeCompare(String(right[0])))
   ]);
-  setPrivateCacheScope(actor, privateAccessScope);
+  // Without the rights: they govern a window's buttons (`can`), they never rebuild it over what
+  // was typed there. Only a space one may no longer see takes its windows with it.
+  const spacesAccess = Object.fromEntries(
+    teams.map(team => [
+      team.id,
+      JSON.stringify([client ? privateClientId(client) : null, team.permissions.view])
+    ])
+  );
+  setPrivateCacheScope(actor, privateAccessScope, spacesAccess);
   useEffect(() => {
-    setPrivateCacheScope(actor, privateAccessScope);
+    setPrivateCacheScope(actor, privateAccessScope, spacesAccess);
     const epoch = privateCacheEpoch();
     return () => {
       if (privateCacheEpoch() === epoch) setPrivateCacheScope(null, '');

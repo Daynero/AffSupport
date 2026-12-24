@@ -53,7 +53,7 @@ export function translate(
  * translated into yet. Writing them out again would be reimplementing a table
  * that ships with the platform, and getting it wrong the same way.
  */
-function pluralCategory(language: Language, count: number): 'one' | 'few' | 'many' {
+export function pluralCategory(language: Language, count: number): 'one' | 'few' | 'many' {
   const category = pluralRules(language).select(count);
   if (category === 'one') return 'one';
   if (category === 'few') return 'few';
@@ -124,19 +124,8 @@ export function catalogBulkTitleKey(language: Language, count: number): Translat
 }
 
 /** 1.4.3 — "Move 4 selected catalogs to the trash?", declined like every other count. */
-export function catalogDeleteConfirmKey(
-  language: Language,
-  count: number,
-  /** A space on Soty storage deletes a catalog at once and for good (20261227220000). */
-  forever = false
-): TranslationKey {
+export function catalogDeleteConfirmKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);
-  if (forever) {
-    if (category === 'one') return 'catalogUpdaterDeleteForeverOne';
-    return category === 'few'
-      ? 'catalogUpdaterDeleteForeverFew'
-      : 'catalogUpdaterDeleteForeverMany';
-  }
   if (category === 'one') return 'catalogUpdaterDeleteConfirmOne';
   return category === 'few' ? 'catalogUpdaterDeleteConfirmFew' : 'catalogUpdaterDeleteConfirmMany';
 }
@@ -153,6 +142,13 @@ export function reinsertFoundKey(language: Language, count: number): Translation
   const category = pluralCategory(language, count);
   if (category === 'one') return 'reinsertFoundOne';
   return category === 'few' ? 'reinsertFoundFew' : 'reinsertFoundMany';
+}
+
+/** «Додати варіацію», «Додати 2 варіації», «Додати 5 варіацій»: beside the ones there are. */
+export function montageAddKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'montageAddOne';
+  return category === 'few' ? 'montageAddFew' : 'montageAddMany';
 }
 
 /** 064 — «98 чарунок»: the AI balance, wherever it is shown. */

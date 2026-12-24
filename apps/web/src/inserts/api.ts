@@ -4,12 +4,14 @@
  * `toolId: 'inserts'`); the paid call is the Studio's own (studio/ai).
  */
 
-import type {
-  FoundInserts,
-  InsertWord,
-  ReinsertGrid,
-  ReinsertLabel,
-  TeamTransferGrant
+import {
+  INSERTS_CAPTIONS_MAX_BYTES,
+  INSERTS_CAPTIONS_MAX_PICTURES,
+  type FoundInserts,
+  type InsertWord,
+  type ReinsertGrid,
+  type ReinsertLabel,
+  type TeamTransferGrant
 } from '@video-compressor/shared';
 import { request, requestBody, uploadForm } from '../api/client';
 import type { PackedCaptionTrack } from '../studio/preview/captionDraw';
@@ -100,9 +102,15 @@ export async function uploadCaptions(
   width: number,
   height: number
 ): Promise<string> {
+  // Said here: the app would take the hundreds of megabytes first and refuse them after.
+  if (
+    sizes.length > INSERTS_CAPTIONS_MAX_PICTURES ||
+    pictures.byteLength > INSERTS_CAPTIONS_MAX_BYTES
+  )
+    throw new Error('INSERTS_CAPTIONS_TOO_BIG');
   const form = new FormData();
   // First what is said of the pictures: the app reads a form in its order.
-  form.append('track', JSON.stringify({ width, height, sizes, segments }));
+  form.append('track', JSON.stringify({ width, height, sizes, packed: true, segments }));
   form.append('pictures', new Blob([pictures]), 'captions');
   const { id } = await uploadForm<{ id: string }>('/api/inserts/captions', form);
   return id;
@@ -134,6 +142,16 @@ export interface ReinsertScanHandlers {
   onProgress(stage: ReinsertStage | 'asking', progress: number | null): void;
   /** The agent has the shots; whoever answers says what each one is (the paid step). */
   ask(asking: ReinsertAsking): Promise<ReinsertLabel[]>;
+}
+
+/** What `work` comes to, or the stop if that is first; the work itself goes on to its end. */
+function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason ?? new Error('ABORTED'));
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
 }
 
 /**
@@ -173,7 +191,7 @@ export async function scanReinsert(
         if (!answered) {
           answered = true;
           handlers.onProgress('asking', null);
-          const labels = await handlers.ask(state);
+          const labels = await untilStopped(handlers.ask(state), signal);
           signal.throwIfAborted();
           await requestBody(`/api/reinsert/scan/${id}/labels`, { labels }, 'POST', signal).catch(
             restarted

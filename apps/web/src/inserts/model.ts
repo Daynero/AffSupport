@@ -87,6 +87,8 @@ export interface PlanModel {
   problem: 'short-clips' | 'no-room' | null;
   /** In чарунки; null until the video was read. */
   price: number | null;
+  /** How many variations a press adds to the montage there is; 0 when it makes a new one. */
+  adding: number;
   /** How many чарунки are missing; 0 when there are enough. */
   missing: number;
   error: string | null;

@@ -18,9 +18,10 @@ import {
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
-import { DeleteItemsDialog } from '../DeleteItemsDialog';
+import { LazyDeleteItemsDialog } from '../LazyDeleteItemsDialog';
+import type { DeletionTold } from '../deletionAnswer';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
-import { teamApi } from '../../api/team';
+import { TeamApiError, teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
 import { copyPromised } from '../../two-factor/clipboard';
@@ -30,10 +31,15 @@ import { useMaterialActions, type MaterialActionsClient } from '../catalog/useMa
 import type { ActionHandlers } from './useMaterialActionList';
 import type { MaterialRef } from './actions';
 import { MaterialNoteDialog, MaterialNotePopover } from './MaterialNote';
+import { refreshOpenLinks, useOpenLinks } from './openLinks';
 import { selectBaseName, useRenameDraft } from './useRenameDraft';
 
 const MaterialTagMenu = lazy(() =>
   import('../labels/MaterialTagMenu').then(module => ({ default: module.MaterialTagMenu }))
+);
+
+const CloseLinksDialog = lazy(() =>
+  import('./CloseLinksDialog').then(module => ({ default: module.CloseLinksDialog }))
 );
 
 /**
@@ -67,11 +73,6 @@ export interface MaterialActionHostInput {
   onTrashed?: () => void;
   /** The delete was confirmed and is on its way: a surface that is only a card for it can go. */
   onTrashStarted?: () => void;
-  /**
-   * This material is a catalog of a space on Soty storage: «trash» deletes it at once and for
-   * good (20261227220000), so it is asked first, in those words, and nothing offers an undo.
-   */
-  spaceCatalog?: boolean;
   /**
    * This material is a catalog and this is its address: the Google sheet of a Drive space, the CSV
    * feed of an R2 space. «Copy link» copies it instead of the file's own link — in the catalog
@@ -113,14 +114,16 @@ export function useMaterialActionHost({
   onChanged,
   onTrashed,
   onTrashStarted,
-  spaceCatalog = false,
   catalogAddress,
   inlineRename,
   popoverAnchor
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
-  const { push } = useToasts();
+  const { push, dismiss } = useToasts();
   const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | 'tags' | null>(null);
+  const [closingLinks, setClosingLinks] = useState(false);
+  // «Закрити посилання» is offered by what the server says of this file or folder.
+  useOpenLinks(teamId, material.id);
   const anchored = useRef<HTMLElement | null>(null);
   const uploadInput = useRef<FileTriggerHandle>(null);
   const link = useMaterialLink({
@@ -210,26 +213,27 @@ export function useMaterialActionHost({
     onDone: () => setPrompt(null)
   });
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
-  // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
   const spaceR2 = isR2Space(teamId);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const trashNow = (forever = false, permanent = false) => {
+  const trashNow = (permanent = false, told?: DeletionTold) => {
     onTrashStarted?.();
-    return actions.trash({ forever, permanent }).then(code => {
+    return actions.trash({ permanent, ...told }).then(code => {
       if (!code) onTrashed?.();
     });
   };
   /**
-   * A catalog with its video in R2 is deleted for good (owner decision 2026-11-11): the
-   * copy is removed at once and the catalog cannot be restored. The manager's bulk delete
-   * and the catalogs dialog said so; this menu, shared by the explorer and every manager
-   * row, sent it to the trash without a word (found 2026-11-12). Asked only for files that
-   * can be catalogs, and only when the space reports the option on for this one.
+   * An R2 space asks first in the one delete window: it carries «Видалити назавжди» and names the
+   * catalogs that go along (20270221110000).
+   *
+   * In a Drive space a catalog with its video in R2 is deleted for good (owner decision
+   * 2026-11-11): the copy is removed at once and the catalog cannot be restored. This menu, shared
+   * by the explorer and every manager row, sent it to the trash without a word (found
+   * 2026-11-12). Asked only for files that can be catalogs, and only when the space reports the
+   * option on for this one.
    */
   const trashWithR2Warning = async () => {
-    // The catalog manager knows its row is a catalog: no need to ask the server what it is.
-    if (spaceCatalog) {
-      setConfirmR2Trash(true);
+    if (spaceR2) {
+      setConfirmDelete(true);
       return;
     }
     if (material.kind === 'file' && material.category !== 'video') {
@@ -240,11 +244,6 @@ export function useMaterialActionHost({
         setConfirmR2Trash(true);
         return;
       }
-    }
-    // An R2 space asks first: the question carries «Видалити назавжди».
-    if (spaceR2) {
-      setConfirmDelete(true);
-      return;
     }
     await trashNow();
   };
@@ -277,8 +276,34 @@ export function useMaterialActionHost({
    */
   const copyShareLink = async () => {
     const address = spaceStorageApi.shareLink(teamId, material.id).then(result => result.url);
-    if (await copyPromised(address)) push({ tone: 'success', text: t('materialShareLinkCopied') });
-    else push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
+    // A file with metadata gets its clean copy first; most are ready before this is worth saying.
+    let waiting: number | null = null;
+    const slow = window.setTimeout(() => {
+      waiting = push({
+        tone: 'info',
+        text: t('materialShareLinkPreparing'),
+        progress: 'indeterminate',
+        sticky: true
+      });
+    }, 1_000);
+    const copied = await copyPromised(address);
+    // Only the server saw the bytes: a WebM named .mp4 has no link either.
+    const refused =
+      !copied &&
+      (await address.then(
+        () => false,
+        (cause: unknown) => cause instanceof TeamApiError && cause.code === 'UNSUPPORTED_MEDIA'
+      ));
+    window.clearTimeout(slow);
+    if (waiting !== null) dismiss(waiting);
+    if (copied) push({ tone: 'success', text: t('materialShareLinkCopied') });
+    else
+      push({
+        tone: 'error',
+        text: t(refused ? 'materialReasonNoLinkForFormat' : 'quickCatalogCopyAllFailed')
+      });
+    // The link is open once the server gave it, whatever became of the clipboard.
+    refreshOpenLinks(teamId);
   };
 
   /** A catalog's address, as the person means «the link»: what they paste into Meta. */
@@ -296,6 +321,7 @@ export function useMaterialActionHost({
           : link.open('get_link')),
     copyText: () => void copyText(),
     share: () => void link.open('share'),
+    closeLink: () => setClosingLinks(true),
     download: () => void actions.download(),
     downloadWithMetadata: () => void actions.downloadWithMetadata(),
     rename: () => {
@@ -473,30 +499,39 @@ export function useMaterialActionHost({
         </Modal>
       )}
       {confirmDelete && (
-        <DeleteItemsDialog
+        <LazyDeleteItemsDialog
           nested
           teamId={teamId}
+          ids={[material.id]}
+          folder={material.kind === 'folder'}
           names={[material.name]}
           onCancel={() => setConfirmDelete(false)}
-          onConfirm={permanent => {
+          onConfirm={(permanent, told) => {
             setConfirmDelete(false);
-            void trashNow(false, permanent);
+            void trashNow(permanent, told);
           }}
         />
+      )}
+      {closingLinks && (
+        <Suspense fallback={null}>
+          <CloseLinksDialog
+            teamId={teamId}
+            materials={[material]}
+            onClose={() => setClosingLinks(false)}
+          />
+        </Suspense>
       )}
       {confirmR2Trash && (
         <ConfirmDialog
           nested
           title={t('catalogVideoR2DeleteTitle')}
-          body={t(spaceR2 ? 'catalogSpaceDeleteBody' : 'catalogVideoR2DeleteBody', {
-            name: material.name
-          })}
+          body={t('catalogVideoR2DeleteBody', { name: material.name })}
           confirmLabel={t('catalogVideoR2DeleteConfirm')}
           cancelLabel={t('teamCancel')}
           onCancel={() => setConfirmR2Trash(false)}
           onConfirm={() => {
             setConfirmR2Trash(false);
-            void trashNow(spaceR2);
+            void trashNow();
           }}
         />
       )}

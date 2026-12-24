@@ -22,6 +22,24 @@ it('stops a child that writes nothing and uses no CPU', async () => {
   expect(cpuSeconds).toHaveBeenCalled();
 }, 20_000);
 
+it.skipIf(process.platform === 'win32')(
+  '[needs: POSIX signals] names the signal a child died of, and not the one it was stopped with',
+  async () => {
+    const crash = 'process.kill(process.pid, "SIGSEGV"); setTimeout(() => {}, 60_000)';
+    const crashed = await runTool(node, ['-e', crash], { stallMs: null });
+    expect(crashed).toMatchObject({ code: null, signal: 'SIGSEGV', cancelled: false });
+    const control = new AbortController();
+    const stopped = await runTool(node, ['-e', 'setTimeout(() => {}, 60_000)'], {
+      stallMs: null,
+      signal: control.signal,
+      onChild: () => setTimeout(() => control.abort(), 200)
+    });
+    expect(stopped.cancelled).toBe(true);
+    expect(stopped.signal).toBeUndefined();
+  },
+  20_000
+);
+
 it('leaves a child alone while it keeps writing', async () => {
   const result = await runTool(
     node,

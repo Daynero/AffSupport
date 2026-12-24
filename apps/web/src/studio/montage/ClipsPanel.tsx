@@ -16,6 +16,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   type RefObject
 } from 'react';
 import { SearchField, Spinner } from '../../components/ui/index';
@@ -37,6 +38,8 @@ export interface ClipsPanelProps {
   first: string | null;
   library: MediaLibrary;
   loading: boolean;
+  /** Stands instead of the search while there is nothing to search. */
+  empty?: ReactNode;
   onPick(key: string): void;
   /** A tile can be dragged onto the timeline; the pointer's path is reported here. */
   drag: ClipDrag;
@@ -69,6 +72,7 @@ export function ClipsPanel({
   first,
   library,
   loading,
+  empty,
   onPick,
   drag
 }: ClipsPanelProps) {
@@ -122,13 +126,15 @@ export function ClipsPanel({
   return (
     <div className="montage-scroll">
       <section className="montage-section montage-clips">
-        <SearchField
-          size="sm"
-          value={query}
-          onChange={setQuery}
-          placeholder={t('montageFindClip')}
-          aria-label={t('montageFindClip')}
-        />
+        {(clips.length === 0 && empty) || (
+          <SearchField
+            size="sm"
+            value={query}
+            onChange={setQuery}
+            placeholder={t('montageFindClip')}
+            aria-label={t('montageFindClip')}
+          />
+        )}
         {loading && (
           <div className="montage-clips-loading">
             <Spinner label={t('montageReading')} />

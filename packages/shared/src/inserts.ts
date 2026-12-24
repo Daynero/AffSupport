@@ -16,6 +16,10 @@ export const INSERTS_MAX_FOLDERS = 60;
 export const INSERTS_FOLDER_NAME_MAX_CHARS = 120;
 /** Phrases one plan may ask about, and inserts one video may have. */
 export const INSERTS_MAX_SLOTS = 400;
+/** How many inserts one video may have: three hours of three-second ones back to back. */
+export const INSERTS_MAX_PLACEMENTS = 3_600;
+/** An insert's number is below this; numbers are not used again while a montage is edited. */
+export const INSERTS_SLOT_LIMIT = INSERTS_MAX_PLACEMENTS * 4;
 /** The shortest insert a hand may leave on the timeline; a planned one is far longer. */
 export const INSERTS_MIN_SLOT_MS = 600;
 /**
@@ -406,6 +410,8 @@ export interface InsertPlacement extends InsertPool {
   volume?: number;
   /** Where the clip stands in the picture; absent, it fills the frame. */
   frame?: InsertFrame;
+  /** The person moved it, or chose something of it: another rhythm lays the others around it. */
+  byHand?: true;
 }
 
 export interface PickClipsOptions {

@@ -11,8 +11,11 @@ import {
   parseCatalogStorageBreakdown,
   parseSpaceAdmitResult,
   parseSpaceDerivativeUrls,
+  parseSpaceLinksClose,
+  parseSpaceLinksCount,
   parseSpaceMaterialSnapshot,
   parseSpaceMutationResult,
+  parseSpaceOpenLinks,
   parseSpacePartUrls,
   parseSpaceReadGrantResult,
   parseSpaceShareLinkResult,
@@ -34,8 +37,11 @@ import type {
   SpaceDerivativeUrl,
   SpaceDerivativeVariant,
   SpaceIngress,
+  SpaceLinksCloseResult,
+  SpaceLinksCount,
   SpaceMaterialSnapshot,
   SpaceMutationResult,
+  SpaceOpenLinks,
   SpaceParsed,
   SpacePartUrl,
   SpaceReadGrantResult,
@@ -62,8 +68,11 @@ import {
   type TeamProcessStartInput
 } from './team';
 
+/** The catalogs a deletion touches and the erasing for good, a file of their own. */
+export const spaceDeletion = () => import('./space-deletion');
+
 /** A read through PostgREST, parsed or refused as INVALID_RESPONSE (never a guess). */
-async function readRpc<T>(
+export async function readRpc<T>(
   name: string,
   args: Record<string, unknown>,
   parse: (value: unknown) => SpaceParsed<T>
@@ -487,6 +496,8 @@ export interface CatalogVideoSwap {
   fromName: string | null;
   toMaterialId: string;
   acceptedAt: string;
+  /** No round has written it yet: it can be taken back. Absent: a server from before that. */
+  cancelable?: boolean;
 }
 export interface CatalogReinsertCatalog {
   catalogId: string;
@@ -504,6 +515,13 @@ export interface CatalogReinsertCandidate {
   createdAt: string;
   /** The public copy of the accepted content is ready: a round can now write it. */
   copyReady: boolean;
+  /** It took a replacement back: the video has its old version again. */
+  undone?: boolean;
+}
+/** The replacement that can be taken back now: its old version still waits in the trash. */
+export interface CatalogReinsertUndo {
+  candidateId: string;
+  acceptedAt: string;
 }
 export interface CatalogReinsertVideo {
   videoMaterialId: string;
@@ -511,6 +529,7 @@ export interface CatalogReinsertVideo {
   blocker: CatalogReinsertBlocker | null;
   catalogs: CatalogReinsertCatalog[];
   candidate: CatalogReinsertCandidate | null;
+  undo?: CatalogReinsertUndo | null;
 }
 export type CatalogReinsertAccepted =
   | { state: 'accepted'; lanes: { catalogId: string; lane: CatalogReinsertLane }[] }
@@ -552,7 +571,8 @@ function parseVideoSwap(value: unknown): CatalogVideoSwap | null | undefined {
     fromMaterialId: value.fromMaterialId as string | null,
     fromName: value.fromName as string | null,
     toMaterialId: value.toMaterialId,
-    acceptedAt: value.acceptedAt
+    acceptedAt: value.acceptedAt,
+    ...(value.cancelable === true ? { cancelable: true } : {})
   };
 }
 
@@ -597,9 +617,16 @@ function parseReinsertCandidate(value: unknown): CatalogReinsertCandidate | null
     operationId: value.operationId,
     originCatalogId: value.originCatalogId as string | null,
     createdAt: value.createdAt,
-    copyReady: value.copyReady
+    copyReady: value.copyReady,
+    ...(value.undone === true ? { undone: true } : {})
   };
 }
+
+/** What can be taken back; nothing when the answer does not say it well. */
+const parseReinsertUndo = (value: unknown): CatalogReinsertUndo | null =>
+  isObject(value) && isSpaceUuid(value.candidateId) && typeof value.acceptedAt === 'string'
+    ? { candidateId: value.candidateId, acceptedAt: value.acceptedAt }
+    : null;
 
 /**
  * The answer of `/catalog-reinsert/read`, strictly: one wrong field refuses all of it. `swap` is
@@ -630,7 +657,8 @@ export function parseCatalogReinsertAnswer(
       videoMaterialId: video.videoMaterialId,
       blocker: video.blocker,
       catalogs: catalogs as CatalogReinsertCatalog[],
-      candidate
+      candidate,
+      undo: parseReinsertUndo(video.undo)
     });
   }
   return { ok: true, value: { videos, swap: value.swap === true } };
@@ -768,6 +796,28 @@ export const catalogReinsertApi = {
         expectedVideoMaterialId: input.expectedVideoMaterialId
       },
       parseCatalogVideoSwapped
+    );
+  },
+
+  /** Takes back a swap no round has written yet; the same call again is the same answer. */
+  cancelSwap(teamId: string, catalogId: string, swapId: string): Promise<CatalogVideoSwapped> {
+    return callSpaceStorage(
+      'catalog-reinsert/swap-cancel',
+      { teamId, catalogId, swapId },
+      parseCatalogVideoSwapped
+    );
+  },
+
+  /** «Back as it was»: `previousName` is the name of the version it leaves, in the trash. */
+  undo(
+    teamId: string,
+    candidateId: string,
+    previousName: string
+  ): Promise<CatalogReinsertAccepted> {
+    return callSpaceStorage(
+      'catalog-reinsert/undo',
+      { teamId, candidateId, previousName },
+      parseCatalogReinsertAccepted
     );
   },
 
@@ -1032,11 +1082,51 @@ export const spaceStorageApi = {
     });
   },
 
-  /** The public address of one R2 file (opens without Soty; view and download only). */
-  shareLink(teamId: string, materialId: string): Promise<SpaceShareLinkResult> {
+  /** The public address of one R2 file (opens without Soty), once the file behind it is ready. */
+  async shareLink(teamId: string, materialId: string): Promise<{ url: string }> {
     const allowLocalRoute = builtForEnvironment() !== 'production';
-    return callSpaceStorage('share-link', { teamId, materialId }, value =>
-      parseSpaceShareLinkResult(value, { allowLocalRoute })
+    // The server holds each request for some seconds while the file is being prepared.
+    for (let left = SHARE_LINK_REQUESTS; left > 0; left -= 1) {
+      const result = await callSpaceStorage<SpaceShareLinkResult>(
+        'share-link',
+        { teamId, materialId },
+        value => parseSpaceShareLinkResult(value, { allowLocalRoute })
+      );
+      if ('url' in result) return result;
+    }
+    throw new TeamApiError('STORAGE_UNAVAILABLE', true);
+  },
+
+  /** Which of these files and folders have a link that opens; at most 500 of them. */
+  async openShareLinks(teamId: string, materialIds: readonly string[]): Promise<SpaceOpenLinks[]> {
+    // The rows are parsed whole: `readRpc` would unwrap an answer of one row.
+    const parsed = parseSpaceOpenLinks(
+      await untypedTeamRpc('space_share_links_open', { p_team: teamId, p_materials: materialIds })
+    );
+    if (!parsed.ok) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed.value;
+  },
+
+  /** What closing the links of these files and folders would do. */
+  countShareLinks(teamId: string, materialIds: readonly string[]): Promise<SpaceLinksCount> {
+    return readRpc(
+      'space_share_links_count',
+      { p_team: teamId, p_materials: materialIds },
+      parseSpaceLinksCount
+    );
+  },
+
+  /** Closes one portion; `request` names the person's one press, so a repeat keeps the total. */
+  closeShareLinks(
+    teamId: string,
+    materialIds: readonly string[],
+    request: string,
+    includeAds: boolean
+  ): Promise<SpaceLinksCloseResult> {
+    return readRpc(
+      'space_share_links_close',
+      { p_team: teamId, p_materials: materialIds, p_request: request, p_include_ads: includeAds },
+      parseSpaceLinksClose
     );
   },
 
@@ -1142,10 +1232,38 @@ export const spaceStorageApi = {
     return facts;
   },
 
-  emptyTrash(teamId: string, materialIds?: readonly string[]): Promise<SpaceTrashEmptied> {
+  /**
+   * What deleting these would take along, read before the person confirms; `null` asks about the
+   * whole trash. Its code comes with the delete window (`space-deletion.ts`), off the first screen.
+   */
+  async deletionEffect(
+    teamId: string,
+    materialIds: readonly string[] | null
+  ): Promise<SpaceDeletionEffect> {
+    return (await spaceDeletion()).readDeletionEffect(teamId, materialIds);
+  },
+
+  /** The catalogs rows of the trash hold without showing them (`space_trash_catalogs`). */
+  async trashCatalogs(
+    teamId: string,
+    materialIds: readonly string[]
+  ): Promise<SpaceTrashCatalog[]> {
+    return (await spaceDeletion()).readTrashCatalogs(teamId, materialIds);
+  },
+
+  emptyTrash(
+    teamId: string,
+    materialIds?: readonly string[],
+    /** With `materialIds`: the catalogs the person was shown; one unnamed stops the erasing. */
+    withCatalogs?: readonly string[]
+  ): Promise<SpaceTrashEmptied> {
     return callSpaceStorage(
       'trash/empty',
-      { teamId, ...(materialIds ? { materialIds: [...materialIds] } : {}) },
+      {
+        teamId,
+        ...(materialIds ? { materialIds: [...materialIds] } : {}),
+        ...(materialIds && withCatalogs?.length ? { withCatalogs: [...withCatalogs] } : {})
+      },
       parseSpaceTrashEmptied
     );
   },
@@ -1178,6 +1296,39 @@ export const spaceStorageApi = {
   }
 };
 
+/** One catalog a deletion touches, named so the person can be told. */
+export interface SpaceEffectCatalog {
+  id: string;
+  name: string;
+}
+
+/**
+ * What deleting files and folders would do to catalogs (`space_deletion_effect`): `leaving` go to
+ * the trash with them (chosen catalogs are among these), `standing` stay and go on using one of
+ * them, so that file is not erased even when asked to delete for good; `waiting` are already in the
+ * trash and a delete for good would erase them too.
+ */
+export interface SpaceDeletionEffect {
+  leaving: SpaceEffectCatalog[];
+  standing: SpaceEffectCatalog[];
+  /** Absent in an older answer, which means none. */
+  waiting?: SpaceEffectCatalog[];
+}
+
+/** A catalog that comes back, and leaves, with the row of the trash it lies under. */
+export interface SpaceTrashCatalog extends SpaceEffectCatalog {
+  root: string;
+}
+
+/** What a delete for good answered: how much left, and what stayed in the trash. */
+export type SpaceDeletionCounts = Pick<
+  SpaceMutationResult,
+  'deleted' | 'held' | 'remaining' | 'untoldCatalogs'
+>;
+
+/** Ids one `space_deletion_effect` call takes, and catalogs one `withCatalogs` may name. */
+export const SPACE_DELETION_MAX = 1000;
+
 export type SpaceMutationInput =
   | {
       teamId: string;
@@ -1201,8 +1352,20 @@ export type SpaceMutationInput =
     }
   | { teamId: string; action: 'restore'; materialIds: string[] }
   /** `permanent`: deleted for good at once, past the trash (20270101300000). */
-  | { teamId: string; action: 'trash'; materialIds: string[]; permanent?: true };
+  | {
+      teamId: string;
+      action: 'trash';
+      materialIds: string[];
+      permanent?: true;
+      /**
+       * With `permanent`: the catalogs the person was shown. One that would go and is not named
+       * here makes the server erase nothing (20270221110000).
+       */
+      withCatalogs?: string[];
+    };
 
+/** Of a file that is being prepared: about five minutes, then the person tries again. */
+const SHARE_LINK_REQUESTS = 36;
 const READ_GRANT_REFRESH_MARGIN_MS = 60_000;
 const grants = new Map<string, { promise: Promise<SpaceReadGrantResult>; freshUntil: number }>();
 

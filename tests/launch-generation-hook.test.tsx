@@ -256,6 +256,33 @@ it('uses its own saved version after a refused generation of an existing Launch'
   expect(saved.mock.calls[0][0]).toMatchObject({ id: detail.id, version: '2', config });
 });
 
+it('sends the hand edits the person kept, and none with the next generation', async () => {
+  const config = launchConfig();
+  const detail = {
+    id: 'existing-launch',
+    version: '1',
+    draft: config,
+    expectedSourceSnapshot: null,
+    assigneeId: null,
+    workStatus: 'todo',
+    activeRevision: null,
+    generation: null
+  } satisfies LaunchDetail;
+  api.save.mockResolvedValue({ id: detail.id, version: '2' });
+  api.generate.mockResolvedValue({});
+  api.detail.mockResolvedValue({ ...detail, version: '3', generation: { state: 'succeeded' } });
+  const carry = { advertisingUrl: 'https://example.invalid/by-hand' };
+  const hook = renderHook(() => useLaunchGeneration('team', vi.fn(), vi.fn()));
+  await act(async () => {
+    await hook.result.current.generate(detail, { ...config, age: 50 }, null, '1', carry);
+  });
+  expect(JSON.stringify(api.generate.mock.calls[0])).toContain(JSON.stringify(carry));
+  await act(async () => {
+    await hook.result.current.generate(detail, { ...config, age: 51 }, null, '1');
+  });
+  expect(JSON.stringify(api.generate.mock.calls[1])).not.toContain('by-hand');
+});
+
 it('starts the accepted restitch after publishing its progress and cancels only the current child', async () => {
   const config = launchConfig({
     method: 'catalog',
@@ -779,41 +806,44 @@ it('replays the same preaccept cancellation after a lost reply without retrying 
   expect(api.generate).toHaveBeenCalledOnce();
 });
 
-it('releases a refused request when re-stitch settings are missing, preserving the editable saved draft', async () => {
-  api.save
-    .mockResolvedValueOnce({ id: 'settings-launch', version: '1' })
-    .mockResolvedValueOnce({ id: 'settings-launch', version: '2' });
-  api.generate
-    .mockRejectedValueOnce(new TeamApiError('RESTITCH_INVALID', false))
-    .mockResolvedValueOnce({});
-  api.detail.mockResolvedValueOnce({
-    id: 'settings-launch',
-    generation: { id: 'generation', state: 'succeeded' }
-  });
-  const { result } = renderHook(() => useLaunchGeneration('team', vi.fn()));
-  await act(async () => {
-    await expect(result.current.generate(null, launchConfig(), null, null)).rejects.toMatchObject({
-      code: 'RESTITCH_INVALID'
+it.each(['RESTITCH_INVALID', 'LAUNCH_URL_INVALID'] as const)(
+  'releases a request refused with %s, preserving the editable saved draft',
+  async code => {
+    api.save
+      .mockResolvedValueOnce({ id: 'settings-launch', version: '1' })
+      .mockResolvedValueOnce({ id: 'settings-launch', version: '2' });
+    api.generate.mockRejectedValueOnce(new TeamApiError(code, false)).mockResolvedValueOnce({});
+    api.detail.mockResolvedValueOnce({
+      id: 'settings-launch',
+      generation: { id: 'generation', state: 'succeeded' }
     });
-  });
-  expect(result.current.busy).toBe(false);
-  expect(result.current.hasUnresolvedRequest).toBe(false);
-  expect(launchAction).toHaveBeenCalledWith(
-    expect.objectContaining({ launchId: 'settings-launch' }),
-    'generate',
-    'failure',
-    'RESTITCH_INVALID'
-  );
-  await act(async () => {
-    await result.current.generate(null, launchConfig({ creativeAlias: 'corrected' }), null, null);
-  });
-  expect(api.save.mock.calls.at(-1)?.[0]).toMatchObject({
-    id: 'settings-launch',
-    version: '1',
-    config: { creativeAlias: 'corrected' }
-  });
-  expect(api.generate.mock.calls[0][3]).not.toBe(api.generate.mock.calls[1][3]);
-});
+    const { result } = renderHook(() => useLaunchGeneration('team', vi.fn()));
+    await act(async () => {
+      await expect(result.current.generate(null, launchConfig(), null, null)).rejects.toMatchObject(
+        {
+          code
+        }
+      );
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.hasUnresolvedRequest).toBe(false);
+    expect(launchAction).toHaveBeenCalledWith(
+      expect.objectContaining({ launchId: 'settings-launch' }),
+      'generate',
+      'failure',
+      code
+    );
+    await act(async () => {
+      await result.current.generate(null, launchConfig({ creativeAlias: 'corrected' }), null, null);
+    });
+    expect(api.save.mock.calls.at(-1)?.[0]).toMatchObject({
+      id: 'settings-launch',
+      version: '1',
+      config: { creativeAlias: 'corrected' }
+    });
+    expect(api.generate.mock.calls[0][3]).not.toBe(api.generate.mock.calls[1][3]);
+  }
+);
 
 it.each(['SOURCE_CHANGED', 'RESTITCH_INVALID'] as const)(
   'does not forget acceptance when restitch preparation subsequently rejects with %s',

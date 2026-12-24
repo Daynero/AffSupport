@@ -110,6 +110,9 @@ describe('a whole screen that opens by itself', () => {
     document.body.innerHTML = '<div role="dialog">x</div>';
     expect(pageHoldsWork()).toBe(true);
 
+    document.body.innerHTML = '<aside class="ui-side-panel">a task</aside>';
+    expect(pageHoldsWork(), 'a task is open').toBe(true);
+
     document.body.innerHTML = '<input value="Summer">';
     const field = document.querySelector('input')!;
     field.focus();

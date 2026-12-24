@@ -237,9 +237,11 @@ import {
   rememberSpaceRoot,
   spaceMaterialOf,
   spaceMaterialUrl,
+  spaceDeletion,
   spaceRootOf,
   spaceStorageApi,
   spaceStorageRequestHeaders,
+  type SpaceDeletionCounts,
   type SpaceMutationInput
 } from './space-storage';
 import { readSpaceText } from './space-text';
@@ -1495,9 +1497,25 @@ export interface SpaceRemovalPreview {
   launches: number;
   accounts: number;
   storedVideos: number;
+  /** Pictures of its own that Facebook reads from Soty, whatever the space keeps its files in. */
+  storedPictures: number;
+  /** Links to single files, open to anyone who has one. */
+  sharedLinks: number;
   tariff: boolean;
   driveFolder: string | null;
+  /** Until when the deleted space can be brought back; its owner always gets it. */
+  purgeAfter: string | null;
 }
+
+/** A deleted space its owner can still bring back. */
+export interface RemovedSpace {
+  id: string;
+  name: string;
+  purgeAfter: string;
+}
+
+const instant = (value: unknown) =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 
 export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | null {
   const row = asRecord(value);
@@ -1506,6 +1524,9 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
     const raw = row[key];
     return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : 0;
   };
+  const purgeAfter = instant(row.purgeAfter);
+  // A server that names no day deletes for good at once: that is not what the window promises.
+  if (row.role === 'owner' && !purgeAfter) return null;
   return {
     role: row.role as TeamRole,
     otherMembers: count('otherMembers'),
@@ -1516,9 +1537,23 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
     launches: count('launches'),
     accounts: count('accounts'),
     storedVideos: count('storedVideos'),
+    storedPictures: count('storedPictures'),
+    sharedLinks: count('sharedLinks'),
     tariff: row.tariff === true,
-    driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null
+    driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null,
+    purgeAfter
   };
+}
+
+export function parseRemovedSpaces(value: unknown): RemovedSpace[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const row = asRecord(item);
+    const purgeAfter = instant(row?.purge_after);
+    return row && typeof row.id === 'string' && typeof row.name === 'string' && purgeAfter
+      ? [{ id: row.id, name: row.name, purgeAfter }]
+      : [];
+  });
 }
 
 function mapTeamContext(value: unknown): TeamContextSnapshot | null {
@@ -2111,6 +2146,9 @@ async function mutateR2(
     reused: false
   };
 }
+
+/** A trash operation; `deletion` is there when a delete for good was answered with counts. */
+export type TrashMaterialResult = TeamFileOperationResult & { deletion?: SpaceDeletionCounts };
 
 /** An R2 folder, made or (with `ensure`) found, in the shape the Drive ensure routes answer. */
 async function createR2Folder(
@@ -5688,18 +5726,17 @@ export const teamApi = {
     receiptProtocol?: 2;
     /** R2 spaces only: delete for good at once, without the trash. */
     permanent?: boolean;
-  }): Promise<TeamFileOperationResult> {
+    /** With `permanent`: the catalogs the person was shown (20270221110000). */
+    withCatalogs?: readonly string[];
+  }): Promise<TrashMaterialResult> {
     // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
     if (isR2Space(input.teamId))
-      return mutateR2(
-        {
-          teamId: input.teamId,
-          action: 'trash',
-          materialIds: [input.materialId],
-          ...(input.permanent ? { permanent: true as const } : {})
-        },
-        input.idempotencyKey
-      );
+      return input.permanent
+        ? (await spaceDeletion()).eraseInSpace(input)
+        : mutateR2(
+            { teamId: input.teamId, action: 'trash', materialIds: [input.materialId] },
+            input.idempotencyKey
+          );
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );
@@ -6791,22 +6828,6 @@ export const teamApi = {
   },
 
   /**
-   * Delete a space that never completed setup. The server decides what "draft"
-   * means (a space that has never had a drive connection) and answers
-   * `TEAM_NOT_DRAFT` when the lobby's presentation was out of date.
-   */
-  async deleteDraftTeam(teamId: string): Promise<true> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('delete_draft_team', {
-        p_team: teamId
-      })
-    );
-    throwRpc(error);
-    if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
-    return true;
-  },
-
-  /**
    * What deleting the space would take with it (2026-11-25). Owner-only counts;
    * anyone else learns only their role.
    */
@@ -6823,7 +6844,7 @@ export const teamApi = {
 
   /**
    * Delete a space its owner is alone in. The server archives it — out of every
-   * list, no background work — and releases what it held in R2; Drive is not
+   * list, no background work — and erases it seven days later; Drive is not
    * touched. Another member in it answers `OWNER_TRANSFER_REQUIRED`.
    */
   async deleteSpace(teamId: string): Promise<true> {
@@ -6832,6 +6853,19 @@ export const teamApi = {
       throw new TeamApiError('INVALID_RESPONSE', false);
     }
     return true;
+  },
+
+  /** The person's own deleted spaces that can still come back, the latest first. */
+  async listRemovedSpaces(options: { signal?: AbortSignal } = {}): Promise<RemovedSpace[]> {
+    return parseRemovedSpaces(await invokeTeamRpc('list_removed_spaces', {}, options));
+  },
+
+  /** Bring a deleted space back as it was, within its seven days: closed, if no plan waits for it. */
+  async restoreSpace(teamId: string): Promise<{ open: boolean }> {
+    const data = await invokeTeamRpc('restore_space', { p_team: teamId });
+    const row = Array.isArray(data) ? asRecord(data[0]) : null;
+    if (row?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    return { open: row.workspace_open === true };
   },
 
   /** Delete a saved task. Attachment links go with it; the materials do not. */
@@ -7753,17 +7787,21 @@ export const teamApi = {
 
   /**
    * One picture per enabled slot for a job, drawn by the server from the caller's effective
-   * pools (030). `exclude` is the one picture a failed grant said not to try again.
+   * pools (030). `exclude` is the one picture a failed grant said not to try again; `end` is what
+   * the job was frozen with, when that need not be the caller's own.
    */
   async drawRestitchScreens(
     teamId: string,
-    options: { exclude?: readonly string[] } = {}
+    options: { exclude?: readonly string[]; end?: 'image' | 'video' } = {}
   ): Promise<RestitchDrawResult> {
+    const args = { p_team: teamId, p_exclude: [...(options.exclude ?? [])] };
     const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('draw_restitch_screens', {
-        p_team: teamId,
-        p_exclude: [...(options.exclude ?? [])]
-      })
+      options.end
+        ? requireSupabaseClient().rpc('draw_restitch_screens_for_end', {
+            ...args,
+            p_end: options.end
+          })
+        : requireSupabaseClient().rpc('draw_restitch_screens', args)
     );
     throwRpc(error);
     const parsed = parseRestitchDrawResult(data);

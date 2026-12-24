@@ -8399,6 +8399,15 @@ export type GeneratedDatabase = {
         }[];
       };
       get_catalog_publication_time: { Args: Record<PropertyKey, never>; Returns: Json };
+      list_removed_spaces: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          id: string;
+          name: string;
+          purge_after: string;
+          removed_at: string;
+        }[];
+      };
       list_removed_team_labels: {
         Args: { p_scope?: string; p_team: string };
         Returns: {
@@ -8407,6 +8416,13 @@ export type GeneratedDatabase = {
           name: string;
           removed_at: string;
           usage_count: number;
+        }[];
+      };
+      restore_space: {
+        Args: { p_team: string };
+        Returns: {
+          ok: boolean;
+          workspace_open: boolean;
         }[];
       };
       restore_team_label: {
@@ -8824,6 +8840,10 @@ export type GeneratedDatabase = {
         Args: { p_team: string; p_attempt_key: string; p_expected_actor: string };
         Returns: Json;
       };
+      cancel_quick_catalog_unfinished: {
+        Args: { p_team: string; p_attempt_key: string; p_expected_actor: string };
+        Returns: Json;
+      };
       cancel_launch_batch: {
         Args: { p_cancel_key: string; p_expected_actor: string; p_key: string; p_team: string };
         Returns: Json;
@@ -9209,6 +9229,10 @@ export type GeneratedDatabase = {
       };
       dismiss_team_bulk_trash: { Args: { p_group: string; p_team: string }; Returns: undefined };
       draw_restitch_screens: { Args: { p_exclude?: string[]; p_team: string }; Returns: Json };
+      draw_restitch_screens_for_end: {
+        Args: { p_end: string; p_exclude?: string[]; p_team: string };
+        Returns: Json;
+      };
       edit_launch_dictionary: {
         Args: {
           p_expected_updated_at: string;
@@ -9274,6 +9298,14 @@ export type GeneratedDatabase = {
       get_launch_archive_warning: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment_mutation: { Args: { p_key: string; p_team: string }; Returns: Json };
+      keep_launch_draft: {
+        Args: { p_team: string; p_launch: string };
+        Returns: Json;
+      };
+      list_launch_draft_snapshots: {
+        Args: { p_team: string; p_launch: string };
+        Returns: Json;
+      };
       get_launch_draft_other_writers: {
         Args: { p_after_version: string; p_launch: string; p_team: string };
         Returns: Json;
@@ -12081,6 +12113,10 @@ export type GeneratedDatabase = {
         Args: { p_actor: string; p_exclude?: string[]; p_team: string };
         Returns: Json;
       };
+      service_draw_restitch_screens_for_settings: {
+        Args: { p_actor: string; p_exclude?: string[]; p_settings: Json; p_team: string };
+        Returns: Json;
+      };
       service_due_catalog_renames: { Args: { p_limit?: number }; Returns: Json };
       service_due_catalog_video_replacements: { Args: { p_limit?: number }; Returns: Json };
       service_end_material_group_execution: {
@@ -13595,6 +13631,10 @@ export type GeneratedDatabase = {
           mime_type: string;
           size_bytes: number;
         }[];
+      };
+      service_restitch_settings_for_end: {
+        Args: { p_actor: string; p_end: string; p_team: string };
+        Returns: Json;
       };
       service_restore_registered_launch_catalog: {
         Args: {

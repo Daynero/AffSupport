@@ -9,6 +9,8 @@
 
 import {
   clipVolume,
+  INSERTS_MAX_PLACEMENTS,
+  INSERTS_RUN_MAX_CLIPS,
   type InsertPlacement,
   type InsertsRunOptions,
   type TeamProcessStartResult
@@ -30,7 +32,7 @@ import {
 } from './job';
 
 /** Download permits asked of the space at once. */
-const GRANTS_AT_ONCE = 3;
+const GRANTS_AT_ONCE = 6;
 
 /** What of a document goes into the file. */
 export interface Rendered {
@@ -60,7 +62,7 @@ export interface RenderRunInput {
   doc: MontageDoc;
   /**
    * What was heard of the video: the Studio's own captions are drawn from it. Replace-inserts
-   * mode draws none, and needs it not.
+   * mode draws none, and needs it not; nor does a document with no captions and no hook.
    */
   analysis: VoiceoverAnalysis | null;
   /** Replace-inserts mode (088): the finished video's frame rate and burned captions. */
@@ -87,22 +89,17 @@ export interface RenderRun extends Rendered {
  */
 export async function renderRunOf(input: RenderRunInput): Promise<RenderRun> {
   const { teamId, doc, analysis, reinsert, signal } = input;
-  if (!reinsert && !analysis) throw new Error('INSERTS_SOURCE_NOT_VIDEO');
   const { placements, hook, music } = renderedOf(doc);
+  if (!reinsert && !analysis && (hook || doc.captions !== 'none'))
+    throw new Error('INSERTS_SOURCE_NOT_VIDEO');
   const keys = clipsOfExport({ placements, hook, music });
   // A clip the space no longer has is a sentence, not a crash.
   if (keys.some(key => input.facts(key)?.gone)) throw new Error('INSERTS_CLIP_UNAVAILABLE');
 
-  const transfers = new Map<string, AgentTransfer>();
+  // The app would refuse these too, but only after every permit was asked for.
+  if (placements.length > INSERTS_MAX_PLACEMENTS) throw new Error('INSERTS_TOO_MANY_INSERTS');
+  if (keys.length > INSERTS_RUN_MAX_CLIPS) throw new Error('INSERTS_TOO_MANY_CLIPS');
   input.onGrants?.(0, keys.length);
-  await mapLimited(keys, GRANTS_AT_ONCE, async key => {
-    signal.throwIfAborted();
-    const grant = await teamApi.requestDownload(teamId, key, 'agent');
-    if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
-    transfers.set(key, { transferUrl: grant.transferUrl, grant: grant.grant });
-    input.onGrants?.(transfers.size, keys.length);
-  });
-  signal.throwIfAborted();
 
   // The captions are drawn here, by the same code that draws them in the preview: the same lines
   // the preview shows, the person's own among them. A replaced video has its own in the picture.
@@ -125,6 +122,17 @@ export async function renderRunOf(input: RenderRunInput): Promise<RenderRun> {
   }
   // Handed over twice, a track is one more in the app's memory for an hour, and nothing else.
   const captionsId = handCaptions ? await overLink(handCaptions, { signal }) : null;
+  signal.throwIfAborted();
+
+  // Last: a permit is good for ten minutes, and the app has every clip to read with them.
+  const transfers = new Map<string, AgentTransfer>();
+  await mapLimited(keys, GRANTS_AT_ONCE, async key => {
+    signal.throwIfAborted();
+    const grant = await teamApi.requestDownload(teamId, key, 'agent');
+    if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+    transfers.set(key, { transferUrl: grant.transferUrl, grant: grant.grant });
+    input.onGrants?.(transfers.size, keys.length);
+  });
   signal.throwIfAborted();
 
   const run = exportRunOptions({

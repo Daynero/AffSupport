@@ -89,7 +89,9 @@ const MATERIALS: Array<[string, MaterialRef]> = [
   ['landing', landing],
   ['text', text],
   ['other file', other],
-  ['folder', folder]
+  ['folder', folder],
+  ['video with an open link', { ...withText, closableLinks: 1 }],
+  ['folder with open links', { ...folder, closableLinks: 24 }]
 ];
 
 const handlers = (omit: readonly string[] = []): ActionHandlers =>

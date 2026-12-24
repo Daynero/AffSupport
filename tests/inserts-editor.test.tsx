@@ -22,7 +22,7 @@ import { primeCellsVisible } from '../apps/web/src/credits/access';
  * document, the timeline, the hooks); these are the ones that need all of them together.
  */
 
-const mocks = vi.hoisted(() => ({ folder: vi.fn() }));
+const mocks = vi.hoisted(() => ({ folder: vi.fn(), listen: vi.fn() }));
 
 vi.mock('../apps/web/src/AgentContext', async original => ({
   ...(await original<typeof import('../apps/web/src/AgentContext')>()),
@@ -51,6 +51,15 @@ vi.mock('../apps/web/src/inserts/library', async original => ({
     groups: [{ id: 'money', path: ['Money'], clips: 3 }],
     capped: false
   }))
+}));
+vi.mock('../apps/web/src/api/space-storage', async original => ({
+  ...(await original<typeof import('../apps/web/src/api/space-storage')>()),
+  spaceMaterialUrl: async () => ({ url: 'https://files/x', expiresAt: '', facts: {} })
+}));
+vi.mock('../apps/web/src/inserts/transcript', () => ({
+  voiceTranscript: async () => null,
+  voiceAnalysis: (...args: unknown[]) => mocks.listen(...args),
+  saveVoiceTranscript: vi.fn(async () => undefined)
 }));
 
 const SPACE = 'space';
@@ -159,11 +168,16 @@ afterEach(() => {
   restore();
   localStorage.clear();
   mocks.folder.mockReset();
+  mocks.listen.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-async function open(data: InsertsProjectData, close = vi.fn()) {
+async function open(
+  data: InsertsProjectData,
+  close = vi.fn(),
+  ready = () => screen.findByRole('textbox', { name: /show more/iu })
+) {
   const store = projectStore(SCOPE);
   await store.save({
     id: PROJECT,
@@ -191,7 +205,7 @@ async function open(data: InsertsProjectData, close = vi.fn()) {
       />
     </ToastProvider>
   );
-  await screen.findByRole('textbox', { name: /show more/iu });
+  await ready();
   return { store, view, close };
 }
 
@@ -289,6 +303,40 @@ describe('the editor of auto inserts', () => {
     expect(button.disabled).toBe(true);
     expect(button.className).toContain('ui-button--soft');
   });
+
+  it('does not export a montage whose video could not be listened to: its captions are the words', async () => {
+    mocks.listen.mockRejectedValue(new Error('INSERTS_LISTEN_FAILED'));
+    await open(made({ voice: null }));
+    await waitFor(() => expect(blocks()).toHaveLength(2));
+    await screen.findByRole('alert', {}, { timeout: 5_000 });
+    expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  }, 30_000);
+
+  it('lets a person without a bought space lay the clips by hand and export', async () => {
+    primeCellsVisible(false);
+    const user = userEvent.setup();
+    await open({ ...blankData(RECIPE), voice: made().voice }, vi.fn(), () =>
+      screen.findByText('Motion')
+    );
+    expect(screen.queryByText('Rhythm')).toBeNull();
+    // Nothing on the screen leads to the AI, and no lane says where it would lay the inserts.
+    expect(screen.queryByRole('textbox', { name: /show more/iu })).toBeNull();
+    expect(screen.queryByText('Variations')).toBeNull();
+    expect(document.body.querySelector('.montage-clip.is-place')).toBeNull();
+    const exporting = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
+    expect(exporting().disabled).toBe(true);
+    await user.click(
+      await screen.findByRole('button', { name: 'Place clips' }, { timeout: 5_000 })
+    );
+    await user.click(await screen.findByRole('button', { name: 'a1.mp4' }));
+    await waitFor(() => expect(blocks()).toHaveLength(1));
+    await waitFor(() => expect(exporting().disabled).toBe(false));
+    expect(
+      screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
+    ).toBeNull();
+  }, 30_000);
 
   it('leaves for the list of montages from the bar', async () => {
     const user = userEvent.setup();

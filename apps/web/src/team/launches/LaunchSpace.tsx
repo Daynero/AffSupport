@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type ReactNode
 } from 'react';
@@ -93,6 +94,14 @@ import { LaunchListFilter } from './LaunchListFilter';
 import { useLaunchFold } from './launchMorph';
 import { ListBesidePanel } from '../workspace/ListBesidePanel';
 
+import {
+  creativesCarried,
+  creativesSettled,
+  onCreativeDelivery,
+  watchCarriedCreatives,
+  type CreativeDelivery
+} from './creativeDelivery';
+import { creativeErrorText } from './creativeErrorText';
 import { DeferredLaunchSession, preloadLaunchSession } from './DeferredLaunchSession';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
 import {
@@ -383,7 +392,8 @@ function LaunchSpaceContent({
     canDelete: can('delete'),
     canEdit: can('edit')
   });
-  const closeRequestRef = useRef<() => void>(() => {});
+  /** The open session's own way out, which saves first; none until there is a session to ask. */
+  const closeRequestRef = useRef<(() => void) | null>(null);
   scope.current.teamId = teamId;
   scope.current.actorId = actorId;
   scope.current.open = open;
@@ -426,6 +436,15 @@ function LaunchSpaceContent({
       }
     });
   };
+  const closeLaunch = () => {
+    if (closeRequestRef.current) closeRequestRef.current();
+    else backToList('launch');
+  };
+  /** The accounts, dictionaries and defaults again: without them no launch can be drawn. */
+  const retrySetup = () => {
+    setError(null);
+    setSetupRetry(n => n + 1);
+  };
   const notFound = useRef(onNotFound);
   notFound.current = onNotFound;
   /*
@@ -439,6 +458,13 @@ function LaunchSpaceContent({
     navigateTo(quickPath(), { motion: 'none' });
   };
   const quickShown = Boolean(query.quick) && !open && mayQuick;
+  // The right taken away under an open window: it closes, and that is said.
+  const couldQuick = useRef(mayQuick);
+  useEffect(() => {
+    if (couldQuick.current && !mayQuick && query.quick)
+      toasts?.push({ tone: 'info', text: t('quickCatalogsClosedNoRight'), sticky: true });
+    couldQuick.current = mayQuick;
+  }, [mayQuick, query.quick, t, toasts]);
   // Someone who may not make catalogs reached the address: it is taken away quietly.
   useEffect(() => {
     if (query.quick && !mayQuick) navigateTo(listPath(), { replace: true, motion: 'none' });
@@ -839,9 +865,18 @@ function LaunchSpaceContent({
     onDelete: deleteSelected,
     onChanged: refreshOrFail,
     onError: fail,
-    onCopied: () => toasts?.push({ tone: 'success', text: t('launchesBulkSelectedCopied') })
+    onCopied: () => toasts?.push({ tone: 'success', text: t('launchesBulkSelectedCopied') }),
+    settled: ids => {
+      const settled = !ids.some(id => creativesCarried(teamId, id));
+      if (!settled) toasts?.push({ tone: 'info', text: t('launchesCopySavedNotice') });
+      return settled;
+    }
   });
   const eligible = items.filter(i => selectedIds.has(i.id) && batchEligible(i));
+  // A creative still on its way belongs to the launch: generating waits for it.
+  const awaited = useSyncExternalStore(watchCarriedCreatives, () =>
+    eligible.some(row => creativesCarried(teamId, row.id))
+  );
   // Restore server-owned batches on re-entry, even before the next Generate click.
   useEffect(() => {
     if (!actorId) return;
@@ -876,12 +911,13 @@ function LaunchSpaceContent({
   /**
    * The one way a batch starts: the selection's «Згенерувати» and the assistant's «Запустити N»
    * (064) both hand over exact rows with the versions they showed; the batch refuses a changed one.
+   * Answers whether the batch was handed over.
    */
   const submitBatch = async (
     selected: Array<{ id: string; version: string; method: 'catalog' | 'other' }>,
     id: string
-  ) => {
-    if (batchRunning.current || batchSubmissionPending || !can('edit') || !actorId) return;
+  ): Promise<boolean> => {
+    if (batchRunning.current || batchSubmissionPending || !can('edit') || !actorId) return false;
     const ownerEpoch = privateCacheActorEpoch();
     const current = () =>
       scope.current.mounted && scope.current.canEdit && ownerEpoch === privateCacheActorEpoch();
@@ -889,6 +925,14 @@ function LaunchSpaceContent({
     setBatchLoading(true);
     launchBatchLoading(id, 'started');
     try {
+      // A creative written in meanwhile moves its launch on: that version is the one to start.
+      const rows = await Promise.all(
+        selected.map(async row => {
+          if (!creativesCarried(teamId, row.id)) return row;
+          await creativesSettled(teamId, [row.id]);
+          return { ...row, version: (await launchApi.detail(teamId, row.id)).version };
+        })
+      );
       let executorId = recoveryInstallation();
       if (selected.some(row => row.method === 'catalog')) {
         try {
@@ -909,14 +953,14 @@ function LaunchSpaceContent({
       if (!current()) {
         launchBatchLoading(id, 'cancelled');
         batchRunning.current = false;
-        return;
+        return false;
       }
       setBatchComponent(() => module.LaunchBatch);
       const command: LaunchBatchCommand = {
         teamId,
         expectedActorId: actorId,
         requestKey: id,
-        items: selected.map(row => ({
+        items: rows.map(row => ({
           launchId: row.id,
           expectedVersion: row.version,
           childRequestKey: crypto.randomUUID()
@@ -926,14 +970,49 @@ function LaunchSpaceContent({
       // The member's own catalog name template, chosen once with the batch (1.8.2).
       setBatch({ ...command, ...personalCatalogTemplateFor(actorId, teamId) });
       launchBatchLoading(id, 'loaded');
+      return true;
     } catch {
       launchBatchLoading(id, 'failed');
       batchRunning.current = false;
       if (current()) setError(t('genericError'));
+      return false;
     } finally {
       if (scope.current.mounted) setBatchLoading(false);
     }
   };
+  // Creatives whose window was gone before they were up: what came of them is said here.
+  // It goes on being said after this section is left, for as long as the space can show it.
+  const delivered = useRef<(delivery: CreativeDelivery) => boolean>(() => false);
+  delivered.current = ({ launchId, added, error: failure }) => {
+    const here = scope.current.mounted;
+    const openHere = here && launchId !== null && launchId === open;
+    const action =
+      launchId && !(openHere && !query.revisionId)
+        ? { action: { label: t('materialActionOpen'), run: () => route(launchId, 'settings') } }
+        : {};
+    let said: number | undefined;
+    if (failure)
+      said = toasts?.push({
+        tone: 'error',
+        sticky: true,
+        text: t('launchCreativeUploadFailed', { reason: creativeErrorText(failure, t) }),
+        ...action
+      });
+    else if (added)
+      said = toasts?.push({
+        tone: 'success',
+        text: t('launchCreativesDelivered', { count: added }),
+        ...action
+      });
+    if (added && here) {
+      if (openHere) setDetailRetry(n => n + 1);
+      refreshOrFail();
+    }
+    return said !== 0;
+  };
+  useEffect(() => {
+    onCreativeDelivery(teamId, delivery => delivered.current(delivery));
+  }, [teamId]);
   const batchItemFor = (id: string) =>
     batches.flatMap(value => value.items).find(item => item.launchId === id);
   const visibleDetail =
@@ -948,7 +1027,7 @@ function LaunchSpaceContent({
   >(async () => {});
   assistantRun.current = async (rows, batchKey) => {
     const known = new Map(items.map(item => [item.id, item.method]));
-    await submitBatch(
+    const accepted = await submitBatch(
       rows.map(row => ({
         id: row.launchId,
         version: row.version,
@@ -956,6 +1035,8 @@ function LaunchSpaceContent({
       })),
       batchKey
     );
+    // Its card says «handed over» only of a batch that was.
+    if (!accepted) throw new Error('LAUNCH_BATCH_NOT_STARTED');
   };
   useEffect(
     () => registerLaunchRunner(teamId, (rows, key) => assistantRun.current(rows, key)),
@@ -1051,12 +1132,13 @@ function LaunchSpaceContent({
        * the shape the session's own code-loading state has.
        */
       <div className="flex flex-col gap-3">
-        {error && !visibleDetail ? (
+        {error && (!ready || !visibleDetail) ? (
           <ErrorState
             title={t('launchesTitle')}
             message={error}
             retryLabel={t('retry')}
             onRetry={() => {
+              if (!ready) retrySetup();
               setError(null);
               setDetailRetry(n => n + 1);
             }}
@@ -1441,11 +1523,11 @@ function LaunchSpaceContent({
                     t('launchesBulkGenerate', { count: eligible.length }),
                     Play,
                     () => void startBatch(),
-                    !eligible.length || batchSubmissionPending || batchLoading,
+                    !eligible.length || batchSubmissionPending || batchLoading || awaited,
                     {
                       variant: 'primary',
                       title: !eligible.length ? t('launchesBulkDraftsOnly') : undefined,
-                      loading: batchLoading
+                      loading: batchLoading || awaited
                     }
                   )}
                 {selectionAct(
@@ -1551,7 +1633,7 @@ function LaunchSpaceContent({
         <ErrorState
           className="team-inline-error"
           message={(error ?? listError)!}
-          onRetry={!ready ? () => setSetupRetry(n => n + 1) : undefined}
+          onRetry={!ready ? retrySetup : undefined}
           retryLabel={t('retry')}
         />
       )}
@@ -1567,11 +1649,7 @@ function LaunchSpaceContent({
                   id: open,
                   label: t('launchesTitle'),
                   title: openName || t(open === 'new' ? 'launchesNew' : 'launchesTitle'),
-                  // A launch still being read has nothing to save and is simply left.
-                  onClose: () =>
-                    open === 'new' || visibleDetail
-                      ? closeRequestRef.current()
-                      : backToList('launch'),
+                  onClose: closeLaunch,
                   content: launchBody(open)
                 }
               : null
@@ -1618,7 +1696,7 @@ function LaunchSpaceContent({
           key={fold.epoch}
           labelledBy="team-launch-dialog-title"
           size="xl"
-          onClose={() => open && closeRequestRef.current()}
+          onClose={() => open && closeLaunch()}
           // Folding away it shows what it last showed: the same element draws nothing anew.
           className={
             open

@@ -1,8 +1,9 @@
 import Fastify from 'fastify';
 import { mkdtemp, readdir } from 'node:fs/promises';
+import type * as NodeFs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_TOOL_CONTRACTS,
   CUT_FRAME_BYTES,
@@ -15,6 +16,8 @@ import {
   ReinsertScanner,
   doubtFrames,
   gridRate,
+  readRawFrames,
+  reinsertScratchBytes,
   parseReinsertLabels,
   parseReinsertScanRequest,
   selectFrames,
@@ -23,6 +26,17 @@ import {
   rawFrameArgs
 } from '../apps/agent/src/reinsert/scan.js';
 import { removeTemporaryDirectory } from './support/temp-dir';
+
+/** Set by a test: how many small frames the disk still takes before it is full. */
+const disk = vi.hoisted(() => ({ room: Infinity, code: 'ENOSPC' }));
+vi.mock('node:fs', async importOriginal => {
+  const real = await importOriginal<typeof NodeFs>();
+  const writeSync = (...args: Parameters<typeof real.writeSync>) => {
+    if (disk.room-- <= 0) throw Object.assign(new Error('write failed'), { code: disk.code });
+    return real.writeSync(...args);
+  };
+  return { ...real, writeSync, default: { ...real, writeSync } };
+});
 
 const grant = (purpose: TeamTransferGrant['purpose'] = 'download_range'): TeamTransferGrant => ({
   ticket: 't'.repeat(32),
@@ -78,7 +92,14 @@ function fakeTools() {
   return { tools, reads };
 }
 
-async function scanner(extra: { probe?: () => Promise<MediaInfo>; askTtlMs?: number } = {}) {
+async function scanner(
+  extra: {
+    probe?: () => Promise<MediaInfo>;
+    askTtlMs?: number;
+    readFrames?: ReinsertFrameTools['readFrames'];
+    freeBytes?: (dir: string) => Promise<number>;
+  } = {}
+) {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'reinsert-scan-test-'));
   const cleanup = vi.fn(async () => undefined);
   const downloadSource = vi.fn(async () => ({
@@ -94,8 +115,9 @@ async function scanner(extra: { probe?: () => Promise<MediaInfo>; askTtlMs?: num
   const instance = new ReinsertScanner({
     transfer: { downloadSource } as never,
     probe: extra.probe ?? (async () => media()),
-    tools,
+    tools: extra.readFrames ? { ...tools, readFrames: extra.readFrames } : tools,
     tempRoot,
+    freeBytes: extra.freeBytes ?? (async () => Infinity),
     onStage: stage => stages.push(stage),
     ...(extra.askTtlMs ? { askTtlMs: extra.askTtlMs } : {})
   });
@@ -104,6 +126,16 @@ async function scanner(extra: { probe?: () => Promise<MediaInfo>; askTtlMs?: num
 
 /** Everything the scanner leaves in its scratch root. */
 const leftovers = (root: string) => readdir(root);
+
+const asked = async (instance: ReinsertScanner, id: string) => {
+  await vi.waitFor(() => expect(instance.status(id)?.state).toBe('asking'));
+  const state = instance.status(id)!;
+  if (state.state !== 'asking') throw new Error('not asking');
+  return state;
+};
+const answer = (frames: { n: number }[], insertAt = 1) => ({
+  labels: frames.map(({ n }) => ({ n, kind: n === insertAt ? 'insert' : 'main' }))
+});
 
 describe('reinsert scan contract', () => {
   it('is an agent capability', () => {
@@ -210,16 +242,6 @@ describe('reinsert scan contract', () => {
 });
 
 describe('ReinsertScanner', () => {
-  const asked = async (instance: ReinsertScanner, id: string) => {
-    await vi.waitFor(() => expect(instance.status(id)?.state).toBe('asking'));
-    const state = instance.status(id)!;
-    if (state.state !== 'asking') throw new Error('not asking');
-    return state;
-  };
-  const answer = (frames: { n: number }[], insertAt = 1) => ({
-    labels: frames.map(({ n }) => ({ n, kind: n === insertAt ? 'insert' : 'main' }))
-  });
-
   it('goes through its states, asks with a picture of each shot, and keeps the answer', async () => {
     const { instance, tempRoot, cleanup, downloadSource, stages } = await scanner();
     try {
@@ -368,6 +390,113 @@ describe('ReinsertScanner', () => {
       const { id } = instance.start(request());
       await vi.waitFor(() => expect(instance.status(id)?.state).toBe('failed'));
       expect(instance.status(id)).toEqual({ state: 'failed', errorCode: 'REINSERT_TOO_LONG' });
+    } finally {
+      await removeTemporaryDirectory(tempRoot);
+    }
+  });
+});
+
+describe('a full disk', () => {
+  /** A real child in place of FFmpeg: it writes frames until it is stopped, or gives up itself. */
+  const ENDLESS = [
+    '-e',
+    `const frame = Buffer.alloc(${CUT_FRAME_BYTES}, 7);
+     const more = () => { while (process.stdout.write(frame)); process.stdout.once('drain', more); };
+     more();
+     setTimeout(() => process.exit(0), 15_000);`
+  ];
+  const endless: ReinsertFrameTools['readFrames'] = options =>
+    readRawFrames(process.execPath, ENDLESS, options);
+  const failed = { state: 'failed', errorCode: 'INSERTS_DISK_FULL' };
+  afterEach(() => {
+    disk.room = Infinity;
+    disk.code = 'ENOSPC';
+  });
+
+  it.each(['ENOSPC', 'EDQUOT'])(
+    'fails the one search that could not write (%s), and no other work',
+    async code => {
+      const waiting = await scanner();
+      const full = await scanner({ readFrames: endless });
+      try {
+        const other = waiting.instance.start(request('content-2'));
+        const state = await asked(waiting.instance, other.id);
+        Object.assign(disk, { room: 5, code });
+
+        const { id } = full.instance.start(request());
+        await vi.waitFor(() => expect(full.instance.status(id)?.state).toBe('failed'), 10_000);
+        expect(full.instance.status(id)).toEqual(failed);
+        expect(full.instance.busy()).toBe(false);
+        await vi.waitFor(() => expect(full.cleanup).toHaveBeenCalledTimes(1));
+        expect(await leftovers(full.tempRoot)).toEqual([]);
+
+        // The search next to it goes on to its end.
+        expect(waiting.instance.labels(other.id, answer(state.frames))).toBe('accepted');
+        await vi.waitFor(() => expect(waiting.instance.status(other.id)?.state).toBe('done'));
+      } finally {
+        await removeTemporaryDirectory(full.tempRoot);
+        await removeTemporaryDirectory(waiting.tempRoot);
+      }
+    },
+    20_000
+  );
+
+  it('stops the tool and passes on whatever the reader of its frames threw', async () => {
+    let seen = 0;
+    await expect(
+      readRawFrames(process.execPath, ENDLESS, {
+        frameBytes: CUT_FRAME_BYTES,
+        signal: new AbortController().signal,
+        each: () => {
+          seen++;
+          throw new Error('REINSERT_SCRATCH_SHORT');
+        }
+      })
+    ).rejects.toThrow('REINSERT_SCRATCH_SHORT');
+    expect(seen).toBe(1);
+  }, 20_000);
+
+  it('names a disk the tool itself found full', async () => {
+    await expect(
+      readRawFrames(
+        process.execPath,
+        [
+          '-e',
+          "console.error('av_interleaved_write_frame(): No space left on device'); process.exit(1)"
+        ],
+        { frameBytes: 3, signal: new AbortController().signal, each: () => undefined }
+      )
+    ).rejects.toThrow('INSERTS_DISK_FULL');
+  }, 20_000);
+
+  it('refuses before a frame is read or a question asked when there is too little room', async () => {
+    const need = reinsertScratchBytes(FRAMES);
+    const { instance, tempRoot, cleanup, reads, stages } = await scanner({
+      freeBytes: async () => need - 1
+    });
+    try {
+      const { id } = instance.start(request());
+      await vi.waitFor(() => expect(instance.status(id)?.state).toBe('failed'));
+      expect(instance.status(id)).toEqual(failed);
+      expect(reads).toEqual([]);
+      expect(stages).toEqual(['download']);
+      await vi.waitFor(() => expect(cleanup).toHaveBeenCalledTimes(1));
+      expect(await leftovers(tempRoot)).toEqual([]);
+    } finally {
+      await removeTemporaryDirectory(tempRoot);
+    }
+  });
+
+  it.each([
+    ['has just enough room', async () => reinsertScratchBytes(FRAMES)],
+    ['cannot say how much room it has', async () => Promise.reject(new Error('ENOSYS'))]
+  ])('searches on a disk that %s', async (_name, freeBytes) => {
+    const { instance, tempRoot } = await scanner({ freeBytes });
+    try {
+      const { id } = instance.start(request());
+      await asked(instance, id);
+      instance.cancel(id);
+      await vi.waitFor(() => expect(instance.status(id)?.state).toBe('failed'));
     } finally {
       await removeTemporaryDirectory(tempRoot);
     }

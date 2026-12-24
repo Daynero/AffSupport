@@ -74,18 +74,15 @@ export function supabaseEpochLoader(input: {
 }
 
 /**
- * `service_space_share_resolve(p_token)` over PostgREST with the service key: the one live
- * target of a public share link, or null. Anything unexpected throws (the read answers 503).
+ * `service_space_share_open(p_token)` over PostgREST with the service key: what a public share
+ * link gives now, or null. Anything unexpected throws (the read answers 503).
  */
 export function supabaseShareResolver(input: {
   supabaseUrl: string;
   serviceKey: string;
   fetcher: (input: Request) => Promise<Response>;
 }): (token: string) => Promise<SpaceShareTarget | null> {
-  const endpoint = new URL(
-    '/rest/v1/rpc/service_space_share_resolve',
-    input.supabaseUrl
-  ).toString();
+  const endpoint = new URL('/rest/v1/rpc/service_space_share_open', input.supabaseUrl).toString();
   return async token => {
     const response = await input.fetcher(
       new Request(endpoint, {

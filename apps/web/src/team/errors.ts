@@ -410,6 +410,8 @@ const UNAVAILABLE: Record<UnavailableReason, TranslationKey> = {
   STORAGE_DISCONNECTED: 'materialReasonStorageDisconnected',
   CATALOG_SETTINGS_MISSING: 'materialReasonCatalogSettings',
   RESTITCH_UNCONFIGURED: 'materialReasonRestitchUnconfigured',
+  NO_LINK_FOR_FORMAT: 'materialReasonNoLinkForFormat',
+  NO_LINK_FOR_SIZE: 'materialReasonNoLinkForSize',
   NOT_READY: 'materialReasonNotReady',
   TRASHED: 'materialReasonTrashed',
   MISSING: 'materialReasonMissing'

@@ -143,6 +143,12 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
+  /* As tall as with a word in it: the word comes and goes, the players below do not move. */
+  min-height: var(--control-height-xs);
+}
+
+.catalog-reinsert-catalogs .ui-badge {
+  margin-block: calc(-1 * var(--space-1));
 }
 
 .catalog-reinsert-compare {
@@ -292,8 +298,48 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
-  /* One row of buttons, whether it holds them or a state: the players above do not move. */
-  min-height: calc(var(--space-6) + var(--space-4));
+  /* As tall as the tallest of them, the steps with their names: the players above do not move. */
+  min-height: calc(2 * var(--space-6) + var(--space-3));
+  /* Another state of the video is another foot: it comes in where the old one stood. */
+  animation: catalog-reinsert-foot-in var(--motion-base) var(--ease-out-curve);
+}
+
+@keyframes catalog-reinsert-foot-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+}
+
+/* The old foot, left as a copy where it stood. */
+.catalog-reinsert-foot.is-leaving {
+  animation: catalog-reinsert-foot-out var(--motion-fast) var(--ease-fade) forwards;
+}
+
+@keyframes catalog-reinsert-foot-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Why the press was refused: it comes in beside the buttons, which stay where they are. */
+.catalog-reinsert-word,
+.catalog-reinsert-foot > .catalog-reinsert-error {
+  animation: catalog-reinsert-word-in var(--motion-base) var(--ease-fade);
+}
+
+@keyframes catalog-reinsert-word-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-reinsert-foot,
+  .catalog-reinsert-word,
+  .catalog-reinsert-foot > .catalog-reinsert-error {
+    animation: none;
+  }
 }
 
 .catalog-reinsert-progress {
@@ -309,11 +355,43 @@
   flex: 1;
 }
 
+/* Why «Back as it was» waits, and until when. On a phone it does not fit beside the button, and
+   takes the row above. */
+.catalog-reinsert-foot > .is-why {
+  flex: 1 1 calc(10 * var(--space-6));
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  text-align: end;
+}
+
 @media (max-width: 1024px) {
   .catalog-reinsert-body {
     grid-template-columns: minmax(0, 1fr);
   }
   .catalog-reinsert-side {
     max-height: none;
+  }
+}
+
+/* A phone: two rows of buttons, and of the steps only the name of the one under way. */
+@media (max-width: 640px) {
+  .catalog-reinsert-foot {
+    align-content: center;
+    min-height: calc(3 * var(--space-6) + var(--space-4));
+  }
+  /* A catalog a row: the word of one, coming and going, does not move the other. */
+  .catalog-reinsert-catalogs li {
+    flex: 1 0 100%;
+  }
+  /* The way back stays at the bottom, and why it waits comes in over it. */
+  .catalog-reinsert-foot.has-back {
+    align-content: flex-end;
+  }
+  .catalog-reinsert-progress li:not([data-state='active']) .ui-stage-progress-label {
+    visibility: hidden;
+  }
+  .catalog-reinsert-progress li[data-state='active'] .ui-stage-progress-label {
+    overflow: visible;
   }
 }

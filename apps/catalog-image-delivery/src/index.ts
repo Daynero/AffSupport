@@ -6,7 +6,8 @@ import { importSpaceReadGrantKey } from '../../../packages/shared/src/team/space
 import { SPACE_STORAGE_LIMITS } from '../../../packages/shared/src/team/space-storage.js';
 import {
   createCachedShareResolver,
-  handleSpaceShareRead
+  handleSpaceShareRead,
+  SPACE_SHARE_CACHE_MS
 } from '../../../packages/shared/src/team/space-share-read.js';
 import { handleGlobalImageDelivery, type GlobalImageDeliveryDeps } from './handler.js';
 import {
@@ -159,7 +160,7 @@ async function spaceRuntime(env: GlobalImageDeliveryEnv): Promise<SpaceRuntime> 
         fetcher: request => fetch(request)
       }),
       nowMs: () => Date.now(),
-      ttlMs: 30_000
+      ttlMs: SPACE_SHARE_CACHE_MS
     })
   };
 }
