@@ -152,7 +152,7 @@ begin
     begin
       moved := moved + private.expansion_settle(space.team_id) + private.expansion_trim(space.team_id);
       perform private.expansion_tell(space.team_id);
-    exception when others then
+    exception when query_canceled or others then
       raise warning 'expansion_sweep %: %', space.team_id, sqlerrm;
     end;
   end loop;

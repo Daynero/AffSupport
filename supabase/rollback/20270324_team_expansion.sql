@@ -326,10 +326,23 @@ $now$, '');
   body := pg_get_functiondef('public.accept_invitation(uuid,text)'::regprocedure);
   if array_length(string_to_array(body, $now$  -- 20270324120000: its seat, not that of another invitation of the same person.
   perform set_config('soty.accepted_invitation', invitation_row.id::text, true);
+$now$), 1) <> 2
+     or array_length(string_to_array(body, $now$  -- 20270324120000: whoever is in needs no second seat, so the owner is not asked to pay for one.
+  update public.team_invitations as other
+  set state = 'revoked', responded_at = clock_timestamp(), updated_at = clock_timestamp()
+  where other.team_id = invitation_row.team_id and other.id <> invitation_row.id and other.state = 'pending'
+    and (other.target_user_id = actor or other.target_email = private.team_confirmed_email(actor))
+    and private.expansion_unpaid(other.id);
 $now$), 1) <> 2 then
     raise exception 'EXPANSION_ROLLBACK_REFUSED: accept_invitation was changed since' using errcode = '55000';
   end if;
-  execute replace(body, $now$  -- 20270324120000: its seat, not that of another invitation of the same person.
+  execute replace(replace(body, $now$  -- 20270324120000: whoever is in needs no second seat, so the owner is not asked to pay for one.
+  update public.team_invitations as other
+  set state = 'revoked', responded_at = clock_timestamp(), updated_at = clock_timestamp()
+  where other.team_id = invitation_row.team_id and other.id <> invitation_row.id and other.state = 'pending'
+    and (other.target_user_id = actor or other.target_email = private.team_confirmed_email(actor))
+    and private.expansion_unpaid(other.id);
+$now$, ''), $now$  -- 20270324120000: its seat, not that of another invitation of the same person.
   perform set_config('soty.accepted_invitation', invitation_row.id::text, true);
 $now$, '');
 end $bodies$;

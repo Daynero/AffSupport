@@ -185,6 +185,33 @@ describe('team auto-expansion: money on its way', () => {
     expect(await view(t)).toMatchObject({ paying: false, due: null });
     await accept(i);
   });
+
+  it('is said while a person looks at it, unless it can no longer give the plan', async () => {
+    const t = await full();
+    await settings(t, RICH);
+    await knock(await invite(t));
+    const due = (await view(t)).due!;
+    const first = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
+    await paid(first, due.amountCents - 100);
+    const status = (invoice: string) =>
+      one(
+        `select status || ':' || coalesce(attention, '') as r from private.billing_invoices where id = $1`,
+        [invoice]
+      );
+    expect(await status(first)).toBe('review:UNDERPAID');
+    expect(await view(t)).toMatchObject({ paying: true, due: { addBuyers: 1 } });
+
+    const other = await full();
+    await settings(other, RICH);
+    await knock(await invite(other));
+    const order = (await view(other)).due!;
+    const late = await pay(other.owner.id, other.id, 'adjust', order, order.amountCents);
+    await payDue(other);
+    await paid(late, order.amountCents);
+    expect(await status(late)).toBe('review:TERMS_CHANGED');
+    await knock(await invite(other));
+    expect(await view(other)).toMatchObject({ paying: false, due: { addBuyers: 1 } });
+  });
 });
 
 interface Renewal {

@@ -185,8 +185,10 @@ begin
       end if;
       return null;
     -- A file that gives back more than it takes is not a reason to buy, nor is one that has its
-    -- room already and is being uploaded from somewhere else.
+    -- room already and is being uploaded from somewhere else, nor one that was paid for and has no
+    -- room only while another file is being replaced.
     elsif grows > 0 and p_bytes > free + private.expansion_uploading(p_team, p_content)
+          and not (coalesce(was.held, false) and grows <= was.bytes)
           and private.expansion_active(p_team, 'storage') then
       room := private.expansion_group_room(p_team, p_actor, p_content, true);
       if grows > room then

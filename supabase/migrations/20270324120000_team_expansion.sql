@@ -30,6 +30,8 @@ create table private.billing_expansion_spaces (
   auto_storage_gb integer not null default 0,
   -- The plan has grown, and what it gave is not handed out yet: the next settling does it.
   grown boolean not null default false,
+  -- The plan got smaller, and what was kept may have no room now: the next settling looks.
+  shrunk boolean not null default false,
   updated_at timestamptz not null default clock_timestamp(),
   constraint billing_expansion_budget_check check (budget_cents between 0 and 10000000),
   constraint billing_expansion_auto_check check (auto_buyers >= 0 and auto_helpers >= 0 and auto_storage_gb >= 0)
@@ -350,7 +352,7 @@ security definer
 set search_path = ''
 as $$
   select n.* from private.billing_expansion_needs as n
-  where n.team_id = p_team and n.expires_at > now()
+  where n.team_id = p_team and n.state in ('waiting', 'refused', 'ready') and n.expires_at > now()
     and case p_scope
       when 'held' then n.state = 'waiting'
       when 'due' then n.state = 'waiting' and n.due
@@ -392,7 +394,7 @@ $$;
 
 -- What the plan has to become for these needs, and what a month of it costs. A helper may sit on a
 -- buyer's paid seat; a buyer never sits on a helper's. Seats bring their gigabytes only once they
--- are paid, so storage counts on those that are due.
+-- are paid, so storage counts on those that would be paid for now.
 create function private.expansion_target(
   p_tariff public.space_tariffs, p_scope text,
   out buyers integer, out helpers integer, out storage_gb integer,
@@ -427,10 +429,10 @@ begin
   if n.bytes > 0 then
     b := buyers;
     h := helpers;
-    if p_scope in ('held', 'all') then
+    if p_scope in ('held', 'all', 'asked') then
       select count(*) filter (where x.seat_kind = 'buyer')::integer as buyers,
              (count(*) filter (where x.seat_kind = 'helper') - count(x.member_id))::integer as helpers
-        into due from private.expansion_live(p_tariff.team_id, case p_scope when 'held' then 'due' else 'asked' end) as x;
+        into due from private.expansion_live(p_tariff.team_id, case p_scope when 'held' then 'due' else 'now' end) as x;
       b := greatest(c.buyers, c.buyers_used + due.buyers);
       h := greatest(c.helpers, c.buyers_used + c.helpers_used + due.buyers + due.helpers - b);
     end if;
@@ -504,11 +506,18 @@ declare
   buyers_max integer;
   seats_max integer;
   paid boolean;
+  less boolean;
+  asks boolean;
+  capacity bigint;
+  taken bigint;
+  uploading bigint;
+  wants bigint;
+  kept bigint;
   moved integer := 0;
 begin
   if not exists (select 1 from private.billing_expansion_needs as x
                  where x.team_id = p_team and x.state in ('waiting', 'refused', 'ready'))
-     and not exists (select 1 from private.billing_expansion_spaces as e where e.team_id = p_team and e.grown) then
+     and not exists (select 1 from private.billing_expansion_spaces as e where e.team_id = p_team and (e.grown or e.shrunk)) then
     return 0;
   end if;
   perform 1 from public.teams as tm where tm.id = p_team for no key update;
@@ -547,17 +556,35 @@ begin
   from private.billing_scheduled as later join public.tariff_plans as later_plan on later_plan.code = later.plan_code
   where later.tariff_id = tariff.id;
 
-  -- The plan got smaller, the money back for one: what was kept and has no room now waits again.
-  for n in
-    select x.* from private.billing_expansion_needs as x
-    where x.team_id = p_team and x.state = 'ready' and x.held order by x.expires_at desc, x.id desc
-  loop
-    exit when private.expansion_taken(p_team) <= private.space_capacity_bytes(p_team);
-    update private.billing_expansion_needs as x
-       set state = 'waiting', held = false, expires_at = clock_timestamp() + interval '14 days' where x.id = n.id;
-    moved := moved + 1;
-  end loop;
+  -- The plan got smaller, the money back for one: what was kept and has no room now waits again, or
+  -- ends where the owner has turned the asking off. Only then: a file that replaces another counts
+  -- beside it until it is in, and that takes nothing from what was paid for.
+  capacity := private.space_capacity_bytes(p_team);
+  update private.billing_expansion_spaces as e set shrunk = false where e.team_id = p_team and e.shrunk;
+  less := found;
+  if less then
+    asks := exists (select 1 from private.billing_expansion_spaces as e where e.team_id = p_team and e.enabled and e.storage);
+    for n in
+      select x.* from private.billing_expansion_needs as x
+      where x.team_id = p_team and x.state = 'ready' and x.held
+        and x.bytes > private.expansion_uploading(p_team, x.content_id)
+      order by x.expires_at desc, x.id desc
+    loop
+      exit when private.expansion_taken(p_team) <= capacity;
+      update private.billing_expansion_needs as x
+         set state = case when asks then 'waiting' else 'canceled' end, held = false,
+             expires_at = clock_timestamp() + interval '14 days',
+             settled_at = case when not asks then clock_timestamp() end
+       where x.id = n.id;
+      if not asks then
+        perform private.expansion_note(p_team, 'canceled', 'off', n);
+      end if;
+      moved := moved + 1;
+    end loop;
+  end if;
 
+  -- Counted once: a folder of files is hundreds of needs, and this runs inside the payment.
+  taken := private.expansion_taken(p_team);
   for n in
     select x.* from private.billing_expansion_needs as x
     where x.team_id = p_team and x.state in ('waiting', 'refused') and x.reason is distinct from 'group_limit'
@@ -581,15 +608,24 @@ begin
         moved := moved + 1;
         continue;
       end if;
-    elsif greatest(0, n.bytes - private.expansion_uploading(p_team, n.content_id))
-          + private.expansion_taken(p_team, n.content_id) <= private.space_capacity_bytes(p_team) then
-      update private.billing_expansion_needs as x
-         set state = 'ready', reason = null, held = paid,
-             expires_at = clock_timestamp() + interval '24 hours'
-       where x.id = n.id;
-      perform private.expansion_note(p_team, 'granted', case when paid then 'paid' else 'free' end, n);
-      moved := moved + 1;
-      continue;
+    else
+      -- What this very file has already: being uploaded, or kept for somebody else who asked for it.
+      uploading := private.expansion_uploading(p_team, n.content_id);
+      wants := greatest(0, n.bytes - uploading);
+      select greatest(0, coalesce(max(x.bytes), 0) - uploading) into kept from private.billing_expansion_needs as x
+      where x.team_id = p_team and x.state = 'ready' and x.held and x.content_id = n.content_id;
+      if taken - kept + wants <= capacity then
+        update private.billing_expansion_needs as x
+           set state = 'ready', reason = null, held = paid,
+               expires_at = clock_timestamp() + interval '24 hours'
+         where x.id = n.id;
+        if paid then
+          taken := taken + greatest(0, wants - kept);
+        end if;
+        perform private.expansion_note(p_team, 'granted', case when paid then 'paid' else 'free' end, n);
+        moved := moved + 1;
+        continue;
+      end if;
     end if;
 
     -- No room. What was refused may fit the budget by now.
@@ -723,6 +759,7 @@ declare
   is_admin boolean;
   open_seats boolean;
   invitation record;
+  accepted uuid;
   c record;
 begin
   if tg_table_name = 'team_invitations' then
@@ -744,14 +781,18 @@ begin
     end if;
     if tg_op = 'INSERT' or old.status <> 'active' then
       open_seats := private.expansion_active(new.team_id, 'seat');
+      if exists (select 1 from private.billing_expansion_spaces as e where e.team_id = new.team_id) then
+        accepted := private.expansion_uuid('soty.accepted_invitation');
+      end if;
       -- Where seats are paid for one by one, also the invitation of somebody whose address changed.
       select i.id, i.seat_kind, i.state = 'pending' and i.expires_at > now() as pending into invitation
       from public.team_invitations as i
       where i.team_id = new.team_id
         and (lower(i.target_email::text) = lower(private.team_confirmed_email(new.user_id)::text)
-             or (i.target_user_id = new.user_id and (open_seats or private.expansion_unpaid(i.id))))
+             or (i.target_user_id = new.user_id and (open_seats or private.expansion_unpaid(i.id)))
+             or i.id = accepted)
       -- The one being accepted, where a person has two: an unpaid one never comes in on the other's seat.
-      order by (i.id is not distinct from private.expansion_uuid('soty.accepted_invitation')) desc,
+      order by (i.id is not distinct from accepted) desc,
         (open_seats and i.state = 'pending' and i.expires_at > now()) desc, i.created_at desc limit 1;
       if invitation.pending and private.expansion_unpaid(invitation.id) then
         perform private.expansion_settle(new.team_id);
@@ -793,10 +834,18 @@ do $accept$
 declare
   body text := pg_get_functiondef('public.accept_invitation(uuid,text)'::regprocedure);
   mark constant text := E'  insert into public.team_members (team_id, user_id, base_role)\n';
+  closing constant text := E'  update public.team_invitations\n  set state = ''accepted'', responded_at = clock_timestamp()\n';
 begin
-  if array_length(string_to_array(body, mark), 1) <> 2 then
+  if array_length(string_to_array(body, mark), 1) <> 2 or array_length(string_to_array(body, closing), 1) <> 2 then
     raise exception 'accept_invitation is not the body this migration knows';
   end if;
+  body := replace(body, closing, $new$  -- 20270324120000: whoever is in needs no second seat, so the owner is not asked to pay for one.
+  update public.team_invitations as other
+  set state = 'revoked', responded_at = clock_timestamp(), updated_at = clock_timestamp()
+  where other.team_id = invitation_row.team_id and other.id <> invitation_row.id and other.state = 'pending'
+    and (other.target_user_id = actor or other.target_email = private.team_confirmed_email(actor))
+    and private.expansion_unpaid(other.id);
+$new$ || closing);
   execute replace(body, mark, $new$  -- 20270324120000: its seat, not that of another invitation of the same person.
   perform set_config('soty.accepted_invitation', invitation_row.id::text, true);
 $new$ || mark);
@@ -875,7 +924,7 @@ begin
   -- The plan was settled while there were too many buyers: a helper's seat may be free only now.
   begin
     perform private.expansion_settle(p_team);
-  exception when others then
+  exception when query_canceled or others then
     raise warning 'billing_fit_seats %: %', p_team, sqlerrm;
   end;
 end;
@@ -1087,7 +1136,9 @@ begin
   end if;
   perform private.expansion_settle(invitation.team_id);
   select * into n from private.billing_expansion_needs as x where x.invitation_id = p_invitation and x.state = 'waiting';
-  if n.id is null then
+  if n.id is null or exists (
+    select 1 from public.team_members as m
+    where m.team_id = invitation.team_id and m.user_id = auth.uid() and m.status = 'active') then
     return 'free';
   end if;
   if not n.due then
@@ -1119,20 +1170,24 @@ declare
   grown_helpers integer := new.helper_seats - old.helper_seats;
   grown_gb integer := new.extra_storage_gb - old.extra_storage_gb;
   grew boolean := grown_buyers > 0 or grown_helpers > 0 or grown_gb > 0;
+  less boolean := grown_buyers < 0 or grown_helpers < 0 or grown_gb < 0 or old.plan_code is distinct from new.plan_code
+    or old.team_id is distinct from new.team_id or (old.revoked_at is null and new.revoked_at is not null);
 begin
   if new.team_id is null
      or not exists (select 1 from private.billing_expansion_spaces as e where e.team_id = new.team_id) then
     return null;
   end if;
   -- Money already gave its plan: nothing that goes wrong here may take it back. Each part stands
-  -- alone, and what the first one writes is what the sweep goes by when a later one did not work out.
+  -- alone, and what the first one writes is what the sweep goes by when a later one did not work out
+  -- or in time: `others` alone does not catch the time running out.
   begin
     -- The space before its settings, as `set_team_expansion` locks them.
     perform 1 from public.teams as tm where tm.id = new.team_id for no key update;
-    if grew then
-      update private.billing_expansion_spaces as e set grown = true where e.team_id = new.team_id;
+    if grew or less then
+      update private.billing_expansion_spaces as e set grown = e.grown or grew, shrunk = e.shrunk or less
+       where e.team_id = new.team_id;
     end if;
-  exception when others then
+  exception when query_canceled or others then
     raise warning 'expansion_plan_changed (grown) %: %', new.id, sqlerrm;
   end;
   begin
@@ -1162,17 +1217,17 @@ begin
       update private.billing_expansion_spaces as e
          set auto_buyers = 0, auto_helpers = 0, auto_storage_gb = 0 where e.team_id = new.team_id;
     end if;
-  exception when others then
+  exception when query_canceled or others then
     raise warning 'expansion_plan_changed (counts) %: %', new.id, sqlerrm;
   end;
   begin
     perform private.expansion_settle(new.team_id);
-  exception when others then
+  exception when query_canceled or others then
     raise warning 'expansion_plan_changed (needs) %: %', new.id, sqlerrm;
   end;
   begin
     perform private.expansion_trim(new.team_id);
-  exception when others then
+  exception when query_canceled or others then
     raise warning 'expansion_plan_changed (budget) %: %', new.id, sqlerrm;
   end;
   return null;
@@ -1287,7 +1342,12 @@ begin
     -- would be taken and give nothing.
     'paying', exists (
       select 1 from private.billing_invoices as i
-      where i.tariff_id = tariff.id and i.kind in ('plan', 'adjust') and i.status = 'processing'),
+      where i.tariff_id = tariff.id and i.kind in ('plan', 'adjust')
+        and (i.status = 'processing'
+          -- Or it is here and a person looks at it: the plan may still be given for it.
+          or (i.status = 'review' and i.given_at is null and i.attention is distinct from 'TERMS_CHANGED'
+            and (i.attention = 'STUCK' or exists (
+              select 1 from private.billing_payments as p where p.invoice_id = i.id and p.kept_cents > 0))))),
     -- Inside the budget: one payment for everything that waits for money now.
     'due', private.expansion_order(tariff, 'due'),
     -- With what the budget did not let through, when there is any.

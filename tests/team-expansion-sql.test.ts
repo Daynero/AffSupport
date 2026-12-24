@@ -189,7 +189,7 @@ describe('team auto-expansion: seats', () => {
     ]);
     await settings(t, (await month(8, 5, 50)) + 100_000);
     const days = await one<number>(
-      `select ends_on - (now() at time zone 'utc')::date as r from public.space_tariffs where team_id = $1`,
+      `select ends_on - private.kyiv_today() as r from public.space_tariffs where team_id = $1`,
       [t.id]
     );
     const { next } = await view(t);
@@ -465,40 +465,44 @@ describe('team auto-expansion: when money and people cross', () => {
     expect(await seatOf(t, extra.who)).toBe('helper');
   });
 
-  it('hands out later what a payment could not hand out at once, and to the same person', async () => {
-    const t = await full();
-    await settings(t, RICH);
-    const idle = await invite(t);
-    const here = await invite(t);
-    await knock(here);
-    await harness.db.exec(`
-      create function private.test_broken() returns trigger language plpgsql as $$ begin raise exception 'BROKEN'; end $$;
+  // The second: it did not work out in time. That one is not among `others` in the database.
+  it.each(['P0001', '57014'])(
+    'hands out later what a payment could not hand out at once, and to the same person (%s)',
+    async code => {
+      const t = await full();
+      await settings(t, RICH);
+      const idle = await invite(t);
+      const here = await invite(t);
+      await knock(here);
+      await harness.db.exec(`
+      create function private.test_broken() returns trigger language plpgsql as $$ begin raise exception 'BROKEN' using errcode = '${code}'; end $$;
       create trigger test_broken before update on private.billing_expansion_needs
         for each row execute function private.test_broken();
     `);
-    try {
-      await payDue(t);
-    } finally {
-      await harness.db.exec('drop function private.test_broken() cascade');
+      try {
+        await payDue(t);
+      } finally {
+        await harness.db.exec('drop function private.test_broken() cascade');
+      }
+      // The plan is given, counted and written down; only the seat has nobody on it yet.
+      expect((await view(t)).buyers.total).toBe(3);
+      expect((await view(t)).log).toContainEqual(
+        expect.objectContaining({ kind: 'plan', outcome: 'grown' })
+      );
+      expect(
+        await one<number>(
+          'select auto_buyers as r from private.billing_expansion_spaces where team_id = $1',
+          [t.id]
+        )
+      ).toBe(1);
+      expect((await seatNeeds(t)).map(n => n.state)).toEqual(['waiting', 'waiting']);
+      await sweep();
+      expect((await seatNeeds(t)).map(n => n.state)).toEqual(['waiting', 'done']);
+      expect(await failure(accept(idle))).toContain('SEAT_AWAITS_PAYMENT');
+      await accept(here);
+      expect(await seatOf(t, here.who)).toBe('buyer');
     }
-    // The plan is given, counted and written down; only the seat has nobody on it yet.
-    expect((await view(t)).buyers.total).toBe(3);
-    expect((await view(t)).log).toContainEqual(
-      expect.objectContaining({ kind: 'plan', outcome: 'grown' })
-    );
-    expect(
-      await one<number>(
-        'select auto_buyers as r from private.billing_expansion_spaces where team_id = $1',
-        [t.id]
-      )
-    ).toBe(1);
-    expect((await seatNeeds(t)).map(n => n.state)).toEqual(['waiting', 'waiting']);
-    await sweep();
-    expect((await seatNeeds(t)).map(n => n.state)).toEqual(['waiting', 'done']);
-    expect(await failure(accept(idle))).toContain('SEAT_AWAITS_PAYMENT');
-    await accept(here);
-    expect(await seatOf(t, here.who)).toBe('buyer');
-  });
+  );
 
   it('gives a paid seat to whoever came first, not to whoever was invited first', async () => {
     const t = await full();
@@ -548,9 +552,14 @@ describe('team auto-expansion: when money and people cross', () => {
     expect(await failure(accept(i))).toContain('SEAT_AWAITS_PAYMENT');
   });
 
-  it.each(['older', 'newer'])(
-    'never lets an unpaid invitation in on the paid seat of the same person’s %s one',
-    async which => {
+  it.each([
+    ['older', true],
+    ['newer', true],
+    ['older', false],
+    ['newer', false]
+  ])(
+    'never lets an unpaid invitation in on the paid seat of the same person’s %s one (still on: %s)',
+    async (which, on) => {
       const t = await full();
       await settings(t, RICH);
       const older = await invite(t);
@@ -564,10 +573,17 @@ describe('team auto-expansion: when money and people cross', () => {
       const [bought, unpaid] = which === 'older' ? [older, newer] : [newer, older];
       expect(await knock(bought)).toBe('waiting');
       await payDue(t);
+      if (!on) await settings(t, RICH, { on });
       expect(await failure(accept(unpaid))).toContain('SEAT_AWAITS_PAYMENT');
+      expect(await knock(unpaid)).toBe('waiting');
+      expect((await view(t)).due).toMatchObject({ addBuyers: 1 });
       await accept(bought);
       expect(await seatOf(t, older.who)).toBe('buyer');
-      expect((await view(t)).due).toBeNull();
+      // Whoever is in needs no second seat: the owner is not asked to pay for one.
+      expect(
+        await one('select state as r from public.team_invitations where id = $1', [unpaid.id])
+      ).toBe('revoked');
+      expect(await view(t)).toMatchObject({ due: null, buyers: { total: 3, used: 3, held: 0 } });
     }
   );
 
