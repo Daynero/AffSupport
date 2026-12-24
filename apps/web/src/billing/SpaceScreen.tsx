@@ -35,12 +35,16 @@ const GRACE_DAYS = 3;
 const STORAGE_PACKS = [10, 50, 200];
 const DAY_MS = 86_400_000;
 
+/** The day a moment falls on where plans are counted: a payment at 01:50 is of that night. */
+const kyivDay = (moment: Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(moment);
+
 /**
  * Days a space stays open after its plan, today included. Counted from the end itself: the
  * server's `daysLeft` stops at zero.
  */
 export function graceDays(endsOn: string, now = new Date()): number {
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(now);
+  const today = kyivDay(now);
   const past = Math.round((Date.parse(today) - Date.parse(endsOn)) / DAY_MS);
   return Math.min(GRACE_DAYS, Math.max(0, GRACE_DAYS + 1 - past));
 }
@@ -433,7 +437,10 @@ function Payments({ invoices, onGo }: { invoices: BillingInvoice[]; onGo: Go }) 
                 <>
                   {invoiceText(language, invoice)}
                   <span className="billing-quiet billing-under">
-                    {formatTariffDay((invoice.paidAt ?? invoice.createdAt).slice(0, 10), language)}
+                    {formatTariffDay(
+                      kyivDay(new Date(invoice.paidAt ?? invoice.createdAt)),
+                      language
+                    )}
                   </span>
                 </>
               }

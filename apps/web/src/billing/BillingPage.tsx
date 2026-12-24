@@ -16,8 +16,8 @@ import { PlanChooser } from './PlanChooser';
 import { billingRoute, parseBillingRoute, type BillingRoute } from './route';
 import { SpaceScreen, SpacesScreen, Unsettled } from './SpaceScreen';
 
-/** Another space is made in the lobby. */
-const NEW_SPACE = '/team?all=1';
+/** The lobby with the name already asked: the plan is paid, nothing is left to choose there. */
+const NEW_SPACE = '/team?new=1';
 
 /**
  * The space an order made on the pricing page is for, until the person says another: the plan that

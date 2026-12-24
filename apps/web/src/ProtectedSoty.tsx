@@ -108,7 +108,8 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
               </TeamProvider>
             </AgentLockProvider>
           </UpdateCenter>
-          <ProfileOnboarding />
+          {/* A person who came to pay pays first: the welcome waits for the next screen. */}
+          {!path.startsWith('/billing') && <ProfileOnboarding />}
         </ReleaseTesterGate>
         <NextChannelBadge />
       </PowerProvider>

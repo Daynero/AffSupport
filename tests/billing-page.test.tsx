@@ -131,7 +131,7 @@ describe('the first screen', () => {
     for (const spaces of [[], [paid]]) {
       open(fakeBilling(billingOverview({ spaces, waiting, maxSpaces: 5 })), '/billing');
       fireEvent.click(await screen.findByRole('button', { name: 'Створити простір' }));
-      expect(address()).toBe('/team?all=1');
+      expect(address()).toBe('/team?new=1');
       cleanup();
     }
   });

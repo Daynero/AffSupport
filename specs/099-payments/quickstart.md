@@ -23,7 +23,8 @@
    або `crypto`; `seen` і суми — з відповіді `billing_quote`, інакше буде `PRICE_CHANGED`.
 6. Подія: `POST /functions/v1/billing-webhook/sandbox` (для крипти — `/sandbox_crypto`) з підписом
    `signWebhook` із `supabase/functions/_shared/billing-provider.ts`; формат тіла — `readSandboxBody` там само.
-7. Дивитись: `npm run -s analytics:beta -- billing --period 24h --json`, далі
+7. Дивитись: `npm run -s analytics -- billing --period 7d --json` з `ANALYTICS_DATABASE_URL` бази бети та
+   `ANALYTICS_DB_NO_SSL=1` (без них команда читає не бету; `24h` вона не знає), далі
    `billing <invoice-id> --json`.
 
 Адміністраторові: `admin_list_billing_invoices` (чекають людину), `admin_list_billing_orphans` (гроші
