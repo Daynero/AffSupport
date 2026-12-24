@@ -23,7 +23,7 @@ node scripts/render-launcher.mjs \
   "$generated_source" \
   "FINDER_SERVICE_NAME=$service_name" \
   "FINDER_MENU_SUFFIX=$menu_suffix"
-swiftc "$generated_source" \
+swiftc "$generated_source" packaging/FolderProvider/Core/OurPlace.swift \
   -o "$executable" \
   -target "$swift_target" \
   -module-name SotyFinderExtension \

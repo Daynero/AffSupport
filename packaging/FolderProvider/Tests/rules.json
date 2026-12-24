@@ -4948,5 +4948,22 @@
       }
     ],
     "tests": ["a file of a catalogue opens its page, and only in a space that has its folder here"]
+  },
+  {
+    "rule": "The Finder actions of Soty are silent in its own folders only",
+    "file": "OurPlace.swift",
+    "edits": [
+      {
+        "find": "library == \"Library\" && inside.0 == \"CloudStorage\" && isOurs(inside.1)",
+        "replace": "library == \"Library\" && inside.0 == \"CloudStorage\""
+      }
+    ],
+    "tests": ["the Finder actions of Soty know its own folders"]
+  },
+  {
+    "rule": "The Finder actions of Soty are silent in the folders of beta too",
+    "file": "OurPlace.swift",
+    "edits": [{ "find": "\"SotyBeta-\", ", "replace": "" }],
+    "tests": ["the Finder actions of Soty know its own folders"]
   }
 ]
