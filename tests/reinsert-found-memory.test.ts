@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REINSERT_PROMPT_VERSION, type FoundInserts } from '@video-compressor/shared';
 import {
   forgetFound,
+  forgetPaid,
   FOUND_MEMORY_MAX,
   FOUND_MEMORY_MAX_CHARS,
   foundKnown,
+  PAID_MEMORY_MAX,
   recalledFound,
   rememberFound,
+  rememberPaid,
   resetFoundMemory
 } from '../apps/web/src/inserts/reinsert/foundMemory';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
@@ -178,5 +181,37 @@ describe('the memory of a search', () => {
     expect(foundKnown(TEAM, 'video')).toBe(false);
     rememberFound(TEAM, 'other', 'c1', big);
     expect(foundKnown(TEAM, 'other')).toBe(false);
+  });
+});
+
+describe('the memory of a paid answer', () => {
+  it('a search that was paid for and did not end shows no price, also after a reload', () => {
+    rememberPaid(TEAM, 'video', 'c1');
+    expect(foundKnown(TEAM, 'video')).toBe(true);
+    // What was found is not known: the video is read again.
+    expect(recalledFound(TEAM, 'video', 'c1')).toBeNull();
+    resetFoundMemory();
+    expect(foundKnown(TEAM, 'video')).toBe(true);
+    expect(foundKnown(TEAM, 'another')).toBe(false);
+    setPrivateCacheScope(OTHER, 'owner');
+    expect(foundKnown(TEAM, 'video')).toBe(false);
+  });
+
+  it('is dropped for another content, and stays for the one it is of', () => {
+    rememberPaid(TEAM, 'video', 'c1');
+    forgetPaid(TEAM, 'video', 'c1');
+    expect(foundKnown(TEAM, 'video')).toBe(true);
+    forgetPaid(TEAM, 'video', 'c2');
+    expect(foundKnown(TEAM, 'video')).toBe(false);
+    rememberPaid(TEAM, 'video', 'c1');
+    forgetPaid(TEAM, 'video');
+    expect(foundKnown(TEAM, 'video')).toBe(false);
+  });
+
+  it('keeps so many and no more, the oldest goes first', () => {
+    for (let at = 0; at <= PAID_MEMORY_MAX; at += 1) rememberPaid(TEAM, `video-${at}`, 'c1');
+    expect(foundKnown(TEAM, 'video-0')).toBe(false);
+    expect(foundKnown(TEAM, 'video-1')).toBe(true);
+    expect(foundKnown(TEAM, `video-${PAID_MEMORY_MAX}`)).toBe(true);
   });
 });

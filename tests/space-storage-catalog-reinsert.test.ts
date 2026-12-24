@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 import {
   acceptCatalogReinsert,
+  cancelCatalogVideoSwap,
   catalogReinsertRoute,
   CATALOG_REINSERT_ROUTES,
   parseCatalogReinsertAccept,
@@ -11,10 +12,12 @@ import {
   parseCatalogReinsertRegister,
   parseCatalogReinsertVideos,
   parseCatalogVideoSwap,
+  parseCatalogVideoSwapCancel,
   parseCatalogVideoSwapped,
   readCatalogReinserts,
   registerCatalogReinsert,
   swapCatalogVideo,
+  undoCatalogReinsert,
   type CatalogReinsertDeps
 } from '../supabase/functions/space-storage/catalog-reinsert';
 import { spaceStorageRouteMatch } from '../supabase/functions/space-storage/handler';
@@ -209,7 +212,8 @@ describe('routes', () => {
           videoMaterialId: VIDEO,
           blocker: null,
           catalogs: [{ catalogId: CATALOG, lane: 'publication', blocker: 'updating', swap: null }],
-          candidate: { ...candidate, createdAt: '2026-12-20T01:56:03.238Z' }
+          candidate: { ...candidate, createdAt: '2026-12-20T01:56:03.238Z', undone: false },
+          undo: null
         }
       ],
       swap: false
@@ -220,7 +224,7 @@ describe('routes', () => {
   it('reads an answer it does not know as INVALID_RESPONSE, never passes it on', () => {
     const video = { videoMaterialId: VIDEO, blocker: null, catalogs: [], candidate: null };
     expect(parseCatalogReinsertVideos({ videos: [video] })).toEqual({
-      videos: [video],
+      videos: [{ ...video, undo: null }],
       swap: false
     });
     for (const bad of [
@@ -488,8 +492,15 @@ describe('routes', () => {
     expect(withRecord.swap).toBe(true);
     expect(withRecord.videos[0]!.catalogs[0]!.swap).toEqual({
       ...record,
-      acceptedAt: '2026-12-20T01:56:03.238Z'
+      acceptedAt: '2026-12-20T01:56:03.238Z',
+      cancelable: false
     });
+    // Only an explicit yes lets the page offer the cancel.
+    const cancelable = (value: unknown) =>
+      read({ videos: [entry({ ...record, cancelable: value })], swap: true }).videos[0]!
+        .catalogs[0]!.swap!.cancelable;
+    expect(cancelable(true)).toBe(true);
+    expect(cancelable('yes')).toBe(false);
     expect(
       read({
         videos: [entry({ ...record, fromMaterialId: null, fromName: null, state: 'lapsed' })],
@@ -514,6 +525,80 @@ describe('routes', () => {
       expect(() => read({ videos: [entry(bad)], swap: true }), JSON.stringify(bad)).toThrow(
         'INVALID_RESPONSE'
       );
+  });
+
+  it('reads the way back of a video, strictly when it is there', () => {
+    const video = { videoMaterialId: VIDEO, blocker: null, catalogs: [], candidate: null };
+    const read = (value: object) =>
+      parseCatalogReinsertVideos({ videos: [{ ...video, ...value }] }).videos[0]!;
+    const undo = { candidateId: CANDIDATE, acceptedAt: '2026-12-20T01:56:03.238788+00:00' };
+    expect(read({ undo }).undo).toEqual({ ...undo, acceptedAt: '2026-12-20T01:56:03.238Z' });
+    expect(read({ undo: null }).undo).toBeNull();
+    expect(read({}).undo).toBeNull();
+    expect(read({ candidate: { ...candidate, undone: true } }).candidate!.undone).toBe(true);
+    for (const bad of [
+      'undo',
+      { ...undo, candidateId: 'x' },
+      { candidateId: CANDIDATE },
+      { ...undo, acceptedAt: 'yesterday' }
+    ])
+      expect(() => read({ undo: bad }), JSON.stringify(bad)).toThrow('INVALID_RESPONSE');
+  });
+
+  it('undoes through the database with the acting person, and answers as accept does', async () => {
+    const accepted = { state: 'accepted', lanes: [{ catalogId: CATALOG, lane: 'round' }] };
+    const db = fakeDatabase(() => accepted);
+    const body = { teamId: TEAM, candidateId: CANDIDATE, previousName: 'Clip (inserts).mp4' };
+    await expect(catalogReinsertRoute('/catalog-reinsert/undo', body, db.deps)).resolves.toEqual(
+      accepted
+    );
+    expect(db.permissions).toEqual(['process']);
+    expect(db.calls).toEqual([
+      {
+        name: 'service_undo_catalog_reinsert',
+        args: {
+          p_team: TEAM,
+          p_actor: ACTOR,
+          p_candidate: CANDIDATE,
+          p_previous_name: 'Clip (inserts).mp4'
+        }
+      }
+    ]);
+    const blocked = {
+      state: 'blocked',
+      blockers: [{ catalogId: CATALOG, blocker: 'publication' }]
+    };
+    await expect(undoCatalogReinsert(body, fakeDatabase(() => blocked).deps)).resolves.toEqual(
+      blocked
+    );
+  });
+
+  it('cancels a swap through the database, and answers as the swap does', async () => {
+    const body = { teamId: TEAM, catalogId: CATALOG, swapId: CANDIDATE };
+    expect(parseCatalogVideoSwapCancel(body)).toEqual(body);
+    for (const bad of [
+      null,
+      { ...body, swapId: 'x' },
+      { ...body, catalogId: undefined },
+      { ...body, extra: true }
+    ])
+      expect(() => parseCatalogVideoSwapCancel(bad), JSON.stringify(bad)).toThrow('INVALID_INPUT');
+    const db = fakeDatabase(() => ({ state: 'accepted', lane: 'round' }));
+    await expect(
+      catalogReinsertRoute('/catalog-reinsert/swap-cancel', body, db.deps)
+    ).resolves.toEqual({ state: 'accepted', lane: 'round' });
+    expect(db.permissions).toEqual(['process']);
+    expect(db.calls).toEqual([
+      {
+        name: 'service_cancel_catalog_video_swap',
+        args: { p_team: TEAM, p_actor: ACTOR, p_catalog: CATALOG, p_swap: CANDIDATE }
+      }
+    ]);
+    const held = fakeDatabase(() => ({ state: 'blocked', blocker: 'updating' }));
+    await expect(cancelCatalogVideoSwap(body, held.deps)).resolves.toEqual({
+      state: 'blocked',
+      blocker: 'updating'
+    });
   });
 
   it('answers decline only as declined', async () => {

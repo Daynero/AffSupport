@@ -75,6 +75,8 @@ const target = (catalogId = CATALOG): Target => ({
 /** Where the server stands with each catalog's swap from OLD to NEW, and what holds it. */
 let server: Record<string, 'before' | CatalogVideoSwap['state']>;
 let held: Record<string, CatalogReinsertVideo['catalogs'][number]['blocker']>;
+/** The server says the swap under way can be taken back. */
+let cancelable = false;
 
 function says(videoId: string): CatalogReinsertVideo {
   const catalogs: CatalogReinsertVideo['catalogs'] = [];
@@ -94,7 +96,8 @@ function says(videoId: string): CatalogReinsertVideo {
           fromMaterialId: OLD,
           fromName: 'TR 7.mp4',
           toMaterialId: NEW,
-          acceptedAt: '2026-12-20T10:00:00.000Z'
+          acceptedAt: '2026-12-20T10:00:00.000Z',
+          ...(cancelable && state === 'accepted' ? { cancelable: true } : {})
         }
       });
   }
@@ -106,6 +109,7 @@ let swap: MockInstance<typeof catalogReinsertApi.swap>;
 beforeEach(() => {
   server = { [CATALOG]: 'before', [OTHER]: 'before' };
   held = {};
+  cancelable = false;
   localStorage.setItem('language', 'en');
   setPrivateCacheScope(ACTOR, 'owner');
   rememberSpaceBackend(TEAM, 'r2');
@@ -264,6 +268,49 @@ describe('the window in «Swap video»', () => {
     await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
     expect(screen.queryByRole('button', { name: 'Replace' })).toBeNull();
     expect(swap).not.toHaveBeenCalled();
+  });
+
+  it('«Cancel» takes back a swap under way: the catalog can be swapped again, told once', async () => {
+    cancelable = true;
+    const cancel = vi.spyOn(catalogReinsertApi, 'cancelSwap').mockImplementation(async () => {
+      server[CATALOG] = 'before';
+      return { state: 'accepted', lane: 'round' };
+    });
+    const onChanged = vi.fn<Changed>();
+    open(undefined, { onChanged });
+    await userEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(cancel).toHaveBeenCalledWith(TEAM, CATALOG, '88400000-0000-4000-8000-0000000000d1');
+    await screen.findByRole('button', { name: 'Replace' });
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(onChanged.mock.calls).toEqual([
+      [{ catalogId: CATALOG, state: 'replacing' }],
+      [{ catalogId: CATALOG, state: 'returned' }]
+    ]);
+  });
+
+  it('a «Cancel» that is held or refused says why, and the swap goes on', async () => {
+    cancelable = true;
+    server[CATALOG] = 'accepted';
+    const cancel = vi
+      .spyOn(catalogReinsertApi, 'cancelSwap')
+      .mockResolvedValueOnce({ state: 'blocked', blocker: 'publication' })
+      .mockRejectedValueOnce(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true));
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(foot().textContent).toContain('Publishing'));
+    expect(foot().textContent).toContain('Replacing');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByRole('alert');
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(foot().textContent).toContain('Replacing');
+  });
+
+  it('a swap the server cannot take back has no «Cancel»', async () => {
+    server[CATALOG] = 'accepted';
+    open();
+    await waitFor(() => expect(foot().textContent?.trim()).toBe('Replacing'));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
   it('a held catalog has its word where the action would be', async () => {
