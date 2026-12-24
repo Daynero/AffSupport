@@ -46,7 +46,6 @@ export interface UseLandingViewport {
   zoomOut: () => void;
   resetZoom: () => void;
   toggleFullscreen: () => void;
-  resetScroll: () => void;
   canvasHandlers: {
     onPointerDown: (event: PointerEvent<HTMLElement>) => void;
     onPointerMove: (event: PointerEvent<HTMLElement>) => void;
@@ -203,10 +202,6 @@ export function useLandingViewport({
     canvasRef.current?.classList.remove('is-panning');
   };
 
-  const resetScroll = useCallback(() => {
-    requestAnimationFrame(() => canvasRef.current?.scrollTo?.({ top: 0, left: 0 }));
-  }, [canvasRef]);
-
   return {
     scale,
     zoomMode,
@@ -218,7 +213,6 @@ export function useLandingViewport({
     zoomOut,
     resetZoom,
     toggleFullscreen,
-    resetScroll,
     canvasHandlers: {
       onPointerDown,
       onPointerMove,

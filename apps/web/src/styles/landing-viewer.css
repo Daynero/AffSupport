@@ -728,11 +728,42 @@
   user-select: none;
 }
 
+/* The landing and, for a moment, the one before it, in one cell. The new page fades in over the
+   old one, and only then the old one goes: halfway through nothing shows between them. */
+.lv-pages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+/* A picture that is long in coming: the page being left dims, but not on an ordinary step. */
+.lv-pages.is-waiting {
+  opacity: 0.45;
+  transition-delay: var(--motion-slow);
+}
+
+.lv-page {
+  position: relative;
+  grid-area: 1 / 1;
+  min-width: 0;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade);
+}
+
+/* The first animation stays in the list, so a page overtaken halfway finishes coming in. */
+.lv-page.is-leaving {
+  pointer-events: none;
+  animation:
+    ui-fade-in var(--motion-base) var(--ease-fade),
+    ui-fade-out var(--motion-fast) var(--ease-fade) var(--motion-base) forwards;
+}
+
+/* Dark until the picture is painted: a white sheet here was a flash. */
 .lv-stage {
   position: relative;
   margin: 0 auto;
   border-radius: var(--radius-sm);
-  background: var(--color-paper);
+  background: var(--color-neutral-surface-muted);
   box-shadow: var(--shadow-stage);
 }
 

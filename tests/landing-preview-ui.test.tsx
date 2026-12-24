@@ -2,7 +2,7 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { LandingPreviewState } from '../packages/shared/src/types.js';
 
@@ -218,5 +218,78 @@ describe('landing preview viewer', () => {
     expect(css).not.toMatch(/\.lv-tip::after\s*{[\s\S]*?transition:[^;]*\b1s\b/);
     expect(css).toContain('.lv-tip:hover:not(:focus)::after');
     expect(css).toContain('.lv-tip:active::after');
+  });
+
+  it('opens a landing at its beginning and brings the grid back where it was left', async () => {
+    render(<LandingPreviewPage />);
+    expect(await screen.findByRole('img', { name: 'Acme' })).toBeTruthy();
+    const canvas = document.querySelector<HTMLElement>('.lv-canvas')!;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Grid' }));
+    canvas.scrollTop = 640;
+    fireEvent.scroll(canvas);
+    await userEvent.click(document.querySelectorAll('.lv-tile')[1]);
+    expect(canvas.scrollTop).toBe(0);
+    expect(await screen.findByRole('img', { name: 'Summer offer' })).toBeTruthy();
+
+    // Reading the page is not a place in the grid.
+    canvas.scrollTop = 900;
+    fireEvent.scroll(canvas);
+    await userEvent.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(canvas.scrollTop).toBe(640);
+  });
+
+  it('keeps the page on the stage until the next one can be painted, then crossfades', async () => {
+    const waiting: Array<{ src: string; show: () => void }> = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        src = '';
+        decode() {
+          return new Promise<void>(show => waiting.push({ src: this.src, show }));
+        }
+      }
+    );
+    // A browser: pages leave when their animation says so.
+    const animated = Object.assign(HTMLElement.prototype, { getAnimations: () => [] });
+    try {
+      render(<LandingPreviewPage />);
+      // Before the first picture the stage is a dark place, not a white sheet.
+      await vi.waitFor(() => expect(waiting).toHaveLength(1));
+      expect(document.querySelector('.lv-page > .lv-stage.is-skeleton')).toBeTruthy();
+      await act(async () => waiting[0].show());
+      expect(screen.getByRole('img', { name: 'Acme' })).toBeTruthy();
+
+      const canvas = document.querySelector<HTMLElement>('.lv-canvas')!;
+      canvas.scrollTop = 300;
+      await userEvent.click(screen.getAllByRole('button', { name: 'Next landing' })[0]);
+      await vi.waitFor(() => expect(waiting).toHaveLength(2));
+      expect(waiting[1].src).toContain('landing-b');
+      expect(screen.getByRole('img', { name: 'Acme' })).toBeTruthy();
+      expect(screen.queryByRole('img', { name: 'Summer offer' })).toBeNull();
+      expect(canvas.scrollTop).toBe(300);
+
+      await act(async () => waiting[1].show());
+      expect(screen.getByRole('img', { name: 'Summer offer' })).toBeTruthy();
+      expect(canvas.scrollTop).toBe(0);
+      // The old page is still under the new one, and stands where it was being read.
+      const old = [...document.querySelectorAll<HTMLElement>('.lv-page.is-leaving')].at(-1)!;
+      expect(old.querySelector('img')?.src).toContain('landing-a');
+      expect(old.style.transform).toBe('translate(0px, -300px)');
+      expect(old.getAttribute('aria-hidden')).toBe('true');
+
+      for (const page of document.querySelectorAll('.lv-page.is-leaving')) {
+        fireEvent(
+          page,
+          Object.assign(new Event('animationend', { bubbles: true }), {
+            animationName: 'ui-fade-out'
+          })
+        );
+      }
+      expect(document.querySelectorAll('.lv-page')).toHaveLength(1);
+      expect(screen.getByRole('img', { name: 'Summer offer' })).toBeTruthy();
+    } finally {
+      delete (animated as { getAnimations?: unknown }).getAnimations;
+    }
   });
 });
