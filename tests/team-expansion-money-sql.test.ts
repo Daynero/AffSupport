@@ -13,6 +13,9 @@ import {
   member,
   month,
   one,
+  onItsWay,
+  paid,
+  pay,
   payDue,
   person,
   settings,
@@ -113,6 +116,33 @@ describe('team auto-expansion: the letter to the owner', () => {
     expect(await letters(t)).toEqual([{ state: 'pending' }]);
   });
 
+  it('goes the same day after one that was dropped, and the next day after one the mail refused', async () => {
+    const t = await full();
+    await settings(t, RICH);
+    await knock(await invite(t));
+    await payDue(t);
+    // Paid before the worker came: nothing to say.
+    expect(await claimed()).not.toContain(t.id);
+    expect(await letters(t)).toEqual([{ state: 'superseded' }]);
+    await knock(await invite(t));
+    expect(await letters(t)).toEqual([{ state: 'pending' }]);
+    expect(await claimed()).toContain(t.id);
+
+    const mine = `kind = 'expansion' and tariff_id in (select id from public.space_tariffs where team_id = $1)`;
+    await harness.root(
+      `update public.space_tariff_notices set state = 'failed', attempts = 3 where ${mine}`,
+      [t.id]
+    );
+    await harness.root('select private.expansion_sweep()');
+    expect(await letters(t)).toEqual([{ state: 'failed' }]);
+    await harness.root(
+      `update public.space_tariff_notices set period_end = period_end - 1 where ${mine}`,
+      [t.id]
+    );
+    await harness.root('select private.expansion_sweep()');
+    expect(await letters(t)).toEqual([{ state: 'failed' }, { state: 'pending' }]);
+  });
+
   it('is not sent once it is paid, turned off, or a day old', async () => {
     const waiting = async () => {
       const t = await full();
@@ -136,6 +166,24 @@ describe('team auto-expansion: the letter to the owner', () => {
       expect(sent).not.toContain(t.id);
       expect(await letters(t)).toEqual([{ state: 'superseded' }]);
     }
+  });
+});
+
+describe('team auto-expansion: money on its way', () => {
+  it('is said to the owner until it is here, and pays for what it was sent for', async () => {
+    const t = await full();
+    await settings(t, RICH);
+    const i = await invite(t);
+    await knock(i);
+    const due = (await view(t)).due!;
+    const invoice = await pay(t.owner.id, t.id, 'adjust', due, due.amountCents);
+    expect((await view(t)).paying).toBe(false);
+    await onItsWay(invoice);
+    // The seat still waits, so the order is there; the screen has no button for it now.
+    expect(await view(t)).toMatchObject({ paying: true, due: { addBuyers: 1 } });
+    expect(await paid(invoice, due.amountCents)).toBe('paid');
+    expect(await view(t)).toMatchObject({ paying: false, due: null });
+    await accept(i);
   });
 });
 

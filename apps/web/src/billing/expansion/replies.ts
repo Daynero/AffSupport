@@ -75,6 +75,8 @@ export interface TeamExpansion {
   buyers: SeatCount;
   helpers: SeatCount;
   space: { capacityBytes: number; usedBytes: number; heldBytes: number };
+  /** A payment for this plan is on its way: nothing more is paid for until it is settled. */
+  paying: boolean;
   /** Inside the budget and waiting for money. */
   due: ExpansionOrder | null;
   /** The same with what only the owner can let through. */
@@ -254,6 +256,7 @@ export function parseTeamExpansion(value: unknown): TeamExpansion | null {
     buyers,
     helpers,
     space: { capacityBytes, usedBytes, heldBytes: size(space.heldBytes) ?? 0 },
+    paying: value.paying === true,
     due: parseOrder(value.due),
     asked: parseOrder(value.asked),
     needs: some(value.needs, parseNeed),

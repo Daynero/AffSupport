@@ -278,6 +278,26 @@ describe('paying for it', () => {
     );
   });
 
+  it('offers no second payment while the first one is on its way', async () => {
+    const { onGo } = show(
+      fake({
+        ...beyond,
+        paying: true,
+        due: order(),
+        needs: [
+          need(),
+          need({ id: 'need-2', state: 'refused', reason: 'over_budget' }),
+          // Nobody came by this invitation yet: it is not in the sum, so it is not in the list.
+          need({ id: 'need-3', due: false, who: 'Ніхто' })
+        ]
+      })
+    );
+    expect(await screen.findAllByText('Гроші йдуть')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /платити/ })).toBeNull();
+    expect(screen.queryByText('Ніхто')).toBeNull();
+    expect(onGo).not.toHaveBeenCalled();
+  });
+
   it('only raises the budget for a seat nobody was invited to yet', async () => {
     const client = fake({
       ...beyond,

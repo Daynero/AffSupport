@@ -55,6 +55,8 @@ function Pay({
   if (order.reason !== null)
     return <p className="billing-warning">{t(refusalKey(order.reason as BillingRefusal))}</p>;
   if (order.over === 'plan_limit') return <p className="billing-warning">{w('planLimit')}</p>;
+  // The money that is on its way changes the terms: a second payment would give nothing.
+  if (view.paying && amount) return <p className="billing-quiet">{t('billingStatusProcessing')}</p>;
   if (amount === null || (order.over ? budget === null : amount === 0)) return null;
   const sum = money(language, amount);
   return (
@@ -81,7 +83,7 @@ export function Decisions({
   const w = useExpansionWords();
   const { asked, due } = view;
   const refused = view.needs.filter(need => need.state === 'refused');
-  const waiting = view.needs.filter(need => need.state === 'waiting');
+  const waiting = view.needs.filter(need => need.state === 'waiting' && need.due);
   const beyond = asked?.budgetCents ? asked.budgetCents - view.budgetCents : 0;
   // One thing to press first: while there is a decision to take, paying for the rest stands back.
   const raises =

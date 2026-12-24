@@ -754,7 +754,13 @@ begin
       if invitation.pending and private.expansion_unpaid(invitation.id) then
         perform private.expansion_settle(new.team_id);
         if private.expansion_unpaid(invitation.id) then
-          raise exception 'SEAT_AWAITS_PAYMENT' using errcode = '22023';
+          -- Where no addition can be bought now (other terms are bought ahead, the switch is off) the
+          -- owner has nothing to pay, so whoever came is not told to wait for a payment.
+          if coalesce((select s.expansion_enabled from private.billing_settings as s where s.id), false)
+             and private.billing_is_open() and (private.expansion_tariff(new.team_id)).id is not null then
+            raise exception 'SEAT_AWAITS_PAYMENT' using errcode = '22023';
+          end if;
+          raise exception 'SEATS_FULL' using errcode = '22023';
         end if;
       end if;
       if open_seats and invitation.pending is not true
@@ -1261,6 +1267,11 @@ begin
       'capacityBytes', private.space_capacity_bytes(p_team)::text,
       'usedBytes', private.space_used_bytes(p_team)::text,
       'heldBytes', (private.space_reserved_bytes(p_team) + private.expansion_kept(p_team))::text),
+    -- Money for this plan is on its way: it changes the terms, so a second payment made meanwhile
+    -- would be taken and give nothing.
+    'paying', exists (
+      select 1 from private.billing_invoices as i
+      where i.tariff_id = tariff.id and i.kind in ('plan', 'adjust') and i.status = 'processing'),
     -- Inside the budget: one payment for everything that waits for money now.
     'due', private.expansion_order(tariff, 'due'),
     -- With what the budget did not let through, when there is any.

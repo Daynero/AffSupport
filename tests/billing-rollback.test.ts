@@ -271,6 +271,24 @@ describe('rolling 099 back', () => {
       ])
     );
     expect(await back()).not.toBeNull();
+    // An invitation nobody paid a seat for would take a paid one without this feature.
+    const grown = await snapshot();
+    await harness.root(
+      `with sent as (
+         insert into public.team_invitations (team_id, target_email, initial_role, accept_token_hash, inviter_id, expires_at)
+         select t.team_id, 'waits@rollback.test', 'editor', decode(repeat('ab', 32), 'hex'), $1, now() + interval '7 days'
+           from public.space_tariffs as t where t.id = $2 returning id, team_id)
+       insert into private.billing_expansion_needs (team_id, resource, seat_kind, invitation_id, actor_id, operation_key)
+       select team_id, 'seat', 'buyer', id, $1, 'invitation:' || id::text from sent`,
+      [OWNER, TARIFF]
+    );
+    expect(await back(EXPANSION_ROLLBACK)).toMatch(
+      /EXPANSION_ROLLBACK_REFUSED: 1 invitations wait for a seat to be paid for/
+    );
+    expect(changes(grown, await snapshot())).toEqual([]);
+    await harness.root(
+      `delete from public.team_invitations where target_email = 'waits@rollback.test'`
+    );
     expect(await back(EXPANSION_ROLLBACK)).toBeNull();
     expect(changes(under, await snapshot())).toEqual([]);
     const both = changes(ahead, await snapshot()).map(change => change.split('\n')[0]!);

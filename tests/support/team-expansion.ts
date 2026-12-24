@@ -52,6 +52,7 @@ export interface View {
   next: { buyerCents: number; helperCents: number; storageCents: number };
   buyers: { total: number; used: number; held: number };
   helpers: { total: number; used: number; held: number };
+  paying: boolean;
   due: Order | null;
   asked: Order | null;
   needs: { id: string; resource: string; state: string; reason: string | null; due: boolean }[];
@@ -99,6 +100,12 @@ export const paid = async (invoice: string, cents: number) =>
     )
   ).outcome;
 
+/** The person has paid; the provider waits for the money itself, as with a coin. */
+export const onItsWay = (invoice: string) =>
+  one(
+    `select public.service_billing_apply_event('sandbox', $1, 'pending', $2, null, null, null, now(), null) as r`,
+    [`evt-${(seq += 1)}`, invoice]
+  );
 /** All of the money of an invoice went back. */
 export const refunded = async (invoice: string, cents: number) =>
   (

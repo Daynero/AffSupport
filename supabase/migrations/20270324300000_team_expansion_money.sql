@@ -23,6 +23,20 @@ alter table public.space_tariff_notices add constraint space_tariff_notices_kind
   'warn_3d', 'warn_1d', 'grace', 'blocked', 'granted', 'renewed', 'member_nudge', 'expansion'
 ));
 
+-- The last letter never went out: its reason was gone for a while, or the mail was refused.
+create function private.expansion_unsent(p_team uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select n.state in ('superseded', 'failed') from public.space_tariff_notices as n
+    where n.tariff_id = (private.expansion_tariff(p_team)).id and n.kind = 'expansion'
+    order by n.period_end desc limit 1), false);
+$$;
+
 create function private.expansion_asks_owner(p_team uuid, p_untold boolean default false)
 returns boolean
 language sql
@@ -36,7 +50,7 @@ as $$
                 join public.teams as tm on tm.id = n.team_id
                 -- Not about the owner's own file; an invitation is due because the person came.
                 where (n.invitation_id is not null or n.actor_id is distinct from tm.owner_id)
-                  and not (p_untold and n.told));
+                  and not (p_untold and n.told and not private.expansion_unsent(p_team)));
 $$;
 
 do $due$
@@ -75,8 +89,12 @@ begin
   if found then
     insert into public.space_tariff_notices (tariff_id, kind, period_end)
     values (tariff, 'expansion', private.kyiv_today())
-    on conflict (tariff_id, kind, period_end) do nothing;
-    -- There was one today already: whoever asked since is in tomorrow's, if they still wait.
+    on conflict (tariff_id, kind, period_end) do update
+      set state = 'pending', attempts = 0, lease_until = null, updated_at = clock_timestamp()
+      -- Today's was dropped, for nobody waited then: it goes now. One the mail refused three times
+      -- is tried again tomorrow.
+      where space_tariff_notices.state = 'superseded';
+    -- One goes, or went, today already: whoever asked since is in tomorrow's, if they still wait.
     if found then
       update private.billing_expansion_needs as x set told = true
        where x.id in (select n.id from private.expansion_live(p_team, 'asked') as n) and not x.told;

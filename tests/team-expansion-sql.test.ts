@@ -525,4 +525,15 @@ describe('team auto-expansion: when money and people cross', () => {
     expect(await failure(accept(waits))).toContain('SEATS_FULL');
     expect(await seatOf(t, waits.who)).toBeUndefined();
   });
+
+  it('does not send anybody to wait for a payment the owner cannot make', async () => {
+    // Both buyers' seats are taken and a helper's is free: the space itself is not full.
+    const t = await full(1);
+    await settings(t, RICH);
+    const i = await invite(t);
+    expect(await failure(accept(i))).toContain('SEAT_AWAITS_PAYMENT');
+    await harness.root('update private.billing_settings set expansion_enabled = false');
+    expect(await failure(accept(i))).toContain('SEATS_FULL');
+    expect(await seatOf(t, i.who)).toBeUndefined();
+  });
 });
