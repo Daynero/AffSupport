@@ -7,8 +7,8 @@ import type { WhatsNewRootProps } from './WhatsNewRoot';
 const fetchRoot = () => import('./WhatsNewRoot');
 
 /**
- * Waits for the page to settle, or for a press, and fetches the news' code. A fetch of its own
- * accord that failed is left alone; a press asks again, and then the page's own recovery may help.
+ * Fetches the news' code at once: news that come late would cover what the person is doing. A
+ * fetch of its own accord that failed is left alone; a press asks again, and then the page's own recovery may help.
  */
 export function WhatsNewBoot() {
   const [Root, setRoot] = useState<ComponentType<WhatsNewRootProps> | null>(null);
@@ -25,11 +25,8 @@ export function WhatsNewBoot() {
       setAsked(press);
       load(fetchRoot());
     });
-    const settled = window.setTimeout(() => load(quietImport(fetchRoot)), 1_000);
-    return () => {
-      answerNews(null);
-      window.clearTimeout(settled);
-    };
+    load(quietImport(fetchRoot));
+    return () => answerNews(null);
   }, []);
 
   return Root && <Root asked={asked} onAnswered={() => setAsked(null)} />;

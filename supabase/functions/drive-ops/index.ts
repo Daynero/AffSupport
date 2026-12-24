@@ -157,6 +157,7 @@ import {
   assertSpaceCatalogRequest,
   spaceCatalogCreatives,
   spaceCatalogDeps,
+  spaceCatalogRpc,
   spaceCatalogRequest,
   spaceCatalogScheduled,
   spaceCatalogVariations
@@ -3014,8 +3015,7 @@ async function createSpaceProductCatalog(
     throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED');
   const feeds = catalogFeedStoreFromEnv(key => Deno.env.get(key));
   if (!feeds) throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
-  const rpc = (name: string, parameters: Record<string, unknown>) =>
-    rpcValue(configured.service, name, parameters);
+  const rpc = spaceCatalogRpc(configured.service, mappedRpcError);
   const binding: SpaceVariantBinding = { setId: null };
   const space = spaceCatalogDeps({
     rpc,
@@ -3249,8 +3249,7 @@ function spaceLaunchCatalogExecution(
 ): Parameters<typeof executeLaunchCatalog>[0] {
   const feeds = catalogFeedStoreFromEnv(key => Deno.env.get(key));
   if (!feeds) throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
-  const rpc = (name: string, parameters: Record<string, unknown>) =>
-    rpcValue(configured.service, name, parameters);
+  const rpc = spaceCatalogRpc(configured.service, mappedRpcError);
   const binding: SpaceVariantBinding = { setId: null };
   const space = spaceCatalogDeps({
     rpc,

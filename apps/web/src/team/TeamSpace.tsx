@@ -16,6 +16,7 @@ import { configuredTeamDirectAddMode } from '../lib/config';
 import { readRememberedSpaceId, useTeam } from './TeamContext';
 import { readDriveAuthorization, type DriveAuthorizationTarget } from './drive/authorizationReturn';
 import { SpaceLobby } from './lobby/SpaceLobby';
+import { InvitationList } from './lobby/InvitationList';
 import { SpaceRemovalDialog, type SpaceRemovalClient } from './lobby/SpaceRemovalDialog';
 import {
   buildTeamRoute,
@@ -436,6 +437,7 @@ export function TeamSpace({
       <SpaceAccessContext.Provider value={authPresent && !authIsAdmin ? spaceAccess : null}>
         <ToastProvider>
           <MembershipLostNotice />
+          <RightsNarrowedNotice />
           <TariffToastNotice />
           <PromoFlashNotice />
           <Suspense
@@ -511,9 +513,30 @@ export function TeamSpace({
   }
 
   if (showsBlocked) {
+    /* A space just joined: the list knows it before the access answer does. The paused cards of
+       the other spaces must not flash at the new one's address while that answer is on its way. */
+    const joinedUnasked =
+      routedSpaceId !== null &&
+      !blockedRouteTeam &&
+      !access?.teams.some(team => team.teamId === routedSpaceId) &&
+      teams.some(team => team.id === routedSpaceId);
+    if (joinedUnasked) {
+      return wrap(<RouteSkeleton variant="workspace" label={t('teamSpaceResolving')} />);
+    }
     const shown = blockedRouteTeam ? [blockedRouteTeam] : blockedTeams;
     return wrap(
       <div className="flex flex-col gap-4">
+        {/* This screen stands where the lobby would, so it carries what only the lobby showed:
+            an invitation is the way out of having nothing but paused spaces. */}
+        <div className="tariff-page tariff-invitations">
+          <InvitationList
+            headingId="team-blocked-invitations"
+            client={client}
+            onAnswered={() => void spaceAccess.recheck()}
+            hideWhenEmpty
+            showFailure
+          />
+        </div>
         {shown.map(team => (
           <SpaceBlocked
             key={team.teamId}
@@ -663,7 +686,9 @@ export function TeamSpace({
     }
     return wrap(
       <WorkspaceShell
-        key={JSON.stringify(['shell', auth?.user?.id, entry.teamId, activeTeam.permissions])}
+        /* Not the rights: a change of them redraws what they rule and keeps what is being typed.
+           Losing «view» takes the branch above, which unmounts the workspace all the same. */
+        key={JSON.stringify(['shell', auth?.user?.id, entry.teamId])}
         teamId={entry.teamId}
         client={client}
         directAddMode={directAddMode}
@@ -740,6 +765,40 @@ export function MembershipLostNotice() {
     acknowledgeMembershipLoss();
     navigateTo(teamResolverRoute(), true);
   }, [acknowledgeMembershipLoss, membershipLostTeamId, push, t]);
+
+  return null;
+}
+
+/**
+ * Somebody narrowed this person's rights while they were in the space. What they had open stays,
+ * so it has to be said why an action is now missing or refused.
+ */
+export function RightsNarrowedNotice() {
+  const { t } = useI18n();
+  const { push, dismiss } = useToasts();
+  const { activeTeam } = useTeam();
+  const shown = useRef<number | null>(null);
+  const seen = useRef<Pick<TeamContextSnapshot, 'id' | 'permissions'> | null>(null);
+
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = activeTeam && { id: activeTeam.id, permissions: activeTeam.permissions };
+    if (!activeTeam || before?.id !== activeTeam.id) return;
+    // Without «view» the whole space gives way to the screen that says so.
+    if (!activeTeam.permissions.view) return;
+    const narrowed = Object.entries(before.permissions).some(
+      ([flag, held]) => held && !activeTeam.permissions[flag as keyof typeof before.permissions]
+    );
+    const widened = Object.entries(before.permissions).every(
+      ([flag, held]) => held || !activeTeam.permissions[flag as keyof typeof before.permissions]
+    );
+    if (!narrowed && widened) return;
+    // One notice at a time, and none left standing once the rights came back.
+    if (shown.current !== null) dismiss(shown.current);
+    shown.current = narrowed
+      ? push({ tone: 'info', text: t('teamRightsNarrowed'), sticky: true })
+      : null;
+  }, [activeTeam, push, dismiss, t]);
 
   return null;
 }

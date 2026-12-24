@@ -127,6 +127,7 @@ export function TaskLabelsEditor({
     if (!make) return null;
     try {
       setBusy(true);
+      onEdit?.();
       const made = await make({ teamId, name, color: TEAM_TASK_LABEL_DEFAULT_COLOR });
       onLabelsChange(await client.attachTaskLabel({ teamId, taskId, labelId: made.id }));
       onLabelCreated?.(made);

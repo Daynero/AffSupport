@@ -7,7 +7,7 @@ import {
 
 /**
  * Capture before reads/session refresh. Never replace an old intent with the new actor.
- * With a space, only a change of this person's own access to it ends the intent.
+ * With a space, only losing that space ends the intent; the server judges the rights.
  */
 export function captureCatalogMutationOwner(scopeCurrent: () => boolean, teamId?: string) {
   const actor = privateCacheActor();

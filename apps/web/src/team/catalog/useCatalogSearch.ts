@@ -112,7 +112,9 @@ export function useCatalogSearch(input: {
   const scopeKey = `${scope?.parentFolderId ?? ''}|${(scope?.kinds ?? []).join(',')}|${scope?.recursive ? 'r' : ''}`;
   const { revision, accessRevision, permissions } = useTeam();
   const auth = useOptionalAuth();
-  const accessScope = JSON.stringify([teamId, auth?.user?.id ?? null, permissions, accessRevision]);
+  // Whose results these are; rights only ask again, under the results already shown.
+  const accessScope = JSON.stringify([teamId, auth?.user?.id ?? null, permissions?.view ?? null]);
+  const rights = JSON.stringify([permissions, accessRevision]);
   const [ownQuery, setOwnQuery] = useState(initialQuery);
   const query = controlledQuery ? controlledQuery.value : ownQuery;
   const controlledChange = controlledQuery?.onChange;
@@ -179,7 +181,7 @@ export function useCatalogSearch(input: {
 
   useVisibleSerialRead({
     client,
-    scopeKey: accessScope,
+    scopeKey: accessScope + rights,
     revision,
     read: async signal => {
       try {
@@ -291,7 +293,7 @@ export function useCatalogSearch(input: {
 
   const refetch = useVisibleSerialRead({
     client,
-    scopeKey: JSON.stringify([accessScope, scopeKey, request, literalQuery, filters]),
+    scopeKey: JSON.stringify([accessScope, rights, scopeKey, request, literalQuery, filters]),
     revision,
     debounceMs,
     read

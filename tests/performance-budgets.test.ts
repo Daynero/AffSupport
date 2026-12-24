@@ -392,6 +392,15 @@ const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_400;
 // So 1 293 B and the 384 B the orchestrator set for a build's spread, within the same 2 500; the
 // total ratchet is not raised.
 const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
+// side-panel-important, 2026-12-24: words not yet saved outlive a reload, a teammate's text is never
+// written over unasked, two open editors of one note show one text, and a launch that was not read
+// or copied can be closed. No new dependency.
+// MEASURED in CI, gzip: 2870e3c47 against line 6e825a394, total 1 987 023 -> 1 987 976 = +953 B,
+// shared/existing +775 B, first screen -13 B; 293 B over the 053 ratchet for shared code and 586 B
+// over the total. The orchestrator (t10k) allowed up to 350 B and 800 B on 2026-12-24, a build's
+// own spread included: 350 B here and 750 B in the total. To be cut at the next re-baseline.
+const FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE = 350;
+const FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE = 400;
 // The free tools as one bench (tabs, one batch bar, files dropped anywhere on the window, the 2FA
 // line on the home page), 2026-12-23. MEASURED in CI, two builds side by side, gzip: line 9d3b81583
 // against 2397ec419, which holds that line and stage A of the side panel. The tightest of the four
@@ -448,8 +457,12 @@ const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
 // API it calls, the toast that stays), total 1 956 835 -> 1 962 142 = +5 307 B. Allowed by the
 // orchestrator on 2026-12-24: what is measured and up to 384 B for a build's own spread, no more
 // than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
+// Its second part (both people's notes stay) MEASURED in CI, gzip, on the side panel's 5da160189: two
+// builds of 9ba603a53 gave shared/existing 1 861 206 and 1 861 259 B against 1 861 240 B, total
+// 1 988 093 and 1 988 161 B against 1 988 140 B, 19 and 21 B over. The orchestrator (t10k) allowed on
+// 2026-12-24 what is over and up to 150 B for a build's own spread: 165 B, in both sums at once.
 const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
-const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550;
+const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550 + 165;
 // The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
 // pictures shown before they are sent, progress and a partial result, and a chosen set that waits
 // while the window is closed. No new dependency.
@@ -475,6 +488,21 @@ const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_200;
 // the measure and up to 384 B for a build's own spread, 10 100 B at most.
 const FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE = 4_000;
 const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
+// small-gaps, 2026-12-24: invitations on the paused screen, typed input kept through a change of
+// rights, one state per catalog row, the news at once or not at all. No new dependency.
+// MEASURED in CI, gzip: 14ca89d77 against 01e688d9e, total 1 984 627 -> 1 986 402 = +1 775 B,
+// first screen +404 B. Measured again after the merge with the line (79819f13c against 6d38d915d):
+// total 1 988 194 -> 1 989 847 = +1 653 B, shared +1 621 B, first screen +451 B; the line had 111 B
+// left, so this needs 1 542 B and a build's own spread of up to 384 B (the orchestrator's rule).
+const FEATURE_SMALL_GAPS = 1_900;
+// catalogs-tail, 2026-12-24: a canceled quick table remembers the rows already sent, an unkept
+// draft is said, and what waits for payment goes on by itself. No new dependency.
+// MEASURED in CI, gzip: 7609eaad1 against small-gaps (4b14f2ede): exclusive Launch graph
+// 108 310 -> 110 229 = +1 919 B, shared +462 B, total +2 381 B. Against the ratchets: the Launch
+// graph is 1 599 B over at the tighter of its two, the total 1 873 B; margins within the
+// orchestrator's rule (150 B, 384 B where shared code is).
+const FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE = 1_740;
+const FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE = 330;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -692,6 +720,7 @@ describeRequiring(
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -702,6 +731,8 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
+        FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -716,7 +747,9 @@ describeRequiring(
         // And what 096 was allowed in the Launch graph, for the same reason.
         FEATURE_096_LAUNCH_ALLOWANCE +
         FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
-        FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE;
+        FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+        FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -784,7 +817,8 @@ describeRequiring(
             FEATURE_091_LAUNCH_ALLOWANCE +
             FEATURE_096_LAUNCH_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
-            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -817,7 +851,8 @@ describeRequiring(
             FEATURE_091_LAUNCH_ALLOWANCE +
             FEATURE_096_LAUNCH_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
-            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -852,6 +887,7 @@ describeRequiring(
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -862,6 +898,8 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
+            FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -925,6 +963,7 @@ describeRequiring(
             FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -935,6 +974,8 @@ describeRequiring(
             FEATURE_IMAGES_UI +
             FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
             FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
+            FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -964,6 +1005,7 @@ describeRequiring(
         FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -974,6 +1016,8 @@ describeRequiring(
         FEATURE_IMAGES_UI +
         FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
         FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
+        FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
