@@ -401,6 +401,14 @@ const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
 // own spread included: 350 B here and 750 B in the total. To be cut at the next re-baseline.
 const FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE = 350;
 const FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE = 400;
+// inserts-undo, 2026-12-24: «Back as it was» for replaced inserts, «Cancel» for a swapped video, a
+// price before every paid press, and a stop that is a stop. No new dependency.
+// MEASURED in CI, gzip: 20e911ddc against line 5da160189, two builds side by side, total
+// 1 987 870 -> 1 991 058 = +3 188 B, first screen +82 B. The tightest of the four sums, shared code
+// over the 053 base, is over by 3 045 B; this is that and the 384 B of a build's own spread. The
+// orchestrator (t10k) allowed 3 450 B on 2026-12-24. Measured again before the line takes it, and
+// to be cut at the next re-baseline.
+const FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE = 3_450;
 // The free tools as one bench (tabs, one batch bar, files dropped anywhere on the window, the 2FA
 // line on the home page), 2026-12-23. MEASURED in CI, two builds side by side, gzip: line 9d3b81583
 // against 2397ec419, which holds that line and stage A of the side panel. The tightest of the four
@@ -702,6 +710,7 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+        FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -864,6 +873,7 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -938,6 +948,7 @@ describeRequiring(
             FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
             FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
@@ -978,6 +989,7 @@ describeRequiring(
         FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+        FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
