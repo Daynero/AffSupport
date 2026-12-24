@@ -880,6 +880,24 @@ it('does not repeat a refused change by itself, but shows it again after the nex
   });
 });
 
+it('shows every refusal of one catalog in turn, not only the last', async () => {
+  const patch = vi
+    .fn()
+    .mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false))
+    .mockRejectedValueOnce(new TeamApiError('PERMISSION_DENIED', false))
+    .mockResolvedValueOnce({ ...profile, growProducts: false, version: 2 })
+    .mockResolvedValueOnce({ ...profile, growProducts: false, refreshTexts: false, version: 3 });
+  const { result } = setup(patch);
+  await act(async () => void (await result.current.change('one', 'restitch', true)));
+  await act(async () => void (await result.current.change('one', 'refreshTexts', false)));
+  await act(async () => void (await result.current.change('one', 'growProducts', false)));
+  expect(result.current.states.one).toMatchObject({ phase: 'error', field: 'refreshTexts' });
+  // Answered by asking for it again: the older one is still there to be read.
+  await act(async () => void (await result.current.change('one', 'refreshTexts', false)));
+  expect(result.current.states.one).toMatchObject({ phase: 'error', field: 'restitch' });
+  expect(patch).toHaveBeenCalledTimes(4);
+});
+
 it('can still undo the first of two changes of one catalog', async () => {
   const first = { ...profile, restitch: true, version: 2 };
   const second = { ...first, refreshTexts: false, version: 3 };

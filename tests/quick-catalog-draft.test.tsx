@@ -559,6 +559,25 @@ describe('what the first round left', () => {
     ]);
   });
 
+  it('the answer to «Retry» stays, however often the batch is read after it', async () => {
+    const answer = (key: string) => ({
+      ...half(key),
+      rows: half(key).rows.map((row, index) => (index ? { ...row, state: 'running' } : row))
+    });
+    api.submit.mockImplementation(async (_team, _actor, key: string) => answer(key));
+    api.read.mockImplementation(async (_team, key: string) => answer(key));
+    api.retryRow.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+    open();
+    fillOne();
+    fireEvent.click(await screen.findByRole('button', { name: 'Repeat' }));
+    const said = (await screen.findByRole('alert')).textContent;
+    const reads = api.read.mock.calls.length;
+    await waitFor(() => expect(api.read.mock.calls.length).toBeGreaterThan(reads + 1), {
+      timeout: 6_000
+    });
+    expect(screen.getByRole('alert').textContent).toBe(said);
+  }, 15_000);
+
   it('the eleventh batch does not push the first one out', () => {
     let draft = { ...EMPTY, rows: [] as Kept[] };
     for (let index = 0; index < 12; index++)

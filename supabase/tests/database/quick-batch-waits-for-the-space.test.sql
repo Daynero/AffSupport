@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(26);
 
 -- 20270305130000 (independent review №10 and №13): a quick batch whose space closed before it was
 -- made waits for payment instead of failing, and the sender's day is the date of its names.
@@ -69,6 +69,22 @@ select is((pg_temp.row(1)).idle_since,null,'the time it stood closed is not the 
 select is(jsonb_array_length(pg_temp.claim(4)->'rows'),3,'every row goes on by itself');
 select ok(pg_temp.settle(1,'PERMISSION_DENIED'),'an open space''s refusal');
 select is((pg_temp.row(1)).state,'failed','is the person''s own, and final');
+
+-- 4. 20270321100000: paid for between the refusal and its answer --------------------------------------
+with pause as (insert into private.workspace_pauses(team_id,state) values (pg_temp.team(),'recovery_registered')
+  returning id,team_id,epoch)
+insert into private.workspace_recoveries(pause_id,team_id,epoch) select id,team_id,epoch from pause;
+select ok(pg_temp.settle(2,'PERMISSION_DENIED'),'refused while closed, answered just after the payment');
+select is((pg_temp.row(2)).state||':'||(pg_temp.row(2)).claims,'pending:1','it goes round again, the claim is spent');
+select ok((pg_temp.row(2)).next_attempt_at>clock_timestamp(),'a moment later, not at once');
+update private.quick_catalog_rows set state='running',claims=5,lease_owner=pg_temp.worker(),
+  lease_until=clock_timestamp()+interval '1 minute' where attempt_id=(select id from batch) and ordinal=2;
+select lives_ok($q$select pg_temp.settle(2,'PERMISSION_DENIED')$q$,'the fifth time');
+select is((pg_temp.row(2)).state,'failed','a real refusal ends');
+update private.workspace_recoveries set registered_at=clock_timestamp()-interval '16 minutes'
+  where team_id=pg_temp.team();
+select lives_ok($q$select pg_temp.settle(3,'PERMISSION_DENIED')$q$,'long after the payment');
+select is((pg_temp.row(3)).state,'failed','the refusal is the person''s own');
 
 select * from finish();
 rollback;
