@@ -89,10 +89,11 @@ $old$'date', to_char(attempt.created_at at time zone 'UTC', 'YYYY-MM-DD')$old$,
 $new$'date', case when request->>'nameDate' ~ '^\d{4}-\d{2}-\d{2}$' then request->>'nameDate'
           else to_char(attempt.created_at at time zone 'UTC', 'YYYY-MM-DD') end$new$),
 
-      -- Payment.
+      -- Payment. After the piece of 20270305100000, not inside it: that one applied again would not
+      -- find itself and go in twice.
       (7, 'private.restore_tariff_catalog_schedules(uuid)', 1,
-$old$  perform private.register_workspace_recovery(p_team);$old$,
-$new$  perform private.register_workspace_recovery(p_team);
+$old$  perform private.requeue_space_catalog_publications(p_team);$old$,
+$new$  perform private.requeue_space_catalog_publications(p_team);
   perform private.wake_space_quick_catalogs(p_team);$new$)
     ) as v(n, proc, times, old, new) group by v.proc order by min(v.n)
   loop
