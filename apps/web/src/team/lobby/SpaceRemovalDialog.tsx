@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { TeamBaseRole } from '@video-compressor/shared';
-import type { SpaceRemovalPreview, TeamContextSnapshot, TeamMemberSummary } from '../../api/team';
+import type {
+  RemovedSpace,
+  SpaceRemovalPreview,
+  TeamContextSnapshot,
+  TeamMemberSummary
+} from '../../api/team';
 import { Button, ConfirmDialog, ErrorState, LoadingState, Modal } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -14,6 +19,7 @@ export interface SpaceRemovalClient {
     options?: { signal?: AbortSignal }
   ) => Promise<SpaceRemovalPreview>;
   deleteSpace: (teamId: string) => Promise<true>;
+  listRemovedSpaces: (options?: { signal?: AbortSignal }) => Promise<RemovedSpace[]>;
   leaveTeam: (teamId: string) => Promise<{ ok: true; warningCode: string }>;
   listMembers: (teamId: string, options?: { signal?: AbortSignal }) => Promise<TeamMemberSummary[]>;
   transferOwnership: (input: {
@@ -180,7 +186,11 @@ export function SpaceRemovalDialog({
   const remove = async () => {
     setBusy(true);
     try {
-      await client.deleteSpace(space.id);
+      await client.deleteSpace(space.id).catch(async (cause: unknown) => {
+        // It may be deleted though the answer got lost: a card left here would hide its week.
+        const removed = await client.listRemovedSpaces().catch(() => []);
+        if (!removed.some(item => item.id === space.id)) throw cause;
+      });
       push({ tone: 'success', text: t('spaceRemovalDeletedToast', { name: space.name, date }) });
       onRemoved();
     } catch (cause) {

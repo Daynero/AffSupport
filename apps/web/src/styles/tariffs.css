@@ -10,6 +10,11 @@
   margin-inline: auto;
 }
 
+/* A closed space may stand over the plans, the wizard or the list of spaces. */
+.tariff-blocked:not(:last-child) {
+  margin-block-end: var(--space-6);
+}
+
 .tariff-showcase-card,
 .tariff-blocked-card {
   display: grid;

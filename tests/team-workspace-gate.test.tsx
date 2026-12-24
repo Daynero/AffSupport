@@ -21,7 +21,7 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
 
 import { AuthContextOverride, type AuthContextValue } from '../apps/web/src/auth/AuthContext';
 import { adminAuthStub } from './support/auth-stub.js';
-import { TeamApiError } from '../apps/web/src/api/team';
+import { teamApi, TeamApiError } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { makeClient, makeTeam } from './team-space-fixtures';
@@ -225,6 +225,86 @@ describe('a deleted space can be brought back from wherever its owner lands', ()
     show(client);
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Bring back' }));
     await waitFor(() => expect(location.pathname).toContain(removed.id));
+    expect(await screen.findByText('“Old buyers” is back. It needs a plan to open.')).toBeTruthy();
+  });
+
+  it('asks again when the answer got lost, and believes the second one', async () => {
+    history.replaceState(null, '', '/team?all=1');
+    rpc.mockImplementation(answer(workspaceAccess));
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([]),
+      listRemovedSpaces: vi.fn().mockResolvedValueOnce([removed]).mockResolvedValue([]),
+      restoreSpace: vi
+        .fn()
+        .mockRejectedValueOnce(new TeamApiError('SERVICE_UNAVAILABLE', true))
+        .mockResolvedValue({ open: false })
+    });
+    show(client);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Bring back' }));
+    expect(await screen.findByText('“Old buyers” is back. It needs a plan to open.')).toBeTruthy();
+    expect(client.restoreSpace).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(location.pathname).toContain(removed.id));
+  });
+
+  it('reads from the server whether the space opened', async () => {
+    const reply = (data: unknown) => rpc.mockResolvedValueOnce({ data, error: null });
+    reply([{ ok: true, workspace_open: false }]);
+    expect(await teamApi.restoreSpace(removed.id)).toEqual({ open: false });
+    reply([{ ok: true, workspace_open: true }]);
+    expect(await teamApi.restoreSpace(removed.id)).toEqual({ open: true });
+    reply([]);
+    await expect(teamApi.restoreSpace(removed.id)).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE'
+    });
+  });
+
+  describe('a space of theirs that no plan opens', () => {
+    const closed = {
+      teamId: removed.id,
+      name: removed.name,
+      role: 'owner',
+      accessState: 'blocked',
+      ownerName: 'Me',
+      tariff: { state: 'none', isOwner: true, endsOn: null }
+    };
+
+    it('says at its address that it has no plan, not that one ended', async () => {
+      history.replaceState(null, '', `/team/${removed.id}`);
+      rpc.mockImplementation(answer({ ...showcaseAccess, teams: [closed] }));
+      show(makeClient({ listTeams: vi.fn().mockResolvedValue([]) }));
+      expect(await screen.findByRole('heading', { name: '“Old buyers” has no plan' })).toBeTruthy();
+      expect(screen.getByText(/One plan opens one space/)).toBeTruthy();
+      expect(screen.queryByText(/The plan ended/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Open with this plan' })).toBeNull();
+      // The plans stay below it.
+      expect(screen.getAllByRole('radio')).toHaveLength(2);
+    });
+
+    it('is offered above the wizard, and opens with the plan that waits', async () => {
+      history.replaceState(null, '', '/team');
+      rpc.mockImplementation(
+        answer({ ...workspaceAccess, canCreate: true, pendingTariff, teams: [closed] })
+      );
+      const client = makeClient({
+        listTeams: vi.fn().mockResolvedValue([]),
+        restoreSpace: vi
+          .fn()
+          .mockResolvedValueOnce({ open: false })
+          .mockResolvedValue({ open: true })
+      });
+      const user = userEvent.setup();
+      show(client);
+      const open = await screen.findByRole('button', { name: 'Open with this plan' });
+      expect(screen.getByText(/runs until 31 January 2027 and waits for a space/)).toBeTruthy();
+      await user.click(open);
+      expect(await screen.findByText(/The space stayed closed/)).toBeTruthy();
+      expect(location.pathname).not.toContain(removed.id);
+      const asked = calls('get_my_space_access');
+      await user.click(await screen.findByRole('button', { name: 'Open with this plan' }));
+      expect(client.restoreSpace).toHaveBeenLastCalledWith(removed.id);
+      await waitFor(() => expect(location.pathname).toContain(removed.id));
+      expect(calls('get_my_space_access')).toBeGreaterThan(asked);
+    });
   });
 
   it('believes the list when the answer to bringing back got lost', async () => {

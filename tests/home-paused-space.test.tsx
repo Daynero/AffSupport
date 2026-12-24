@@ -85,6 +85,15 @@ it('draws a paused space in the same scene, says why it stands and leads to its 
   expect(navigate).toHaveBeenCalledWith(expect.stringContaining(OWNED));
 });
 
+it('does not say a plan ended in a space that has none', async () => {
+  const space = paused(OWNED, 'Media', 'owner', 'Me');
+  const { tile } = await home([
+    { ...space, tariff: { ...space.tariff, state: 'none', endsOn: null } } as SpaceAccessTeam
+  ]);
+  expect(within(tile).getByText(/One plan opens one space/u)).toBeTruthy();
+  expect(within(tile).queryByText(/The plan ended/u)).toBeNull();
+});
+
 it('tells a member who can restore it, not to write to us', async () => {
   const { tile } = await home([paused(JOINED, 'Studio', 'editor', 'Olha')]);
   expect(within(tile).getByText(/Its owner, Olha, can restore access/u)).toBeTruthy();

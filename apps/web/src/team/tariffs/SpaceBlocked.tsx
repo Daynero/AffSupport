@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BellRing, FolderOpen, PauseCircle } from 'lucide-react';
 import type {
   AdminContact,
+  SpaceAccess,
   SpaceAccessTeam,
   SpaceOwnerNudgeResult
 } from '@video-compressor/shared';
@@ -25,6 +26,9 @@ import { formatTariffDay, formatTariffMoment, planName } from './format';
  * cannot, so the one thing they are offered is to remind the owner, at most
  * once a day (the server keeps the count, and says when the next one is
  * allowed).
+ *
+ * A space with no plan at all is a different story: nothing ended here, its plan opens another
+ * space. Its owner is told that, and opens this one if a plan of theirs waits.
  */
 
 export interface SpaceBlockedClient {
@@ -36,6 +40,8 @@ export function SpaceBlocked({
   contact,
   email,
   driveFolderUrl = null,
+  waitingPlan = null,
+  onOpen,
   client
 }: {
   team: SpaceAccessTeam;
@@ -43,15 +49,33 @@ export function SpaceBlocked({
   email: string;
   /** The space's Drive folder, when the page knows it; the button is left out otherwise. */
   driveFolderUrl?: string | null;
+  /** The owner's plan that no space holds. */
+  waitingPlan?: SpaceAccess['pendingTariff'];
+  /** Opens the space with that plan; false when it stayed closed. */
+  onOpen?: () => Promise<boolean>;
   client: SpaceBlockedClient;
 }) {
   const { t, language } = useI18n();
   const { push } = useToasts();
   const owner = team.role === 'owner' || team.tariff.isOwner;
+  const noPlan = owner && team.tariff.state === 'none';
+  const waiting = noPlan && onOpen ? waitingPlan : null;
+  const [opening, setOpening] = useState(false);
   const [nudging, setNudging] = useState(false);
   const [nudge, setNudge] = useState<SpaceOwnerNudgeResult | null>(null);
   const plan = planName(team.tariff, language);
   const ended = formatTariffDay(team.tariff.endsOn, language, team.tariff.tariffToday);
+
+  const openSpace = async () => {
+    setOpening(true);
+    try {
+      if (!(await onOpen?.())) push({ tone: 'error', text: t('tariffNoPlanStayedClosed') });
+    } catch (cause) {
+      push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const remind = async () => {
     setNudging(true);
@@ -83,20 +107,35 @@ export function SpaceBlocked({
         icon={<PauseCircle size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
         titleId={`tariff-blocked-${team.teamId}`}
         title={
-          owner ? t('tariffBlockedOwnerTitle') : t('tariffBlockedMemberTitle', { space: team.name })
+          noPlan
+            ? t('tariffNoPlanTitle', { space: team.name })
+            : owner
+              ? t('tariffBlockedOwnerTitle')
+              : t('tariffBlockedMemberTitle', { space: team.name })
         }
       >
         <p className="prose">
-          {owner
-            ? ended
-              ? t('tariffBlockedOwnerBody', { date: ended })
-              : t('tariffBlockedOwnerBodyNoDate')
-            : team.ownerName
-              ? t('tariffBlockedMemberBody', { owner: team.ownerName })
-              : t('tariffBlockedMemberBodyNoOwner')}
+          {noPlan
+            ? waiting
+              ? t('tariffNoPlanWaitingBody', {
+                  plan: planName(waiting, language),
+                  date: formatTariffDay(waiting.endsOn, language)
+                })
+              : t('tariffNoPlanBody')
+            : owner
+              ? ended
+                ? t('tariffBlockedOwnerBody', { date: ended })
+                : t('tariffBlockedOwnerBodyNoDate')
+              : team.ownerName
+                ? t('tariffBlockedMemberBody', { owner: team.ownerName })
+                : t('tariffBlockedMemberBodyNoOwner')}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          {owner ? (
+          {waiting ? (
+            <Button color="primary" loading={opening} onClick={() => void openSpace()}>
+              {t('tariffNoPlanOpen')}
+            </Button>
+          ) : owner ? (
             <>
               <ContactAdminButton
                 contact={contact}

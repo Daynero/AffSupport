@@ -47,8 +47,19 @@ export function RemovedSpaceList({
   const restore = async (space: RemovedSpace) => {
     setBusy(space.id);
     try {
-      const { open } = await client.restoreSpace(space.id);
-      push({ tone: 'success', text: t('removedSpaceRestoredToast', { name: space.name }) });
+      const { open } = await client.restoreSpace(space.id).catch(async (cause: unknown) => {
+        // It may have come back though the answer got lost: then the list no longer has it, and
+        // asking once more is safe and says whether it is open.
+        const list = await client.listRemovedSpaces().catch(() => null);
+        if (!list || list.some(item => item.id === space.id)) throw cause;
+        return client.restoreSpace(space.id);
+      });
+      push({
+        tone: open ? 'success' : 'info',
+        text: t(open ? 'removedSpaceRestoredToast' : 'removedSpaceRestoredClosedToast', {
+          name: space.name
+        })
+      });
       // The row goes and a card comes: the page dissolves into that instead of jumping to it.
       crossfadePart(section.current?.closest<HTMLElement>('.page-container') ?? section.current, {
         brief: true
@@ -61,7 +72,8 @@ export function RemovedSpaceList({
         tone: 'error',
         text: full ? t('removedSpaceLimit') : teamErrorMessageFor(cause, t)
       });
-      // It may have come back though the answer got lost: then the list no longer has it.
+      // Gone from the list all the same: its week ended meanwhile, or it is back and only the
+      // answers got lost. The list of spaces, read anew, tells which.
       const list = await client.listRemovedSpaces().catch(() => null);
       if (list) setRemoved(list);
       if (list && !list.some(item => item.id === space.id)) onRestored(space.id, true);

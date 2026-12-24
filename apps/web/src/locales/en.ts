@@ -2984,6 +2984,7 @@ export const en = {
   removedSpaceUntil: 'Gone for good on {date}',
   removedSpaceRestore: 'Bring back',
   removedSpaceRestoredToast: '“{name}” is back.',
+  removedSpaceRestoredClosedToast: '“{name}” is back. It needs a plan to open.',
   removedSpaceLimit: 'To bring this space back, delete another one on Soty storage first.',
   teamSpaceSettings: 'Space settings',
   teamSettingsTabsLabel: 'Settings sections',
@@ -5285,6 +5286,13 @@ export const en = {
     'The plan ended on {date}. Files, tasks and members are kept. The space opens exactly as it was once the plan is renewed.',
   tariffBlockedOwnerBodyNoDate:
     'The plan ended. Files, tasks and members are kept. The space opens exactly as it was once the plan is renewed.',
+  tariffNoPlanTitle: '“{space}” has no plan',
+  tariffNoPlanBody:
+    'Files and tasks are kept. One plan opens one space, so this one needs its own.',
+  tariffNoPlanWaitingBody:
+    'Files and tasks are kept. Your “{plan}” plan runs until {date} and waits for a space.',
+  tariffNoPlanOpen: 'Open with this plan',
+  tariffNoPlanStayedClosed: 'The space stayed closed: the plan is taken or has too few seats.',
   tariffBlockedMemberTitle: 'The “{space}” space is paused',
   tariffBlockedMemberBody: 'Tasks and files are kept. Its owner, {owner}, can restore access.',
   tariffBlockedMemberBodyNoOwner: 'Tasks and files are kept. The space owner can restore access.',

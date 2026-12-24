@@ -41,7 +41,7 @@ import { PromoFlashNotice } from './tariffs/PromoFlashNotice';
 import { SpaceBlocked, type SpaceBlockedClient } from './tariffs/SpaceBlocked';
 import { TariffToastNotice } from './tariffs/TariffBanner';
 import { formatTariffDay, planName } from './tariffs/format';
-import type { TariffContactChannel } from '@video-compressor/shared';
+import type { SpaceAccessTeam, TariffContactChannel } from '@video-compressor/shared';
 
 const workspaceShell = recoverableLazy(
   () => import('./workspace/WorkspaceShell'),
@@ -497,6 +497,37 @@ export function TeamSpace({
       if (!open) navigateTo(buildTeamRoute({ spaceId: teamId }));
     });
   };
+  /*
+   * A space of this person's that no plan opens: its plan opens another one. Nothing else lists it,
+   * so it stands wherever a waiting plan would otherwise ask for a new space.
+   */
+  const waitingPlan = access?.pendingTariff ?? null;
+  const blockedSpace = (team: SpaceAccessTeam) => (
+    <SpaceBlocked
+      key={team.teamId}
+      team={team}
+      contact={access?.showcase?.contact}
+      email={contactEmail}
+      waitingPlan={waitingPlan}
+      onOpen={async () => {
+        // Read anew after a failure too: the space may have opened though the answer got lost.
+        const { open } = await client
+          .restoreSpace(team.teamId)
+          .finally(() => Promise.all([refreshTeams(), spaceAccess.recheck()]));
+        if (open) navigateTo(buildTeamRoute({ spaceId: team.teamId }));
+        return open;
+      }}
+      client={tariffClient}
+    />
+  );
+  const planless = blockedTeams.filter(
+    team =>
+      team.role === 'owner' &&
+      team.tariff.state === 'none' &&
+      !teams.some(known => known.id === team.teamId)
+  );
+  const planlessHere = planless.filter(team => team.teamId === routedSpaceId).map(blockedSpace);
+  const planlessWaiting = waitingPlan ? planless.map(blockedSpace) : [];
   // Whoever deleted their only space lands on one of the screens below instead of the lobby, and the
   // week to bring it back runs there too.
   const removedSpaces = (
@@ -510,6 +541,7 @@ export function TeamSpace({
   if (showsShowcase && !workspaceAnnouncementEnabled) {
     return wrap(
       <>
+        {planlessHere}
         <SpaceComingSoon />
         {removedSpaces}
       </>
@@ -519,6 +551,7 @@ export function TeamSpace({
   if (showsShowcase) {
     return wrap(
       <>
+        {planlessHere}
         <SpaceShowcase
           access={access ?? fallbackSpaceAccess(false)}
           email={authEmail}
@@ -541,15 +574,7 @@ export function TeamSpace({
     const shown = blockedRouteTeam ? [blockedRouteTeam] : blockedTeams;
     return wrap(
       <div className="flex flex-col gap-4">
-        {shown.map(team => (
-          <SpaceBlocked
-            key={team.teamId}
-            team={team}
-            contact={access?.showcase?.contact}
-            email={contactEmail}
-            client={tariffClient}
-          />
-        ))}
+        {shown.map(blockedSpace)}
         {removedSpaces}
       </div>
     );
@@ -576,6 +601,7 @@ export function TeamSpace({
   if (flow.mode !== 'browse' || createAsked) {
     return wrap(
       <>
+        {createForTariff && flow.mode === 'browse' && planlessWaiting}
         <CreateSpaceWizard
           client={client}
           heading={wizardHeading}
@@ -713,6 +739,7 @@ export function TeamSpace({
 
   return wrap(
     <>
+      {planlessWaiting}
       <SpaceLobby
         teams={teams}
         loading={loading}

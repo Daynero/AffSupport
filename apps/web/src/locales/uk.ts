@@ -2970,6 +2970,7 @@ export const uk: Record<keyof typeof en, string> = {
   removedSpaceUntil: 'Зникне назавжди {date}',
   removedSpaceRestore: 'Повернути',
   removedSpaceRestoredToast: 'Простір «{name}» повернуто.',
+  removedSpaceRestoredClosedToast: 'Простір «{name}» повернуто. Щоб відкрити його, потрібен тариф.',
   removedSpaceLimit: 'Щоб повернути цей простір, спершу видаліть інший у сховищі Soty.',
   teamSpaceSettings: 'Налаштування простору',
   teamSettingsTabsLabel: 'Розділи налаштувань',
@@ -5252,6 +5253,13 @@ export const uk: Record<keyof typeof en, string> = {
     'Тариф завершився {date} — файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
   tariffBlockedOwnerBodyNoDate:
     'Тариф завершився. Файли, завдання й учасники збережені. Простір відкриється таким, як був, щойно тариф продовжать.',
+  tariffNoPlanTitle: 'Простір «{space}» без тарифу',
+  tariffNoPlanBody:
+    'Файли й завдання збережені. Один тариф відкриває один простір, цьому потрібен свій.',
+  tariffNoPlanWaitingBody:
+    'Файли й завдання збережені. Ваш тариф «{plan}» діє до {date} і чекає на простір.',
+  tariffNoPlanOpen: 'Відкрити з цим тарифом',
+  tariffNoPlanStayedClosed: 'Простір не відкрився: тариф уже зайнятий або в ньому замало місць.',
   tariffBlockedMemberTitle: 'Простір «{space}» призупинено',
   tariffBlockedMemberBody: 'Завдання й файли збережено. Відновити доступ може власник — {owner}.',
   tariffBlockedMemberBodyNoOwner:
