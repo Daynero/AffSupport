@@ -202,6 +202,9 @@ export type {
   RestitchDurationValue,
   RestitchDurationControlProps
 } from './RestitchDurationControl';
+/* One person's share of the team's pool: taken, free in the share, asked for. */
+export { ShareSlider, SHARE_TONES, shareTone } from './ShareSlider';
+export type { ShareLimit, ShareSliderProps, ShareTone } from './ShareSlider';
 /* A re-stitched video as a strip: first frame, video, final picture to scale (071). */
 export { RestitchTimeline } from './RestitchTimeline';
 export type {

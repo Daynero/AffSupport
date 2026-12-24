@@ -38,6 +38,7 @@ import {
   Select,
   SelectionBar,
   Separator,
+  ShareSlider,
   Skeleton,
   Slider,
   Spinner,
@@ -62,6 +63,7 @@ import {
   UI_COLORS,
   UI_SIZES,
   UI_VARIANTS,
+  type ShareLimit,
   type UiColor,
   type UiSize,
   type UiVariant
@@ -508,6 +510,9 @@ export default function DesignSystemPage() {
               aria-label="Copies"
             />
           </Row>
+          <Row title="share slider">
+            <ShareSliderDemo />
+          </Row>
           <Row title="picto toggle">
             <PictoToggle
               pressed={toggled}
@@ -939,6 +944,58 @@ function ActivityWidgetDemo() {
           <ActivityWidget snapshot={state.snapshot} mode={state.mode} t={t} onAction={() => {}} />
         </figure>
       ))}
+    </div>
+  );
+}
+
+const SHARE_PEOPLE = [
+  { name: 'Olena', taken: 41.2, goal: 65 },
+  { name: 'Roma', taken: 12.7, goal: 0 },
+  { name: 'Zheka', taken: 56.4, goal: 0 },
+  { name: 'Maksym', taken: 0, goal: 0 },
+  { name: 'Ira', taken: 8.9, goal: 0 }
+];
+
+function ShareSliderDemo() {
+  const [shares, setShares] = useState([45, 24, 60, 15, 24]);
+  const [live, setLive] = useState<{ place: number; value: number } | null>(null);
+  const [limit, setLimit] = useState<ShareLimit | null>(null);
+  const free = 192 - shares.reduce((sum, share) => sum + share, 0);
+  const moved = live ? live.value - shares[live.place]! : 0;
+  return (
+    <div className="flex w-full max-w-xl flex-col gap-6">
+      <span className={limit === 'max' ? 'text-error' : 'text-ink-muted'}>
+        {free - moved} GB left
+      </span>
+      {SHARE_PEOPLE.map((person, place) => {
+        const share = shares[place]!;
+        const seen = live?.place === place ? live.value : share;
+        return (
+          <div key={person.name} className="flex items-center gap-6">
+            <span className="w-20 flex-none">{person.name}</span>
+            <ShareSlider
+              value={share}
+              min={Math.ceil(person.taken)}
+              max={share + free}
+              scale={100}
+              taken={person.taken}
+              wants={Math.max(0, person.goal - share)}
+              place={place}
+              label={`Share: ${person.name}`}
+              valueText={value => `${value} GB`}
+              onDrag={value => setLive(value === null ? null : { place, value })}
+              onCommit={value => {
+                setLive(null);
+                setShares(list => list.map((old, index) => (index === place ? value : old)));
+              }}
+              onLimit={setLimit}
+            />
+            <span className="w-24 flex-none text-end tabular-nums">
+              {Math.floor(person.taken)} / {seen} GB
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
