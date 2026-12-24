@@ -80,6 +80,27 @@ describe('auto crossfade (058)', () => {
     expect(screen.getByTestId('list').textContent).toBe('free');
   });
 
+  it('leaves the choice of a radio group with the group, not with its copy', () => {
+    render(
+      <div className="page-viewport">
+        <main>
+          <button aria-pressed="false">Redraw</button>
+          <input type="radio" name="method" aria-label="Card" />
+          <input type="radio" name="method" aria-label="USDT" defaultChecked />
+        </main>
+      </div>
+    );
+    fireEvent.click(screen.getByText('Redraw'));
+
+    const copied = [...ghost()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    // Of one name in one page only one radio can be on: the copy wears none.
+    expect(copied.map(radio => radio.getAttribute('name'))).toEqual([null, null]);
+    // Both still show what was chosen.
+    expect(copied.map(radio => radio.checked)).toEqual([false, true]);
+    const live = screen.getByLabelText<HTMLInputElement>('USDT', { selector: '[name="method"]' });
+    expect(live.checked).toBe(true);
+  });
+
   it('copies nothing when a menu opens, a command runs, or a file is ticked (owner, 2026-12-22)', () => {
     render(
       <>
