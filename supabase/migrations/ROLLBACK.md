@@ -1,5 +1,19 @@
 # Rollback notes
 
+## 20270328100000 — the team's pool
+
+`supabase/rollback/20270328100000_team_pool_shares.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
+applied the migration; later migrations of the pool go back before it, and it goes back before 099
+(`20270225*`), whose functions it asks. One transaction: it puts the five
+functions edited in place back word for word (`service_admit_space_upload`,
+`service_catalog_video_r2_resolve`, `service_reserve_space_creative_image`,
+`private.space_catalog_copy_ledger`, `private.scheduled_restitch_stays`), drops the triggers, functions,
+four tables and five columns, and refuses while a function that stays names one of them. Lost: the shares
+and seats given by hand, who runs a pool, whose helper is whose. No file and no plan changes.
+`tests/team-pool-existing-sql.test.ts` applies it over a team with files, takes it back and compares.
+The pool holds only while paying is open: `update private.billing_settings set enabled = false` gives every
+space its one limit back at once, but stops new payments too.
+
 ## 20270324100000 — a catalog's copy is its own file
 
 Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and

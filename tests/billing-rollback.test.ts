@@ -14,6 +14,7 @@ import {
 
 const BEFORE_BILLING = '20270225000000';
 const AFTER_BILLING = '20270225300001';
+const TEAM_POOL = '20270328100000';
 const BILLING = [
   '20270225050000_helper_not_admin_error_code.sql',
   '20270225100000_billing_tables.sql',
@@ -249,7 +250,8 @@ describe('rolling 099 back', () => {
   it('leaves what a later migration of the line holds as its own', async () => {
     // Beta and production are ahead of 099: it is applied last there, over 20270309100000, which
     // has the same index of waiting plans and the same body of space_tariff_reference_lost.
-    await applyMigrationsAfter(harness, AFTER_BILLING);
+    // The team's pool is built on 099: neither goes over a database without it nor stays when it goes.
+    await applyMigrationsAfter(harness, AFTER_BILLING, TEAM_POOL);
     const ahead = await snapshot();
     expect(ahead.get('indexes: space_tariffs_unbound_email_idx')).toContain('bound_at IS NULL');
 

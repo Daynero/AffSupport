@@ -4,8 +4,9 @@
 -- * Whose a file is: a file has one payer (`space_objects.charged_to`): who brought it, for the output
 --   of a job who started the job, and for what a catalog makes for itself who made the catalog. The
 --   same content brought by two people is the first one's while a file of theirs holds it, then the
---   next one's. A public copy of a catalog's video is the catalog's maker's. What has no payer, or a
---   payer who left, is the space's own: it takes room from the pool and from nobody's share.
+--   next one's. A public copy of a catalog's video and a catalog's feed are the catalog's maker's; a
+--   launch's picture is whoever asked for it first. What has no payer, or a payer who left, is the
+--   space's own: it takes room from the pool and from nobody's share.
 -- * A helper's bytes are in the share of their buyer; a helper without one is the owner's.
 -- * Shares are not stored until somebody moves one. Until then they are even, and even for the new
 --   people and the new gigabytes too. A share is never below what its people already hold, with the
@@ -79,6 +80,7 @@ alter table public.team_invitations add column helper_of uuid;
 alter table public.space_objects add column charged_to uuid;
 alter table public.space_storage_reservations add column charged_to uuid;
 alter table private.catalog_video_r2_copies add column charged_to uuid;
+alter table private.launch_creative_images add column charged_to uuid;
 
 create index space_uploads_object_idx on public.space_uploads (object_id) where state = 'committed';
 
@@ -226,14 +228,23 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.charged_to is null and private.space_is_r2(new.team_id) then
+  if not private.space_is_r2(new.team_id) then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    new.charged_to := coalesce(new.charged_to,
+      private.catalog_copy_payer(new.team_id, new.requested_by_catalog, new.source_material_id));
+  elsif old.requested_by_catalog is null and new.requested_by_catalog is not null then
+    -- The catalog came after its copy.
     new.charged_to := private.catalog_copy_payer(new.team_id, new.requested_by_catalog, new.source_material_id);
+    update public.space_storage_reservations as r set charged_to = new.charged_to
+     where r.operation_id = new.id and r.state in ('reserved', 'uncertain');
   end if;
   return new;
 end;
 $$;
 -- Before `space_catalog_copy_ledger_insert`, which reserves the bytes: triggers run by name.
-create trigger space_catalog_copy_a_payer before insert on private.catalog_video_r2_copies
+create trigger space_catalog_copy_a_payer before insert or update of requested_by_catalog on private.catalog_video_r2_copies
   for each row execute function private.space_catalog_copy_payer();
 
 create function private.space_catalog_copy_author_ledger()
@@ -252,6 +263,49 @@ begin
   end if;
   if tg_op <> 'DELETE' and new.space_counted and new.charged_to is not null then
     perform private.space_author_add(new.team_id, new.charged_to, 'catalogs', new.size_bytes, 1);
+  end if;
+  return null;
+end;
+$$;
+
+create function private.space_launch_image_author_ledger()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'UPDATE' and old.space_counted = new.space_counted
+     and old.charged_to is not distinct from new.charged_to then
+    return null;
+  end if;
+  if tg_op <> 'INSERT' and old.space_counted and old.charged_to is not null then
+    perform private.space_author_add(old.team_id, old.charged_to, 'catalogs', -old.size_bytes, -1);
+  end if;
+  if tg_op <> 'DELETE' and new.space_counted and new.charged_to is not null then
+    perform private.space_author_add(new.team_id, new.charged_to, 'catalogs', new.size_bytes, 1);
+  end if;
+  return null;
+end;
+$$;
+
+-- A feed is never refused for a share: a catalog whose feed cannot be written stops selling.
+create function private.catalog_feed_author_ledger()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'UPDATE' and old.feed_bytes = new.feed_bytes
+     and old.created_by is not distinct from new.created_by then
+    return null;
+  end if;
+  if old.feed_bytes > 0 and old.created_by is not null then
+    perform private.space_author_add(old.team_id, old.created_by, 'catalogs', -old.feed_bytes, -1);
+  end if;
+  if tg_op = 'UPDATE' and new.feed_bytes > 0 and new.created_by is not null then
+    perform private.space_author_add(new.team_id, new.created_by, 'catalogs', new.feed_bytes, 1);
   end if;
   return null;
 end;
@@ -285,6 +339,13 @@ update private.catalog_video_r2_copies as c
  where c.charged_to is null and c.state not in ('deleted', 'failed')
    and exists (select 1 from public.teams as t where t.id = c.team_id and t.storage_backend = 'r2');
 
+-- Nobody wrote down who asked for a picture: whoever pays for the file it is made of.
+update private.launch_creative_images as i
+   set charged_to = o.charged_to
+  from public.team_materials as m
+  join public.space_objects as o on o.id = m.space_object_id
+ where m.id = i.material_id and m.team_id = i.team_id and i.state in ('reserved', 'ready', 'retiring');
+
 insert into private.space_author_usage (team_id, user_id, category, bytes, objects)
 select x.team_id, x.charged_to, x.category, sum(x.bytes), count(*)
 from (
@@ -293,7 +354,13 @@ from (
   where o.kind = 'original' and o.usage_category is not null and o.charged_to is not null
   union all
   select c.team_id, c.charged_to, 'catalogs', c.size_bytes
-  from private.catalog_video_r2_copies as c where c.space_counted and c.charged_to is not null) as x
+  from private.catalog_video_r2_copies as c where c.space_counted and c.charged_to is not null
+  union all
+  select i.team_id, i.charged_to, 'catalogs', i.size_bytes
+  from private.launch_creative_images as i where i.space_counted and i.charged_to is not null
+  union all
+  select p.team_id, p.created_by, 'catalogs', p.feed_bytes
+  from public.team_product_catalogs as p where p.feed_bytes > 0 and p.created_by is not null) as x
 group by x.team_id, x.charged_to, x.category;
 
 create trigger space_objects_author_ledger after insert or delete or update of usage_category, charged_to, byte_size
@@ -306,8 +373,14 @@ create trigger space_uploads_payer_update after update of state, object_id, resu
   execute function private.space_payer_changed();
 create trigger space_object_refs_payer after delete on public.space_object_refs
   for each row when (old.owner_kind = 'material') execute function private.space_payer_changed();
-create trigger space_catalog_copy_author_ledger after insert or delete or update of space_counted, charged_to, size_bytes, state
+create trigger space_catalog_copy_author_ledger after insert or delete
+  or update of space_counted, charged_to, size_bytes, state, requested_by_catalog
   on private.catalog_video_r2_copies for each row execute function private.space_catalog_copy_author_ledger();
+-- `state`: what the statement writes. Whether it is counted is decided by the space's own ledger before.
+create trigger space_launch_image_author_ledger after insert or delete or update of state, space_counted, charged_to
+  on private.launch_creative_images for each row execute function private.space_launch_image_author_ledger();
+create trigger catalog_feed_author_ledger after delete or update of feed_bytes, created_by
+  on public.team_product_catalogs for each row execute function private.catalog_feed_author_ledger();
 
 -- 3. Who has a share -----------------------------------------------------------------------------
 
@@ -542,6 +615,39 @@ as $$
   select least(private.space_free_bytes(p_team), private.pool_room(p_team, p_user));
 $$;
 
+-- The refusal of an upload, or null when it fits. An overwrite gives the original's bytes back when
+-- it commits, to the space and to the share that held them. `share`: the space has room and the
+-- person's share has not.
+create function private.space_upload_refusal(
+  p_team uuid, p_payer uuid, p_bytes bigint, p_replaces uuid, p_expected text
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  credit bigint := case
+    when p_replaces is null or private.space_material_in_live_catalog(p_team, p_replaces) then 0
+    else private.space_replacement_credit(p_team, p_replaces, p_expected) end;
+  room bigint := private.pool_room(p_team, p_payer);
+  space_room bigint := greatest(0, private.space_capacity_bytes(p_team) - private.space_used_bytes(p_team)
+    - private.space_reserved_bytes(p_team) + credit);
+begin
+  if room is not null and credit > 0 and private.pool_head(p_team, p_payer) = (
+    select private.pool_head(p_team, o.charged_to) from public.team_materials as m
+      join public.space_objects as o on o.id = m.space_object_id where m.id = p_replaces) then
+    room := room + credit;
+  end if;
+  if p_bytes <= least(space_room, room) then
+    return null;
+  end if;
+  return jsonb_build_object('kind', 'quota', 'needBytes', p_bytes::text, 'freeBytes', least(space_room, room)::text)
+    || case when room < space_room then jsonb_build_object('share', true) else '{}'::jsonb end;
+end;
+$$;
+
 -- 5. Where the share stops a file ------------------------------------------------------------------
 
 -- Every file of a space reserves its bytes first. Whoever reserves them for a person and says whose
@@ -571,7 +677,7 @@ $$;
 create trigger space_storage_reservations_payer before insert on public.space_storage_reservations
   for each row execute function private.space_reservation_payer();
 
-create function pg_temp.edit(p_function regprocedure, variadic p_pairs text[])
+create or replace function pg_temp.edit(p_function regprocedure, variadic p_pairs text[])
 returns void
 language plpgsql
 as $$
@@ -600,38 +706,51 @@ select pg_temp.edit(
   'p_size_bytes>private.space_free_bytes(pref.team_id)',
   'p_size_bytes>private.space_free_bytes_for(pref.team_id,private.catalog_copy_payer(pref.team_id,v_catalog,p_source_material))');
 
--- An upload from the page, a phone, the agent; the output of a job. `share`: the space has room and
--- the person's share has not.
+-- The picture of a launch. The space's own ledger counts it once it is published.
+select pg_temp.edit('public.service_reserve_space_creative_image(uuid,uuid,uuid,text,uuid)'::regprocedure,
+  'if least(o.byte_size, 8388608) > private.space_free_bytes(p_team) then',
+  'if least(o.byte_size, 8388608) > private.space_free_bytes_for(p_team, p_actor) then',
+  $a$source_checksum, object_key, attempt_id)
+    values (p_team, p_material, v_version, v_checksum, 'c1/' || gen_random_uuid()::text, p_attempt)$a$,
+  $b$source_checksum, object_key, attempt_id, charged_to)
+    values (p_team, p_material, v_version, v_checksum, 'c1/' || gen_random_uuid()::text, p_attempt, p_actor)$b$);
+
+-- An upload from the page, a phone, the agent; the output of a job.
 select pg_temp.edit('public.service_admit_space_upload(uuid,jsonb)'::regprocedure,
-  '  v_free bigint;' || chr(10),
-  '  v_free bigint;' || chr(10) || '  v_credit bigint;' || chr(10) || '  v_payer uuid;' || chr(10) || '  v_room bigint;' || chr(10),
-  $a$  v_free := greatest(0, v_capacity - private.space_used_bytes(v_team) - private.space_reserved_bytes(v_team)
-    + case when$a$,
-  $b$  v_credit := case when$b$,
-  $a$private.space_replacement_credit(v_team, v_replace.material_id, v_replace.expected_content_id) end);
+  '  v_capacity bigint;' || chr(10) || '  v_free bigint;' || chr(10),
+  '  v_payer uuid;' || chr(10) || '  v_refused jsonb;' || chr(10),
+  $a$  if found and not private.space_object_revive(v_object.id) then$a$,
+  $b$  -- team_pool (20270328100000): content whose last file is gone waits for its deletion and counts for
+  -- nobody; used again, its bytes are new ones. Asked before it is woken. (An assignment leaves FOUND.)
+  v_payer := private.space_upload_payer(v_team, p_actor, v_ingress, v_key);
+  if found and v_object.byte_size = v_bytes and v_object.usage_category is null
+     and private.pool_room(v_team, v_payer) is not null then
+    v_refused := private.space_upload_refusal(v_team, v_payer, v_bytes, v_replace.material_id, v_replace.expected_content_id);
+    if v_refused is not null then
+      return v_refused;
+    end if;
+  end if;
+  if found and not private.space_object_revive(v_object.id) then$b$,
+  $a$  v_capacity := private.space_capacity_bytes(v_team);
+  -- An overwrite gives the original's bytes back when it commits: a full space can still be made
+  -- smaller.
+  v_free := greatest(0, v_capacity - private.space_used_bytes(v_team) - private.space_reserved_bytes(v_team)
+    + case when v_replace.material_id is null
+                or private.space_material_in_live_catalog(v_team, v_replace.material_id) then 0
+           else private.space_replacement_credit(v_team, v_replace.material_id, v_replace.expected_content_id) end);
   if v_bytes > v_free then
     return jsonb_build_object('kind', 'quota', 'needBytes', v_bytes::text, 'freeBytes', v_free::text);
   end if;$a$,
-  $b$private.space_replacement_credit(v_team, v_replace.material_id, v_replace.expected_content_id) end;
-  v_free := greatest(0, v_capacity - private.space_used_bytes(v_team) - private.space_reserved_bytes(v_team) + v_credit);
-  -- team_pool (20270328100000): and the share of whoever the file is for. What an overwrite gives back
-  -- goes to that share only when the file it replaces is in it.
-  v_payer := private.space_upload_payer(v_team, p_actor, v_ingress, v_key);
-  v_room := private.pool_room(v_team, v_payer);
-  if v_room is not null and v_credit > 0 and private.pool_head(v_team, v_payer) = (
-    select private.pool_head(v_team, object.charged_to) from public.team_materials material
-      join public.space_objects object on object.id = material.space_object_id where material.id = v_replace.material_id) then
-    v_room := v_room + v_credit;
-  end if;
-  if v_bytes > least(v_free, v_room) then
-    return jsonb_build_object('kind', 'quota', 'needBytes', v_bytes::text, 'freeBytes', least(v_free, v_room)::text)
-      || case when v_room < v_free then jsonb_build_object('share', true) else '{}'::jsonb end;
+  $b$  -- An overwrite gives the original's bytes back when it commits: a full space can still be made
+  -- smaller.
+  v_refused := private.space_upload_refusal(v_team, v_payer, v_bytes, v_replace.material_id, v_replace.expected_content_id);
+  if v_refused is not null then
+    return v_refused;
   end if;$b$,
   $a$purpose, state, expires_at, created_by, settled_at)
     values (v_team, v_upload, 0, 'upload', 'committed', now(), p_actor, now())$a$,
   $b$purpose, state, expires_at, created_by, charged_to, settled_at)
-    values (v_team, v_upload, 0, 'upload', 'committed', now(), p_actor,
-      private.space_upload_payer(v_team, p_actor, v_ingress, v_key), now())$b$,
+    values (v_team, v_upload, 0, 'upload', 'committed', now(), p_actor, v_payer, now())$b$,
   $a$purpose, expires_at, created_by)
   values (v_team, v_upload, v_bytes, 'upload', now() + interval '24 hours', p_actor)$a$,
   $b$purpose, expires_at, created_by, charged_to)
@@ -688,9 +807,9 @@ begin
   end if;
   boss := private.pool_head(new.team_id, new.user_id);
   if boss = new.user_id then
-    insert into private.space_pool_shares (team_id, buyer_id, gb)
+    insert into private.space_pool_shares as s (team_id, buyer_id, gb)
     select new.team_id, n.buyer, n.share_gb from private.pool_now(new.team_id) as n where n.buyer = new.user_id
-    on conflict (team_id, buyer_id) do nothing;
+    on conflict (team_id, buyer_id) do update set gb = coalesce(s.gb, excluded.gb);
     return null;
   end if;
   delete from private.space_pool_shares as s where s.team_id = new.team_id and s.buyer_id = new.user_id;
@@ -713,6 +832,8 @@ begin
     'space_upload_payer(uuid,uuid,text,text)', 'space_object_recharge(uuid)',
     'space_author_add(uuid,uuid,text,bigint,integer)', 'space_object_author_ledger()', 'space_payer_changed()',
     'catalog_copy_payer(uuid,uuid,uuid)', 'space_catalog_copy_payer()', 'space_catalog_copy_author_ledger()',
+    'space_launch_image_author_ledger()', 'catalog_feed_author_ledger()',
+    'space_upload_refusal(uuid,uuid,bigint,uuid,text)',
     'pool_plan(uuid)', 'pool_people(uuid)', 'pool_head(uuid,uuid)', 'pool_fit(bigint[],bigint[],bigint,boolean)',
     'pool_now(uuid)', 'pool_room(uuid,uuid)', 'space_free_bytes_for(uuid,uuid)', 'space_reservation_payer()',
     'pool_nearly_full(uuid,uuid)', 'pool_member_changed()'] loop
