@@ -2,10 +2,11 @@ import { useEffect, type RefObject } from 'react';
 import { warmSelection } from './lazySelection';
 import { warmBackgroundMenu } from './lazyBackgroundMenu';
 import { warmUploadDialogs } from './lazyUploadDialogs';
+import { preloadDeleteWindow } from '../LazyDeleteItemsDialog';
 
 /**
- * Fetches the explorer's lazy chunks before they are needed: the selection's on the first press
- * or key inside the explorer, the empty place's menu on the first right-click or hover, the upload dialogs when files are
+ * Fetches the explorer's lazy chunks before they are needed: the selection's and the
+ * delete window's on the first press or key inside the explorer, the empty place's menu on the first right-click or hover, the upload dialogs when files are
  * dragged over the window (the toolbar warms them when choosing files starts). Each
  * fetch happens once.
  */
@@ -13,9 +14,13 @@ export function useWarmExplorerChunks(surfaceRef: RefObject<HTMLElement | null>)
   useEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) return;
+    const warmPressed = () => {
+      warmSelection();
+      preloadDeleteWindow();
+    };
     const warm = {
-      pointerdown: warmSelection,
-      keydown: warmSelection,
+      pointerdown: warmPressed,
+      keydown: warmPressed,
       contextmenu: warmBackgroundMenu,
       pointerenter: warmBackgroundMenu
     };

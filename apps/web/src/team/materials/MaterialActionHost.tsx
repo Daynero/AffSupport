@@ -18,8 +18,8 @@ import {
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
-import { DeleteItemsDialog } from '../DeleteItemsDialog';
-import type { DeletionTold } from '../deletionEffect';
+import { LazyDeleteItemsDialog } from '../LazyDeleteItemsDialog';
+import type { DeletionTold } from '../deletionAnswer';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
@@ -464,7 +464,7 @@ export function useMaterialActionHost({
         </Modal>
       )}
       {confirmDelete && (
-        <DeleteItemsDialog
+        <LazyDeleteItemsDialog
           nested
           teamId={teamId}
           ids={[material.id]}

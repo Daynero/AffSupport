@@ -237,15 +237,14 @@ import {
   rememberSpaceRoot,
   spaceMaterialOf,
   spaceMaterialUrl,
+  spaceDeletion,
   spaceRootOf,
   spaceStorageApi,
   spaceStorageRequestHeaders,
-  SPACE_DELETION_MAX,
   type SpaceDeletionCounts,
   type SpaceMutationInput
 } from './space-storage';
 import { readSpaceText } from './space-text';
-import { emptyTrashFully } from '../team/deletionEffect';
 import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { spaceRead } from './space-reads';
@@ -2150,56 +2149,6 @@ async function mutateR2(
 
 /** A trash operation; `deletion` is there when a delete for good was answered with counts. */
 export type TrashMaterialResult = TeamFileOperationResult & { deletion?: SpaceDeletionCounts };
-
-/**
- * A trash in an R2 space. For good, the counts come back with it: a file the server kept must
- * never be reported as erased. The server cuts the erasing by time, so what it did not reach is
- * finished here, through the trash.
- */
-async function trashInSpace(input: {
-  teamId: string;
-  materialId: string;
-  idempotencyKey: string;
-  permanent?: boolean;
-  withCatalogs?: readonly string[];
-}): Promise<TrashMaterialResult> {
-  // What was chosen is named even by a caller that names nothing: a catalog chosen itself counts.
-  const all = [...new Set([...(input.withCatalogs ?? []), input.materialId])];
-  const withCatalogs = all.length <= SPACE_DELETION_MAX ? all : [...(input.withCatalogs ?? [])];
-  const result = await spaceStorageApi.mutate({
-    teamId: input.teamId,
-    action: 'trash',
-    materialIds: [input.materialId],
-    ...(input.permanent ? { permanent: true as const, withCatalogs } : {})
-  });
-  const receipt: TrashMaterialResult = {
-    operationId: input.idempotencyKey,
-    state: 'succeeded',
-    materialId: result.materials[0]?.id ?? input.materialId,
-    reused: false
-  };
-  const { deleted, held, remaining, untoldCatalogs } = result;
-  if (!input.permanent || (deleted === undefined && untoldCatalogs === undefined)) return receipt;
-  const counts = {
-    deleted: deleted ?? 0,
-    held: held ?? 0,
-    remaining: remaining ?? 0,
-    ...(untoldCatalogs === undefined ? {} : { untoldCatalogs })
-  };
-  if (counts.remaining > 0) {
-    // The rest is erased through the trash, where the same files are still lying.
-    const rest = await emptyTrashFully(() =>
-      spaceStorageApi.emptyTrash(input.teamId, [input.materialId], withCatalogs)
-    ).catch(() => null);
-    if (rest) {
-      counts.deleted += rest.deleted ?? 0;
-      counts.held = rest.held;
-      counts.remaining = rest.remaining;
-      if (rest.untoldCatalogs) counts.untoldCatalogs = rest.untoldCatalogs;
-    }
-  }
-  return { ...receipt, deletion: counts };
-}
 
 /** An R2 folder, made or (with `ensure`) found, in the shape the Drive ensure routes answer. */
 async function createR2Folder(
@@ -5781,7 +5730,13 @@ export const teamApi = {
     withCatalogs?: readonly string[];
   }): Promise<TrashMaterialResult> {
     // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
-    if (isR2Space(input.teamId)) return trashInSpace(input);
+    if (isR2Space(input.teamId))
+      return input.permanent
+        ? (await spaceDeletion()).eraseInSpace(input)
+        : mutateR2(
+            { teamId: input.teamId, action: 'trash', materialIds: [input.materialId] },
+            input.idempotencyKey
+          );
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import type { SpaceStorageCategory } from '@video-compressor/shared';
 import { ErrorState, LoadingState, StorageMeter } from '../../components/ui/index';
 import {
@@ -9,11 +9,19 @@ import {
   useStorageWords,
   type SpaceStorageClient
 } from './useSpaceStorage';
-import {
-  StorageItemsList,
-  type StorageItemsClient,
-  type StorageItemTarget
-} from './StorageItemsList';
+import { quietImport } from '../../lib/quiet-import';
+import { recoverableLazy } from '../../lib/recoverable-lazy';
+import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
+
+/*
+ * The list deletes and erases, so it brings the delete window's chunk: neither belongs to a
+ * space's first screen. It is fetched as soon as a scale is shown, before a category is pressed.
+ */
+const itemsList = recoverableLazy(
+  () => quietImport(() => import('./StorageItemsList')),
+  module => module.StorageItemsList
+);
+const StorageItemsList = itemsList.Component;
 
 /** The phone's width, where the scale takes its compact form (breakpoint `sm`). */
 const COMPACT_QUERY = '(max-width: 640px)';
@@ -62,6 +70,9 @@ export function StorageMeterPanel({
   const { summary, failed, reload } = useSpaceStorage(teamId, client ? { client } : {});
   const [category, setCategory] = useState<SpaceStorageCategory | null>(initialCategory);
   const narrow = useCompact(compact);
+  useEffect(() => {
+    void itemsList.preload();
+  }, []);
 
   if (!summary)
     return failed ? (
@@ -105,19 +116,25 @@ export function StorageMeterPanel({
         </p>
       )}
       {category && (
-        <StorageItemsList
-          key={category}
-          teamId={teamId}
-          category={category}
-          revision={summary.revision}
-          {...(itemsClient ? { client: itemsClient } : {})}
-          {...(onOpenItem ? { onOpen: onOpenItem } : {})}
-          canDelete={canDelete}
-          categoryBytes={
-            summary.segments.find(segment => segment.category === category)?.bytes ?? 0n
+        <Suspense
+          fallback={
+            <LoadingState shape="row" count={3} label={t(STORAGE_CATEGORY_LABEL[category])} />
           }
-          onChanged={reload}
-        />
+        >
+          <StorageItemsList
+            key={category}
+            teamId={teamId}
+            category={category}
+            revision={summary.revision}
+            {...(itemsClient ? { client: itemsClient } : {})}
+            {...(onOpenItem ? { onOpen: onOpenItem } : {})}
+            canDelete={canDelete}
+            categoryBytes={
+              summary.segments.find(segment => segment.category === category)?.bytes ?? 0n
+            }
+            onChanged={reload}
+          />
+        </Suspense>
       )}
     </div>
   );
