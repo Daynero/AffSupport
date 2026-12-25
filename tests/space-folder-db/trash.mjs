@@ -1283,9 +1283,11 @@ async function returnProofs() {
       await later(s, 7 * 86400);
       await db.query('select public.service_expire_space_trash(1000)');
       if ((await thrown(s)) !== 'nothing') return `after a week in the trash: ${await thrown(s)}`;
-      const kept = await filesOf(s);
-      for (const [id, row] of files)
-        if (kept.get(id)?.parent !== row.parent) return `after a week ${id} is not in its folder`;
+      const kept = [...(await filesOf(s))].map(
+        ([id, row]) => `${row.name} ${row.state} ${row.parent === files.get(id).parent}`
+      );
+      const all = ['a.txt', 'c.txt', 'clip.mp4', 'clip.txt'].map(name => `${name} active true`);
+      if (!isDeepStrictEqual(kept.sort(), all)) return `after a week there is: ${kept.join(', ')}`;
       return mirrors(s);
     }
   });

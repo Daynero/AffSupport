@@ -2478,7 +2478,7 @@ private func vanishTests() {
   test("a file is not given up by the first look after a long sleep, nor after few of them") { _ in
     let words = Phrases("en")
     // The lid was closed for days, and the process may have slept along. Or for an hour, just before the day was over.
-    for (looks, isKilled, sleep) in [(1, true, 200_000.0), (12, true, 200_000), (12, false, 200_000), (23, false, 6_900)] {
+    for (looks, isKilled, sleep) in [(1, true, 200_000.0), (12, true, 200_000), (12, false, 200_000), (24, false, 6_900)] {
       let what = "\(looks) \(isKilled) \(sleep)"
       let desk = try await awayDesk(isLost: true)
       let since = try desk.folder.anchor()!.text
@@ -2584,6 +2584,11 @@ private func vanishTests() {
       other.clock.sleep(3601)
       try same(try await other.folder.changes(since: start, words)?.gone.filter(ids(0..<2).contains), [])
     }
+    // Found there at last, it is kept.
+    other.live["f0"] = try other.lies("f0", "f0", in: ".Trash")
+    other.clock.sleep(3601)
+    _ = try await other.folder.changes(since: start, words)
+    try same(try other.folder.outbox.stay(of: "f0")?.stay, .kept)
     try same(try await other.comesBack("d").id, "d")
     other.live = homes
     _ = try await other.folder.changes(since: start, words)
@@ -2674,13 +2679,17 @@ private func vanishTests() {
     let places = desk.live
     for id in ids(0..<3) { desk.live[id] = nil }
     let first = try await desk.comesBack("d").id
+    func look(_ times: Int) async throws {
+      for _ in 0..<times {
+        desk.clock.sleep(3601)
+        _ = try await desk.folder.changes(since: since, words)
+      }
+    }
+    // For half a day, and often. Then it lies in the trash for more than a day.
+    try await look(12)
     try await desk.hear()
     try await desk.throwAway(first)
-    // For more than a day, and often.
-    for _ in 0..<30 {
-      desk.clock.sleep(3601)
-      _ = try await desk.folder.changes(since: since, words)
-    }
+    try await look(30)
     desk.space.change(first, ["state": "active"])
     for _ in 0..<3 {
       desk.clock.sleep(3601)
@@ -2735,10 +2744,7 @@ private func vanishTests() {
       } else {
         try await desk.hear()
       }
-      do {
-        _ = try await desk.folder.face(of: "f1", words)
-        try check(false, "\(isKilled): the system would hear that there is no such file")
-      } catch SpaceFolder.Trouble.waits {}
+      try same(try await desk.edit("f1", name: "z", home: "d"), .trouble(.waits), "\(isKilled)")
     }
   }
   test("a file nobody finds is known to lie in its folder also after a new list") { _ in

@@ -3325,11 +3325,14 @@
     "file": "Journal.swift",
     "edits": [
       {
-        "find": "    try outbox?.unbin(backIn: mirror)\n    let answer",
-        "replace": "    let answer"
+        "find": "    try outbox?.unbin(backIn: mirror)\n    return try change",
+        "replace": "    return try change"
       }
     ],
-    "tests": ["a file that came back leaves the trash of this Mac, however it is erased after it"]
+    "tests": [
+      "a file that came back leaves the trash of this Mac, however it is erased after it",
+      "what was brought back in Soty and erased later does not stay in the trash of this Mac"
+    ]
   },
   {
     "rule": "What was brought back in Soty leaves the trash of this Mac before a new list",
@@ -11110,17 +11113,6 @@
     "tests": ["a file that Soty has erased before its folder is looked for when that comes back"]
   },
   {
-    "rule": "A folder that was brought back in Soty is out of the trash at once",
-    "file": "Journal.swift",
-    "edits": [
-      {
-        "find": "    let answer = try change(mirror)\n    try outbox?.unbin(backIn: mirror)\n",
-        "replace": "    let answer = try change(mirror)\n"
-      }
-    ],
-    "tests": ["a file that Soty has erased before its folder is looked for when that comes back"]
-  },
-  {
     "rule": "What is deleted for good with its folder is not looked for",
     "file": "LastCopies.swift",
     "edits": [
@@ -11163,19 +11155,6 @@
       }
     ],
     "tests": ["a folder that was made unheard and erased by somebody is made once more"]
-  },
-  {
-    "rule": "What was brought back in Soty leaves the trash of this Mac",
-    "file": "Journal.swift",
-    "edits": [
-      {
-        "find": "    try outbox?.unbin(backIn: mirror)\n    let answer = try change(mirror)\n    try outbox?.unbin(backIn: mirror)\n",
-        "replace": "    let answer = try change(mirror)\n"
-      }
-    ],
-    "tests": [
-      "what was brought back in Soty and erased later does not stay in the trash of this Mac"
-    ]
   },
   {
     "rule": "A folder is not back before the space knows it",
@@ -11254,19 +11233,6 @@
       {
         "find": "    try outbox.unbin(backIn: mirror)\n",
         "replace": ""
-      }
-    ],
-    "tests": [
-      "what was erased in a folder that is back is looked for also when the process ended just then"
-    ]
-  },
-  {
-    "rule": "What the space said a moment ago is looked for before the next question",
-    "file": "Journal.swift",
-    "edits": [
-      {
-        "find": "    let answer = try change(mirror)\n    try outbox?.unbin(backIn: mirror)\n",
-        "replace": "    let answer = try change(mirror)\n"
       }
     ],
     "tests": [

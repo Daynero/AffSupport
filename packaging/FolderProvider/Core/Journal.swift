@@ -113,13 +113,11 @@ final class Journal {
   }
 
   /// The trash of this Mac first: a row that has come back may be erased with these very changes, and then nothing
-  /// would say that it had. Whoever is ended in between finds it so the next time. And once more after it: until then
-  /// nobody would hold what Soty has erased in a folder that has just come back.
+  /// would say that it had. Whoever is ended in between finds it so the next time. What comes back with this change is
+  /// seen by `keepLastCopies`, before the system hears of it.
   private func write<Answer>(_ change: (Mirror) throws -> Answer) throws -> Answer {
     try outbox?.unbin(backIn: mirror)
-    let answer = try change(mirror)
-    try outbox?.unbin(backIn: mirror)
-    return answer
+    return try change(mirror)
   }
   private func settles(_ applied: Mirror.Applied) -> Bool { applied == .applied || applied == .known }
 }
