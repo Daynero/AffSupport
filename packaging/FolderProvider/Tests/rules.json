@@ -11123,7 +11123,10 @@
         "replace": ""
       }
     ],
-    "tests": ["a file that Soty has erased before its folder is looked for when that comes back"]
+    "tests": [
+      "a file that Soty has erased before its folder is looked for when that comes back",
+      "the first to hear that a folder is back may be a question about a file that was erased in it"
+    ]
   },
   {
     "rule": "What is deleted for good with its folder is not looked for",
