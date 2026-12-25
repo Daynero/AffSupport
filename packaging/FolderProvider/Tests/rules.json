@@ -10366,9 +10366,7 @@
         "replace": "new.parent = asked.parent"
       }
     ],
-    "tests": [
-      "a new file laid into a folder under its old number goes into the one that has come back"
-    ]
+    "tests": ["a file refused in a folder that has come back is told about once"]
   },
   {
     "rule": "What is made anew under an old number is there already",
@@ -10499,15 +10497,17 @@
         "replace": "try mirror.nearestLive(folder)"
       }
     ],
-    "tests": ["a folder that has come back and is erased once more comes back again"]
+    "tests": [
+      "what cannot go into its folder goes to the nearest one, also when that has a new number"
+    ]
   },
   {
     "rule": "A folder that has come back is moved under its new number",
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if edit.isFolder, let new = try outbox.created(template) {",
-        "replace": "if edit.isFolder, let new = try outbox.created(template), new.isEmpty {"
+        "find": "      if let parent = edit.parent { again.parent = try await landing(parent) }\n      return try await modify(again, progress: progress)\n",
+        "replace": "      if let parent = edit.parent { again.parent = try await landing(parent) }\n      if let row = try mirror.item(new) { return .item(row, fetch: false) }\n      return try await modify(again, progress: progress)\n"
       }
     ],
     "tests": ["a folder that comes back lies where the person has put it, whoever is first"]
@@ -10534,7 +10534,7 @@
         "replace": "if let task = all[id], id.isEmpty { return (task, false) }"
       }
     ],
-    "tests": ["a folder that comes back is made once, also when it gets another name just then"]
+    "tests": ["a folder that two calls bring back at once is not taken for one of somebody else"]
   },
   {
     "rule": "What was in a folder that Soty has erased goes into the one that is made anew",
@@ -10561,7 +10561,10 @@
         "replace": ""
       }
     ],
-    "tests": ["what is put into a folder that comes back lies in it, whatever came first"]
+    "tests": [
+      "what is put into a folder that comes back lies in it, whatever came first",
+      "a file whose first way was cut goes into the folder where it lies now"
+    ]
   },
   {
     "rule": "What is moved goes into the folder that is made anew",
@@ -10832,5 +10835,191 @@
       }
     ],
     "tests": ["a file that goes to the space anew is not said to be gone while it is still read"]
+  },
+  {
+    "rule": "The search begins when the folder leaves the trash and not with its new number",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": " || mirror.item($0) == nil && outbox.taken($0) != nil",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file nobody has found is not said to be gone before its folder has a new number"]
+  },
+  {
+    "rule": "The files of a folder that has just left the trash are looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "outbox.goneAnew() + outbox.allTaken()",
+        "replace": "outbox.goneAnew()"
+      }
+    ],
+    "tests": ["a file nobody has found is not said to be gone before its folder has a new number"]
+  },
+  {
+    "rule": "The search begins anew when the folder leaves the trash",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    if try outbox.taken(id) == nil { try looksAnew(in: id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file nobody has found is not said to be gone before its folder has a new number"]
+  },
+  {
+    "rule": "The search ends also when no process lives until then",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "guard isOld || pause >= Self.tidying",
+        "replace": "guard pause >= Self.tidying"
+      }
+    ],
+    "tests": ["the search for a file ends also when no process lives until then"]
+  },
+  {
+    "rule": "The search lasts a day at least when no process lives that long",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": " && now.timeIntervalSince(since) >= Self.longSearch",
+        "replace": ""
+      }
+    ],
+    "tests": ["the search for a file ends also when no process lives until then"]
+  },
+  {
+    "rule": "After a long sleep a file is looked for more than a few times",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "looks > Self.manyLooks && ",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file is not given up by the first look after a long sleep, nor after few of them"]
+  },
+  {
+    "rule": "The first look of a process gives no file up",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": " && pause > 0 && ",
+        "replace": " && "
+      }
+    ],
+    "tests": ["a file is not given up by the first look after a long sleep, nor after few of them"]
+  },
+  {
+    "rule": "When its folder comes back again a file is looked for from the beginning",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    let ids = try downloaded(in: outbox.former(of: folder))",
+        "replace": "    let ids = try downloaded(in: [folder])"
+      }
+    ],
+    "tests": [
+      "the files of a folder that comes back twice are looked for from the beginning each time"
+    ]
+  },
+  {
+    "rule": "How often a file was looked for before does not count once its folder is back",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    for id in ids { try outbox.forget(sought: id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "the files of a folder that comes back twice are looked for from the beginning each time"
+    ]
+  },
+  {
+    "rule": "The last copies of a folder are known under each number it had",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    let inside = try downloaded(in: outbox.former(of: folder))",
+        "replace": "    let inside = try downloaded(in: [folder])"
+      }
+    ],
+    "tests": ["the last copies in a folder that comes back a second time are known at once"]
+  },
+  {
+    "rule": "Deleted for good, a folder that came back into one of somebody else leaves that one",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": ", try !self.outbox.isGuest(id) else { return .removed }",
+        "replace": " else { return .removed }"
+      }
+    ],
+    "tests": ["a folder that came back into one of somebody else does not take that one along"]
+  },
+  {
+    "rule": "Thrown away, a folder that came back into one of somebody else leaves that one",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if try self.outbox.isGuest(id), let row",
+        "replace": "if try id.isEmpty && self.outbox.isGuest(id), let row"
+      }
+    ],
+    "tests": ["a folder that came back into one of somebody else does not take that one along"]
+  },
+  {
+    "rule": "A folder of somebody else that only the space knew is theirs too",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if change.existing == true, row.kind",
+        "replace": "if change.existing == true, row.id.isEmpty, row.kind"
+      }
+    ],
+    "tests": ["a folder that came back into one of somebody else does not take that one along"]
+  },
+  {
+    "rule": "A file that went to the space while another call read it is not made once more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      // Another call about this file may have ended while this one was reading it.\n      if let reply = try await made() { return reply }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that two calls send anew is made once, also when its name is taken"]
+  },
+  {
+    "rule": "The space is asked for the folder that has come back and not for the old one",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "new.parent = try outbox.heir(of: asked.parent, mirror)",
+        "replace": "new.parent = asked.parent"
+      },
+      {
+        "find": "    let id = try outbox.heir(of: folder, mirror)\n    guard try mirror.item(id) == nil, !beneath",
+        "replace": "    let id = folder\n    guard try mirror.item(id) == nil, !beneath"
+      }
+    ],
+    "tests": [
+      "a new file laid into a folder under its old number goes into the one that has come back"
+    ]
+  },
+  {
+    "rule": "An old number of a folder leads to the new one",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    var item = item\n    for _ in 0..<Mirror.deepest {",
+        "replace": "    var item = item\n    for _ in 0..<(Mirror.deepest - Mirror.deepest) {"
+      }
+    ],
+    "tests": ["a folder that has come back and is erased once more comes back again"]
   }
 ]

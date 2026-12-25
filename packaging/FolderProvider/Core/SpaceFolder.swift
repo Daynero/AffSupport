@@ -1275,7 +1275,12 @@ final class SpaceFolder {
     default: throw Trouble.unreachable
     }
     if let content, row.contentV == content.id { try outbox.setBase(of: row.id, to: content.id) }
-    try outbox.done(intent.key, item: row.id, now: world.clock())
+    if change.existing == true, row.kind == .folder, intent.key.hasPrefix(Outbox.creation("lost:")) {
+      // Somebody else had made it before this was asked, and only the space knew.
+      try outbox.done(intent.key, asGuestIn: row.id, now: world.clock())
+    } else {
+      try outbox.done(intent.key, item: row.id, now: world.clock())
+    }
     try await journal.absorb(change)
     try outbox.landed(intent.key, as: row.id)
     try tellOfReplaced()
