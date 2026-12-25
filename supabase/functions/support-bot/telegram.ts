@@ -49,6 +49,8 @@ export interface SendTarget {
 export interface TelegramTransport {
   send(input: SendTarget & { text: string; buttons?: Button[][] }): Promise<number>;
   copy(input: SendTarget & { fromChatId: number; messageId: number }): Promise<number>;
+  /** As copy, but with the author shown: the group sees that a person said it, not the bot. */
+  forward(input: SendTarget & { fromChatId: number; messageId: number }): Promise<number>;
   createTopic(input: { chatId: number; name: string }): Promise<number>;
   deleteTopic(input: { chatId: number; threadId: number }): Promise<void>;
   answerCallback(input: { callbackId: string; text: string }): Promise<void>;
@@ -120,6 +122,19 @@ export function createTelegramTransport(
     return id;
   };
 
+  const pass = async (
+    method: string,
+    input: SendTarget & { fromChatId: number; messageId: number }
+  ): Promise<number> =>
+    messageId(
+      method,
+      await call(method, {
+        ...place(input),
+        from_chat_id: input.fromChatId,
+        message_id: input.messageId
+      })
+    );
+
   return {
     async send(input) {
       return messageId(
@@ -132,16 +147,8 @@ export function createTelegramTransport(
         })
       );
     },
-    async copy(input) {
-      return messageId(
-        'copyMessage',
-        await call('copyMessage', {
-          ...place(input),
-          from_chat_id: input.fromChatId,
-          message_id: input.messageId
-        })
-      );
-    },
+    copy: input => pass('copyMessage', input),
+    forward: input => pass('forwardMessage', input),
     async createTopic({ chatId, name }) {
       const made = (await call('createForumTopic', { chat_id: chatId, name })) as {
         message_thread_id?: unknown;
@@ -216,7 +223,7 @@ export function deliveryOf(error: unknown, target: 'user' | 'group'): Delivery {
   // new number, a closed topic), and what waits for it is somebody's question.
   if (target === 'group')
     return status === 400 &&
-      /message.*(to copy|be copied|is too long|is empty)|MESSAGE_ID_INVALID|parse entities/iu.test(
+      /message.*(to (copy|forward)|be (copied|forwarded)|is too long|is empty)|MESSAGE_ID_INVALID|parse entities/iu.test(
         description
       )
       ? 'refused'
@@ -258,6 +265,7 @@ export function createFakeTelegram(
     failures,
     send: input => record('send', input),
     copy: input => record('copy', input),
+    forward: input => record('forward', input),
     createTopic: input => record('createTopic', input),
     deleteTopic: async input => void (await record('deleteTopic', input)),
     answerCallback: async input => void (await record('answerCallback', input)),

@@ -255,10 +255,12 @@ returns void language sql security definer set search_path = '' as $$
     where id = p_conversation
 $$;
 
+-- The bot does not know whose account it is: support must not take the chat for a proof.
 create function private.support_reason_uk(p_reason text)
 returns text language sql immutable set search_path = '' as $$
   select case p_reason
-    when 'money' then 'гроші' when 'access' then 'доступ' when 'files' then 'зникли файли'
+    when 'money' then 'гроші (акаунт не підтверджено)'
+    when 'access' then 'доступ (акаунт не підтверджено)' when 'files' then 'зникли файли'
     when 'asked' then 'просить людину' when 'not_helped' then 'порада не допомогла'
     when 'media' then 'надіслано відео або файл' when 'budget' then 'стелю ШІ вичерпано'
     when 'failed' then 'бот не зміг відповісти' when 'limit' then 'денний ліміт бота вичерпано' else 'бот не знає відповіді' end
@@ -266,8 +268,8 @@ $$;
 
 -- A person writes ------------------------------------------------------------------------------
 
--- Answers: off | repeat | started | flood | limited | human | joined | counting | soon. p_kind:
--- start | text | photo | media. The bot's own words come from the function, so that all texts live in
+-- Answers: off | repeat | started | flood | thanks | limited | human | joined | counting | soon. p_kind:
+-- start | text | thanks | photo | media; «thanks» is a text that asks nothing, so nobody has to answer. The bot's own words come from the function, so that all texts live in
 -- one place: p_words is {uk: {greeting, ack, flood, limit, limit_later, wait_later}, en: {…}}; the «later»
 -- ones are for outside working hours and have {opens} where the opening goes.
 create function private.support_receive(
@@ -290,7 +292,7 @@ begin
   select * into s from private.support_settings where id;
   if not s.enabled then return jsonb_build_object('outcome', 'off'); end if;
   if p_update_id is null or p_chat_id is null or p_message_id is null
-     or p_kind is null or p_kind not in ('start', 'text', 'photo', 'media')
+     or p_kind is null or p_kind not in ('start', 'text', 'thanks', 'photo', 'media')
      or p_words->'uk' is null or p_words->'en' is null then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
@@ -326,6 +328,17 @@ begin
     return jsonb_build_object('outcome', 'flood', 'conversation', c.id);
   end if;
 
+  if p_kind = 'thanks' and c.closed_at is not null then
+    -- Not a reason to open it again. Support sees it if its topic is still there.
+    insert into private.support_messages (conversation_id, at, author, kind, body)
+      values (c.id, p_now, 'user', 'text', pg_catalog.left(coalesce(p_text, ''), 4096));
+    if c.thread_id is not null and not exists (select 1 from private.support_outbox
+         where conversation_id = c.id and kind = 'drop_topic') then
+      perform private.support_copy(c.id, 'group', p_chat_id, p_message_id, p_now, true);
+    end if;
+    return jsonb_build_object('outcome', 'thanks', 'conversation', c.id);
+  end if;
+
   if c.closed_at is not null then
     -- The same topic goes on; a removal of it that has not begun is called off.
     delete from private.support_outbox
@@ -337,14 +350,19 @@ begin
   end if;
   if today = 0 then perform private.support_count('conversations', p_now); end if;
   insert into private.support_messages (conversation_id, at, author, kind, body, file_id, sensitive)
-    values (c.id, p_now, 'user', p_kind, pg_catalog.left(coalesce(p_text, ''), 4096), p_file_id, p_sensitive)
+    values (c.id, p_now, 'user', case p_kind when 'thanks' then 'text' else p_kind end, pg_catalog.left(coalesce(p_text, ''), 4096), p_file_id, p_sensitive)
     returning id into seq;
   update private.support_conversations set last_message_at = p_now where id = c.id;
-  perform private.support_copy(c.id, 'group', p_chat_id, p_message_id, p_now, not working);
+  perform private.support_copy(c.id, 'group', p_chat_id, p_message_id, p_now, not working or p_kind = 'thanks');
   if today + 1 = s.daily_messages * 10 then
     perform private.support_say(c.id, 'group', 'Людина написала за день ' || (today + 1)
       || ' повідомлень. Решту сьогодні не показую.', 'desk', p_now);
     perform private.support_say(c.id, 'user', words->>'flood', '', p_now);
+  end if;
+
+  -- With a question still counting down it is a part of that question.
+  if p_kind = 'thanks' and (c.mode = 'human' or c.pending_since is null) then
+    return jsonb_build_object('outcome', 'thanks', 'conversation', c.id);
   end if;
 
   if c.mode = 'human' then
@@ -431,12 +449,24 @@ declare
 begin
   select * into s from private.support_settings where id;
   if not s.enabled then return null; end if;
-  select * into c from private.support_conversations
-    where due_at <= p_now and mode = 'bot' and closed_at is null
-      and (claimed_until is null or claimed_until <= p_now)
-      and (p_conversation is null or id = p_conversation)
-    order by due_at limit 1 for update skip locked;
-  if not found then return null; end if;
+  loop
+    select * into c from private.support_conversations
+      where due_at <= p_now and mode = 'bot' and closed_at is null
+        and (claimed_until is null or claimed_until <= p_now)
+        and (p_conversation is null or id = p_conversation)
+      order by due_at limit 1 for update skip locked;
+    if not found then return null; end if;
+    exit when c.tries < 5;
+    -- The function dies on this one even where it only has to say «a person will answer». Without
+    -- an end it would be first in the queue for ever, and paid for every time.
+    perform private.support_silence_bot(c.id);
+    update private.support_conversations set needs_human = coalesce(needs_human, 'failed') where id = c.id;
+    perform private.support_wait(c.id, p_now);
+    perform private.support_say(c.id, 'group', 'Потрібна людина: '
+      || private.support_reason_uk('failed') || '. Людині про це не сказано.', 'desk', p_now, false, false,
+      not private.support_working(p_now));
+    perform private.support_count('handed_over', p_now);
+  end loop;
   update private.support_conversations set claim = pg_catalog.gen_random_uuid(),
       claimed_until = p_now + interval '150 seconds', tries = tries + 1,
       claimed_seq = (select max(id) from private.support_messages where conversation_id = c.id)
@@ -575,7 +605,6 @@ create function private.support_desk_action(
 ) returns text language plpgsql security definer set search_path = '' as $$
 declare
   c private.support_conversations%rowtype;
-  answered boolean;
 begin
   if p_action is null or p_action not in ('take', 'close') then
     raise exception 'INVALID_INPUT' using errcode = '22023';
@@ -593,28 +622,27 @@ begin
     perform private.support_silence_bot(c.id);
     -- needs_human stays until support answers or closes: whoever took it may still leave.
     update private.support_conversations set mode = 'human', taken_by = pg_catalog.left(p_by, 100),
-        waiting_since = null, remind_at = null, release_at = null
+        waiting_since = null, remind_at = null, release_at = null, last_message_at = p_now
       where id = c.id;
     -- Taken with a question open: from here the reminder watches whoever took it.
     if c.question_from is not null or c.needs_human is not null then
       perform private.support_wait(c.id, p_now);
     end if;
     perform private.support_say(c.id, 'group', 'Розмову веде ' || pg_catalog.left(p_by, 100)
-      || '. Бот мовчить, доки не натиснете «Закрити».', 'desk', p_now, false, false, true);
+      || '. Бот мовчить, доки не натиснете «Закрити» або доки не мине доба без нових повідомлень.', 'desk', p_now, false, false, true);
     perform private.support_count('taken', p_now);
     return 'taken';
   end if;
 
   if c.closed_at is not null then return 'already'; end if;
   perform private.support_silence_bot(c.id);
-  answered := exists (select 1 from private.support_messages
-    where conversation_id = c.id and author = 'human' and at >= c.opened_at);
-  -- Closed before anybody answered: the bot does it now, or the person would never hear a word.
-  if c.question_from is not null and (c.mode = 'bot' or not answered) then
+  -- An answer of support clears question_from, so what is in it was asked after the last answer. The
+  -- bot answers it now, or the person would never hear a word.
+  if c.question_from is not null then
     update private.support_conversations set mode = 'bot', taken_by = null, needs_human = null,
         waiting_since = null, remind_at = null, release_at = null, pending_since = p_now, due_at = p_now
       where id = c.id;
-    perform private.support_say(c.id, 'group', 'Людині ще ніхто не відповів, тому зараз відповість бот.',
+    perform private.support_say(c.id, 'group', 'На останнє питання ще ніхто не відповів, тому зараз відповість бот.',
       'desk', p_now, false, false, true);
     return 'to_bot';
   end if;
@@ -626,7 +654,7 @@ begin
     perform private.support_say(c.id, 'user', case c.lang when 'en' then p_helped_en else p_helped_uk end,
       'helped', p_now);
   end if;
-  perform private.support_say(c.id, 'group', case when c.needs_human is not null and not answered
+  perform private.support_say(c.id, 'group', case when c.needs_human is not null
     then 'Закрито, хоча людина чекала відповіді й не отримала її. Запитав, чи їй допомогли.'
     else 'Закрито. Далі відповідає бот.' end, '', p_now, false, false, true);
   perform private.support_count('closed', p_now);
@@ -804,8 +832,11 @@ begin
     if o.is_answer then
       insert into private.support_messages (conversation_id, at, author, body)
         values (c.id, p_now, 'bot', o.body);
-      perform private.support_say(c.id, 'group', 'Бот відповів:' || pg_catalog.chr(10) || o.body, 'desk',
-        p_now, false, false, true);
+      -- Without buttons it only promised a person, and «Потрібна людина» has told that already.
+      if o.buttons <> '' then
+        perform private.support_say(c.id, 'group', 'Бот відповів:' || pg_catalog.chr(10) || o.body, 'desk',
+          p_now, false, false, true);
+      end if;
       perform private.support_count('bot_answers', p_now);
     end if;
     return;
@@ -875,6 +906,20 @@ begin
       where id = c.id;
     perform private.support_say(c.id, 'group', 'Людина чекає відповіді з '
       || pg_catalog.to_char(c.waiting_since at time zone 'Europe/Kyiv', 'DD.MM HH24:MI') || '.', 'desk', p_now);
+  end loop;
+
+  -- Support has answered and forgot to close: a day later the next question is the bot's again, or it
+  -- would wait for whoever once took it.
+  for c in select * from private.support_conversations
+    where closed_at is null and mode = 'human' and question_from is null and needs_human is null
+      and waiting_since is null and last_message_at < p_now - interval '1 day'
+    for update skip locked
+  loop
+    update private.support_conversations set closed_at = p_now, mode = 'bot', taken_by = null,
+        remind_at = null, release_at = null
+      where id = c.id;
+    perform private.support_say(c.id, 'group', 'Доба без нових повідомлень, закрито. Далі відповідає бот.',
+      '', p_now, false, false, true);
   end loop;
 
   -- Nobody said goodbye.

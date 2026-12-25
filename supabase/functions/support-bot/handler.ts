@@ -24,6 +24,7 @@ import {
   langOf,
   langOfCode,
   NOT_COPIED,
+  isThanks,
   sensitiveOf,
   TEXTS,
   WORDS,
@@ -65,7 +66,7 @@ export interface SupportRpc {
     messageId: number;
     name: string;
     lang: Lang | null;
-    kind: 'start' | 'text' | 'photo' | 'media';
+    kind: 'start' | 'text' | 'thanks' | 'photo' | 'media';
     text: string;
     fileId: string | null;
     sensitive: Sensitive | null;
@@ -195,7 +196,7 @@ async function sendOne(
       buttons: keyboard(item.buttons, item.lang, item.conversation)
     });
   try {
-    return await transport.copy({
+    return await (item.target === 'group' ? transport.forward : transport.copy)({
       ...place,
       fromChatId: item.from_chat_id as number,
       messageId: item.from_message_id as number
@@ -350,7 +351,9 @@ async function fromPerson(
     : message.text !== undefined
       ? /^\/start(\s|$)/u.test(text)
         ? 'start'
-        : 'text'
+        : isThanks(text)
+          ? 'thanks'
+          : 'text'
       : CONTENT.some(part => part in message)
         ? 'media'
         : null;

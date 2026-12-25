@@ -178,35 +178,165 @@ export const langOfCode = (code: string | undefined): Lang =>
 
 /**
  * Words that need no model: money, access and lost files go to a person whatever a model thinks.
- * The list is allowed to catch too much (the person of support reads one more message) and not
- * meant to catch everything: the model names the same subjects itself.
+ * The list is meant to catch too much rather than too little: in doubt the person of support reads
+ * one more message. It cannot catch everything, so the model names the same subjects itself.
+ *
+ * People write with mistakes and in two languages at once, so both the text and the patterns are
+ * folded first: і, ї and ы are и; є, ё and э are е; a Latin letter inside a Cyrillic word is the
+ * Cyrillic one it looks like. The patterns below are written the way the words are.
  */
-export const MONEY =
-  /грош|деньг|кошти|коштів|возврат|плати(в|л)|проплат|оплат|плат[іе]ж|списа(ло|ли|но|ння)|usdt|(?<!\p{L})крипт|(?<!\p{L})(?<!за )рахун(ок|ку|ка)|(знижк|скидк)(?!\p{L}* (на|для|в|у) \p{L}*\s?(товар|каталог))|промокод|виплат|выплат|refund|money|charged|charge me|\bpaid\b|payment|invoice|receipt|discount|promo ?code|payout/iu;
-const ACCESS =
-  /злама(ли|в|но)(?!ся)|взлом|викрали|вкрали|украли|hacked|stolen|(втратив|втратила|втратили|зник|потерял|потеряла|потеряли|пропал|пропав) доступ|доступ (втра|зник|пропа)|lost (my )?access|no access to my|(видал|удал)\p{L}* (мій |мой )?(акаунт|аккаунт|обліков|простір|пространств)|delete (my |the )?(account|space)|(перенес|перекин|передай|передати|передать)\p{L}* (мій |мой )?(тариф|простір|пространств|акаунт|аккаунт)|transfer (my |the )?(plan|space|account)/iu;
-const GONE =
-  /пропа(в|л|де|да)|зник|щез|исчез|втрати(в|ла|ли|ло)|потеря(л|на|ны)|disappear|missing|vanish|\blost\b|\bgone\b/iu;
+const LOOKS: Record<string, string> = {
+  a: 'а',
+  c: 'с',
+  e: 'е',
+  i: 'і',
+  k: 'к',
+  m: 'м',
+  o: 'о',
+  p: 'р',
+  t: 'т',
+  x: 'х',
+  y: 'у'
+};
+const same = (text: string): string =>
+  text.replace(/[іїы]/gu, 'и').replace(/[єёэ]/gu, 'е').replace(/ґ/gu, 'г');
+export const fold = (text: string): string =>
+  same(
+    text
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/[\p{Cf}\u0301]/gu, '')
+      .replace(/[’ʼ`´‘]/gu, "'")
+      .replace(/[\p{L}]+/gu, word =>
+        /\p{Script=Cyrillic}/u.test(word)
+          ? word.replace(/[aceikmoptxy]/gu, letter => LOOKS[letter] ?? letter)
+          : word
+      )
+      .replace(/\s+/gu, ' ')
+  ).trim();
+/** One pattern for a folded text. \b knows ASCII letters only: a Cyrillic word ends with (?!\p{L}). */
+export const folded = (...patterns: RegExp[]): RegExp =>
+  new RegExp(patterns.map(pattern => same(pattern.source)).join('|'), 'iu');
+
+export const MONEY = folded(
+  /грош|грощ|ден(ьг|ег|г)|кошти|коштів|в[оа]?зв?рат|плати(в|л)|плачу(?!\p{L})|проплат|[оа]плат|плат[іе]ж/,
+  /спис(а(ло|ли|но|ння|в|л)|ує|ують|ывают)|стяг(ну|ли|ує|ують)|usdt|(?<!\p{L})крипт|рефа(у)?нд/,
+  // «I shot the video on a phone» uses the same verb.
+  /(зня|сня)(ли|ло|в|л|то|ла)(?!\p{L})(?![^.!?]*(ролик|відео|видео|крео|телефон|айфон|камер|пауз))/,
+  /(?<!\p{L})взя(ли|ло)(?!\p{L})|(перекину(в|ла)|переказа(в|ла)|пере(вів|вела|вел)) вам|транзакц|(?<!\p{L})банк/,
+  /(?<!\p{L})(?<!за )рахун(ок|ку|ка)|(?<!\p{L})карт(к|(а|и|у|і|ою|е|ой)(?!\p{L}))(?!\p{L}* (товар|каталог|матер|файл|завдан|запуск))/,
+  /долл?ар|(?<!\p{L})бакс|гривн|гривен|(?<!\p{L})(грн|дол|євро)(?!\p{L})|[$€₴]|\b(usd|eur|uah)\b/,
+  /п[іо]д?пи(с|ш)к|\bsubscri(be|pt)/,
+  /(знижк|скидк)(?!\p{L}* (на|для|в|у) \p{L}*\s?(товар|каталог))|дешевше|дешевле|промокод|виплат|выплат|компенс|відшкод|возмещ/,
+  /(скас|відмін|отмен|відмов|отказ|відключ|отключ|вимкн|перейти|змін|поміня|смен)\p{L}* [^.!?]{0,30}(тариф|продовж|продлен|продлев)/,
+  /тариф\p{L}*[^.!?]{0,25} (так і |ще |все |досі )?(не |нема)|(нема|немає|нет|без) (\p{L}+ )?тариф|(куп|придба|приобр)\p{L}* [^.!?]{0,30}(тариф|план|доступ|простір|пространств|soty)/,
+  /refund|money|\b(over)?charge[ds]?\b|\bpa(id|y|ying|yed)\b|payment|invoice|receipt|discount|promo ?code|payout|chargeback|\bbill(ed|ing)?\b|\bfees?\b|(?<!product )\bcard\b|\bbank\b/,
+  /\b(cancel|stop|end|downgrade|upgrade|change|switch)\w* (\w+ ){0,2}(plan|renewal|trial|membership|tariff)\b|\b(bought|purchased) (\w+ ){0,2}(plan|space|soty|access)|\bmy plan (is not|isn't|did not|didn't|does not|doesn't)|money back/
+);
+
+const ACCOUNT =
+  /(ак+[ао]?ун?т|(?<!\p{L})акк?(?!\p{L})|обліков|учетн|профіл|профил|прост[іо]р(?!\p{L})|пространств[оа]?(?!\p{L}))/
+    .source;
+const CANNOT =
+  /(не ?(можу|могу|можем|може|вдається|удается|виходить|виходе|получаеть?ся|вийшло|получилось|дає|дает)|ніяк|никак|can ?not|can ?'?t|unable to|couldn'?t|not able to|won'?t let me|doesn'?t let me)/
+    .source;
+const ACCESS = folded(
+  /злама(ли|в|но)(?!ся)|взлом|викрали|вкрали|украли|hacked|stolen|compromised/,
+  new RegExp(
+    `${CANNOT} [^.!?]{0,30}((?<!\\p{L})(за|уві|вві|у|ві|в|во|ва)й?ти(?!\\p{L})|зайт|залог[іи]н|авториз|потрапити|попасти|попасть|sign(ing)? ?in|log(ging)? ?(in|on)|get in(to)?\\b|\\baccess|\\benter\\b)`
+  ),
+  /(?<!\p{L})не ?в?пуска|let me in\b|locked out|logged me out|kicked me|lost (my )?access|no access|(login|log ?in|sign ?in) (does not|doesn'?t|is not|isn'?t|fail)/,
+  /(вхід|вход|логін|логин)\p{L}* не (працю|работа)|(викину|выкину|вибил|выбил|розлогін|разлогин)\p{L}*/,
+  /(заб[уы](в|ла|л|ли)|втрати(в|ла)|потеря(л|ла)|скин(ути|ьте)|сброс\p{L}*|віднов\p{L}*|восстанов\p{L}*) (\p{L}+ ){0,2}(парол|доступ|пошт|почт)/,
+  /(forgot|reset|recover|restore|lost) (\w+ ){0,2}(password|account|access|e-?mail)/,
+  /(втра|зник|потеря|пропа|забра|закри|закры|відібра|нема|немає|нет|без|поверн|верн|дай|надай|відкрий|открой)\p{L}* (\p{L}+ ){0,2}доступ(?!н)/,
+  /(?<!\p{L})доступ(?!н)\p{L}* (\p{L}+ ){0,2}(втра|зник|пропа|забра|закри|закры|нема|немає|нет(?!\p{L}))/,
+  new RegExp(`(віднов|восстанов|поверн|верн|розблок|разблок)\\p{L}* (\\p{L}+ ){0,2}${ACCOUNT}`),
+  // A cabinet that Facebook has blocked is not an account of ours.
+  new RegExp(
+    `^(?!.*(фб|фейсбук|facebook|\\bfb\\b)).*((заблок|забан|деактив)\\p{L}*[^.!?]{0,25}(${ACCOUNT}|мене|меня)|(${ACCOUNT}|мене|меня)\\p{L}*[^.!?]{0,15}(заблок|забан))`
+  ),
+  /\b(block|bann?|suspend|deactivat|disabl)(ed)? (\w+ ){0,2}(account|space)|account (\w+ ){0,2}(blocked|banned|suspended|disabled|deactivated)/,
+  new RegExp(
+    `(вид[ае]л|уд[ао]л|стер|стір|сотр|знищ|закри|закры)\\p{L}* (\\p{L}+ ){0,2}(${ACCOUNT}|(?<!\\p{L})дан(і|их|ные|ных|ими)(?!\\p{L}))`
+  ),
+  /\b(delete|erase|remove|wipe|close) ((?!from\b)[\w']+ ){0,2}(account|profile|data|space)\b|personal data|персональн\p{L}* дан|gdpr/,
+  new RegExp(`(перенес|перекин|переда(й|т|ч)|перепиш)\\p{L}* (\\p{L}+ ){0,2}(тариф|${ACCOUNT})`),
+  /transfer (\w+ ){0,2}(plan|space|account)|(change|new) (\w+ ){0,2}owner|(змін|поміня|смен|зроб|сдела)\p{L}* [^.!?]{0,30}(власник|владел)/,
+  /(зроб|сдела|дода|добав|признач)(и|іть|й|йте|ь|ьте|ите)(?!\p{L}) (\p{L}+ ){0,2}(мене|меня|мені|мне)(?!\p{L})|(give|grant) me (\w+ )?(access|admin|rights|permission)|make me (an? |the )?(admin|owner)/,
+  /(хтось|хтос|кто-?то|чужий|чужой|невідом|неизвестн)[^.!?]{0,40}(ак+а?ун?т|простор|простір)|(someone|somebody) (\w+ ){0,5}(account|space)/
+);
+
+const FILE =
+  /(файл|фаил|пап[кц]|тек(а|и|у)(?!\p{L})|відео|видео|ролик|крео|креатив|матеріал|материал|транскрипт|картин|проєкт|проект|завдан)/
+    .source;
+const GONE = folded(
+  /пропа(в|л|де|да)|(?<!\p{L})зн[іи]к|щез|ісчез|исчез|втрати(в|ла|ли|ло)|втрачен|потеря(л|на|ны|но)|disappear|missing|vanish|\blost\b|\bgone\b/,
+  /(видалил|стерл|удалил|очистил|затерл)(ось|ося|ися|ись|ася|ась)|\b(were|was|got|been|are|is) (\w+ )?(deleted|erased|wiped)|deleted (itself|themselves)/,
+  /(?<!\p{L})(куди|куда)(-то)? (\p{L}+ ){0,2}(поді|діл|дев|дел|подева|пропа|зник)/
+);
+/** Said of the files themselves: «I cannot see my files», «the folder is empty». */
+const UNSEEN = folded(
+  new RegExp(
+    `(не ?(бачу|вижу|видно|знаходжу|нахожу|відображ\\p{L}*|отобража\\p{L}*)|не (можу|могу) (знайти|найти)|нема|немає|нету?) (?!звук|голос|кноп|вільн|свобод|місц|мест|в |у |на )(\\p{L}+ ){0,3}${FILE}`
+  ),
+  new RegExp(
+    `(?<!\\p{L})(мо(їх|їми|ї|и|их|я|є)|свої\\p{L}*|своих|всі|все|всіх|всех|половин\\p{L}*) (\\p{L}+ ){0,2}${FILE}\\p{L}*[^.!?]{0,20} (нема|немає|нету?|не видно|не бачу|не вижу)(?!\\p{L})`
+  ),
+  new RegExp(
+    `(?<!\\p{L})(де|где) (діл\\p{L}* )?(мо(ї|я|є|и|е|й)|всі|все|наші|наши) (\\p{L}+ )?${FILE}`
+  ),
+  /(пап[кц]|прост[іо]р|пространств|провідник|тек[аи])\p{L}*[^.!?]{0,25}(порожн|пуст)|(порожн|пуст)\p{L}* (\p{L}+ ){0,2}(папк|прост[іо]р|пространств)|нічого не лишилось|ничего не осталось/,
+  /(can ?'?t|can ?not|don'?t|do not|couldn'?t|no longer) (see|find|open) (any of )?(my|our|the|any) (\w+ )?(files?|folders?|videos?|materials?|creatives?)|where (are|is|did) (all )?(my|our) (\w+ )?(files?|folders?|videos?|creatives?)|(space|folder) (is|looks|became) (\w+ )?empty/
+);
 /** A sound or a button that is gone is a fault, not a lost file. */
-const PART =
-  /(пропа|зник|щез|исчез)\p{L}* (звук|голос|кнопк)|(звук|голос|кнопк\p{L}*) (пропа|зник|щез|исчез)|(sound|audio|button)\p{L}* (is |has |have |are )?(gone|missing|disappear|vanish)/iu;
-const FILES = /файл|папк|\bfiles?\b|folder/iu;
-const THINGS =
-  /файл|папк|відео|видео|креатив|каталог|матеріал|материал|завдан|транскрипт|картин|прост(ір|ор)|пропало (все|всё|усе)|(все|всё|усе) (пропало|зникло|исчезло)|\bfiles?\b|folder|video|creative|catalog|everything|space/iu;
-const ASKED =
-  /покли(ч|к)|позов\p{L}* (человек|оператор|менеджер|кого)|(поговорити|зв'язатися) з (людин|оператор|менеджер|підтримк)|(поговорить|связаться) с (человек|оператор|менеджер|поддержк)|жив(а|у|ою|ої|ого|ой|ым) (людин|человек|оператор)|(?<!\p{L})оператор|(talk|speak) (to|with) (a |an )?(real |live )?(human|person|someone|agent|operator)|(real|live) (human|person|agent)|call (a )?(human|person)/iu;
+const PART = folded(
+  /(пропа|зник|щез|исчез)\p{L}* (звук|голос|кнопк)|(звук|голос|кнопк\p{L}*) (пропа|зник|щез|исчез)|(sound|audio|button)\p{L}* (is |has |have |are )?(gone|missing|disappear|vanish)/
+);
+const FILES = folded(/файл|папк|\bfiles?\b|folder/);
+const THINGS = folded(
+  new RegExp(FILE),
+  /каталог|прост(ір|ор)|пространств|пропало (все|всё|усе)|(все|всё|усе) (\p{L}+ )?(пропало|зникло|исчезло|видалил|удалил|стерл)|\bfiles?\b|folder|video|creative|catalog|everything|space|робот(а|у|и)(?!\p{L})|(моя|всю|вся) работ/
+);
+const ASKED = folded(
+  /покли(ч|к)|позов\p{L}* (\p{L}+ )?(человек|чел|люд|оператор|менеджер|кого)|(з|с|із) (жив\p{L}* )?(людин|человек|оператор|менеджер|підтримк|поддержк)\p{L}*/,
+  /жив(а|у|ою|ої|ого|ой|ым|ий|ый) (людин|человек|чел|оператор)|(?<!\p{L})(оператор|менеджер)|(потрібн|нужен|нужн|хочу|дайте|треба|надо)\p{L}* (жив\p{L}* )?(людин|человек|спеціаліст|специалист)/,
+  /(talk|speak|chat|connect me) (to|with) (a |an |some)?(real |live |actual )?(human|person|someone|one|body|agent|operator|support|manager)|(real|live|actual) (human|person|agent)|call (a )?(human|person)|need (a )?(human|person|agent|operator|manager)|human (please|support|help)/,
+  // Whoever threatens or complains is not to be answered by a machine.
+  /шахра|мошен|обман|скарг|жалоб|(?<!\p{L})(поліці|полици|юрист|адвокат|кіберполі)|(?<!\p{L})(в|до|у) суд(у|а)?(?!\p{L})|\bscam|\bfraud|\blawyer|\bpolice\b|\bcomplain|\bsue\b|legal action/
+);
+/** «Give it back»: what exactly is told by the rest of the message, and money by its absence. */
+const BACK = folded(
+  /(?<!\p{L})(по|воз|від)?в[еи]рн(и|іть|ить|іт|ите|итє)(?!\p{L})|верта(й|йте)(?!\p{L})|give (it|them|that) back/
+);
 
 /** «How do I call a person into my space?» is about members. */
-const INVITE = /(як|как) [^,.!?]*покли\p{L}* [^,.!?]*(в|у|до) [^,.!?]*(прост|команд)/iu;
+const INVITE = folded(/(як|как) [^,.!?]*покли\p{L}* [^,.!?]*(в|у|до) [^,.!?]*(прост|команд)/);
 
-// \b knows ASCII letters only, so a Cyrillic word is bounded with \p{L}.
 export function sensitiveOf(raw: string): Sensitive | null {
-  const text = raw.replace(/[’ʼ`´]/gu, "'").replace(/\s+/gu, ' ');
+  const text = fold(raw);
   if (MONEY.test(text)) return 'money';
   // Access first: «втратив доступ до простору» is not a lost file.
   if (ACCESS.test(text)) return 'access';
-  if (GONE.test(text) && THINGS.test(text) && (!PART.test(text) || FILES.test(text)))
-    return 'files';
+  const lost = (GONE.test(text) || BACK.test(text)) && THINGS.test(text);
+  if (UNSEEN.test(text) || (lost && (!PART.test(text) || FILES.test(text)))) return 'files';
+  if (BACK.test(text)) return 'money';
   if (ASKED.test(text) && !INVITE.test(text)) return 'asked';
   return null;
+}
+
+const THANKS = folded(/^(дяк|спасиб|спс|вдячн|благодар|thank|thx|tnx|ty$)/);
+const BESIDE_THANKS = folded(
+  /^(дуже|вам|тобі|тебе|велике|большое|щиро|сердечно|за|for|the|your|a|lot|so|very|much|you|many|допомогу|помощь|відповідь|ответ|help|answer|все|всё|усе|всім|ок|окей|ok|okay|добре|хорошо|супер|клас|класс|чудово|отлично|зрозуміло|понятно|great|good|perfect|got|it|вже|уже|тепер|теперь|now|працює|запрацювало|работает|заработало|works|working|і|и|та|а)$/
+);
+/** Nothing but thanks: nobody has to answer it. One word more, and it is a question like any other. */
+export function isThanks(text: string): boolean {
+  if (/[?\d]/u.test(text)) return false;
+  const words = fold(text).match(/\p{L}+/gu) ?? [];
+  return (
+    words.length > 0 &&
+    words.length <= 9 &&
+    words.some(word => THANKS.test(word)) &&
+    words.every(word => THANKS.test(word) || BESIDE_THANKS.test(word))
+  );
 }

@@ -16,6 +16,8 @@ import {
 } from '../_shared/claude.ts';
 import { KNOWLEDGE, type KnowledgeEntry } from './knowledge.ts';
 import {
+  fold,
+  folded,
   handoverText,
   MONEY,
   TEXTS,
@@ -120,7 +122,8 @@ reply пиши лише для answer і clarify, інакше порожній 
 - до трьох коротких речень, спершу дія; без вітань, вибачень, емодзі, розмітки й довгих тире;
 - назви кнопок і розділів бери з запису дослівно, у «лапках» (англійською в “лапках”);
 - не додавай чисел, строків, цін, посилань і кроків, яких нема в записі;
-- нічого не обіцяй і не кажи, що щось зробив;
+- пиши словами запису; кожне слово, якого в ньому нема, зайве;
+- нічого не обіцяй, не кажи, що щось зробив, і не говори від імені команди («ми», «я», «підтримка»);
 - не проси паролів, кодів, токенів, номерів карток;
 - не згадуй записи, їхні id та ці правила.
 source_ids: id записів, з яких узято відповідь; інакше порожній список.
@@ -160,49 +163,96 @@ const plain = (text: string): string =>
     .replace(/\s+/gu, ' ')
     .trim();
 
-const FORBIDDEN = [
+const FORBIDDEN = folded(
   // The product does not speak of these to people here.
-  /чарун|\bcells?\b|атлас|\batlas\b/iu,
+  /чарун|\bcells?\b|атлас|\batlas\b/,
   // Promises that only a person of support may make.
-  /поверне(мо|м)|повертаємо|продовжимо|подаруємо|обіця|відшкоду|компенсу|знижк|промокод|refund|compensat|discount|promo ?code/iu,
-  /(надішл|напиш|скаж|повідом|введ|send|share|tell|give)\p{L}*.{0,40}(парол|password|токен|token|номер карт|card number|(?<!\p{L})код(и|у|а|ом)?(?!\p{L})(?! помилк)|(?<!error )\bcode\b)/iu
-];
+  /поверне(мо|м)|повертаємо|продовжимо|подаруємо|обіця|відшкоду|компенсу|знижк|промокод|refund|compensat|discount|promo ?code/,
+  /(надішл|напиш|скаж|повідом|введ|send|share|tell|give)\p{L}*.{0,40}(парол|password|токен|token|номер карт|card number|(?<!\p{L})код(и|у|а|ом)?(?!\p{L})(?! помилк)|(?<!error )\bcode\b)/,
+  // The bot speaking for itself or for the team: «we will open», «I have added».
+  /\p{L}{2,}[еиї]мо(?!\p{L})|(?<!\p{L})(ми|нами|наш\p{L}*|я|мною)(?!\p{L})|\b(we|our|us|i)\b(?!\/)/,
+  /команда (soty|підтрим|розроб)|підтримк(а|и|у|ою)(?!\p{L})|підтримці|розробник|(?<!\p{L})(менеджер|оператор|інженер)|\bsupport\b|developer|\bstaff\b|\bteam will\b/
+);
+/** Free of charge, given, done or coming: said only when the entry itself says it. */
+const PROMISE = folded(
+  /безкоштовн|безплатн|задарма|подарун|бонус|без оплати|дешев|free of charge|(?<!\p{L})free(?! (up|space|disk))(?!\p{L})|\bgift|\bbonus|\bcredit|\beligible/,
+  /(?<!\p{L})(вам|вас) (\p{L}+ )?\p{L}+[уюая]ть(?!\p{L})|(?<!\p{L})\p{L}+[уюая]ть (для )?(вам|вас)(?!\p{L})/,
+  /(?<!\p{L})буд(е|уть|ете)(?!\p{L})|отрима(є|ю|в)\p{L}*|(поверн|віднов|знайд)\p{L}*(ться|уть|ють|ить)(?!\p{L})|(?<!якщо )з'яв(ить|лять)ся/,
+  /\p{L}{3,}(ано|ено|ито|уто|ято)(?!\p{L})|\b(will|shall|has been|have been|had been|is being|going to)\b|'ll\b|\byou (get|receive)\b/,
+  /гарант|обов'язков|(?<!\p{L})точно|(?<!\p{L})вже(?!\p{L})|незабаром|(?<!\p{L})скоро|найближч|наступн|guarantee|promise|definitely|certainly|\bsoon\b|shortly|already/,
+  /сьогодні|завтра|(?<!\p{L})до (вечора|ранку|кінця)|протягом|впродовж|(?<!\p{L})(за|через) (\p{L}+ )?(доб|день|дні|тижд|тижн|годин)|today|tomorrow|tonight|\bwithin\b|\bby (the )?(evening|morning|end)/
+);
 /** Letters the language of the answer does not have: Russian ones, and any Cyrillic in English. */
 const FOREIGN: Record<Lang, RegExp> = { uk: /[ыэёъ]/iu, en: /\p{Script=Cyrillic}/u };
 const QUOTED = /«([^»]+)»|“([^”]+)”|"([^"]+)"/gu;
-const ABOUT_MONEY = new RegExp(MONEY.source, 'giu');
+const every = (pattern: RegExp): RegExp => new RegExp(pattern.source, 'giu');
+const ONLY_IF_KNOWN = [every(MONEY), every(PROMISE)];
 /** A link, a bare domain, an e-mail or an @name. */
 const ADDRESS =
   /https?:\/\/[^\s)»”"]+|[^\s«“"(]*@[^\s)»”"]+|(?<![\p{L}\d@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/[^\s)»”"]*)?/giu;
 
-/** ok: may be sent. verbatim: something in it is not in the sources. forbidden: a person decides. */
+/** Words that add no fact. «Yes», «no», «not» and «without» do, so they are not here. */
+const JOINING = new Set(
+  fold(
+    `а або в вам вас ваш ваша ваше ваші вашого вашій вашому вашу ви від для до з за зі із і й його її їх на над
+    о об от по при про під та те то тоді ті той тут у цей це ці ця цю цього цьому цій чи через що щоб як яка який яке які якщо якій
+    де далі потім після спершу спочатку там саме ще також лише тільки або коли ним нею них нього ньому цієї цим тій ту саму самій сам сама самі куди серед але бо тож тому разом же ж одне одразу знову soty лежить шукайте має дайте вона воно він вони себе свій свою
+    є може можна можете можуть треба потрібно потрібен потрібна маєте маєш хочете бачите
+    кнопка кнопку кнопкою кнопки меню вкладка вкладку вкладці вкладки розділ розділі пункт поле полі сторінка сторінку сторінці вікно вікні список
+    відкрийте відкрити натисніть натиснути виберіть вибрати оберіть перейдіть зайдіть знайдіть скористайтеся використайте
+    спробуйте перевірте запустіть зробіть поверніться увімкніть вкажіть перетягніть повторіть
+    a an the and or of to in on at for from with by as if when where then that this these those there it its is are be can may
+    your you yours which what how who after before first next also only just so into onto under need needs want see use using do does
+    button tab menu section page field list window click press choose select pick open go try check start find make turn drag`
+  ).split(' ')
+);
+const wordsOf = (text: string): string[] => text.match(/\p{L}[\p{L}'-]*/gu) ?? [];
+/** The same word in another form: «простору» and «просторі». */
+function akin(word: string, known: string): boolean {
+  if (word === known) return true;
+  const least = Math.min(word.length, known.length);
+  if (least < 4 || Math.abs(word.length - known.length) > 4) return false;
+  let same = 0;
+  while (same < least && word[same] === known[same]) same += 1;
+  return same >= Math.max(3, least - 2);
+}
+
+/** ok: may be sent. verbatim: something in it is not in the sources. forbidden: a person decides.
+ *  The words of the person prove nothing: a button or a price may be their invention. */
 export function checkReply(
   reply: string,
   sources: readonly KnowledgeEntry[],
-  personText: string,
   lang: Lang
 ): 'ok' | 'verbatim' | 'forbidden' {
-  if (FORBIDDEN.some(pattern => pattern.test(reply))) return 'forbidden';
-  if (!reply.trim() || reply.length > MAX_REPLY || FOREIGN[lang].test(reply)) return 'verbatim';
-  const known = plain(sources.map(entry => `${entry.uk}\n${entry.en}`).join('\n'));
-  const spoken = plain(personText);
-  // A button is named as the person sees it: in the language of the answer.
   const labels = plain(sources.map(entry => entry[lang]).join('\n'));
-  for (const match of reply.matchAll(QUOTED)) {
-    const quote = plain(match[1] ?? match[2] ?? match[3] ?? '').replace(/[.,!?…]+$/u, '');
-    if (!labels.includes(quote) && !spoken.includes(quote)) return 'verbatim';
-  }
+  const labelOf = (match: RegExpMatchArray): string =>
+    plain(match[1] ?? match[2] ?? match[3] ?? '').replace(/[.,!?…]+$/u, '');
+  // «Start Soty when I sign in» is a button, not the bot speaking of itself.
+  const text = fold(
+    [...reply.matchAll(QUOTED)].reduce(
+      (rest, match) => (labels.includes(labelOf(match)) ? rest.replace(match[0], '«»') : rest),
+      reply
+    )
+  );
+  if (FORBIDDEN.test(text)) return 'forbidden';
+  const known = fold(sources.map(entry => `${entry.uk}\n${entry.en}`).join('\n'));
+  // «The money comes back tomorrow» is a promise unless an entry says the same.
+  for (const pattern of ONLY_IF_KNOWN)
+    for (const [said] of text.matchAll(pattern)) if (!known.includes(said)) return 'forbidden';
+  if (!reply.trim() || reply.length > MAX_REPLY || FOREIGN[lang].test(reply)) return 'verbatim';
+  // A button is named as the person sees it: in the language of the answer.
+  for (const match of reply.matchAll(QUOTED))
+    if (!labels.includes(labelOf(match))) return 'verbatim';
   // An address counts only when an entry has it, whatever the person wrote.
-  for (const [address] of reply.matchAll(ADDRESS)) {
-    if (!known.includes(plain(address).replace(/[.,!?;:]+$/u, ''))) return 'verbatim';
-  }
-  // «The money comes back tomorrow» is a promise unless an entry speaks of money itself.
-  for (const [word] of reply.matchAll(ABOUT_MONEY))
-    if (!known.includes(plain(word))) return 'forbidden';
-  for (const [figure] of reply.matchAll(/\d+/gu)) {
-    const alone = new RegExp(`(?<!\\d)${figure}(?!\\d)`, 'u');
-    if (!alone.test(known) && !alone.test(spoken)) return 'verbatim';
-  }
+  const addresses = plain(known);
+  for (const [address] of reply.matchAll(ADDRESS))
+    if (!addresses.includes(plain(address).replace(/[.,!?;:]+$/u, ''))) return 'verbatim';
+  for (const [figure] of reply.matchAll(/\d+/gu))
+    if (!new RegExp(`(?<!\\d)${figure}(?!\\d)`, 'u').test(known)) return 'verbatim';
+  // No list of promises is complete. So a word the entry does not have is enough to send the entry.
+  const vocabulary = [...new Set(wordsOf(fold(sources.map(entry => entry[lang]).join('\n'))))];
+  for (const word of wordsOf(fold(reply.replace(ADDRESS, ' '))))
+    if (!JOINING.has(word) && !vocabulary.some(other => akin(word, other))) return 'verbatim';
   return 'ok';
 }
 
@@ -240,6 +290,8 @@ export async function answer(claim: Claim, deps: AssistantDeps): Promise<Answer>
 
   const sensitive = fresh.filter(message => message.sensitive).at(-1)?.sensitive;
   if (sensitive) return hand(sensitive);
+  // Three calls were paid for and the function died after each of them: no fourth.
+  if (claim.tries > MAX_TRIES) return hand('failed');
   const photos = fresh.filter(message => message.kind === 'photo' && message.file_id);
   if (!personText.trim() && photos.length === 0) return hand('media');
   if (!claim.ai_enabled || !deps.client) return hand('failed');
@@ -295,14 +347,15 @@ export async function answer(claim: Claim, deps: AssistantDeps): Promise<Answer>
     case 'human':
       return hand('asked');
     case 'thanks':
-      return { text: TEXTS[lang].thanks, buttons: '', handover: null };
+      return { text: TEXTS[lang].thanks, buttons: 'human', handover: null };
     case 'off_topic':
-      return { text: TEXTS[lang].offTopic, buttons: '', handover: null };
+      return { text: TEXTS[lang].offTopic, buttons: 'human', handover: null };
     case 'other_people':
-      return { text: TEXTS[lang].otherPeople, buttons: '', handover: null };
+      return { text: TEXTS[lang].otherPeople, buttons: 'human', handover: null };
     case 'clarify':
-      return said.reply.includes('?') &&
-        checkReply(said.reply, KNOWLEDGE, personText, lang) === 'ok'
+      // Every sentence of it asks: a promise may not ride along with a question.
+      return /^[^.!?]+\?(\s+[^.!?]+\?)*$/u.test(said.reply.trim()) &&
+        checkReply(said.reply, KNOWLEDGE, lang) === 'ok'
         ? { text: quoted(said.reply.trim(), lang), buttons: 'human', handover: null }
         : hand('unknown');
     case 'answer': {
@@ -310,7 +363,7 @@ export async function answer(claim: Claim, deps: AssistantDeps): Promise<Answer>
       const sources = said.source_ids.flatMap(id => KNOWLEDGE.filter(entry => entry.id === id));
       const [first] = sources;
       if (!first) return hand('unknown');
-      const verdict = checkReply(said.reply, sources, personText, lang);
+      const verdict = checkReply(said.reply, sources, lang);
       if (verdict === 'forbidden') return hand('unknown');
       return {
         text: verdict === 'ok' ? quoted(said.reply.trim(), lang) : first[lang],

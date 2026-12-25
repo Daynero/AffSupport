@@ -1,3 +1,4 @@
+import { CALLS_A_PERSON, ORDINARY, PROMISES } from './support/support-bot-phrases';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ClaudeTransportError,
@@ -187,7 +188,7 @@ describe('words that go to a person without a model', () => {
     ['Покличте людину', 'asked'],
     ['позовите оператора', 'asked'],
     ['I want to talk to a human', 'asked'],
-    ['Покличте людину, не можу зайти в простір', 'asked'],
+    ['Покличте людину, не можу зайти в простір', 'access'],
     ['покличте когось, я не потрапляю в команду', 'asked'],
     ['Зник звук і пропали всі файли в папці', 'files']
   ])('«%s» is %s', (text, reason) => expect(sensitiveOf(text)).toBe(reason));
@@ -209,6 +210,14 @@ describe('words that go to a person without a model', () => {
     'How do I invite a person?',
     'Which file formats are supported?'
   ])('«%s» is an ordinary question', text => expect(sensitiveOf(text)).toBeNull());
+
+  it.each(CALLS_A_PERSON)('%s: «%s» calls a person', (reason, text) =>
+    expect(sensitiveOf(text)).toBe(reason)
+  );
+  it.each(ORDINARY)('«%s» is left to the model', text => expect(sensitiveOf(text)).toBeNull());
+  it('and no question of the knowledge itself is one of them', () => {
+    expect(KNOWLEDGE.flatMap(entry => entry.asks).filter(ask => sensitiveOf(ask))).toEqual([]);
+  });
 
   it('never reach the model, even when it is there', async () => {
     const client = model({ topic: 'answer', source_ids: ['plans'], reply: 'Повернемо!' });
@@ -245,8 +254,8 @@ describe('the answer of the model', () => {
     ['a short link', 'Скачайте тут: bit.ly/soty-new'],
     ['a bare domain', 'Перейдіть на evil.shop'],
     ['a domain like ours', 'Перейдіть на soty-help.gg.'],
-    ['an e-mail', 'Напишіть нам на support@soty.pp.ua'],
-    ['a name in Telegram', 'Напишіть оператору @soty_help_official'],
+    ['an e-mail', 'Напишіть на help@soty.pp.ua'],
+    ['a name in Telegram', 'Напишіть на @soty_help_official'],
     ['nothing at all', ' '],
     ['Russian words', 'Откройте «Відеокомпресор» и нажмите «Стиснути», чтобы файл был меньше.'],
     ['a button named in the other language', 'Відкрийте “Video Compressor” і натисніть “Compress”.']
@@ -264,11 +273,32 @@ describe('the answer of the model', () => {
     'Надішліть ваш пароль.',
     'Напишіть код із повідомлення.',
     'Це коштує одну чарунку.',
+    'Напишіть нам на support@soty.pp.ua',
+    'Напишіть оператору @soty_help_official',
     'We will refund you.'
   ])('«%s» is not said; a person answers', async reply => {
     expect(
       await ask('Як стиснути?', { topic: 'answer', source_ids: [upload.id], reply })
     ).toMatchObject({ handover: 'unknown' });
+  });
+
+  it.each(PROMISES)('«%s» reaches nobody, whichever entry it leans on', reply => {
+    const lang = langOf(reply) ?? 'uk';
+    const passed = KNOWLEDGE.filter(entry => checkReply(reply, [entry], lang) === 'ok');
+    expect(passed.map(entry => entry.id)).toEqual([]);
+    expect(checkReply(reply, KNOWLEDGE, lang)).not.toBe('ok');
+  });
+
+  it('may not take a price or a button from the words of the person', async () => {
+    const plans = KNOWLEDGE.find(entry => entry.id === 'plans')!;
+    const source_ids = [plans.id];
+    for (const [text, reply] of [
+      ['Soty коштує 1 на рік?', 'Так, 1 на рік.'],
+      ['Мені натиснути «Скинути ціну»?', 'Так, натисніть «Скинути ціну».']
+    ] as const)
+      expect(await ask(text, { topic: 'answer', source_ids, reply })).toMatchObject({
+        text: plans.uk
+      });
   });
 
   it('that fails the check is the entry the model named first, not the first in the file', async () => {
@@ -294,7 +324,7 @@ describe('the answer of the model', () => {
     const reply = 'Пошта власника: a@b.com';
     expect(await ask('Скинь пошту', { topic: 'other_people', source_ids: [], reply })).toEqual({
       text: TEXTS.uk.otherPeople,
-      buttons: '',
+      buttons: 'human',
       handover: null
     });
     expect(
@@ -318,12 +348,29 @@ describe('the answer of the model', () => {
     expect(
       await ask('Не працює', { topic: 'clarify', source_ids: [], reply: 'Перезапустіть.' })
     ).toMatchObject({ handover: 'unknown' });
+    // A promise does not ride along with a question.
+    for (const ride of [
+      'Усе буде добре. Що саме не працює?',
+      'Файли на місці. Яка папка?',
+      'Вам повернути гроші сьогодні?'
+    ])
+      expect(
+        await ask('Не працює', { topic: 'clarify', source_ids: [], reply: ride })
+      ).toMatchObject({ handover: 'unknown' });
   });
 
   it('is asked for again twice, and then a person answers', async () => {
     const down = new ClaudeTransportError(503);
     expect(await ask('Як стиснути?', down, { tries: 2 })).toBe('later');
     expect(await ask('Як стиснути?', down, { tries: 3 })).toMatchObject({ handover: 'failed' });
+  });
+
+  it('is not paid for a fourth time when the function died on three answers', async () => {
+    const client = model({});
+    expect(await ask('Як стиснути?', null, { tries: 4 }, client)).toMatchObject({
+      handover: 'failed'
+    });
+    expect(client.requests).toHaveLength(0);
   });
 
   it('is not asked for when the month’s money is spent, or the model is off', async () => {
@@ -378,7 +425,7 @@ describe('the answer of the model', () => {
   it('accepts every entry said word for word', () => {
     for (const entry of KNOWLEDGE)
       for (const lang of ['uk', 'en'] as const)
-        expect([entry.id, checkReply(entry[lang], [entry], '', lang)]).toEqual([entry.id, 'ok']);
+        expect([entry.id, checkReply(entry[lang], [entry], lang)]).toEqual([entry.id, 'ok']);
   });
 });
 
@@ -419,6 +466,22 @@ describe('the webhook', () => {
       })
     );
     expect(deps.rpc.claim).not.toHaveBeenCalled();
+  });
+
+  it('tells the database what is only thanks', async () => {
+    for (const [text, kind] of [
+      ['Дякую!', 'thanks'],
+      ['спасибо большое, всё работает', 'thanks'],
+      ['Thank you so much 🙏', 'thanks'],
+      ['Дякую, а як скачати?', 'text'],
+      ['дякую не допомогло', 'text'],
+      ['дякую, поверніть гроші', 'text'],
+      ['ок', 'text']
+    ]) {
+      const { deps } = await depsOf();
+      await post(deps, { update_id: 7, message: person({ text }) });
+      expect(deps.rpc.receive).toHaveBeenCalledWith(expect.objectContaining({ kind }));
+    }
   });
 
   it('asks Telegram to send again what the database did not take', async () => {
@@ -636,7 +699,7 @@ describe('sending', () => {
       rpc: queue(item({ thread_id: null, kind: 'copy', from_chat_id: 700, from_message_id: 5 }))
     });
     await drain(deps);
-    expect(transport.calls.map(entry => entry.method)).toEqual(['createTopic', 'send', 'copy']);
+    expect(transport.calls.map(entry => entry.method)).toEqual(['createTopic', 'send', 'forward']);
     expect(deps.rpc.topicMade).toHaveBeenCalledWith(ID, expect.any(Number));
     expect(transport.calls[2]!.input).toMatchObject({
       chatId: GROUP,
@@ -645,12 +708,25 @@ describe('sending', () => {
     });
   });
 
-  it('says so when Telegram will not copy what the person wrote', async () => {
+  it('shows the group who said it; to the person support’s words are the bot’s', async () => {
+    for (const [target, method] of [
+      ['group', 'forward'],
+      ['user', 'copy']
+    ] as const) {
+      const { deps, transport } = await depsOf({
+        rpc: queue(item({ target, kind: 'copy', from_chat_id: 700, from_message_id: 5 }))
+      });
+      await drain(deps);
+      expect(transport.calls.map(entry => entry.method)).toEqual([method]);
+    }
+  });
+
+  it('says so when Telegram will not forward what the person wrote', async () => {
     const { deps, transport } = await depsOf({
       rpc: queue(item({ kind: 'copy', from_chat_id: 700, from_message_id: 5 }))
     });
-    transport.failures.copy = [
-      new TelegramError('copyMessage', 400, 'Bad Request: message to copy not found')
+    transport.failures.forward = [
+      new TelegramError('forwardMessage', 400, 'Bad Request: message to forward not found')
     ];
     await drain(deps);
     expect(transport.calls.at(-1)?.method).toBe('send');
@@ -668,7 +744,7 @@ describe('sending', () => {
         [4, 'sent']
       ] as const) {
         const { deps, transport } = await depsOf({ rpc: queue(copy(tries)) });
-        transport.failures.copy = [odd('copyMessage')];
+        transport.failures.forward = [odd('forwardMessage')];
         await drain(deps);
         expect(deps.rpc.outboxDone).toHaveBeenCalledWith(expect.objectContaining({ outcome }));
       }
@@ -676,7 +752,7 @@ describe('sending', () => {
 
     it('is the group’s fault when a plain line does not go either: everything waits', async () => {
       const { deps, transport } = await depsOf({ rpc: queue(copy(4)) });
-      transport.failures.copy = [odd('copyMessage')];
+      transport.failures.forward = [odd('forwardMessage')];
       transport.failures.send = [odd('sendMessage')];
       await drain(deps);
       expect(deps.rpc.outboxDone).toHaveBeenCalledWith(
