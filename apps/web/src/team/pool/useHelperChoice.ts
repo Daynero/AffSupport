@@ -54,13 +54,17 @@ export function useHelperChoice({
           .map(member => ({ id: member.userId, name: member.displayName }));
   if (buyers.length < 2) return { choice: null, reload };
 
+  // A place of another share is not theirs to take: that is for whoever runs the pool.
+  const offered = view.scope === 'pool' ? buyers : buyers.filter(({ id }) => id === view.buyerId);
+  if (!offered.length) return { choice: null, reload };
+
   const mine =
     view.scope === 'share'
       ? view.buyerId
       : view.people.find(({ id, helpers }) => id === me || helpers.some(row => row.id === me))?.id;
-  const first = buyers.find(({ id }) => id === mine)?.id ?? buyers[0]!.id;
+  const first = offered.find(({ id }) => id === mine)?.id ?? offered[0]!.id;
   const seatFree = seats.seats.buyers.used < seats.seats.buyers.total;
-  const known = chosen === BUYER ? seatFree : buyers.some(({ id }) => id === chosen);
+  const known = chosen === BUYER ? seatFree : offered.some(({ id }) => id === chosen);
   const value = known ? chosen! : seatFree ? BUYER : first;
   const called = (name: string | null | undefined) => name || t('teamMemberUnnamed');
 
@@ -71,7 +75,7 @@ export function useHelperChoice({
       value,
       options: [
         ...(seatFree ? [{ value: BUYER, label: t('shareSeatBuyer') }] : []),
-        ...buyers.map(({ id, name }) => ({
+        ...offered.map(({ id, name }) => ({
           value: id,
           label: seatFree ? t('shareSeatHelper', { name: called(name) }) : called(name)
         }))

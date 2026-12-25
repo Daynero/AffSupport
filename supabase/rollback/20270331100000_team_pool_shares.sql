@@ -87,6 +87,46 @@ $a$, '',
   $a$interval '24 hours', p_actor, v_payer)$a$,
   $b$interval '24 hours', p_actor)$b$);
 
+-- A folder of the space on a computer has its piece only where that is here (20270320140000).
+do $folder$
+declare
+  target constant regprocedure := to_regprocedure(
+    'public.service_space_folder_upload(text,text,text,uuid,text,bigint,text,text,timestamp,jsonb,uuid,text,boolean)');
+begin
+  if target is not null then
+    perform pg_temp.unedit(target,
+      $a$    -- team_pool (20270331100000): content that counts for nobody is new to the share it comes to.
+    if o.usage_category is null then
+      declare
+        v_refused constant jsonb := private.space_upload_refusal(m.team_id, m.user_id, p_bytes,
+          case when spot.how = 'replace' then spot.item end, spot.current_v);
+      begin
+        if v_refused is not null then
+          return private.space_folder_refused('QUOTA') || jsonb_build_object('need', p_bytes,
+            'free', (v_refused ->> 'freeBytes')::bigint);
+        end if;
+      end;
+    end if;
+$a$, '',
+      $a$  -- team_pool (20270331100000): the space has room; the share of this person may not.
+  declare
+    v_refused constant jsonb := private.space_upload_refusal(m.team_id, m.user_id, p_bytes,
+      case when spot.how = 'replace' then spot.item end, spot.current_v);
+  begin
+    if v_refused is not null then
+      return private.space_folder_refused('QUOTA') || jsonb_build_object('need', p_bytes,
+        'free', (v_refused ->> 'freeBytes')::bigint);
+    end if;
+  end;
+$a$, '',
+      'purpose, expires_at, created_by, charged_to)',
+      'purpose, expires_at, created_by)',
+      $a$interval '24 hours', m.user_id, m.user_id)$a$,
+      $b$interval '24 hours', m.user_id)$b$);
+  end if;
+end;
+$folder$;
+
 select pg_temp.unedit('private.scheduled_restitch_stays(uuid,text)'::regprocedure,
   $a$(private.space_used_bytes(attempt.team_id) * 100 > private.space_capacity_bytes(attempt.team_id) * 85
               or private.pool_nearly_full(attempt.team_id, catalog.created_by))$a$,
@@ -95,6 +135,10 @@ select pg_temp.unedit('private.scheduled_restitch_stays(uuid,text)'::regprocedur
 -- 2. What the migration brought -------------------------------------------------------------------
 
 drop trigger team_members_pool on public.team_members;
+drop trigger team_members_pool_before on public.team_members;
+drop trigger team_members_pool_settle on public.team_members;
+drop trigger teams_pool_before on public.teams;
+drop trigger teams_pool_settle on public.teams;
 drop trigger space_storage_reservations_payer on public.space_storage_reservations;
 drop trigger space_objects_author_ledger on public.space_objects;
 drop trigger space_uploads_payer_insert on public.space_uploads;
@@ -106,6 +150,10 @@ drop trigger space_launch_image_author_ledger on private.launch_creative_images;
 drop trigger catalog_feed_author_ledger on public.team_product_catalogs;
 
 drop function
+  private.pool_people_changed(), private.pool_people_change(), private.pool_settle(uuid, jsonb),
+  private.pool_stands(uuid), private.pool_patch_folder_upload(), private.pool_carry(uuid, uuid, uuid, bigint),
+  private.pool_write_down(uuid, text), private.pool_keep(uuid, text, jsonb), private.pool_mark(uuid, text),
+  private.pool_held(uuid), private.pool_back(bigint[], bigint[], bigint[], bigint, bigint),
   private.pool_member_changed(), private.pool_asked(uuid, uuid), private.pool_nearly_full(uuid, uuid), private.space_reservation_payer(),
   private.space_upload_refusal(uuid, uuid, bigint, uuid, text), private.space_free_bytes_for(uuid, uuid),
   private.pool_room(uuid, uuid), private.pool_now(uuid), private.pool_fit(bigint[], bigint[], bigint, boolean),
@@ -114,7 +162,7 @@ drop function
   private.space_catalog_copy_author_ledger(), private.space_catalog_copy_payer(),
   private.catalog_copy_payer(uuid, uuid, uuid), private.space_payer_changed(),
   private.space_object_author_ledger(), private.space_author_add(uuid, uuid, text, bigint, integer),
-  private.space_object_recharge(uuid), private.space_upload_payer(uuid, uuid, text, text);
+  private.space_object_recharge(uuid, boolean), private.space_upload_payer(uuid, uuid, text, text);
 
 drop table private.space_author_usage, private.space_pool_helpers, private.space_pool_shares, private.space_pools;
 

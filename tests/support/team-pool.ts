@@ -136,7 +136,7 @@ export function pool(db: TeamTestDb, from = 0) {
     for (const [who, amount] of Object.entries(gb))
       await db.root(
         `insert into private.space_pool_shares (team_id, buyer_id, gb) values ($1, $2, $3)
-         on conflict (team_id, buyer_id) do update set gb = excluded.gb`,
+         on conflict (team_id, buyer_id) do update set gb = excluded.gb, was_gb = null, carry_bytes = 0`,
         [t.id, who, amount]
       );
   }

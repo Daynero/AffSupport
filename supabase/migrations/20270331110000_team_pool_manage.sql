@@ -41,6 +41,8 @@ create table private.space_pool_log (
   person_id uuid,
   from_value bigint,
   to_value bigint,
+  -- What had been given before a smaller plan cut it, when a move forgot it: taken back, it is known again.
+  cut_value bigint,
   at timestamptz not null default clock_timestamp()
 );
 create index space_pool_log_team_idx on private.space_pool_log (team_id, at);
@@ -137,7 +139,7 @@ end;
 $$;
 
 create function private.pool_note(
-  p_team uuid, p_actor uuid, p_action text, p_person uuid, p_from bigint, p_to bigint
+  p_team uuid, p_actor uuid, p_action text, p_person uuid, p_from bigint, p_to bigint, p_cut bigint default null
 )
 returns void
 language plpgsql
@@ -145,36 +147,14 @@ security definer
 set search_path = ''
 as $$
 begin
-  insert into private.space_pool_log (team_id, actor_id, action, person_id, from_value, to_value)
-  values (p_team, p_actor, p_action, p_person, p_from, p_to);
+  insert into private.space_pool_log (team_id, actor_id, action, person_id, from_value, to_value, cut_value)
+  values (p_team, p_actor, p_action, p_person, p_from, p_to, p_cut);
   -- The open pages read again. The signal says nothing of what has changed: every member hears it.
   insert into public.team_space_storage_signals (team_id, kind, folder_id, revision)
   select t.id, 'usage', null, t.content_revision from public.teams as t
   where t.id = p_team and not exists (
     select 1 from public.team_space_storage_signals as s
     where s.team_id = p_team and s.kind = 'usage' and s.created_at = now());
-end;
-$$;
-
--- From now on by hand: what everybody sees is what everybody has.
-create function private.pool_write_down(p_team uuid, p_kind text)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  insert into private.space_pool_shares as s (team_id, buyer_id, gb, helper_seats)
-  select p_team, n.buyer, case when p_kind = 'storage' then n.share_gb end, case when p_kind = 'seats' then n.seats end
-  from private.pool_now(p_team) as n
-  on conflict (team_id, buyer_id) do update
-    set gb = coalesce(excluded.gb, s.gb), helper_seats = coalesce(excluded.helper_seats, s.helper_seats),
-        updated_at = clock_timestamp();
-  insert into private.space_pools as p (team_id, storage_by_hand, seats_by_hand)
-  values (p_team, p_kind = 'storage', p_kind = 'seats')
-  on conflict (team_id) do update
-    set storage_by_hand = p.storage_by_hand or excluded.storage_by_hand,
-        seats_by_hand = p.seats_by_hand or excluded.seats_by_hand, updated_at = clock_timestamp();
 end;
 $$;
 
@@ -254,25 +234,6 @@ as $$
     from private.space_pool_asks as a
     where a.team_id = p_team and a.state = 'open' and a.kind = 'buy' and a.buyer_id = private.pool_manager(p_team)
   ) as x where x.amount > 0;
-$$;
-
--- Bytes of each person, with the uploads on their way.
-create function private.pool_held(p_team uuid)
-returns table (user_id uuid, stored bigint, coming bigint)
-language sql
-stable
-rows 20
-security definer
-set search_path = ''
-as $$
-  select x.user_id, sum(x.stored)::bigint, sum(x.coming)::bigint
-  from (
-    select a.user_id, a.bytes as stored, 0::bigint as coming
-    from private.space_author_usage as a where a.team_id = p_team
-    union all
-    select r.charged_to, 0, r.bytes from public.space_storage_reservations as r
-    where r.team_id = p_team and r.state in ('reserved', 'uncertain') and r.charged_to is not null) as x
-  group by x.user_id;
 $$;
 
 -- All of the pool, for those who run it. The gigabytes add up: `paidGb` + `overGb` = shares +
@@ -446,6 +407,8 @@ declare
   stands bigint;
   taken bigint;
   spare bigint;
+  cut bigint;
+  kept bigint;
 begin
   if p_buyer is null or p_kind is null or p_kind not in ('storage', 'seats')
      or p_value is null or p_value < 0 or p_from is null then
@@ -479,12 +442,31 @@ begin
     raise exception 'POOL_EMPTY' using errcode = 'P0001';
   end if;
 
+  -- A smaller plan has cut the shares: only this one is given anew. What the others had is back with the
+  -- plan, and so is this one's unless some of it is taken away.
   perform private.pool_write_down(p_team, p_kind);
+  select case when p_kind = 'storage' then s.was_gb else s.was_seats end into cut
+  from private.space_pool_shares as s where s.team_id = p_team and s.buyer_id = p_buyer;
+  if coalesce(p_undo, false) then
+    select l.cut_value into kept from (
+      select x.* from private.space_pool_log as x
+      where x.team_id = p_team and x.action = p_kind and x.person_id = p_buyer order by x.id desc limit 1) as l
+    where l.actor_id = me and l.from_value = p_value and l.to_value = stands;
+  end if;
+  kept := coalesce(kept, case when p_value > stands then cut end);
+  if kept <= p_value then
+    kept := null;
+  end if;
   update private.space_pool_shares as s
      set gb = case when p_kind = 'storage' then p_value else s.gb end,
+         was_gb = case when p_kind = 'storage' then kept else s.was_gb end,
+         carry_bytes = case when p_kind = 'storage' then 0 else s.carry_bytes end,
          helper_seats = case when p_kind = 'seats' then p_value else s.helper_seats end,
+         was_seats = case when p_kind = 'seats' then kept else s.was_seats end,
          updated_at = clock_timestamp()
    where s.team_id = p_team and s.buyer_id = p_buyer;
+  -- What it holds above its number is not to give: with another number that is another sum.
+  perform private.pool_mark(p_team, p_kind);
 
   -- Taking some away asks for no more than was asked for; giving it back restores the request.
   if (p_value < stands) <> coalesce(p_undo, false) then
@@ -504,7 +486,7 @@ begin
   update private.space_pool_asks as a set state = 'given', closed_at = clock_timestamp(), closed_by = me
    where a.team_id = p_team and a.buyer_id = p_buyer and a.kind = p_kind and a.state = 'open' and a.goal <= p_value;
 
-  perform private.pool_note(p_team, me, p_kind, p_buyer, stands, p_value);
+  perform private.pool_note(p_team, me, p_kind, p_buyer, stands, p_value, cut);
   return public.get_team_pool(p_team);
 end;
 $$;
@@ -630,8 +612,7 @@ declare
   me uuid := auth.uid();
   boss uuid;
   by_hand record;
-  bytes bigint := 0;
-  moved bigint;
+  stands jsonb;
 begin
   if p_buyer is null or (p_user is null) = (p_invitation is null) then
     raise exception 'INVALID_INPUT' using errcode = '22023';
@@ -639,7 +620,6 @@ begin
   perform private.pool_begin(p_team, me, true);
   if p_user is not null then
     select p.head into boss from private.pool_people(p_team) as p where p.user_id = p_user and p.helper;
-    select coalesce(h.stored + h.coming, 0) into bytes from private.pool_held(p_team) as h where h.user_id = p_user;
   else
     select coalesce(p.user_id, t.owner_id) into boss
     from public.team_invitations as i
@@ -658,20 +638,15 @@ begin
   select coalesce(bool_or(p.storage_by_hand), false) as storage, coalesce(bool_or(p.seats_by_hand), false) as seats
     into by_hand from private.space_pools as p where p.team_id = p_team;
   if by_hand.storage then
-    perform private.pool_write_down(p_team, 'storage');
-    -- In whole gigabytes, and never one the buyer they leave still holds.
-    select least(ceil(coalesce(bytes, 0)::numeric / 1000000000),
-        n.share_gb - ceil((n.used - coalesce(bytes, 0))::numeric / 1000000000))::bigint into moved
-    from private.pool_now(p_team) as n where n.buyer = boss;
-    update private.space_pool_shares as s
-       set gb = s.gb + case when s.buyer_id = boss then -moved else moved end, updated_at = clock_timestamp()
-     where s.team_id = p_team and s.buyer_id in (boss, p_buyer) and moved > 0;
+    stands := private.pool_stands(p_team);
   end if;
   if by_hand.seats then
     perform private.pool_write_down(p_team, 'seats');
     update private.space_pool_shares as s
-       set helper_seats = s.helper_seats + case when s.buyer_id = boss then -1 else 1 end, updated_at = clock_timestamp()
-     where s.team_id = p_team and s.buyer_id in (boss, p_buyer);
+       set helper_seats = n.seats + case when s.buyer_id = boss then -1 else 1 end,
+           was_seats = s.was_seats + case when s.buyer_id = boss then -1 else 1 end, updated_at = clock_timestamp()
+      from private.pool_now(p_team) as n
+     where s.team_id = p_team and s.buyer_id in (boss, p_buyer) and n.buyer = s.buyer_id;
   end if;
 
   if p_user is not null then
@@ -679,6 +654,12 @@ begin
     on conflict (team_id, user_id) do update set buyer_id = excluded.buyer_id, updated_at = clock_timestamp();
   else
     update public.team_invitations as i set helper_of = p_buyer where i.id = p_invitation;
+  end if;
+  if by_hand.storage then
+    perform private.pool_settle(p_team, stands);
+  end if;
+  if by_hand.seats then
+    perform private.pool_mark(p_team, 'seats');
   end if;
   perform private.pool_note(p_team, me, 'helper', coalesce(p_user, p_buyer), null, null);
   return public.get_team_pool(p_team);
@@ -711,8 +692,11 @@ begin
     raise exception 'HELPER_SEATS_FULL' using errcode = '22023';
   end if;
   perform private.pool_write_down(p_team, 'seats');
-  update private.space_pool_shares as s set helper_seats = s.helper_seats + 1, updated_at = clock_timestamp()
+  update private.space_pool_shares as s
+     set helper_seats = mine.seats + 1, was_seats = nullif(greatest(s.was_seats, mine.seats + 1), mine.seats + 1),
+         updated_at = clock_timestamp()
    where s.team_id = p_team and s.buyer_id = p_boss;
+  perform private.pool_mark(p_team, 'seats');
   perform private.pool_note(p_team, p_by, 'seats', p_boss, mine.seats, mine.seats + 1);
 end;
 $$;
@@ -779,7 +763,8 @@ $$;
 create trigger team_members_seat_pool before insert or update of status on public.team_members
   for each row execute function private.pool_member_comes();
 
--- `create_invitation` for a helper of a buyer named by whoever invites.
+-- `create_invitation` for a helper of a buyer named by whoever invites: of their own share, or of any
+-- by whoever runs the pool. A seat of somebody else's share is not theirs to take.
 create function public.create_helper_invitation(
   p_team uuid, p_email text, p_initial_role text, p_token_hash bytea, p_buyer uuid
 )
@@ -793,6 +778,9 @@ set search_path = ''
 as $$
 begin
   if not private.can(p_team, 'manage_members', auth.uid()) then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  if p_buyer is distinct from private.pool_head(p_team, auth.uid()) and not private.pool_runs(p_team, auth.uid()) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
   if p_initial_role = 'admin' then
@@ -917,8 +905,7 @@ declare f text;
 begin
   foreach f in array array[
     'pool_manager(uuid)', 'pool_runs(uuid,uuid)', 'pool_mine(uuid,uuid)', 'pool_begin(uuid,uuid,boolean)',
-    'pool_note(uuid,uuid,text,uuid,bigint,bigint)', 'pool_write_down(uuid,text)', 'pool_wanted(uuid)',
-    'pool_held(uuid)', 'pool_view(uuid,uuid)', 'pool_share_view(uuid,uuid)', 'pool_share_summary(uuid,uuid)',
+    'pool_note(uuid,uuid,text,uuid,bigint,bigint,bigint)', 'pool_wanted(uuid)', 'pool_view(uuid,uuid)', 'pool_share_view(uuid,uuid)', 'pool_share_summary(uuid,uuid)',
     'pool_places(uuid)', 'pool_places_keep()',
     'pool_seat_take(uuid,uuid,uuid)', 'pool_invitation()', 'pool_member_comes()', 'pool_person_left()'] loop
     execute format('revoke all on function private.%s from public, anon, authenticated, service_role', f);

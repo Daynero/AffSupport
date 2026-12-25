@@ -70,8 +70,7 @@ drop function
   public.create_helper_invitation(uuid, text, text, bytea, uuid),
   private.pool_person_left(), private.pool_member_comes(), private.pool_invitation(), private.pool_seat_take(uuid, uuid, uuid),
   private.pool_share_summary(uuid, uuid), private.pool_share_view(uuid, uuid), private.pool_view(uuid, uuid),
-  private.pool_held(uuid), private.pool_wanted(uuid), private.pool_write_down(uuid, text),
-  private.pool_note(uuid, uuid, text, uuid, bigint, bigint), private.pool_begin(uuid, uuid, boolean),
+  private.pool_wanted(uuid), private.pool_note(uuid, uuid, text, uuid, bigint, bigint, bigint), private.pool_begin(uuid, uuid, boolean),
   private.pool_places_keep(), private.pool_places(uuid),
   private.pool_mine(uuid, uuid), private.pool_runs(uuid, uuid), private.pool_manager(uuid);
 
@@ -86,7 +85,7 @@ begin
   select string_agg(p.oid::regprocedure::text, ', ') into callers
   from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
   where n.nspname in ('public', 'private')
-    and p.prosrc ~ '\m(space_pool_log|space_pool_asks|space_pool_places|pool_places|pool_places_keep|pool_manager|pool_runs|pool_mine|pool_begin|pool_note|pool_write_down|pool_wanted|pool_held|pool_view|pool_share_view|pool_share_summary|pool_seat_take)\M';
+    and p.prosrc ~ '\m(space_pool_log|space_pool_asks|space_pool_places|pool_places|pool_places_keep|pool_manager|pool_runs|pool_mine|pool_begin|pool_note|pool_wanted|pool_view|pool_share_view|pool_share_summary|pool_seat_take)\M';
   if callers is not null then
     raise exception 'TEAM_POOL_ROLLBACK_REFUSED: still in use by %', callers using errcode = '55000';
   end if;
