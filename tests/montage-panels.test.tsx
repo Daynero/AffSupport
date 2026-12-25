@@ -998,8 +998,9 @@ describe('RecipePanel', () => {
     primeCellsVisible(true);
     const look = vi.fn();
     const stop = vi.fn();
-    const sights = { ...NO_SIGHTS, waiting: 82, today: 82, price: 28, look, stop };
+    const sights = { ...NO_SIGHTS, waiting: 82, today: 82, price: 28, turnsOn: true, look, stop };
     const { unmount } = panel(model().recipe, { sights });
+    expect(screen.getByText(/^After this, new clips .* up to 9 a day/u)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Sort clips into themes · 28/u }));
     expect(look).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/^Clips left/u)).toBeNull();
@@ -1009,7 +1010,7 @@ describe('RecipePanel', () => {
     });
     expect(screen.getByText('AI is looking at clips: 18 of 82')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Sort clips/u })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
