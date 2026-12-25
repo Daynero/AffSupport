@@ -31,7 +31,7 @@ import {
 import { ChunkFailedActions, recoverableLazy } from '../../lib/recoverable-lazy';
 import { chooseShadow, useShadowChoice } from '../shadow/choice';
 import type { ShadowLineProps, ShadowSpeech } from '../shadow/ShadowLine';
-import '../shadow/shadow.css';
+import '../../styles/montage-shadow.lazy.css';
 import { timelineWords } from '../time';
 import { isPlaying, useClock } from '../montage/clock';
 import type { MontageClock } from '../montage/types';

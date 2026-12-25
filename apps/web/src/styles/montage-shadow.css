@@ -1,5 +1,5 @@
 /* Shadow subtitles on the strip under the picture. They come with the Studio, not with the first
-   screen: the strip itself is in styles/montage.css. */
+   screen: the strip itself is in montage.css. */
 
 /* As tall as two lines whatever is said, so nothing around it moves while the video plays. */
 .montage-shadow {
@@ -87,8 +87,22 @@
     order: 1;
   }
 
+  /* The language gives way before a button does: on a phone the row would break in two under the
+     finger that has just pressed one of them. */
+  .montage-transport[data-shadow] > .montage-shadow-language {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: max-content;
+  }
+
   /* The row of the buttons is as tall with the line as without it: nothing on it shifts. */
   .montage-transport-end {
     min-height: var(--montage-transport-height);
+  }
+}
+
+@container (max-width: 380px) {
+  .montage-transport[data-shadow] {
+    column-gap: var(--space-2);
   }
 }

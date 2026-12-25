@@ -402,6 +402,13 @@ const FEATURE_BETA_2512_LAZY_ALLOWANCE = 7_248 + 384;
 // the build carries its commit, and that alone moved the figure by 394 B. So t10k set the allowance at
 // 11 150 B, for lazy code: the first screen and the Launch graph keep their limits.
 const FEATURE_BETA_2512_2_LAZY_ALLOWANCE = 11_150;
+// The third batch of 2026-12-25 (integration/beta-2512-3): the Studio's shadow subtitles, and the fixes
+// that followed the second batch, which took 255 B away. Measured in CI on the merged tree 202416026
+// (two builds, the same figure), gzip: the total is over by 6 379 B, 053 by 6 371 B, growth by 4 697 B.
+// All of it is the Studio's lazy code. Of the 336 B the subtitles had put on the first screen, their
+// styles went to the Studio's own sheet; 129 B stay, within its limit. t10k allowed the measure and
+// 640 B for a build's own spread (about 400 B), and no more than 7 000 B: the spread is left 621 B.
+const FEATURE_BETA_2512_3_LAZY_ALLOWANCE = 7_000;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -905,6 +912,7 @@ describeRequiring(
         FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
+        FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1090,6 +1098,7 @@ describeRequiring(
             FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
+            FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1181,6 +1190,7 @@ describeRequiring(
             FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
+            FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1238,6 +1248,7 @@ describeRequiring(
         FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
+        FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(
