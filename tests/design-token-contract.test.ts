@@ -24,12 +24,12 @@ const STYLESHEET = path.join(root, 'apps/web/src/styles.css');
 /*
  * Match every CSS layer read by the checker's default run. Components can
  * reference properties defined in a feature sheet as well as the token and
- * inventory sheets; a probe must include those definitions too.
+ * inventory sheets, or in a sheet beside its component; a probe must include those too.
  */
-const LAYERS = readdirSync(path.join(root, 'apps/web/src/styles'))
-  .filter(file => file.endsWith('.css'))
+const LAYERS = readdirSync(path.join(root, 'apps/web/src'), { recursive: true, encoding: 'utf8' })
+  .filter(file => file.endsWith('.css') && file !== 'styles.css')
   .sort()
-  .map(file => path.join(root, 'apps/web/src/styles', file));
+  .map(file => path.join(root, 'apps/web/src', file));
 const CHECKER = path.join(root, 'scripts/verify-styles.mjs');
 
 /** Runs the checker against a stylesheet of our own, never the committed one. */
