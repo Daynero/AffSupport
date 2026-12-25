@@ -384,7 +384,10 @@ final class SpaceFolder {
       reply = try await bringBack(erased, as: new)
     } else {
       // Nobody has its content any more.
-      guard file != nil || isBegun else { throw Trouble.refused("GONE") }
+      guard file != nil || isBegun else {
+        // Or the system is busy, and it is looked for still.
+        throw try there == nil && isSought(edit.id) ? Trouble.waits : .refused("GONE")
+      }
       reply = try await create(new, progress: progress)
     }
     if case .item = reply {
@@ -397,9 +400,10 @@ final class SpaceFolder {
     return reply
   }
 
-  /// A folder with last copies in it, or one that lay in a folder which has gone to the space anew.
+  /// A folder with last copies in it, or one that lay in a folder which has gone to the space anew. Or a file that the
+  /// person has taken out of the trash before anybody has found it.
   private func isHeld(_ edit: Edit) throws -> Bool {
-    guard edit.isFolder else { return false }
+    guard edit.isFolder else { return try outbox.taken(edit.id) != nil }
     return try notGone().contains(edit.id)
       || road(edit.id).dropFirst().contains { try outbox.heir(of: $0, mirror) != $0 }
   }
@@ -1103,10 +1107,11 @@ final class SpaceFolder {
       try await journal.absorb(change)
     } catch Ending.takeItem {
       // The answer was lost, and before it was asked for again the news have said that it is back. Or the person has laid
-      // it into the trash again, and there it stays.
+      // it into the trash again: there it stays, whether the space has heard of that or not.
       try await journal.catchUp()
-      guard try mirror.isLive(row.id), try !outbox.isLeaving(row.id) else { throw Trouble.unreachable }
+      guard try mirror.isLive(row.id) else { throw Trouble.unreachable }
     }
+    guard try !outbox.isLeaving(row.id) else { throw Trouble.unreachable }
     if row.kind == .folder { try looksAnew(in: row.id) }
     // Not before that: when it is cut off, the open question says that nobody has looked through the folder yet.
     try outbox.close(intent.key)

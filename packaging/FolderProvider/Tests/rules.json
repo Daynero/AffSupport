@@ -2750,8 +2750,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      guard file != nil || isBegun else { throw Trouble.refused(\"GONE\") }\n",
-        "replace": "      guard file != nil || isBegun else { return .noSuchItem }\n"
+        "find": "        throw try there == nil && isSought(edit.id) ? Trouble.waits : .refused(\"GONE\")\n",
+        "replace": "        if try there == nil && isSought(edit.id) { throw Trouble.waits }\n        return .noSuchItem\n"
       }
     ],
     "tests": [
@@ -10865,8 +10865,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "        + (outbox.allTaken() + outbox.restoring()).filter { try !mirror.isLive($0) })",
-        "replace": "        + outbox.restoring().filter { try !mirror.isLive($0) })"
+        "find": " + outbox.allTaken().filter { try !mirror.isLive($0) }",
+        "replace": ""
       }
     ],
     "tests": ["a file nobody has found is not said to be gone before its folder has a new number"]
@@ -11097,8 +11097,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "    return try outbox.seeks(id)\n      || road(id)",
-        "replace": "    return try road(id)"
+        "find": "    return try outbox.taken(id) != nil || outbox.seeks(id)\n      || road(id)",
+        "replace": "    return try outbox.taken(id) != nil || road(id)"
       }
     ],
     "tests": ["a file that Soty has erased before its folder is looked for when that comes back"]
@@ -11174,8 +11174,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "try !mirror.isLive(folder) && isComing(folder)",
-        "replace": "try mirror.item(folder) == nil && isComing(folder)"
+        "find": "try !mirror.isLive(folder) && outbox.taken(folder) != nil",
+        "replace": "try mirror.item(folder) == nil && outbox.taken(folder) != nil"
       }
     ],
     "tests": [
@@ -11187,8 +11187,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "(outbox.allTaken() + outbox.restoring()).filter { try !mirror.isLive($0) }",
-        "replace": "(outbox.allTaken() + outbox.restoring()).filter { try mirror.item($0) == nil }"
+        "find": "outbox.allTaken().filter { try !mirror.isLive($0) }",
+        "replace": "outbox.allTaken().filter { try mirror.item($0) == nil }"
       }
     ],
     "tests": [
@@ -11386,8 +11386,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "guard try mirror.isWhole, let home = try above",
-        "replace": "guard let home = try above"
+        "find": "guard try mirror.isWhole, let home = try way",
+        "replace": "guard let home = try way"
       }
     ],
     "tests": [
@@ -11507,8 +11507,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "let home = try above.firstIndex(where: mirror.isLive),",
-        "replace": "let home = try above.firstIndex(where: mirror.isLive), home == above.startIndex,"
+        "find": "let home = try way.dropFirst().firstIndex(where: mirror.isLive),",
+        "replace": "let home = try way.dropFirst().firstIndex(where: mirror.isLive), home == 1,"
       }
     ],
     "tests": ["what somebody deletes with a folder in one that is back is not looked for"]
@@ -11518,8 +11518,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "      try !above[..<home].contains(where: isTakenOut)\n",
-        "replace": "      home >= 0\n"
+        "find": "      try !way[..<home].contains(where: isTakenOut)\n",
+        "replace": "      home > 0\n"
       }
     ],
     "tests": ["what Soty has erased with its folder is looked for where the person has taken that"]
@@ -11529,8 +11529,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "try isComing(folder) || outbox.heir(of: folder, mirror) != folder",
-        "replace": "try outbox.heir(of: folder, mirror) != folder"
+        "find": "try outbox.taken(id) != nil || outbox.heir(of: id, mirror) != id",
+        "replace": "try outbox.heir(of: id, mirror) != id"
       }
     ],
     "tests": ["what Soty has erased with its folder is looked for where the person has taken that"]
@@ -11540,74 +11540,66 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "try isComing(folder) || outbox.heir(of: folder, mirror) != folder",
-        "replace": "try isComing(folder)"
+        "find": "try outbox.taken(id) != nil || outbox.heir(of: id, mirror) != id",
+        "replace": "try outbox.taken(id) != nil"
       }
     ],
     "tests": ["what Soty has erased with its folder is looked for where the person has taken that"]
+  },
+  {
+    "rule": "Nobody has deleted a file in its folder that the person has taken out of there",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "try !way[..<home].contains(where: isTakenOut)",
+        "replace": "try !way[..<home].dropFirst().contains(where: isTakenOut)"
+      }
+    ],
+    "tests": ["what the person takes out of the trash is kept also when nobody has found it yet"]
+  },
+  {
+    "rule": "A file that the person has taken out of the trash by itself is looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    return try outbox.taken(id) != nil || outbox.seeks(id)\n",
+        "replace": "    return try outbox.seeks(id)\n"
+      }
+    ],
+    "tests": ["what the person takes out of the trash is kept also when nobody has found it yet"]
+  },
+  {
+    "rule": "A file that comes out of the trash by itself is written down before anybody has found it",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "(outbox.base(of: id) != nil || !downloaded(in: [id]).isEmpty)",
+        "replace": "mirror.item(id)?.kind == .folder && !downloaded(in: [id]).isEmpty"
+      }
+    ],
+    "tests": ["what the person takes out of the trash is kept also when nobody has found it yet"]
+  },
+  {
+    "rule": "What comes out of the trash is written down also when nobody has found it",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "if try held.isEmpty && !isUnseen(id) { return }",
+        "replace": "if held.isEmpty { return }"
+      }
+    ],
+    "tests": ["what the person takes out of the trash is kept also when nobody has found it yet"]
   },
   {
     "rule": "A folder that was erased after its files says nothing about when they were",
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "above[home...].map(mirror.seq)",
-        "replace": "above.map(mirror.seq)"
+        "find": "way[home...].map(mirror.seq)",
+        "replace": "way.dropFirst().map(mirror.seq)"
       }
     ],
     "tests": ["what somebody deletes with a folder in one that is back is not looked for"]
-  },
-  {
-    "rule": "The files of a folder that the space is asked about are looked for",
-    "file": "LastCopies.swift",
-    "edits": [
-      {
-        "find": "(outbox.allTaken() + outbox.restoring())",
-        "replace": "outbox.allTaken()"
-      }
-    ],
-    "tests": [
-      "a folder that the person takes out of the trash keeps also what nobody has found in it yet"
-    ]
-  },
-  {
-    "rule": "A folder is not back while the space has not answered the question about it",
-    "file": "LastCopies.swift",
-    "edits": [
-      {
-        "find": "!mirror.isLive(folder) && isComing(folder)",
-        "replace": "!mirror.isLive(folder) && outbox.taken(folder) != nil"
-      }
-    ],
-    "tests": [
-      "a folder that the person takes out of the trash keeps also what nobody has found in it yet"
-    ]
-  },
-  {
-    "rule": "While nobody has found anything in a folder, the request for a new one says that it was taken out of the trash",
-    "file": "LastCopies.swift",
-    "edits": [
-      {
-        "find": "\n      || outbox.intent(Outbox.creation(\"lost:\\(folder)\")) != nil",
-        "replace": ""
-      }
-    ],
-    "tests": [
-      "a folder that the person takes out of the trash keeps also what nobody has found in it yet"
-    ]
-  },
-  {
-    "rule": "While nobody has found anything in a folder, the open question says that it was taken out of the trash",
-    "file": "LastCopies.swift",
-    "edits": [
-      {
-        "find": " || outbox.restoring(folder) != nil\n",
-        "replace": "\n"
-      }
-    ],
-    "tests": [
-      "a folder that the person takes out of the trash keeps also what nobody has found in it yet"
-    ]
   },
   {
     "rule": "The news may answer a question of this Mac before the space does",
@@ -11658,22 +11650,33 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      guard try mirror.isLive(row.id), try !outbox.isLeaving(row.id) else { throw Trouble.unreachable }\n",
+        "find": "    guard try !outbox.isLeaving(row.id) else { throw Trouble.unreachable }\n",
         "replace": ""
       }
     ],
     "tests": ["what is laid into the trash again before the space has answered stays there"]
   },
   {
-    "rule": "What is laid into the trash again stays there also before the space has heard of it",
+    "rule": "While the system is busy a file that is looked for is not said to be gone",
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "mirror.isLive(row.id), try !outbox.isLeaving(row.id)",
-        "replace": "mirror.isLive(row.id)"
+        "find": "throw try there == nil && isSought(edit.id) ? Trouble.waits : .refused(\"GONE\")",
+        "replace": "throw Trouble.refused(\"GONE\")"
       }
     ],
-    "tests": ["what is laid into the trash again before the space has answered stays there"]
+    "tests": ["what the person takes out of the trash is kept also when nobody has found it yet"]
+  },
+  {
+    "rule": "A file that nobody has found goes to the space anew where the person has taken it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "guard edit.isFolder else { return try outbox.taken(edit.id) != nil }",
+        "replace": "guard edit.isFolder else { return false }"
+      }
+    ],
+    "tests": ["what the person takes out of the trash is kept also when nobody has found it yet"]
   },
   {
     "rule": "For what Soty has erased the system is asked more than once whether it is out of the trash",
