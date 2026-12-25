@@ -51,6 +51,7 @@ function deps(rows: unknown[], overrides: Partial<ReferralNoticesDeps> = {}) {
     sender: { apiKey: 're_test_key_0123456789', from: 'Soty <team@example.test>' },
     telegram: { token: TOKEN, chatId: '-100500' },
     claim: vi.fn(async () => batches.shift() ?? []),
+    payoutsTopic: vi.fn(async () => null),
     finish: vi.fn(async (id, sent, error, skipped) => {
       finished.push([id, sent, error, skipped]);
       return true;
@@ -134,6 +135,44 @@ describe('referral-notices delivery', () => {
       expect(sent.text).toContain(part);
     expect(sent.text).not.toContain(EMAIL);
     expectNoSecrets(await traces(response, fakes));
+  });
+
+  const bodies = (fetch: typeof globalThis.fetch) =>
+    vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(init?.body as string) as object);
+
+  it('writes the request into the topic «Виплати» the bot made', async () => {
+    const fakes = deps([row('request_support')], { payoutsTopic: async () => 77 });
+    await handleReferralNoticesRequest(request(), fakes.value);
+    expect(bodies(fakes.value.fetch)).toMatchObject([{ message_thread_id: 77 }]);
+  });
+
+  it.each([
+    ['nothing kept', async () => null],
+    [
+      'no such door',
+      async () => {
+        throw new Error('PGRST202');
+      }
+    ]
+  ])('writes into the group itself with %s', async (_label, payoutsTopic) => {
+    const fakes = deps([row('request_support')], { payoutsTopic });
+    await handleReferralNoticesRequest(request(), fakes.value);
+    expect(Object.keys(bodies(fakes.value.fetch)[0]).sort()).toEqual(['chat_id', 'text']);
+    expect(fakes.finished[0].slice(1)).toEqual([true, null, false]);
+  });
+
+  it('writes into the group when the topic was deleted', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{"ok":false}', { status: 400 }))
+      .mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
+    const fakes = deps([row('request_support')], { payoutsTopic: async () => 77, fetch });
+    await handleReferralNoticesRequest(request(), fakes.value);
+    const [first, second, ...rest] = bodies(fetch);
+    expect(first).toMatchObject({ message_thread_id: 77 });
+    expect(second).not.toHaveProperty('message_thread_id');
+    expect(rest).toHaveLength(0);
+    expect(fakes.finished[0].slice(1)).toEqual([true, null, false]);
   });
 
   it.each([{ token: '' }, { chatId: '' }])('skips support with no bot: %j', async missing => {

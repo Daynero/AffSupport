@@ -49,6 +49,7 @@ Deno.serve(request => {
       token: Deno.env.get('SUPPORT_TELEGRAM_BOT_TOKEN') ?? '',
       chatId: Deno.env.get('SUPPORT_TELEGRAM_CHAT_ID') ?? ''
     },
+    payoutsTopic: () => rpcValue(client(), 'service_support_payouts_topic', {}),
     claim: async limit => {
       const rows = await rpcValue(client(), 'service_claim_referral_notices', { p_limit: limit });
       return Array.isArray(rows) ? rows : [];

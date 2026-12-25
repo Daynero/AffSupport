@@ -38,6 +38,8 @@ export interface ReferralNoticesDeps {
   sender: { apiKey: string; from: string };
   /** `SUPPORT_TELEGRAM_BOT_TOKEN` and `SUPPORT_TELEGRAM_CHAT_ID`. */
   telegram: { token: string; chatId: string };
+  /** `service_support_payouts_topic()`: the group's topic «Виплати», null before the bot's setup. */
+  payoutsTopic: () => Promise<unknown>;
   /** `service_claim_referral_notices(p_limit)`. */
   claim: (limit: number) => Promise<unknown[]>;
   /** `service_finish_referral_notice(p_id, p_sent, p_error, p_skipped)`. */
@@ -64,17 +66,33 @@ const TELEGRAM_TIMEOUT_MS = 10_000;
 type Outcome =
   { state: 'sent' } | { state: 'skipped'; code: string } | { state: 'failed'; code: string };
 
-async function sendTelegram(deps: ReferralNoticesDeps, text: string): Promise<Outcome> {
+/** The topic is a convenience: a request for money goes out without it rather than not at all. */
+async function payoutsTopic(deps: ReferralNoticesDeps): Promise<number | null> {
   try {
-    const response = await deps.fetch(
-      `https://api.telegram.org/bot${deps.telegram.token}/sendMessage`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ chat_id: deps.telegram.chatId, text }),
-        signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS)
-      }
-    );
+    const topic = Number(await deps.payoutsTopic());
+    return Number.isSafeInteger(topic) && topic > 0 ? topic : null;
+  } catch {
+    return null;
+  }
+}
+
+async function sendTelegram(deps: ReferralNoticesDeps, text: string): Promise<Outcome> {
+  const topic = await payoutsTopic(deps);
+  const post = (threadId: number | null) =>
+    deps.fetch(`https://api.telegram.org/bot${deps.telegram.token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: deps.telegram.chatId,
+        text,
+        ...(threadId === null ? {} : { message_thread_id: threadId })
+      }),
+      signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS)
+    });
+  try {
+    let response = await post(topic);
+    // Somebody deleted the topic: Telegram refuses it, and the group itself still takes the text.
+    if (topic !== null && response.status === 400) response = await post(null);
     if (response.ok) return { state: 'sent' };
     return { state: 'failed', code: `TELEGRAM_${Number(response.status) || 0}` };
   } catch (error) {
