@@ -74,7 +74,7 @@
   transform: translateY(8px);
   transition:
     opacity var(--hive-motion-state),
-    transform var(--hive-motion-line) var(--ease-out-curve);
+    transform var(--hive-motion-reveal) var(--ease-out-curve);
 }
 .hs-lines > .is-on {
   opacity: 1;
@@ -931,7 +931,7 @@
   bottom: 10px;
   padding: 2px 8px;
   border-radius: var(--radius-hive-chip);
-  background: var(--hive-shade-tag);
+  background: color-mix(in srgb, var(--color-black) 67%, transparent);
   color: var(--color-white);
   font-size: var(--hive-text-13);
 }
@@ -984,7 +984,7 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--hive-wash-dot);
+  background: color-mix(in srgb, var(--color-white) 12%, transparent);
   color: var(--hive-good-on-solid);
   transition: background-color var(--motion-slow);
 }

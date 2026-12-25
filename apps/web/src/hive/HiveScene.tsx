@@ -109,7 +109,7 @@ export function HiveScene({
 
   // The pinned tools open two screens below the top; in a still page they are simply next.
   const [toolsNear, askTools] = useNear(still ? shows : anchor, still ? '-1px' : '200% 0px 100%');
-  const [spaceNear, askSpace] = useNear(block, '100% 0px 200%');
+  const [spaceNear, askSpace] = useNear(block, still ? '0px 0px 50%' : '100% 0px 200%');
 
   const wake = useCallback(() => director.current?.wake(), []);
   const holdTools = useCallback((handle: StageHandle | null) => {
@@ -269,7 +269,9 @@ export function HiveScene({
       </section>
       {still && opened}
       <div ref={block} id="space" className="hive-space" tabIndex={-1}>
-        {spaceNear && <Space ref={holdSpace} id="hive-space" sections={sections} onWake={wake} />}
+        {spaceNear && (
+          <Space ref={holdSpace} id="hive-space" sections={sections} still={still} onWake={wake} />
+        )}
       </div>
     </>
   );

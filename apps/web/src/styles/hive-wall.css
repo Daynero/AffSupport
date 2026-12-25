@@ -17,7 +17,7 @@
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity var(--hive-wall-reveal);
+  transition: opacity var(--hive-motion-reveal);
 }
 
 .hive-wall-canvas[data-on='true'] {
@@ -39,7 +39,8 @@
   text-align: center;
   line-height: 1.08;
   color: var(--hive-label-ink);
-  text-shadow: var(--hive-label-shadow);
+  /* In em, because a label's size follows its cell. */
+  text-shadow: 0 0.05em 0.35em color-mix(in srgb, var(--color-black) 80%, transparent);
   will-change: transform;
 }
 

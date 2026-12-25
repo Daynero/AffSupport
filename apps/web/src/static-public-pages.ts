@@ -70,7 +70,8 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   if (!SUPPORT_EMAIL_PATTERN.test(supportEmail)) {
     throw new Error('static-public-pages: the support email is not configured');
   }
-  // The page's own first screen, from its dictionaries: a copy kept here would drift from it.
+  // Without scripts: the title and description the dictionaries give the page. They are shorter
+  // words than its first screen shows, which live with the page's own code.
   const firstScreen = (words: Record<'publicHomeTitle' | 'publicHomeDescription', string>) =>
     `${escapeHtml(words.publicHomeTitle)} ${escapeHtml(words.publicHomeDescription)}`;
   // What the wall of the home page shows, less what waits behind a switch.

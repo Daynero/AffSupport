@@ -1107,12 +1107,11 @@
   --hive-label-ink: #fdfcff;
   --hive-label-open: #8fe6bd;
   --hive-label-space: #cfc2ff;
-  /* In em, because a label's size follows its cell. */
-  --hive-label-shadow: 0 0.05em 0.35em rgba(0, 0, 0, 0.8);
   /* hive/wall/label-type.ts measures the names at this weight: change both together. */
   --hive-label-weight: 680;
   --hive-label-note-weight: 520;
-  --hive-wall-reveal: 600ms;
+  /* The wall coming in over its picture, and a line of a shown screen. */
+  --hive-motion-reveal: 600ms;
 }
 
 /* Hive home: shows */
@@ -1149,12 +1148,10 @@
   --hive-wash-card: rgba(255, 255, 255, 0.04);
   --hive-wash-raised: rgba(255, 255, 255, 0.07);
   --hive-wash-line: rgba(255, 255, 255, 0.09);
-  --hive-wash-dot: rgba(255, 255, 255, 0.12);
   --hive-wash-knob: rgba(255, 255, 255, 0.14);
   --hive-wash-edge: rgba(255, 255, 255, 0.18);
   --hive-shade-well: rgba(0, 0, 0, 0.35);
   --hive-shade-over: rgba(0, 0, 0, 0.53);
-  --hive-shade-tag: rgba(0, 0, 0, 0.67);
 
   --hive-lead: #cabfd2;
   --hive-good: #6fe0aa;
@@ -1193,7 +1190,6 @@
   --hive-glow-files: #b06bff;
 
   --hive-motion-state: 400ms;
-  --hive-motion-line: 600ms;
   --hive-motion-panel: 800ms;
 }
 
@@ -1220,22 +1216,6 @@
   --hive-hero-lead: #d5cbdc;
   --hive-dot-open: #56d597;
   --hive-dot-space: #bca7f7;
-  --hive-bar-back: linear-gradient(#070609 46%, rgba(7, 6, 9, 0.77) 68%, transparent);
-  --hive-shade-first:
-    radial-gradient(
-      56% 56% at 12% 51%,
-      rgba(7, 6, 9, 0.96),
-      rgba(7, 6, 9, 0.84) 38%,
-      rgba(7, 6, 9, 0.44) 66%,
-      rgba(7, 6, 9, 0)
-    ),
-    linear-gradient(rgba(7, 6, 9, 0) 80%, rgba(7, 6, 9, 0.53));
-  --hive-shade-first-phone: linear-gradient(
-    #070609 26%,
-    rgba(7, 6, 9, 0.88) 41%,
-    rgba(7, 6, 9, 0) 54%
-  );
-  --hive-net-mask: radial-gradient(46% 62% at 50% 50%, #000000, transparent);
   --hive-start-glow: 0 0 90px rgba(255, 181, 27, 0.35);
 
   /* hive/director.ts moves a cell into its show for the same time: change both together. */

@@ -36,7 +36,11 @@
   position: absolute;
   inset: 0 0 -36px;
   z-index: var(--layer-beneath);
-  background: var(--hive-bar-back);
+  background: linear-gradient(
+    var(--hive-back) 46%,
+    color-mix(in srgb, var(--hive-back) 77%, transparent) 68%,
+    transparent
+  );
   pointer-events: none;
   content: '';
 }
@@ -90,7 +94,7 @@
   height: 100%;
   object-fit: cover;
   object-position: 75% 60%;
-  transition: opacity var(--hive-wall-reveal) var(--motion-base);
+  transition: opacity var(--hive-motion-reveal) var(--motion-base);
 }
 /* The blurred picture has soft edges: they stay outside. */
 .hive-hero:not(.is-still) .hive-poster {
@@ -105,7 +109,15 @@
 .hive-shade {
   position: absolute;
   inset: 0;
-  background: var(--hive-shade-first);
+  background:
+    radial-gradient(
+      56% 56% at 12% 51%,
+      color-mix(in srgb, var(--hive-back) 96%, transparent),
+      color-mix(in srgb, var(--hive-back) 84%, transparent) 38%,
+      color-mix(in srgb, var(--hive-back) 44%, transparent) 66%,
+      transparent
+    ),
+    linear-gradient(transparent 80%, color-mix(in srgb, var(--hive-back) 53%, transparent));
   opacity: calc(1 - var(--hive-gone, 0));
   pointer-events: none;
 }
@@ -324,7 +336,7 @@
   max-width: none;
   height: 100%;
   opacity: 0.55;
-  mask: var(--hive-net-mask);
+  mask: radial-gradient(46% 62% at 50% 50%, var(--color-black), transparent);
 }
 .hive-net path {
   fill: none;
@@ -424,7 +436,11 @@
     font-size: var(--hive-text-14);
   }
   .hive-shade {
-    background: var(--hive-shade-first-phone);
+    background: linear-gradient(
+      var(--hive-back) 26%,
+      color-mix(in srgb, var(--hive-back) 88%, transparent) 41%,
+      transparent 54%
+    );
   }
   .is-home .public-block {
     grid-template-columns: minmax(0, 1fr);

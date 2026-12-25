@@ -12,15 +12,10 @@ const flags = vi.hoisted(() => ({ studioLocked: true, landingEditor: false }));
 
 const release = vi.hoisted(() => ({ endVideo: null as string | null }));
 
-vi.mock('../apps/web/src/updates/app-abilities', () => ({
-  APP_ABILITIES: [
-    {
-      id: 'end-video',
-      get since() {
-        return release.endVideo;
-      }
-    }
-  ]
+vi.mock('../apps/web/src/updates/end-video-since', () => ({
+  get END_VIDEO_SINCE() {
+    return release.endVideo;
+  }
 }));
 
 vi.mock('../apps/web/src/lib/feature-flags', () => ({

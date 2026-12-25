@@ -78,6 +78,9 @@ function see(target: Element, isIntersecting: boolean, margin?: string) {
   });
 }
 
+/** The shows are chunks of their own: on a busy machine their first import takes its time. */
+const CHUNK = { timeout: 20_000 };
+
 let calm = false;
 let hidden = false;
 /** Frames are given by hand, so a loop that never stops cannot hang the test. */
@@ -202,17 +205,57 @@ describe('what the home page fetches and when', () => {
     expect(container.querySelector<HTMLElement>('.hive-stage')?.dataset.on).toBe('true');
   });
 
+  const marginsAt = (target: Element) =>
+    Watcher.all.filter(watcher => watcher.targets.has(target)).map(watcher => watcher.margin);
+
+  it('looks far ahead for the sections of a space under a moving wall', async () => {
+    const { container } = render(<PublicHomePage />);
+    await settle();
+    expect(marginsAt(container.querySelector('#space')!)).toEqual(['100% 0px 200%']);
+  });
+
+  it.each(['less motion', 'no WebGL2'])(
+    'fetches the sections of a still page only when they are nearly on screen: %s',
+    async why => {
+      if (why === 'less motion') calm = true;
+      else vi.stubGlobal('WebGL2RenderingContext', undefined);
+      const { container } = render(<PublicHomePage />);
+      await settle();
+      const space = container.querySelector('#space')!;
+      expect(marginsAt(space)).toEqual(['0px 0px 50%']);
+      expect(container.querySelector('article')).toBeNull();
+      see(space, true);
+      await vi.waitFor(() => expect(container.querySelector('article')).not.toBeNull(), CHUNK);
+      // And the block itself looks no further ahead for each of them.
+      expect(marginsAt(container.querySelector('article')!)).toEqual(['0px 0px 50%']);
+    },
+    30_000
+  );
+
+  it.each(['#%', '#%E0%A4%A'])('stays whole at a mangled fragment: %s', hash => {
+    history.replaceState(null, '', `/${hash}`);
+    try {
+      render(<PublicHomePage />);
+      expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
+    } finally {
+      history.replaceState(null, '', '/');
+    }
+  });
+
   it('leaves the shows until their place is near', async () => {
     const { container } = render(<PublicHomePage />);
     await settle();
     expect(container.querySelector('.hive-show')).toBeNull();
     see(container.querySelector('#tools')!, true);
     // Fetched, and hidden behind the wall until a cell opens into it.
-    await vi.waitFor(() => expect(container.querySelector('[role="tablist"]')).not.toBeNull());
+    await vi.waitFor(
+      () => expect(container.querySelector('[role="tablist"]')).not.toBeNull(),
+      CHUNK
+    );
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(container.querySelector('article')).toBeNull();
     see(container.querySelector('#space')!, true);
-    await vi.waitFor(() => expect(container.querySelector('article')).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector('article')).not.toBeNull(), CHUNK);
   }, 30_000);
 });
 
@@ -255,7 +298,10 @@ describe('the wall at rest', () => {
       const { container } = render(<PublicHomePage />);
       await settle();
       see(container.querySelector('#tools')!, true);
-      await vi.waitFor(() => expect(container.querySelector('[role="tablist"]')).not.toBeNull());
+      await vi.waitFor(
+        () => expect(container.querySelector('[role="tablist"]')).not.toBeNull(),
+        CHUNK
+      );
       const shows = container.querySelector<HTMLElement>('.hive-shows')!;
       const section = container.querySelector<HTMLElement>('.hs-tools')!;
       frame();

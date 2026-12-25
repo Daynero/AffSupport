@@ -28,8 +28,12 @@ export default function PublicHomePage() {
 
   // An in-app move to "/#tools" arrives without the browser's own jump to the fragment.
   useEffect(() => {
-    const id = decodeURIComponent(location.hash.slice(1));
-    if (id) document.getElementById(id)?.scrollIntoView();
+    try {
+      const id = decodeURIComponent(location.hash.slice(1));
+      if (id) document.getElementById(id)?.scrollIntoView();
+    } catch {
+      // A mangled fragment (`/#%`) names no place: the page stays at its top.
+    }
   }, []);
 
   const many = pluralRules(language).select(counts.open);

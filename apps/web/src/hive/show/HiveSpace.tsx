@@ -15,11 +15,14 @@ const nothing = () => {};
 export function HiveSpace({
   sections,
   id = 'space',
+  still = false,
   onWake = nothing,
   ref
 }: {
   sections: readonly SpaceShowId[];
   id?: string;
+  /** The page without its wall: a section is then fetched only when it is nearly on screen. */
+  still?: boolean;
   /** Called when something started that needs frames, so a sleeping loop can start again. */
   onWake?: () => void;
   ref?: Ref<SpaceHandle>;
@@ -28,16 +31,18 @@ export function HiveSpace({
   const calm = useCalm();
   const block = useRef<HTMLElement>(null);
   const space = useRef<Space | null>(null);
-  const latest = useRef({ words, onWake });
+  const latest = useRef({ words, onWake, still });
   const list = sections.join();
 
   useLayoutEffect(() => {
-    latest.current = { words, onWake };
+    latest.current = { words, onWake, still };
   });
 
   useLayoutEffect(() => {
     const made = createSpace(block.current!, {
       calm,
+      // Read once: a wall that fails later must not start the sections over.
+      still: latest.current.still,
       words: () => latest.current.words,
       onWake: () => latest.current.onWake()
     });

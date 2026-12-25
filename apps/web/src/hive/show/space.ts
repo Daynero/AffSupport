@@ -23,12 +23,22 @@ export type Space = Omit<SpaceHandle, 'element' | 'article'> & { destroy(): void
 
 /** Two screens ahead: time enough for a section's pictures and clips to arrive. */
 const NEAR = '200% 0px';
+/**
+ * In a still page the sections start right under the first screen and the tools: looking that far
+ * ahead would fetch them as the page opens.
+ */
+const NEAR_STILL = '0px 0px 50%';
 /** A story runs only while its panel is in the middle of the screen. */
 const SEEN = '-22% 0px -22% 0px';
 
 export function createSpace(
   block: HTMLElement,
-  { calm, words, onWake }: { calm: boolean; words: () => ShowWords; onWake: () => void }
+  {
+    calm,
+    still = false,
+    words,
+    onWake
+  }: { calm: boolean; still?: boolean; words: () => ShowWords; onWake: () => void }
 ): Space {
   const sections = [...block.querySelectorAll<HTMLElement>('.hs-section')].map(article => {
     const element = article.querySelector<HTMLElement>('.hs-panel')!;
@@ -82,7 +92,9 @@ export function createSpace(
       for (const { panel } of sections) panel.size();
       measure();
       for (const { panel } of sections) panel.draw();
-      space.scroll();
+      // Less motion may be asked for on an open page: what was left half shut opens whole.
+      if (calm) for (const { panel } of sections) panel.opener.set(1);
+      else space.scroll();
     },
     seek(id, t = 0) {
       sections.find(({ panel }) => panel.id === id)?.panel.seek(t);
@@ -118,7 +130,7 @@ export function createSpace(
             load(entry.target as HTMLElement);
           }
         },
-        { rootMargin: NEAR }
+        { rootMargin: still ? NEAR_STILL : NEAR }
       )
     : null;
   for (const { article, element } of sections) {

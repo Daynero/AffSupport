@@ -233,6 +233,26 @@ describe('the pictures of the cells', () => {
     expect(() => quietScene(0, recorder(new Set()), recorder(new Set()), 'uk')).not.toThrow();
   });
 
+  it('do not hold the wall back when one neither comes nor fails', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.resetModules();
+      const fresh = await import('../apps/web/src/hive/wall/stills');
+      Object.defineProperty(HTMLImageElement.prototype, 'decode', {
+        configurable: true,
+        value: () => new Promise(() => {})
+      });
+      fresh.loadStills(HIVE_CAPS.filter(cap => cap.id === 'compress'));
+      vi.advanceTimersByTime(3_999);
+      expect(fresh.stillsSettled('compress')).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(fresh.stillsSettled('compress')).toBe(true);
+      expect(fresh.stillImage('dune')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('has a file for every frame', () => {
     const missing = STILL_NAMES.filter(
       name => !existsSync(`apps/web/public/home/stills/${name}.webp`)
@@ -275,13 +295,16 @@ describe('a browser with no wall', () => {
   });
 
   /** A WebGL2 context whose shaders never link; `parallel` decides when that is found out. */
-  const brokenContext = (canvas: HTMLCanvasElement, parallel: boolean) =>
+  const brokenContext = (canvas: HTMLCanvasElement, parallel: boolean, loseContext = () => {}) =>
     new Proxy({} as WebGL2RenderingContext, {
       get(_, key) {
         if (key === 'canvas') return canvas;
         if (key === 'isContextLost') return () => false;
         if (key === 'getExtension') {
-          return () => (parallel ? { COMPLETION_STATUS_KHR: 'done' } : null);
+          return (name: string) => {
+            if (name === 'WEBGL_lose_context') return { loseContext };
+            return parallel ? { COMPLETION_STATUS_KHR: 'done' } : null;
+          };
         }
         if (key === 'getProgramParameter') return (_: unknown, what: unknown) => what === 'done';
         if (key === 'getProgramInfoLog') return () => 'no link';
@@ -321,12 +344,18 @@ describe('a browser with no wall', () => {
     expect(onFail).toHaveBeenCalledTimes(1);
   });
 
-  it('is not told about a wall it has already disposed of', () => {
+  it('gives its context back when disposed of, and is not told about that loss', () => {
     const { canvas, labels } = place();
-    vi.spyOn(canvas, 'getContext').mockReturnValue(brokenContext(canvas, true) as never);
+    // A browser says the context is lost when asked to lose it.
+    const loseContext = vi.fn(() => void canvas.dispatchEvent(new Event('webglcontextlost')));
+    vi.spyOn(canvas, 'getContext').mockReturnValue(
+      brokenContext(canvas, true, loseContext) as never
+    );
     const onFail = vi.fn();
-    createWall(canvas, labels, options({ onFail }))?.dispose();
-    canvas.dispatchEvent(new Event('webglcontextlost'));
+    const wall = createWall(canvas, labels, options({ onFail }));
+    expect(loseContext).not.toHaveBeenCalled();
+    wall?.dispose();
+    expect(loseContext).toHaveBeenCalledTimes(1);
     expect(onFail).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { isInBuild, isLocked, useFeatureLock } from '../lib/feature-flags';
-import { APP_ABILITIES } from '../updates/app-abilities';
+import { END_VIDEO_SINCE } from '../updates/end-video-since';
 import { HIVE_CAPS, type HiveCap, type HiveGate } from './caps';
 
 /**
@@ -16,9 +16,8 @@ export function gateOpen(gate: HiveGate): boolean {
   if (gate === 'studio') return !isLocked('studio');
   if (gate === 'landingEditor') return isInBuild('landingEditor');
   // A video at the end is work of the installed app, and a guest has none to ask. So the page asks
-  // the list of abilities: `since` stays null until a published version can do it.
-  if (gate === 'endVideo')
-    return APP_ABILITIES.some(ability => ability.id === 'end-video' && ability.since !== null);
+  // which version first had it: none is published yet while this is null.
+  if (gate === 'endVideo') return END_VIDEO_SINCE !== null;
   return PILOT_OPEN;
 }
 

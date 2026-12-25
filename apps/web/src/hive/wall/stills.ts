@@ -62,6 +62,9 @@ interface Still {
 
 const stills = new Map<StillName, Still>();
 
+/** A picture that neither comes nor fails must not hold the wall dark for longer than this. */
+const PATIENCE = 4_000;
+
 export const stillUrl = (name: StillName): string => `/home/stills/${name}.webp`;
 
 function load(name: StillName): void {
@@ -69,13 +72,17 @@ function load(name: StillName): void {
   const still: Still = { image: new Image(), state: 'loading' };
   stills.set(name, still);
   still.image.src = stillUrl(name);
+  const timer = setTimeout(() => {
+    still.state = 'failed';
+  }, PATIENCE);
+  // A picture that comes after all is drawn all the same.
+  const settle = (state: 'ready' | 'failed') => {
+    clearTimeout(timer);
+    still.state = state;
+  };
   still.image.decode().then(
-    () => {
-      still.state = 'ready';
-    },
-    () => {
-      still.state = 'failed';
-    }
+    () => settle('ready'),
+    () => settle('failed')
   );
 }
 

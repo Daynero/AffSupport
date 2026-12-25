@@ -30,7 +30,7 @@ export type StageHandle = {
   frame(seconds: number): void;
   /** Reads the sizes again and draws. Also happens by itself when the panel changes size. */
   size(): void;
-  /** Lets the pictures load. `setOpen` above zero does it too; call it earlier to be ready. */
+  /** Lets the pictures load. `prepare` does it too, and so does `setOpen` above zero. */
   load(): void;
 };
 
@@ -120,6 +120,8 @@ export function createStage(section: HTMLElement, options: StageOptions): Stage 
       onWake();
     },
     prepare() {
+      // The pictures come first: without them the opening's first frame would style and decode all.
+      stage.load();
       if (ready) return;
       now().seek(0);
       cut();
@@ -192,8 +194,8 @@ export function createStage(section: HTMLElement, options: StageOptions): Stage 
       })
     : null;
   watcher?.observe(section);
-  // In the pinned scene the section is on screen from the start, behind the wall: there the
-  // director says when it is close.
+  // In the pinned scene the section is on screen from the start, behind the wall: there
+  // `prepare` and `setOpen`, which the director calls, fetch the pictures.
   const near =
     watching && !pinned
       ? new IntersectionObserver(

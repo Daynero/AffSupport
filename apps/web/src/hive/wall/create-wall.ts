@@ -250,6 +250,9 @@ function buildWall(
       renderer.dispose();
       cells = [];
       states.clear();
+      // The canvas goes with its wall: give the context back now, not when memory is collected.
+      // Only after the listener is gone, so that this loss is not taken for a failure.
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
   };
 }

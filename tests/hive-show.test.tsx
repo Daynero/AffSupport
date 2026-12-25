@@ -45,6 +45,8 @@ const SEEN = '-22% 0px -22% 0px';
 
 let calm = false;
 let hidden = false;
+/** Who asked to hear that the motion setting changed. */
+let motionListeners = new Set<() => void>();
 const play = vi.fn(() => Promise.resolve());
 const pause = vi.fn();
 const load = vi.fn();
@@ -60,10 +62,17 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(pause);
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(load);
   vi.stubGlobal('IntersectionObserver', Watcher);
+  motionListeners = new Set();
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: calm && query.includes('reduce'),
-    addEventListener() {},
-    removeEventListener() {}
+    get matches() {
+      return calm && query.includes('reduce');
+    },
+    addEventListener(_: string, listener: () => void) {
+      motionListeners.add(listener);
+    },
+    removeEventListener(_: string, listener: () => void) {
+      motionListeners.delete(listener);
+    }
   }));
 });
 afterEach(() => {
@@ -200,6 +209,37 @@ describe('the sections of a space', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it('opens every panel when less motion is asked for on an open page', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 5_000, 1000, 600)
+    );
+    const { container } = showSpace();
+    const panels = [...container.querySelectorAll<HTMLElement>('.hs-panel')];
+    const shut = () =>
+      panels.filter(
+        panel =>
+          panel.style.clipPath !== '' ||
+          panel.querySelector<HTMLElement>('.hs-body')!.style.opacity !== '1'
+      ).length;
+    expect(shut()).toBe(panels.length);
+    calm = true;
+    act(() => motionListeners.forEach(listener => listener()));
+    expect(shut()).toBe(0);
+  });
+
+  it.each([
+    [false, NEAR],
+    [true, '0px 0px 50%']
+  ])('looks ahead for its sections by the page it is in (still: %s)', (still, margin) => {
+    render(<HiveSpace sections={SPACE_SHOWS} still={still} />);
+    const watching = Watcher.all.filter(watcher =>
+      [...watcher.targets].some(target => target.matches('.hs-section'))
+    );
+    expect(watching.map(watcher => watcher.margin)).toEqual([margin]);
+  });
+
   it('changes its language in place', () => {
     const { container } = showSpace();
     localStorage.setItem('language', 'en');
@@ -266,9 +306,12 @@ describe('the tools at work', () => {
     expect(stage.busy).toBe(false);
   });
 
-  it('gets its first show ready without choosing it', () => {
-    const { stage } = showStage({ pinned: true });
+  it('gets its first show ready, pictures and all, without choosing it', () => {
+    const { container, stage } = showStage({ pinned: true });
+    const section = container.querySelector('section')!;
+    expect(section.classList.contains('is-near')).toBe(false);
     act(() => stage.prepare());
+    expect(section.classList.contains('is-near')).toBe(true);
     expect(stage.ready).toBe(false);
     act(() => stage.pick('landopt'));
     act(() => stage.prepare());
