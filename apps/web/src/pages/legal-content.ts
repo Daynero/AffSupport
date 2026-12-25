@@ -54,7 +54,7 @@ export const privacy: Record<Language, LegalSection[]> = {
       id: 'ai',
       heading: 'Artificial intelligence',
       paragraphs: [
-        'Some Soty features run on Anthropic models. When you use them, Soty sends Anthropic the text, folder and file names or reduced frames they need. Videos are not sent. Conversations with the assistant are kept for 7 days.'
+        'Some Soty features run on Anthropic models. When you use them, Soty sends Anthropic the text, folder and file names or reduced frames and pictures they need. Videos are not sent. Conversations with the assistant are kept for up to 8 days. Soty also uses Anthropic to analyse data about failures, together with the name of the space.'
       ]
     },
     {
@@ -148,7 +148,7 @@ export const privacy: Record<Language, LegalSection[]> = {
       id: 'ai',
       heading: 'Штучний інтелект',
       paragraphs: [
-        'Деякі функції Soty працюють на моделях Anthropic. Коли ви ними користуєтеся, Soty надсилає до Anthropic потрібний для цього текст, назви папок і файлів або зменшені кадри. Відео не надсилаються. Діалоги з помічником зберігаються 7 днів.'
+        'Деякі функції Soty працюють на моделях Anthropic. Коли ви ними користуєтеся, Soty надсилає до Anthropic потрібний для цього текст, назви папок і файлів або зменшені кадри й картинки. Відео не надсилаються. Діалоги з помічником зберігаються до 8 днів. Дані про збої, разом із назвою простору, Soty теж аналізує за допомогою Anthropic.'
       ]
     },
     {
