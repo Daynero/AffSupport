@@ -1338,6 +1338,7 @@ export const en = {
   publicFaqTitle: 'Questions and answers',
   publicFaqPlanQ: 'What is a plan for?',
   publicFaqPlanA: 'For a space: storage, members, Studio and AI actions.',
+  publicFaqPlanNoStudioA: 'For a space: storage, members and AI actions.',
   publicFaqCellsQ: 'What are credits?',
   publicFaqCellsA:
     'Units for AI actions. Such actions send text or frames to Anthropic. The price is always on the button before you click. New clips in a folder you sorted into themes are looked at by themselves: up to 9 a day, at the same price. You can turn this off.',

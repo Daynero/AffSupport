@@ -5,7 +5,7 @@ import { RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { useBillingCatalog } from '../lib/billing-open';
 import { PlanCardsFull, PricingExtras } from './PlanCards';
-import { PublicFaq, sharedFaq } from './PublicFaq';
+import { PublicFaq, useSharedFaq } from './PublicFaq';
 import { PricingCode } from './PricingCode';
 import { PublicShell } from './PublicShell';
 
@@ -23,6 +23,11 @@ export default function PricingPage() {
   const { t } = useI18n();
   const { session } = useAuth();
   const catalog = useBillingCatalog();
+  const faq = useSharedFaq(
+    catalog
+      ? ['plan', 'cells', 'getPaid', 'ends', 'changePaid', 'members']
+      : ['plan', 'cells', 'get', 'ends', 'change', 'members']
+  );
   return (
     <PublicShell page="pricing">
       <section className="public-intro" aria-labelledby="public-pricing-title">
@@ -49,14 +54,7 @@ export default function PricingPage() {
           </div>
         </>
       )}
-      <PublicFaq
-        entries={sharedFaq(
-          t,
-          catalog
-            ? ['plan', 'cells', 'getPaid', 'ends', 'changePaid', 'members']
-            : ['plan', 'cells', 'get', 'ends', 'change', 'members']
-        )}
-      />
+      <PublicFaq entries={faq} />
     </PublicShell>
   );
 }

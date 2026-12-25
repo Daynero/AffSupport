@@ -517,7 +517,17 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 // With the review's fixes, the product's words and two more buttons the same job measured +37 989 B
 // (bac877f7b against line 4a8a0fff0, first screen +736 B). The number was not raised with it: the
 // 16 B over are held by the line's own room under the ceiling.
-const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
+// The hive home page takes that page's place, 2026-12-25. Two local builds on one Mac, gzip: the
+// line (072ef87d3) 2 031 444 B, this branch 2 049 959 B. So the page costs 18 515 B, with the old
+// start page, its scenes and their sheets already deleted.
+//   lazy 28 890 -> 43 842: the wall 22 156 + css 463, the tools' shows 4 229, the space's 3 558,
+//     what the two share 7 673 + css 5 763; the page itself 5 707 + css 2 343
+//   the entry chunk 7 052 -> 7 076: no new code, one more import line (the bundler gave
+//     recoverable-lazy a chunk of its own); index.css +792, the page's tokens
+// Added: 18 515, and 150 for a build's own spread. The orchestrator (t10k) allowed up to 20 000 on
+// 2026-12-25. The 649 B the line itself is over this ceiling in the same local build are the
+// line's own debt and are not covered here.
+const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973 + 18_665;
 // "What's new" (whats-new/): six live scenes after an update, off until a build turns them on.
 // Measured in Linux CI (run 51458418780), two builds on each side, on the line with the start page:
 // shared 1,810,407 -> 1,838,387 = +27,980. The first screen pays 462 B of it:
@@ -1205,7 +1215,11 @@ describeRequiring(
         { file: string; css?: string[]; imports?: string[]; dynamicImports?: string[] }
       >;
       const guests = exclusiveLazyRouteAssets(manifest, 'src/PublicHomePage.tsx').files;
-      for (const demo of ['src/start/Showcase.tsx', 'src/start/SpaceScenes.tsx']) {
+      for (const demo of [
+        'src/hive/wall-scene.ts',
+        'src/hive/show/HiveStage.tsx',
+        'src/hive/show/HiveSpace.tsx'
+      ]) {
         const chunk = manifest[demo];
         expect(chunk, `${demo} is a chunk of its own`).toBeDefined();
         expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));

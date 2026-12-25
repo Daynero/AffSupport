@@ -1,0 +1,544 @@
+/*
+ * The open home page (PublicHomePage and hive/HiveScene): the bar over the wall, the first
+ * screen, the questions and the last word. The wall and the shows have sheets of their own; the
+ * frame the open pages share is public-landing.css. Dark whatever the theme.
+ *
+ * `--hive-gone` is written by hive/director.ts on the one element it fades and is registered as
+ * not inherited, so a scroll restyles nothing else.
+ */
+
+.public-site.is-home {
+  display: block;
+  background: var(--hive-back);
+}
+.public-site.is-home .public-main {
+  display: block;
+  width: 100%;
+  padding: 0;
+}
+.is-home :is(h1, h2, h3, p) {
+  margin: 0;
+}
+
+/* ---------- Bar ---------- */
+
+.is-home .public-nav {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: var(--layer-header);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'logo links tools';
+  gap: 30px;
+  min-height: 0;
+  padding: 12px clamp(20px, 3.2vw, 48px);
+}
+.is-home .public-nav::before {
+  position: absolute;
+  inset: 0 0 -36px;
+  z-index: var(--layer-beneath);
+  background: linear-gradient(
+    var(--hive-back) 46%,
+    color-mix(in srgb, var(--hive-back) 77%, transparent) 68%,
+    transparent
+  );
+  pointer-events: none;
+  content: '';
+}
+.is-home .public-nav-logo .soty-wordmark-img {
+  height: 32px;
+}
+.is-home .public-nav-links {
+  justify-content: flex-start;
+}
+/* Two quiet words over the wall, not a box of their own. */
+.is-home .language-switch,
+.is-home .language-switch button.is-selected {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.is-home .language-switch button {
+  font-size: var(--hive-text-13);
+}
+.is-home .language-switch button.is-selected {
+  color: var(--color-neutral-text);
+}
+.is-home .public-nav-link:hover {
+  background: none;
+}
+/* A layer of its own: its opacity follows the scroll, and the bar is not painted again for it. */
+.hive-mini.ui-button {
+  opacity: 0;
+  will-change: opacity;
+}
+
+/* ---------- First screen ---------- */
+
+.hive-hero {
+  position: relative;
+  height: 335vh;
+  height: 335svh;
+}
+.hive-hero.is-still {
+  height: 100vh;
+  height: 100svh;
+}
+/* Where the tools are fully open; links to them come here. */
+.hive-anchor {
+  position: absolute;
+  top: 206vh;
+  top: 206svh;
+  width: 1px;
+  height: 1px;
+  outline: none;
+}
+.hive-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  background: var(--hive-back);
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+}
+.hive-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  object-fit: cover;
+  object-position: 75% 60%;
+  transition: opacity var(--hive-motion-reveal) var(--motion-base);
+}
+/* The blurred picture has soft edges: they stay outside. */
+.hive-hero:not(.is-still) .hive-poster {
+  transform: scale(1.05);
+}
+.hive-stage[data-on] .hive-poster {
+  opacity: 0;
+}
+.hive-stage[data-on='only'] .hive-poster {
+  display: none;
+}
+.hive-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      56% 56% at 12% 51%,
+      color-mix(in srgb, var(--hive-back) 96%, transparent),
+      color-mix(in srgb, var(--hive-back) 84%, transparent) 38%,
+      color-mix(in srgb, var(--hive-back) 44%, transparent) 66%,
+      transparent
+    ),
+    linear-gradient(transparent 80%, color-mix(in srgb, var(--hive-back) 53%, transparent));
+  opacity: calc(1 - var(--hive-gone, 0));
+  pointer-events: none;
+}
+.hive-hero:not(.is-still) .hive-shade {
+  will-change: opacity;
+}
+
+.hive-copy {
+  position: absolute;
+  top: 50%;
+  left: clamp(20px, 5.4vw, 84px);
+  max-width: 560px;
+  opacity: calc(1 - var(--hive-gone, 0));
+  transform: translateY(calc(-50% - var(--hive-gone, 0) * 60px));
+  pointer-events: none;
+}
+.hive-hero:not(.is-still) .hive-copy {
+  will-change: transform, opacity;
+}
+.hive-copy > * {
+  width: fit-content;
+  pointer-events: auto;
+}
+.hive-copy h1 {
+  font-size: var(--hive-text-hero);
+  font-weight: 720;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.hive-copy > p {
+  max-width: 24em;
+  margin-top: 24px;
+  color: var(--hive-hero-lead);
+  font-size: var(--hive-text-hero-lead);
+  line-height: 1.48;
+  text-wrap: balance;
+}
+
+.hive-cta {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 32px;
+}
+.hive-cta .ui-button {
+  min-height: 56px;
+  padding: 0 28px;
+  border-radius: var(--radius-hive-card);
+  font-size: var(--hive-text-18);
+}
+.hive-cta .ui-button:hover:not(:active) {
+  transform: translateY(-2px);
+}
+.hive-cta small {
+  max-width: 11em;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--hive-text-14);
+  line-height: 1.4;
+}
+.public-site .hive-narrow {
+  display: none;
+}
+
+.hive-counts {
+  display: flex;
+  gap: 8px;
+  margin: 30px 0 0 -14px;
+}
+.hive-counts a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  border-radius: var(--radius-hive-control);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--hive-text-15);
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-base),
+    color var(--motion-base);
+}
+.hive-counts a::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hive-dot-open);
+  content: '';
+}
+.hive-counts [data-caps='space']::before {
+  background: var(--hive-dot-space);
+}
+.hive-counts a:hover {
+  background: var(--hive-wash-raised);
+  color: var(--color-neutral-text);
+}
+.hive-counts b {
+  color: var(--color-neutral-text);
+  font-weight: 680;
+}
+
+/* The wall in words. Not seen, but for the link the keyboard stands on. */
+.hive-list :is(h2, li:not(:focus-within)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.hive-list li:focus-within {
+  position: absolute;
+  bottom: 28px;
+  left: clamp(20px, 5.4vw, 84px);
+  list-style: none;
+  animation: hive-wait var(--motion-base);
+}
+.hive-list a {
+  display: block;
+  padding: 12px 18px;
+  border-radius: var(--radius-hive-control);
+  background: var(--hive-back);
+  color: var(--color-neutral-text);
+  font-size: var(--hive-text-16);
+}
+
+/* ---------- The shows' places ---------- */
+
+.hive-shows {
+  outline: none;
+}
+/* The director shows it when a cell begins to open. */
+.hive-stage .hive-shows {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+/* Layers of their own: a scroll fades and moves them without painting them again. */
+.hive-stage .is-pinned :is(.hs-head, .hs-tabbar) {
+  will-change: transform, opacity;
+}
+.hive-shows:not(.hive-stage *) {
+  min-height: 780px;
+}
+.hive-space {
+  min-height: 100vh;
+  min-height: 100svh;
+  outline: none;
+}
+/* The shape of a show while its code loads; a quick load never shows it. */
+.home-arrive {
+  height: 100%;
+}
+.home-wait {
+  display: grid;
+  grid-template-rows: 48px 98px;
+  grid-auto-rows: 1fr;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 1288px;
+  height: 100%;
+  min-height: 600px;
+  margin: 0 auto;
+  padding: 92px clamp(18px, 3.4vw, 48px) 22px;
+  animation: hive-wait var(--motion-base) var(--motion-base) backwards;
+}
+.home-wait > * {
+  height: 100%;
+}
+.home-wait.is-lost {
+  grid-template: auto auto / 1fr;
+  gap: var(--space-4);
+  place-content: center;
+  place-items: center;
+}
+.home-wait.is-lost > * {
+  height: auto;
+}
+@keyframes hive-wait {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- Questions ---------- */
+
+.is-home .public-block {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 50px;
+  max-width: 1288px;
+  margin: 0 auto;
+  padding: 20px clamp(18px, 3.4vw, 48px) min(14vh, 140px);
+}
+.is-home .public-block h2 {
+  font-size: var(--hive-text-title);
+  font-weight: 710;
+  line-height: 1.04;
+  letter-spacing: -0.038em;
+  text-wrap: balance;
+}
+.is-home .public-faq {
+  gap: 9px;
+  max-width: none;
+}
+.is-home .ui-accordion-item {
+  border-radius: var(--radius-xl);
+  background: var(--hive-wash-card);
+  transition: background-color var(--motion-slow);
+}
+.is-home .ui-accordion-item:is(:hover, .is-open) {
+  background: var(--hive-wash-raised);
+}
+.is-home .ui-accordion-trigger {
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: var(--radius-xl);
+  font-size: var(--hive-text-18);
+  font-weight: 620;
+}
+.is-home .ui-accordion-chevron svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+.is-home .ui-accordion-panel p {
+  padding: 0 60px 22px 24px;
+  color: var(--hive-lead);
+  font-size: var(--hive-text-16);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+/* ---------- The last word ---------- */
+
+.hive-end {
+  position: relative;
+  display: grid;
+  height: min(70vh, 620px);
+  place-items: center;
+  overflow: hidden;
+}
+.hive-net {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  opacity: 0.55;
+  /* A ring: no line runs through the button and the words under it. */
+  mask: radial-gradient(
+    640px 300px at 50% 50%,
+    transparent 34%,
+    var(--color-black) 52%,
+    transparent
+  );
+}
+.hive-net path {
+  fill: none;
+  stroke: var(--color-primary-solid);
+  stroke-width: 1.5;
+}
+.hive-end .hive-cta {
+  position: relative;
+  flex-direction: column;
+  margin: 0;
+  text-align: center;
+}
+.hive-end .hive-cta small {
+  max-width: 24em;
+}
+.hive-end .hive-cta .ui-button {
+  min-height: 68px;
+  padding: 0 40px;
+  border-radius: var(--radius-xl);
+  font-size: var(--hive-text-22);
+  box-shadow: var(--hive-start-glow);
+}
+
+.is-home .public-foot {
+  width: 100%;
+  max-width: 1288px;
+  margin: 0 auto;
+  padding: 28px clamp(18px, 3.4vw, 48px) 40px;
+  border: 0;
+  font-size: var(--hive-text-14);
+}
+
+/* ---------- From a cell into its show ---------- */
+
+/* HeroUI takes the name off the root, and without it the whole page has nothing to move. */
+:root:is([data-hive-travel], [data-hive-melt]) {
+  view-transition-name: root;
+}
+
+/* hive/director.ts moves the two pictures itself. */
+[data-hive-travel]::view-transition-group(root) {
+  animation-duration: var(--hive-travel);
+}
+[data-hive-travel]::view-transition-old(root),
+[data-hive-travel]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* A wall too slow for its machine melts into the still page (hive/HiveScene.tsx). */
+[data-hive-melt]::view-transition-group(root),
+[data-hive-melt]::view-transition-old(root),
+[data-hive-melt]::view-transition-new(root) {
+  animation-duration: var(--hive-motion-reveal);
+}
+[data-hive-melt] .hive-poster {
+  transition: none;
+}
+
+/* ---------- Narrow ---------- */
+
+@media (width < 768px) {
+  .is-home .public-nav {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'logo tools';
+    gap: 12px;
+    padding: 8px 18px;
+  }
+  .is-home .public-nav-logo .soty-wordmark-img {
+    height: 27px;
+  }
+  .is-home .public-nav-links,
+  .public-site .hive-mini,
+  .public-site .hive-wide {
+    display: none;
+  }
+  .public-site .hive-narrow {
+    display: revert;
+  }
+  .hive-copy {
+    top: 84px;
+    right: 20px;
+    left: 20px;
+    transform: translateY(calc(var(--hive-gone, 0) * -40px));
+  }
+  .hive-copy h1 {
+    font-size: var(--hive-text-hero-phone);
+  }
+  .hive-copy > p {
+    margin-top: 14px;
+    font-size: var(--hive-text-16);
+  }
+  .hive-cta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 11px;
+    margin-top: 20px;
+  }
+  .hive-cta .ui-button {
+    min-height: 52px;
+    padding: 0 22px;
+    font-size: var(--hive-text-17);
+  }
+  .hive-cta small {
+    max-width: 24em;
+    font-size: var(--hive-text-13);
+  }
+  .hive-counts {
+    flex-wrap: wrap;
+    gap: 0 4px;
+    margin: 12px 0 0 -10px;
+  }
+  .hive-counts a {
+    padding: 8px 10px;
+    font-size: var(--hive-text-14);
+  }
+  .hive-shade {
+    background: linear-gradient(
+      var(--hive-back) 26%,
+      color-mix(in srgb, var(--hive-back) 88%, transparent) 41%,
+      transparent 54%
+    );
+  }
+  .is-home .public-block {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+  .is-home .ui-accordion-trigger {
+    padding: 17px 18px;
+    font-size: var(--hive-text-16);
+  }
+  .is-home .ui-accordion-panel p {
+    padding: 0 18px 18px;
+  }
+  .hive-end {
+    height: 460px;
+  }
+  .hive-end .hive-cta {
+    align-items: center;
+    padding: 0 20px;
+  }
+  .hive-end .hive-cta .ui-button {
+    min-height: 60px;
+    padding: 0 30px;
+    font-size: var(--hive-text-19);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hive-poster,
+  .hive-cta .ui-button {
+    transition: none;
+  }
+}

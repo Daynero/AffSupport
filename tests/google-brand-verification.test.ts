@@ -14,6 +14,7 @@ import {
   type SignInDependencies
 } from '../supabase/functions/google-sign-in/handler';
 import { evaluateTeamProviderReadiness } from '../supabase/functions/drive-connect/readiness';
+import { HIVE_CAPS } from '../apps/web/src/hive/caps';
 import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
 import { staticPublicPages } from '../apps/web/src/static-public-pages';
@@ -241,6 +242,11 @@ describe('the static public pages', () => {
       expect(pages[0]!.html).toContain(words.publicHomeTitle);
       expect(pages[0]!.html).toContain(words.publicHomeDescription);
     }
+    // …and names what the page shows, but for what waits behind a switch.
+    for (const cap of HIVE_CAPS)
+      for (const name of [cap.uk, cap.en])
+        expect(pages[0]!.html.includes(`<li>${name}</li>`), name).toBe(!cap.gate);
+    expect(pages[0]!.html).not.toMatch(/Відео у фіналі|Video ending|Студі|Studio/u);
     const pricing = pages[4]!.html;
     expect(pricing).toContain('<title>Pricing — Soty</title>');
     expect(pricing).toContain('<a href="/install">Install</a>');

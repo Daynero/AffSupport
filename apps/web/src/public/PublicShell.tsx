@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactNode, type Ref } from 'react';
 import { EnvironmentBadge } from '../components/EnvironmentBadge';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { SotyLogo } from '../components/SotyLogo';
@@ -33,7 +33,16 @@ const META: Record<PublicPage, { title: TranslationKey; description: Translation
  * The frame every open page shares: the bar, the footer and the page's own address in the
  * tab. It imports nothing from the team space, so a guest never downloads it (093, FR-005).
  */
-export function PublicShell({ page, children }: { page: PublicPage; children: ReactNode }) {
+export function PublicShell({
+  page,
+  mini,
+  children
+}: {
+  page: PublicPage;
+  /** The home page's second way in, in the bar: the page shows it once the first is gone. */
+  mini?: Ref<HTMLAnchorElement>;
+  children: ReactNode;
+}) {
   const { t } = useI18n();
   useRootMark('publicHome');
   usePublicMeta(META[page].title, META[page].description);
@@ -78,12 +87,26 @@ export function PublicShell({ page, children }: { page: PublicPage; children: Re
         <nav className="public-nav-links" aria-label={t('publicNavLabel')}>
           {part('tools', 'publicNavTools', 'public-nav-link')}
           {part('space', 'publicNavSpace', 'public-nav-link')}
-          {page === 'home'
-            ? part('plans', 'publicNavPricing', 'public-nav-link')
-            : link('/pricing', 'publicNavPricing', page === 'pricing')}
-          {link('/install', 'publicNavInstall', page === 'install')}
+          {page !== 'home' && link('/pricing', 'publicNavPricing', page === 'pricing')}
+          {page !== 'home' && link('/install', 'publicNavInstall', page === 'install')}
         </nav>
         <div className="public-nav-tools">
+          {mini && (
+            <a
+              ref={mini}
+              className={uiClasses('button', {
+                color: 'primary',
+                variant: 'solid',
+                size: 'md',
+                className: 'hive-mini'
+              })}
+              href="/login"
+              inert
+              onClick={event => internalLink(event, '/login')}
+            >
+              {t('publicHomeSignIn')}
+            </a>
+          )}
           <LanguageSwitch />
           <a
             className={uiClasses('button', { color: 'neutral', variant: 'outline', size: 'md' })}
@@ -100,13 +123,9 @@ export function PublicShell({ page, children }: { page: PublicPage; children: Re
       <footer className="public-foot">
         <span>{t('publicHomeFooter')}</span>
         <nav aria-label={t('publicFooterLabel')}>
-          {page === 'home' ? (
-            part('plans', 'publicNavPricing')
-          ) : (
-            <a href="/pricing" onClick={event => internalLink(event, '/pricing')}>
-              {t('publicNavPricing')}
-            </a>
-          )}
+          <a href="/pricing" onClick={event => internalLink(event, '/pricing')}>
+            {t('publicNavPricing')}
+          </a>
           <a href="/install" onClick={event => internalLink(event, '/install')}>
             {t('publicNavInstall')}
           </a>

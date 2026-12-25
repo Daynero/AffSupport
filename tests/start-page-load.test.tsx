@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** What of the start page was fetched, and who is looking. */
-const seen = vi.hoisted(() => ({ scenes: 0, showcase: 0, signedIn: false }));
+const seen = vi.hoisted(() => ({ wall: 0, tools: 0, space: 0, signedIn: false }));
 
 vi.mock('../apps/web/src/auth/AuthContext', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -23,34 +23,33 @@ vi.mock('../apps/web/src/ProtectedSoty', () => ({
   default: () => <p>the app</p>,
   ProtectedSoty: () => <p>the app</p>
 }));
-vi.mock('../apps/web/src/start/SpaceScenes', () => {
-  seen.scenes += 1;
-  return { default: () => <p>a scene</p> };
+vi.mock('../apps/web/src/hive/wall-scene', () => {
+  seen.wall += 1;
+  return { createScene: () => null };
 });
-vi.mock('../apps/web/src/start/Showcase', () => {
-  seen.showcase += 1;
+vi.mock('../apps/web/src/hive/show/HiveStage', () => {
+  seen.tools += 1;
   return { default: () => <p>the tools at work</p> };
 });
+vi.mock('../apps/web/src/hive/show/HiveSpace', () => {
+  seen.space += 1;
+  return { default: () => <p>a space at work</p> };
+});
 
-/** The one watcher of the space block, driven by hand. */
-let arrive: ((visible: boolean) => void) | null = null;
+/** The watchers of the two places the shows stand in, driven by hand. */
+const arrive = new Map<string, (visible: boolean) => void>();
 
 beforeEach(() => {
   vi.resetModules();
-  Object.assign(seen, { scenes: 0, showcase: 0, signedIn: false });
-  arrive = null;
+  Object.assign(seen, { wall: 0, tools: 0, space: 0, signedIn: false });
+  arrive.clear();
+  vi.stubGlobal('WebGL2RenderingContext', class {});
   vi.stubGlobal(
     'IntersectionObserver',
     class {
-      constructor(
-        private tell: (entries: Array<{ isIntersecting: boolean }>) => void,
-        options?: IntersectionObserverInit
-      ) {
-        // The scenes wait for the block itself, not for a margin below the window.
-        expect(options?.rootMargin).toBeUndefined();
-      }
+      constructor(private tell: (entries: Array<{ isIntersecting: boolean }>) => void) {}
       observe(element: Element) {
-        if (element.id === 'space') arrive = visible => this.tell([{ isIntersecting: visible }]);
+        if (element.id) arrive.set(element.id, on => this.tell([{ isIntersecting: on }]));
       }
       disconnect() {}
     }
@@ -70,19 +69,23 @@ describe('who downloads the start page’s demos', () => {
     const { default: Root } = await import('../apps/web/src/Root');
     render(<Root />);
     await screen.findByText('the app');
-    expect(seen).toMatchObject({ scenes: 0, showcase: 0 });
+    expect(seen).toMatchObject({ wall: 0, tools: 0, space: 0 });
   }, 30_000);
 
-  it('fetches a space’s scenes for a guest only once the block is on screen', async () => {
+  it('fetches each part for a guest only once its place is near', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     render(<Home />);
+    act(() => {
+      arrive.get('tools')?.(false);
+      arrive.get('space')?.(false);
+    });
+    expect(seen).toMatchObject({ tools: 0, space: 0 });
+    act(() => arrive.get('tools')!(true));
     await screen.findByText('the tools at work');
-    expect(arrive).not.toBeNull();
-    act(() => arrive?.(false));
-    expect(seen.scenes).toBe(0);
-    act(() => arrive?.(true));
-    await screen.findByText('a scene');
-    expect(seen.scenes).toBe(1);
+    expect(seen).toMatchObject({ tools: 1, space: 0 });
+    act(() => arrive.get('space')!(true));
+    await screen.findByText('a space at work');
+    expect(seen.space).toBe(1);
   }, 30_000);
 });
 
@@ -90,7 +93,7 @@ describe('a demo whose code did not come', () => {
   it('is asked for again at a new address: the browser keeps the first failure', async () => {
     const { livePart } = await import('../apps/web/src/start/Arrive');
     const { setChunkImporter } = await import('../apps/web/src/lib/recoverable-lazy');
-    const address = `${location.origin}/assets/Showcase-1a2b3c4d.js`;
+    const address = `${location.origin}/assets/HiveStage-1a2b3c4d.js`;
     const again = vi.fn(async () => ({ default: () => <p>came at last</p> }));
     setChunkImporter(again);
     const Part = livePart<object>(() =>

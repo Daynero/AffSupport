@@ -1,4 +1,5 @@
 import { compareProductVersions, type ToolContractName } from '@video-compressor/shared';
+import { END_VIDEO_SINCE } from './end-video-since';
 
 /**
  * 098 — what the installed Soty cannot do yet, as the person would name it.
@@ -61,7 +62,7 @@ export const APP_ABILITIES: readonly AppAbility[] = [
   },
   {
     id: 'end-video',
-    since: null,
+    since: END_VIDEO_SINCE,
     needs: { capability: 'compressor-end-video-v1' },
     uk: 'відео в кінці ролика',
     en: 'a video at the end of a clip'

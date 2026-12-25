@@ -2,7 +2,10 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { planFromUsd, setBillingOpenForTests } from '../apps/web/src/lib/billing-open';
+import { homeSections } from '../apps/web/src/hive/destinations';
+import { readGates } from '../apps/web/src/hive/gates';
+import { setBillingOpenForTests } from '../apps/web/src/lib/billing-open';
+import { unlockFeature } from '../apps/web/src/lib/feature-flags';
 import {
   CELLS_EXAMPLE,
   TARIFF_ADDONS,
@@ -49,24 +52,46 @@ describe('the open pages', () => {
     render(<Home />);
     expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
     expect(screen.queryByText(/student|учень/iu)).toBeNull();
-    // The first import in the file loads the whole public page graph cold.
-  }, 20_000);
+    // The first import in the file loads the component library cold: 23 s on a busy laptop.
+  }, 60_000);
 
-  it('shows the five tools and the five parts of a space behind tabs a keyboard can walk', async () => {
+  it.each([
+    ['home', () => import('../apps/web/src/PublicHomePage')],
+    ['pricing', () => import('../apps/web/src/public/PricingPage')]
+  ])(
+    'names the studio in the answer about plans on the %s page only when open',
+    async (_, load) => {
+      const { default: Page } = await load();
+      localStorage.clear();
+      const { container, unmount } = render(<Page />);
+      const answer = () => container.querySelector('#accordion-plan')?.textContent ?? '';
+      expect([uk.publicFaqPlanNoStudioA, en.publicFaqPlanNoStudioA]).toContain(answer());
+      expect(answer()).not.toMatch(/Студі|Studio/u);
+      act(() => unlockFeature('studio'));
+      expect([uk.publicFaqPlanA, en.publicFaqPlanA]).toContain(answer());
+      unmount();
+      localStorage.clear();
+    },
+    60_000
+  );
+
+  it('shows the five tools behind tabs a keyboard can walk, and the parts of a space in a row', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     const { container } = render(<Home />);
-    const rows = [...container.querySelectorAll('.swap-tabs')];
-    expect(rows.map(row => row.querySelectorAll('button').length)).toEqual([5, 5]);
-    const [first, second] = [...container.querySelectorAll('.home-demo .swap-tabs button')];
-    expect(first?.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.keyDown(first as Element, { key: 'ArrowRight' });
-    expect(second?.getAttribute('aria-pressed')).toBe('true');
-    expect(document.activeElement).toBe(second);
-    // The first tab has nothing to its left: the key changes nothing.
-    fireEvent.click(first as Element);
-    fireEvent.keyDown(first as Element, { key: 'ArrowLeft' });
-    expect(first?.getAttribute('aria-pressed')).toBe('true');
-  });
+    // Without an observer (as here) both sets of shows are fetched at once.
+    const tabs = await screen.findAllByRole('tab', undefined, { timeout: 15_000 });
+    expect(tabs).toHaveLength(5);
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    act(() => tabs[0]!.focus());
+    fireEvent.keyDown(tabs[0]!, { key: 'ArrowRight' });
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(tabs[1]?.textContent));
+    await vi.waitFor(() =>
+      expect(container.querySelectorAll('#space article')).toHaveLength(
+        homeSections(readGates()).length
+      )
+    );
+  }, 30_000);
 
   it('links to its own parts, and every part is there', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
@@ -76,52 +101,34 @@ describe('the open pages', () => {
         (link.getAttribute('href') ?? '').slice(2)
       )
     );
-    expect(parts).toEqual(new Set(['tools', 'space', 'plans']));
+    expect(parts).toEqual(new Set(['tools', 'space']));
     for (const id of parts) expect(container.querySelector(`#${id}`)).toBeTruthy();
+    // Prices, setup and the legal pages are other pages, one press away.
+    for (const page of ['/pricing', '/install', '/privacy', '/terms', '/login'])
+      expect(container.querySelector(`a[href="${page}"]`), page).toBeTruthy();
   });
 
-  it('offers the start after the steps and after the questions, on a phone as a link to copy', async () => {
+  it('offers the start on the first screen and at the end, on a phone as a link to copy', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     const { container } = render(<Home />);
-    for (const place of ['.home-steps ~ .home-cta', '.home-last > .home-cta']) {
-      const [wide, narrow] = [...container.querySelectorAll(place)];
-      expect(wide?.querySelector('a')?.getAttribute('href'), place).toBe('/login');
-      expect(narrow?.className, place).toContain('home-narrow');
-      expect(narrow?.querySelector('button'), place).not.toBeNull();
+    for (const place of ['.hive-copy > .hive-cta', '.hive-end > .hive-cta']) {
+      const offer = container.querySelector(place);
+      expect(offer?.querySelector('a.hive-wide')?.getAttribute('href'), place).toBe('/login');
+      expect(offer?.querySelector('.hive-narrow button'), place).not.toBeNull();
     }
   });
 
-  it('prints the plans of the home page from tariff-plans.ts', async () => {
+  it('names no price: those are the pricing page’s', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     const { container } = render(<Home />);
-    const prices = [...container.querySelectorAll('.home-price')].map(node => node.textContent);
-    const plans = publicTariffPlans();
-    expect(prices).toHaveLength(plans.length);
-    plans.forEach((plan, index) => expect(prices[index]).toContain(`$${plan.priceMonthUsd} `));
+    expect(container.textContent).not.toMatch(/\$\s?\d/u);
   });
 
-  it('sells the plans of the home page from the list a person pays by, once paying is open', async () => {
+  it('says how a plan is bought by whether paying is open', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
-    const cells = (code: string) => (code === 'lead' ? 777 : 555);
-    const catalog = {
-      ...BILLING_CATALOG,
-      plans: BILLING_CATALOG.plans.map(plan => ({
-        ...plan,
-        cents: plan.cents + 100,
-        cells: cells(plan.code),
-        buyersMin: plan.perBuyer ? 3 : 1
-      }))
-    };
-    act(() => setBillingOpenForTests({ enabled: true, catalog }));
+    act(() => setBillingOpenForTests({ enabled: true, catalog: BILLING_CATALOG }));
     try {
       const { container } = render(<Home />);
-      const cards = [...container.querySelectorAll('.home-plan')].map(card => card.textContent);
-      publicTariffPlans().forEach((plan, index) => {
-        const price = planFromUsd(catalog, plan.code) ?? 0;
-        expect(price, plan.code).toBeGreaterThan(plan.priceMonthUsd);
-        expect(cards[index]).toContain(`$${price} `);
-        expect(cards[index]).toContain(String(cells(plan.code)));
-      });
       expect(container.querySelector('#accordion-getPaid')).not.toBeNull();
       expect(container.querySelector('#accordion-get')).toBeNull();
     } finally {
@@ -133,7 +140,7 @@ describe('the open pages', () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     const { container } = render(<Home />);
     const questions = [...container.querySelectorAll('.public-faq .ui-accordion-trigger')];
-    expect(questions).toHaveLength(6);
+    expect(questions).toHaveLength(5);
     const panel = container.querySelector('#accordion-pay') as HTMLElement;
     expect(panel.hidden).toBe(true);
     fireEvent.click(questions[0] as Element);

@@ -1,0 +1,73 @@
+/*
+ * The wall of the open home page: its canvas and the names on its cells (hive/wall).
+ *
+ * Both layers fill the nearest positioned box. `data-on='true'` on the canvas shows it once the
+ * wall has nothing left to load. `--hive-wall-opacity`, written on the two layers themselves,
+ * fades them while the page's director opens a cell; it is registered as not inherited, so a
+ * change of it does not restyle every label.
+ */
+.hive-wall-canvas,
+.hive-wall-labels {
+  position: absolute;
+  inset: 0;
+}
+
+.hive-wall-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity var(--hive-motion-reveal);
+}
+
+.hive-wall-canvas[data-on='true'] {
+  opacity: var(--hive-wall-opacity, 1);
+}
+
+.hive-wall-labels {
+  overflow: hidden;
+  pointer-events: none;
+  opacity: var(--hive-wall-opacity, 1);
+}
+
+/* The wall writes the size, the width and the matrix of every label. */
+.hive-wall-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  text-align: center;
+  line-height: 1.08;
+  color: var(--hive-label-ink);
+  /* In em, because a label's size follows its cell. */
+  text-shadow: 0 0.05em 0.35em color-mix(in srgb, var(--color-black) 80%, transparent);
+  will-change: transform;
+}
+
+.hive-wall-label b {
+  display: block;
+  font-weight: var(--hive-label-weight);
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+
+/* A layer of its own: its opacity changes on every frame of an approach. */
+.hive-wall-label i {
+  display: block;
+  margin-top: 0.42em;
+  font-size: 0.56em;
+  font-style: normal;
+  font-weight: var(--hive-label-note-weight);
+  color: var(--hive-label-space);
+  will-change: opacity;
+}
+
+.hive-wall-label[data-kind='open'] i {
+  color: var(--hive-label-open);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hive-wall-canvas {
+    transition: none;
+  }
+}

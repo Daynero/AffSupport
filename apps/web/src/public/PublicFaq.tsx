@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Accordion } from '../components/ui/index';
 import { useI18n, type TranslationKey } from '../i18n';
+import { useFeatureLock } from '../lib/feature-flags';
 
 export type FaqEntry = { id: string; question: string; answer: string };
 
@@ -81,8 +82,19 @@ const SHARED = {
   changePaid: ['publicFaqChangeQ', 'publicFaqChangePaidA']
 } as const satisfies Record<string, readonly [TranslationKey, TranslationKey]>;
 
-/** The questions about plans, which the home page and the pricing page both answer. */
-export const sharedFaq = (
-  t: ReturnType<typeof useI18n>['t'],
-  ids: ReadonlyArray<keyof typeof SHARED>
-): FaqEntry[] => ids.map(id => ({ id, question: t(SHARED[id][0]), answer: t(SHARED[id][1]) }));
+/**
+ * The questions about plans, which the home page and the pricing page both answer. While the
+ * studio is locked, what a plan is for is said without naming it.
+ */
+export function useSharedFaq(ids: ReadonlyArray<keyof typeof SHARED>): FaqEntry[] {
+  const { t } = useI18n();
+  const studioLocked = useFeatureLock('studio');
+  return ids.map(id => {
+    const [question, answer] = SHARED[id];
+    return {
+      id,
+      question: t(question),
+      answer: t(id === 'plan' && studioLocked ? 'publicFaqPlanNoStudioA' : answer)
+    };
+  });
+}
