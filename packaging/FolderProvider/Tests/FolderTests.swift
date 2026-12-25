@@ -2747,6 +2747,22 @@ private func vanishTests() {
       try same(try await desk.edit("f1", name: "z", home: "d"), .trouble(.waits), "\(isKilled)")
     }
   }
+  test("the first to hear that a folder is back may be a question about a file that was erased in it") { _ in
+    let words = Phrases("en")
+    let desk = try await Desk(try Place(), [row("d", "folder")] + files(2, in: "d") + files(9, prefix: "h"))
+    for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    try await desk.throwAway("d")
+    desk.space.erase("f1")
+    try await desk.hear()
+    // Nobody tells this Mac of it: it hears so with the answer to that very question.
+    desk.space.change("d", ["state": "active"])
+    do {
+      let face = try await desk.folder.face(of: "f1", words)
+      try check(face != nil, "the system would take the last copy away")
+    } catch SpaceFolder.Trouble.waits {}
+    try same(try desk.folder.mirror.isLive("d"), true, "it has not asked the space")
+    try same(try desk.folder.outbox.seeks("f1"), true)
+  }
   test("a file nobody finds is known to lie in its folder also after a new list") { _ in
     let words = Phrases("en")
     let desk = try await Desk(

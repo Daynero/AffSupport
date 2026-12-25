@@ -3325,13 +3325,36 @@
     "file": "Journal.swift",
     "edits": [
       {
-        "find": "    try outbox?.unbin(backIn: mirror)\n    return try change",
-        "replace": "    return try change"
+        "find": "    try outbox?.unbin(backIn: mirror)\n    let answer",
+        "replace": "    let answer"
+      }
+    ],
+    "tests": ["a file that came back leaves the trash of this Mac, however it is erased after it"]
+  },
+  {
+    "rule": "What was brought back in Soty leaves the trash of this Mac",
+    "file": "Journal.swift",
+    "edits": [
+      {
+        "find": "    try outbox?.unbin(backIn: mirror)\n    let answer = try change(mirror)\n    try outbox?.unbin(backIn: mirror)\n",
+        "replace": "    let answer = try change(mirror)\n"
       }
     ],
     "tests": [
-      "a file that came back leaves the trash of this Mac, however it is erased after it",
       "what was brought back in Soty and erased later does not stay in the trash of this Mac"
+    ]
+  },
+  {
+    "rule": "What was erased in a folder that is back is held from the very answer that says so",
+    "file": "Journal.swift",
+    "edits": [
+      {
+        "find": "    let answer = try change(mirror)\n    try outbox?.unbin(backIn: mirror)\n",
+        "replace": "    let answer = try change(mirror)\n"
+      }
+    ],
+    "tests": [
+      "the first to hear that a folder is back may be a question about a file that was erased in it"
     ]
   },
   {
