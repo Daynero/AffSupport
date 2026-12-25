@@ -13,8 +13,8 @@ import {
  * 20270330100000: deleting a batch, or a row, ends the creations that have made nothing yet — the
  * interrupted ones too, and one a worker holds — and leaves every other creation alone.
  */
-const BEFORE = '20270324100000_a_catalog_copy_is_its_own_file.sql';
-/** Exclusive: only 20270330100000 is applied. */
+const BEFORE = '20270329100000_credit_by_the_days_paid_for.sql';
+/** Both exclusive: only 20270330100000 is applied, and applied again. */
 const NEXT = '20270330110000';
 const OWNER = 'c9610000-0000-4000-8000-000000000001';
 let db: TeamTestDb, team: string;
