@@ -294,7 +294,10 @@ const FEATURE_090_LAZY_ALLOWANCE = 4_800;
 // (KnowledgeSurface js and css +7 408, the places' names +1 439, AdminPage +1 521). The lazy figure
 // is the measured one, not rounded up: the line itself is 649 B over the total, and that is not
 // this feature's to cover.
-const FEATURE_094_LAZY_ALLOWANCE = 24_779;
+// The same day, the reward for a watched video (6275b0144), measured in CI against the line
+// 4a0e905df, gzip: total 2 032 125 -> 2 037 861, of it lazy 5 630 (the badge, the flight of the
+// cells, what was played), so 24 779 -> 30 409. The first screen's 106 B take no allowance.
+const FEATURE_094_LAZY_ALLOWANCE = 30_409;
 const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 1_800;
 // 098 (the header's update button, its window and reminders), 2026-12-23. An owner-approved
 // feature; the allowance is the orchestrator's decision of the same day: what CI measured and at
