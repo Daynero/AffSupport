@@ -454,6 +454,17 @@ private func noticeTests() {
     await home.later(60)
     try same(await home.keeper.board().folders, [])
   }
+  test("a folder that is to go when all is sent asks again after an answer that only the extension has had") { place in
+    let home = Home(place, files(1))
+    try await home.turnOn()
+    try home.board().change { $0.connection = .updateSoty }
+    _ = await home.ask(.turnOff) { $0.when = "sent" }
+    try same(try await home.folder().phase, .waiting)
+    await home.later(60)
+    try same(try await home.folder().connection, "good")
+    await home.later(60)
+    try same(await home.keeper.board().folders, [])
+  }
   test("a folder that is taken away takes its notice with it") { place in
     let home = Home(place, files(1))
     try await home.turnOn()

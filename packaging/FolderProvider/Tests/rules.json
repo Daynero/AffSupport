@@ -5268,7 +5268,7 @@
       }
     ],
     "tests": [
-      "a folder that is to go when all is sent does not go while it stands, nor in the minute after it"
+      "a folder that is to go when all is sent asks again after an answer that only the extension has had"
     ]
   },
   {

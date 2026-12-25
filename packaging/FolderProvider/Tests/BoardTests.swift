@@ -333,6 +333,9 @@ private func faceTests() {
     }
     try same(other.state, .trashed)
     try same(try desk.folder.outbox.binned(), ["d", "f", "h"])
+    desk.space.change("f6", ["name": "another"])
+    try await desk.hear()
+    try same(try desk.folder.outbox.binned(), ["d", "f", "h"], "nothing of it has come back")
     try same(try await desk.remove(["h"], .erase), [.removed])
     try same(try desk.folder.outbox.binned(), ["d", "f"])
   }
