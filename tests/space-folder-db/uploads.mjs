@@ -575,7 +575,7 @@ export async function uploadProofs() {
   await proof('UP-RETURN-ROOM', 'a file that comes back after it was erased needs room too', {
     old: {
       functions: {
-        [START]: swap("if o.id is null or o.state <> 'committed' then", 'if o.id is null then')
+        [START]: swap("if o.state <> 'committed' then", 'if false then')
       }
     },
     check: async () => {
