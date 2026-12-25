@@ -2668,10 +2668,7 @@
         "replace": "let isLeft = try isInBin(edit.id) && edit.id.isEmpty"
       }
     ],
-    "tests": [
-      "a file taken out of the trash after Soty has erased it comes as a new one",
-      "what nobody has the content of any more stays with an error, and is never said to be gone"
-    ]
+    "tests": ["a file taken out of the trash after Soty has erased it comes as a new one"]
   },
   {
     "rule": "The name the system gives in its trash brings nothing out of it",
@@ -2897,7 +2894,9 @@
         "replace": "      _ = id\n"
       }
     ],
-    "tests": ["what was written into a file that somebody erases at that moment comes once"]
+    "tests": [
+      "what was laid beside an erased file comes once, also when the list has a hole just then"
+    ]
   },
   {
     "rule": "The name of whoever was faster stays",
@@ -9520,10 +9519,7 @@
         "replace": "_ = folders.count"
       }
     ],
-    "tests": [
-      "a file whose own folder was erased with it goes to the nearest one that is back",
-      "a folder that others throw away waits for the last copies in it, and goes then"
-    ]
+    "tests": ["a file whose own folder was erased with it goes to the nearest one that is back"]
   },
   {
     "rule": "the system is to ask then",
@@ -9713,6 +9709,17 @@
       }
     ],
     "tests": ["nor does it wait when the last copy was moved out of the trash before"]
+  },
+  {
+    "rule": "nor for one that was taken elsewhere",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    if try held.contains(where: isLeftBehind) { try letGo(above: id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the folders a last copy was taken out of do not wait for it"]
   },
   {
     "rule": "what lies in the emptied trash still goes with it",
@@ -10051,7 +10058,7 @@
     "edits": [
       {
         "find": "for id in gone where left.contains(id) {",
-        "replace": "for id in gone where left.contains(id) && outbox.stay(of: id) == nil {"
+        "replace": "for id in gone where try left.contains(id) && outbox.stay(of: id) == nil {"
       }
     ],
     "tests": ["a file thrown away by somebody else is named when there is nothing left to send"]
