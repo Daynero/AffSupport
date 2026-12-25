@@ -13,28 +13,31 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ThemePool } from '@video-compressor/shared';
 import { spaceMaterialOf, spaceMaterialUrl } from '../api/space-storage';
 import { overLink } from '../api/over-link';
 import { teamApi } from '../api/team';
 import { useI18n } from '../i18n';
 import { useFacts } from '../studio/media/hooks';
-import type { ClipFacts, Picked, SpaceMedia } from '../studio/montage/types';
+import type { ClipFacts, ClipThemes, Picked, SpaceMedia } from '../studio/montage/types';
 import { studioAttempt } from '../studio/diagnostics';
 import { analyzeVoiceover, type VoiceoverAnalysis } from './api';
 import { readInsertClips } from './clips';
 import { isClipRow, isMusicRow, type InsertsSetup } from './job';
 import { loadLibraryTree } from './library';
 import type { ReadingModel } from './model';
-import { readFolders, readingFailure } from './plan';
+import { readFolders, readingFailure, themedClips, type PlanFolder } from './plan';
 import type { ProjectVoice } from './project';
 import { saveVoiceTranscript, voiceAnalysis, voiceTranscript } from './transcript';
 import type { FreeChanges } from './useFreeChanges';
 import { libraryClient } from './useRecipe';
+import { useSights, type SightsHandle } from './useSights';
 
 /** Changes are gathered this long before a read starts. */
 export const READ_DELAY_MS = 300;
 const HOOK_POOL_LIMIT = 60;
 const MUSIC_POOL_LIMIT = 40;
+const NO_FOLDERS: readonly { id: string; name: string }[] = [];
 
 // ---------------------------------------------------------------- one read
 
@@ -275,8 +278,16 @@ export interface ReadingOptions {
 
 /** The reading as the screen sees it, and what the plan needs besides. */
 export interface ReadingHandle extends ReadingModel {
-  /** The folders the clips were read from, under the names the plan knows them by. */
-  folders: readonly { id: string; name: string }[];
+  /** The folders the clips were read from and their themes, under the names the plan knows. */
+  folders: readonly PlanFolder[];
+  /** What the plan's answer is kept with when some of the folders are themes. */
+  pools: ThemePool[] | null;
+  /** The same clips and folders as they are without any themes. */
+  plain: { clips: readonly ClipFacts[]; folders: readonly PlanFolder[] };
+  /** The themes of a clip's folder, and which one it is in. */
+  clipThemes(key: string): ClipThemes | null;
+  /** The clips looked at, and their themes. */
+  sights: SightsHandle;
   /** Puts the transcript into the space, once per video; the plan asks for it when it is paid. */
   saveTranscript(): void;
   /** The transcript could not be put into the space. */
@@ -492,9 +503,35 @@ export function useReading(options: ReadingOptions): ReadingHandle {
   // A result is a video's only while it is this video's: another video is not shown its words.
   const voiceNow = voice.value && picked && voice.value.voice.id === picked.id ? voice.value : null;
   const analysis = voiceNow?.voice.analysis ?? null;
+  const sights = useSights({ teamId, folders: clips.value?.folders ?? NO_FOLDERS, flow });
+  const { known } = sights;
+  const themed = useMemo(
+    () => themedClips(clips.value ?? { clips: [], folders: NO_FOLDERS }, known),
+    [clips.value, known]
+  );
+  const plain = useMemo(
+    () => ({ clips: clips.value?.clips ?? [], folders: clips.value?.folders ?? NO_FOLDERS }),
+    [clips.value]
+  );
+  const { move } = sights;
+  const clipThemes = useCallback(
+    (key: string): ClipThemes | null => {
+      for (const folder of known?.values() ?? []) {
+        const clip = folder.clips.find(entry => entry.materialId === key);
+        if (clip && folder.editable && folder.themes.length)
+          return {
+            themes: folder.themes,
+            theme: clip.theme,
+            move: theme => move(folder.id, key, theme)
+          };
+      }
+      return null;
+    },
+    [known, move]
+  );
   const library = useMemo(
     () => ({
-      clips: clips.value?.clips ?? [],
+      clips: themed.clips,
       hooks: hooks.value?.clips ?? [],
       music: music.value?.clips ?? [],
       truncated: [clips.value, hooks.value, music.value].some(found => found?.truncated),
@@ -503,7 +540,7 @@ export function useReading(options: ReadingOptions): ReadingHandle {
         0
       )
     }),
-    [clips.value, hooks.value, music.value]
+    [themed, clips.value, hooks.value, music.value]
   );
 
   // A hook or music asked for a moment ago is laid on the montage as soon as it is here. That
@@ -522,20 +559,24 @@ export function useReading(options: ReadingOptions): ReadingHandle {
             words,
             facts: key => media.facts(key),
             clips: library.clips,
+            unsettled: sights.loading,
+            read: clips.value?.clips ?? [],
             hooks: { folderId: hooksFolder, clips: library.hooks },
             music: { folderId: musicFolder, clips: library.music }
           }
     );
-  }, [free, media, totalMs, words, library, hooksFolder, musicFolder]);
+  }, [free, media, totalMs, words, library, sights.loading, clips.value, hooksFolder, musicFolder]);
 
   const pools = [clips, hooks, music];
-  const libraryStatus: ReadingModel['clips'] = pools.some(read => read.status === 'running')
-    ? 'running'
-    : pools.some(read => read.status === 'failed')
-      ? 'failed'
-      : pools.some(read => read.status === 'ready')
-        ? 'ready'
-        : 'idle';
+  const libraryStatus: ReadingModel['clips'] =
+    // The plan is not asked before the themes are known: it would be paid for without them.
+    pools.some(read => read.status === 'running') || (clips.status === 'ready' && sights.loading)
+      ? 'running'
+      : pools.some(read => read.status === 'failed')
+        ? 'failed'
+        : pools.some(read => read.status === 'ready')
+          ? 'ready'
+          : 'idle';
   const voiceStatus: ReadingModel['voice'] =
     voice.status === 'ready' && !voiceNow ? 'running' : voice.status;
   const failure = [voice, clips, hooks, music].find(read => read.status === 'failed');
@@ -576,7 +617,11 @@ export function useReading(options: ReadingOptions): ReadingHandle {
     needsAgent: voice.waiting,
     stopped: [voice, clips, hooks, music].some(read => read.stopped),
     error,
-    folders: clips.value?.folders ?? [],
+    folders: themed.folders,
+    pools: themed.pools,
+    plain,
+    clipThemes,
+    sights,
     notSaved,
     saveTranscript,
     cancel: () => {

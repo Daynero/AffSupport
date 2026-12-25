@@ -55,6 +55,10 @@ export interface FreeContext {
   words: readonly InsertWord[] | null;
   facts(key: string): ClipFacts | null;
   clips: readonly ClipFacts[];
+  /** The same clips in the folders they were read from: a fill without words has no use of themes. */
+  read: readonly ClipFacts[];
+  /** The themes of the clips are still being read: what the answer names cannot be found yet. */
+  unsettled?: boolean;
   hooks: Pool;
   music: Pool;
 }
@@ -156,14 +160,14 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
     const fillFound = () => {
       const { montage, scope, replacing } = kept.current;
       const known = context;
-      if (!fill.pending || !fill.found || !known || !replacing || !known.clips.length) return;
+      if (!fill.pending || !fill.found || !known || !replacing || !known.read.length) return;
       // Something lies on the timeline already: it is the person's.
       if (montage.snapshot().some(doc => doc.placements.length > 0)) {
         fill.pending = false;
         return;
       }
       const { setup } = replacing;
-      const fixed = reinsertPlaces(fill.found, known.clips);
+      const fixed = reinsertPlaces(fill.found, known.read);
       if (!fixed.length) return;
       fill.pending = false;
       const at = Date.now();
@@ -176,7 +180,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
             at,
             words: known.words ?? [],
             durationMs: known.totalMs,
-            clips: known.clips,
+            clips: known.read,
             fixed
           },
           base
@@ -230,7 +234,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           return music ? { ...doc, music } : doc;
         });
       }
-      if (asked.rhythm && composition && known.words && known.clips.length) {
+      if (asked.rhythm && composition && known.words && known.clips.length && !known.unsettled) {
         asked.rhythm = false;
         const inserts = insertsOf(
           {

@@ -584,6 +584,7 @@ describe('useFreeChanges', () => {
     words: null,
     facts: () => null,
     clips: [fact('clip-0')],
+    read: [fact('clip-0')],
     hooks: { folderId: null, clips: [] as ClipFacts[] },
     music: { folderId: null, clips: [] as ClipFacts[] },
     ...over
@@ -756,6 +757,15 @@ describe('useFreeChanges', () => {
     it('wait for the words and the clips to be read', () => {
       const { result } = harness([laid()], null, { answer, at: 1 });
       act(() => result.current.free.known(context()));
+      act(() => result.current.free.recipeEdited(every(6), every(10)));
+      expect(result.current.montage.doc.placements).toEqual([placement(1)]);
+      act(() => result.current.free.known(read()));
+      expect(result.current.montage.doc.placements.length).toBeGreaterThan(1);
+    });
+
+    it('wait for the themes of the clips, which the answer names', () => {
+      const { result } = harness([laid()], null, { answer, at: 1 });
+      act(() => result.current.free.known({ ...read(), unsettled: true }));
       act(() => result.current.free.recipeEdited(every(6), every(10)));
       expect(result.current.montage.doc.placements).toEqual([placement(1)]);
       act(() => result.current.free.known(read()));

@@ -25,7 +25,7 @@ export interface ClaudeRequest {
    * have to count. Never written to the journal: `UsageRecord` carries figures only, so a request's
    * content is not kept anywhere.
    */
-  images?: readonly { mediaType: 'image/jpeg'; data: string; label?: string }[];
+  images?: readonly { mediaType: 'image/jpeg' | 'image/webp'; data: string; label?: string }[];
   /** Marks the system prompt as a cache prefix, shared between calls that repeat it. */
   cacheSystem?: boolean;
 }
@@ -48,10 +48,13 @@ export interface ClaudeRawResult {
 /** Thrown by an adapter when the call never produced a model response. */
 export class ClaudeTransportError extends Error {
   readonly status: number | null;
-  constructor(status: number | null, message = 'CLAUDE_TRANSPORT') {
+  /** The provider named a picture of the request as what is wrong with it. */
+  readonly picture: boolean;
+  constructor(status: number | null, message = 'CLAUDE_TRANSPORT', picture = false) {
     super(message);
     this.name = 'ClaudeTransportError';
     this.status = status;
+    this.picture = picture;
   }
 }
 
@@ -79,6 +82,8 @@ export type StructuredOutcome =
       durationMs: number;
       stopReason: string | null;
       httpStatus: number | null;
+      /** The provider named a picture of the request as what is wrong with it. */
+      picture?: boolean;
     };
 
 export interface UsageRecord {
@@ -166,7 +171,8 @@ export async function callStructured(
       costMicroUsd: 0,
       durationMs,
       stopReason: null,
-      httpStatus
+      httpStatus,
+      ...(error instanceof ClaudeTransportError && error.picture ? { picture: true } : {})
     };
   }
   const durationMs = Math.max(0, now() - started);

@@ -3,7 +3,7 @@
  * what is selected on the timeline, so it is a tile and not a row: a person looks for a
  * picture, not for a file name.
  *
- * Up to four hundred tiles are drawn, so nothing is loaded for one nobody sees: a tile asks the
+ * Up to a thousand tiles are drawn, so nothing is loaded for one nobody sees: a tile asks the
  * library for its picture once it comes into view, and for its frames only while the pointer
  * is on it.
  */
@@ -20,14 +20,14 @@ import {
   type ReactNode,
   type RefObject
 } from 'react';
-import { SearchField, Spinner } from '../../components/ui/index';
+import { ContextMenu, SearchField, Spinner } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { prefersReducedMotion } from '../../lib/navigation';
 import { useSprite, useTile } from '../media/hooks';
 import { spriteBackground } from '../media/sprites';
 import { formatTimelineMs } from '../time';
 import type { ClipDrag } from './clipDrag';
-import type { ClipFacts, ClipSprite, MediaLibrary } from './types';
+import type { ClipFacts, ClipSprite, ClipThemes, MediaLibrary } from './types';
 
 export interface ClipsPanelProps {
   clips: readonly ClipFacts[];
@@ -39,6 +39,8 @@ export interface ClipsPanelProps {
   first: string | null;
   library: MediaLibrary;
   loading: boolean;
+  /** The themes a clip can be put into: a right click on its tile (or Shift+F10) names them. */
+  themes?(key: string): ClipThemes | null;
   /** Stands instead of the search while there is nothing to search. */
   empty?: ReactNode;
   onPick(key: string): void;
@@ -66,6 +68,16 @@ export function clipSections(
   return at > 0 ? [sections[at]!, ...sections.filter((_, index) => index !== at)] : sections;
 }
 
+/** The names of the sections without the folder that all of them are in. */
+export function sectionTitles(folders: readonly string[]): string[] {
+  const paths = folders.map(folder => folder.split(' / '));
+  // Never the whole of a name, and nothing at all when there are no folders.
+  const most = paths.length ? Math.min(...paths.map(path => path.length)) - 1 : 0;
+  let shared = 0;
+  while (shared < most && paths.every(path => path[shared] === paths[0]![shared])) shared += 1;
+  return paths.map(path => path.slice(shared).join(' / '));
+}
+
 export function ClipsPanel({
   clips,
   used,
@@ -73,6 +85,7 @@ export function ClipsPanel({
   first,
   library,
   loading,
+  themes,
   empty,
   onPick,
   drag
@@ -81,12 +94,15 @@ export function ClipsPanel({
   const [query, setQuery] = useState('');
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const [asking, setAsking] = useState<{ key: string; x: number; y: number } | null>(null);
+  const choice = asking ? (themes?.(asking.key) ?? null) : null;
 
   const shown = useMemo(
     () => clips.filter(clip => !clip.gone && clipMatches(clip, query)),
     [clips, query]
   );
   const sections = useMemo(() => clipSections(shown, first), [shown, first]);
+  const titles = useMemo(() => sectionTitles(sections.map(({ folder }) => folder)), [sections]);
   // One tab stop for the whole grid: the arrows walk it from there.
   const stop = shown.some(clip => clip.key === focusKey)
     ? focusKey
@@ -147,11 +163,11 @@ export function ClipsPanel({
           ) : null
         ) : (
           <div ref={grid} className="montage-clips-grid" onKeyDown={walk}>
-            {sections.map(section => (
+            {sections.map((section, index) => (
               <div key={section.folder} className="montage-clips-section">
                 {sections.length > 1 && (
                   <h3 className="montage-tiles-title" title={section.folder}>
-                    {section.folder}
+                    {titles[index]}
                   </h3>
                 )}
                 <ul className="montage-tiles">
@@ -165,6 +181,7 @@ export function ClipsPanel({
                         tabStop={clip.key === stop}
                         onFocus={() => setFocusKey(clip.key)}
                         onPick={() => onPick(clip.key)}
+                        onAsk={themes && (at => setAsking({ key: clip.key, ...at }))}
                         drag={drag}
                       />
                     </li>
@@ -176,6 +193,29 @@ export function ClipsPanel({
         )}
       </section>
       <ClipDragImage drag={drag} />
+      <ContextMenu
+        at={choice && asking}
+        onClose={() => setAsking(null)}
+        label={t('insertsClipTheme')}
+        items={
+          choice
+            ? [
+                ...choice.themes.map(({ id, name, family }) => ({
+                  id,
+                  label: family === name ? name : `${family} / ${name}`,
+                  checked: choice.theme === id,
+                  onSelect: () => choice.move(id)
+                })),
+                {
+                  id: 'none',
+                  label: t('insertsNoTheme'),
+                  checked: choice.theme === null,
+                  onSelect: () => choice.move(null)
+                }
+              ]
+            : []
+        }
+      />
     </div>
   );
 }
@@ -303,7 +343,7 @@ function useTileDrag(drag: ClipDrag, key: string, picture: string | null) {
 
 // ---------------------------------------------------------------- one tile
 
-/** One observer for every tile: four hundred of them would be four hundred observers. */
+/** One observer for every tile: a thousand of them would be a thousand observers. */
 type Seen = (visible: boolean) => void;
 const watching = new Map<Element, Seen>();
 let observer: IntersectionObserver | null = null;
@@ -345,6 +385,7 @@ function ClipTile({
   tabStop,
   onFocus,
   onPick,
+  onAsk,
   drag
 }: {
   clip: ClipFacts;
@@ -354,6 +395,8 @@ function ClipTile({
   tabStop: boolean;
   onFocus(): void;
   onPick(): void;
+  /** The menu of the clip, at a point of the window. */
+  onAsk?(at: { x: number; y: number }): void;
   drag: ClipDrag;
 }) {
   const press = useRef<HTMLButtonElement>(null);
@@ -387,6 +430,18 @@ function ClipTile({
       onFocus={onFocus}
       onClick={() => !tileDrag.swallowed() && onPick()}
       onPointerDown={tileDrag.press}
+      onContextMenu={event => {
+        if (!onAsk) return;
+        event.preventDefault();
+        // From the keyboard there is no pointer: the menu stands on the tile.
+        const box = event.currentTarget.getBoundingClientRect();
+        const { clientX, clientY } = event;
+        onAsk(
+          clientX || clientY
+            ? { x: clientX, y: clientY }
+            : { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+        );
+      }}
       onDragStart={event => event.preventDefault()}
       onPointerEnter={follow}
       onPointerMove={follow}

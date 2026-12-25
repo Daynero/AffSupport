@@ -10,8 +10,17 @@ import {
   type CreditFeature
 } from './ai-credits.ts';
 import { requireBoughtSpace } from './bought-space.ts';
-import { callStructured, type ClaudeClient, type ClaudeRequest } from './claude.ts';
+import {
+  callStructured,
+  type ClaudeClient,
+  type ClaudeRequest,
+  type StructuredFailure,
+  type StructuredOutcome
+} from './claude.ts';
 import { TeamFunctionError } from './errors.ts';
+
+/** What a step's own asking comes to; a `StructuredOutcome` is one. */
+export type PaidAnswer = { ok: true; value: unknown } | { ok: false; reason: StructuredFailure };
 
 /**
  * One paid AI step, the same for every feature: a price shown on a button, one model call, a
@@ -33,10 +42,20 @@ export interface PaidStep<Result extends object> {
   expectedPrice: number | null;
   priceVersion: string | null;
   request: ClaudeRequest;
+  /**
+   * For a step that may need several calls (a batch asked again in halves): every `ask` is one
+   * recorded call. Left out, `request` is asked once. `request` still prices the month's hold.
+   */
+  answer?: (ask: (request: ClaudeRequest) => Promise<StructuredOutcome>) => Promise<PaidAnswer>;
   /** A generous bound on the prompt, for the month's hold. */
   maxInputTokens: number;
   /** The model's answer as the result the person paid for; throws when it does not fit. */
   read: (answer: unknown) => Result;
+  /**
+   * What this result costs when it is less than the price: only a part of the job was done. At
+   * least 1; the difference goes back in the same step that keeps the result, so it goes back once.
+   */
+  charged?: (result: Result) => number;
   /** A kept result, checked again against this request. */
   revive: (kept: unknown) => Result;
   /**
@@ -182,12 +201,14 @@ export async function runPaidStep<Result extends object>(
   try {
     if (known !== null) result = step.revive(known);
     else {
-      const outcome = await callStructured(client, step.request, {
-        signal: deps.signal ?? new AbortController().signal,
-        ...(deps.now ? { now: deps.now } : {}),
-        record: entry =>
-          recordModelUsage(rpc, { feature, userId: deps.userId, subjectId: null, entry, opKey })
-      });
+      const ask = (request: ClaudeRequest) =>
+        callStructured(client, request, {
+          signal: deps.signal ?? new AbortController().signal,
+          ...(deps.now ? { now: deps.now } : {}),
+          record: entry =>
+            recordModelUsage(rpc, { feature, userId: deps.userId, subjectId: null, entry, opKey })
+        });
+      const outcome = step.answer ? await step.answer(ask) : await ask(step.request);
       if (outcome.ok) result = step.read(outcome.value);
       else if (outcome.reason !== 'unavailable') failure = 'MODEL_OUTPUT_REJECTED';
     }
@@ -208,8 +229,20 @@ export async function runPaidStep<Result extends object>(
       details: { refunded: !refund.error }
     });
   }
-  const kept = await rpc('service_ai_job_finish', { p_op_key: opKey, p_result: result });
+  const due = Math.max(1, Math.min(price, step.charged?.(result) ?? price));
+  const part = due < price;
+  const kept = await (part
+    ? rpc('service_ai_job_finish_part', {
+        p_user: deps.userId,
+        p_op_key: opKey,
+        p_result: result,
+        p_charge: due
+      })
+    : rpc('service_ai_job_finish', { p_op_key: opKey, p_result: result }));
+  // A job that was not kept still runs for the database, which soon gives the whole price back.
   if (kept.error) console.error(`${feature} keep failed`, kept.error.code ?? 'unknown');
   await settleCredits(rpc, opKey);
+  if (part && !kept.error)
+    return { result, price: due, reused: false, credits: kept.data ?? credits };
   return { result, price, reused: false, credits };
 }

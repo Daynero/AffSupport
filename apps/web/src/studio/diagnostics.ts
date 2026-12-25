@@ -2,7 +2,16 @@ import { analytics } from '../analytics/service';
 import { captureAnalyticsActor } from '../analytics/actorScope';
 /** What was attempted: one step of the Studio's work, as the journal of attempts names it (031). */
 export type StudioAction =
-  'analysis' | 'restore' | 'plan' | 'find' | 'space' | 'local' | 'draft' | 'edit' | 'project';
+  | 'analysis'
+  | 'restore'
+  | 'plan'
+  | 'find'
+  | 'looks'
+  | 'space'
+  | 'local'
+  | 'draft'
+  | 'edit'
+  | 'project';
 type Step =
   | 'choose'
   | 'listen'

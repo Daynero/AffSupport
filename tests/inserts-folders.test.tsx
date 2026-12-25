@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INSERTS_MAX_FOLDERS } from '@video-compressor/shared';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
-import type { PlanModel, ReadingModel } from '../apps/web/src/inserts/model';
+import type { PlanModel, ReadingModel, SightsModel } from '../apps/web/src/inserts/model';
 import { RecipePanel } from '../apps/web/src/inserts/RecipePanel';
 import { useRecipe } from '../apps/web/src/inserts/useRecipe';
 import type { MediaLibrary } from '../apps/web/src/studio/montage/types';
@@ -17,6 +17,24 @@ import type { MediaLibrary } from '../apps/web/src/studio/montage/types';
  * panel and `useRecipe` run together here, as in the editor, with only the space's search mocked.
  */
 
+const NO_SIGHTS: SightsModel = {
+  waiting: 0,
+  today: 0,
+  unsorted: false,
+  begun: false,
+  price: 0,
+  missing: 0,
+  rest: null,
+  auto: null,
+  turnsOn: false,
+  autoPrice: 0,
+  progress: null,
+  error: null,
+  look: () => undefined,
+  stop: () => undefined,
+  setAuto: () => undefined,
+  move: () => undefined
+};
 const mocks = vi.hoisted(() => ({ scan: vi.fn() }));
 vi.mock('../apps/web/src/inserts/library', async original => ({
   ...(await original<typeof import('../apps/web/src/inserts/library')>()),
@@ -96,6 +114,7 @@ function Recipe({
       made={false}
       agent={null}
       library={library}
+      sights={NO_SIGHTS}
       assisted
       laid={1}
       onLay={null}

@@ -463,16 +463,24 @@ const THEMES: readonly InsertsAnswer['themes'][number]['kind'][] = [
   'fill'
 ];
 
+/** A folder the answer was asked with; every word but its name may be missing. */
+const themePool = (value: unknown) =>
+  isObj(value) &&
+  isStr(value.name) &&
+  [value.about, value.family, value.inside].every(said => said === undefined || isStr(said));
+
 /** What was paid for, or null: then it is asked for again, with its price on the button. */
 function answer(value: unknown): InsertsAnswer | null {
   if (!isObj(value)) return null;
-  const { themes, wish, without } = value;
+  const { themes, wish, without, pools = [] } = value;
   const listed = (rows: unknown, fits: (row: Obj) => boolean) =>
     Array.isArray(rows) && rows.every(row => isObj(row) && pool(row) && fits(row));
   const timed = (row: Obj) => isNum(row.startMs) && isNum(row.endMs);
   return listed(themes, row => timed(row) && THEMES.some(kind => kind === row.kind)) &&
     listed(wish, row => isNum(row.share)) &&
-    listed(without, timed)
+    listed(without, timed) &&
+    Array.isArray(pools) &&
+    pools.every(themePool)
     ? (value as unknown as InsertsAnswer)
     : null;
 }

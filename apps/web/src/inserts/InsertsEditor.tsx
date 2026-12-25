@@ -44,6 +44,7 @@ import { Pickers, type Picking } from './Pickers';
 import { blankDoc } from './plan';
 import {
   foundOf,
+  composeKey,
   ownJob,
   projectWithVideo,
   recipeScopeOf,
@@ -179,14 +180,31 @@ export function InsertsEditor({
     flow
   });
   const { analysis, library } = reading;
+  // A montage planned before the clips had themes: variations are added to it as it was planned,
+  // at their own price; with none to add it can be planned anew, with the themes.
+  const themeless = answer !== null && reading.pools !== null && !answer.pools;
+  const extending =
+    themeless && setup.variations > montage.kept.length && composeKey(setup) === data.composed;
+  const planned = useMemo(
+    () =>
+      extending
+        ? {
+            ...reading,
+            folders: reading.plain.folders,
+            pools: null,
+            library: { ...reading.library, clips: reading.plain.clips }
+          }
+        : reading,
+    [extending, reading]
+  );
   const plan = usePlan({
     teamId,
     scope,
     setup,
-    reading,
+    reading: planned,
     montage,
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
-    composed: answer && data.composed,
+    composed: answer && (!themeless || extending) ? data.composed : null,
     at,
     onComposed: made => update({ data: made }),
     flow,
@@ -324,6 +342,7 @@ export function InsertsEditor({
           music: library.music,
           hooksTitle: setup.hook.folder?.name ?? t('insertsHook'),
           loading: reading.clips === 'running',
+          themes: reading.clipThemes,
           empty: setup.folders.length === 0 && (
             <Button block variant="soft" onClick={() => pick('folder')}>
               {t('insertsAddFolder')}
@@ -340,6 +359,7 @@ export function InsertsEditor({
             <RecipePanel
               {...foot}
               library={media}
+              sights={reading.sights}
               onPick={pick}
               assisted={assisted}
               laid={montage.kept.length}

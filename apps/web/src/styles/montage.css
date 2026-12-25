@@ -234,6 +234,7 @@
 }
 /* What goes is a copy (`leaveCopy`), out sooner than the next thing is in. */
 .montage-panel-foot.is-leaving,
+.montage-sights.is-leaving,
 .montage-bar-tabs.is-leaving,
 .montage-bar-tabs > .ui-segmented > button.is-leaving {
   margin: 0;
@@ -268,6 +269,11 @@
 
 .montage-foot-run .ui-progress {
   margin-top: var(--space-1);
+}
+
+.montage-sights {
+  display: grid;
+  gap: var(--space-2);
 }
 
 .montage-foot-error {

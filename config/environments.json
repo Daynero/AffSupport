@@ -409,7 +409,7 @@
       "required": [],
       "secret": true,
       "format": "non-empty",
-      "note": "Claude API key from the Claude Console (never a Claude subscription login), read by transcript-translate, assistant and the paid steps (inserts-plan, reinsert-find, landing-text). Absent, transcript-translate answers TRANSLATION_UNAVAILABLE and reserves nothing, the launch assistant cannot answer, and a paid step answers MODEL_UNAVAILABLE before charging anything."
+      "note": "Claude API key from the Claude Console (never a Claude subscription login), read by transcript-translate, assistant and the paid steps (inserts-plan, reinsert-find, clip-looks, landing-text). Absent, transcript-translate answers TRANSLATION_UNAVAILABLE and reserves nothing, the launch assistant cannot answer, and a paid step answers MODEL_UNAVAILABLE before charging anything."
     },
     {
       "name": "SOTY_TRANSLATION_PROVIDER",

@@ -9,6 +9,7 @@ export * from './inserts-captions.js';
 export * from './inserts-plan.js';
 export * from './inserts-run.js';
 export * from './inserts-zoom.js';
+export * from './clip-looks.js';
 export * from './stitcher.js';
 export * from './totp.js';
 export * from './types.js';

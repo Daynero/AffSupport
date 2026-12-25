@@ -3,7 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InsertPlacement } from '@video-compressor/shared';
+import { INSERTS_VARIATION_PRICE, type InsertPlacement } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import InsertsPage from '../apps/web/src/inserts/InsertsPage';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
@@ -22,7 +22,12 @@ import { primeCellsVisible } from '../apps/web/src/credits/access';
  * document, the timeline, the hooks); these are the ones that need all of them together.
  */
 
-const mocks = vi.hoisted(() => ({ folder: vi.fn(), listen: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  folder: vi.fn(),
+  listen: vi.fn(),
+  sights: vi.fn(),
+  invoke: vi.fn()
+}));
 
 vi.mock('../apps/web/src/AgentContext', async original => ({
   ...(await original<typeof import('../apps/web/src/AgentContext')>()),
@@ -35,6 +40,14 @@ vi.mock('../apps/web/src/AgentContext', async original => ({
 vi.mock('../apps/web/src/team/TeamContext', async original => ({
   ...(await original<typeof import('../apps/web/src/team/TeamContext')>()),
   useTeam: () => ({ teams: [], revision: 0, notifyStateChanged: vi.fn() })
+}));
+vi.mock('../apps/web/src/api/team', async original => ({
+  ...(await original<typeof import('../apps/web/src/api/team')>()),
+  invokeTeamFunction: (...args: unknown[]) => mocks.invoke(...args)
+}));
+vi.mock('../apps/web/src/api/clip-looks', async original => ({
+  ...(await original<typeof import('../apps/web/src/api/clip-looks')>()),
+  readClipSights: (...args: unknown[]) => mocks.sights(...args)
 }));
 vi.mock('../apps/web/src/credits/store', () => ({
   useCredits: () => ({ status: { available: 100 } }),
@@ -156,6 +169,8 @@ beforeEach(() => {
   restore = replaceStudioDatabase(new MemoryStudioDatabase());
   localStorage.setItem('language', 'en');
   mocks.folder.mockResolvedValue({ clips: CLIPS, truncated: false, unreadable: 0 });
+  mocks.sights.mockResolvedValue(null);
+  mocks.invoke.mockRejectedValue(new Error('no function is asked in this test'));
   // jsdom has no layout, no playback and no canvas; the editor must cope with all three.
   vi.stubGlobal('PointerEvent', MouseEvent);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1_000);
@@ -169,6 +184,8 @@ afterEach(() => {
   localStorage.clear();
   mocks.folder.mockReset();
   mocks.listen.mockReset();
+  mocks.sights.mockReset();
+  mocks.invoke.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -268,6 +285,77 @@ describe('the editor of auto inserts', () => {
     expect((again as HTMLButtonElement).disabled).toBe(false);
   }, 30_000);
 
+  describe('planned before its clips had themes', () => {
+    const THEME = { id: 't', name: 'Cash', family: 'Cash', about: '' };
+    beforeEach(() =>
+      mocks.sights.mockResolvedValue([
+        {
+          id: 'money',
+          auto: false,
+          autoNew: true,
+          autoLeft: 9,
+          editable: true,
+          themes: [THEME],
+          clips: CLIPS.map(({ key }) => ({
+            materialId: key,
+            contentId: key,
+            state: 'seen',
+            theme: THEME.id,
+            sorted: true
+          }))
+        }
+      ])
+    );
+    /** The names of the folders the plan was asked about, once the button is pressed. */
+    const askedOf = async (button: HTMLElement) => {
+      fireEvent.click(button);
+      await waitFor(() => expect(mocks.invoke).toHaveBeenCalled(), { timeout: 5_000 });
+      const [fn, body] = mocks.invoke.mock.calls[0] as [string, { folders: { name: string }[] }];
+      expect(fn).toBe('inserts-plan');
+      return body.folders.map(({ name }) => name);
+    };
+
+    it('is planned again with the themes', async () => {
+      await open(made());
+      const again = await screen.findByRole(
+        'button',
+        { name: /^Compose again/u },
+        { timeout: 5_000 }
+      );
+      expect(await askedOf(again)).toEqual(['Money / Cash']);
+    }, 30_000);
+
+    it('is planned with the themes when the wish changes and variations are added at once', async () => {
+      const recipe = { ...RECIPE, variations: 3 };
+      const was = { ...recipe, wish: 'more cash' };
+      await open(made({ recipe, composed: composeKey(was) }));
+      const again = await screen.findByRole(
+        'button',
+        { name: /^Compose again/u },
+        { timeout: 5_000 }
+      );
+      await waitFor(() => expect(mocks.sights).toHaveBeenCalled());
+      await act(async () => {});
+      expect(await askedOf(again)).toEqual(['Money / Cash']);
+    }, 30_000);
+
+    it('has a variation added as it was planned, at the price of a variation', async () => {
+      const recipe = { ...RECIPE, variations: 3 };
+      await open(made({ recipe, composed: composeKey(recipe) }));
+      const add = await screen.findByRole(
+        'button',
+        { name: /^Add a variation/u },
+        { timeout: 5_000 }
+      );
+      await waitFor(() => expect(mocks.sights).toHaveBeenCalled());
+      await act(async () => {});
+      expect(await askedOf(add)).toEqual(['Money']);
+      expect(mocks.invoke.mock.calls[0]![1]).toMatchObject({
+        expectedPrice: INSERTS_VARIATION_PRICE
+      });
+    }, 30_000);
+  });
+
   it('removes the selected insert from the keyboard, and takes it back with Undo', async () => {
     const user = userEvent.setup();
     await open(made());
@@ -314,8 +402,29 @@ describe('the editor of auto inserts', () => {
     );
   }, 30_000);
 
+  /** A folder with new clips that are looked at by themselves. */
+  const LOOKED = {
+    id: 'money',
+    auto: true,
+    autoNew: false,
+    autoLeft: 0,
+    editable: true,
+    themes: [],
+    clips: [
+      { materialId: 'a1', contentId: 'a'.repeat(64), state: 'waiting', theme: null, sorted: false }
+    ]
+  };
+
+  it('always shows the switch of what goes on without a press, with what it may take', async () => {
+    mocks.sights.mockResolvedValue([LOOKED]);
+    await open(made());
+    const auto = await screen.findByRole('switch', { name: /New clips without a press.*a day/u });
+    expect((auto as HTMLInputElement).checked).toBe(true);
+  }, 30_000);
+
   it('lets a person without a bought space lay the clips by hand and export', async () => {
     primeCellsVisible(false);
+    mocks.sights.mockResolvedValue([LOOKED]);
     const user = userEvent.setup();
     await open({ ...blankData(RECIPE), voice: made().voice }, vi.fn(), () =>
       screen.findByText('Motion')
@@ -325,6 +434,12 @@ describe('the editor of auto inserts', () => {
     expect(screen.queryByRole('textbox', { name: /show more/iu })).toBeNull();
     expect(screen.queryByText('Variations')).toBeNull();
     expect(document.body.querySelector('.montage-clip.is-place')).toBeNull();
+    // Nor is there anything of the looks at the clips: no switch, no price, no question asked.
+    const nothingOfLooks = () => {
+      expect(mocks.sights).not.toHaveBeenCalled();
+      expect(screen.queryByText(/New clips|without a press|\bcells?\b|credits?/iu)).toBeNull();
+    };
+    nothingOfLooks();
     const exporting = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
     expect(exporting().disabled).toBe(true);
     await user.click(
@@ -336,6 +451,8 @@ describe('the editor of auto inserts', () => {
     expect(
       screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
     ).toBeNull();
+    // The folder was read by now, for the clips to lay by hand.
+    nothingOfLooks();
   }, 30_000);
 
   it('leaves for the list of montages from the bar', async () => {

@@ -83,9 +83,14 @@ export function createClaudeClient(
           }
         };
       } catch (error) {
-        // Only the HTTP status leaves this file: never the provider's body or the key.
-        const status = error instanceof Anthropic.APIError ? (error.status ?? null) : null;
-        throw new ClaudeTransportError(typeof status === 'number' ? status : null);
+        // Only the HTTP status, and whether a picture is to blame, leave this file: never the
+        // provider's body or the key.
+        const failed = error instanceof Anthropic.APIError ? error : null;
+        throw new ClaudeTransportError(
+          typeof failed?.status === 'number' ? failed.status : null,
+          undefined,
+          /\bimage\b/iu.test(failed?.message ?? '')
+        );
       }
     }
   };

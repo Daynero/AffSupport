@@ -141,6 +141,14 @@ export interface ClipFacts {
   gone?: true;
 }
 
+/** The themes of a clip's folder: which one it is in, and the way into another. */
+export interface ClipThemes {
+  themes: readonly { id: string; name: string; family: string }[];
+  /** Null: it is in none of them. */
+  theme: string | null;
+  move(theme: string | null): void;
+}
+
 /** A file's frames in one picture: `frames` of them, `columns` in a row, evenly over its length. */
 export interface ClipSprite {
   url: string;

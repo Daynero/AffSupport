@@ -186,9 +186,9 @@ export const INITIAL_SETUP: InsertsSetup = {
 };
 
 /** How many clips one folder may bring to a job; a library past this is sampled from its start. */
-export const INSERTS_FOLDER_CLIP_LIMIT = 120;
+export const INSERTS_FOLDER_CLIP_LIMIT = 1000;
 /** How many clips the whole job may read (durations and notes are one request each). */
-export const INSERTS_JOB_CLIP_LIMIT = 400;
+export const INSERTS_JOB_CLIP_LIMIT = 1000;
 /** The newest uses the journal keeps; older ones stop mattering for "do not repeat". */
 export const INSERTS_JOURNAL_LIMIT = 3000;
 /** The render's default quality; the compressor's own default. */

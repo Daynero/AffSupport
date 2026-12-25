@@ -32,6 +32,7 @@ import {
   poolFolders,
   seededRandom,
   usableWindow,
+  type ThemePool,
   type InsertClip,
   type InsertClipUse,
   type InsertPlace,
@@ -190,6 +191,11 @@ export interface InsertsAnswer {
   wish: InsertsAiPlan['wish'];
   /** The folders the wish keeps out, and when. */
   without: { folder: string; startMs: number; endMs: number }[];
+  /**
+   * The folders it was asked with, when some of them are themes (`clip-looks.ts`). Kept with the
+   * answer, which names them: themes added later do not change what was paid for.
+   */
+  pools?: ThemePool[];
 }
 
 export function insertsAnswerOf(
@@ -590,6 +596,8 @@ interface Library {
   /** The folders of the wish that have something to show. */
   wish: InsertsAnswer['wish'];
   longestFillMs: number;
+  /** What is known of a folder that is a theme. */
+  pools: ReadonlyMap<string, ThemePool>;
 }
 
 function libraryOf(clips: readonly InsertClip[], answer: InsertsAnswer): Library {
@@ -605,6 +613,7 @@ function libraryOf(clips: readonly InsertClip[], answer: InsertsAnswer): Library
     room,
     names: [...new Set(clips.map(clip => clip.folder))],
     wish,
+    pools: new Map((answer.pools ?? []).map(pool => [pool.name, pool])),
     // The wished folders all take part, so their inserts are as long as the shortest allows.
     longestFillMs: wish.length
       ? Math.min(...wish.map(entry => room(entry, NOTHING).longestMs))
@@ -613,16 +622,60 @@ function libraryOf(clips: readonly InsertClip[], answer: InsertsAnswer): Library
 }
 
 /**
+ * The answer with what the wish asks for and keeps out under the names the clips have now. Where
+ * the themes are not known this time, or are joined into fewer pools, a theme is in what holds it:
+ * what was kept out stays out, if with more than it, as long as anything is left to show. A theme
+ * that only lost its clips keeps its name, and shows nothing.
+ */
+function nowNamed(answer: InsertsAnswer, clips: readonly InsertClip[]): InsertsAnswer {
+  if (!answer.pools?.length) return answer;
+  const pools = new Map(answer.pools.map(pool => [pool.name, pool]));
+  const folders = new Set(clips.map(clip => clip.folder));
+  const named = <T extends { folder: string }>(entry: T): T => {
+    if ([...folders].some(folder => folderCovers(entry.folder, folder))) return entry;
+    const { family, inside } = pools.get(entry.folder) ?? {};
+    const holds = [family, inside].find(name => name !== undefined && folders.has(name));
+    return holds === undefined ? entry : { ...entry, folder: holds };
+  };
+  const without = answer.without.map(named);
+  const empty = [...folders].every(folder =>
+    without.some(entry => folderCovers(entry.folder, folder))
+  );
+  return { ...answer, wish: answer.wish.map(named), without: empty ? answer.without : without };
+}
+
+/**
+ * The answer with every theme that has no clip long enough to be seen turned to the closest one
+ * that has: to its family, which shows the words nearly as well, else to its folder, which only
+ * has something to do with them.
+ */
+function withinReach(answer: InsertsAnswer, { room, pools }: Library): InsertsAnswer {
+  if (!pools.size) return answer;
+  const seen = (pool: InsertPool) => room(pool, NOTHING).longestMs >= INSERT_SHOWN_MIN_MS;
+  return {
+    ...answer,
+    themes: answer.themes.map((theme): PhraseTheme => {
+      if (!theme.folder || seen(theme)) return theme;
+      const { family, inside } = pools.get(theme.folder) ?? {};
+      const { startMs, endMs, kind } = theme;
+      if (family && seen({ folder: family })) return { startMs, endMs, folder: family, kind };
+      if (!inside || !seen({ folder: inside })) return theme;
+      return { startMs, endMs, folder: inside, kind: kind === 'theme' ? 'near' : kind };
+    })
+  };
+}
+
+/**
  * Where every insert takes its clip from. One on a subject knows it; those by the rhythm are
  * shared between the folders of the wish in exactly its proportions, spread evenly through the
- * video. Without a wish it is what the AI would show under those words, else the folders take
- * turns. A folder kept out here gives its place to the next one; with none left the video is
- * seen.
+ * video. Without a wish it is what the AI would show under those words, or what is closest to it,
+ * else the folders take turns. A folder kept out here gives its place to the next one; with none
+ * left the video is seen.
  */
 function placesOf(
   laid: readonly LaidInsert[],
   answer: InsertsAnswer,
-  { room, names, wish }: Library,
+  { room, names, wish, pools: themes }: Library,
   /** The places are given: one stays even where no folder has a clip as long as it. */
   given = false
 ): InsertPlace[] {
@@ -644,21 +697,28 @@ function placesOf(
   return laid.flatMap((insert, index): InsertPlace[] => {
     const { startMs, endMs } = insert;
     const without = keptOut(answer.without, startMs, endMs);
-    const placeIn = ({ folder, also }: InsertPool, kind: InsertPlace['kind']): InsertPlace => ({
-      index,
-      startMs,
-      endMs,
-      folder,
-      ...(also?.length ? { also } : {}),
-      ...(without.length ? { without } : {}),
-      kind
-    });
+    const placeIn = ({ folder, also }: InsertPool, kind: InsertPlace['kind']): InsertPlace => {
+      const family = themes.get(folder)?.family;
+      return {
+        index,
+        startMs,
+        endMs,
+        folder,
+        ...(also?.length ? { also } : {}),
+        ...(without.length ? { without } : {}),
+        ...(family ? { close: [family] } : {}),
+        kind
+      };
+    };
     if (insert.pool) return [placeIn(insert.pool, insert.kind === 'placed' ? 'wish' : 'theme')];
     const at = turn;
     turn += 1;
+    const best = suggested(startMs, endMs);
+    const { family, inside } = themes.get(best?.folder ?? '') ?? {};
     const pools: (InsertPool | undefined)[] = [
       wished[at] === undefined ? undefined : { folder: wished[at] },
-      suggested(startMs, endMs),
+      best,
+      ...[family, inside].map(folder => (folder ? { folder } : undefined)),
       ...names.map((_, offset) => ({ folder: names[(at + offset) % names.length] }))
     ];
     const pool =
@@ -758,12 +818,14 @@ export const insertsByRhythm = (
  * does not repeat variation 1.
  */
 export function cutInserts(
-  { answer, words, durationMs, clips, timing, zoom, at, ...cut }: InsertsCut,
+  { answer: made, words, durationMs, clips, timing, zoom, at, ...cut }: InsertsCut,
   hooks: readonly (InsertHook | null)[]
 ): InsertPlacement[][] {
   let { history } = cut;
   const { fixed, from = 0 } = cut;
-  const library = libraryOf(clips, answer);
+  const given = nowNamed(made, clips);
+  const library = libraryOf(clips, given);
+  const answer = withinReach(given, library);
   return hooks.map((hook, index) => {
     const variation = from + index;
     const seed = seedOf(at, variation);
