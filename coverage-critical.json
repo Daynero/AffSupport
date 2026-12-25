@@ -88,6 +88,7 @@
     "packages/shared/src/team/space-share-refusal.ts": 95,
     "packages/shared/src/release.ts": 69,
     "packages/shared/src/stitcher.ts": 90,
+    "packages/shared/src/clip-looks.ts": 89,
     "packages/shared/src/inserts.ts": 90,
     "packages/shared/src/inserts-captions.ts": 90,
     "packages/shared/src/inserts-run.ts": 90,

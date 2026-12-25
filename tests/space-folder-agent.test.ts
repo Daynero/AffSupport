@@ -129,8 +129,11 @@ describe('the exchange with the native host', () => {
         ]);
     }
     expect(fake.asked).toEqual(examples.asks);
-    expect(new Set(fake.modes)).toEqual(new Set([0o600]));
-    expect((await stat(path.join(directory, 'asks'))).mode & 0o777).toBe(0o700);
+    // The person's own eyes only. Windows has no such modes: every file there says 0666.
+    if (process.platform !== 'win32') {
+      expect(new Set(fake.modes)).toEqual(new Set([0o600]));
+      expect((await stat(path.join(directory, 'asks'))).mode & 0o777).toBe(0o700);
+    }
     // Nothing with a hash in it stays.
     expect(await readdir(path.join(directory, 'answers'))).toEqual([]);
     expect(outcomes).toEqual(examples.asks.map(({ action }) => `${String(action)} ok`));
