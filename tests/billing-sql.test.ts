@@ -2262,6 +2262,50 @@ describe('the terms change', () => {
         expect(await quote(user, team, 'lead', year)).toMatchObject({ creditCents: 20001 });
       });
 
+      it('a last day cut by mistake and put later than it was: only the days after it are owed', async () => {
+        const { user, team, id, days } = await given('solo', 12, 200);
+        await edit(id, 'solo', 30);
+        await edit(id, 'solo', days + 61);
+        await passGiven(team, days + 61 - 15);
+        await record(id, 200.01);
+        await passGiven(team, 14);
+        await extend(id, 12);
+        await passGiven(team, 1);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        // The two months nobody paid for come out of the sum.
+        expect(now.creditCents).toBeGreaterThan(15000);
+        expect(now.creditCents).toBeLessThanOrEqual(16001);
+      });
+
+      it('a year given by an edit after a cut is a new one, not the days that were cut', async () => {
+        const { user, team, id } = await given('solo', 12, 200);
+        await edit(id, 'solo', 30);
+        await passGiven(team, 320);
+        await edit(id, 'solo', 365);
+        await record(id, 20);
+        await record(id, 180);
+        await passGiven(team, 365);
+        const now = await quote(user, team, 'lead', year);
+        if (!now.ok) throw new Error(now.code);
+        expect(now.creditCents).toBeLessThanOrEqual(6000);
+      });
+
+      it('days cut for a dearer plan are paid for by that plan and do not come back', async () => {
+        const { team, id } = await given('solo', 12, 200);
+        await edit(id, 'lead', 60);
+        await passGiven(team, 55);
+        await edit(id, 'lead', 365);
+        await record(id, 69);
+        await record(id, 621);
+        await passGiven(team, 365);
+        const left = await harness.root<{ cents: number }>(
+          'select coalesce(sum(cents), 0)::integer as cents from private.billing_unused($1)',
+          [id]
+        );
+        expect(left[0]!.cents).toBeLessThanOrEqual(2 * 6900);
+      });
+
       it('money ahead of a plan that was ended does not pay for what is given later', async () => {
         const { user, team, id } = await given('solo', 1, 20);
         await record(id, 200.01);
@@ -2299,13 +2343,17 @@ describe('the terms change', () => {
       });
 
       it('a last day typed as the year 9999 and put right breaks nothing', async () => {
-        const { user, team, id } = await given('lead', 1, 69);
+        const { user, team, id, days } = await given('lead', 1, 69);
         await asAdmin(
           `public.admin_update_space_tariff($1, 'lead', '9999-12-31'::date, 90, null, null)`,
           [id]
         );
-        await edit(id, 'lead', 30);
+        await edit(id, 'lead', days);
         expect(await quote(user, team, 'lead', year)).toMatchObject({ ok: true });
+        // A longer term of the same plan needs no credit, so what is left is asked for by itself.
+        expect(
+          await harness.root('select cents from private.tariff_payment_left($1)', [id])
+        ).toEqual([{ cents: 6900 }]);
       });
 
       it('a year typed wrong is read as if no days were told, and quickly', async () => {

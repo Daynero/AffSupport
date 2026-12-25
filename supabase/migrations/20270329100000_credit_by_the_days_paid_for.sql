@@ -62,9 +62,13 @@ declare
   price integer;
   -- The price of what an administrator gave so far without the money recorded so far.
   unpaid numeric := 0;
-  -- What the last cut took off it below zero: the edit that puts the days back makes no debt of them.
+  -- What the cuts took off it below zero, and the last day the plan had before them: the edit that puts those
+  -- days back makes no debt of them. Other terms are an exchange, and nothing cut before or by it comes back.
   cut numeric := 0;
+  cut_from date;
+  exchanged boolean;
   worth numeric;
+  price_now integer;
   -- Of one payment: what its days cost, what is over for days ahead, and how many those are.
   months integer;
   cost numeric;
@@ -156,22 +160,36 @@ begin
     end if;
     if step.kind in ('granted', 'extended', 'updated', 'ended_now', 'ended_today') and not step.promo then
       months := round((step.until - first_day) / 30.4375);
-      worth := coalesce((months - months / 12 * 2)::bigint * private.billing_month_cents(
+      price_now := coalesce(private.billing_month_cents(
         coalesce(step.plan_code, plan, tariff.plan_code), coalesce(step.extra_seats, seats, tariff.extra_seats),
         tariff.helper_seats, tariff.extra_storage_gb), 0);
+      worth := (months - months / 12 * 2)::bigint * price_now;
+      exchanged := coalesce(step.plan_code <> plan or step.extra_seats <> seats, false);
       -- What is taken away is owed no more, and its money does not pay for what is given later. A plan that
       -- was ended has no money ahead either.
       if step.kind in ('ended_now', 'ended_today') then
         unpaid := greatest(0, unpaid + worth);
-        cut := 0;
+        cut_from := null;
       elsif worth < 0 then
         cut := cut + greatest(0, least(unpaid, 0) - unpaid - worth);
+        cut_from := case when not exchanged then greatest(cut_from, first_day) end;
         unpaid := greatest(least(unpaid, 0), unpaid + worth);
-      elsif step.kind = 'updated' then
+      elsif step.kind = 'updated' and not exchanged and first_day < cut_from then
+        months := round((least(step.until, cut_from) - first_day) / 30.4375);
+        worth := (months - months / 12 * 2)::bigint * price_now;
         unpaid := unpaid + greatest(0, worth - cut);
         cut := greatest(0, cut - worth);
+        if step.until > cut_from then
+          -- The days after the old last day are new.
+          months := round((step.until - cut_from) / 30.4375);
+          unpaid := unpaid + (months - months / 12 * 2)::bigint * price_now;
+          cut_from := null;
+        end if;
       else
         unpaid := unpaid + worth;
+        cut_from := null;
+      end if;
+      if cut_from is null then
         cut := 0;
       end if;
     end if;
