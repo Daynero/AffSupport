@@ -8029,6 +8029,78 @@ select count(*) from private.space_folder_mounts m
 
 It never reaches zero while a computer is switched off, so settle on a day and not on the number.
 
+## 20270325140000 — a place of the atlas has a list of videos
+
+Roll the web back first: a build with lists calls the new functions. The build before them works on
+this database as it is, so undoing is only for removing the feature. In one transaction, drop what is
+new, keep one video a place (its first), and give the table its old key back:
+
+```sql
+drop function if exists public.knowledge_guide_list();
+drop function if exists public.knowledge_video_watched(integer, integer);
+drop function if exists public.admin_list_knowledge_place_videos();
+drop function if exists public.admin_save_knowledge_place_video(integer, text, text, integer, text, text);
+drop function if exists public.admin_remove_knowledge_place_video(integer);
+drop function if exists public.admin_order_knowledge_place_videos(text, integer[]);
+drop table if exists public.knowledge_video_progress;
+delete from public.knowledge_videos v using public.knowledge_videos f
+ where f.place = v.place
+   and (f.youtube_id is null, f.position, f.id) < (v.youtube_id is null, v.position, v.id);
+update public.knowledge_videos v set version = greatest(k.version, 1)
+  from public.knowledge_places k where k.place = v.place;
+drop index public.knowledge_videos_place_youtube_key;
+alter table public.knowledge_videos drop constraint knowledge_videos_pkey;
+alter table public.knowledge_videos drop column id, drop column position,
+  drop column title_uk, drop column title_en;
+alter table public.knowledge_videos add primary key (place);
+```
+
+Then re-run the bodies of `knowledge_guide_state` and `knowledge_guide_mark` (20270129410000),
+`admin_set_knowledge_video` and `admin_list_knowledge_videos` (20270129400000), and:
+
+```sql
+drop function if exists private.save_knowledge_video(integer, text, text, integer, text, text);
+drop function if exists private.knowledge_place_progress(uuid, text);
+drop function if exists private.knowledge_watch(uuid, integer, integer);
+drop function if exists private.knowledge_place_row(uuid, text, integer);
+drop function if exists private.knowledge_videos_for(uuid);
+drop function if exists private.knowledge_place_settle(text);
+alter table public.knowledge_places drop column version;
+alter table public.knowledge_guide_progress drop column dismissed_by_person;
+```
+
+What is lost: every video after a place's first, the titles, and who watched which video. The new
+places can stay: a place without a video is not shown to anyone.
+
+## 20270401100000 — чарунки for a watched video
+
+To stop paying, nothing is rolled back: `update private.ai_settings set knowledge_reward_enabled =
+false where id;`. The atlas says nothing of чарунки from the next opening on, what is watched is
+still written down, and switching it on again pays for it. `knowledge_reward_cells` is the size.
+
+To remove the feature, roll the web back first (this build reads `knowledge_atlas_open`, the one
+before it reads `knowledge_guide_list`, which stays). The cells already given stay with people: they
+are ordinary rows of `private.ai_credit_bonuses`.
+
+```sql
+begin;
+drop function if exists public.knowledge_video_played(integer, integer, integer[], boolean);
+drop function if exists public.knowledge_atlas_open();
+drop function if exists private.knowledge_reward_json(uuid, integer);
+drop function if exists private.knowledge_reward_settle(uuid);
+drop function if exists private.knowledge_reward_cells(uuid);
+drop function if exists private.knowledge_video_needs(integer);
+drop table if exists private.knowledge_video_rewards;
+drop table if exists private.knowledge_video_views;
+alter table private.ai_settings
+  drop column if exists knowledge_reward_enabled,
+  drop column if exists knowledge_reward_cells;
+commit;
+```
+
+Applied again after that, the migration forgets who was paid: everybody could earn each video once
+more. Keep a copy of `private.knowledge_video_rewards` if it is to come back.
+
 ## 20270402100000 — the Telegram support bot
 
 It starts off; to stop it, switch it off and leave the rest:

@@ -2,19 +2,28 @@ import type { KnowledgePlaceId } from '@video-compressor/shared';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 
 /**
- * 094 — the owner's table of videos (`admin_list_knowledge_videos`,
- * `admin_set_knowledge_video`). Its own module, sharing nothing at run time with
- * `knowledge.ts`/`knowledge-writes.ts`: a shared import would split them out of the
- * KnowledgeRoot chunk into a chunk of their own for the admin page's sake.
+ * 094 — the owner's lists of videos, a place at a time (20270325140000). Its own module,
+ * sharing nothing at run time with `knowledge.ts`/`knowledge-writes.ts`: a shared import would
+ * split them out of the KnowledgeRoot chunk into a chunk of their own for the admin page's sake.
  */
 
 export interface AdminKnowledgeVideo {
+  id: number;
   place: string;
   youtubeId: string | null;
   durationSeconds: number | null;
-  version: number;
-  updatedAt: string | null;
-  updatedByEmail: string | null;
+  titleUk: string;
+  titleEn: string;
+}
+
+export interface KnowledgeVideoInput {
+  /** Null adds the video to the end of the place. */
+  id: number | null;
+  place: KnowledgePlaceId;
+  youtubeId: string;
+  durationSeconds: number;
+  titleUk: string;
+  titleEn: string;
 }
 
 async function settle<T>(
@@ -25,39 +34,45 @@ async function settle<T>(
   return data;
 }
 
-const positive = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
-
 export const knowledgeAdmin = {
+  /** Every place's videos, each place's in its order. */
   async list(): Promise<AdminKnowledgeVideo[]> {
-    const data: unknown = await settle(() =>
-      requireSupabaseClient().rpc('admin_list_knowledge_videos')
+    const rows = await settle(() =>
+      requireSupabaseClient().rpc('admin_list_knowledge_place_videos')
     );
-    if (!Array.isArray(data)) throw new Error('INVALID_RESPONSE');
-    return (data as unknown[])
-      .filter(
-        (row): row is Record<string, unknown> =>
-          !!row && typeof row === 'object' && !Array.isArray(row)
-      )
-      .map(row => ({
-        place: String(row.place ?? ''),
-        youtubeId: typeof row.youtube_id === 'string' ? row.youtube_id : null,
-        durationSeconds: positive(row.duration_seconds),
-        version: positive(row.version) ?? 1,
-        updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null,
-        updatedByEmail: typeof row.updated_by_email === 'string' ? row.updated_by_email : null
-      }));
+    if (!Array.isArray(rows)) throw new Error('INVALID_RESPONSE');
+    return rows.map(row => ({
+      id: row.id,
+      place: row.place,
+      youtubeId: row.youtube_id,
+      durationSeconds: row.duration_seconds,
+      titleUk: row.title_uk ?? '',
+      titleEn: row.title_en ?? ''
+    }));
   },
-  async set(
-    place: KnowledgePlaceId,
-    youtubeId: string | null,
-    durationSeconds: number | null
-  ): Promise<void> {
+  async save(video: KnowledgeVideoInput): Promise<void> {
     await settle(() =>
-      requireSupabaseClient().rpc('admin_set_knowledge_video', {
+      requireSupabaseClient().rpc('admin_save_knowledge_place_video', {
+        p_id: video.id,
+        p_place: video.place,
+        p_youtube_id: video.youtubeId,
+        p_duration_seconds: video.durationSeconds,
+        p_title_uk: video.titleUk,
+        p_title_en: video.titleEn
+      })
+    );
+  },
+  async remove(id: number): Promise<void> {
+    await settle(() =>
+      requireSupabaseClient().rpc('admin_remove_knowledge_place_video', { p_id: id })
+    );
+  },
+  /** The whole new order of a place; refused when its videos changed meanwhile. */
+  async order(place: KnowledgePlaceId, ids: number[]): Promise<void> {
+    await settle(() =>
+      requireSupabaseClient().rpc('admin_order_knowledge_place_videos', {
         p_place: place,
-        p_youtube_id: youtubeId,
-        p_duration_seconds: durationSeconds
+        p_ids: ids
       })
     );
   }

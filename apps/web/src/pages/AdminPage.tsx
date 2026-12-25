@@ -30,6 +30,7 @@ import { AiBudgetPanel } from './admin/AiBudgetPanel';
 import { ImagePoolPanel } from './admin/ImagePoolPanel';
 import { TailVideoPanel } from './admin/TailVideoPanel';
 import { KnowledgeVideosPanel } from './admin/KnowledgeVideosPanel';
+import { knowledgeVideosWords } from './admin/knowledge-videos-words';
 import { VadyPanel } from './admin/VadyPanel';
 import { TariffsSkeleton } from './admin/TariffsSkeleton';
 import { formatSize } from '../format';
@@ -360,7 +361,7 @@ export default function AdminPage() {
           { id: 'codes', label: t('adminTabCodes') },
           { id: 'imagePool', label: t('adminTabImagePool') },
           { id: 'tailPool', label: t('adminTabTailPool') },
-          { id: 'knowledge', label: t('adminKnowledgeTitle') },
+          { id: 'knowledge', label: knowledgeVideosWords[language].adminKnowledgeTitle },
           { id: 'aiBudget', label: t('aiBudgetTitle') },
           { id: 'access', label: t('adminTabAccess') },
           { id: 'vady', label: t('adminTabVady') },

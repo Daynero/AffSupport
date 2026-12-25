@@ -191,7 +191,8 @@ export const analyticsEventNames = [
   // 094 — video hints and the atlas, on the guard's existing properties: the place in
   // `feature_identifier` (only a KnowledgePlaceId from the code's own list), where it came from in `source_kind` (section | window for a pin shown; mark for a
   // popover; popover | atlas for a video; menu | popover | palette | help | link for the atlas),
-  // the watched time in `duration_ms`, the switch's new state in `success`.
+  // the watched time in `duration_ms`, the switch's new state in `success`. A video of an
+  // article's list says which one it was in `result_position`, from 1.
   'knowledge_guide_shown',
   'knowledge_guide_opened',
   'knowledge_video_started',

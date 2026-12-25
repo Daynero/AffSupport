@@ -3,8 +3,9 @@ import { Play, X } from 'lucide-react';
 import { knowledgePlace, type KnowledgePlaceId } from '@video-compressor/shared';
 import { Button, Checkbox, IconButton, Popover } from '../../../components/ui';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
-import { useI18n, type TranslationKey } from '../../../i18n';
 import { GuideMark } from '../../../knowledge/GuideMark';
+import { placeNameKey, useWords } from '../../../knowledge/knowledge-names';
+import { knowledgeWords, type KnowledgeWord } from '../../../knowledge/knowledge-words';
 import { KnowledgeGlyph } from '../../../knowledge/KnowledgeGlyph';
 import '../../../knowledge/knowledge-surface.css';
 import type { PlaceId } from '../model';
@@ -57,7 +58,7 @@ export function GuidePin({
   placeLabel: string;
   onAtlas: () => void;
 }) {
-  const { t } = useI18n();
+  const { t } = useWords(knowledgeWords);
   const { on, isSeen, markSeen, isDismissed, setDismissed } = useHints();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -68,8 +69,8 @@ export function GuidePin({
   if (!on || !hint || (isDismissed(place) && !open)) return null;
 
   const labelKey = knowledgePlace(hint.place).labelKey;
-  const title = hint.own?.title ?? t(labelKey as TranslationKey);
-  const summary = hint.own?.summary ?? t(`${labelKey}Summary` as TranslationKey);
+  const title = hint.own?.title ?? t(placeNameKey(labelKey));
+  const summary = hint.own?.summary ?? t(`${labelKey}Summary` as KnowledgeWord);
 
   return (
     <span className="np-c-guide" ref={wrap}>

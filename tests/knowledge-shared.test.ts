@@ -47,8 +47,8 @@ describe('parseYouTubeId', () => {
 });
 
 describe('KNOWLEDGE_PLACES', () => {
-  it('names 24 places, each once, in the groups of the hive', () => {
-    expect(KNOWLEDGE_PLACES).toHaveLength(24);
+  it('names 36 places, each once, in the groups of the hive', () => {
+    expect(KNOWLEDGE_PLACES).toHaveLength(36);
     const ids = KNOWLEDGE_PLACES.map(place => place.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const place of KNOWLEDGE_PLACES) {

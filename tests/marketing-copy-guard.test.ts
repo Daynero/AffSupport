@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
+import { knowledgeWords } from '../apps/web/src/knowledge/knowledge-words';
+import { knowledgeVideosWords } from '../apps/web/src/pages/admin/knowledge-videos-words';
 import { closeLinksWords } from '../apps/web/src/team/materials/close-links-words';
 import { folderCopy } from '../apps/web/src/team/space-folder/folder-copy';
 import { HIVE_CAPS } from '../apps/web/src/hive/caps';
@@ -19,8 +21,24 @@ import { updateWords } from '../apps/web/src/updates/update-words';
  */
 
 const LOCALES = {
-  uk: { ...uk, ...updateWords.uk, ...closeLinksWords.uk, ...folderCopy.uk, ...startPage('uk') },
-  en: { ...en, ...updateWords.en, ...closeLinksWords.en, ...folderCopy.en, ...startPage('en') }
+  uk: {
+    ...uk,
+    ...updateWords.uk,
+    ...closeLinksWords.uk,
+    ...folderCopy.uk,
+    ...knowledgeWords.uk,
+    ...knowledgeVideosWords.uk,
+    ...startPage('uk')
+  },
+  en: {
+    ...en,
+    ...updateWords.en,
+    ...closeLinksWords.en,
+    ...folderCopy.en,
+    ...knowledgeWords.en,
+    ...knowledgeVideosWords.en,
+    ...startPage('en')
+  }
 } as const;
 
 /** The start page keeps its words in its own chunks; here their keys carry the file's name. */

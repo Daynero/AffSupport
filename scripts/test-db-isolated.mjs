@@ -229,6 +229,7 @@ try {
         'tests/material-share-postgres.test.ts',
         'tests/recovery-retention-postgres.test.ts',
         'tests/assistant-open-postgres.test.ts',
+        'tests/knowledge-reward-postgres.test.ts',
         'tests/recovery-retirement-postgres.test.ts',
         'tests/acceptance-clock-postgres.test.ts',
         'tests/acceptance-mail-capture-postgres.test.ts',

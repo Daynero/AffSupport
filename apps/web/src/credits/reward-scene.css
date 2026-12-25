@@ -1,0 +1,42 @@
+/* 094: чарунки on their way into the balance (`reward-scene.tsx`). Transform and opacity only. */
+.reward-cell {
+  position: fixed;
+  z-index: var(--layer-toast);
+  top: -11px;
+  left: -10px;
+  width: 20px;
+  height: 22px;
+  background: linear-gradient(160deg, var(--honey-300), var(--honey-500));
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.reward-counter {
+  position: fixed;
+  z-index: var(--layer-toast);
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, 8px) scale(0.96);
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-menu);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-slow) var(--ease-out-curve);
+}
+.reward-counter.is-shown {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+.reward-counter .ui-button.ui-pill {
+  --pill-height: var(--control-height-md);
+  --pill-fill: var(--color-surface-raised);
+  --pill-edge: var(--color-primary-border);
+}
+@media (prefers-reduced-motion: reduce) {
+  .reward-counter,
+  .reward-counter.is-shown {
+    transform: translate(-50%, 0);
+  }
+}

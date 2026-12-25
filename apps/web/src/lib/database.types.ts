@@ -287,6 +287,7 @@ export type GeneratedDatabase = {
         Row: {
           completed_at: string | null;
           dismissed_at: string | null;
+          dismissed_by_person: boolean;
           opened_at: string | null;
           place: string;
           user_id: string;
@@ -296,6 +297,7 @@ export type GeneratedDatabase = {
         Insert: {
           completed_at?: string | null;
           dismissed_at?: string | null;
+          dismissed_by_person?: boolean;
           opened_at?: string | null;
           place: string;
           user_id: string;
@@ -304,6 +306,7 @@ export type GeneratedDatabase = {
         Update: {
           completed_at?: string | null;
           dismissed_at?: string | null;
+          dismissed_by_person?: boolean;
           opened_at?: string | null;
           place?: string;
           user_id?: string;
@@ -312,16 +315,42 @@ export type GeneratedDatabase = {
         Relationships: [];
       };
       knowledge_places: {
-        Row: { place: string };
+        Row: { place: string; version: number };
         ComputedFields: never;
-        Insert: { place: string };
-        Update: { place?: string };
+        Insert: { place: string; version?: number };
+        Update: { place?: string; version?: number };
+        Relationships: [];
+      };
+      knowledge_video_progress: {
+        Row: {
+          completed_at: string;
+          user_id: string;
+          video_id: number;
+          video_version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          completed_at?: string;
+          user_id: string;
+          video_id: number;
+          video_version: number;
+        };
+        Update: {
+          completed_at?: string;
+          user_id?: string;
+          video_id?: number;
+          video_version?: number;
+        };
         Relationships: [];
       };
       knowledge_videos: {
         Row: {
           duration_seconds: number | null;
+          id: number;
           place: string;
+          position: number;
+          title_en: string | null;
+          title_uk: string | null;
           updated_at: string;
           updated_by: string | null;
           version: number;
@@ -330,7 +359,11 @@ export type GeneratedDatabase = {
         ComputedFields: never;
         Insert: {
           duration_seconds?: number | null;
+          id?: never;
           place: string;
+          position?: number;
+          title_en?: string | null;
+          title_uk?: string | null;
           updated_at?: string;
           updated_by?: string | null;
           version?: number;
@@ -338,7 +371,11 @@ export type GeneratedDatabase = {
         };
         Update: {
           duration_seconds?: number | null;
+          id?: never;
           place?: string;
+          position?: number;
+          title_en?: string | null;
+          title_uk?: string | null;
           updated_at?: string;
           updated_by?: string | null;
           version?: number;
@@ -8585,6 +8622,33 @@ export type GeneratedDatabase = {
           youtube_id: string | null;
         }[];
       };
+      admin_list_knowledge_place_videos: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          duration_seconds: number | null;
+          id: number;
+          place: string;
+          title_en: string | null;
+          title_uk: string | null;
+          youtube_id: string | null;
+        }[];
+      };
+      admin_order_knowledge_place_videos: {
+        Args: { p_ids: number[]; p_place: string };
+        Returns: undefined;
+      };
+      admin_remove_knowledge_place_video: { Args: { p_id: number }; Returns: boolean };
+      admin_save_knowledge_place_video: {
+        Args: {
+          p_duration_seconds: number | null;
+          p_id: number | null;
+          p_place: string;
+          p_title_en: string | null;
+          p_title_uk: string | null;
+          p_youtube_id: string | null;
+        };
+        Returns: number;
+      };
       admin_set_knowledge_video: {
         Args: { p_duration_seconds: number | null; p_place: string; p_youtube_id: string | null };
         Returns: Json;
@@ -8593,7 +8657,14 @@ export type GeneratedDatabase = {
         Args: { p_event: string; p_place: string; p_version: number };
         Returns: Json;
       };
+      knowledge_atlas_open: { Args: Record<PropertyKey, never>; Returns: Json };
+      knowledge_guide_list: { Args: Record<PropertyKey, never>; Returns: Json };
       knowledge_guide_state: { Args: Record<PropertyKey, never>; Returns: Json };
+      knowledge_video_played: {
+        Args: { p_ended: boolean; p_spans: number[]; p_version: number; p_video: number };
+        Returns: Json;
+      };
+      knowledge_video_watched: { Args: { p_version: number; p_video: number }; Returns: Json };
       set_knowledge_guides_enabled: { Args: { p_enabled: boolean }; Returns: boolean };
       admin_list_storage_r2_pilots: {
         Args: Record<PropertyKey, never>;
