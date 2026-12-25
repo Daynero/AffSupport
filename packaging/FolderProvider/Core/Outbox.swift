@@ -176,10 +176,28 @@ final class Outbox {
             at = excluded.at
           """,
           String(key.dropFirst(Self.creation("").count)), item, now.timeIntervalSince1970)
+        // What was to go into that folder goes into this one, and it is the same wish. Were it another one, its answer
+        // could be lost and the file would lie there twice.
+        let again = Self.creation("lost:")
+        if key.hasPrefix(again) {
+          let old = String(key.dropFirst(again.count))
+          try database.run(
+            "update intents set about = ? || substr(about, ?) where route = ? and substr(about, 1, ?) = ?",
+            "\(item)/", old.count + 2, Route.folder.rawValue, old.count + 1, "\(old)/")
+          try database.run(
+            "update intents set about = replace(about, ?, ?) where route = ?", " \(old)/", " \(item)/",
+            Route.upload.rawValue)
+        }
       }
       try database.run("delete from created where at < ?", now.timeIntervalSince1970 - Self.memory)
       try database.run("delete from intents where key = ?", key)
     }
+  }
+  /// By the old numbers.
+  func goneAnew() throws -> [String] {
+    try database.rows("select template from created where template like 'lost:%'") {
+      $0.text(0).map { String($0.dropFirst("lost:".count)) }
+    }.compactMap { $0 }
   }
   func created(_ template: String) throws -> String? {
     try database.rows("select item from created where template = ?", template) { $0.text(0) }.first ?? nil

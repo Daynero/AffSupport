@@ -54,7 +54,7 @@ final class SpaceFolder {
   struct Newcomer {
     enum Kind: Equatable { case folder, file, link }
     /// The number of the system for a file that has no id yet.
-    let template: String
+    var template: String
     var parent: String
     let name: String
     let kind: Kind
@@ -64,6 +64,8 @@ final class SpaceFolder {
     var mayExist = false
     /// Soty has erased it before, and somebody may have brought the same back meanwhile.
     var isAnew: Bool { template.hasPrefix("lost:") }
+    /// The number it had then.
+    var old: String? { isAnew ? String(template.dropFirst("lost:".count)) : nil }
   }
   struct Edit {
     var id: String
@@ -129,13 +131,20 @@ final class SpaceFolder {
   func create(_ asked: Newcomer, progress: @escaping (Int64) -> Void = { _ in }) async throws -> Reply {
     var new = asked
     new.parent = try outbox.heir(of: asked.parent, mirror)
+    // It goes there anew just now, and the system has taken it for one that it does not know.
+    if !new.isAnew, try outbox.intent(Outbox.creation("lost:\(new.template)")) != nil {
+      new.template = "lost:\(new.template)"
+    }
     return try await answer(new.template, new.name, in: new.parent) { [new] in
+      var new = new
       let unwanted = Unwanted(new.name, isLink: new.kind == .link, isFolder: new.kind == .folder)
       if let unwanted, !(new.mayExist && unwanted == .catalog) {
         if unwanted == .program { try self.trouble(at: new.template, new.name, "PROGRAM", in: new.parent) }
         return .excluded
       }
       let epoch = try await self.epoch()
+      // Who sends it anew has looked for its folder.
+      if !new.isAnew { new.parent = try await self.landing(new.parent) }
       let key = Outbox.creation(new.template)
       // The system asks for the same creation again when it has not heard the answer. Under its old number it asks for
       // what has gone to the space anew, when it has heard that this one is gone and there was a change here.
@@ -162,10 +171,16 @@ final class SpaceFolder {
       // The space has never had its content, and this disk has not either.
       if new.kind == .file, new.file == nil { throw Trouble.refused(nil) }
       guard new.kind == .file, let file = new.file else {
-        try await self.waitForPlace(key, in: new.parent, named: new.name)
-        let intent = try self.outbox.newFolder(
-          new.template, in: new.parent, named: new.name, epoch: epoch, now: self.world.clock())
-        self.bears(.folder(ItemName.key(new.name)))
+        // Asked anew, it is the same wish, whatever the folder is called by now, or there would be two.
+        var intent = new.isAnew ? try self.outbox.intent(key) : nil
+        if intent == nil {
+          // The space would give the one that is about to go.
+          guard try await self.waitForPlace(key, in: new.parent, named: new.name) else { throw Trouble.waits }
+          intent = try self.outbox.newFolder(
+            new.template, in: new.parent, named: new.name, epoch: epoch, now: self.world.clock())
+        }
+        guard let intent else { throw Trouble.waits }
+        self.bears(.folder(ItemName.key(new.name), but: new.old))
         let row = try await self.finish(try await self.deliver(intent), of: intent)
         return .item(row, fetch: false)
       }
@@ -176,7 +191,7 @@ final class SpaceFolder {
       let intent = try self.outbox.newFile(
         new.template, in: new.parent, named: new.name, content: content, savedAt: WallClock.text(new.savedAt),
         mayAlreadyExist: new.mayExist || new.isAnew, epoch: epoch, now: self.world.clock())
-      self.bears(.file(content.id))
+      self.bears(.file(content.id, but: new.old))
       let change = try await self.deliver(intent, Cargo(file: file, content: content), progress)
       let row = try await self.finish(change, of: intent, content: content)
       return .item(row, fetch: row.contentV != content.id)
@@ -193,8 +208,10 @@ final class SpaceFolder {
     return try await answer(
       edit.id, edit.home.name, lost: { [edit] in try await self.lost(edit, isBack: isBack, progress) }
     ) { [edit] in
+      var edit = edit
       if let parent = edit.parent { try self.take(edit.id, to: parent) }
       _ = try await self.epoch()
+      if let parent = edit.parent, try self.mirror.item(edit.id) != nil { edit.parent = try await self.landing(parent) }
       if edit.file != nil { try self.outbox.look(again: edit.id) }
       guard var row = try await self.known(edit.id) else { throw Ending.gone }
       var isPutBack = edit.parent != nil
@@ -322,15 +339,23 @@ final class SpaceFolder {
     }
     let isBegun = try outbox.created(template) != nil || outbox.intent(Outbox.creation(template)) != nil
     guard try edit.file != nil || isLeft || isBack || isBegun || isLeftBehind(edit.id) || isHeld(edit) else {
+      if try isSought(edit.id) { throw Trouble.waits }
       return .noSuchItem
     }
     let parent = try await landing(edit.parent ?? edit.home.parent)
     let name = edit.name ?? edit.home.name
     if edit.isFolder {
       let (id, isFirst) = try await renew(edit.id, in: parent, named: name)
-      // What lies in it was here just now, and brought it back as it was called before.
-      if !isFirst { return try await lost(edit, isBack: isBack, progress) }
-      return try mirror.item(id).map { .item($0, fetch: false) } ?? .trouble(.waits)
+      guard let row = try mirror.item(id) else { throw Trouble.waits }
+      var again = edit
+      if ItemName.key(row.name) != ItemName.key(name) || row.parentId != parent, try mirror.isLive(parent) {
+        // It was asked for before, and nobody has heard the answer.
+        (again.parent, again.name) = (parent, name)
+      } else if isFirst {
+        return .item(row, fetch: false)
+      }
+      // Or what lies in it was here just now, and brought it back as it was called before.
+      return try await lost(again, isBack: isBack, progress)
     }
     let there = await edit.file == nil ? world.place(edit.id) : nil
     let isOpened = there?.startAccessingSecurityScopedResource() ?? false
@@ -362,11 +387,27 @@ final class SpaceFolder {
     return try notGone().contains(edit.id)
       || road(edit.id).dropFirst().contains { try outbox.heir(of: $0, mirror) != $0 }
   }
+  /// It lay in the trash of this Mac, by itself or with the folder above it. What somebody else has erased meanwhile is
+  /// on this disk too, and nobody here has asked for that one.
+  private func wasThrownAway(_ folder: String) throws -> Bool {
+    try notGone().contains(folder)
+      || road(folder).contains { try outbox.nameInBin($0) != nil || outbox.heir(of: $0, mirror) != $0 }
+  }
+  /// The system does not say it while it is busy.
+  private func place(of folder: String) async throws -> URL? {
+    for _ in 0..<Self.askings {
+      if let place = await world.place(folder) { return place }
+      try await world.sleep(Self.look)
+    }
+    return await world.place(folder)
+  }
+  private static let askings = 4
   /// The folder that something is to lie in. Soty may have erased it while it lay in the trash of this Mac, and here it
   /// is back: then it goes to the space anew, whoever is first, the folder or what lies in it.
   private func landing(_ folder: String, beneath: Set<String> = []) async throws -> String {
     let id = try outbox.heir(of: folder, mirror)
-    guard try mirror.item(id) == nil, !beneath.contains(id), let place = await world.place(id), Self.isOutside(place)
+    guard try mirror.item(id) == nil, !beneath.contains(id), try wasThrownAway(id), let place = try await place(of: id),
+      Self.isOutside(place)
     else { return id }
     // The disk knows where the person has put it, and the space only where it was.
     let around = await world.holder(place.deletingLastPathComponent())
@@ -398,7 +439,7 @@ final class SpaceFolder {
       try await journal.catchUp()
       // Somebody has made one there meanwhile, and nobody needs two.
       if let twin = try mirror.child(of: parent, named: ItemName.forServer(name)), twin.kind == .folder,
-        try !deletions.isOnItsWay(twin.id, now: world.clock())
+        try mirror.isLive(twin.id), try !deletions.isOnItsWay(twin.id, now: world.clock())
       {
         try outbox.done(key, item: twin.id, now: world.clock())
         new = twin.id
@@ -422,6 +463,24 @@ final class SpaceFolder {
     return new
   }
 
+  /// The number of a folder or a file that has gone to the space anew. The system may not have heard of that, and asks
+  /// under the old one.
+  private func successor(of id: String) async throws -> String? {
+    guard try mirror.item(id) == nil else { return nil }
+    if let task = renewals.withLock({ $0[id] }) { _ = try? await task.value }
+    let key = Outbox.creation("lost:\(id)")
+    if let intent = try outbox.intent(key), intent.route == .folder {
+      // Nobody has heard how that ended, and the space may have it.
+      do {
+        _ = try await renew(id, in: intent.asksFor("parent") ?? "", named: intent.asksFor("name") ?? "")
+      } catch Trouble.refused {
+        try outbox.close(key)
+      }
+    }
+    let new = try outbox.heir(of: id, mirror)
+    return new == id ? nil : new
+  }
+
   /// The row of a file in the trash of this Mac whose content only the space can have still, for seven days after it was
   /// erased there. What the space has refused it never had, and an older version in its place would look like the last.
   private func erased(_ id: String) throws -> (row: SpaceItem, content: FileContent)? {
@@ -437,7 +496,7 @@ final class SpaceFolder {
     let intent = try outbox.newFile(
       new.template, in: new.parent, named: new.name, content: erased.content, savedAt: WallClock.text(new.savedAt),
       epoch: epoch, now: world.clock())
-    bears(.file(erased.content.id))
+    bears(.file(erased.content.id, but: new.old))
     do {
       return .item(try await finish(try await deliver(intent), of: intent), fetch: false)
     } catch Ending.gone {
@@ -565,6 +624,7 @@ final class SpaceFolder {
         try await self.journal.catchUp()
         try self.outbox.close(restoring.key)
       }
+      if let new = try await self.successor(of: id) { return try await self.remove(new, named: name, how, base: base) }
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
         // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that. Nobody may know
@@ -1248,14 +1308,16 @@ final class SpaceFolder {
 
   /// A file that is moved onto another one replaces it: the system says so with a deletion and a new name, a moment
   /// apart. The name is free only when the deletion is through. Until then the server would call the new file «… 2».
-  private func waitForPlace(_ newcomer: String, in parent: String, named name: String) async throws {
+  @discardableResult
+  private func waitForPlace(_ newcomer: String, in parent: String, named name: String) async throws -> Bool {
     let end = world.clock().addingTimeInterval(Self.courtesy)
     while world.clock() < end {
       guard let holder = try mirror.child(of: parent, named: ItemName.forServer(name)), holder.id != newcomer,
         try deletions.isOnItsWay(holder.id, now: world.clock())
-      else { return }
+      else { return true }
       try await world.sleep(Self.look)
     }
+    return false
   }
 
   /// Every answer goes through here: what can be thrown becomes what the system understands, and the app sees it.

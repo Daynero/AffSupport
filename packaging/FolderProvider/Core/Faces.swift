@@ -276,13 +276,13 @@ extension SpaceFolder {
   /// otherwise, and lay it elsewhere. `but`: the one it was written into. The system knows that one, and is not to take
   /// it away meanwhile.
   enum Birth {
-    case folder(String)
+    case folder(String, but: String? = nil)
     case file(String, but: String? = nil)
 
     func isOf(_ row: SpaceRow) -> Bool {
       switch (self, row) {
-      case (.folder(let name), .item(let item)): return item.kind == .folder && ItemName.key(item.name) == name
-      case (.file(_, let known), .gone(let id, _)): return id == known
+      case (.folder(let name, _), .item(let item)): return item.kind == .folder && ItemName.key(item.name) == name
+      case (.folder(_, let known), .gone(let id, _)), (.file(_, let known), .gone(let id, _)): return id == known
       case (.file(let content, let known), .item(let item)):
         return item.id == known ? item.state == .trashed : item.contentV == content
       default: return false
@@ -370,7 +370,7 @@ extension SpaceFolder {
       gone += try outbox.unsaid().filter { try !gone.contains($0) && shown($0) == nil && !isInBin($0) }
     }
     // Every kept file is looked at for this, so not without a reason.
-    let left = gone.isEmpty ? [] : try notGone()
+    let left = gone.isEmpty ? [] : try notGone().union(gone.filter(isSought))
     news.gone = gone.filter { !left.contains($0) }
     // Their numbers are past, and nothing else would name them when there is no more to wait for.
     for id in gone where left.contains(id) { try outbox.leave(unsaid: id) }

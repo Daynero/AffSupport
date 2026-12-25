@@ -287,7 +287,14 @@ extension SpaceFolder {
         case .hidden(let place): try keep(.unseen, place, nil)
         // Of what the space has refused there is no other copy for certain. Any other may have been emptied long ago, and
         // the system would load all it cannot find.
-        case .nowhere: if try isAsked || outbox.isBehind(id) { try keep(.unseen, nil, nil) }
+        case .nowhere:
+          if try isAsked || outbox.isBehind(id) { try keep(.unseen, nil, nil) }
+          let pause = absences.withLock { $0[id]?.pause } ?? 0
+          if try pause >= Self.tidying && isSought(id) {
+            try outbox.write(id, .empty, next: next)
+            absences.withLock { $0[id] = nil }
+            continue
+          }
         }
         absences.withLock { all in
           switch sight {
@@ -310,9 +317,17 @@ extension SpaceFolder {
   /// out of there, or the space has refused what was written last. A deletion the space has not heard of yet takes
   /// nothing from it.
   private func isLastCopy(_ id: String) throws -> Bool {
-    if try outbox.isBehind(id) || isLeftBehind(id) { return true }
+    if try outbox.isBehind(id) || isLeftBehind(id) || isSought(id) { return true }
     if try mirror.isLive(id) { return false }
     return try isInTrash(id) || isTaken(id)
+  }
+  /// It lay in a folder that has gone to the space anew, and nobody could find it here when that came back: the system
+  /// may have been busy. This may be the last copy, so it is looked for until the pauses are as long as they get.
+  func isSought(_ id: String) throws -> Bool {
+    guard try mirror.item(id) == nil, try outbox.base(of: id) != nil, try outbox.created("lost:\(id)") == nil,
+      try (outbox.stay(of: id)?.stay ?? .over) == .over
+    else { return false }
+    return try road(id).dropFirst().contains { try outbox.heir(of: $0, mirror) != $0 }
   }
   /// The person has moved it, by itself or with a folder, and the space does not have it there yet.
   func isTaken(_ id: String) throws -> Bool { try road(id).contains { try outbox.taken($0) != nil } }
@@ -396,6 +411,9 @@ extension SpaceFolder {
     // The space has not heard of the deletion yet, and has what is alive in such a folder. The rest was erased there.
     let leaving = try binned.subtracting(thrown).filter(outbox.isLeaving)
     if !leaving.isEmpty { all.formUnion(try downloaded(in: leaving).filter { try mirror.item($0) == nil }) }
+    // Of a folder that has gone to the space anew nobody has found all of them, perhaps.
+    let anew = try Set(outbox.goneAnew().filter { try mirror.item($0) == nil })
+    if !anew.isEmpty { all.formUnion(try downloaded(in: anew).filter { try mirror.item($0) == nil }) }
     if thrown.isEmpty { return all }
     for id in thrown where try (mirror.item(id) ?? outbox.inBin(id))?.kind == .file { all.insert(id) }
     return try all.union(downloaded(in: thrown))

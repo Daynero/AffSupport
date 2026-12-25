@@ -280,6 +280,11 @@ final class FakeSpace: Transport {
 
   private func newFolder(_ body: Fields) -> FakeServer.Answer {
     guard isFolder(body["parent"]) else { return .refused(404, "PARENT_GONE") }
+    if let twin = holder(of: body["name"] as! String, in: body["parent"] as! String),
+      rows[twin]!["kind"] as? String == "folder"
+    {
+      return .ok(answer([], item: twin, ["existing": true]))
+    }
     let id = create("folder", in: body["parent"] as! String, body["name"] as! String, nil)
     return .ok(answer([id], item: id))
   }
