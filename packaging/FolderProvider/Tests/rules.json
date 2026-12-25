@@ -3343,7 +3343,7 @@
       }
     ],
     "tests": [
-      "the first to hear that a folder is back may be a question about a file that was erased in it"
+      "what was erased in a folder is looked for from the very answer that says the folder is back"
     ]
   },
   {
@@ -10864,8 +10864,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": " + outbox.allTaken().filter { try !mirror.isLive($0) }",
-        "replace": ""
+        "find": "        + (outbox.allTaken() + outbox.restoring()).filter { try !mirror.isLive($0) })",
+        "replace": "        + outbox.restoring().filter { try !mirror.isLive($0) })"
       }
     ],
     "tests": ["a file nobody has found is not said to be gone before its folder has a new number"]
@@ -11175,8 +11175,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "try !mirror.isLive(folder) && outbox.taken(folder) != nil",
-        "replace": "try mirror.item(folder) == nil && outbox.taken(folder) != nil"
+        "find": "try !mirror.isLive(folder) && isComing(folder)",
+        "replace": "try mirror.item(folder) == nil && isComing(folder)"
       }
     ],
     "tests": [
@@ -11188,8 +11188,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "outbox.allTaken().filter { try !mirror.isLive($0) }",
-        "replace": "outbox.allTaken().filter { try mirror.item($0) == nil }"
+        "find": "(outbox.allTaken() + outbox.restoring()).filter { try !mirror.isLive($0) }",
+        "replace": "(outbox.allTaken() + outbox.restoring()).filter { try mirror.item($0) == nil }"
       }
     ],
     "tests": [
@@ -11435,8 +11435,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "let roads = try ids.map { try road($0, mirror) }",
-        "replace": "let roads = try ids.map { try mirror.way($0) }"
+        "find": "try write(road: road(id, mirror))",
+        "replace": "try write(road: mirror.way(id))"
       }
     ],
     "tests": [
@@ -11530,7 +11530,7 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "try outbox.taken(folder) != nil || outbox.heir(of: folder, mirror) != folder",
+        "find": "try isComing(folder) || outbox.heir(of: folder, mirror) != folder",
         "replace": "try outbox.heir(of: folder, mirror) != folder"
       }
     ],
@@ -11541,11 +11541,74 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "try outbox.taken(folder) != nil || outbox.heir(of: folder, mirror) != folder",
-        "replace": "try outbox.taken(folder) != nil"
+        "find": "try isComing(folder) || outbox.heir(of: folder, mirror) != folder",
+        "replace": "try isComing(folder)"
       }
     ],
     "tests": ["what Soty has erased with its folder is looked for where the person has taken that"]
+  },
+  {
+    "rule": "A folder that was erased after its files says nothing about when they were",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "above[home...].map(mirror.seq)",
+        "replace": "above.map(mirror.seq)"
+      }
+    ],
+    "tests": ["what somebody deletes with a folder in one that is back is not looked for"]
+  },
+  {
+    "rule": "The files of a folder that the space is asked about are looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "(outbox.allTaken() + outbox.restoring())",
+        "replace": "outbox.allTaken()"
+      }
+    ],
+    "tests": [
+      "a folder that the person takes out of the trash keeps also what nobody has found in it yet"
+    ]
+  },
+  {
+    "rule": "A folder is not back while the space has not answered the question about it",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "!mirror.isLive(folder) && isComing(folder)",
+        "replace": "!mirror.isLive(folder) && outbox.taken(folder) != nil"
+      }
+    ],
+    "tests": [
+      "a folder that the person takes out of the trash keeps also what nobody has found in it yet"
+    ]
+  },
+  {
+    "rule": "While nobody has found anything in a folder, the request for a new one says that it was taken out of the trash",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "\n      || outbox.intent(Outbox.creation(\"lost:\\(folder)\")) != nil",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that the person takes out of the trash keeps also what nobody has found in it yet"
+    ]
+  },
+  {
+    "rule": "While nobody has found anything in a folder, the open question says that it was taken out of the trash",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": " || outbox.restoring(folder) != nil\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": [
+      "a folder that the person takes out of the trash keeps also what nobody has found in it yet"
+    ]
   },
   {
     "rule": "The news may answer a question of this Mac before the space does",
@@ -11585,8 +11648,30 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    if place == nil, !isErased { throw Trouble.waits }\n",
+        "find": "    if try place == nil && mirror.item(edit.id) != nil { throw Trouble.waits }\n",
         "replace": ""
+      }
+    ],
+    "tests": ["from one folder in the trash to another nothing comes back"]
+  },
+  {
+    "rule": "What is laid into the trash again while the space is asked about it stays there",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      guard try mirror.isLive(row.id) else { throw Trouble.unreachable }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what is laid into the trash again before the space has answered stays there"]
+  },
+  {
+    "rule": "For what Soty has erased the system is asked more than once whether it is out of the trash",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let place = try await place(of: parent)\n    if try place == nil && mirror",
+        "replace": "let place = await world.place(parent)\n    if try place == nil && mirror"
       }
     ],
     "tests": ["from one folder in the trash to another nothing comes back"]

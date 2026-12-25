@@ -309,13 +309,12 @@ final class SpaceFolder {
     }
   }
   /// From one folder in the trash of this Mac to another: that brings nothing back, and in the space it lies where it
-  /// lay. nil: it is out of there, or Soty has erased it and nobody can say so: rather than wait for a busy system for
-  /// ever it goes there anew.
+  /// lay. nil: it is out of there, or Soty has erased it and nobody can say so for a whole second: rather than wait for a
+  /// busy system for ever it goes there anew.
   private func staysInTrash(_ edit: Edit) async throws -> Reply? {
     guard edit.file == nil, let parent = edit.parent, try isInTrash(edit.id), try isInTrash(parent) else { return nil }
-    let isErased = try mirror.item(edit.id) == nil
-    let place = try await isErased ? world.place(parent) : place(of: parent)
-    if place == nil, !isErased { throw Trouble.waits }
+    let place = try await place(of: parent)
+    if try place == nil && mirror.item(edit.id) != nil { throw Trouble.waits }
     if place == nil || Self.isOutside(place) { return nil }
     guard let row = try shown(edit.id) else { throw Trouble.waits }
     return .item(row, fetch: false)
@@ -1103,8 +1102,10 @@ final class SpaceFolder {
       let change = try await deliver(intent)
       try await journal.absorb(change)
     } catch Ending.takeItem {
-      // The answer was lost, and before it was asked for again the news have said that it is back.
+      // The answer was lost, and before it was asked for again the news have said that it is back. Or the person has laid
+      // it into the trash again, and there it stays.
       try await journal.catchUp()
+      guard try mirror.isLive(row.id) else { throw Trouble.unreachable }
     }
     if row.kind == .folder { try looksAnew(in: row.id) }
     // Not before that: when it is cut off, the open question says that nobody has looked through the folder yet.

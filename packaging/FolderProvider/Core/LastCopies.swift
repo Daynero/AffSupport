@@ -226,8 +226,7 @@ extension Outbox {
   /// only where that lay before, and not under what number it has gone to the space since.
   func keepRoads(in mirror: Mirror) throws {
     let ids = try downloaded(in: Set(binned() + restoring() + allTaken()), mirror)
-    let roads = try ids.map { try road($0, mirror) }
-    try database.transaction { for road in roads { try write(road: road) } }
+    try database.transaction { for id in ids { try write(road: road(id, mirror)) } }
   }
   /// The files on this disk that lie in these folders, or lay there when Soty erased them.
   func downloaded(in folders: Set<String>, _ mirror: Mirror) throws -> Set<String> {
@@ -461,23 +460,29 @@ extension SpaceFolder {
       || road(id).dropFirst().contains { try outbox.heir(of: $0, mirror) != $0 || isNotBackYet($0) }
   }
   /// Soty has erased it when its folder was back already: somebody did not want this very file, or a folder in there with
-  /// all that was in it. Nobody has touched the folders since, or it could have been in the trash then. With a hole in
-  /// the list nobody can tell.
+  /// all that was in it, which goes after its files. Nobody has touched the folders that live since, or it could have
+  /// been in the trash then. With a hole in the list nobody can tell.
   private func wasDeletedThere(_ id: String) throws -> Bool {
     let above = try mirror.way(id).dropFirst()
     guard try mirror.isWhole, let home = try above.firstIndex(where: mirror.isLive),
       try !above[..<home].contains(where: isTakenOut)
     else { return false }
-    let last = try above.map(mirror.seq).max() ?? 0
+    let last = try above[home...].map(mirror.seq).max() ?? 0
     return try mirror.seq(of: id) > last
   }
   /// Soty has erased this folder, and here the person has taken it out of the trash.
   private func isTakenOut(_ folder: String) throws -> Bool {
-    try outbox.taken(folder) != nil || outbox.heir(of: folder, mirror) != folder
+    try isComing(folder) || outbox.heir(of: folder, mirror) != folder
+  }
+  /// The person has taken this folder out of the trash. Where to is written down for what was found in it. When nobody
+  /// has found anything there yet, only the open question to the space says so.
+  private func isComing(_ folder: String) throws -> Bool {
+    try outbox.taken(folder) != nil || outbox.restoring(folder) != nil
+      || outbox.intent(Outbox.creation("lost:\(folder)")) != nil
   }
   /// It is out of the trash of this Mac, and the space has neither brought it back nor made it anew yet.
   private func isNotBackYet(_ folder: String) throws -> Bool {
-    try !mirror.isLive(folder) && outbox.taken(folder) != nil && outbox.heir(of: folder, mirror) == folder
+    try !mirror.isLive(folder) && isComing(folder) && outbox.heir(of: folder, mirror) == folder
   }
   /// Its folder is in the trash, or not in the space yet. While that lasts nobody gives the file up, however long: when
   /// the folder is back, it is the last copy still.
@@ -581,7 +586,8 @@ extension SpaceFolder {
   /// Of a folder that has gone to the space anew, or is about to, nobody has found all files, perhaps.
   private func cameAnew() throws -> Set<String> {
     let anew = try Set(
-      outbox.goneAnew().filter { try mirror.item($0) == nil } + outbox.allTaken().filter { try !mirror.isLive($0) })
+      outbox.goneAnew().filter { try mirror.item($0) == nil }
+        + (outbox.allTaken() + outbox.restoring()).filter { try !mirror.isLive($0) })
     let inside = try anew.isEmpty ? [] : downloaded(in: anew)
     return try inside.union(outbox.sought()).filter { try mirror.item($0) == nil }
   }

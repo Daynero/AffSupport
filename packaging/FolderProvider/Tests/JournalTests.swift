@@ -72,6 +72,17 @@ func journalTests() {
       try same(try outbox.binned(), ["b"], "\(way)")
     }
   }
+  test("what was erased in a folder is looked for from the very answer that says the folder is back") { place in
+    // The system may ask about the file before it hears any news.
+    let mirror = try place.mirror([row("d", "folder", state: "trashed"), row("f", in: "d", state: "trashed")])
+    let outbox = try place.outbox()
+    try outbox.bin(try mirror.item("d")!, as: "d")
+    try outbox.setBase(of: "f", to: "v1")
+    try check(try mirror.apply(epoch: epoch, prev: 10, seq: 11, items: rows([gone("f", seq: 11)])) == .applied)
+    let server = FakeServer([{ _ in .ok(changesPage([row("d", "folder", seq: 12)], prev: 11, seq: 12)) }])
+    try await Journal(client: try place.client(server), mirror: mirror, outbox: outbox).catchUp()
+    try same(try outbox.seeks("f"), true)
+  }
   test("what an answer has in the trash has not arrived in its folder") { place in
     let mirror = try place.mirror([row("d", "folder"), row("a", in: "d"), row("b", in: "d")], cursor: 10)
     let outbox = try place.outbox()
