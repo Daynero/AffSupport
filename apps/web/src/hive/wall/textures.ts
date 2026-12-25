@@ -1,7 +1,7 @@
 import type { HiveCap, HiveCapId, HiveLang } from '../caps';
 import type { Ctx } from './scene-kit';
 import { REST, SCENES, quietScene } from './scenes';
-import { stillsSettled } from './stills';
+import { stillsReady, stillsSettled } from './stills';
 
 /** A feature's picture, or the quiet cell's. */
 type PictureId = HiveCapId | 'quiet';
@@ -16,6 +16,8 @@ export interface CellTexture {
   /** Side of the drawing in pixels, 0 until it is painted. */
   size: number;
   phase: number;
+  /** How many of its frames had come when it was painted. */
+  stills: number;
   lang: HiveLang | null;
   /** Whether it was last painted in motion: then it is painted once more at rest. */
   moving: boolean;
@@ -69,9 +71,9 @@ export function createTextures(
   let starved = 0;
   /** Some picture is at play, so a frame of it is uploaded anyway. */
   let playing = false;
-  /** A picture waits for its other size. */
+  /** A picture waits for its other size or for a late frame. */
   let waiting = false;
-  /** This frame belongs to that size: the picture at play skips a step. */
+  /** This frame belongs to that picture: the picture at play skips a step. */
   let yielding = false;
   const patience = () => (slack ? 1 : 5);
 
@@ -116,6 +118,7 @@ export function createTextures(
     });
     texture.size = size;
     texture.phase = phase;
+    texture.stills = id === 'quiet' ? 0 : stillsReady(id);
     texture.lang = lang;
   };
 
@@ -133,6 +136,7 @@ export function createTextures(
     planes: [newPlane(), newPlane()],
     size: 0,
     phase: REST,
+    stills: 0,
     lang: null,
     moving: false
   });
@@ -196,17 +200,22 @@ export function createTextures(
       // so that the motion does not break. Beside a picture at play it takes turns with it: a slow
       // machine has no time for two uploads in one frame.
       const turn = playing ? starved > patience() : slack || starved > 5;
-      const resize =
-        otherSize && (options.everyFrameComplete || (budget > 0 && (starting || turn)));
-      if (otherSize && !resize) waiting = true;
+      // A frame that came after the picture was painted: it waits for a turn like a new size, and
+      // beside a picture at play only for a frame that one has given up, so there is one upload.
+      const late = texture.size > 0 && id !== 'quiet' && stillsReady(id) > texture.stills;
+      const free = !late || !playing || starting || yielding;
+      const redo =
+        (otherSize || late) &&
+        (options.everyFrameComplete || (budget > 0 && (starting || (turn && free))));
+      if ((otherSize || late) && !redo) waiting = true;
       const skipped =
-        yielding && !resize && texture.size > 0 && texture.lang === lang && phase !== null;
+        yielding && !redo && texture.size > 0 && texture.lang === lang && phase !== null;
       const moved =
         !skipped &&
         Math.abs(texture.phase - nextPhase) > 1e-4 &&
         (phase !== null || texture.moving);
-      if (!texture.size || texture.lang !== lang || resize || moved) {
-        if (resize && texture.size) starved = 0;
+      if (!texture.size || texture.lang !== lang || redo || moved) {
+        if (redo && texture.size) starved = 0;
         upload(id, texture, otherSize ? wantedSize : texture.size, nextPhase, lang);
         texture.moving = phase !== null;
         budget--;

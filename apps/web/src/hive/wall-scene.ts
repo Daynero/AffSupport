@@ -216,9 +216,14 @@ export function createScene(options: SceneOptions): WallScene | null {
     const box = stage.getBoundingClientRect();
     return [event.clientX - box.left, event.clientY - box.top];
   };
-  /** The page's own words and buttons are not the wall. */
-  const onWords = (event: Event) =>
-    event.target instanceof Element && copy.contains(event.target) && event.target !== copy;
+  /**
+   * What stands over the wall is not the wall: the page's own words and the opened shows, whose
+   * presses come here too. `open` alone cannot tell: a jump right into the shows ends the drawing
+   * that would have set it.
+   */
+  const offWall = (event: Event) =>
+    event.target instanceof Element &&
+    ![stage, canvas, labels, copy].includes(event.target as HTMLElement);
 
   const move = (event: PointerEvent) => {
     if (event.pointerType === 'touch') return;
@@ -226,7 +231,7 @@ export function createScene(options: SceneOptions): WallScene | null {
     const point = at(event);
     aimX = (point[0] / width) * 2 - 1;
     aimY = (point[1] / height) * 2 - 1;
-    pointer = onWords(event) ? null : point;
+    pointer = offWall(event) ? null : point;
     if (dragging !== null) {
       const by = (point[0] - dragging) / DRAG_PX;
       drift -= by;
@@ -243,13 +248,13 @@ export function createScene(options: SceneOptions): WallScene | null {
   };
   const down = (event: PointerEvent) => {
     dragged = 0;
-    if (!open && event.pointerType !== 'touch' && !onWords(event)) dragging = at(event)[0];
+    if (!open && event.pointerType !== 'touch' && !offWall(event)) dragging = at(event)[0];
   };
   const up = () => {
     dragging = null;
   };
   const click = (event: MouseEvent) => {
-    if (open > 0 || dragged > MOVED || onWords(event)) return;
+    if (open > 0 || dragged > MOVED || offWall(event)) return;
     const [col, row] = wall.cellAt(...wall.pick(...at(event), 0.1));
     const cap = wall.capAt(col, row);
     if (!cap || !leads(cap.id)) return;

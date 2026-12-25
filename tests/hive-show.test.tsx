@@ -231,7 +231,7 @@ describe('the sections of a space', () => {
 
   it.each([
     [false, NEAR],
-    [true, '0px 0px 50%']
+    [true, '100% 0px 50%']
   ])('looks ahead for its sections by the page it is in (still: %s)', (still, margin) => {
     render(<HiveSpace sections={SPACE_SHOWS} still={still} />);
     const watching = Watcher.all.filter(watcher =>

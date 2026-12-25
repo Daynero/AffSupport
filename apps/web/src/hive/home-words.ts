@@ -6,7 +6,8 @@ const uk = {
   // The soft hyphen lets the long word break on a phone and is not seen anywhere else.
   title: 'Усе для медіа\u00adбаєра.',
   lead: 'Відео, ленди, каталоги й запуски в одному місці.',
-  appFor: 'Застосунок для Mac і Windows',
+  // No break after the conjunction: beside the button these words stand in two lines.
+  appFor: 'Застосунок для Mac і\u00a0Windows',
   onComputer: 'Soty працює на комп’ютері: Mac або Windows. Відкрийте посилання там.',
   /** After the number of features that cost nothing, by the form the number takes. */
   openOne: 'можливість безкоштовно',
@@ -33,7 +34,7 @@ export type HomeWords = typeof uk;
 const en: HomeWords = {
   title: 'Everything a media buyer needs.',
   lead: 'Videos, landings, catalogs and launches in one place.',
-  appFor: 'App for Mac and Windows',
+  appFor: 'App for Mac and\u00a0Windows',
   onComputer: 'Soty runs on a computer, Mac or Windows. Open the link there.',
   openOne: 'feature free',
   openFew: 'features free',

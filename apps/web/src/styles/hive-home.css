@@ -44,8 +44,24 @@
   pointer-events: none;
   content: '';
 }
+.is-home .public-nav-logo .soty-wordmark-img {
+  height: 32px;
+}
 .is-home .public-nav-links {
   justify-content: flex-start;
+}
+/* Two quiet words over the wall, not a box of their own. */
+.is-home .language-switch,
+.is-home .language-switch button.is-selected {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.is-home .language-switch button {
+  font-size: var(--hive-text-13);
+}
+.is-home .language-switch button.is-selected {
+  color: var(--color-neutral-text);
 }
 .is-home .public-nav-link:hover {
   background: none;
@@ -312,6 +328,10 @@
   font-size: var(--hive-text-18);
   font-weight: 620;
 }
+.is-home .ui-accordion-chevron svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
 .is-home .ui-accordion-panel p {
   padding: 0 60px 22px 24px;
   color: var(--hive-lead);
@@ -336,7 +356,13 @@
   max-width: none;
   height: 100%;
   opacity: 0.55;
-  mask: radial-gradient(46% 62% at 50% 50%, var(--color-black), transparent);
+  /* A ring: no line runs through the button and the words under it. */
+  mask: radial-gradient(
+    640px 300px at 50% 50%,
+    transparent 34%,
+    var(--color-black) 52%,
+    transparent
+  );
 }
 .hive-net path {
   fill: none;
@@ -389,6 +415,9 @@
     grid-template-areas: 'logo tools';
     gap: 12px;
     padding: 8px 18px;
+  }
+  .is-home .public-nav-logo .soty-wordmark-img {
+    height: 27px;
   }
   .is-home .public-nav-links,
   .public-site .hive-mini,

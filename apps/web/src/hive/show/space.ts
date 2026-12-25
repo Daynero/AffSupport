@@ -27,7 +27,7 @@ const NEAR = '200% 0px';
  * In a still page the sections start right under the first screen and the tools: looking that far
  * ahead would fetch them as the page opens.
  */
-const NEAR_STILL = '0px 0px 50%';
+const NEAR_STILL = '100% 0px 50%';
 /** A story runs only while its panel is in the middle of the screen. */
 const SEEN = '-22% 0px -22% 0px';
 

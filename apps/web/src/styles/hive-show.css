@@ -88,6 +88,8 @@
   position: absolute;
   inset: 0;
   padding: 0;
+  /* Not the hand of the cell it has opened from. */
+  cursor: auto;
   visibility: hidden;
 }
 .is-pinned .hs-wrap {

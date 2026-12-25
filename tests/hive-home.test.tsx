@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { existsSync } from 'node:fs';
 import React, { act } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -222,12 +223,12 @@ describe('what the home page fetches and when', () => {
       const { container } = render(<PublicHomePage />);
       await settle();
       const space = container.querySelector('#space')!;
-      expect(marginsAt(space)).toEqual(['0px 0px 50%']);
+      expect(marginsAt(space)).toEqual(['100% 0px 50%']);
       expect(container.querySelector('article')).toBeNull();
       see(space, true);
       await vi.waitFor(() => expect(container.querySelector('article')).not.toBeNull(), CHUNK);
       // And the block itself looks no further ahead for each of them.
-      expect(marginsAt(container.querySelector('article')!)).toEqual(['0px 0px 50%']);
+      expect(marginsAt(container.querySelector('article')!)).toEqual(['100% 0px 50%']);
     },
     30_000
   );
@@ -336,7 +337,10 @@ describe('the wall at rest', () => {
 describe('a page without its wall', () => {
   const isStill = (container: Element) => {
     expect(container.querySelector('.hive-hero.is-still')).not.toBeNull();
-    expect(container.querySelector('.hive-poster')?.getAttribute('src')).toBe('/home/poster.webp');
+    // The picture has words in it: each language has its own.
+    const poster = `/home/poster.${localStorage.getItem('language')}.webp`;
+    expect(container.querySelector('.hive-poster')?.getAttribute('src')).toBe(poster);
+    expect(existsSync(`apps/web/public${poster}`)).toBe(true);
     // The tools stand below the first screen and the bar's link still finds them.
     expect(container.querySelector('.hive-stage #tools')).toBeNull();
     expect(container.querySelectorAll('#tools')).toHaveLength(1);
@@ -352,6 +356,7 @@ describe('a page without its wall', () => {
   });
 
   it('stands still in a browser that cannot draw it', async () => {
+    localStorage.setItem('language', 'en');
     vi.stubGlobal('WebGL2RenderingContext', undefined);
     const { container } = render(<PublicHomePage />);
     await settle();

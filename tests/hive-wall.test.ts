@@ -253,6 +253,76 @@ describe('the pictures of the cells', () => {
     }
   });
 
+  it('paint a late one into its resting cells, once, with one upload in a frame', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.resetModules();
+      const fresh = await import('../apps/web/src/hive/wall/stills');
+      const { createTextures } = await import('../apps/web/src/hive/wall/textures');
+      const drawn = new Set<string>();
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+        this: HTMLCanvasElement
+      ) {
+        const context = recorder(drawn);
+        Object.defineProperty(context, 'canvas', { value: this, configurable: true });
+        return context as never;
+      } as never);
+      const arrive = new Map<string, () => void>();
+      Object.defineProperty(HTMLImageElement.prototype, 'decode', {
+        configurable: true,
+        value(this: HTMLImageElement) {
+          const name = this.src.replace(/^.*\/(\w+)\.webp$/, '$1');
+          return new Promise<void>(resolve => arrive.set(name, resolve));
+        }
+      });
+      let planes = 0;
+      const gl = new Proxy({} as WebGL2RenderingContext, {
+        get: (_, key) => (key === 'texImage2D' ? () => void planes++ : () => ({}))
+      });
+      const textures = createTextures(gl, {
+        lang: () => 'uk',
+        small: false,
+        everyFrameComplete: false
+      });
+      planes = 0;
+      /** One frame with `transcribe` at rest and `compress` at `phase` or at rest; its uploads. */
+      const frame = (phase: number | null = null) => {
+        const before = planes;
+        textures.beginFrame(performance.now(), 0.016, 1);
+        textures.want('compress', 100);
+        textures.want('transcribe', 100);
+        textures.plan(phase !== null);
+        textures.get('compress', phase);
+        textures.get('transcribe', null);
+        textures.endFrame();
+        return (planes - before) / 2;
+      };
+      const frames = (count: number, phase?: (i: number) => number) =>
+        Array.from({ length: count }, (_, i) => frame(phase?.(i) ?? null));
+      const total = (uploads: number[]) => uploads.reduce((sum, n) => sum + n, 0);
+
+      fresh.loadStills(HIVE_CAPS.filter(cap => ['compress', 'transcribe'].includes(cap.id)));
+      vi.advanceTimersByTime(4_000);
+      frames(10);
+      expect(textures.pending).toBe(0);
+      expect(drawn.size).toBe(0);
+
+      arrive.get('dune')!();
+      await Promise.resolve();
+      expect(total(frames(100))).toBe(1);
+      expect([...drawn]).toEqual(['dune']);
+
+      // Beside a picture at play the late one takes a frame that one gives up.
+      arrive.get('voice')!();
+      await Promise.resolve();
+      const playing = frames(20, i => 0.3 + i * 0.02);
+      expect(Math.max(...playing)).toBe(1);
+      expect(drawn.has('voice')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('has a file for every frame', () => {
     const missing = STILL_NAMES.filter(
       name => !existsSync(`apps/web/public/home/stills/${name}.webp`)

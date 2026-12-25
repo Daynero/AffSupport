@@ -75,7 +75,7 @@ function load(name: StillName): void {
   const timer = setTimeout(() => {
     still.state = 'failed';
   }, PATIENCE);
-  // A picture that comes after all is drawn all the same.
+  // A picture that comes after all is painted into its cells then: see `stillsReady`.
   const settle = (state: 'ready' | 'failed') => {
     clearTimeout(timer);
     still.state = state;
@@ -94,6 +94,13 @@ export function loadStills(caps: readonly HiveCap[]): void {
 /** Whether a picture can be drawn. A frame that failed does not hold the wall back. */
 export function stillsSettled(id: HiveCapId): boolean {
   return (STILLS_OF[id] ?? []).every(name => (stills.get(name)?.state ?? 'loading') !== 'loading');
+}
+
+/** How many of a feature's frames can be drawn now; a late one raises it after `stillsSettled`. */
+export function stillsReady(id: HiveCapId): number {
+  let ready = 0;
+  for (const name of STILLS_OF[id] ?? []) if (stills.get(name)?.state === 'ready') ready++;
+  return ready;
 }
 
 /** The frame itself, or nothing if it did not load: its place then stays dark. */

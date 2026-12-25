@@ -8,7 +8,10 @@ vi.mock('../apps/web/src/hive/wall/scenes', () => ({
   SCENES: new Proxy({}, { get: () => () => undefined }),
   quietScene: () => undefined
 }));
-vi.mock('../apps/web/src/hive/wall/stills', () => ({ stillsSettled: () => true }));
+vi.mock('../apps/web/src/hive/wall/stills', () => ({
+  stillsSettled: () => true,
+  stillsReady: () => 0
+}));
 
 describe('the sharpness of the wall', () => {
   /** Runs frames of one length, `own` ms of each on the main thread; returns the steps taken. */
