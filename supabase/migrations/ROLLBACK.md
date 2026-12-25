@@ -64,7 +64,9 @@ drop function if exists private.knowledge_place_progress(uuid, text);
 drop function if exists private.knowledge_watch(uuid, integer, integer);
 drop function if exists private.knowledge_place_row(uuid, text, integer);
 drop function if exists private.knowledge_videos_for(uuid);
+drop function if exists private.knowledge_place_settle(text);
 alter table public.knowledge_places drop column version;
+alter table public.knowledge_guide_progress drop column dismissed_by_person;
 ```
 
 What is lost: every video after a place's first, the titles, and who watched which video. The new

@@ -287,6 +287,7 @@ export type GeneratedDatabase = {
         Row: {
           completed_at: string | null;
           dismissed_at: string | null;
+          dismissed_by_person: boolean;
           opened_at: string | null;
           place: string;
           user_id: string;
@@ -296,6 +297,7 @@ export type GeneratedDatabase = {
         Insert: {
           completed_at?: string | null;
           dismissed_at?: string | null;
+          dismissed_by_person?: boolean;
           opened_at?: string | null;
           place: string;
           user_id: string;
@@ -304,6 +306,7 @@ export type GeneratedDatabase = {
         Update: {
           completed_at?: string | null;
           dismissed_at?: string | null;
+          dismissed_by_person?: boolean;
           opened_at?: string | null;
           place?: string;
           user_id?: string;
