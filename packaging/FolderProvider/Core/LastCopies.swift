@@ -223,6 +223,8 @@ extension SpaceFolder {
   func keepLastCopies(leaving folder: String) async throws {
     let known = try outbox.stays()
     let ids = try downloaded(in: [folder]).filter { (known[$0] ?? .over).isOpen }
+    // In the trash nobody may have found them for long. Here they are looked for as if for the first time.
+    absences.withLock { all in ids.forEach { all[$0] = nil } }
     try await each(ids.sorted(), see) { try note($0) }
   }
   /// Its content lies on this disk only after the answer that brings it, so nobody can look for it there yet.

@@ -2181,6 +2181,26 @@ private func vanishTests() {
       try same(desk.folder.nextLook, nil)
     }
   }
+  test("a file that nobody could find in the trash for long is looked for anew when its folder comes back") { _ in
+    let words = Phrases("en")
+    let desk = try await awayDesk(isLost: true)
+    let since = try desk.folder.anchor()!.text
+    // The pauses are as long as they get.
+    for _ in 0..<12 {
+      desk.clock.sleep(3601)
+      _ = try await desk.folder.changes(since: since, words)
+    }
+    try desk.putBackAll()
+    let places = desk.live
+    for id in ids(0..<3) { desk.live[id] = nil }
+    _ = try await desk.comesBack("d")
+    try same(try await desk.edit("f0", name: "z", home: "d"), .trouble(.waits), "the system would take it away")
+    try same(try await desk.folder.changes(since: since, words)?.gone.filter(ids(0..<3).contains), [])
+    desk.clock.sleep(11)
+    desk.live = places
+    _ = try await desk.folder.changes(since: since, words)
+    try same(try desk.folder.owed(), Set(ids(0..<3)))
+  }
   test("a folder that somebody else has erased does not come back with what is written in it") { _ in
     let desk = try await Desk(try Place(), [row("d", "folder"), row("f0", in: "d")] + files(9, prefix: "h"))
     try desk.folder.outbox.setBase(of: "f0", to: "v1")
