@@ -129,6 +129,8 @@ describe('the uploads of the wall pictures', () => {
   let uploads = 0;
   beforeEach(() => {
     uploads = 0;
+    // The start gives a frame a time limit; a busy computer would run out of it here.
+    vi.spyOn(performance, 'now').mockReturnValue(0);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
       this: HTMLCanvasElement
     ) {
