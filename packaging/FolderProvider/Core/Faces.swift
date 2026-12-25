@@ -253,12 +253,15 @@ extension SpaceFolder {
       throw Journal.OtherHistory(epoch: epoch)
     }
     if let since = Anchor(text) { try forgetTaken(since) }
-    let end = world.clock().addingTimeInterval(Self.birth)
+    var end: Date?
     var news: News?
     while true {
       try await keepLastCopies()
       let back = try await comingBack(since: Anchor(text)?.pins ?? 0)
-      let isPatient = world.clock() < end
+      // The look itself may take longer than that.
+      let now = world.clock()
+      let isPatient = now < end ?? .distantFuture
+      end = end ?? now.addingTimeInterval(Self.birth)
       news = try self.news(since: text, phrases, but: back, isPatient: isPatient)
       guard isPatient, let news, news.isMore, news.next.seq == Anchor(text)?.seq else { break }
       try await world.sleep(Self.look)
@@ -268,15 +271,19 @@ extension SpaceFolder {
   }
 
   /// Something that has no number yet which the system knows. A file is known by its content: the space may call it
-  /// otherwise, and lay it elsewhere. `but`: the one it was written into, which the system knows.
+  /// otherwise, and lay it elsewhere. `but`: the one it was written into. The system knows that one, and is not to take
+  /// it away meanwhile.
   enum Birth {
     case folder(String)
     case file(String, but: String? = nil)
 
-    func isOf(_ row: SpaceItem) -> Bool {
-      switch self {
-      case .folder(let name): return row.kind == .folder && ItemName.key(row.name) == name
-      case .file(let content, let known): return row.contentV == content && row.id != known
+    func isOf(_ row: SpaceRow) -> Bool {
+      switch (self, row) {
+      case (.folder(let name), .item(let item)): return item.kind == .folder && ItemName.key(item.name) == name
+      case (.file(_, let known), .gone(let id, _)): return id == known
+      case (.file(let content, let known), .item(let item)):
+        return item.id == known ? item.state == .trashed : item.contentV == content
+      default: return false
       }
     }
   }
@@ -299,8 +306,7 @@ extension SpaceFolder {
     births.withLock { $0[call, default: []].append(birth) }
   }
   private func isBeingBorn(_ row: SpaceRow) -> Bool {
-    guard case .item(let item) = row else { return false }
-    return births.withLock { $0.values.contains { $0.contains { $0.isOf(item) } } }
+    births.withLock { $0.values.contains { $0.contains { $0.isOf(row) } } }
   }
 
   struct Taken {

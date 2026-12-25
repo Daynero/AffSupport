@@ -10312,12 +10312,49 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "row.contentV == content && row.id != known",
-        "replace": "row.contentV == content"
+        "find": "item.id == known ? item.state == .trashed : item.contentV == content",
+        "replace": "item.contentV == content"
       }
     ],
     "tests": [
       "the news end before what a call has made, until the system has its answer or two seconds are over"
     ]
+  },
+  {
+    "rule": "What was written into a file that is gone is not taken away before its answer",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "return id == known\n",
+        "replace": "return false\n"
+      }
+    ],
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
+  },
+  {
+    "rule": "Nor when somebody else has thrown that file away",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "item.id == known ? item.state == .trashed :",
+        "replace": "item.id == known ? false :"
+      }
+    ],
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
+  },
+  {
+    "rule": "A slow look on this disk does not use up the time that the news wait",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    var end: Date?\n    var news: News?\n",
+        "replace": "    var end: Date? = world.clock().addingTimeInterval(Self.birth)\n    var news: News?\n"
+      }
+    ],
+    "tests": ["a look on this disk that takes long does not use up the time that the news wait"]
   }
 ]

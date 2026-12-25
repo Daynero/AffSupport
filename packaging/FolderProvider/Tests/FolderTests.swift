@@ -1594,15 +1594,16 @@ private func vanishTests() {
   test("the news end before what a call has made, until the system has its answer or two seconds are over") { _ in
     let words = Phrases("en")
     // What comes back with its content, what comes back without it, a new folder, what is written into a file that is
-    // gone from the space, what is written into one that is not, and what nobody has asked for.
-    for way in 0..<6 {
+    // gone from the space, what is written into one that is not, what is written into one that somebody else has thrown
+    // away, and what nobody has asked for.
+    for way in 0..<7 {
       let desk: Desk
       switch way {
       case 1:
         let (erased, mine) = try await erasedDesk()
         erased.space.erased = [mine: 4]
         desk = erased
-      case 3, 4:
+      case 3, 4, 5:
         desk = try await Desk(try Place(), files(9) + files(9, prefix: "h"))
         try desk.folder.outbox.setBase(of: "f0", to: "v1")
       default: desk = try await leftDesk(in: "e").0
@@ -1614,7 +1615,7 @@ private func vanishTests() {
       var looks = 0
       desk.meanwhile = { looks += 1 }
       var made: String?
-      var told: [(ids: [String], looks: Int, isMore: Bool)] = []
+      var told: [(ids: [String], gone: [String], looks: Int, isMore: Bool)] = []
       await desk.folder.answering {
         do {
           desk.space.change(other, ["name": "before"])
@@ -1626,6 +1627,9 @@ private func vanishTests() {
             desk.space.erase("f0")
             made = try shown(try await desk.edit("f0", file: desk.file("new"), base: "v1")).id
           case 4: made = try shown(try await desk.edit("f0", file: desk.file("new"), base: "v1")).id
+          case 5:
+            desk.space.change("f0", ["state": "trashed"])
+            made = try shown(try await desk.edit("f0", file: desk.file("new"), base: "v1")).id
           default:
             made = "h0"
             desk.space.change("h0", ["name": "h 0"])
@@ -1634,7 +1638,7 @@ private func vanishTests() {
           var last = since
           for _ in 0..<2 {
             guard let news = try await desk.folder.changes(since: last, words) else { return }
-            told.append((news.changed.map(\.item.id), looks, news.isMore))
+            told.append((news.changed.map(\.item.id), news.gone, looks, news.isMore))
             last = news.next.text
           }
         } catch { print("\(way): \(error)") }
@@ -1643,7 +1647,8 @@ private func vanishTests() {
       try check((way == 4) == (made == "f0"), "\(way): a new number, or the one it had")
       try check(told[0].ids.contains(other), "\(way): what comes before it is told at once")
       try same(told[0].looks, 0, "\(way)")
-      let isNew = way < 4
+      let isNew = ![4, 6].contains(way)
+      try same(told[0].gone, [], "\(way): nor is the one it was written into taken away before")
       try same(told[0].ids.contains(made), !isNew, "\(way): not before its answer")
       try same(told[0].isMore, isNew, "\(way): the system asks on")
       try same(told[1].ids.contains(made), isNew, "\(way): a long call holds nothing back for ever")
@@ -1652,7 +1657,29 @@ private func vanishTests() {
       let after = try await desk.folder.changes(since: since, words)
       try same(after?.changed.filter { [made, other].contains($0.item.id) }.count, 2, "\(way)")
       try same([looks, after?.isMore == false ? 0 : 1], [0, 0], "\(way): the system has the answer")
+      try same(after?.gone.contains("f0"), [3, 5].contains(way), "\(way)")
     }
+  }
+  test("a look on this disk that takes long does not use up the time that the news wait") { _ in
+    let (desk, _) = try await leftDesk(in: "e")
+    let clock = desk.clock
+    // Nobody could find this one when it was thrown away, and it is looked for once more.
+    try desk.folder.outbox.setBase(of: "h0", to: "v1")
+    try await desk.throwAway("h0")
+    let since = try desk.folder.anchor()!.text
+    var looks = 0
+    var sought = 0
+    await desk.folder.answering {
+      _ = try? await desk.edit("f0", home: "e")
+      clock.now = desk.folder.nextLook ?? clock.now
+      sought = desk.sought.count
+      desk.seeks = { _ in clock.now.addTimeInterval(3) }
+      desk.meanwhile = { looks += 1 }
+      _ = try? await desk.folder.changes(since: since, Phrases("en"))
+      desk.meanwhile = {}
+    }
+    try same(desk.sought.dropFirst(sought).filter { $0 == "h0" }.count, 1, "it was looked for")
+    try same(looks, 8, "two seconds after a look that has taken three")
   }
   test("news that wait for an answer go as soon as it is there") { _ in
     let (desk, before) = try await leftDesk(in: "e")
