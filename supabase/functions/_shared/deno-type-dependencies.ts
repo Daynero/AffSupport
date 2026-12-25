@@ -41,12 +41,15 @@ import '../../../packages/shared/dist/team/restitch.d.ts';
 import '../../../packages/shared/dist/team/catalog-video-set.d.ts';
 // Auto-inserts: the folder plan.
 import '../../../packages/shared/dist/inserts.d.ts';
+import '../../../packages/shared/dist/inserts-captions.d.ts';
 import '../../../packages/shared/dist/inserts-ask.d.ts';
 import '../../../packages/shared/dist/clip-looks.d.ts';
 // 086/088: the shared tail video pool and its ready copies; the re-insert search question.
 import '../../../packages/shared/dist/team/tail-pool.d.ts';
 import '../../../packages/shared/dist/team/tail-copies.d.ts';
 import '../../../packages/shared/dist/reinsert-ask.d.ts';
+// The Studio's shadow subtitles: the question and its price.
+import '../../../packages/shared/dist/studio-shadow.d.ts';
 // 097: the landing editor's questions and the model they are about.
 import '../../../packages/shared/dist/landing-editor/types.d.ts';
 import '../../../packages/shared/dist/landing-editor/template.d.ts';

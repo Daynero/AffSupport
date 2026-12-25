@@ -7,6 +7,7 @@ export type StudioAction =
   | 'plan'
   | 'find'
   | 'looks'
+  | 'translate'
   | 'space'
   | 'local'
   | 'draft'

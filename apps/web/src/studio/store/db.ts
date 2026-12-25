@@ -1,5 +1,5 @@
 /**
- * The Studio's own storage in this browser: one IndexedDB database with a store per kind of
+ * The Studio's own storage in this browser: IndexedDB with a store per kind of
  * thing. The projects live here, with what was read about their files, and so do the sound
  * peaks, which cost a whole file to make and a few kilobytes to keep.
  *
@@ -8,11 +8,20 @@
  * project says it was not saved. `replaceStudioDatabase` lets a test put a memory one in its place.
  */
 
-export type StudioStore = 'projects' | 'peaks';
+export type StudioStore = 'projects' | 'peaks' | 'translations';
 
-const DATABASE = 'soty-studio';
 const VERSION = 1;
-const STORES: readonly StudioStore[] = ['projects', 'peaks'];
+/**
+ * A new kind of thing gets a database of its own: a store added to an old one raises its version,
+ * and the page before this one, put back by a rollback, could not open the projects any more.
+ */
+const DATABASES: Readonly<Record<StudioStore, string>> = {
+  projects: 'soty-studio',
+  peaks: 'soty-studio',
+  translations: 'soty-studio-speech'
+};
+const storesOf = (name: string) =>
+  (Object.keys(DATABASES) as StudioStore[]).filter(store => DATABASES[store] === name);
 
 export interface StudioDatabase {
   get<T>(store: StudioStore, key: string): Promise<T | undefined>;
@@ -46,42 +55,46 @@ const finished = (transaction: IDBTransaction): Promise<void> =>
   });
 
 class BrowserStudioDatabase implements StudioDatabase {
-  #opening: Promise<IDBDatabase> | null = null;
+  readonly #opening = new Map<string, Promise<IDBDatabase>>();
 
-  #open(): Promise<IDBDatabase> {
-    this.#opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+  #open(store: StudioStore): Promise<IDBDatabase> {
+    const name = DATABASES[store];
+    const known = this.#opening.get(name);
+    if (known) return known;
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
       if (typeof indexedDB === 'undefined') return reject(new Error('STUDIO_STORAGE'));
-      const request = indexedDB.open(DATABASE, VERSION);
+      const request = indexedDB.open(name, VERSION);
       request.onupgradeneeded = () => {
-        for (const store of STORES)
-          if (!request.result.objectStoreNames.contains(store))
-            request.result.createObjectStore(store);
+        for (const own of storesOf(name))
+          if (!request.result.objectStoreNames.contains(own))
+            request.result.createObjectStore(own);
       };
       request.onsuccess = () => {
         const database = request.result;
         // Another tab wants a newer version: let it, and open again when asked next.
         database.onversionchange = () => {
           database.close();
-          this.#opening = null;
+          this.#opening.delete(name);
         };
         resolve(database);
       };
       request.onerror = () => reject(request.error ?? new Error('STUDIO_STORAGE'));
       request.onblocked = () => reject(new Error('STUDIO_STORAGE'));
     }).catch(error => {
-      this.#opening = null;
+      this.#opening.delete(name);
       throw error;
     });
-    return this.#opening;
+    this.#opening.set(name, opening);
+    return opening;
   }
 
   async get<T>(store: StudioStore, key: string): Promise<T | undefined> {
-    const database = await this.#open();
+    const database = await this.#open(store);
     return (await answer(database.transaction(store).objectStore(store).get(key))) as T | undefined;
   }
 
   async list<T>(store: StudioStore, prefix: string): Promise<T[]> {
-    const database = await this.#open();
+    const database = await this.#open(store);
     const range = IDBKeyRange.bound(prefix, `${prefix}￿`);
     return (await answer(database.transaction(store).objectStore(store).getAll(range))) as T[];
   }
@@ -91,7 +104,7 @@ class BrowserStudioDatabase implements StudioDatabase {
     key: string,
     change: (current: T | undefined) => T | null | undefined
   ): Promise<T | null | undefined> {
-    const database = await this.#open();
+    const database = await this.#open(store);
     const transaction = database.transaction(store, 'readwrite');
     const done = finished(transaction);
     const records = transaction.objectStore(store);
@@ -103,7 +116,7 @@ class BrowserStudioDatabase implements StudioDatabase {
   }
 
   async delete(store: StudioStore, key: string): Promise<void> {
-    const database = await this.#open();
+    const database = await this.#open(store);
     const transaction = database.transaction(store, 'readwrite');
     const done = finished(transaction);
     transaction.objectStore(store).delete(key);

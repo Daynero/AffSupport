@@ -16,6 +16,8 @@ import {
   type ClaudeClient,
   type ClaudeEffort,
   type ClaudeModel,
+  type ClaudeRequest,
+  type StructuredOutcome,
   type UsageRecord
 } from '../_shared/claude.ts';
 
@@ -28,10 +30,10 @@ export const ESCALATION: { model: ClaudeModel; effort: ClaudeEffort } = {
   effort: 'low'
 };
 const CONCURRENCY = 3;
-const MAX_TOKENS = 16_000;
+export const MAX_TOKENS = 16_000;
 export const TRANSLATION_BUDGET_MS = 240_000;
 
-const SCHEMA = {
+export const SCHEMA = {
   type: 'object',
   properties: { translations: { type: 'array', items: { type: 'string' } } },
   required: ['translations'],
@@ -115,34 +117,49 @@ class Stop extends Error {
   }
 }
 
-export async function translateTranscript(input: TranslateInput): Promise<TranslationResult> {
+/** What is asked of the model, chunk by chunk. */
+export interface TranslateUnitsInput {
+  /** One recorded call. */
+  ask: (request: ClaudeRequest) => Promise<StructuredOutcome>;
+  /** Whole sentences: all of them are the context of each call. */
+  texts: readonly string[];
+  /** Which of them to translate, cut into calls. */
+  chunks: readonly TranslationChunk[];
+  sourceLanguage: string | null;
+  targetLanguage: string;
+  /** Aborted here when a chunk cannot be translated: the rest would be paid for and thrown away. */
+  controller: AbortController;
+  onProgress?: (completed: number) => Promise<void>;
+  now?: () => number;
+}
+
+/** The translation of every sentence of `chunks`; null for the others. */
+export async function translateUnits(
+  input: TranslateUnitsInput
+): Promise<
+  | { ok: true; segments: (string | null)[]; model: ClaudeModel }
+  | { ok: false; code: TranslationFailureCode }
+> {
   const now = input.now ?? Date.now;
   const deadline = now() + TRANSLATION_BUDGET_MS;
-  const controller = new AbortController();
+  const { controller, texts } = input;
   const budget = setTimeout(() => controller.abort(), TRANSLATION_BUDGET_MS);
-  input.signal?.addEventListener('abort', () => controller.abort(), { once: true });
   const system = systemPrompt(input.targetLanguage);
-  // Whole sentences, not the recognizer's breath-length pieces (see groupTranslationUnits).
-  const texts = groupTranslationUnits(input.segments).map(unit => unit.text);
   const output: (string | null)[] = texts.map(() => null);
   let usedModel: ClaudeModel = PRIMARY.model;
-  let completed = output.filter(value => value === '').length;
+  let completed = 0;
 
   const runChunk = async (chunk: TranslationChunk, depth: number): Promise<void> => {
     const expected = chunk.end - chunk.start;
     const ask = (tier: { model: ClaudeModel; effort: ClaudeEffort }) =>
-      callStructured(
-        input.client,
-        {
-          model: tier.model,
-          effort: tier.effort,
-          system,
-          user: userPrompt(texts, chunk, input.sourceLanguage),
-          schema: SCHEMA,
-          maxTokens: MAX_TOKENS
-        },
-        { signal: controller.signal, record: input.record, now }
-      );
+      input.ask({
+        model: tier.model,
+        effort: tier.effort,
+        system,
+        user: userPrompt(texts, chunk, input.sourceLanguage),
+        schema: SCHEMA,
+        maxTokens: MAX_TOKENS
+      });
     let outcome = await ask(PRIMARY);
     let tier = PRIMARY;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -153,10 +170,10 @@ export async function translateTranscript(input: TranslateInput): Promise<Transl
           lines.forEach((line, index) => {
             const at = chunk.start + index;
             if (output[at] === null) completed += 1;
-            output[at] = output[at] === '' ? '' : line;
+            output[at] = line;
           });
           if (tier.model !== PRIMARY.model) usedModel = tier.model;
-          await input.onProgress(completed);
+          await input.onProgress?.(completed);
           return;
         }
         if (attempt === 0) {
@@ -197,7 +214,7 @@ export async function translateTranscript(input: TranslateInput): Promise<Transl
     throw new Stop('TRANSLATION_FAILED');
   };
 
-  const pending = chunkTranslationSegments(texts, input.chunkUnits);
+  const pending = [...input.chunks];
   let failure: TranslationFailureCode | null = null;
   const worker = async () => {
     while (pending.length > 0 && failure === null) {
@@ -216,6 +233,31 @@ export async function translateTranscript(input: TranslateInput): Promise<Transl
     clearTimeout(budget);
   }
   if (failure) return { ok: false, code: failure };
-  if (output.some(value => value === null)) return { ok: false, code: 'TRANSLATION_FAILED' };
-  return { ok: true, segments: output as string[], model: usedModel };
+  return { ok: true, segments: output, model: usedModel };
+}
+
+export async function translateTranscript(input: TranslateInput): Promise<TranslationResult> {
+  const controller = new AbortController();
+  input.signal?.addEventListener('abort', () => controller.abort(), { once: true });
+  // Whole sentences, not the recognizer's breath-length pieces (see groupTranslationUnits).
+  const texts = groupTranslationUnits(input.segments).map(unit => unit.text);
+  const result = await translateUnits({
+    ask: request =>
+      callStructured(input.client, request, {
+        signal: controller.signal,
+        record: input.record,
+        now: input.now ?? Date.now
+      }),
+    texts,
+    chunks: chunkTranslationSegments(texts, input.chunkUnits),
+    sourceLanguage: input.sourceLanguage,
+    targetLanguage: input.targetLanguage,
+    controller,
+    onProgress: input.onProgress,
+    now: input.now
+  });
+  if (!result.ok) return result;
+  if (result.segments.some(value => value === null))
+    return { ok: false, code: 'TRANSLATION_FAILED' };
+  return { ok: true, segments: result.segments as string[], model: result.model };
 }
