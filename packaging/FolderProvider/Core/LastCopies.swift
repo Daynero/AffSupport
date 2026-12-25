@@ -16,7 +16,8 @@ extension Outbox {
   /// Folders the space has no more, and the system has not heard it: a last copy lay in them.
   static let unsaidTable = "create table if not exists unsaid(item text primary key) without rowid"
 
-  /// Kept files that the person has taken elsewhere, with the folder they lie in now. The space has not heard of it.
+  /// Kept files, and folders with such files, that the person has taken elsewhere, with the folder they lie in now. The
+  /// space has not heard of it.
   static let takenTable = "create table if not exists taken(item text primary key, folder text not null) without rowid"
 
   enum Stay: Int {
@@ -263,26 +264,31 @@ extension SpaceFolder {
   }
   /// By itself or with a folder, in that of this Mac.
   func isInTrash(_ id: String) throws -> Bool {
-    try road(id).contains { try outbox.nameInBin($0) != nil && (!mirror.isLive($0) || outbox.isLeaving($0)) }
+    try road(id).contains {
+      // Its name there stays until the space has heard that the person took it out.
+      try outbox.nameInBin($0) != nil && outbox.taken($0) == nil && (!mirror.isLive($0) || outbox.isLeaving($0))
+    }
   }
   /// It lay in the trash of this Mac and does so no more: it is back with its folder, or was taken out of that. The space
   /// does not have it in any folder that lives, and the news would not say where it is. When Soty has erased it, it is to
   /// go there as a new file, whatever has become of its folder meanwhile.
   func isLeftBehind(_ id: String) throws -> Bool {
-    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !outbox.isBehind(id),
-      try !isInTrash(id)
-    else { return false }
+    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }
     // What was thrown away by itself has come back by itself, and then the news name it.
-    return try outbox.taken(id) != nil || mirror.item(id) == nil && outbox.kept(id)?.state == .active
+    return try outbox.taken(id) != nil || mirror.item(id) == nil && (outbox.kept(id)?.state == .active || outbox.isBehind(id))
   }
   /// The system says so before the space has heard of it, and with no connection that takes long.
   func take(_ id: String, to folder: String) throws {
-    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true else { return }
-    if try isLeftBehind(id) { try letGo(above: id) }
+    guard try !mirror.isLive(id) else { return }
+    let held = try outbox.stay(of: id)?.stay.isKept == true ? [id] : outbox.kept(in: id)
+    if held.isEmpty { return }
+    if try held.contains(where: isLeftBehind) { try letGo(above: id) }
     try outbox.take(id, along: road(folder))
   }
   /// The space has it in a folder that lives.
   func arrived(_ id: String) throws {
+    // With a hole in the list it only seems so.
+    guard try mirror.isWhole else { return }
     try outbox.leave(taken: id)
     guard try outbox.stay(of: id)?.stay.isKept == true, try !isLastCopy(id) else { return }
     try outbox.database.transaction { try outbox.write(id, .over, next: try outbox.pins() + 1) }
@@ -290,7 +296,7 @@ extension SpaceFolder {
   /// The folders above it have no more to wait for it. Their numbers are past, nothing else would name them, and they
   /// would lie there empty. The system is to ask.
   func letGo(above id: String) throws {
-    let folders = try road(id).dropFirst().prefix { try !mirror.isLive($0) }
+    let folders = try road(id).dropFirst().prefix { try !mirror.isLive($0) }.filter { try !isInTrash($0) }
     for folder in folders { try outbox.leave(unsaid: folder) }
     if !folders.isEmpty { try wakes(world.clock()) }
   }
@@ -305,12 +311,16 @@ extension SpaceFolder {
   /// The person empties the trash of this folder, and what lay in it is nowhere then. But they may have taken a file out
   /// of it before, and the space has not heard of that: only the disk knows.
   func forgetCopies(in folder: String) async throws {
-    let ids = try outbox.kept(in: folder).filter { try !mirror.isLive($0) && !outbox.isBehind($0) }
-    if ids.isEmpty { return }
+    let ids = try outbox.kept(in: folder).filter { try !mirror.isLive($0) }
     var outside: [String: URL] = [:]
     try await each(ids, world.place) { seen in
       for (id, place) in seen {
-        if Self.isOutside(place) { outside[id] = place } else { try outbox.forget(copy: id) }
+        if Self.isOutside(place) {
+          outside[id] = place
+        } else {
+          try outbox.catchesUp(id)
+          try outbox.forget(copy: id)
+        }
       }
     }
     for (id, place) in outside {
@@ -349,14 +359,19 @@ extension SpaceFolder {
 
   /// The row and every folder it lay in, also when a new list has come since they were erased.
   func road(_ id: String) throws -> [String] {
-    var places = [id]
-    if let folder = try outbox.taken(id), try !mirror.isLive(id) {
-      places += try mirror.way(folder)
-    } else {
-      places = try mirror.way(id)
-    }
-    while places.count < Mirror.deepest, let next = try outbox.folder(of: places.last!) {
-      places += try mirror.way(next)
+    var places: [String] = []
+    var next: String? = id
+    while let start = next, places.count < Mirror.deepest {
+      next = nil
+      for place in try mirror.way(start) {
+        places.append(place)
+        // The space knows only where it lay before.
+        if let folder = try outbox.taken(place), try !mirror.isLive(place) {
+          next = folder
+          break
+        }
+      }
+      if next == nil { next = try outbox.folder(of: places.last!) }
     }
     return places
   }

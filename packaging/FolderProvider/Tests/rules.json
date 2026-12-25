@@ -4128,8 +4128,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "try road(id).contains { try outbox.nameInBin($0)",
-        "replace": "try [id].contains { try outbox.nameInBin($0)"
+        "find": "    try road(id).contains {\n      // Its name",
+        "replace": "    try [id].contains {\n      // Its name"
       }
     ],
     "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
@@ -8519,8 +8519,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "while places.count < Mirror.deepest, let next = try outbox.folder(of: places.last!) {",
-        "replace": "while places.isEmpty, let next = try outbox.folder(of: places.last!) {"
+        "find": "      if next == nil { next = try outbox.folder(of: places.last!) }\n",
+        "replace": ""
       }
     ],
     "tests": ["a new list of the space takes nothing out of the trash of this Mac"]
@@ -9305,8 +9305,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "      try !isInTrash(id)\n    else { return false }",
-        "replace": "      id != \"\"\n    else { return false }"
+        "find": "    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }",
+        "replace": "    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true else { return false }"
       }
     ],
     "tests": [
@@ -9329,7 +9329,7 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "return try outbox.taken(id) != nil || mirror.item(id) == nil && outbox.kept(id)?.state == .active",
+        "find": "return try outbox.taken(id) != nil || mirror.item(id) == nil && (outbox.kept(id)?.state == .active || outbox.isBehind(id))",
         "replace": "return try outbox.taken(id) != nil || mirror.item(id) == nil"
       }
     ],
@@ -9436,8 +9436,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "    guard try mirror.isWhole else { return }\n",
-        "replace": ""
+        "find": "    guard try mirror.isWhole else { return }\n    let over",
+        "replace": "    let over"
       }
     ],
     "tests": ["a list with a hole in it does not say that the space has a file again"]
@@ -9458,8 +9458,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !outbox.isBehind(id),",
-        "replace": "    guard try road(id).dropFirst().contains(where: { try mirror.item($0) != nil }), try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !outbox.isBehind(id),"
+        "find": "    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }",
+        "replace": "    guard try road(id).dropFirst().contains(where: { try mirror.item($0) != nil }), try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }"
       }
     ],
     "tests": ["a file is left behind also when nothing is left above it but the space itself"]
@@ -9469,8 +9469,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "if Self.isOutside(place) { outside[id] = place } else {",
-        "replace": "if Self.isOutside(place), id == \"\" { outside[id] = place } else {"
+        "find": "if Self.isOutside(place) {\n          outside[id] = place",
+        "replace": "if Self.isOutside(place), id == \"\" {\n          outside[id] = place"
       }
     ],
     "tests": ["what was taken out of the trash is not forgotten when that is emptied"]
@@ -9480,8 +9480,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "let ids = try outbox.kept(in: folder).filter { try !mirror.isLive($0) &&",
-        "replace": "let ids = try outbox.kept(in: folder).filter { try mirror.item($0) == nil &&"
+        "find": "let ids = try outbox.kept(in: folder).filter { try !mirror.isLive($0) }",
+        "replace": "let ids = try outbox.kept(in: folder).filter { try mirror.item($0) == nil }"
       }
     ],
     "tests": ["nor of one that Soty erases after the trash of this Mac was emptied"]
@@ -9563,8 +9563,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "return try outbox.taken(id) != nil || mirror.item(id) == nil && outbox.kept(id)?.state == .active",
-        "replace": "return try mirror.item(id) == nil && outbox.kept(id)?.state == .active"
+        "find": "return try outbox.taken(id) != nil || mirror.item(id) == nil && (outbox.kept(id)?.state == .active || outbox.isBehind(id))",
+        "replace": "return try mirror.item(id) == nil && (outbox.kept(id)?.state == .active || outbox.isBehind(id))"
       }
     ],
     "tests": ["what was taken out of the trash is kept until the space has it in another folder"]
@@ -9596,8 +9596,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "if let folder = try outbox.taken(id), try !mirror.isLive(id) {",
-        "replace": "if let folder = try outbox.taken(id), folder.isEmpty {"
+        "find": "if let folder = try outbox.taken(place), try !mirror.isLive(place) {",
+        "replace": "if let folder = try outbox.taken(place), folder.isEmpty {"
       }
     ],
     "tests": ["what was taken out of the trash is kept until the space has it in another folder"]
@@ -9634,5 +9634,82 @@
       }
     ],
     "tests": ["a folder that waited for a last copy is named also when that goes with the trash"]
+  },
+  {
+    "rule": "with a hole in the list nothing has arrived for certain",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    guard try mirror.isWhole else { return }\n    try outbox.leave(taken: id)",
+        "replace": "    try outbox.leave(taken: id)"
+      }
+    ],
+    "tests": ["nor does a change that nobody asks the space about say so while the list has a hole"]
+  },
+  {
+    "rule": "its old name in the trash does not say that it lies there",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "nameInBin($0) != nil && outbox.taken($0) == nil &&",
+        "replace": "nameInBin($0) != nil &&"
+      }
+    ],
+    "tests": ["the folder is held that a last copy was moved to, by itself or in its own folder"]
+  },
+  {
+    "rule": "a folder is taken along with what is kept in it",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": " ? [id] : outbox.kept(in: id)",
+        "replace": " ? [id] : []"
+      }
+    ],
+    "tests": ["the folder is held that a last copy was moved to, by itself or in its own folder"]
+  },
+  {
+    "rule": "what is thrown away once more is taken nowhere",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "    try leave(taken: row.id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the folder is held that a last copy was moved to, by itself or in its own folder"]
+  },
+  {
+    "rule": "what the space has refused is left behind as well",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "(outbox.kept(id)?.state == .active || outbox.isBehind(id))",
+        "replace": "outbox.kept(id)?.state == .active && !outbox.isBehind(id)"
+      }
+    ],
+    "tests": ["what the space has refused and then erased is not gone when its folder is back"]
+  },
+  {
+    "rule": "nothing is behind that went with the trash",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "          try outbox.catchesUp(id)\n          try outbox.forget(copy: id)",
+        "replace": "          try outbox.forget(copy: id)"
+      }
+    ],
+    "tests": ["what the space has refused and then erased is not gone when its folder is back"]
+  },
+  {
+    "rule": "also when nothing was left in the emptied one",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    try letGo(above: folder)\n",
+        "replace": "    if !ids.isEmpty { try letGo(above: folder) }\n"
+      }
+    ],
+    "tests": ["nor does it wait when the last copy was moved out of the trash before"]
   }
 ]

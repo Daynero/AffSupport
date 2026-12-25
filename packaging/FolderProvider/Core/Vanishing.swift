@@ -198,6 +198,7 @@ extension Outbox {
   /// lie there under other names, which only this Mac knows. The row is kept too: Soty erases it after its seven days,
   /// and what lies here stays until the person empties the trash.
   func bin(_ row: SpaceItem, as name: String) throws {
+    try leave(taken: row.id)
     try database.run(
       """
       insert into bin values(?, ?, ?) on conflict(item) do update set name = excluded.name, body = excluded.body
