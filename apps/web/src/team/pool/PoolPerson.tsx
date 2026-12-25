@@ -3,14 +3,8 @@ import { CircleAlert } from 'lucide-react';
 import type { TeamPoolPerson } from '@video-compressor/shared';
 import { Tween } from '../../billing/Tween';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import {
-  Badge,
-  Button,
-  Collapse,
-  ShareSlider,
-  shareTone,
-  type ShareLimit
-} from '../../components/ui/index';
+import { Badge, Button, Collapse } from '../../components/ui/index';
+import { ShareSlider, shareTone, type ShareLimit } from '../../components/ui/ShareSlider';
 import { asks, nearlyFull, takenGb, takenWhole } from './poolMath';
 import { PoolSeats } from './PoolSeats';
 import { usePoolWords } from './usePoolWords';

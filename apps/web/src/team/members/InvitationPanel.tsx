@@ -29,9 +29,10 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
+import { isR2Space } from '../../api/space-storage';
 import { SettingsSection } from '../workspace/SettingsSection';
-import { ShareAsk } from '../pool/ShareAsk';
-import { useHelperChoice } from '../pool/useHelperChoice';
+import type { HelperPick } from '../pool/HelperField';
+import { HelperField, MoreShare } from '../pool/LazyPool';
 import { MemberRowMenu } from './MemberList';
 import { seatItem, type SeatControls } from './seats';
 import { configuredSiteUrl, siteChannel } from '../../lib/config';
@@ -145,7 +146,6 @@ export function InvitationPanel({
   const [chosenRole, setRole] = useState<TeamBaseRole>(() => rememberedRole(teamId));
   const emailId = useId();
   const roleId = useId();
-  const helperId = useId();
   const roleHelpAnchor = useRef<HTMLButtonElement>(null);
   const [roleHelpOpen, setRoleHelpOpen] = useState(false);
   const submitPending = useRef(false);
@@ -190,13 +190,7 @@ export function InvitationPanel({
   const authority = team?.teams.find(item => item.id === teamId);
   const inviteRoles = INVITE_ROLES.filter(value => withinReach(authority, value));
   const role = inviteRoles.includes(chosenRole) ? chosenRole : (inviteRoles[0] ?? 'viewer');
-  const { choice: helper, reload: reloadPool } = useHelperChoice({
-    teamId,
-    me: auth?.user?.id ?? null,
-    role,
-    seats: directAdd || !canManage ? null : seats,
-    members
-  });
+  const [helper, setHelper] = useState<HelperPick | null>(null);
   const [noPlace, setNoPlace] = useState(false);
   /* Lost while the form is on screen: it stays, with what was typed, and only cannot be sent. */
   const [couldManage, setCouldManage] = useState(canManage);
@@ -328,7 +322,7 @@ export function InvitationPanel({
         } else if (caught.code === 'HELPER_SEATS_FULL') {
           setError(helper?.full ?? t('teamPoolSeatsFull'));
           setNoPlace(true);
-          reloadPool();
+          helper?.reload();
         } else if (caught.code === 'ALREADY_INVITED') setError(t('teamInviteAlreadyInvited'));
         else if (caught.code === 'ALREADY_MEMBER') setError(t('teamInviteAlreadyMember'));
         else if (caught.code === 'TEAM_MEMBER_LIMIT') setError(t('teamInviteLimit'));
@@ -498,16 +492,16 @@ export function InvitationPanel({
               onChange={next => setRole(next as TeamBaseRole)}
             />
           </FormField>
-          {helper && (
-            <FormField className="col-span-full" label={<span id={helperId}>{helper.label}</span>}>
-              <Select
-                aria-labelledby={helperId}
-                value={helper.value}
-                disabled={submitting || lost}
-                options={helper.options}
-                onChange={helper.onChange}
-              />
-            </FormField>
+          {seats && !directAdd && isR2Space(teamId) && (
+            <HelperField
+              teamId={teamId}
+              me={auth?.user?.id ?? null}
+              role={role}
+              seats={canManage ? seats : null}
+              members={members}
+              disabled={submitting || lost}
+              onPick={setHelper}
+            />
           )}
           {/* What the chosen role may do, said where it is chosen (024). */}
           <div className="team-invite-role-hint team-invite-role-summary">
@@ -563,7 +557,7 @@ export function InvitationPanel({
       {error && (
         <div className="team-inline-error" role="alert">
           <span>{error}</span>
-          {noPlace && helper?.place && <ShareAsk teamId={teamId} seat {...helper.place} />}
+          {noPlace && helper?.place && <MoreShare teamId={teamId} seat />}
         </div>
       )}
       {success && (

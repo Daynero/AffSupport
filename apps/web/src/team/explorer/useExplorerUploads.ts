@@ -47,7 +47,7 @@ import { prepareTrimmedUpload } from './trimmedUpload';
 import { failedReason, type UploadVideoQuestion } from './uploadBatch';
 import { roomAfterUpload, roomForUpload } from './uploadRoom';
 import { usePendingUploads } from './usePendingUploads';
-import { quotaRefusalOf, roomToast, withRoom } from '../pool/quotaRefusal';
+import { quotaRefusalOf, readRoomToast, withRoom } from '../pool/refusal';
 import { useStorageWords } from '../storage/useSpaceStorage';
 import {
   batchSummary,
@@ -360,7 +360,7 @@ export function useExplorerUploads({
       const [onlyReason] = reasons;
       // All of them together, not the one the server happened to name last.
       const room = noRoom.bytes
-        ? await roomToast(
+        ? await readRoomToast(
             teamId,
             { needBytes: BigInt(noRoom.bytes), freeBytes: null, share: noRoom.share },
             storageWords.current,

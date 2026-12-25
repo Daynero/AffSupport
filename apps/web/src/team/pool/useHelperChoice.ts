@@ -3,7 +3,6 @@ import type { TeamBaseRole } from '@video-compressor/shared';
 import type { TeamMemberSummary } from '../../api/team';
 import { useI18n } from '../../i18n';
 import type { SeatControls } from '../members/seats';
-import type { TeamPoolAct } from './ShareAsk';
 import { useTeamPool } from './useTeamPool';
 
 /** The option of a buyer's own seat: nobody's helper. */
@@ -19,7 +18,7 @@ export interface HelperChoice {
   /** The words of `HELPER_SEATS_FULL`. */
   full: string;
   /** A buyer's own helper is invited: a place for them is theirs to ask for. */
-  place: { wants: number; act: TeamPoolAct } | null;
+  place: boolean;
 }
 
 /**
@@ -42,7 +41,7 @@ export function useHelperChoice({
   members: readonly TeamMemberSummary[];
 }): { choice: HelperChoice | null; reload: () => void } {
   const { t } = useI18n();
-  const { view, reload, act } = useTeamPool(teamId, { enabled: seats !== null });
+  const { view, reload } = useTeamPool(teamId, { enabled: seats !== null });
   const [chosen, setChosen] = useState<string | null>(null);
   if (!view?.pool || !seats || role === 'admin') return { choice: null, reload };
 
@@ -87,10 +86,7 @@ export function useHelperChoice({
         view.scope === 'pool'
           ? t('shareSeatNone', { name: called(buyers.find(({ id }) => id === value)?.name) })
           : t('teamPoolSeatsFull'),
-      place:
-        view.scope === 'share' && view.buyerId === me && value === me
-          ? { wants: view.wantsSeats, act }
-          : null
+      place: view.scope === 'share' && view.buyerId === me && value === me
     }
   };
 }

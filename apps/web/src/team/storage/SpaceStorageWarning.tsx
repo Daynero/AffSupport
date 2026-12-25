@@ -5,8 +5,8 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Alert, Button } from '../../components/ui/index';
 import type { TranslationKey } from '../../i18n';
 import { currentRoute, navigateTo } from '../../lib/navigation';
-import { MoreShare } from '../pool/MoreShare';
-import { shortageGb } from '../pool/quotaRefusal';
+import { MoreShare } from '../pool/LazyPool';
+import { shortageGb } from '../pool/refusal';
 import { buildTeamRoute, parseTeamRoute } from '../routes';
 import {
   lastSpaceStorage,

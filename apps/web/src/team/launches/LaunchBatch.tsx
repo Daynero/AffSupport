@@ -1,27 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LaunchBatchCommand } from '@video-compressor/shared';
-import { Accordion, Alert, Button, Card, Progress } from '../../components/ui/index.js';
+import { Accordion, Button, Card, Progress } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
 import { teamErrorMessageFor } from '../errors.js';
-import { useQuotaRefusal } from '../pool/RefusalAlert.js';
+import { RoomAlert } from '../pool/LazyPool.js';
 import { useDurableLaunchBatches } from './useDurableLaunchBatches.js';
 import { durableBatchPending, durableItemPending, durableItemState } from './durableBatchModel.js';
 import { launchCardLabels } from './launchPresentation.js';
 import type { DurableLaunchBatch } from '@video-compressor/shared';
-
-const NO_ROOM = { code: 'STORAGE_QUOTA_EXCEEDED' };
-
-/** Launches of a batch that ran out of room, in a team with a pool: one way out for all of them. */
-function BatchRoom({ teamId }: { teamId: string }) {
-  const room = useQuotaRefusal(teamId, NO_ROOM);
-  return (
-    room && (
-      <Alert color="error" action={room.action}>
-        {room.text}
-      </Alert>
-    )
-  );
-}
 
 /** A view of server-owned work. Unmounting this component never stops generation. */
 export function LaunchBatch({
@@ -238,9 +224,10 @@ export function LaunchBatch({
                     );
                   })}
                 </div>
+                {/* Out of room, in a team with a pool: one way out for all of them. */}
                 {batch.items.some(item =>
-                  [item.errorCode, item.generation?.errorCode].includes(NO_ROOM.code)
-                ) && <BatchRoom teamId={teamId} />}
+                  [item.errorCode, item.generation?.errorCode].includes('STORAGE_QUOTA_EXCEEDED')
+                ) && <RoomAlert teamId={teamId} />}
               </div>
             )
           };

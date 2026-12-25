@@ -1,3 +1,4 @@
+import '../../styles/share-slider.lazy.css';
 import {
   useEffect,
   useLayoutEffect,

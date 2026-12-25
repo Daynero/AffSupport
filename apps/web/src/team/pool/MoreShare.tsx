@@ -8,11 +8,14 @@ import { useTeamPool } from './useTeamPool';
 export function MoreShare({
   teamId,
   gb,
+  seat,
   primary
 }: {
   teamId: string;
   /** The shortage, when it is counted. */
   gb?: number;
+  /** A helper's place is what is missing, not gigabytes. */
+  seat?: boolean;
   primary?: boolean;
 }) {
   const { view, act } = useTeamPool(teamId);
@@ -20,9 +23,10 @@ export function MoreShare({
   return (
     <ShareAsk
       teamId={teamId}
-      wants={view.wantsGb}
+      wants={seat ? view.wantsSeats : view.wantsGb}
       act={act}
       {...(gb ? { gb } : {})}
+      {...(seat ? { seat } : {})}
       {...(primary ? { primary } : {})}
     />
   );

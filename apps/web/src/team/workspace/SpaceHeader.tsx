@@ -10,13 +10,14 @@ import {
   Sparkles,
   Trash2
 } from 'lucide-react';
+import { isR2Space } from '../../api/space-storage';
 import type { TeamContextSnapshot } from '../../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { NARROW_SM_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { CatalogUpdaterChip } from '../catalog-updater/CatalogUpdaterChip';
-import { usePoolNews } from '../pool/usePoolNews';
+import { PoolNews } from '../pool/LazyPool';
 import { PALETTE_KEYS, SHEET_KEYS, formatShortcut } from '../palette/keys';
 import { SpaceHealth, type SpaceHealthProps } from './SpaceHealth';
 import { SpaceSwitcher } from './SpaceSwitcher';
@@ -68,7 +69,7 @@ export function SpaceHeader({
   const { t } = useI18n();
   const narrow = useMediaQuery(NARROW_SM_QUERY);
   const [menuOpen, setMenuOpen] = useState(false);
-  const asking = usePoolNews(activeTeam?.id ?? '', settingsOpen);
+  const [asking, setAsking] = useState(0);
   // The number stays while the mark goes.
   const asked = useRef(asking);
   if (asking > 0) asked.current = asking;
@@ -161,6 +162,9 @@ export function SpaceHeader({
         </IconButton>
       </div>
       {health && <SpaceHealth {...health} />}
+      {activeTeam && isR2Space(activeTeam.id) && (
+        <PoolNews teamId={activeTeam.id} settingsOpen={settingsOpen} onAsking={setAsking} />
+      )}
       <div className="team-space-shell-utilities">
         {health && (
           <span className="team-space-shell-updater">

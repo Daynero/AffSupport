@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { TeamPoolView } from '@video-compressor/shared';
 import { Tween } from '../../billing/Tween';
-import { shareTone } from '../../components/ui/index';
+import { shareTone } from '../../components/ui/ShareSlider';
 import { poolBar } from './poolMath';
 import { usePoolWords } from './usePoolWords';
 

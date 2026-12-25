@@ -1,5 +1,5 @@
 import type { ToastInput } from '../../components/toast';
-import { askFromToast, roomToast, type RoomToast } from '../pool/quotaRefusal';
+import { pressAsk, readRoomToast, type RoomToast } from '../pool/refusal';
 import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
 import type { useStorageWords } from '../storage/useSpaceStorage';
 
@@ -29,7 +29,7 @@ export async function roomForUpload(
     action: askGb
       ? {
           label: t('shareAskGb', { count: askGb }),
-          run: () => askFromToast(teamId, askGb, t, push)
+          run: () => pressAsk(teamId, askGb, t, push)
         }
       : { label: t('spaceStorageFreeUp'), run: () => openSpaceStorage(teamId) }
   });
@@ -53,7 +53,7 @@ export function roomAfterUpload(
       entry.kind === 'file' && refused.has(entry.relativePath) ? sum + (entry.sizeBytes ?? 0) : sum,
     0
   );
-  return roomToast(
+  return readRoomToast(
     teamId,
     { needBytes: BigInt(bytes), freeBytes: null, share: false },
     words,

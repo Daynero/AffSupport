@@ -290,22 +290,21 @@ export function LaunchSession({
   const manual = useLaunchOverrides(detail);
   const { overrides, setOverrides } = manual;
   const [error, setError] = useState<string | null>(null);
-  const [requestErrorCode, setRequestErrorCode] = useState<string | null>(null);
+  /** The refusal behind `error`: what was thrown, and what was said of it. */
   const [requestFailure, setRequestFailure] = useState<{ text: string; cause: unknown } | null>(
     null
   );
+  const refused = requestFailure?.cause;
+  const requestErrorCode =
+    refused instanceof TeamApiError
+      ? refused.code
+      : refused instanceof Error
+        ? refused.message
+        : null;
   const feedSpace = useCatalogFeedSpace(teamId);
   // A non-retryable refusal: the server decided, nothing is running.
-  const [requestErrorDefinitive, setRequestErrorDefinitive] = useState(false);
+  const requestErrorDefinitive = refused instanceof TeamApiError && !refused.retryable;
   const reportError = (failure: unknown) => {
-    setRequestErrorDefinitive(failure instanceof TeamApiError && !failure.retryable);
-    setRequestErrorCode(
-      failure instanceof TeamApiError
-        ? failure.code
-        : failure instanceof Error
-          ? failure.message
-          : null
-    );
     const text =
       failure instanceof TeamApiError &&
       failure.code === 'AGENT_REQUIRED' &&
@@ -320,7 +319,7 @@ export function LaunchSession({
     setRequestFailure({ text, cause: failure });
   };
   // `error` is also set in words alone: the last failure speaks only for its own.
-  const requestCause = requestFailure?.text === error ? requestFailure.cause : undefined;
+  const requestCause = requestFailure?.text === error ? refused : undefined;
   const [catalogImagesUnavailable, setCatalogImagesUnavailable] = useState(false);
   // 077: a launch that re-stitches needs a computer to do it. Asked before the start, so
   // the answer is a locked button with its reason, not a batch nobody prepares.
@@ -529,8 +528,7 @@ export function LaunchSession({
   useEffect(() => {
     if (detail && observeProgress.current?.(detail)) {
       setError(null);
-      setRequestErrorCode(null);
-      setRequestErrorDefinitive(false);
+      setRequestFailure(null);
     }
   }, [detail]);
   const sessionBusy =
@@ -934,8 +932,7 @@ export function LaunchSession({
     setWorking(true);
     inputAuthority.current.locked = true;
     setError(null);
-    setRequestErrorCode(null);
-    setRequestErrorDefinitive(false);
+    setRequestFailure(null);
     try {
       await action();
     } catch (e) {
@@ -1029,8 +1026,7 @@ export function LaunchSession({
         (['accepted', 'running', 'waiting_dependency'].includes(next.generation.state) &&
           BigInt(next.generation.stateVersion) > BigInt(current.generation.stateVersion)));
     if (generation.observe?.(next) || settled) setError(null);
-    setRequestErrorCode(null);
-    setRequestErrorDefinitive(false);
+    setRequestFailure(null);
     onChange(next);
   };
   overridesRetry.current = async () => {
@@ -1247,8 +1243,7 @@ export function LaunchSession({
     preflightAbort.current = preflight;
     progressScroll.reveal();
     setError(null);
-    setRequestErrorCode(null);
-    setRequestErrorDefinitive(false);
+    setRequestFailure(null);
     setPreflighting(true);
     try {
       await generateRequested(preflight.signal, silent);
@@ -1383,8 +1378,7 @@ export function LaunchSession({
     if (!generationClick.current) progressScroll.reveal();
     setPreflighting(false);
     setError(null);
-    setRequestErrorCode(null);
-    setRequestErrorDefinitive(false);
+    setRequestFailure(null);
     setChangeReview(null);
     inputAuthority.current.locked = true;
     inputAuthority.current.generationLocked = true;
@@ -1430,8 +1424,7 @@ export function LaunchSession({
     generationClick.current = true;
     progressScroll.reveal();
     setError(null);
-    setRequestErrorCode(null);
-    setRequestErrorDefinitive(false);
+    setRequestFailure(null);
     try {
       await generation.resume(detail, failedRestitch.current ?? undefined);
     } catch (error) {
@@ -2550,8 +2543,7 @@ export function LaunchSession({
                 if (patch.method && patch.method !== 'catalog' && catalogImagesUnavailable) {
                   setCatalogImagesUnavailable(false);
                   setError(null);
-                  setRequestErrorCode(null);
-                  setRequestErrorDefinitive(false);
+                  setRequestFailure(null);
                 }
                 if ('offerId' in patch) sourceChoice.current.offers++;
                 if ('buyerId' in patch) sourceChoice.current.buyers++;

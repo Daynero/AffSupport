@@ -11,7 +11,7 @@ import {
 } from './useSpaceStorage';
 import { quietImport } from '../../lib/quiet-import';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
-import { MoreShare } from '../pool/MoreShare';
+import { MoreShare } from '../pool/LazyPool';
 import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
 
 /*

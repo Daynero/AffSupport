@@ -12,7 +12,7 @@ import { useTeamOperation } from '../processing/useTeamOperation';
 import { useOptionalTeam } from '../TeamContext';
 import { teamErrorMessage } from '../errors';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
-import { useQuotaRefusal } from '../pool/RefusalAlert';
+import { RefusalAlert } from '../pool/RefusalAlert';
 import {
   launchProgressStages,
   launchProgressDisplayStage,
@@ -421,14 +421,6 @@ export function LaunchGenerationProgress({
     needsAttention &&
     current?.state !== 'succeeded' &&
     current?.state !== 'canceled';
-  const room = useQuotaRefusal(
-    teamId ?? '',
-    showError && code === 'STORAGE_QUOTA_EXCEEDED'
-      ? canonicalTerminalCause
-        ? { code }
-        : (requestCause ?? { code })
-      : null
-  );
   // Refused before anything ran: say so plainly, no "may still be running", no clock.
   const notStarted = showError && !failed && requestErrorDefinitive && !current;
   const unconfirmed =
@@ -466,10 +458,10 @@ export function LaunchGenerationProgress({
       }
     >
       {showError && (
-        <Alert
-          color="error"
+        <RefusalAlert
+          teamId={teamId ?? ''}
+          cause={{ ...(canonicalTerminalCause ? null : (requestCause as object)), code }}
           live="alert"
-          action={room?.action}
           icon={<CircleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
           title={t(
             failed
@@ -482,17 +474,18 @@ export function LaunchGenerationProgress({
                     ? 'launchesProgressErrorUnconfirmed'
                     : 'launchesProgressActionRequired'
           )}
+          hint={
+            unconfirmed && (
+              <span className="launch-progress-error-hint">
+                {t(googleBusy ? 'launchesProgressRetrySafe' : 'launchesProgressUnconfirmedHint')}
+              </span>
+            )
+          }
         >
-          {room?.text ||
-            (!canonicalTerminalCause && !reconciling && requestError) ||
+          {(!canonicalTerminalCause && !reconciling && requestError) ||
             codeMessage ||
             t('launchesProgressActionRequired')}
-          {unconfirmed && (
-            <span className="launch-progress-error-hint">
-              {t(googleBusy ? 'launchesProgressRetrySafe' : 'launchesProgressUnconfirmedHint')}
-            </span>
-          )}
-        </Alert>
+        </RefusalAlert>
       )}
       <StageProgress
         captionBelow

@@ -202,9 +202,8 @@ export type {
   RestitchDurationValue,
   RestitchDurationControlProps
 } from './RestitchDurationControl';
-/* One person's share of the team's pool: taken, free in the share, asked for. */
-export { ShareSlider, SHARE_TONES, shareTone } from './ShareSlider';
-export type { ShareLimit, ShareSliderProps, ShareTone } from './ShareSlider';
+/* The share's slider (ShareSlider.tsx) is imported by its own path, like the side panel: only the
+   team's pool draws it, and from here it would come with every screen. */
 /* A re-stitched video as a strip: first frame, video, final picture to scale (071). */
 export { RestitchTimeline } from './RestitchTimeline';
 export type {

@@ -15,7 +15,7 @@ import { useI18n } from '../../i18n';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessage } from '../errors';
 import { carryTranscriptAfterProcess, defaultTailClient } from '../materials/tail';
-import { pushFailure } from '../pool/quotaRefusal';
+import { pushFailure } from '../pool/refusal';
 import { useStorageWords } from '../storage/useSpaceStorage';
 import { runOverLink } from './agent-run';
 import { OperationStatus } from './OperationStatus';

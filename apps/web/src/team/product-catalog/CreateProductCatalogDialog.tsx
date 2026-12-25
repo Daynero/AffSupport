@@ -95,7 +95,7 @@ import { prepareRestitchScreens } from '../restitch/screens';
 import { isR2Space, spaceMaterialOf } from '../../api/space-storage';
 import { SpaceStorageWarning } from '../storage/SpaceStorageWarning';
 import { CatalogRoomScale, useCatalogRoom } from '../pool/CatalogRoom';
-import { quotaRefusalOf } from '../pool/quotaRefusal';
+import { quotaRefusalOf } from '../pool/refusal';
 
 export interface CreateProductCatalogClient {
   readCatalogPublication?: typeof teamApi.readCatalogPublication;

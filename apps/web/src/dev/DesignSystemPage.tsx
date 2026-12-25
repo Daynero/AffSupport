@@ -38,7 +38,6 @@ import {
   Select,
   SelectionBar,
   Separator,
-  ShareSlider,
   Skeleton,
   Slider,
   Spinner,
@@ -63,11 +62,11 @@ import {
   UI_COLORS,
   UI_SIZES,
   UI_VARIANTS,
-  type ShareLimit,
   type UiColor,
   type UiSize,
   type UiVariant
 } from '../components/ui/index';
+import { ShareSlider, type ShareLimit } from '../components/ui/ShareSlider';
 import { SidePanel } from '../components/ui/SidePanel';
 import { useInnerWidth, useSidePanelWidth } from '../components/ui/useSidePanelWidth';
 import { useI18n } from '../i18n';

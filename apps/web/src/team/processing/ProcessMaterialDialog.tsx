@@ -18,7 +18,7 @@ import { useToasts } from '../../components/toast';
 import { teamErrorMessage } from '../errors';
 import { Alert, Button, FormField, Input, RadioGroup } from '../../components/ui/index';
 import { spaceMaterialOf } from '../../api/space-storage';
-import { pushFailure } from '../pool/quotaRefusal';
+import { pushFailure } from '../pool/refusal';
 import { SpaceStorageWarning } from '../storage/SpaceStorageWarning';
 import { useStorageWords } from '../storage/useSpaceStorage';
 
