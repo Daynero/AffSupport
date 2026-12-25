@@ -27,8 +27,8 @@ interface Piece {
   ended: boolean;
 }
 
-/** Then it waits for the next opening of the atlas. */
-const PAUSES_MS = [2_000, 5_000, 15_000, 60_000, 60_000, 60_000, 60_000, 60_000];
+/** After a refusal; the last one repeats. */
+const PAUSES_MS = [2_000, 5_000, 15_000, 60_000];
 const keyOf = (userId: string) => `soty.atlas-played.${userId}`;
 
 /** Where nothing can be kept, this page still remembers. */
@@ -83,8 +83,14 @@ export function notePlayed(
 }
 
 const sending = new Map<string, Promise<PlayedAnswer>>();
-const waits = new Map<string, ReturnType<typeof setTimeout>>();
-let failures = 0;
+const waits = new Map<string, { timer: ReturnType<typeof setTimeout>; go: () => void }>();
+/** In a row, by video. */
+const failures = new Map<string, number>();
+
+// The network is back: whatever waits for its pause goes now.
+globalThis.addEventListener?.('online', () => {
+  for (const { go } of [...waits.values()]) go();
+});
 
 async function send(userId: string, video: number, hear: Hear): Promise<PlayedAnswer> {
   const piece = owed(userId)[video];
@@ -98,40 +104,38 @@ async function send(userId: string, video: number, hear: Hear): Promise<PlayedAn
       p_ended: piece.ended
     })
   )) as unknown;
-  failures = 0;
+  failures.delete(`${userId}:${video}`);
+  const said = isObject(answer) ? answer : null;
+  // Everything is played, but sooner than it can be: a clock that started late. Asked again
+  // then, and still written down: this page may be gone by that time.
+  const wait = said && typeof said.wait === 'number' ? said.wait : 0;
   const now = owed(userId);
   // Played further while this was on its way: all of it goes again.
-  if (JSON.stringify(now[video]) === JSON.stringify(piece)) {
+  if (wait <= 0 && JSON.stringify(now[video]) === JSON.stringify(piece)) {
     delete now[video];
     keep(userId, now);
   }
-  const said = isObject(answer) ? answer : null;
   const clip = { id: video, version: piece.version, place: piece.place };
   hear(userId, clip, said);
-  // Everything is played, but sooner than it can be: a clock that started late. Asked again then.
-  if (said && typeof said.wait === 'number' && said.wait > 0)
-    again(userId, clip, said.wait * 1000 + 500, hear);
+  if (wait > 0) again(userId, video, wait * 1000 + 500, hear);
   return said;
 }
 
-function again(userId: string, clip: Clip, pause: number, hear: Hear) {
-  const key = `${userId}:${clip.id}`;
-  clearTimeout(waits.get(key));
-  waits.set(
-    key,
-    setTimeout(() => {
-      waits.delete(key);
-      notePlayed(userId, clip, []);
-      sendPlayed(userId, clip.id, hear).catch(() => undefined);
-    }, pause)
-  );
+function again(userId: string, video: number, pause: number, hear: Hear) {
+  const key = `${userId}:${video}`;
+  const go = () => {
+    clearTimeout(waits.get(key)?.timer);
+    waits.delete(key);
+    sendPlayed(userId, video, hear).catch(() => undefined);
+  };
+  clearTimeout(waits.get(key)?.timer);
+  waits.set(key, { timer: setTimeout(go, pause), go });
 }
 
 /** Sends what is owed for one video; one request at a time. A refusal is tried again by itself. */
 export function sendPlayed(userId: string, video: number, hear: Hear): Promise<PlayedAnswer> {
   const key = `${userId}:${video}`;
   const before = sending.get(key);
-  const piece = owed(userId)[video];
   const run = (
     before
       ? before.then(
@@ -142,8 +146,9 @@ export function sendPlayed(userId: string, video: number, hear: Hear): Promise<P
   )
     .then(() => send(userId, video, hear))
     .catch((error: unknown) => {
-      const pause = PAUSES_MS[failures++];
-      if (pause && piece) again(userId, { id: video, ...piece }, pause, hear);
+      const before = failures.get(key) ?? 0;
+      failures.set(key, before + 1);
+      again(userId, video, PAUSES_MS[Math.min(before, PAUSES_MS.length - 1)]!, hear);
       throw error;
     });
   sending.set(key, run);
@@ -156,7 +161,7 @@ export function sendPlayed(userId: string, video: number, hear: Hear): Promise<P
 
 /** Everything this browser still owes, before the atlas reads its list. */
 export async function sendOwed(userId: string, hear: Hear): Promise<void> {
-  failures = 0;
+  failures.clear();
   for (const video of Object.keys(owed(userId))) {
     try {
       await sendPlayed(userId, Number(video), hear);
@@ -168,9 +173,9 @@ export async function sendOwed(userId: string, hear: Hear): Promise<void> {
 
 /** For tests. */
 export function resetPlayed() {
-  for (const wait of waits.values()) clearTimeout(wait);
+  for (const { timer } of waits.values()) clearTimeout(timer);
   waits.clear();
   sending.clear();
   here.clear();
-  failures = 0;
+  failures.clear();
 }

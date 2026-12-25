@@ -25,6 +25,7 @@ vi.mock('../apps/web/src/auth/AuthContext', async importOriginal => ({
   useOptionalAuth: () => ({ status: 'authenticated', user: { id: 'user-1' } })
 }));
 
+import { creditsApi } from '../apps/web/src/api/assistant';
 import { parseKnowledgeState } from '../apps/web/src/api/knowledge';
 import { YOUTUBE_EMBED_ORIGIN } from '../apps/web/src/components/ui/YouTubePlayer';
 import { loadLanguage } from '../apps/web/src/i18n';
@@ -75,11 +76,15 @@ const stateOf = (
   progress: marks
 });
 
-const atlas = (videos: unknown, reward: object | null = null, left: object = {}) =>
-  settled({ videos, left, reward });
+const atlas = (
+  videos: unknown,
+  reward: object | null = null,
+  left: object = {},
+  counted: number[] = [1]
+) => settled({ videos, left, reward, counted });
 /** `knowledge_video_played`: the video is watched, and the place's state after it. */
 const played = (state: unknown = null, over: object = {}) =>
-  settled({ left: 0, wait: 0, watched: true, reward: null, state, ...over });
+  settled({ left: 0, wait: 0, watched: true, counted: true, reward: null, state, ...over });
 
 let answers: Record<string, () => unknown>;
 /** What a test's player gives: nothing but the start and the end, so no seconds. */
@@ -108,7 +113,10 @@ beforeEach(() => {
     if (name !== 'knowledge_video_played' || args!.p_ended || !answer.data) return answer;
     // The end was not reached yet: nothing is watched, nobody is paid.
     const reward = answer.data.reward && { ...answer.data.reward, given: 0, paid: [1] };
-    return { data: { left: 30, wait: 0, watched: false, reward, state: null }, error: null };
+    return {
+      data: { left: 30, wait: 0, watched: false, counted: false, reward, state: null },
+      error: null
+    };
   });
   resetKnowledgeStore();
   resetKnowledgeList();
@@ -396,7 +404,7 @@ describe('чарунки for a watched video', () => {
   it('a jump to the end keeps the player and says how much is left', async () => {
     answers.knowledge_atlas_open = () => atlas(LIST, pays([1]));
     answers.knowledge_video_played = () =>
-      played(null, { left: 28, watched: false, reward: pays([1]) });
+      played(null, { left: 28, watched: false, counted: false, reward: pays([1]) });
     const user = userEvent.setup();
     openAtlas();
     await waitFor(() => expect(rows()).toHaveLength(3));
@@ -419,6 +427,52 @@ describe('чарунки for a watched video', () => {
     await say(0);
     await waitFor(() => expect(currentRow()).toBe(1));
     expect(rpc.mock.calls.map(([name]) => name)).not.toContain('knowledge_video_played');
+  });
+
+  it('a video ticked before watching was counted is counted when it is played again', async () => {
+    // Nothing is promised to this person now; a tariff later pays for what was played.
+    answers.knowledge_atlas_open = () => atlas(LIST, null, {}, []);
+    const user = userEvent.setup();
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(rows()[0]!);
+    await say(1);
+    await say(0);
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('knowledge_video_played', sent(1, true)));
+  });
+
+  it('counts nothing from the one video that is known before the list', async () => {
+    let arrive = () => {};
+    answers.knowledge_video_played = () => played(null, { reward: pays([1, 2]) });
+    answers.knowledge_atlas_open = () =>
+      new Promise(resolve => {
+        arrive = () => void atlas(LIST, pays([1, 2])).then(resolve);
+      });
+    window.localStorage.setItem(
+      'soty.atlas-played.user-1',
+      JSON.stringify({ 2: { version: 1, place: 'members', spans: [0, 5], ended: true } })
+    );
+    openAtlas();
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('knowledge_atlas_open'));
+    expect(more()?.trim()).toBe('');
+    await act(async () => arrive());
+    await waitFor(() => expect(more()).toBe('Ще 1 ролик, +20 чарунок'));
+  });
+
+  it('reads the balance when the answer that paid was lost', async () => {
+    answers.knowledge_atlas_open = () => atlas(LIST, pays([1]));
+    answers.knowledge_video_played = () =>
+      played(stateOf(LIST[2]!, 3), { reward: pays([1, 2], 0) });
+    const user = userEvent.setup();
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const read = vi.spyOn(creditsApi, 'status').mockResolvedValue(credits);
+    await user.click(rows()[1]!);
+    await say(1);
+    await say(0);
+    await waitFor(() => expect(face(1)).toBe('paid'));
+    expect(read).toHaveBeenCalledTimes(1);
+    read.mockRestore();
   });
 
   it('the popover promises it too', async () => {

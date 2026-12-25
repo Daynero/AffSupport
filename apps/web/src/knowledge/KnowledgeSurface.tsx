@@ -602,7 +602,8 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
         onEnded={ms => void ended(ms)}
       />
       {(reward ?? (coming > 0 && paidAccessState().paid)) && (lessons.length > 1 || coming > 0) && (
-        <RewardMore lessons={lessons} reward={reward} language={language} />
+        // One video of the state is not the list yet: nothing is counted from it.
+        <RewardMore lessons={lessons} reward={listed ? reward : null} language={language} />
       )}
       {lessons.length > 1 && (
         <ol className="kg-lessons" aria-label={t('knowledgeLessons')}>

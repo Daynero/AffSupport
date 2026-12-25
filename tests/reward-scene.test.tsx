@@ -4,6 +4,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiCreditsStatus } from '@video-compressor/shared';
 import { RewardStage, playReward } from '../apps/web/src/credits/reward-scene';
+import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { setCredits, useCredits } from '../apps/web/src/credits/store';
 import { loadLanguage } from '../apps/web/src/i18n';
 
@@ -87,6 +88,43 @@ describe('чарунки on their way into the balance', () => {
       ]);
     });
     expect(numbers).toEqual([10, 30, 50]);
+  });
+
+  it('keeps what was spent or read while they were on their way', async () => {
+    stage();
+    const seenBy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const paid = playReward(status(20), 20, () => document.querySelector('#badge'));
+    await act(async () => {});
+    expect(numbers).toEqual([10]);
+    // The tab is back: the header reads the balance again, and 5 were spent elsewhere.
+    await act(async () => setCredits(status(15)));
+    expect(numbers.at(-1)).toBe(5);
+    seenBy.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await paid;
+    });
+    expect(numbers.at(-1)).toBe(25);
+    expect(Math.max(...numbers)).toBe(25);
+  });
+
+  it('does not play for the person who signed in meanwhile', async () => {
+    setPrivateCacheScope('user-1', 'a');
+    setCredits(status(0));
+    stage();
+    const seenBy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const paid = playReward(status(20), 20, () => document.querySelector('#badge'));
+    await act(async () => {});
+    await act(async () => {
+      setPrivateCacheScope('user-2', 'a');
+      setCredits(status(3));
+      seenBy.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await paid;
+    });
+    expect(flights).not.toHaveBeenCalled();
+    expect(numbers.at(-1)).toBe(13);
+    expect(screen.queryByText(/\+20/u)).toBeNull();
   });
 
   it('with reduced motion only the number changes', async () => {

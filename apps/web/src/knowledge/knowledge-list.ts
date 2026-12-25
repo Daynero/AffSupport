@@ -14,7 +14,8 @@ import {
   videoTitle,
   type KnowledgeVideo
 } from '../api/knowledge';
-import { playReward } from '../credits/reward-scene';
+import { playReward, seen } from '../credits/reward-scene';
+import { refreshCredits } from '../credits/store';
 import { markKnowledge } from './knowledge-marks';
 import { knowledgeSnapshot, publishKnowledgeSnapshot } from './knowledge-store';
 import { sendOwed, type Clip, type PlayedAnswer } from './watch-report';
@@ -38,6 +39,8 @@ export interface KnowledgeLesson {
   titleUk: string | null;
   titleEn: string | null;
   watched: boolean;
+  /** The database has it played from start to end; one ticked before it counted is not. */
+  counted: boolean;
   /** Seconds still to play before it counts as watched; null when nothing was played yet. */
   left: number | null;
 }
@@ -70,7 +73,11 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function parseKnowledgeList(data: unknown, left: unknown = null): KnowledgeLesson[] {
+export function parseKnowledgeList(
+  data: unknown,
+  left: unknown = null,
+  counted: unknown = null
+): KnowledgeLesson[] {
   if (!Array.isArray(data)) throw new Error('INVALID_RESPONSE');
   const lessons: KnowledgeLesson[] = [];
   for (const row of data as unknown[]) {
@@ -87,6 +94,7 @@ export function parseKnowledgeList(data: unknown, left: unknown = null): Knowled
       titleUk: videoTitle(row.title_uk),
       titleEn: videoTitle(row.title_en),
       watched: row.watched === true,
+      counted: Array.isArray(counted) && counted.includes(id),
       left: isObject(left) ? seconds(left[id]) : null
     });
   }
@@ -106,10 +114,7 @@ function parseReward(data: unknown): KnowledgeReward | null {
 /** The first of these a person can see: чарунки leave from it. */
 function onScreen(...selectors: string[]): Element | null {
   for (const selector of selectors)
-    for (const element of document.querySelectorAll(selector)) {
-      const { width, height, top, bottom } = element.getBoundingClientRect();
-      if (width > 0 && height > 0 && bottom > 0 && top < window.innerHeight) return element;
-    }
+    for (const element of document.querySelectorAll(selector)) if (seen(element)) return element;
   return null;
 }
 
@@ -129,7 +134,7 @@ export async function loadKnowledgeList(userId: string): Promise<void> {
   try {
     const atlas: unknown = await settle(() => rpc().rpc('knowledge_atlas_open'));
     if (!isObject(atlas)) throw new Error('INVALID_RESPONSE');
-    const lessons = parseKnowledgeList(atlas.videos, atlas.left);
+    const lessons = parseKnowledgeList(atlas.videos, atlas.left, atlas.counted);
     if (list.userId !== userId) return;
     publish({ userId, status: 'ready', lessons, reward: parseReward(atlas.reward) });
     // Watched before the tariff: paid now.
@@ -164,6 +169,7 @@ export function lessonOf(video: KnowledgeVideo): KnowledgeLesson {
     titleUk: video.titleUk,
     titleEn: video.titleEn,
     watched: false,
+    counted: false,
     left: null
   };
 }
@@ -196,14 +202,20 @@ export function hearPlayed(userId: string, { id, place }: Clip, answer: PlayedAn
   if (!answer) return;
   if (list.userId === userId) {
     const youtubeId = list.lessons.find(row => row.id === id)?.youtubeId;
+    const reward = parseReward(answer.reward);
+    // Paid by a request whose answer was lost, or in another tab: only the number is behind.
+    const paidBefore = !list.reward || list.reward.paid.has(id);
+    if (!paidBefore && reward?.paid.has(id) && !(isObject(answer.reward) && answer.reward.given))
+      void refreshCredits();
     publish({
       ...list,
-      reward: parseReward(answer.reward),
+      reward,
       lessons: list.lessons.map(row =>
         row.youtubeId === youtubeId
           ? {
               ...row,
               left: seconds(answer.left),
+              counted: answer.counted === true,
               watched: row.watched || (row.id === id && answer.watched === true)
             }
           : row
@@ -215,9 +227,9 @@ export function hearPlayed(userId: string, { id, place }: Clip, answer: PlayedAn
     celebrate(answer.reward, () => onScreen(`.kg-reward[data-video="${id}"]`, '.ui-youtube'));
 }
 
-/** Whether playing this video still changes anything: it is not watched, or not paid for. */
+/** Whether playing this video still changes anything. What is counted is paid by the database. */
 export function stillCounts(userId: string, id: number): boolean {
   if (list.userId !== userId) return true;
   const row = list.lessons.find(lesson => lesson.id === id);
-  return !row?.watched || (list.reward !== null && !list.reward.paid.has(id));
+  return !row?.watched || !row.counted;
 }

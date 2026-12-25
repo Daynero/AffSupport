@@ -125,8 +125,28 @@ describe('on the way to the database', () => {
     await sendPlayed('user-1', 5, vi.fn());
     await vi.advanceTimersByTimeAsync(10_000);
     expect(rpc).toHaveBeenCalledTimes(1);
+    // Closed now, the page would still owe it at the next opening.
+    expect(kept()).toContain('[0,60]');
     await vi.advanceTimersByTimeAsync(1_000);
     expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls[1]![1]).toMatchObject({ p_spans: [0, 60], p_ended: true });
+    expect(kept()).toBeNull();
+  });
+
+  it('does not give up on a long break, and goes at once when the network is back', async () => {
+    rpc.mockImplementation(no);
+    notePlayed('user-1', clip, [0, 5]);
+    await expect(sendPlayed('user-1', 5, vi.fn())).rejects.toThrow('offline');
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    const tries = rpc.mock.calls.length;
+    expect(tries).toBeGreaterThan(25);
+    rpc.mockImplementation(() => ok());
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rpc).toHaveBeenCalledTimes(tries + 1);
+    expect(kept()).toBeNull();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(rpc).toHaveBeenCalledTimes(tries + 1);
   });
 
   it('what one video owes does not hold the others, and another person owes nothing', async () => {

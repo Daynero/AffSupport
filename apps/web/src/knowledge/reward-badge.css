@@ -104,4 +104,7 @@
     transform: none;
     transition: opacity var(--motion-fade) var(--ease-fade);
   }
+  .kg-reward-honey > i {
+    transition: none;
+  }
 }

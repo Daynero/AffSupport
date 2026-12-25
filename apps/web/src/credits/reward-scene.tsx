@@ -14,7 +14,8 @@ import { CreditIcon } from '../components/icons.js';
 import { StatusPill } from '../components/ui/index.js';
 import { creditsCountKey, useI18n } from '../i18n';
 import { prefersReducedMotion } from '../lib/navigation';
-import { setCredits, useCredits } from './store';
+import { privateCacheActorEpoch } from '../team/private-cache-scope';
+import { landCredits, setCredits, useCredits } from './store';
 import './reward-scene.css';
 
 /** More cells than this are not seen one by one. */
@@ -60,12 +61,22 @@ function milliseconds(name: string, fallback: number): number {
 }
 
 /** Whether a person sees the element now: on the screen, and nothing lies over it. */
-function seen(element: Element | null | undefined): element is HTMLElement {
+export function seen(element: Element | null | undefined): element is HTMLElement {
   if (!(element instanceof HTMLElement) || !element.isConnected) return false;
   const { left, top, width, height } = element.getBoundingClientRect();
   if (!width || !height) return false;
-  const on = document.elementFromPoint(left + width / 2, top + height / 2);
-  return !!on && (element.contains(on) || on.contains(element));
+  const x = left + width / 2;
+  const y = top + height / 2;
+  const on = document.elementFromPoint(x, y);
+  if (!on || element.contains(on)) return !!on;
+  if (!on.contains(element)) return false;
+  // Something it stands in answers for it: not when it is scrolled out of a list between them.
+  for (let box = element.parentElement; box && box !== on; box = box.parentElement) {
+    if (getComputedStyle(box).overflowY === 'visible') continue;
+    const edge = box.getBoundingClientRect();
+    if (y < edge.top || y > edge.bottom || x < edge.left || x > edge.right) return false;
+  }
+  return true;
 }
 
 /** Somebody is looking at the page, not at a video on the whole screen. */
@@ -134,17 +145,14 @@ function nod(counter: HTMLElement) {
 const headerCounter = () =>
   [...document.querySelectorAll('.credits-chip:not(.is-reward)')].find(seen) ?? null;
 
-async function play(status: AiCreditsStatus, given: number, from: () => Element | null) {
-  await watched();
-  /** The balance with `left` cells still in the air. */
-  const without = (left: number): AiCreditsStatus => ({
-    ...status,
-    bonus: status.bonus - left,
-    available: status.available - left
-  });
+async function play(
+  status: AiCreditsStatus,
+  given: number,
+  from: () => Element | null,
+  land: (upTo: number) => void
+) {
   const id = ++runs;
   const own = !headerCounter() && stages > 0;
-  setCredits(without(given));
   show({ id, given, total: status.available, own });
   await nextFrame();
   await nextFrame();
@@ -162,12 +170,12 @@ async function play(status: AiCreditsStatus, given: number, from: () => Element 
     await Promise.all(
       Array.from({ length: cells }, async (_, index) => {
         await fly(index, box, mark, duration).finished.catch(() => undefined);
-        setCredits(without(given - Math.round((given * (index + 1)) / cells)));
+        land(Math.round((given * (index + 1)) / cells));
         if (index === 0 || index === cells - 1) nod(counter);
       })
     );
   }
-  setCredits(status);
+  land(given);
   if (own) await pause(STAY_MS);
   if (scene?.id === id) show({ ...scene, own: false });
 }
@@ -181,7 +189,21 @@ export function playReward(
   given: number,
   from: () => Element | null
 ): Promise<void> {
-  queue = queue.then(() => play(status, given, from)).catch(() => setCredits(status));
+  const person = privateCacheActorEpoch();
+  const mine = () => privateCacheActorEpoch() === person;
+  let landed = 0;
+  const land = (upTo: number) => {
+    if (upTo <= landed || !mine()) return;
+    landCredits(upTo - landed);
+    landed = upTo;
+  };
+  // The balance is the server's from now on, whoever else spends or reads it meanwhile.
+  setCredits(status, given);
+  queue = queue
+    .then(watched)
+    .then(() => (mine() ? play(status, given, from, land) : undefined))
+    .catch(() => undefined)
+    .then(() => land(given));
   return queue;
 }
 

@@ -10,6 +10,7 @@ interface Played {
   left: number;
   wait: number;
   watched: boolean;
+  counted: boolean;
   reward: null | { cells: number; given: number; paid: number[]; credits: null | Balance };
   state: unknown;
 }
@@ -21,6 +22,7 @@ interface Balance {
 interface Atlas {
   videos: { id: number; version: number; watched: boolean }[];
   left: Record<string, number>;
+  counted: number[];
   reward: Played['reward'];
 }
 
@@ -171,6 +173,32 @@ describe('a video watched from start to end', () => {
     expect(early!.wait).toBeLessThanOrEqual(50);
     await later(user, 50);
     expect(await play(user, clip, [])).toMatchObject({ watched: true, reward: { given: 20 } });
+  });
+
+  it('finishes at the next opening what was played in full before its time was up', async () => {
+    const user = await paidPerson();
+    const clip = await video();
+    expect(await play(user, clip, [0, LONG], true)).toMatchObject({ counted: false });
+    expect(await open(user)).toMatchObject({ reward: { given: 0 } });
+    // The page was closed before it could ask again.
+    await later(user, 50);
+    const atlas = await open(user);
+    expect(atlas.reward).toMatchObject({ given: 20 });
+    expect(atlas.counted).toContain(clip.id);
+    expect(atlas.videos.find(row => row.id === clip.id)?.watched).toBe(true);
+    expect((await open(user)).reward!.given).toBe(0);
+    expect(await bonus(user)).toBe(20);
+  });
+
+  it('says that a video ticked before it counted is not counted yet', async () => {
+    const user = await person();
+    const clip = await video();
+    await harness.root('select private.knowledge_watch($1, $2, $3)', [user, clip.id, clip.version]);
+    const atlas = await open(user);
+    expect(atlas.videos.find(row => row.id === clip.id)?.watched).toBe(true);
+    expect(atlas.counted).not.toContain(clip.id);
+    expect(await watch(user, clip)).toMatchObject({ counted: true });
+    expect((await open(user)).counted).toContain(clip.id);
   });
 
   it('pays once for one clip in two places, and for one video with a new file', async () => {

@@ -125,17 +125,34 @@ returns integer language sql immutable set search_path = '' as $$
 $$;
 revoke all on function private.knowledge_video_needs(integer) from public, anon, authenticated;
 
--- Opening the atlas: its videos, how much of each is left to play, and the чарунки. What was
--- watched before the tariff is paid here.
+-- Opening the atlas: its videos, how much of each is left to play, which are counted as played
+-- from start to end, and the чарунки. What was watched before the tariff is paid here, and what
+-- was played in full before its time was up is finished here: the time has come since.
 create or replace function public.knowledge_atlas_open()
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid := auth.uid();
+  v_video record;
   v_given integer;
 begin
   if v_user is null then
     raise exception 'Authentication required' using errcode = '42501';
   end if;
+  -- The same lock as below: a piece that is being written now must not undo «finished».
+  perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || v_user::text, 0));
+  for v_video in
+    select v.id, v.version, v.youtube_id
+    from private.knowledge_video_views w
+    join public.knowledge_videos v on v.youtube_id = w.youtube_id
+    where w.user_id = v_user and w.finished_at is null and w.reached_end
+      and bit_count(w.seen) >= private.knowledge_video_needs(v.duration_seconds)
+      and clock_timestamp() - w.started_at >= make_interval(secs => v.duration_seconds / 2.0)
+    order by v.id
+  loop
+    update private.knowledge_video_views w set finished_at = now()
+    where w.user_id = v_user and w.youtube_id = v_video.youtube_id;
+    perform private.knowledge_watch(v_user, v_video.id, v_video.version);
+  end loop;
   v_given := private.knowledge_reward_settle(v_user);
   return jsonb_build_object(
     'videos', public.knowledge_guide_list(),
@@ -144,6 +161,10 @@ begin
       from private.knowledge_video_views w
       join public.knowledge_videos v on v.youtube_id = w.youtube_id
       where w.user_id = v_user and w.finished_at is null), '{}'::jsonb),
+    'counted', coalesce((select jsonb_agg(v.id order by v.id)
+      from private.knowledge_video_views w
+      join public.knowledge_videos v on v.youtube_id = w.youtube_id
+      where w.user_id = v_user and w.finished_at is not null), '[]'::jsonb),
     'reward', private.knowledge_reward_json(v_user, v_given));
 end;
 $$;
@@ -214,6 +235,7 @@ begin
     'wait', case when v_view.finished_at is null and v_view.reached_end and v_left = 0 then v_wait else 0 end,
     'watched', exists (select 1 from public.knowledge_video_progress g
       where g.user_id = v_user and g.video_id = p_video and g.video_version >= p_version),
+    'counted', v_view.finished_at is not null,
     'reward', private.knowledge_reward_json(v_user, v_given),
     'state', case when v_view.finished_at is not null then public.knowledge_guide_state() end);
 end;
