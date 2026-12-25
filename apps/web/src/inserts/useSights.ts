@@ -155,6 +155,9 @@ export function useSights(options: {
   const halted = useRef(false);
   /** What the switch was turned to, while the space is being told: an older answer keeps it. */
   const wish = useRef<boolean | null>(null);
+  /** The space is told one turn of the switch after another, so the last one is what it keeps. */
+  const telling = useRef<Promise<unknown>>(Promise.resolve());
+  const turns = useRef(0);
   /** What runs now was not pressed for. */
   const alone = useRef(false);
   /** Pressed again while what was on its way still ends, and what for. */
@@ -387,6 +390,8 @@ export function useSights(options: {
 
   useEffect(() => {
     if (!known || !asked || answered !== asked || running.current || halted.current) return;
+    // Until the space knows it is on, it gives nothing: the answer brings this back here.
+    if (wish.current !== null) return;
     const left = leftIn(asked, known);
     if (left && tried.current !== left) void work(null);
   }, [known, asked, answered, work]);
@@ -456,14 +461,17 @@ export function useSights(options: {
     wish.current = on;
     setError(null);
     put(() => on);
-    setClipLooksAuto(team, ids, on)
-      .catch(caught => {
-        if (wish.current !== on || live.current.teamId !== team) return;
-        put(folder => before?.get(folder.id)?.auto === true);
-        setError(teamErrorMessageFor(caught, live.current.t));
-      })
-      .finally(() => {
-        if (wish.current === on) wish.current = null;
+    const turn = (turns.current += 1);
+    telling.current = telling.current
+      .then(() => setClipLooksAuto(team, ids, on))
+      .catch((caught: unknown) => caught)
+      .then(caught => {
+        // Turned again since then: that turn says how it is.
+        if (turns.current !== turn) return;
+        wish.current = null;
+        if (live.current.teamId !== team) return;
+        if (caught) setError(teamErrorMessageFor(caught, live.current.t));
+        put(folder => (caught ? before?.get(folder.id)?.auto === true : on));
       });
   }, []);
 

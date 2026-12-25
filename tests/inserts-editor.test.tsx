@@ -401,8 +401,28 @@ describe('the editor of auto inserts', () => {
     );
   }, 30_000);
 
+  /** A folder with new clips that are looked at by themselves. */
+  const LOOKED = {
+    id: 'money',
+    auto: true,
+    autoLeft: 0,
+    editable: true,
+    themes: [],
+    clips: [
+      { materialId: 'a1', contentId: 'a'.repeat(64), state: 'waiting', theme: null, sorted: false }
+    ]
+  };
+
+  it('always shows the switch of what goes on without a press, with what it may take', async () => {
+    mocks.sights.mockResolvedValue([LOOKED]);
+    await open(made());
+    const auto = await screen.findByRole('switch', { name: /New clips without a press.*a day/u });
+    expect((auto as HTMLInputElement).checked).toBe(true);
+  }, 30_000);
+
   it('lets a person without a bought space lay the clips by hand and export', async () => {
     primeCellsVisible(false);
+    mocks.sights.mockResolvedValue([LOOKED]);
     const user = userEvent.setup();
     await open({ ...blankData(RECIPE), voice: made().voice }, vi.fn(), () =>
       screen.findByText('Motion')
@@ -412,6 +432,9 @@ describe('the editor of auto inserts', () => {
     expect(screen.queryByRole('textbox', { name: /show more/iu })).toBeNull();
     expect(screen.queryByText('Variations')).toBeNull();
     expect(document.body.querySelector('.montage-clip.is-place')).toBeNull();
+    // Nor is there anything of the looks at the clips: no switch, no price, no question asked.
+    expect(mocks.sights).not.toHaveBeenCalled();
+    expect(screen.queryByText(/New clips|without a press|\bcells?\b|credits?/iu)).toBeNull();
     const exporting = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
     expect(exporting().disabled).toBe(true);
     await user.click(

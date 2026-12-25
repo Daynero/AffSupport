@@ -223,8 +223,19 @@ describe('the clips looked at', () => {
     folder.clips = [clip(1), clip(2)];
     const view = await open();
     expect(view.result.current.auto).toBe(false);
+    const keep = mocks.auto.getMockImplementation()!;
+    let letGo = () => {};
+    const held = new Promise<void>(resolve => (letGo = resolve));
+    mocks.auto.mockImplementationOnce(async (...args: unknown[]) => {
+      await held;
+      return keep(...args);
+    });
     act(() => view.result.current.setAuto(true));
     expect(view.result.current.auto).toBe(true);
+    await act(async () => undefined);
+    // Asked before the space knows that it is on, it would give nothing, and nothing would go on.
+    expect(looks()).toHaveLength(0);
+    await act(async () => letGo());
     await waitFor(() => expect(view.result.current.waiting).toBe(0));
     await quiet(view);
     expect(looks().map(({ pressed }) => pressed)).toEqual([false]);
@@ -234,6 +245,24 @@ describe('the clips looked at', () => {
     // Not kept by the space, so not shown as if it were.
     expect(view.result.current.auto).toBe(true);
     expect(view.result.current.error).not.toBeNull();
+  });
+
+  it('keep the last turn of the switch, however slow the first was', async () => {
+    const view = await open();
+    const keep = mocks.auto.getMockImplementation()!;
+    let letGo = () => {};
+    const held = new Promise<void>(resolve => (letGo = resolve));
+    mocks.auto.mockImplementationOnce(async (...args: unknown[]) => {
+      await held;
+      return keep(...args);
+    });
+    act(() => view.result.current.setAuto(true));
+    act(() => view.result.current.setAuto(false));
+    await act(async () => letGo());
+    await waitFor(() => expect(mocks.auto).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+    expect(chosen).toBe(false);
+    expect(view.result.current.auto).toBe(false);
   });
 
   it('say that there are no чарунки even when nobody pressed', async () => {

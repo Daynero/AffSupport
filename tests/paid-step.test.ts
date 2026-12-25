@@ -11,9 +11,13 @@ const request: ClaudeRequest = {
   maxTokens: 100
 };
 
-function run(answer: PaidStep<{ said: unknown }>['answer']) {
+function run(
+  answer: PaidStep<{ said: unknown }>['answer'],
+  over: Partial<PaidStep<{ said: unknown }>> = {}
+) {
   const asked: string[] = [];
   const rpcs: string[] = [];
+  const kept: unknown[] = [];
   const client: ClaudeClient = {
     create: async sent => {
       asked.push(sent.user);
@@ -35,7 +39,8 @@ function run(answer: PaidStep<{ said: unknown }>['answer']) {
       maxInputTokens: 10,
       read: said => ({ said }),
       revive: () => ({ said: null }),
-      ...(answer ? { answer } : {})
+      ...(answer ? { answer } : {}),
+      ...over
     },
     {
       userId: 'u',
@@ -43,15 +48,16 @@ function run(answer: PaidStep<{ said: unknown }>['answer']) {
         data: { mode: 'workspace', canCreate: true, teams: [], pendingTariff: null },
         error: null
       }),
-      serviceRpc: async name => {
+      serviceRpc: async (name, args) => {
         rpcs.push(name);
+        if (name.startsWith('service_ai_job_finish')) kept.push([name, args]);
         return { data: name === 'service_ai_job_claim' ? { state: 'claimed' } : {}, error: null };
       },
       client
     }
   );
   const usage = () => rpcs.filter(name => name === 'service_ai_usage_record_v2').length;
-  return { done, asked, rpcs, usage };
+  return { done, asked, rpcs, kept, usage };
 }
 
 describe('paid step', () => {
@@ -77,5 +83,28 @@ describe('paid step', () => {
       details: { refunded: true }
     });
     expect(failed.rpcs).toContain('service_ai_job_fail');
+  });
+
+  it('charges less than the price for a part of the job, and the price for the whole', async () => {
+    const op = { p_op_key: 'clip_looks:paid-0000001', p_result: { said: 'first' } };
+    const three = { price: 3, expectedPrice: 3 };
+    const part = run(undefined, { ...three, charged: () => 1 });
+    await expect(part.done).resolves.toMatchObject({ price: 1 });
+    // Kept and given back in one step: one without the other would be paid for, or free.
+    expect(part.kept).toEqual([
+      ['service_ai_job_finish_part', { p_user: 'u', p_charge: 1, ...op }]
+    ]);
+
+    const whole = run(undefined, { ...three, charged: () => 3 });
+    await expect(whole.done).resolves.toMatchObject({ price: 3 });
+    expect(whole.kept).toEqual([['service_ai_job_finish', op]]);
+
+    // Never more than the button said, and never nothing: that would be a failure.
+    await expect(run(undefined, { ...three, charged: () => 9 }).done).resolves.toMatchObject({
+      price: 3
+    });
+    await expect(run(undefined, { ...three, charged: () => 0 }).done).resolves.toMatchObject({
+      price: 1
+    });
   });
 });
