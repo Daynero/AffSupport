@@ -217,6 +217,14 @@ describe('the library with files from the computer', () => {
     expect(locals.media.url('other')).toBe('https://space/other');
   });
 
+  it('plays what the space has when it is another version of the file by now', () => {
+    const { space, locals } = make();
+    const clip = locals.add(video, facts);
+    locals.settle(clip.key, facts);
+    space.remember([{ ...facts, contentId: 'other' }]);
+    expect(locals.media.url('real')).toBe('https://space/real');
+  });
+
   it('knows the same file again: before it is in the space, and after', () => {
     const { locals } = make();
     const clip = locals.add(video, facts);

@@ -6630,6 +6630,8 @@ export const uk: Record<keyof typeof en, string> = {
   montageFileUnreadable: 'Не вдалося прочитати «{name}». Збережіть його як MP4',
   montageFileShort: 'Відео коротше за вставку: {length} с замість {need} с',
   montageFileFailed: '«{name}» не завантажено. {reason}',
+  montageFileReady: 'Відео «{name}» завантажено',
+  montageExportDropped: 'Експорт не почався: відео не завантажено',
   montageUploading: 'Завантажуємо відео · {percent}%',
   montageExportUpload: 'Чекаємо, поки завантажиться відео · {percent}%',
   montageSplit: 'Розрізати',

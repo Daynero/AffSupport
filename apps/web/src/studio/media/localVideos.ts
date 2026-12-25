@@ -26,6 +26,8 @@ interface Local {
   peaks: Promise<Peaks | null> | null;
   /** 0 to 1 while it is on its way; null when it is not being sent. */
   sent: number | null;
+  /** What the space knows it as; null until it has the file. */
+  stored: ClipFacts | null;
 }
 
 export interface LocalVideos {
@@ -58,15 +60,24 @@ export function createLocalVideos(space: SpaceMedia): LocalVideos {
     if (local.sprite) URL.revokeObjectURL(local.sprite.url);
   };
 
+  /** The file on the disk, unless the space has another version of it by now. */
+  const onDisk = (key: string) => {
+    const local = locals.get(key);
+    if (!local || isLocalKey(key)) return local;
+    const now = space.facts(key)?.contentId;
+    const taken = local.stored?.contentId;
+    return taken && now && now !== taken ? undefined : local;
+  };
+
   const media: SpaceMedia = {
     ...space,
     facts: key => (isLocalKey(key) ? (locals.get(key)?.facts ?? null) : space.facts(key)),
-    url: key => locals.get(key)?.url ?? (isLocalKey(key) ? null : space.url(key)),
-    hold: files => space.hold(files.filter(file => !locals.has(file.key) && !isLocalKey(file.key))),
-    tile: key => locals.get(key)?.tile ?? (isLocalKey(key) ? null : space.tile(key)),
-    sprite: key => locals.get(key)?.sprite ?? (isLocalKey(key) ? null : space.sprite(key)),
+    url: key => onDisk(key)?.url ?? (isLocalKey(key) ? null : space.url(key)),
+    hold: files => space.hold(files.filter(file => !onDisk(file.key) && !isLocalKey(file.key))),
+    tile: key => onDisk(key)?.tile ?? (isLocalKey(key) ? null : space.tile(key)),
+    sprite: key => onDisk(key)?.sprite ?? (isLocalKey(key) ? null : space.sprite(key)),
     peaks: key => {
-      const local = locals.get(key);
+      const local = onDisk(key);
       if (!local) return isLocalKey(key) ? Promise.resolve(null) : space.peaks(key);
       local.peaks ??=
         local.file.size > PEAKS_MAX_BYTES
@@ -105,15 +116,17 @@ export function createLocalVideos(space: SpaceMedia): LocalVideos {
         tile: null,
         sprite: null,
         peaks: null,
-        sent: null
+        sent: null,
+        stored: null
       });
       tell();
       return known;
     },
     find(file) {
-      for (const [key, local] of locals)
+      for (const local of locals.values())
         if (sameFile(local.file, file)) {
-          const facts = isLocalKey(key) ? local.facts : (space.facts(key) ?? local.facts);
+          const { stored } = local;
+          const facts = stored ? (space.facts(stored.key) ?? stored) : local.facts;
           // Deleted in the space since: it has to be sent anew.
           if (!facts.gone) return facts;
         }
@@ -154,6 +167,7 @@ export function createLocalVideos(space: SpaceMedia): LocalVideos {
       const local = locals.get(key);
       if (!local) return;
       local.sent = null;
+      local.stored = facts;
       space.remember([facts]);
       // Kept under both: a document may still name the old key until it is rewritten.
       locals.set(facts.key, local);

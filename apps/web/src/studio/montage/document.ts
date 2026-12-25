@@ -485,7 +485,8 @@ export interface LaidFiles {
   doc: MontageDoc;
   /** What the first of them became; null when none was laid. */
   target: 'hook' | number | null;
-  laid: readonly InsertClip[];
+  /** What was laid, and where: enough to lay the same file there once more. */
+  laid: readonly { clip: InsertClip; over: 'hook' | number | null; atMs: number }[];
   refused: readonly { clip: InsertClip; why: FileRefusal; needMs: number }[];
 }
 
@@ -506,7 +507,7 @@ export function layFiles(
 ): LaidFiles {
   let next = doc;
   let target: LaidFiles['target'] = null;
-  const laid: InsertClip[] = [];
+  const laid: { clip: InsertClip; over: 'hook' | number | null; atMs: number }[] = [];
   const refused: { clip: InsertClip; why: FileRefusal; needMs: number }[] = [];
   let from = atMs;
   clips.forEach((clip, index) => {
@@ -539,9 +540,10 @@ export function layFiles(
       next = put.doc;
       slot = put.slot;
     }
-    laid.push(clip);
+    const stands = spanOf(next, slot, context.facts);
+    laid.push({ clip, over: place, atMs: stands?.startMs ?? from });
     target ??= slot;
-    from = spanOf(next, slot, context.facts)?.endMs ?? from;
+    from = stands?.endMs ?? from;
 
     function putAfter() {
       const starts = next.placements.map(item => item.endMs).filter(end => end > from);
@@ -576,7 +578,7 @@ export function withClipKey(doc: MontageDoc, from: string, to: string): MontageD
 
 /**
  * A clip taken out for good: what stood in its places stands again, a new insert goes. `before`:
- * the documents it was put into, the latest last.
+ * the documents of this variation it was put into, the latest last.
  */
 export function withClipReturned(
   doc: MontageDoc,
@@ -584,15 +586,29 @@ export function withClipReturned(
   before: readonly MontageDoc[]
 ): MontageDoc {
   if (!filesOf(null, [doc]).includes(key)) return doc;
+  const stood = before.flatMap(entry => entry.placements).filter(entry => entry.clipKey !== key);
+  const mine = new Set(
+    doc.placements.filter(item => item.clipKey === key).map(item => item.slotIndex)
+  );
   const next = withPlacements(
     doc,
     doc.placements.flatMap(item => {
       if (item.clipKey !== key) return [item];
-      const old = before
-        .flatMap(entry => entry.placements)
-        .findLast(entry => entry.slotIndex === item.slotIndex && entry.clipKey !== key);
+      const own = stood.filter(entry => entry.slotIndex === item.slotIndex).at(-1);
+      // Cut off from the insert that took the place: the old one goes on through the cut.
+      const old =
+        own ??
+        stood
+          .filter(
+            entry =>
+              mine.has(entry.slotIndex) &&
+              item.startMs > entry.startMs &&
+              item.startMs < entry.endMs
+          )
+          .at(-1);
       if (!old) return [];
-      const span = Math.min(item.endMs - item.startMs, old.endMs - old.startMs);
+      const into = own ? 0 : item.startMs - old.startMs;
+      const span = Math.min(item.endMs - item.startMs, old.endMs - old.startMs - into);
       // Not moved since: the very insert that stood there, with what was set on it meanwhile.
       if (item.startMs === old.startMs && item.endMs === old.endMs)
         return [{ ...old, volume: item.volume, zoom: item.zoom, frame: item.frame }];
@@ -602,7 +618,7 @@ export function withClipReturned(
           clipKey: old.clipKey,
           folder: old.folder,
           also: old.also,
-          clipOffsetMs: old.clipOffsetMs,
+          clipOffsetMs: old.clipOffsetMs + into,
           loop: old.loop,
           endMs: item.startMs + span
         }
@@ -610,7 +626,8 @@ export function withClipReturned(
     })
   );
   if (next.hook?.clipKey !== key) return next;
-  const hook = before.findLast(entry => entry.hook && entry.hook.clipKey !== key)?.hook ?? null;
+  const hook =
+    before.filter(entry => entry.hook && entry.hook.clipKey !== key).at(-1)?.hook ?? null;
   return { ...next, hook };
 }
 

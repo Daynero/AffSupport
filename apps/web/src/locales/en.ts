@@ -6660,6 +6660,8 @@ export const en = {
   montageFileUnreadable: 'Could not read “{name}”. Save it as MP4',
   montageFileShort: 'The video is shorter than the insert: {length} s instead of {need} s',
   montageFileFailed: '“{name}” was not uploaded. {reason}',
+  montageFileReady: '“{name}” is uploaded',
+  montageExportDropped: 'The export did not start: a video was not uploaded',
   montageUploading: 'Uploading video · {percent}%',
   montageExportUpload: 'Waiting for the video to upload · {percent}%',
   montageSplit: 'Split',

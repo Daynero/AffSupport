@@ -365,7 +365,9 @@ export function MontageEditor({
         : null) ?? null;
   const pick = (key: string) => {
     const clip = clips.find(entry => entry.key === key);
-    if (clip) editing.put(insertClipOf(clip));
+    if (!clip) return;
+    outside.into(key, doc, montage.index);
+    editing.put(insertClipOf(clip));
   };
 
   // ------------------------------------------------------------ videos from the computer
@@ -374,11 +376,19 @@ export function MontageEditor({
   const latest = useRef({ montage, context, editing });
   latest.current = { montage, context, editing };
   const takeFiles = useCallback(
-    async (files: readonly File[], over: 'hook' | number | null, atMs: number) => {
+    async (
+      files: readonly File[],
+      over: 'hook' | number | null,
+      atMs: number,
+      variation = latest.current.montage.index
+    ) => {
       const read = await outside.read(files);
       if (!read.length) return;
       const now = latest.current;
-      const before = now.montage.doc;
+      // It goes where it was let go, whatever variation is looked at by now.
+      const index = Math.min(variation, now.montage.docs.length - 1);
+      if (index !== now.montage.index) now.montage.show(index);
+      const before = now.montage.snapshot()[index] ?? now.montage.doc;
       const {
         doc: next,
         target,
@@ -386,14 +396,16 @@ export function MontageEditor({
         refused
       } = layFiles(before, read.map(insertClipOf), over, atMs, now.context);
       if (target !== null) {
+        for (const { clip } of laid) outside.into(clip.key, before, index);
         now.montage.edit(() => next);
         now.editing.select(target, next);
       }
-      const kept = new Set(laid.map(clip => clip.key));
-      for (const clip of read)
-        if (kept.has(clip.key))
-          outside.keep(clip, before, file => void takeFiles([file], over, atMs));
-        else outside.forget(clip);
+      for (const clip of read) {
+        const places = laid.filter(entry => entry.clip.key === clip.key);
+        if (!places.length) outside.forget(clip);
+        for (const place of places)
+          outside.keep(clip, file => void takeFiles([file], place.over, place.atMs, index));
+      }
       const short = refused.find(({ why }) => why === 'short');
       if (short)
         push({
@@ -618,10 +630,12 @@ export function MontageEditor({
                 );
                 return clip ? insertClipOf(clip) : null;
               },
-              dropClip: (clip, over, atMs) =>
-                clip.key === FILE_DRAG_KEY
-                  ? void takeFiles(heldFiles.current, over, atMs)
-                  : editing.drop(clip, over, atMs),
+              dropClip: (clip, over, atMs) => {
+                if (clip.key === FILE_DRAG_KEY)
+                  return void takeFiles(heldFiles.current, over, atMs);
+                outside.into(clip.key, doc, montage.index);
+                editing.drop(clip, over, atMs);
+              },
               addMusic: onPickMusic
             }}
             clipDrag={clipDrag}

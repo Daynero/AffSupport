@@ -51,19 +51,33 @@ export function InsertsExport({
     useCallback(() => outside.waits(docs) ?? outside.bringing(), [outside, docs])
   );
   /** Asked for while a video is still on its way: these start by themselves when it is there. */
-  const [held, setHeld] = useState<{ variations: readonly number[]; failed: number } | null>(null);
+  const [held, setHeld] = useState<readonly number[] | null>(null);
+  /** The files they waited for when they were last looked at. */
+  const awaited = useRef<readonly string[]>([]);
+  const { push } = useToasts();
   const { start } = made;
-  const waits = outside.waits(docs) !== null;
+  const filesFor = useCallback(
+    (variations: readonly number[]) =>
+      outside.pending(docs.filter((_, index) => variations.includes(index))),
+    [docs, outside]
+  );
   useEffect(() => {
-    if (!held || waits) return;
+    if (!held) return;
+    // A video without a file that did not get there is not what was asked for.
+    const dropped = outside.lost(awaited.current);
+    awaited.current = filesFor(held);
+    if (!dropped && awaited.current.length) return;
     setHeld(null);
-    // One that did not get there was told of; a video without it is not what was asked for.
-    if (outside.failed() === held.failed) start(held.variations);
-  }, [held, waits, outside, start]);
+    if (dropped) push({ tone: 'warning', text: t('montageExportDropped') });
+    else start(held);
+  }, [held, filesFor, outside, start, push, t]);
   const model = {
     ...made,
-    start: (variations: readonly number[]) =>
-      waits ? setHeld({ variations, failed: outside.failed() }) : start(variations)
+    start: (variations: readonly number[]) => {
+      awaited.current = filesFor(variations);
+      if (awaited.current.length) setHeld(variations);
+      else start(variations);
+    }
   };
   const { running, waiting } = model;
   const busy = running !== null || waiting.length > 0;
@@ -76,12 +90,12 @@ export function InsertsExport({
     project.id,
     percent !== null
       ? t('montageExporting', { percent })
-      : upload !== null
-        ? t('montageUploading', { percent: upload })
+      : // An export that waits is work until it has started, or the montage would be let go of.
+        upload !== null || held
+        ? t('montageUploading', { percent: upload ?? 99 })
         : doing,
     percent
   );
-  const { push } = useToasts();
   const was = useRef(shown);
   useEffect(() => {
     const left = was.current && !shown;

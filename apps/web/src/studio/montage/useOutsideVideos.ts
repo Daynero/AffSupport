@@ -24,6 +24,14 @@ const isVideoFile = (file: File) => /^video\//iu.test(file.type) || VIDEO_NAME.t
 /** Without its length a file cannot be laid; a browser that cannot read it says so sooner. */
 const READ_TIMEOUT_MS = 15_000;
 
+/** A document as it stood before a file was put into it. */
+interface Stood {
+  doc: MontageDoc;
+  variation: number;
+}
+const stoodIn = (stood: readonly Stood[], variation: number) =>
+  stood.filter(entry => entry.variation === variation).map(entry => entry.doc);
+
 export interface OutsideVideos {
   /** The space's library with these files in it. */
   media: SpaceMedia;
@@ -32,22 +40,26 @@ export interface OutsideVideos {
   /** Reads the files; what cannot be used is told to the person and left out. */
   read(files: readonly File[]): Promise<ClipFacts[]>;
   /**
-   * The clip stands in the montage: it goes into the space. `before`: the document it was put
-   * into; `again` does the whole thing once more, for the button beside a failure.
+   * The clip stands in the montage: it goes into the space. `again` does the whole thing once
+   * more, for the button beside a failure.
    */
-  keep(clip: ClipFacts, before: MontageDoc, again: (file: File) => void): void;
+  keep(clip: ClipFacts, again: (file: File) => void): void;
+  /** The clip is being put into this document of a variation: what it stands again without it. */
+  into(key: string, doc: MontageDoc, variation: number): void;
   /** Read and not laid: nothing remembers it. */
   forget(clip: ClipFacts): void;
   /** Into the space first, then under its key: for a file that is not a clip (the main video). */
   bring(file: File, again: () => void): Promise<{ id: string; name: string } | null>;
-  /** The documents as they may be saved now. */
+  /** The documents of the variations, in their order, as they may be saved now. */
   saved(docs: readonly MontageDoc[]): readonly MontageDoc[];
   /** Percent of what these documents still wait for; null when it is all in the space. */
   waits(docs: readonly MontageDoc[]): number | null;
+  /** The files these documents still wait for. */
+  pending(docs: readonly MontageDoc[]): readonly string[];
   /** Percent of the file `bring` is taking into the space. */
   bringing(): number | null;
-  /** How many files did not get there. */
-  failed(): number;
+  /** One of these files did not get there. */
+  lost(keys: readonly string[]): boolean;
 }
 
 export function useOutsideVideos({
@@ -78,17 +90,23 @@ export function useOutsideVideos({
   }, [locals]);
   const taken = useRef(new Map<string, File>());
   /** The documents a file was put into, as they stood before it, the latest last. */
-  const before = useRef(new Map<string, readonly MontageDoc[]>());
+  const before = useRef(new Map<string, readonly Stood[]>());
+  /** What puts a file back where it was, everywhere it was, when it is sent once more. */
+  const agains = useRef(new Map<string, readonly ((file: File) => void)[]>());
   const sent = useRef(new Map<string, Promise<string | null>>());
   /** One file at a time: the first one dropped is the first one there. */
   const line = useRef<Promise<unknown>>(Promise.resolve());
   const { rewrite } = montage;
   const brought = useRef<string | null>(null);
-  const lost = useRef(0);
+  const gone = useRef(new Set<string>());
 
   const change = useCallback(
-    (make: (doc: MontageDoc) => MontageDoc) => {
-      for (const [key, docs] of before.current) before.current.set(key, docs.map(make));
+    (make: (doc: MontageDoc, variation: number) => MontageDoc) => {
+      for (const [key, stood] of before.current)
+        before.current.set(
+          key,
+          stood.map(({ doc, variation }) => ({ doc: make(doc, variation), variation }))
+        );
       rewrite(make);
     },
     [rewrite]
@@ -125,58 +143,19 @@ export function useOutsideVideos({
           return clip;
         })
       );
-      return found.filter(clip => clip !== null);
+      // The others were still being read: one of them may be in the space by now, or not wanted.
+      return found.flatMap((clip, index) => {
+        if (!clip) return [];
+        const file = videos[index]!;
+        const now = locals.find(file);
+        if (now) return [now];
+        const { key: _, contentId: __, ...facts } = clip;
+        const anew = locals.add(file, facts);
+        taken.current.set(anew.key, file);
+        return [anew];
+      });
     },
     [locals]
-  );
-
-  /** Uploads a file taken here, once however often it is asked for. Null: it did not get there. */
-  const send = useCallback(
-    (clip: ClipFacts, failed: (cause: unknown) => void): Promise<string | null> => {
-      if (!isLocalKey(clip.key)) return Promise.resolve(clip.key);
-      const file = taken.current.get(clip.key);
-      const going = sent.current.get(clip.key);
-      if (going || !file) return going ?? Promise.resolve(null);
-      const log = studioAttempt('edit', flow);
-      locals.sending(clip.key, 0);
-      const work = line.current.then(async () => {
-        try {
-          const { picturesOf, sendVideo } = await import('../media/sendVideo');
-          void picturesOf(file).then(
-            made => locals.pictures(clip.key, made),
-            () => undefined
-          );
-          log('uploading');
-          const { materialId, contentId } = await sendVideo(teamId, file, share =>
-            locals.sending(clip.key, share)
-          );
-          const facts: ClipFacts = { ...clip, key: materialId, contentId };
-          locals.settle(clip.key, facts);
-          change(doc => withClipKey(doc, clip.key, materialId));
-          setClips(now => now.map(item => (item.key === clip.key ? facts : item)));
-          if (contentId === null) void space.refresh([materialId]);
-          log('saved', 'success');
-          return materialId;
-        } catch (cause) {
-          log('failed', 'failed');
-          lost.current += 1;
-          sent.current.delete(clip.key);
-          locals.sending(clip.key, null);
-          const was = before.current.get(clip.key);
-          before.current.delete(clip.key);
-          if (was) change(doc => withClipReturned(doc, clip.key, was));
-          setClips(now => now.filter(item => item.key !== clip.key));
-          if (alive.current) failed(cause);
-          locals.drop(clip.key);
-          taken.current.delete(clip.key);
-          return null;
-        }
-      });
-      line.current = work;
-      sent.current.set(clip.key, work);
-      return work;
-    },
-    [change, flow, locals, space, teamId]
   );
 
   const failure = useCallback((name: string, cause: unknown, again: () => void) => {
@@ -193,16 +172,73 @@ export function useOutsideVideos({
     });
   }, []);
 
-  const keep = useCallback<OutsideVideos['keep']>(
-    (clip, doc, again) => {
-      setClips(now => (now.some(item => item.key === clip.key) ? now : [clip, ...now]));
-      if (!isLocalKey(clip.key)) return;
-      before.current.set(clip.key, [...(before.current.get(clip.key) ?? []), doc]);
+  /** Uploads a file taken here, once however often it is asked for. Null: it did not get there. */
+  const send = useCallback(
+    (clip: ClipFacts, again: (file: File) => void): Promise<string | null> => {
+      if (!isLocalKey(clip.key)) return Promise.resolve(clip.key);
       const file = taken.current.get(clip.key);
-      void send(clip, cause => failure(clip.name, cause, () => file && again(file)));
+      if (!file) return Promise.resolve(null);
+      agains.current.set(clip.key, [...(agains.current.get(clip.key) ?? []), again]);
+      const going = sent.current.get(clip.key);
+      if (going) return going;
+      const log = studioAttempt('edit', flow);
+      locals.sending(clip.key, 0);
+      const work = line.current.then(async () => {
+        try {
+          const { picturesOf, sendVideo } = await import('../media/sendVideo');
+          void picturesOf(file).then(
+            made => locals.pictures(clip.key, made),
+            () => undefined
+          );
+          log('uploading');
+          const { materialId, contentId } = await sendVideo(teamId, file, share =>
+            locals.sending(clip.key, share)
+          );
+          const facts: ClipFacts = { ...clip, key: materialId, contentId };
+          locals.settle(clip.key, facts);
+          agains.current.delete(clip.key);
+          before.current.delete(clip.key);
+          change(doc => withClipKey(doc, clip.key, materialId));
+          setClips(now => now.map(item => (item.key === clip.key ? facts : item)));
+          if (contentId === null) void space.refresh([materialId]);
+          log('saved', 'success');
+          return materialId;
+        } catch (cause) {
+          log('failed', 'failed');
+          gone.current.add(clip.key);
+          sent.current.delete(clip.key);
+          locals.sending(clip.key, null);
+          const stood = before.current.get(clip.key) ?? [];
+          before.current.delete(clip.key);
+          const runs = agains.current.get(clip.key) ?? [];
+          agains.current.delete(clip.key);
+          change((doc, variation) => withClipReturned(doc, clip.key, stoodIn(stood, variation)));
+          setClips(now => now.filter(item => item.key !== clip.key));
+          if (alive.current) failure(clip.name, cause, () => runs.forEach(run => run(file)));
+          locals.drop(clip.key);
+          taken.current.delete(clip.key);
+          return null;
+        }
+      });
+      line.current = work;
+      sent.current.set(clip.key, work);
+      return work;
     },
-    [failure, send]
+    [change, failure, flow, locals, space, teamId]
   );
+
+  const keep = useCallback<OutsideVideos['keep']>(
+    (clip, again) => {
+      setClips(now => (now.some(item => item.key === clip.key) ? now : [clip, ...now]));
+      void send(clip, again);
+    },
+    [send]
+  );
+
+  const into = useCallback<OutsideVideos['into']>((key, doc, variation) => {
+    if (!isLocalKey(key) || !taken.current.has(key)) return;
+    before.current.set(key, [...(before.current.get(key) ?? []), { doc, variation }]);
+  }, []);
 
   const forget = useCallback<OutsideVideos['forget']>(
     clip => {
@@ -218,28 +254,33 @@ export function useOutsideVideos({
       const [clip] = await read([file]);
       if (!clip) return null;
       brought.current = clip.key;
-      const id = await send(clip, cause => failure(clip.name, cause, again));
+      const id = await send(clip, again);
       brought.current = null;
       return id === null ? null : { id, name: clip.name };
     },
-    [failure, read, send]
+    [read, send]
   );
 
   const saved = useCallback<OutsideVideos['saved']>(docs => {
     // What one of them replaced may be another that is still on its way: gone through again.
-    const settle = (doc: MontageDoc) => {
+    const settle = (doc: MontageDoc, variation: number) => {
       let next = doc;
       for (let round = 0; round <= before.current.size; round += 1)
         for (const key of filesOf(null, [next]).filter(isLocalKey))
-          next = withClipReturned(next, key, before.current.get(key) ?? []);
+          next = withClipReturned(next, key, stoodIn(before.current.get(key) ?? [], variation));
       return next;
     };
     return docs.map(settle);
   }, []);
 
+  const pending = useCallback<OutsideVideos['pending']>(
+    docs => filesOf(null, docs).filter(isLocalKey),
+    []
+  );
+
   const waits = useCallback<OutsideVideos['waits']>(
     docs => {
-      const keys = filesOf(null, docs).filter(isLocalKey);
+      const keys = pending(docs);
       if (keys.length === 0) return null;
       let all = 0;
       let done = 0;
@@ -250,7 +291,7 @@ export function useOutsideVideos({
       }
       return all > 0 ? Math.min(99, Math.floor((done / all) * 100)) : 0;
     },
-    [locals]
+    [locals, pending]
   );
 
   return useMemo(
@@ -259,6 +300,7 @@ export function useOutsideVideos({
       clips,
       read,
       keep,
+      into,
       forget,
       bring,
       saved,
@@ -267,8 +309,9 @@ export function useOutsideVideos({
         const share = brought.current && locals.media.sending?.(brought.current);
         return typeof share === 'number' ? Math.min(99, Math.floor(share * 100)) : null;
       },
-      failed: () => lost.current
+      pending,
+      lost: keys => keys.some(key => gone.current.has(key))
     }),
-    [locals, clips, read, keep, forget, bring, saved, waits]
+    [locals, clips, read, keep, into, forget, bring, saved, waits, pending]
   );
 }

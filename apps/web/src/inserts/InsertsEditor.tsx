@@ -145,7 +145,14 @@ export function InsertsEditor({
             fillable: untouched,
             setup,
             onFilled: (docs: MontageDoc[], filledAt: number) =>
-              update({ data: { composed: FILLED, at: filledAt, docs, variation: 0 } })
+              update({
+                data: {
+                  composed: FILLED,
+                  at: filledAt,
+                  docs: [...outside.saved(docs)],
+                  variation: 0
+                }
+              })
           }
         }
       : {})
@@ -209,7 +216,7 @@ export function InsertsEditor({
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
     composed: answer && (!themeless || extending) ? data.composed : null,
     at,
-    onComposed: made => update({ data: made }),
+    onComposed: made => update({ data: { ...made, docs: [...outside.saved(made.docs)] } }),
     flow,
     mode,
     found
@@ -266,8 +273,8 @@ export function InsertsEditor({
   };
 
   // A video from the computer goes into the space first: the project names it by its place there.
-  const choose = useRef(chooseVideo);
-  choose.current = chooseVideo;
+  const here = useRef({ choose: chooseVideo, shown, voiceId, begun });
+  here.current = { choose: chooseVideo, shown, voiceId, begun };
   const [bringing, setBringing] = useState(false);
   /** The window the video is chosen in, made anew: what it was open for has been chosen. */
   const [pickers, setPickers] = useState(0);
@@ -279,11 +286,24 @@ export function InsertsEditor({
       setPickers(count => count + 1);
       setBringing(true);
       const [file] = files;
+      const chosen = here.current.voiceId;
       const brought = await bring(file, () => void bringAgain.current([file]));
       setBringing(false);
-      if (brought) choose.current(brought);
+      if (!brought) return;
+      const now = here.current;
+      // Another video was chosen meanwhile, or the person is elsewhere: nobody is moved.
+      if (now.voiceId === chosen && (now.shown || !now.begun)) return now.choose(brought);
+      push({
+        tone: 'success',
+        text: t('montageFileReady', { name: brought.name }),
+        ...(now.begun
+          ? {
+              action: { label: t('studioOpenMontage'), run: () => here.current.choose(brought) }
+            }
+          : {})
+      });
     },
-    [bring, bringing]
+    [bring, bringing, push, t]
   );
   bringAgain.current = bringVideo;
 
