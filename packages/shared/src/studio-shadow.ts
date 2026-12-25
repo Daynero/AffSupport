@@ -318,7 +318,8 @@ export function shadowCues(
     );
     const total = parts.reduce((sum, part) => sum + widthOf(part), 0) || 1;
     let used = 0;
-    let from = sentence.startMs;
+    // The montage opens at nought, a breath before the first word: there is a line to read there.
+    let from = at === 0 && sentence.startMs <= CUE_HOLD_MS ? 0 : sentence.startMs;
     return parts.map((text, index) => {
       used += widthOf(text);
       const spoken = sentence.startMs + ((sentence.endMs - sentence.startMs) * used) / total;

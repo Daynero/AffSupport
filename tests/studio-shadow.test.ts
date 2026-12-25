@@ -204,6 +204,23 @@ describe('what stands under the picture', () => {
     expect(at(-1)).toBeUndefined();
   });
 
+  it('has a line to read where the montage opens, a breath before the first word', () => {
+    const later = (by: number) =>
+      shadowCueAt(
+        shadowCues(
+          sentences.map(({ text, startMs, endMs }) => ({
+            text,
+            startMs: startMs + by,
+            endMs: endMs + by
+          })),
+          () => undefined
+        ),
+        0
+      );
+    expect(later(60)).toBe(0);
+    expect(later(5_000)).toBe(-1);
+  });
+
   it('gives a long phrase in parts of two lines at most, one after another', () => {
     const long =
       'Сьогодні я покажу вам продукт, який змінив моє життя, і розповім, чому кожен, хто хоч раз його спробував, більше ніколи не повертається до старого способу, бо це справді інакше.';
@@ -234,7 +251,9 @@ describe('the shadow subtitles stay on screen', () => {
   const files = (readdirSync(SOURCE, { recursive: true }) as string[])
     .map(file => file.split(path.sep).join('/'))
     .filter(file => /\.tsx?$/u.test(file));
-  const text = (file: string) => readFileSync(path.join(SOURCE, file), 'utf8');
+  // Read once, and before the tests: a slow disk is not a failure.
+  const sources = new Map(files.map(file => [file, readFileSync(path.join(SOURCE, file), 'utf8')]));
+  const text = (file: string) => sources.get(file)!;
   const importsOf = (file: string) =>
     [...text(file).matchAll(/(?:from|import\()\s*'(\.[^']+)'/gu)].map(match =>
       path.posix.normalize(path.posix.join(path.posix.dirname(file), match[1]!))
