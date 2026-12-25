@@ -68,7 +68,7 @@ export async function askPaid(job: PaidJob, salt = '', signal?: AbortSignal): Pr
       priceVersion: AI_PRICE_VERSION
     },
     isPaidAnswer,
-    signal ? { signal } : {}
+    ...(signal ? [{ signal }] : [])
   );
 }
 

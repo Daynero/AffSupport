@@ -112,7 +112,15 @@ export function LandingEditor({
   useRootMark('landingOpen');
   const toasts = useOptionalToasts();
   const push = toasts?.push;
-  const say = useCallback((text: string) => void push?.({ tone: 'error', text }), [push]);
+  const say = useCallback(
+    (text: string, again?: () => void) =>
+      void push?.({
+        tone: 'error',
+        text,
+        ...(again ? { action: { label: t('landingEditorAgain'), run: again } } : {})
+      }),
+    [push, t]
+  );
   const fail = useCallback(
     (error: unknown, fallback: TranslationKey) => say(t(failureKey(error, fallback))),
     [say, t]

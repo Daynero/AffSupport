@@ -152,6 +152,14 @@ const cost = (count: number) => translate('en', creditsCountKey('en', count), { 
 const places = (count: number) =>
   translate('en', count === 1 ? 'landingEditorReplaceOne' : 'landingEditorReplaceMany', { count });
 
+/** The words of a page, however they are cut up to be highlighted. */
+const readOut = (value: unknown): string =>
+  typeof value !== 'object' || value === null
+    ? ''
+    : Object.entries(value)
+        .map(([key, one]) => (key === 't' && typeof one === 'string' ? one : readOut(one)))
+        .join('');
+
 /** One page in its frame: what the editor tells it, and a voice for it. */
 function stand(frame: HTMLIFrameElement) {
   const channel = new URL(frame.src).searchParams.get('soty-channel')!;
@@ -1170,10 +1178,10 @@ describe('paid steps', () => {
     forms: { uk: { person: { forms: { n, g }, short: {} } } }
   });
   const shows = (editor: ReturnType<typeof open>, text: string) =>
-    waitFor(() => expect(JSON.stringify(editor.renders().at(-1)!.blocks)).toContain(text));
+    waitFor(() => expect(readOut(editor.renders().at(-1)!.blocks)).toContain(text));
   const oncePaid = `${word('landingEditorReplace')} · ${cost(1)}`;
   const again = () =>
-    screen.findByRole('button', { name: `${word('landingEditorRedo')} · ${cost(1)}` });
+    screen.findByRole('button', { name: `${word('landingEditorAgain')} · ${cost(1)}` });
 
   it('puts a name in at once, and its cases when they come, as one step of Undo', async () => {
     let answer!: (value: unknown) => void;
@@ -1300,7 +1308,7 @@ describe('paid steps', () => {
   });
 
   /** Starts a translation whose parts are answered by hand. */
-  const translating = async () => {
+  const translating = async (parts = 1) => {
     const answers: (() => Promise<void>)[] = [];
     mocks.ask.mockImplementation(
       ({ body }: { body: Pick<LandingTranslateAsk, 'blocks'> }) =>
@@ -1316,7 +1324,7 @@ describe('paid steps', () => {
     fireEvent.click(screen.getByRole('button', { name: word('landingEditorTranslate') }));
     const german = (await screen.findByText('German')).closest<HTMLElement>('[role="menuitem"]')!;
     fireEvent.click(german);
-    await waitFor(() => expect(answers).toHaveLength(1));
+    await waitFor(() => expect(answers).toHaveLength(parts));
     return answers;
   };
 
@@ -1349,16 +1357,21 @@ describe('paid steps', () => {
     expect(undoButton()).toHaveProperty('disabled', true);
   }, 20_000);
 
-  it('stops after the part already paid for, and keeps what it made', async () => {
-    const long = [
-      block('b1', 'Довгий рядок '.repeat(250)),
-      block('b2', 'Інший рядок '.repeat(250))
-    ];
+  /** A landing whose translation takes this many parts. */
+  const openLong = (parts: number, wrapper?: typeof ToastProvider) => {
+    const long = Array.from({ length: parts }, (_, index) =>
+      block(`b${index + 1}`, `Рядок ${index + 1} `.repeat(400))
+    );
     const own = applyAnalysis(emptyLandingState(), long, analysis);
-    open(own, vi.fn(), { ...projectView(own), blocks: long });
-    const answers = await translating();
+    expect(landingTranslateAsks(own, long, 'de')).toHaveLength(parts);
+    return open(own, vi.fn(), { ...projectView(own), blocks: long }, wrapper);
+  };
+
+  it('asks six parts at once, and stopped asks no more but keeps what is paid for', async () => {
+    openLong(8);
+    const answers = await translating(6);
     fireEvent.click(screen.getByRole('button', { name: word('landingEditorStop') }));
-    await answers[0]!();
+    for (const answer of answers) await answer();
     expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
     // What is left is offered again, with its price; nothing of it was asked.
     expect(
@@ -1366,7 +1379,40 @@ describe('paid steps', () => {
         name: new RegExp(word('landingEditorTranslateRest'), 'u')
       })
     ).toBeTruthy();
-    expect(mocks.ask).toHaveBeenCalledOnce();
+    expect(mocks.ask).toHaveBeenCalledTimes(6);
+  }, 20_000);
+
+  it('says once that parts failed, and asks again only for what is missing', async () => {
+    openLong(3, ToastProvider);
+    const asked: string[][] = [];
+    mocks.ask.mockImplementation(
+      async ({ body }: { body: Pick<LandingTranslateAsk, 'blocks'> }) => {
+        const ids = body.blocks.map(({ id }) => id);
+        asked.push(ids);
+        if (asked.length <= 3 && !ids.includes('b1')) throw new Error('MODEL_UNAVAILABLE');
+        const words = body.blocks.map(({ id, text }) => [id, text]);
+        return { translation: { blocks: Object.fromEntries(words), forms: {} } };
+      }
+    );
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorTranslate') }));
+    fireEvent.click((await screen.findByText('German')).closest('[role="menuitem"]')!);
+    const again = await screen.findAllByRole('button', { name: word('landingEditorAgain') });
+    expect(again).toHaveLength(1);
+    expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
+    fireEvent.click(again[0]!);
+    await waitFor(() => expect(asked).toHaveLength(5));
+    expect(asked.slice(3).flat().sort()).toEqual(['b2', 'b3']);
+  }, 20_000);
+
+  it('stops at once when every part is already asked', async () => {
+    openLong(2);
+    await translating(2);
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorStop') }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: word('landingEditorStop') })).toBeNull()
+    );
+    expect(screen.queryByRole('radio', { name: 'German' })).toBeNull();
+    expect(mocks.ask).toHaveBeenCalledTimes(2);
   }, 20_000);
 
   it('asks before leaving, and keeps an answer that came after', async () => {
@@ -1622,7 +1668,7 @@ describe('a landing of several pages', () => {
     fireEvent.click(within(dialog).getAllByRole('checkbox')[1]!);
     fireEvent.click(within(dialog).getByRole('button', { name: places(1) }));
     await waitFor(() =>
-      expect(JSON.stringify(first.renders().at(-1)!.blocks)).toContain('Ціна, цінна вартість')
+      expect(readOut(first.renders().at(-1)!.blocks)).toContain('Ціна, цінна вартість')
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 

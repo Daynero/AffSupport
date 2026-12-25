@@ -595,8 +595,12 @@ describe('a name somebody is called by', () => {
       })!.person!.forms;
     expect(forms('bg', 'Иван', 'Иване')).toEqual({ n: 'Иван', v: 'Иване' });
     expect(forms('en', 'Anna', 'Annie')).toEqual({ n: 'Anna' });
-    const state = { ...analysed(), languages: ['uk', 'bg', 'en'] };
-    const { user } = landingPrompt(formsAsk(state, 'person', 'Іван')!);
+    const { user } = landingPrompt({
+      action: 'forms',
+      languages: ['uk', 'bg', 'en'],
+      person: 'Іван',
+      product: null
+    });
     expect(user.split('\n').slice(-3)).toEqual([
       'Ukrainian (uk)',
       'Bulgarian (bg) — only n and v',

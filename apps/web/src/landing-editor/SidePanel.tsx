@@ -339,7 +339,7 @@ export function SidePanel({
             title={lackingShort ? t('studioShort', { count: lackingShort }) : undefined}
             onClick={() => ai.addForms(key)}
           >
-            {`${t(failed ? 'landingEditorRedo' : 'landingEditorAddForms')} · ${price(lacking)}`}
+            {`${t(failed ? 'landingEditorAgain' : 'landingEditorAddForms')} · ${price(lacking)}`}
           </Button>
         )}
       </PanelCard>
@@ -411,7 +411,7 @@ export function SidePanel({
               <>
                 {failure('analyze') && <Failed text={failure('analyze')!} />}
                 <Button block disabled={run !== null || analysisShort > 0} onClick={ai.analyze}>
-                  {`${t(failure('analyze') ? 'landingEditorRedo' : 'landingEditorAnalyze')} · ${price(analysis)}`}
+                  {`${t(failure('analyze') ? 'landingEditorAgain' : 'landingEditorAnalyze')} · ${price(analysis)}`}
                 </Button>
               </>
             )}
@@ -470,7 +470,7 @@ export function SidePanel({
                 disabled={run !== null || lookShort > 0}
                 onClick={ai.lookAtPictures}
               >
-                {`${t(failure('pictures') ? 'landingEditorRedo' : 'landingEditorFindDrawnWords')} · ${price(look)}`}
+                {`${t(failure('pictures') ? 'landingEditorAgain' : 'landingEditorFindDrawnWords')} · ${price(look)}`}
               </Button>
             </>
           )}

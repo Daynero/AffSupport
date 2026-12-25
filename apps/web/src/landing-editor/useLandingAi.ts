@@ -19,7 +19,8 @@ import {
   type LandingEditState,
   type LandingForms,
   type LandingPicturesAsk,
-  type LandingTextAnswers
+  type LandingTextAnswers,
+  type LandingTranslateAsk
 } from '@video-compressor/shared';
 import { useOptionalAuth } from '../auth/AuthContext';
 import { refreshCredits, useCredits } from '../credits/store';
@@ -68,6 +69,8 @@ const PATIENCE_MS: Record<LandingAsk['action'], number> = {
   pictures: 60_000,
   translate: 90_000
 };
+/** Parts of a translation asked at once: the whole takes about as long as its longest part. */
+const TOGETHER = 6;
 /** The server is still at the same question: asked again this often, and not paid for again. */
 const ASK_AGAIN_MS = 3_000;
 
@@ -172,8 +175,10 @@ interface Work {
   stopped: boolean;
   /** Ends the waiting for the answer on its way. */
   waiting: AbortController;
-  /** No further part is asked; the one on its way is paid for, and is still laid down. */
+  /** No further part is asked; those on their way are paid for, and are still laid down. */
   halted: boolean;
+  /** The parts of a translation not asked yet. */
+  unasked: LandingTranslateAsk[];
   from: LandingEditState;
   said: Set<string>;
 }
@@ -262,7 +267,7 @@ export function useLandingAi(
   /** The first part of a new language is there to be looked at. */
   onLanguage: (language: string) => void,
   /** A sentence for the person: what did not work out. */
-  onFailure: (text: string) => void
+  onFailure: (text: string, again?: () => void) => void
 ) {
   const { t } = useI18n();
   const { status } = useCredits();
@@ -278,8 +283,8 @@ export function useLandingAi(
   const live = useRef(true);
   /** Pictures that no browser can draw. */
   const [unread, setUnread] = useState<ReadonlySet<string>>(() => new Set());
-  const tell = useRef({ t, onLanguage, onFailure, person });
-  tell.current = { t, onLanguage, onFailure, person };
+  const tell = useRef({ t, onLanguage, onFailure, person, translate: (_to: string) => {} });
+  Object.assign(tell.current, { t, onLanguage, onFailure, person });
   const { current, change, learn, view } = project;
   const { blocks } = view;
 
@@ -290,10 +295,9 @@ export function useLandingAi(
     };
   }, []);
 
-  /** Beside the button that was pressed; of a translation, whose menu is closed, in a toast. */
+  /** Beside the button that was pressed; a translation, whose menu is closed, says it at its end. */
   const tellFailure = useCallback(({ action, subject }: Work, text: string) => {
-    if (action === 'translate') tell.current.onFailure(text);
-    else setFailed({ action, subject, text });
+    if (action !== 'translate') setFailed({ action, subject, text });
   }, []);
 
   const ask = useCallback(
@@ -358,6 +362,7 @@ export function useLandingAi(
         stopped: false,
         waiting: new AbortController(),
         halted: false,
+        unasked: [],
         from: current(),
         said: new Set()
       };
@@ -390,7 +395,9 @@ export function useLandingAi(
   /** The person's «Stop»: what is done stays, and nothing is charged beyond it. */
   const halt = useCallback(() => {
     if (!work.current) return;
-    if (work.current.action !== 'translate') return void stop();
+    // Nothing is left to be spared: the waiting ends, and the same answers come again for free.
+    if (!work.current.unasked.length) return void stop();
+    work.current.unasked.length = 0;
     work.current.halted = true;
     setRun(before => before && { ...before, stopping: true });
   }, [stop]);
@@ -421,21 +428,15 @@ export function useLandingAi(
         const attempt = editorAttempt('translate', flow);
         // All the parts of one press are one step of Undo.
         const group = `translate:${crypto.randomUUID()}`;
+        let done = 0;
         let made = 0;
         let refused = 0;
         let failure: unknown = null;
-        let cut = false;
         const failures = partFailures();
-        for (const [index, question] of asks.entries()) {
-          // Nobody is there to see the rest, and it is not paid for.
-          if (mine.stopped || !live.current) return attempt.canceled();
-          if (mine.halted) {
-            cut = true;
-            break;
-          }
+        const part = async (question: LandingTranslateAsk) => {
           try {
             const { translation } = await ask(question, mine);
-            if (mine.stopped) return attempt.canceled();
+            if (mine.stopped) return;
             failures.worked();
             // A line the server threw away as broken is not translated either.
             refused += question.blocks.filter(({ id }) => !(id in translation.blocks)).length;
@@ -462,28 +463,37 @@ export function useLandingAi(
             made += 1;
             if (made === 1 && live.current) tell.current.onLanguage(to);
           } catch (caught) {
-            failure = caught;
-            if (failures.again(caught)) break;
+            failure ??= caught;
+            // Those already asked come to their end; no other is begun.
+            if (failures.again(caught)) mine.unasked.length = 0;
           }
+          done += 1;
           if (live.current && !mine.stopped)
-            setRun({
-              action: 'translate',
-              subject: to,
-              done: index + 1,
-              total,
-              stopping: mine.halted
-            });
-        }
+            setRun({ action: 'translate', subject: to, done, total, stopping: mine.halted });
+        };
+        mine.unasked.push(...asks);
+        // Nobody is there to see the rest once the editor is closed, and it is not paid for.
+        const line = async () => {
+          while (!mine.stopped && live.current) {
+            const next = mine.unasked.shift();
+            if (!next) return;
+            await part(next);
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(TOGETHER, total) }, line));
         if (mine.stopped) return attempt.canceled();
         if (failure) attempt.failed(failure);
-        else if (cut) attempt.canceled();
+        else if (done < total) attempt.canceled();
         else attempt.done(total);
-        if (!failure && refused && live.current)
-          tell.current.onFailure(tell.current.t('landingEditorPartLeft'));
+        if (!live.current) return;
+        const [text] = mine.said;
+        if (text) tell.current.onFailure(text, () => tell.current.translate(to));
+        else if (refused) tell.current.onFailure(tell.current.t('landingEditorPartLeft'));
       });
     },
     [ask, blocks, change, current, flow, start]
   );
+  tell.current.translate = translate;
 
   /** Asks for the forms a name lacks. They belong to the step that put it in: none of their own. */
   const makeForms = useCallback(
