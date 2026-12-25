@@ -353,7 +353,14 @@ describe('the countdown', () => {
     await receive(at, 'Щось дивне');
     await answer((await claim(plus(at, 9)))!, plus(at, 10), 'money', 'ПЕРЕДАВ');
     await receive(plus(at, 60), 'а скільки чекати?');
-    expect(await claim(plus(at, 70))).toMatchObject({ about: 'money' });
+    const next = (await claim(plus(at, 70)))!;
+    expect(next).toMatchObject({ about: 'money' });
+    await answer(next, plus(at, 71), 'money', 'ПЕРЕДАВ');
+    // «Закрити» does not change what the next words are about.
+    await sendAll(plus(at, 72));
+    expect(await desk(next.conversation, 'close', plus(at, 80))).toBe('closed');
+    await receive(plus(at, 600), 'а коли прийдуть?');
+    expect(await claim(plus(at, 610))).toMatchObject({ about: 'money' });
   });
 
   it('answered with the hand-over text is not told to support twice', async () => {
@@ -553,8 +560,29 @@ describe('a person of support', () => {
     await sendAll(at);
     expect(await humanReply(plus(at, 60))).toBe('queued');
     await sendAll(plus(at, 60));
-    await timers(plus(at, 2 * 86400));
+    await timers(plus(at, 6 * 86400));
     expect(await conversation()).toMatchObject({ mode: 'human', closed_at: null });
+    await timers(plus(at, 7 * 86400 + 120));
+    expect(await conversation()).toMatchObject({ mode: 'bot' });
+  });
+
+  it('who pressed «Беру» or «Закрити» while the answer failed to go learns of it', async () => {
+    for (const action of ['take', 'close']) {
+      const at = winter('12:00:00', action === 'take' ? '2027-01-12' : '2027-01-14');
+      const { conversation: id } = await receive(at);
+      await sendAll(at);
+      await answer((await claim(plus(at, 300)))!, plus(at, 301));
+      const item = (await nextToPerson(plus(at, 301)))!;
+      await desk(id, action, plus(at, 302));
+      await done(item.id, 'retry', plus(at, 303));
+      const told = await sendAll(plus(at, 400));
+      expect(toPerson(told)).not.toContain('ВІДПОВІДЬ');
+      expect(told.map(entry => entry.body)).toContain(
+        'Відповідь бота не дійшла до людини. Потрібна людина.'
+      );
+      expect(await conversation()).toMatchObject({ closed_at: null, needs_human: 'failed' });
+      await db.db.exec('delete from private.support_conversations');
+    }
   });
 
   it('whose reply may not have arrived is reminded, and nothing closes', async () => {
@@ -565,6 +593,10 @@ describe('a person of support', () => {
     await done((await nextItem(plus(at, 60)))!.id, 'unknown', plus(at, 76));
     expect(await conversation()).toMatchObject({ mode: 'human' });
     expect((await conversation()).waiting_since).not.toBeNull();
+    // The second one came through.
+    await humanReply(plus(at, 90));
+    await sendAll(plus(at, 90));
+    expect(await conversation()).toMatchObject({ waiting_since: null, release_at: null });
   });
 
   it.each(['take', 'close'])(

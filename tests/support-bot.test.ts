@@ -242,10 +242,14 @@ describe('the answer of the model', () => {
     expect(await ask('How to compress?', reply, { lang: 'en' })).toMatchObject({ text: upload.en });
   });
 
-  it('is two entries at most, in the order of the model', async () => {
-    const source_ids = [formats.id, formats.id, upload.id, 'plans'];
+  it('is two entries at most, in the order of the model; more is a guess', async () => {
+    const source_ids = [formats.id, formats.id, upload.id];
     expect(await ask('а mkv? і як?', { topic: 'answer', source_ids })).toMatchObject({
       text: `${formats.uk}\n\n${upload.uk}`
+    });
+    source_ids.push('plans');
+    expect(await ask('а mkv?', { topic: 'answer', source_ids })).toMatchObject({
+      handover: 'unknown'
     });
   });
 
@@ -422,7 +426,9 @@ describe('the webhook', () => {
       ['Дякую, а як скачати?', 'text'],
       ['дякую не допомогло', 'text'],
       ['дякую, поверніть гроші', 'text'],
-      ['ок', 'text']
+      ['ок, чекаю', 'thanks'],
+      ['чекаю вже тиждень', 'text'],
+      ['так', 'text']
     ]) {
       const { deps } = await depsOf();
       await post(deps, { update_id: 7, message: person({ text }) });

@@ -244,14 +244,8 @@ export async function answer(claim: Claim, deps: AssistantDeps): Promise<Answer>
       const entries = [...new Set(said.source_ids)].flatMap(id =>
         KNOWLEDGE.filter(entry => entry.id === id)
       );
-      if (!entries.length) return hand('unknown');
-      return once(
-        entries
-          .slice(0, MAX_ENTRIES)
-          .map(entry => entry[lang])
-          .join('\n\n'),
-        'answer'
-      );
+      if (!entries.length || entries.length > MAX_ENTRIES) return hand('unknown');
+      return once(entries.map(entry => entry[lang]).join('\n\n'), 'answer');
     }
     default:
       return hand('unknown');

@@ -489,9 +489,10 @@ begin
   return jsonb_build_object(
     'conversation', c.id, 'claim', c.claim, 'lang', c.lang, 'tries', c.tries,
     'opens', private.support_opens(p_now), 'needs_human', c.needs_human,
-    -- Once in this conversation: what follows is for a person too, whatever its words.
+    -- «And when does it come?» is about the money too, also after «Закрити»: for a week a person answers.
     'about', (select sensitive from private.support_messages
-      where conversation_id = c.id and at >= c.opened_at and sensitive in ('money', 'access', 'files')
+      where conversation_id = c.id and at >= p_now - interval '7 days'
+        and sensitive in ('money', 'access', 'files')
       order by id desc limit 1),
     'ai_enabled', s.ai_enabled, 'cap_usd', s.monthly_cap_usd, 'spent_usd', private.support_spent(p_now),
     'messages', (
@@ -789,6 +790,15 @@ begin
     continue when o.state is distinct from 'queued' or o.next_at > p_now;
     if o.by_bot and (c.mode <> 'bot' or c.closed_at is not null) then
       update private.support_outbox set state = 'dropped' where id = o.id;
+      -- «Беру» or «Закрити» came while the answer was on its way, and Telegram did not take it.
+      if o.is_answer and not exists (select 1 from private.support_messages
+           where conversation_id = c.id and author = 'human' and at >= o.created_at) then
+        update private.support_conversations set closed_at = null, needs_human = coalesce(needs_human, 'failed')
+          where id = c.id;
+        perform private.support_wait(c.id, p_now);
+        perform private.support_say(c.id, 'group', 'Відповідь бота не дійшла до людини. Потрібна людина.',
+          'desk', p_now);
+      end if;
       continue;
     end if;
     update private.support_outbox set state = 'sending', sending_at = p_now, tries = tries + 1
@@ -862,6 +872,10 @@ begin
           p_now, false, false, true);
       end if;
       perform private.support_count('bot_answers', p_now);
+    elsif o.kind = 'copy' and o.target = 'user' then
+      -- A second try of support has come through: nobody waits for the first any more.
+      update private.support_conversations set waiting_since = null, remind_at = null, release_at = null
+        where id = c.id and mode = 'human' and question_from is null and needs_human is null;
     end if;
     return;
   end if;
@@ -936,13 +950,12 @@ begin
   end loop;
 
   -- Support has answered and forgot to close: a day later the next question is the bot's again, or it
-  -- would wait for whoever once took it. Not where money, access or files were spoken of: «well?» two
-  -- days later is about them.
+  -- would wait for whoever once took it. Where money, access or files were spoken of it takes a week.
   for c in select * from private.support_conversations
     where closed_at is null and mode = 'human' and question_from is null and needs_human is null
       and waiting_since is null and last_message_at < p_now - interval '1 day'
       and not exists (select 1 from private.support_messages as said
-        where said.conversation_id = support_conversations.id and said.at >= opened_at
+        where said.conversation_id = support_conversations.id and said.at >= p_now - interval '7 days'
           and said.sensitive in ('money', 'access', 'files'))
     for update skip locked
   loop
