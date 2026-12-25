@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { en } from '../apps/web/src/locales/en';
-import { uk } from '../apps/web/src/locales/uk';
+import { knowledgeWords } from '../apps/web/src/knowledge/knowledge-words';
+import { en as enLocale } from '../apps/web/src/locales/en';
+import { uk as ukLocale } from '../apps/web/src/locales/uk';
 import { KNOWLEDGE } from '../supabase/functions/support-bot/knowledge';
 
 /**
  * The support bot retells knowledge.ts and nothing else, so what it says of a button must be what
  * the button says. A renamed button fails here, next to the entry that has to change.
  */
+// The guide's words live beside the guide, outside the dictionary every page loads.
+const en = { ...enLocale, ...knowledgeWords.en };
+const uk = { ...ukLocale, ...knowledgeWords.uk };
 const texts = (locale: unknown, key: string): string => {
   const value = (locale as Record<string, unknown>)[key];
   // A text built from figures: its body is the source the person sees.

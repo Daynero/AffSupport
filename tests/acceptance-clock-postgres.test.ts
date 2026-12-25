@@ -30,6 +30,26 @@ async function observed() {
     )
   ).rows[0];
 }
+/** Every function of the application, by signature, as it stands. */
+async function applicationFunctions(admin: pg.Client): Promise<Map<string, string>> {
+  const { rows } = await admin.query<{ signature: string; body: string }>(
+    `select p.oid::regprocedure::text as signature, pg_get_functiondef(p.oid) as body
+       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname in ('public','private') and p.prokind='f' order by 1`
+  );
+  return new Map(rows.map((row): [string, string] => [row.signature, row.body]));
+}
+/**
+ * 20261206141000 replayed brings back the bodies of its own day, and other files share this
+ * database: a pilot's space was closed to its owner in all that ran after this one (2026-12-25).
+ */
+async function restoreFunctions(admin: pg.Client, before: Map<string, string>): Promise<void> {
+  const now = await applicationFunctions(admin);
+  for (const signature of now.keys())
+    if (!before.has(signature)) await admin.query(`drop function ${signature}`);
+  for (const [signature, body] of before) if (now.get(signature) !== body) await admin.query(body);
+}
+
 describe.skipIf(!container || !connection)(
   '036 clock lifecycle [needs: disposable native PostgreSQL]',
   () => {
@@ -225,6 +245,7 @@ describe.skipIf(!container || !connection)(
         new URL('../supabase/migrations/20261206141000_tariff_time_seam.sql', import.meta.url),
         'utf8'
       );
+      const functions = await applicationFunctions(admin);
       await admin.query(rollback);
       expect(await launchState()).toEqual(launchBefore);
       expect(
@@ -241,6 +262,8 @@ describe.skipIf(!container || !connection)(
       ).toEqual(before);
       await admin.query(forward);
       expect(await launchState()).toEqual(launchBefore);
+      await restoreFunctions(admin, functions);
+      expect(await applicationFunctions(admin)).toEqual(functions);
       await admin.query('alter function private.tariff_now() owner to postgres');
       expect(
         (

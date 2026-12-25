@@ -47,7 +47,8 @@ describe('a language that did not load', () => {
   });
 
   it('is asked for under a new address the next time: the browser keeps a failure', async () => {
-    failure = 'Failed to fetch dynamically imported module: file:///nowhere/en-abc123.js?v=1';
+    // With a drive letter: Windows refuses a file address without one before it looks for the file.
+    failure = 'Failed to fetch dynamically imported module: file:///C:/nowhere/en-abc123.js?v=1';
     const { loadLanguage } = await vi.importActual<typeof import('../apps/web/src/dictionaries')>(
       '../apps/web/src/dictionaries'
     );
