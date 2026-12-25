@@ -104,6 +104,9 @@ final class SpaceFolder {
   let absences = OSAllocatedUnfairLock(initialState: [String: Absence]())
   /// What the system has been told to take off this disk.
   let taken = OSAllocatedUnfairLock(initialState: Taken())
+  /// What each call of the system is making in the space, until it has its answer: see `answering`.
+  let births = OSAllocatedUnfairLock(initialState: [UUID: [Birth]]())
+  @TaskLocal static var call: UUID?
 
   /// `folder` belongs to this space alone and is shared by the app and the extension.
   init(folder: URL, client: SpaceFolderClient, world: World = World()) throws {
@@ -153,6 +156,7 @@ final class SpaceFolder {
         try await self.waitForPlace(key, in: new.parent, named: new.name)
         let intent = try self.outbox.newFolder(
           new.template, in: new.parent, named: new.name, epoch: epoch, now: self.world.clock())
+        self.bears(.folder(ItemName.key(new.name)))
         let row = try await self.finish(try await self.deliver(intent), of: intent)
         return .item(row, fetch: false)
       }
@@ -163,6 +167,7 @@ final class SpaceFolder {
       let intent = try self.outbox.newFile(
         new.template, in: new.parent, named: new.name, content: content, savedAt: WallClock.text(new.savedAt),
         mayAlreadyExist: new.mayExist, epoch: epoch, now: self.world.clock())
+      self.bears(.file(content.id))
       let change = try await self.deliver(intent, Cargo(file: file, content: content), progress)
       let row = try await self.finish(change, of: intent, content: content)
       return .item(row, fetch: row.contentV != content.id)
@@ -339,6 +344,7 @@ final class SpaceFolder {
     let intent = try outbox.newFile(
       new.template, in: new.parent, named: new.name, content: erased.content, savedAt: WallClock.text(new.savedAt),
       epoch: epoch, now: world.clock())
+    bears(.file(erased.content.id))
     do {
       return .item(try await finish(try await deliver(intent), of: intent), fetch: false)
     } catch Ending.gone {
@@ -406,6 +412,7 @@ final class SpaceFolder {
     let intent = try outbox.newVersion(
       of: row, in: parent, content: content, savedAt: WallClock.text(savedAt), epoch: try await epoch(),
       now: world.clock())
+    bears(.file(content.id, but: row.id))
     let change = try await deliver(intent, Cargo(file: file, content: content), progress)
     let now = try await finish(change, of: intent, content: content)
     let isOurs = now.contentV == content.id

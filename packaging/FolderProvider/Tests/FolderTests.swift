@@ -1,5 +1,6 @@
 import FileProvider
 import Foundation
+import os
 
 /// One computer with the folder of one space. The tests are the system: they call what it calls.
 final class Desk {
@@ -1589,6 +1590,94 @@ private func vanishTests() {
       try same(new.contentV, try desk.place.content("last").id)
       try same(try desk.folder.owed(), [])
     }
+  }
+  test("the news end before what a call has made, until the system has its answer or two seconds are over") { _ in
+    let words = Phrases("en")
+    // What comes back with its content, what comes back without it, a new folder, what is written into a file that is
+    // gone from the space, what is written into one that is not, and what nobody has asked for.
+    for way in 0..<6 {
+      let desk: Desk
+      switch way {
+      case 1:
+        let (erased, mine) = try await erasedDesk()
+        erased.space.erased = [mine: 4]
+        desk = erased
+      case 3, 4:
+        desk = try await Desk(try Place(), files(9) + files(9, prefix: "h"))
+        try desk.folder.outbox.setBase(of: "f0", to: "v1")
+      default: desk = try await leftDesk(in: "e").0
+      }
+      // The system has all that came before.
+      _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, words)
+      let since = try desk.folder.anchor()!.text
+      let other = way == 1 ? "f5" : "h5"
+      var looks = 0
+      desk.meanwhile = { looks += 1 }
+      var made: String?
+      var told: [(ids: [String], looks: Int, isMore: Bool)] = []
+      await desk.folder.answering {
+        do {
+          desk.space.change(other, ["name": "before"])
+          switch way {
+          case 0: made = try shown(try await desk.edit("f0", home: "e")).id
+          case 1: made = try shown(try await desk.edit("f0", name: "b.mp4", parent: "root")).id
+          case 2: made = try shown(try await desk.add("New", nil, .folder)).id
+          case 3:
+            desk.space.erase("f0")
+            made = try shown(try await desk.edit("f0", file: desk.file("new"), base: "v1")).id
+          case 4: made = try shown(try await desk.edit("f0", file: desk.file("new"), base: "v1")).id
+          default:
+            made = "h0"
+            desk.space.change("h0", ["name": "h 0"])
+          }
+          looks = 0
+          var last = since
+          for _ in 0..<2 {
+            guard let news = try await desk.folder.changes(since: last, words) else { return }
+            told.append((news.changed.map(\.item.id), looks, news.isMore))
+            last = news.next.text
+          }
+        } catch { print("\(way): \(error)") }
+      }
+      guard told.count == 2, let made else { throw Broken(description: "\(way): \(told)") }
+      try check((way == 4) == (made == "f0"), "\(way): a new number, or the one it had")
+      try check(told[0].ids.contains(other), "\(way): what comes before it is told at once")
+      try same(told[0].looks, 0, "\(way)")
+      let isNew = way < 4
+      try same(told[0].ids.contains(made), !isNew, "\(way): not before its answer")
+      try same(told[0].isMore, isNew, "\(way): the system asks on")
+      try same(told[1].ids.contains(made), isNew, "\(way): a long call holds nothing back for ever")
+      try same(told[1].looks, isNew ? 8 : 0, "\(way): a quarter of a second each")
+      looks = 0
+      let after = try await desk.folder.changes(since: since, words)
+      try same(after?.changed.filter { [made, other].contains($0.item.id) }.count, 2, "\(way)")
+      try same([looks, after?.isMore == false ? 0 : 1], [0, 0], "\(way): the system has the answer")
+    }
+  }
+  test("news that wait for an answer go as soon as it is there") { _ in
+    let (desk, before) = try await leftDesk(in: "e")
+    let folder = desk.folder!
+    let isAnswered = OSAllocatedUnfairLock(initialState: false)
+    let looks = OSAllocatedUnfairLock(initialState: 0)
+    let call = Task {
+      await folder.answering {
+        _ = try? await desk.edit("f0", home: "e")
+        while !isAnswered.withLock({ $0 }) { try? await Task.sleep(nanoseconds: 1_000_000) }
+      }
+    }
+    for _ in 0..<5000 where try desk.space.count("/uploads") == 0 || desk.folder.owed() != [] {
+      try await Task.sleep(nanoseconds: 1_000_000)
+    }
+    desk.meanwhile = {
+      if looks.withLock({ $0 += 1; return $0 }) != 1 { return }
+      isAnswered.withLock { $0 = true }
+      for _ in 0..<2000 where !folder.births.withLock({ $0.isEmpty }) { try await Task.sleep(nanoseconds: 1_000_000) }
+    }
+    let news = try await folder.changes(since: before.next.text, Phrases("en"))
+    isAnswered.withLock { $0 = true }
+    await call.value
+    try same(news?.changed.filter { $0.item.contentV != nil && $0.item.name == "f0" }.count, 1)
+    try same(looks.withLock { $0 }, 2, "one look for the news, and the time that the answer has for its way")
   }
   test("a file whose own folder was erased with it goes to the nearest one that is back") { _ in
     for isAtOnce in [false, true] {
