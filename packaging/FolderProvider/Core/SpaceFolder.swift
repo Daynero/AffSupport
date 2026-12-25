@@ -132,7 +132,7 @@ final class SpaceFolder {
     var new = asked
     new.parent = try outbox.heir(of: asked.parent, mirror)
     // It goes there anew just now, and the system has taken it for one that it does not know.
-    if !new.isAnew, try outbox.intent(Outbox.creation("lost:\(new.template)")) != nil {
+    if !new.isAnew, try outbox.intent(Outbox.creation("lost:\(new.template)")) != nil || isGoingAnew(new.template) {
       new.template = "lost:\(new.template)"
     }
     return try await answer(new.template, new.name, in: new.parent) { [new] in
@@ -339,9 +339,9 @@ final class SpaceFolder {
     }
     let isBegun = try outbox.created(template) != nil || outbox.intent(Outbox.creation(template)) != nil
     guard try edit.file != nil || isLeft || isBack || isBegun || isLeftBehind(edit.id) || isHeld(edit) else {
-      if try isSought(edit.id) { throw Trouble.waits }
       return .noSuchItem
     }
+    if !edit.isFolder { bears(.anew(edit.id)) }
     let parent = try await landing(edit.parent ?? edit.home.parent)
     let name = edit.name ?? edit.home.name
     if edit.isFolder {
@@ -435,7 +435,11 @@ final class SpaceFolder {
     let template = "lost:\(id)"
     let key = Outbox.creation(template)
     var new = try outbox.created(template)
+    // Before the space has it: from then on, what nobody finds for long is given up.
+    if new == nil { try looksAnew(in: id) }
     if new == nil, try outbox.intent(key) == nil {
+      // Thrown away again before this has begun, and that has had its answer. Nobody would throw away what is made now.
+      if let place = await world.place(id), !Self.isOutside(place) { throw Trouble.waits }
       try await journal.catchUp()
       // Somebody has made one there meanwhile, and nobody needs two.
       if let twin = try mirror.child(of: parent, named: ItemName.forServer(name)), twin.kind == .folder,
@@ -616,7 +620,9 @@ final class SpaceFolder {
       if fromTrash {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
         try self.forget(copy: id)
-        return .removed
+        // It had gone to the space anew before, and nobody has heard the answer. Nobody wants that one either.
+        guard let new = try await self.successor(of: id) else { return .removed }
+        return try await self.remove(new, named: name, .erase, base: base)
       }
       _ = try await self.epoch()
       // It was taken out a moment ago, and the answer to that was lost: the space may have it back already.
@@ -624,7 +630,14 @@ final class SpaceFolder {
         try await self.journal.catchUp()
         try self.outbox.close(restoring.key)
       }
-      if let new = try await self.successor(of: id) { return try await self.remove(new, named: name, how, base: base) }
+      if let new = try await self.successor(of: id) {
+        // What was written last lies in the trash of this Mac only, and from now on under this number.
+        if try self.outbox.isBehind(id) {
+          try self.outbox.fallsBehind(new)
+          try self.outbox.catchesUp(id)
+        }
+        return try await self.remove(new, named: name, how, base: base)
+      }
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
         // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that. Nobody may know
