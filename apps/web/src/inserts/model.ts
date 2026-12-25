@@ -74,7 +74,8 @@ export interface ReadingModel {
 
 /**
  * The clips sorted into themes by what their frames show. The first look at a folder is asked for,
- * with its price; what is added to it later is looked at by itself.
+ * with its price; of what is added to it later a few clips a day are looked at by themselves,
+ * unless that is turned off, and the rest waits for a press.
  */
 export interface SightsModel {
   /** Clips of the folders that are on nobody has looked at yet. */
@@ -83,6 +84,12 @@ export interface SightsModel {
   today: number;
   /** Clips that were looked at and are not in their themes yet: that costs nothing more. */
   unsorted: boolean;
+  /** How many чарунки a press leaves for the montage; null when it is not known. */
+  rest: number | null;
+  /** New clips are looked at by themselves; null when there is no folder that can be. */
+  auto: boolean | null;
+  /** The most чарунки that may take in a day, for all the folders that are on. */
+  autoPrice: number;
   /** Clips of some folder that is on were looked at: `waiting` is what is left. */
   begun: boolean;
   /** In чарунки, for all of them; 0 when there are none. */
@@ -94,6 +101,7 @@ export interface SightsModel {
   error: string | null;
   look(): void;
   stop(): void;
+  setAuto(on: boolean): void;
   /** Puts a clip into another theme of its folder, or into none. */
   move(folderId: string, clipKey: string, themeId: string | null): void;
 }

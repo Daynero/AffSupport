@@ -51,6 +51,11 @@ export interface PaidStep<Result extends object> {
   maxInputTokens: number;
   /** The model's answer as the result the person paid for; throws when it does not fit. */
   read: (answer: unknown) => Result;
+  /**
+   * What this result costs when it is less than the price: only a part of the job was done. At
+   * least 1; the difference goes back in the same step that keeps the result, so it goes back once.
+   */
+  charged?: (result: Result) => number;
   /** A kept result, checked again against this request. */
   revive: (kept: unknown) => Result;
   /**
@@ -224,8 +229,20 @@ export async function runPaidStep<Result extends object>(
       details: { refunded: !refund.error }
     });
   }
-  const kept = await rpc('service_ai_job_finish', { p_op_key: opKey, p_result: result });
+  const due = Math.max(1, Math.min(price, step.charged?.(result) ?? price));
+  const part = due < price;
+  const kept = await (part
+    ? rpc('service_ai_job_finish_part', {
+        p_user: deps.userId,
+        p_op_key: opKey,
+        p_result: result,
+        p_charge: due
+      })
+    : rpc('service_ai_job_finish', { p_op_key: opKey, p_result: result }));
+  // A job that was not kept still runs for the database, which soon gives the whole price back.
   if (kept.error) console.error(`${feature} keep failed`, kept.error.code ?? 'unknown');
   await settleCredits(rpc, opKey);
+  if (part && !kept.error)
+    return { result, price: due, reused: false, credits: kept.data ?? credits };
   return { result, price, reused: false, credits };
 }

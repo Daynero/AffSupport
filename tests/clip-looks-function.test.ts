@@ -77,6 +77,7 @@ function world(options: World, client: ClaudeClient | null) {
       data = {
         clips: (options.waiting ?? []).map(n => ({
           contentId: content(n),
+          spriteId: `sprite-${n}`,
           key: String(n),
           contentType: 'image/webp',
           bytes: String(n).length
@@ -101,6 +102,11 @@ function world(options: World, client: ClaudeClient | null) {
       data = { replayed: false, credits: { available: balance } };
     }
     if (name === 'service_ai_job_finish') jobs.set(key, { state: 'done', result: args.p_result });
+    if (name === 'service_ai_job_finish_part') {
+      balance += debit - Number(args.p_charge);
+      jobs.set(key, { state: 'done', result: args.p_result });
+      data = { available: balance };
+    }
     if (name === 'service_ai_job_fail') {
       balance += debit;
       jobs.set(key, { state: 'spent' });
@@ -134,12 +140,15 @@ const lookBody = (clips: number[]) => ({
   teamId: TEAM,
   folderId: FOLDER,
   contentIds: clips.map(content),
+  pressed: true,
   jobKey: 'look-0000001',
   expectedPrice: Math.ceil(clips.length / 3),
   priceVersion: 'v1'
 });
 const look = (clips: number[], deps: ClipLooksDeps) =>
   clipLooksJob(parseClipLooksJob(lookBody(clips)), deps);
+const blind = (w: ReturnType<typeof world>) =>
+  w.sent('service_space_clip_looks_blind').flatMap(args => args.p_sprites);
 const saved = (w: ReturnType<typeof world>) =>
   (
     w.sent('service_space_clip_looks_save')[0]!.p_looks as {
@@ -187,7 +196,7 @@ describe('clip-looks: look', () => {
     expect(w.sent('service_ai_job_claim_units')).toHaveLength(0);
   });
 
-  it('keeps a clip whose picture is gone as refused, and does not charge for it', async () => {
+  it('says nothing of a clip whose picture is gone, and does not charge for it', async () => {
     const { client, calls } = model(described);
     const w = world({ waiting: [1, 2, 3, 4] }, client);
     const { rangeGet } = w.deps.bucket!;
@@ -199,7 +208,9 @@ describe('clip-looks: look', () => {
     };
     // Three are left, which cost less than the page counted.
     await expect(look([1, 2, 3, 4], w.deps)).resolves.toMatchObject({ looked: 4, price: 1 });
-    expect(saved(w)).toEqual([null]);
+    // Another sprite of the clip is looked at: the clip was not refused.
+    expect(blind(w)).toEqual(['sprite-2']);
+    expect(saved(w)).toEqual(['clip 1', 'clip 3', 'clip 4']);
     expect(pictures(calls[0]!)).toEqual([1, 3, 4]);
     expect(w.balance()).toBe(99);
   });
@@ -223,10 +234,44 @@ describe('clip-looks: look', () => {
       pictures(request).includes(3) ? { stop: 'refusal' } : described(request)
     );
     const w = world({ waiting: [1, 2, 3, 4] }, client);
-    await expect(look([1, 2, 3, 4], w.deps)).resolves.toMatchObject({ looked: 4, price: 2 });
+    // Three were described: that is one чарунка, not the two the four would cost.
+    await expect(look([1, 2, 3, 4], w.deps)).resolves.toMatchObject({
+      looked: 4,
+      price: 1,
+      credits: { available: 99 }
+    });
+    expect(w.balance()).toBe(99);
     expect(saved(w)).toEqual(['clip 1', 'clip 2', null, 'clip 4']);
     expect(calls).toHaveLength(5);
+    // The same key again: the kept answer, nothing charged and nothing given back.
+    await expect(look([1, 2, 3, 4], w.deps)).resolves.toMatchObject({ price: 0, reused: true });
+    expect(w.balance()).toBe(99);
+    expect(w.sent('service_ai_job_finish_part')).toHaveLength(1);
     expect(w.sent('service_ai_usage_record_v2')).toHaveLength(5);
+  });
+
+  it('charges for one clip when eight of nine are refused', async () => {
+    const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const { client } = model(request =>
+      pictures(request).some(clip => clip !== 5) ? { stop: 'refusal' } : described(request)
+    );
+    const w = world({ waiting: nine }, client);
+    await expect(look(nine, w.deps)).resolves.toMatchObject({ looked: 9, price: 1 });
+    expect(w.balance()).toBe(99);
+  });
+
+  it('tells the database whether it was pressed for, and takes nothing else for a press', async () => {
+    const { client } = model(described);
+    for (const [pressed, told] of [
+      [true, true],
+      [false, false],
+      [undefined, false],
+      ['yes', false]
+    ]) {
+      const w = world({ waiting: [1] }, client);
+      await clipLooksJob(parseClipLooksJob({ ...lookBody([1]), pressed }), w.deps);
+      expect(w.sent('service_space_clip_looks_batch')[0]).toMatchObject({ p_pressed: told });
+    }
   });
 
   it('asks again in halves when a clip is missing or the answer is cut', async () => {
@@ -276,11 +321,12 @@ describe('clip-looks: look', () => {
     expect(all.balance()).toBe(100);
   });
 
-  it('keeps clips refused when it is their pictures the model does not take', async () => {
+  it('does not refuse clips whose pictures the model could not read', async () => {
     const picture = new ClaudeTransportError(400, undefined, true);
     const w = world({ waiting: [1, 2] }, model(() => picture).client);
     await expect(look([1, 2], w.deps)).resolves.toMatchObject({ looked: 2, price: 0 });
-    expect(saved(w)).toEqual([null, null]);
+    expect(blind(w)).toEqual(['sprite-1', 'sprite-2']);
+    expect(w.sent('service_space_clip_looks_save')).toHaveLength(0);
     expect(w.balance()).toBe(100);
 
     // Any other reason, a spending limit for one, says nothing of the clip.
@@ -383,6 +429,20 @@ describe('clip-looks: sort', () => {
     expect(placed(w).themes).toEqual(['A', 'B']);
     expect(placed(w).clips).toMatchObject({ 1: 'B', 2: 'A', 40: null });
     expect(w.sent('service_ai_usage_record_v2')).toHaveLength(3);
+    expect(w.sent('service_ai_credit_debit')).toHaveLength(0);
+  });
+
+  it('names the themes from fewer clips when the first try fails', async () => {
+    const clips = Array.from({ length: 320 }, (_, n) => seen(n + 1));
+    const of = (request: ClaudeRequest) => request.user.match(/clip \d+/gu)!.length;
+    const { client, calls } = model(request => {
+      if (!isNaming(request)) return sorting(request, () => 0);
+      return of(request) > 100 ? new Error('timeout') : naming('A', 'B');
+    });
+    const w = world({ claim: claim([], clips) }, client);
+    await expect(sort(w.deps)).resolves.toMatchObject({ sorted: 320, state: 'done' });
+    expect(calls.filter(isNaming).map(of)).toEqual([300, 100]);
+    expect(placed(w).themes).toEqual(['A', 'B']);
     expect(w.sent('service_ai_credit_debit')).toHaveLength(0);
   });
 

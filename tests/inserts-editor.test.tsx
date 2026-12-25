@@ -291,7 +291,8 @@ describe('the editor of auto inserts', () => {
       mocks.sights.mockResolvedValue([
         {
           id: 'money',
-          started: false,
+          auto: false,
+          autoLeft: 9,
           editable: true,
           themes: [THEME],
           clips: CLIPS.map(({ key }) => ({

@@ -1,6 +1,7 @@
 /** What the frames of a space's clips show, and the themes they are sorted into. */
 
 import {
+  CLIP_LOOKS_VERSION,
   parseClipSights,
   type ClipLooksRequest,
   type FolderSights
@@ -18,7 +19,7 @@ export async function readClipSights(
 ): Promise<FolderSights[] | null> {
   const answer = await untypedTeamRpcIfPresent(
     'space_clip_sights',
-    { p_team: teamId, p_folders: folderIds.slice(0, FOLDERS_MAX) },
+    { p_team: teamId, p_folders: folderIds.slice(0, FOLDERS_MAX), p_version: CLIP_LOOKS_VERSION },
     signal ? { signal } : {}
   );
   if (!answer.present) return null;
@@ -43,12 +44,18 @@ export async function moveSpaceClip(input: {
   if (!answer.present) throw new TeamApiError('INVALID_RESPONSE', true);
 }
 
-/** The folders are not looked at by themselves for this person any more. */
-export async function stopClipLooks(teamId: string, folderIds: readonly string[]): Promise<void> {
-  await untypedTeamRpcIfPresent('stop_space_clip_looks', {
+/** Whether new clips of the folders are looked at by themselves for this person, in every tab. */
+export async function setClipLooksAuto(
+  teamId: string,
+  folderIds: readonly string[],
+  on: boolean
+): Promise<void> {
+  const answer = await untypedTeamRpcIfPresent('set_space_clip_auto', {
     p_team: teamId,
-    p_folders: folderIds.slice(0, FOLDERS_MAX)
+    p_folders: folderIds.slice(0, FOLDERS_MAX),
+    p_on: on
   });
+  if (!answer.present) throw new TeamApiError('INVALID_RESPONSE', true);
 }
 
 /**

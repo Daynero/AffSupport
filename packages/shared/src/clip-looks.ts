@@ -15,11 +15,16 @@
 
 import { INSERTS_FOLDER_NAME_MAX_CHARS, INSERTS_MAX_FOLDERS, type ThemePool } from './inserts.js';
 
-/** The version of the question; a look made by another version is still read. */
+/** The version of the question; a look made by an older one is still read, a refusal is not. */
 export const CLIP_LOOKS_VERSION = 1;
 /** Clips in one `look` call, and in one `sort` call. */
 export const CLIP_LOOKS_BATCH = 9;
 export const CLIP_SORT_BATCH = 30;
+/**
+ * The most new clips of a folder looked at in a day without a press. The database counts them
+ * (20270325100000); this is the number the page says.
+ */
+export const CLIP_LOOKS_AUTO_DAILY = 9;
 /** A folder with fewer clips is one pool already. */
 export const CLIP_THEMES_MIN_CLIPS = 3;
 /** The most themes one folder may have. */
@@ -318,8 +323,10 @@ export interface ClipSight {
 
 export interface FolderSights {
   id: string;
-  /** This person asked to look at it and did not stop: what is added to it is looked at too. */
-  started: boolean;
+  /** What is added to it is looked at by itself, and this person pays for it. */
+  auto: boolean;
+  /** How many more clips may be looked at by themselves today. */
+  autoLeft: number;
   /** This person may have it looked at, and put its clips into other themes. */
   editable: boolean;
   themes: ClipTheme[];
@@ -332,7 +339,8 @@ export function parseClipSights(value: unknown): FolderSights[] | null {
   if (!Array.isArray(folders)) return null;
   return rowsOf(folders).map(row => ({
     id: String(row.id),
-    started: row.started === true,
+    auto: row.auto === true,
+    autoLeft: typeof row.autoLeft === 'number' && row.autoLeft > 0 ? row.autoLeft : 0,
     editable: row.editable === true,
     themes: rowsOf(row.themes).map(theme => ({
       id: String(theme.id),
@@ -358,6 +366,8 @@ export type ClipLooksRequest =
       teamId: string;
       folderId: string;
       contentIds: string[];
+      /** The button with the price was pressed for these; without it the day's few are looked at. */
+      pressed: boolean;
       jobKey: string;
       expectedPrice: number;
       priceVersion: string;

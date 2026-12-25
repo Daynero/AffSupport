@@ -132,7 +132,8 @@ describe('the clips that were read, in their themes', () => {
   const folders = [{ id: 'f', name: 'Вставки' }];
   const sights: FolderSights = {
     id: 'f',
-    started: true,
+    auto: true,
+    autoLeft: 9,
     editable: true,
     themes: [
       { id: 't1', name: 'Капсули', family: 'Ліки', about: 'capsules' },

@@ -24,10 +24,14 @@ const NO_SIGHTS: SightsModel = {
   begun: false,
   price: 0,
   missing: 0,
+  rest: null,
+  auto: null,
+  autoPrice: 0,
   progress: null,
   error: null,
   look: () => undefined,
   stop: () => undefined,
+  setAuto: () => undefined,
   move: () => undefined
 };
 const mocks = vi.hoisted(() => ({ scan: vi.fn() }));

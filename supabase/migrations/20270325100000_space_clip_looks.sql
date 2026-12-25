@@ -49,14 +49,44 @@ create table private.space_clip_folders (
   team_id uuid not null references public.teams (id) on delete cascade,
   folder_id uuid not null,
   started_at timestamptz not null default now(),
-  -- Who asked to have it looked at and did not stop it: only for them does it go on by itself.
-  started_by uuid[] not null default '{}',
   -- The lease of the one sorting that runs, and how many were taken on a Kyiv day.
   sort_lease uuid,
   sorting_until timestamptz,
   sort_day date,
   sort_tries integer not null default 0,
   primary key (team_id, folder_id)
+);
+
+-- Whether a folder's new clips are looked at by themselves for a person, who pays for them. The
+-- first press turns it on; what the person chose after that is changed by nobody else.
+create table private.space_clip_auto (
+  team_id uuid not null references public.teams (id) on delete cascade,
+  folder_id uuid not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  is_on boolean not null,
+  primary key (team_id, folder_id, user_id)
+);
+
+-- What was looked at by itself on a Kyiv day: it is counted here, not in the page, so two tabs
+-- have one limit. A file removed the same day still counts.
+create table private.space_clip_auto_looks (
+  team_id uuid not null references public.teams (id) on delete cascade,
+  folder_id uuid not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  content_id text not null check (content_id ~ '^[0-9a-f]{64}$'),
+  day date not null,
+  holder text not null check (char_length(holder) <= 200),
+  primary key (team_id, folder_id, user_id, content_id)
+);
+
+-- A sprite that could not be read. It says nothing of the clip: another sprite is tried at once,
+-- and this one again a day later.
+create table private.space_clip_blind (
+  team_id uuid not null references public.teams (id) on delete cascade,
+  content_id text not null check (content_id ~ '^[0-9a-f]{64}$'),
+  sprite_id uuid not null,
+  until timestamptz not null,
+  primary key (team_id, content_id)
 );
 
 create table private.space_clip_themes (
@@ -91,13 +121,19 @@ alter table private.space_clip_looking enable row level security;
 alter table private.space_clip_looking force row level security;
 alter table private.space_clip_folders enable row level security;
 alter table private.space_clip_folders force row level security;
+alter table private.space_clip_auto enable row level security;
+alter table private.space_clip_auto force row level security;
+alter table private.space_clip_auto_looks enable row level security;
+alter table private.space_clip_auto_looks force row level security;
+alter table private.space_clip_blind enable row level security;
+alter table private.space_clip_blind force row level security;
 alter table private.space_clip_themes enable row level security;
 alter table private.space_clip_themes force row level security;
 alter table private.space_clip_sorted enable row level security;
 alter table private.space_clip_sorted force row level security;
 revoke all on table private.space_clip_looks, private.space_clip_looking,
-  private.space_clip_folders,
-  private.space_clip_themes, private.space_clip_sorted
+  private.space_clip_folders, private.space_clip_auto, private.space_clip_auto_looks,
+  private.space_clip_blind, private.space_clip_themes, private.space_clip_sorted
 from public, anon, authenticated, service_role;
 
 -- What was seen in a file goes with the file.
@@ -108,6 +144,8 @@ begin
   where l.team_id = new.team_id and l.content_id = new.content_id;
   delete from private.space_clip_looking h
   where h.team_id = new.team_id and h.content_id = new.content_id;
+  delete from private.space_clip_blind b
+  where b.team_id = new.team_id and b.content_id = new.content_id;
   delete from private.space_clip_sorted s
   where s.team_id = new.team_id and s.content_id = new.content_id;
   return null;
@@ -116,10 +154,11 @@ $$;
 
 -- 2. Shared reading ---------------------------------------------------------------------------
 
--- The clips of a folder: the live video files that lie right in it.
+-- The clips of a folder: the live video files that lie right in it. `rows`: without it Postgres
+-- counts on a thousand for every call, and the plans built on that are slow to make.
 create function private.space_folder_clips(p_team uuid, p_folder uuid)
 returns table (material_id uuid, object_id uuid, content_id text)
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer rows 200 set search_path = '' as $$
   select material.id, object.id, object.content_id
   from public.team_materials as material
   join public.space_objects as object
@@ -144,6 +183,30 @@ language sql stable security definer set search_path = '' as $$
   where t.team_id = p_team and t.folder_id = p_folder;
 $$;
 
+-- The sprite a clip is looked at by: the newest there is, unless it could not be read.
+create function private.space_clip_sprite(p_team uuid, p_object uuid, p_content text) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select newest.id
+  from (
+    select d.id from public.space_objects d
+    where d.derivative_of = p_object and d.variant = 'sprite' and d.state = 'committed'
+    order by d.recipe_version desc, d.created_at desc limit 1
+  ) as newest
+  where not exists (
+    select 1 from private.space_clip_blind b
+    where b.team_id = p_team and b.content_id = p_content
+      and b.sprite_id = newest.id and b.until > now());
+$$;
+
+-- How many more clips of a folder may be looked at today without a press, for one person.
+create function private.space_clip_auto_left(p_team uuid, p_folder uuid, p_user uuid)
+returns integer
+language sql stable security definer set search_path = '' as $$
+  select greatest(0, 9 - count(*))::integer from private.space_clip_auto_looks a
+  where a.team_id = p_team and a.folder_id = p_folder and a.user_id = p_user
+    and a.day = private.kyiv_today();
+$$;
+
 -- The door of the service functions: the person may edit, and the folder is a live one.
 create function private.space_clip_editor(p_user uuid, p_team uuid, p_folder uuid) returns void
 language plpgsql stable security definer set search_path = '' as $$
@@ -159,13 +222,17 @@ $$;
 
 revoke all on function private.space_clip_forget() from public, anon, authenticated, service_role;
 revoke all on function private.space_folder_clips(uuid, uuid) from public, anon, authenticated, service_role;
+revoke all on function private.space_clip_sprite(uuid, uuid, text) from public, anon, authenticated, service_role;
+revoke all on function private.space_clip_auto_left(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function private.space_clip_theme_list(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function private.space_clip_editor(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
 -- 3. Members ----------------------------------------------------------------------------------
 
--- One jsonb, not rows: PostgREST cuts a set at 1 000.
-create function public.space_clip_sights(p_team uuid, p_folders uuid[]) returns jsonb
+-- One jsonb, not rows: PostgREST cuts a set at 1 000. `p_version` is the question asked now: what
+-- was seen with an older one is still used and not paid for again, what was refused is asked anew.
+create function public.space_clip_sights(p_team uuid, p_folders uuid[], p_version integer)
+returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
   v_editable boolean;
@@ -174,17 +241,18 @@ begin
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
   v_editable := coalesce(private.can(p_team, 'edit', auth.uid()), false);
-  if p_folders is null or cardinality(p_folders) > 60 then
+  if p_folders is null or cardinality(p_folders) > 60 or p_version is null then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
 
   return jsonb_build_object('folders', (
     select coalesce(jsonb_agg(jsonb_build_object(
       'id', asked.id,
-      'started', exists (
-        select 1 from private.space_clip_folders f
-        where f.team_id = p_team and f.folder_id = asked.id
-          and auth.uid() = any (f.started_by)),
+      'auto', exists (
+        select 1 from private.space_clip_auto a
+        where a.team_id = p_team and a.folder_id = asked.id
+          and a.user_id = auth.uid() and a.is_on),
+      'autoLeft', private.space_clip_auto_left(p_team, asked.id, auth.uid()),
       'editable', v_editable,
       'themes', private.space_clip_theme_list(p_team, asked.id),
       'clips', (
@@ -194,10 +262,8 @@ begin
           'state', case
             when look.refused then 'refused'
             when not look.refused then 'seen'
-            when exists (
-              select 1 from public.space_objects sprite
-              where sprite.derivative_of = clip.object_id and sprite.variant = 'sprite'
-                and sprite.state = 'committed') then 'waiting'
+            when private.space_clip_sprite(p_team, clip.object_id, clip.content_id) is not null
+              then 'waiting'
             else 'no_picture' end,
           'theme', sorted.theme_id,
           'sorted', sorted.content_id is not null
@@ -206,6 +272,7 @@ begin
         left join lateral (
           select l.refused from private.space_clip_looks l
           where l.team_id = p_team and l.content_id = clip.content_id
+          and (not l.refused or l.version >= p_version)
           order by l.version desc limit 1
         ) as look on true
         left join private.space_clip_sorted sorted
@@ -239,19 +306,26 @@ begin
 end;
 $$;
 
--- The folders are not looked at by themselves for this person any more.
-create function public.stop_space_clip_looks(p_team uuid, p_folders uuid[]) returns void
+-- Whether new clips of the folders are looked at by themselves for this person, in every tab.
+create function public.set_space_clip_auto(p_team uuid, p_folders uuid[], p_on boolean)
+returns void
 language plpgsql volatile security definer set search_path = '' as $$
 begin
-  if auth.uid() is null or not private.can(p_team, 'view', auth.uid()) then
+  -- Who may not edit any more can still turn it off.
+  if auth.uid() is null or not private.can(
+       p_team, case when p_on then 'edit' else 'view' end, auth.uid()) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
-  if p_folders is null or cardinality(p_folders) > 60 then
+  if p_on is null or p_folders is null or cardinality(p_folders) > 60 or exists (
+       select 1 from unnest(p_folders) as asked(id)
+       where asked.id is null
+          or (p_on and private.space_live_folder(p_team, asked.id) is null)) then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
-  update private.space_clip_folders f
-  set started_by = array_remove(f.started_by, auth.uid())
-  where f.team_id = p_team and f.folder_id = any (p_folders) and auth.uid() = any (f.started_by);
+  insert into private.space_clip_auto as a (team_id, folder_id, user_id, is_on)
+  select distinct p_team, asked.id, auth.uid(), p_on from unnest(p_folders) as asked(id)
+  order by asked.id
+  on conflict (team_id, folder_id, user_id) do update set is_on = excluded.is_on;
 end;
 $$;
 
@@ -260,40 +334,72 @@ $$;
 -- Which of the asked clips are still to be looked at, with the sprite to show the model. They are
 -- held for this job: another person, tab or folder is not given them, and so does not pay for
 -- them. The same job is given them again, and is answered with what it paid for.
+--
+-- What nobody pressed for is given only to a person who has it on, and nine clips of a folder a
+-- day at most; `p_pressed` is a press on the button with the price.
 create function public.service_space_clip_looks_batch(
-  p_user uuid, p_team uuid, p_folder uuid, p_contents text[], p_job text
+  p_user uuid, p_team uuid, p_folder uuid, p_contents text[], p_job text,
+  p_version integer, p_pressed boolean
 ) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   v_holder text := p_user::text || ':' || p_job;
   v_held text[];
+  v_left integer := 0;
+  v_today date := private.kyiv_today();
 begin
   perform private.space_clip_editor(p_user, p_team, p_folder);
-  if p_contents is null or cardinality(p_contents) > 1200 or p_job is null then
+  if p_contents is null or cardinality(p_contents) > 1200 or p_job is null
+     or p_version is null or p_pressed is null then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
-  insert into private.space_clip_folders as f (team_id, folder_id, started_by)
-  values (p_team, p_folder, array[p_user])
-  on conflict (team_id, folder_id) do update set started_by = f.started_by || p_user
-  where not p_user = any (f.started_by);
+  if p_pressed then
+    -- Only the first press turns it on: every batch of a press comes through here, and must not
+    -- undo what the person has turned off in another tab meanwhile.
+    insert into private.space_clip_auto (team_id, folder_id, user_id, is_on)
+    values (p_team, p_folder, p_user, true)
+    on conflict do nothing;
+  else
+    -- Batches sent together wait for each other here, so they are counted one after another.
+    perform 1 from private.space_clip_auto a
+    where a.team_id = p_team and a.folder_id = p_folder and a.user_id = p_user and a.is_on
+    for update;
+    if not found then
+      return jsonb_build_object('clips', '[]'::jsonb);
+    end if;
+    delete from private.space_clip_auto_looks a
+    where a.team_id = p_team and a.folder_id = p_folder and a.user_id = p_user and a.day < v_today;
+    v_left := private.space_clip_auto_left(p_team, p_folder, p_user);
+  end if;
 
-  with candidate as (
-    select asked.content_id
+  with free as (
+    select asked.content_id, exists (
+        select 1 from private.space_clip_auto_looks a
+        where a.team_id = p_team and a.folder_id = p_folder and a.user_id = p_user
+          and a.content_id = asked.content_id) as counted
     from (select distinct c.content_id from unnest(p_contents) as c(content_id)) as asked
     where exists (
         select 1 from private.space_folder_clips(p_team, p_folder) as clip
-        join public.space_objects d on d.derivative_of = clip.object_id
         where clip.content_id = asked.content_id
-          and d.variant = 'sprite' and d.state = 'committed')
+          and private.space_clip_sprite(p_team, clip.object_id, clip.content_id) is not null)
       and not exists (
         select 1 from private.space_clip_looks l
-        where l.team_id = p_team and l.content_id = asked.content_id)
+        where l.team_id = p_team and l.content_id = asked.content_id
+          and (not l.refused or l.version >= p_version))
       and not exists (
         select 1 from private.space_clip_looking h
         where h.team_id = p_team and h.content_id = asked.content_id
           and h.until > now() and h.holder <> v_holder)
+  ), candidate as (
+    select placed.content_id
+    from (
+      select free.content_id, free.counted,
+             row_number() over (partition by free.counted order by free.content_id) as place
+      from free
+    ) as placed
+    where p_pressed or placed.counted or placed.place <= v_left
     -- In one order, so two jobs never wait for each other.
-    order by asked.content_id
+    order by placed.content_id
     limit 9
   ), held as (
     insert into private.space_clip_looking as h (team_id, content_id, holder, until)
@@ -310,22 +416,34 @@ begin
   where h.team_id = p_team and h.content_id = any (v_held)
     and exists (
       select 1 from private.space_clip_looks l
-      where l.team_id = p_team and l.content_id = h.content_id);
+      where l.team_id = p_team and l.content_id = h.content_id
+          and (not l.refused or l.version >= p_version));
+
+  if not p_pressed then
+    insert into private.space_clip_auto_looks as a
+      (team_id, folder_id, user_id, content_id, day, holder)
+    select p_team, p_folder, p_user, h.content_id, v_today, v_holder
+    from private.space_clip_looking h
+    where h.team_id = p_team and h.content_id = any (v_held)
+    on conflict (team_id, folder_id, user_id, content_id) do update set holder = excluded.holder;
+  end if;
 
   return jsonb_build_object('clips', (
     select coalesce(jsonb_agg(jsonb_build_object(
       'contentId', clip.content_id,
+      'spriteId', sprite.id,
       'key', sprite.r2_key,
       'contentType', sprite.content_type,
       'bytes', sprite.byte_size
     ) order by clip.content_id), '[]'::jsonb)
     from private.space_clip_looking h
     join (
-      select distinct on (c.content_id) c.content_id, d.r2_key, d.content_type, d.byte_size
+      select distinct on (c.content_id) c.content_id, d.id, d.r2_key, d.content_type, d.byte_size
       from private.space_folder_clips(p_team, p_folder) as c
-      join public.space_objects d on d.derivative_of = c.object_id
-      where c.content_id = any (v_held) and d.variant = 'sprite' and d.state = 'committed'
-      order by c.content_id, d.recipe_version desc
+      join public.space_objects d
+        on d.id = private.space_clip_sprite(p_team, c.object_id, c.content_id)
+      where c.content_id = any (v_held)
+      order by c.content_id
     ) as sprite on sprite.content_id = h.content_id
     cross join lateral (select h.content_id) as clip
     where h.team_id = p_team and h.content_id = any (v_held)
@@ -333,12 +451,54 @@ begin
 end;
 $$;
 
--- The job ended with nothing kept and nothing paid: its clips are free for anybody.
+-- The job ended with nothing kept and nothing paid: its clips are free for anybody, and are not
+-- counted as looked at by themselves.
 create function public.service_space_clip_looks_release(p_user uuid, p_team uuid, p_job text)
 returns void
 language sql volatile security definer set search_path = '' as $$
+  delete from private.space_clip_auto_looks a
+  where a.team_id = p_team and a.user_id = p_user and a.holder = p_user::text || ':' || p_job
+    -- What this job has kept before is paid for, is not held any more, and stays counted.
+    and exists (
+      select 1 from private.space_clip_looking h
+      where h.team_id = p_team and h.content_id = a.content_id and h.holder = a.holder);
   delete from private.space_clip_looking h
   where h.team_id = p_team and h.holder = p_user::text || ':' || p_job;
+$$;
+
+-- The sprites that could not be read, of the clips a job holds. Nothing is known of the clips and
+-- nothing is paid for them.
+create function public.service_space_clip_looks_blind(
+  p_user uuid, p_team uuid, p_job text, p_sprites uuid[]
+) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_holder text := p_user::text || ':' || p_job;
+  v_blind text[];
+begin
+  if p_user is null or p_team is null or p_job is null or p_sprites is null then
+    raise exception 'INVALID_INPUT' using errcode = '22023';
+  end if;
+  with blind as (
+    insert into private.space_clip_blind as b (team_id, content_id, sprite_id, until)
+    select p_team, clip.content_id, sprite.id, now() + interval '1 day'
+    from public.space_objects sprite
+    join public.space_objects clip
+      on clip.id = sprite.derivative_of and clip.team_id = sprite.team_id
+    where sprite.team_id = p_team and sprite.id = any (p_sprites) and sprite.variant = 'sprite'
+      and clip.state <> 'purged'
+    order by clip.content_id
+    on conflict (team_id, content_id)
+    do update set sprite_id = excluded.sprite_id, until = excluded.until
+    returning b.content_id
+  )
+  select coalesce(array_agg(blind.content_id), '{}') into v_blind from blind;
+  delete from private.space_clip_auto_looks a
+  where a.team_id = p_team and a.user_id = p_user and a.holder = v_holder
+    and a.content_id = any (v_blind);
+  delete from private.space_clip_looking h
+  where h.team_id = p_team and h.holder = v_holder and h.content_id = any (v_blind);
+end;
 $$;
 
 -- A null look is a refusal. A file purged while the model looked at it keeps nothing.
@@ -506,22 +666,63 @@ begin
 end;
 $$;
 
-revoke all on function public.stop_space_clip_looks(uuid, uuid[]) from public, anon, authenticated, service_role;
-grant execute on function public.stop_space_clip_looks(uuid, uuid[]) to authenticated;
-revoke all on function public.space_clip_sights(uuid, uuid[]) from public, anon, authenticated, service_role;
+revoke all on function public.set_space_clip_auto(uuid, uuid[], boolean) from public, anon, authenticated, service_role;
+grant execute on function public.set_space_clip_auto(uuid, uuid[], boolean) to authenticated;
+revoke all on function public.space_clip_sights(uuid, uuid[], integer) from public, anon, authenticated, service_role;
 revoke all on function public.move_space_clip(uuid, uuid, text, uuid) from public, anon, authenticated, service_role;
-grant execute on function public.space_clip_sights(uuid, uuid[]) to authenticated;
+grant execute on function public.space_clip_sights(uuid, uuid[], integer) to authenticated;
 grant execute on function public.move_space_clip(uuid, uuid, text, uuid) to authenticated;
-revoke all on function public.service_space_clip_looks_batch(uuid, uuid, uuid, text[], text) from public, anon, authenticated;
+revoke all on function public.service_space_clip_looks_batch(uuid, uuid, uuid, text[], text, integer, boolean) from public, anon, authenticated;
 revoke all on function public.service_space_clip_looks_save(uuid, integer, jsonb) from public, anon, authenticated;
 revoke all on function public.service_space_clip_sort_begin(uuid, uuid, uuid) from public, anon, authenticated;
 revoke all on function public.service_space_clip_sort_save(uuid, uuid, uuid, jsonb, jsonb, boolean) from public, anon, authenticated;
-grant execute on function public.service_space_clip_looks_batch(uuid, uuid, uuid, text[], text) to service_role;
+grant execute on function public.service_space_clip_looks_batch(uuid, uuid, uuid, text[], text, integer, boolean) to service_role;
 grant execute on function public.service_space_clip_looks_save(uuid, integer, jsonb) to service_role;
 grant execute on function public.service_space_clip_sort_begin(uuid, uuid, uuid) to service_role;
 grant execute on function public.service_space_clip_sort_save(uuid, uuid, uuid, jsonb, jsonb, boolean) to service_role;
 revoke all on function public.service_space_clip_looks_release(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.service_space_clip_looks_release(uuid, uuid, text) to service_role;
+revoke all on function public.service_space_clip_looks_blind(uuid, uuid, text, uuid[]) from public, anon, authenticated;
+grant execute on function public.service_space_clip_looks_blind(uuid, uuid, text, uuid[]) to service_role;
+
+-- 5. A job that did a part of what was paid for -------------------------------------------------
+
+-- Keeps the result of a paid job and gives back what it did not cost, in one step: a job is either
+-- done and charged `p_charge`, or still runs and is refunded whole by the stale refund
+-- (20270112100000). Once only: a ledger has one refund for a key, and a job that does not run any
+-- more is not touched. The bonus part goes back first: the day's grant was spent first.
+create function public.service_ai_job_finish_part(
+  p_user uuid, p_op_key text, p_result jsonb, p_charge integer
+) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_debit private.ai_credit_ledger;
+begin
+  if p_user is null or p_op_key is null or jsonb_typeof(p_result) is distinct from 'object'
+     or p_charge is null or p_charge < 1 then
+    raise exception 'INVALID_INPUT' using errcode = 'PT409';
+  end if;
+  update private.ai_jobs
+  set state = 'done', result = p_result, price = least(price, p_charge), updated_at = now()
+  where op_key = p_op_key and user_id = p_user and state = 'running';
+  if found then
+    perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || p_user::text, 0));
+    select * into v_debit from private.ai_credit_ledger l
+    where l.user_id = p_user and l.op_key = p_op_key and l.kind = 'debit';
+    if v_debit.amount > p_charge then
+      insert into private.ai_credit_ledger
+        (user_id, op_key, kind, kyiv_day, feature, amount, price_version, bonus_amount)
+      values (p_user, p_op_key, 'refund', v_debit.kyiv_day, v_debit.feature,
+        v_debit.amount - p_charge, v_debit.price_version,
+        least(v_debit.bonus_amount, v_debit.amount - p_charge))
+      on conflict (user_id, op_key, kind) do nothing;
+    end if;
+  end if;
+  return private.ai_credits_snapshot(p_user);
+end;
+$$;
+revoke all on function public.service_ai_job_finish_part(uuid, text, jsonb, integer) from public, anon, authenticated;
+grant execute on function public.service_ai_job_finish_part(uuid, text, jsonb, integer) to service_role;
 
 -- Last, so the lock on the live table is held for as short as it can be.
 create trigger space_objects_clip_forget after update of state on public.space_objects

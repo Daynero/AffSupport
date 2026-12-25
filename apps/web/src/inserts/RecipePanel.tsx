@@ -7,6 +7,7 @@
  */
 
 import {
+  CLIP_LOOKS_AUTO_DAILY,
   INSERT_EVERY_SECONDS,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_HOOK_MIN_SECONDS,
@@ -31,9 +32,16 @@ import {
   Progress,
   SegmentedControl,
   Spinner,
+  Switch,
   Textarea
 } from '../components/ui/index';
-import { montageAddKey, reinsertFoundKey, useI18n, type TranslationKey } from '../i18n';
+import {
+  creditsCountKey,
+  montageAddKey,
+  reinsertFoundKey,
+  useI18n,
+  type TranslationKey
+} from '../i18n';
 import { useAiWithheld } from '../credits/access';
 import { useCellsVisible } from '../credits/useCellsVisible';
 import { crossfadePart, leaveCopy } from '../lib/auto-crossfade';
@@ -418,10 +426,11 @@ function Finding({ finding }: { finding: FindModel }) {
  * place of what it said, and what stands under it moves to its new place.
  */
 function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLElement | null> }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const withheld = useAiWithheld();
   const box = useRef<HTMLDivElement>(null);
-  const { waiting, today, unsorted, price, missing, progress, error } = sights;
+  const cells = useCellsVisible();
+  const { waiting, today, unsorted, price, missing, rest, auto, progress, error } = sights;
   const kind = withheld
     ? null
     : progress
@@ -432,10 +441,13 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
         ? 'offer'
         : error
           ? 'error'
-          : null;
+          : auto !== null
+            ? 'idle'
+            : null;
   // Not the clips done so far: the line counts them by itself.
   const shows =
-    kind && JSON.stringify([kind, error, kind === 'offer' && [price, missing, today < waiting]]);
+    kind &&
+    JSON.stringify([kind, error, kind === 'offer' && [price, missing, today < waiting, rest]]);
   const change = () => {
     rememberPlaces(root.current, '.montage-section, .montage-section > *');
     if (shows === null) leaveCopy(box.current, 'is-leaving');
@@ -468,7 +480,7 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
                   decorative
                 />
               </span>
-              <IconButton size="sm" label={t('cancel')} onClick={sights.stop}>
+              <IconButton size="sm" label={t('insertsLookStop')} onClick={sights.stop}>
                 <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               </IconButton>
             </div>
@@ -495,10 +507,34 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
               )}
             </>
           )}
+          {kind === 'offer' && cells && price > 0 && !missing && rest !== null && (
+            <p className="montage-muted">
+              {t('insertsLookRest', {
+                price: t(creditsCountKey(language, rest), { count: rest })
+              })}
+            </p>
+          )}
           {error && !progress && (
             <p className="montage-foot-error" role="alert">
               {error}
             </p>
+          )}
+          {auto !== null && (
+            <Switch
+              size="sm"
+              checked={auto}
+              onChange={sights.setAuto}
+              hint={t('insertsAutoHint', { count: CLIP_LOOKS_AUTO_DAILY })}
+              label={
+                cells
+                  ? `${t('insertsAuto')} · ${t('insertsAutoPrice', {
+                      price: t(creditsCountKey(language, sights.autoPrice), {
+                        count: sights.autoPrice
+                      })
+                    })}`
+                  : t('insertsAuto')
+              }
+            />
           )}
         </div>
       )}

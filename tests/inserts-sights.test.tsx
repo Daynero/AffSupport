@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   sort: vi.fn(),
   move: vi.fn(),
-  stop: vi.fn(),
+  auto: vi.fn(),
   /** A round of work began, and ended. */
   began: vi.fn(),
   ended: vi.fn(),
@@ -41,7 +41,7 @@ vi.mock('../apps/web/src/api/clip-looks', () => ({
   readClipSights: (...args: unknown[]) => mocks.read(...args),
   sortClips: (...args: unknown[]) => mocks.sort(...args),
   moveSpaceClip: (...args: unknown[]) => mocks.move(...args),
-  stopClipLooks: (...args: unknown[]) => mocks.stop(...args)
+  setClipLooksAuto: (...args: unknown[]) => mocks.auto(...args)
 }));
 vi.mock('../apps/web/src/api/team', () => ({
   TeamApiError: class extends Error {
@@ -68,9 +68,12 @@ const THEME = { id: 't1', name: 'Капсули', family: 'Ліки', about: '' 
 
 /** The server: `folder` is what it knows, changed by what it is asked. */
 let folder: FolderSights;
+/** What the person turned the switch to; a press does not change that. */
+let chosen: boolean | null;
 interface Asked {
   op: string;
   contentIds: string[];
+  pressed: boolean;
   jobKey: string;
   expectedPrice: number;
 }
@@ -78,15 +81,22 @@ const looks = () => mocks.invoke.mock.calls.map(call => call[1] as Asked);
 
 beforeEach(() => {
   primeCellsVisible(true);
-  folder = { id: 'f', started: false, editable: true, themes: [], clips: [] };
+  folder = { id: 'f', auto: false, autoLeft: 9, editable: true, themes: [], clips: [] };
   mocks.available = 1000;
-  mocks.stop.mockResolvedValue(undefined);
+  chosen = null;
+  mocks.auto.mockImplementation(async (_team: string, _ids: string[], on: boolean) => {
+    folder.auto = chosen = on;
+  });
   mocks.read.mockImplementation(async () => [structuredClone(folder)]);
   mocks.invoke.mockImplementation(async (_fn: string, body: Asked) => {
-    folder.started = true;
-    for (const entry of folder.clips)
-      if (body.contentIds.includes(entry.contentId)) entry.state = 'seen';
-    return { looked: body.contentIds.length, price: body.expectedPrice, reused: false };
+    let given = body.contentIds;
+    if (body.pressed) folder.auto = chosen ?? true;
+    else {
+      given = folder.auto ? given.slice(0, folder.autoLeft) : [];
+      folder.autoLeft -= given.length;
+    }
+    for (const entry of folder.clips) if (given.includes(entry.contentId)) entry.state = 'seen';
+    return { looked: given.length, price: Math.ceil(given.length / 3), reused: false };
   });
   mocks.sort.mockImplementation(async () => {
     folder.themes = [THEME];
@@ -135,13 +145,112 @@ describe('the clips looked at', () => {
   });
 
   it('go on by themselves in a folder that was begun', async () => {
-    folder.started = true;
+    folder.auto = true;
     folder.clips = [clip(1, { state: 'seen', sorted: true }), clip(2), clip(3)];
     const view = await open();
     await waitFor(() => expect(view.result.current.waiting).toBe(0));
     await quiet(view);
     expect(looks()).toHaveLength(1);
+    expect(looks()[0]).toMatchObject({ pressed: false });
     expect(looks()[0]!.contentIds).toHaveLength(2);
+  });
+
+  it('go on by themselves for nine of them a day, and the rest waits with its price', async () => {
+    folder.auto = true;
+    folder.clips = Array.from({ length: 40 }, (_, n) => clip(n));
+    const view = await open();
+    await waitFor(() => expect(view.result.current.waiting).toBe(31));
+    await quiet(view);
+    expect(looks().map(({ contentIds }) => contentIds.length)).toEqual([9]);
+    expect(view.result.current).toMatchObject({ price: 11, error: null, auto: true });
+
+    // The folder is read again with more in it: the day's nine are gone.
+    folder.clips.push(clip(50), clip(51));
+    view.rerender({ folders: [{ id: 'f' }] });
+    await waitFor(() => expect(view.result.current.waiting).toBe(33));
+    await quiet(view);
+    expect(looks()).toHaveLength(1);
+
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(view.result.current.waiting).toBe(0);
+    expect(
+      looks()
+        .slice(1)
+        .every(({ pressed }) => pressed)
+    ).toBe(true);
+  });
+
+  it('are paid for by a press only as far as its price was of them', async () => {
+    folder.clips = Array.from({ length: 9 }, (_, n) => clip(n));
+    const view = await open();
+    const answer = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementationOnce(async (...args: unknown[]) => {
+      // Thirty more are uploaded while the nine are looked at.
+      folder.clips.push(...Array.from({ length: 30 }, (_, n) => clip(100 + n)));
+      return answer(...args);
+    });
+    expect(view.result.current.price).toBe(3);
+    act(() => view.result.current.look());
+    await quiet(view);
+    const asked = (pressed: boolean) =>
+      looks()
+        .filter(call => call.pressed === pressed)
+        .flatMap(({ contentIds }) => contentIds);
+    expect(asked(true)).toHaveLength(9);
+    expect(asked(false)).toHaveLength(9);
+    expect(view.result.current).toMatchObject({ waiting: 21, price: 7 });
+  });
+
+  it('do not go on after they were stopped in another tab', async () => {
+    folder.auto = true;
+    const view = await open();
+    // The other tab: this one still believes it is on.
+    folder.auto = chosen = false;
+    folder.clips = Array.from({ length: 5 }, (_, n) => clip(n));
+    mocks.read.mockImplementationOnce(async () => [{ ...structuredClone(folder), auto: true }]);
+    view.rerender({ folders: [{ id: 'f' }] });
+    await waitFor(() => expect(looks()).toHaveLength(1));
+    await quiet(view);
+    expect(view.result.current).toMatchObject({ waiting: 5, auto: false, error: null });
+    // A press pays for what it shows and does not turn it on again.
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(view.result.current).toMatchObject({ waiting: 0, auto: false });
+  });
+
+  it('are left alone while the switch is off, and go on when it is turned on', async () => {
+    folder.clips = [clip(1), clip(2)];
+    const view = await open();
+    expect(view.result.current.auto).toBe(false);
+    act(() => view.result.current.setAuto(true));
+    expect(view.result.current.auto).toBe(true);
+    await waitFor(() => expect(view.result.current.waiting).toBe(0));
+    await quiet(view);
+    expect(looks().map(({ pressed }) => pressed)).toEqual([false]);
+
+    mocks.auto.mockRejectedValueOnce(new TeamApiError('NETWORK_FAILED', true));
+    await act(async () => view.result.current.setAuto(false));
+    // Not kept by the space, so not shown as if it were.
+    expect(view.result.current.auto).toBe(true);
+    expect(view.result.current.error).not.toBeNull();
+  });
+
+  it('say that there are no чарунки even when nobody pressed', async () => {
+    folder.auto = true;
+    folder.clips = [clip(1)];
+    mocks.invoke.mockRejectedValue(new TeamApiError('INSUFFICIENT_CREDITS', false));
+    const view = await open();
+    await waitFor(() => expect(view.result.current.error).toBe('insertsAutoNoCells'));
+    await quiet(view);
+    expect(looks()).toHaveLength(1);
+  });
+
+  it('say how many чарунки a press leaves', async () => {
+    folder.clips = Array.from({ length: 20 }, (_, n) => clip(n));
+    mocks.available = 11;
+    const view = await open();
+    expect(view.result.current).toMatchObject({ price: 7, rest: 4, autoPrice: 3 });
   });
 
   it('stop at the press, and stay so until the next one', async () => {
@@ -158,16 +267,14 @@ describe('the clips looked at', () => {
     await waitFor(() => expect(looks()).toHaveLength(4));
     act(() => view.result.current.stop());
     expect(view.result.current.progress).toBeNull();
-    expect(mocks.stop).toHaveBeenCalledTimes(1);
-    expect(mocks.stop).toHaveBeenCalledWith('team', ['f']);
+    expect(mocks.auto).toHaveBeenCalledTimes(1);
+    expect(mocks.auto).toHaveBeenCalledWith('team', ['f'], false);
     await act(async () => letGo());
     await waitFor(() => expect(view.result.current.waiting).toBe(24));
-    // Said again once they ended: one of them may have come to the server after the first.
-    await waitFor(() => expect(mocks.stop).toHaveBeenCalledTimes(2));
     // The four on their way were paid for and are kept; nothing else was asked.
     expect(looks()).toHaveLength(4);
     expect(mocks.sort).not.toHaveBeenCalled();
-    expect(view.result.current).toMatchObject({ waiting: 24, begun: true });
+    expect(view.result.current).toMatchObject({ waiting: 24, begun: true, auto: false });
 
     act(() => view.result.current.look());
     await quiet(view);
@@ -327,7 +434,7 @@ describe('the clips looked at', () => {
   });
 
   it('are not offered to one who may only see the folder', async () => {
-    Object.assign(folder, { started: true, editable: false, clips: [clip(1)] });
+    Object.assign(folder, { auto: true, autoLeft: 9, editable: false, clips: [clip(1)] });
     const view = await open();
     expect(view.result.current).toMatchObject({ waiting: 0, price: 0 });
     expect(mocks.invoke).not.toHaveBeenCalled();
@@ -362,10 +469,10 @@ describe('the clips looked at', () => {
 
   it('are not read or offered to a person without a paid space', async () => {
     primeCellsVisible(false);
-    folder.started = true;
+    folder.auto = true;
     folder.clips = [clip(1)];
     const view = await open();
-    expect(view.result.current).toMatchObject({ known: null, waiting: 0, price: 0 });
+    expect(view.result.current).toMatchObject({ known: null, waiting: 0, price: 0, auto: null });
     expect(mocks.read).not.toHaveBeenCalled();
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
@@ -388,7 +495,8 @@ describe('a clip put into another theme', () => {
   it('is there at once, and goes back when the server refuses', async () => {
     folder = {
       id: 'f',
-      started: true,
+      auto: true,
+      autoLeft: 9,
       editable: true,
       themes: [THEME],
       clips: [clip(1, { state: 'seen', sorted: true })]

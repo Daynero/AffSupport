@@ -2,9 +2,10 @@
  * The clips of the folders that are on, looked at: a model is shown the frames of each, says what
  * is in them, and sorts them into themes, which the plan then takes for folders.
  *
- * A press with the price on it begins a folder. From then on its new clips are looked at by
- * themselves for the person who pressed, until they stop it, and what a closed tab left undone
- * goes on. Each few clips are paid for and kept on their own, so nothing that stops the work (the
+ * A press with the price on it begins a folder, and pays for the clips its price was of, no more.
+ * From then on a few new clips a day (`CLIP_LOOKS_AUTO_DAILY`, counted by the database) are looked
+ * at by themselves for the person who pressed, until they turn it off; more waits for a press.
+ * Each few clips are paid for and kept on their own, so nothing that stops the work (the
  * day's чарунки, the network) loses what was done, and what was looked at is sorted even then.
  * A clip nobody looked at, or could not, is planned by its name as before: nothing waits for this.
  */
@@ -12,11 +13,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AI_PRICE_VERSION,
+  CLIP_LOOKS_AUTO_DAILY,
   CLIP_LOOKS_BATCH,
   clipLooksPrice,
   type FolderSights
 } from '@video-compressor/shared';
-import { moveSpaceClip, readClipSights, sortClips, stopClipLooks } from '../api/clip-looks';
+import { moveSpaceClip, readClipSights, setClipLooksAuto, sortClips } from '../api/clip-looks';
 import { useCellsKnown } from '../credits/access';
 import { refreshCredits, useCredits } from '../credits/store';
 import { useI18n } from '../i18n';
@@ -44,15 +46,19 @@ interface Batch {
   folderId: string;
   contentIds: string[];
   price: number;
+  /** A press paid for these clips; the others are of the day's few. */
+  pressed: boolean;
 }
 
 /**
  * The clips nobody looked at, in the batches they are paid for in. A file that lies in several of
- * the folders is looked at once.
+ * the folders is looked at once. `pressed` are the clips a button was pressed for; without it, of
+ * each folder only the few that may still be looked at by themselves today.
  */
 export function lookBatches(
   folders: readonly FolderSights[],
-  except: ReadonlySet<string> = new Set()
+  except: ReadonlySet<string> = new Set(),
+  pressed: ReadonlySet<string> | 'all' | null = 'all'
 ): Batch[] {
   const taken = new Set(except);
   return folders.flatMap(folder => {
@@ -62,12 +68,18 @@ export function lookBatches(
         folder.clips.filter(clip => clip.state === 'waiting').map(({ contentId }) => contentId)
       )
     ]
-      .filter(id => !taken.has(id))
-      .sort();
+      .filter(id => !taken.has(id) && (!pressed || pressed === 'all' || pressed.has(id)))
+      .sort()
+      .slice(0, pressed ? undefined : folder.auto ? folder.autoLeft : 0);
     const batches: Batch[] = [];
     for (let at = 0; at < ids.length; at += CLIP_LOOKS_BATCH) {
       const contentIds = ids.slice(at, at + CLIP_LOOKS_BATCH);
-      batches.push({ folderId: folder.id, contentIds, price: clipLooksPrice(contentIds.length) });
+      batches.push({
+        folderId: folder.id,
+        contentIds,
+        price: clipLooksPrice(contentIds.length),
+        pressed: pressed !== null
+      });
     }
     for (const id of ids) taken.add(id);
     return batches;
@@ -87,25 +99,26 @@ const editableOf = (folders: readonly { id: string }[] | null, known: Known | nu
     return folder?.editable ? [folder] : [];
   });
 
-/** What is left to do in the folders that were begun, as one word to compare. */
-const leftIn = (folders: readonly { id: string }[] | null, known: Known | null) =>
-  editableOf(folders, known)
-    .flatMap(folder => (folder.started ? folder.clips : []))
-    .filter(clip => clip.state === 'waiting' || (clip.state === 'seen' && !clip.sorted))
-    .map(clip => clip.contentId + clip.state)
+/** What may be done by itself in the folders now, as one word to compare. */
+const leftIn = (folders: readonly { id: string }[] | null, known: Known | null) => {
+  const own = editableOf(folders, known).filter(folder => folder.auto);
+  return [
+    ...lookBatches(own, undefined, null).flatMap(({ contentIds }) => contentIds),
+    ...own.filter(unsorted).map(({ id }) => id)
+  ]
     .sort()
     .join();
+};
 
-/** What the button was pressed for: the folders its price was of. */
+/** What the button was pressed for: the folders and the clips its price was of. */
 interface Pressed {
   sortOnly: boolean;
   folderIds: readonly string[];
+  contentIds: ReadonlySet<string>;
 }
 
-/** Kept with the space, so a page opened later does not go on by itself. */
-const tellStop = (teamId: string, folderIds: readonly string[]) => {
-  if (folderIds.length) void stopClipLooks(teamId, folderIds).catch(() => undefined);
-};
+/** No чарунки: said even when the work went by itself, or it would stand still for no reason. */
+const SPENT = new Set(['INSUFFICIENT_CREDITS', 'AI_MONTH_EXHAUSTED']);
 
 export interface SightsHandle extends SightsModel {
   /** What is known of each folder, by its id; null before it was read, or when it cannot be. */
@@ -140,6 +153,10 @@ export function useSights(options: {
   const tried = useRef('');
   /** The person stopped it: it goes on when they press again. */
   const halted = useRef(false);
+  /** What the switch was turned to, while the space is being told: an older answer keeps it. */
+  const wish = useRef<boolean | null>(null);
+  /** What runs now was not pressed for. */
+  const alone = useRef(false);
   /** Pressed again while what was on its way still ends, and what for. */
   const queued = useRef<Pressed | null>(null);
   /** The folders that are worked on: one may be off, and still have to be told to stop. */
@@ -150,6 +167,7 @@ export function useSights(options: {
   const withMoves = useCallback(
     (folder: FolderSights): FolderSights => ({
       ...folder,
+      auto: wish.current ?? folder.auto,
       clips: folder.clips.map(clip => {
         const theme = moved.current.get(folder.id + clip.contentId);
         return theme === undefined ? clip : { ...clip, theme, sorted: true };
@@ -198,6 +216,7 @@ export function useSights(options: {
       const sortOnly = byPress?.sortOnly === true;
       const mine = new AbortController();
       running.current = mine;
+      alone.current = byItself;
       const { signal } = mine;
       const trace = studioAttempt('looks', flow);
       let failure: unknown = null;
@@ -229,6 +248,8 @@ export function useSights(options: {
               fn: 'clip-looks',
               price,
               body: { op: 'look', teamId, folderId, contentIds },
+              // No part of the key: the same clips are paid for once, pressed for or not.
+              beside: { pressed: batch.pressed },
               about: null
             },
             salt
@@ -238,7 +259,8 @@ export function useSights(options: {
           done += own;
           if (own < contentIds.length)
             for (const id of contentIds) {
-              held.add(id);
+              // Of the day's few, the space may have given fewer: another tab took them.
+              if (batch.pressed) held.add(id);
               passed.add(id);
             }
           tell();
@@ -291,14 +313,24 @@ export function useSights(options: {
 
       const onNow = () =>
         editableOf(live.current.asked, live.current.known).filter(
-          folder => folder.started || pressed.has(folder.id)
+          folder => folder.auto || pressed.has(folder.id)
         );
+      /** What was pressed for, whole; of what came since, the day's few. */
+      const batchesNow = (on: readonly FolderSights[]) => {
+        const own = lookBatches(
+          on.filter(({ id }) => pressed.has(id)),
+          passed,
+          byPress?.contentIds ?? new Set()
+        );
+        const taken = new Set([...passed, ...(byPress?.contentIds ?? [])]);
+        return [...own, ...lookBatches(on, taken, null)];
+      };
 
       setError(null);
       try {
         for (let round = 0; round < ROUNDS && !signal.aborted; round += 1) {
           const on = onNow();
-          const batches = enough ? [] : lookBatches(on, passed);
+          const batches = enough ? [] : batchesNow(on);
           const left = on.filter(
             folder =>
               batches.some(({ folderId }) => folderId === folder.id) ||
@@ -321,14 +353,12 @@ export function useSights(options: {
           // A file of two folders was looked at in one of them.
           if (left.length > 1) await reread(left.map(({ id }) => id));
         }
-        if (!enough && !done && lookBatches(onNow(), passed).length) failure ??= repriced;
+        if (!enough && !done && batchesNow(onNow()).length) failure ??= repriced;
         const waits = onNow().flatMap(({ clips }) => clips.filter(c => c.state === 'waiting'));
         if (waits.some(({ contentId }) => held.has(contentId)))
           note ??= live.current.t('insertsLookHeld');
       } finally {
         running.current = null;
-        // What was on its way at the stop may have come to the server after it.
-        if (halted.current) tellStop(teamId, worked.current);
         worked.current = [];
         tried.current = leftIn(live.current.asked, live.current.known);
         void refreshCredits();
@@ -337,7 +367,9 @@ export function useSights(options: {
           const code = teamErrorCodeOf(failure);
           const { copy } = paidFailure(code);
           // Work nobody asked for just now does not complain: the button says what is left.
-          if (!byItself)
+          if (byItself && code === 'INSUFFICIENT_CREDITS')
+            setError(live.current.t('insertsAutoNoCells'));
+          else if (!byItself || (code && SPENT.has(code)))
             setError(copy ? live.current.t(copy) : teamErrorMessageFor(failure, live.current.t));
         } else if (signal.aborted) trace('cancelled', 'cancelled');
         else {
@@ -366,7 +398,12 @@ export function useSights(options: {
   // A folder is paid for in small parts, so what is needed now is the price of the first of them.
   const missing = credits && batches[0] ? Math.max(0, batches[0].price - credits.available) : 0;
   let purse = credits?.available ?? Infinity;
-  const today = clipsIn(batches.filter(({ price }) => (purse -= price) >= 0));
+  const enoughFor = batches.filter(({ price }) => {
+    if (purse < price) return false;
+    purse -= price;
+    return true;
+  });
+  const today = clipsIn(enoughFor);
   /** Nothing more can be looked at now, but what was can be sorted, and that is free. */
   const sortOnly = toSort && (waiting === 0 || missing > 0);
 
@@ -399,21 +436,60 @@ export function useSights(options: {
     });
   }, []);
 
+  const setAuto = useCallback((on: boolean) => {
+    const { teamId: team, asked: now, known: before } = live.current;
+    // One that was worked on may have been turned off in the recipe since.
+    const ids = [
+      ...new Set([...editableOf(now, before).map(({ id }) => id), ...(on ? [] : worked.current)])
+    ];
+    if (!ids.length) return;
+    const put = (to: (folder: FolderSights) => boolean) =>
+      setKnown(
+        current =>
+          current &&
+          new Map([...current].map(([id, folder]) => [id, { ...folder, auto: to(folder) }]))
+      );
+    if (on) {
+      halted.current = false;
+      tried.current = '';
+    } else if (alone.current) running.current?.abort();
+    wish.current = on;
+    setError(null);
+    put(() => on);
+    setClipLooksAuto(team, ids, on)
+      .catch(caught => {
+        if (wish.current !== on || live.current.teamId !== team) return;
+        put(folder => before?.get(folder.id)?.auto === true);
+        setError(teamErrorMessageFor(caught, live.current.t));
+      })
+      .finally(() => {
+        if (wish.current === on) wish.current = null;
+      });
+  }, []);
+
   return {
     known: asked ? known : null,
     loading: asked !== null && answered !== asked && !asked.every(({ id }) => known?.has(id)),
     waiting,
     today,
     unsorted: toSort,
-    begun: editable.some(({ started, clips }) => started || clips.some(c => c.state === 'seen')),
+    begun: editable.some(({ auto, clips }) => auto || clips.some(c => c.state === 'seen')),
     price: sortOnly ? 0 : batches.reduce((sum, batch) => sum + batch.price, 0),
     missing: sortOnly ? 0 : missing,
+    rest: credits ? (sortOnly ? credits.available : purse) : null,
+    auto: editable.length ? editable.some(({ auto }) => auto) : null,
+    autoPrice: editable.length * clipLooksPrice(CLIP_LOOKS_AUTO_DAILY),
     progress,
     error,
     look: useCallback(() => {
       halted.current = false;
       const { asked: on, known: now } = live.current;
-      const press = { sortOnly, folderIds: editableOf(on, now).map(({ id }) => id) };
+      const own = editableOf(on, now);
+      const press = {
+        sortOnly,
+        folderIds: own.map(({ id }) => id),
+        contentIds: new Set(sortOnly ? [] : lookBatches(own).flatMap(batch => batch.contentIds))
+      };
       if (!running.current) return void work(press);
       // What was stopped is still ending: it goes on as soon as that is known.
       if (!running.current.signal.aborted) return;
@@ -425,9 +501,10 @@ export function useSights(options: {
       queued.current = null;
       running.current?.abort();
       setProgress(null);
-      const { teamId: team, asked: on } = live.current;
-      tellStop(team, [...new Set([...worked.current, ...(on ?? []).map(({ id }) => id)])]);
-    }, []),
+      // In every tab: what is stopped is not paid for by itself anywhere.
+      setAuto(false);
+    }, [setAuto]),
+    setAuto,
     move
   };
 }
