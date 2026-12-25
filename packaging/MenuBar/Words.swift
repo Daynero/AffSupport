@@ -72,6 +72,11 @@ enum Phrase: Equatable {
   case finderStalled
   case finderFileFailed(String)
   case finderSomethingFailed
+  case finderNoPermission
+  case finderFileGone
+  case finderNotAnImage
+  case finderAnimated
+  case finderTooLarge
   case finderFailedDetails
   case finderFailed
   case signIn
@@ -230,7 +235,7 @@ enum Phrase: Equatable {
       )
     case .finderInvalidRequest:
       return (
-        "Soty received an invalid Finder request.", "Soty отримала від Finder хибний запит."
+        "Soty received an invalid Finder request.", "Від Finder надійшов хибний запит."
       )
     case .finderFileNotStarted:
       return (
@@ -246,6 +251,21 @@ enum Phrase: Equatable {
       return ("Soty could not process “\(name)”.", "Soty не вдалося обробити «\(name)».")
     case .finderSomethingFailed:
       return ("Soty could not process one of the files.", "Soty не вдалося обробити один із файлів.")
+    case .finderNoPermission:
+      return (
+        "Soty has no access to this file or its folder.",
+        "Немає доступу до цього файлу або його папки."
+      )
+    case .finderFileGone: return ("The file is no longer there.", "Файлу вже немає на місці.")
+    case .finderNotAnImage:
+      return ("This image format is not supported.", "Такий формат зображення не підтримується.")
+    case .finderAnimated:
+      return (
+        "Animated images are not converted: the animation would be lost.",
+        "Анімовані зображення не конвертуються: анімація зникла б."
+      )
+    case .finderTooLarge:
+      return ("The image is too large to convert.", "Зображення завелике для конвертації.")
     case .finderFailedDetails:
       return ("Finder action failed — Details…", "Дія з Finder не вдалася — докладніше…")
     case .finderFailed: return ("Finder action failed", "Дія з Finder не вдалася")

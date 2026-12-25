@@ -1,45 +1,55 @@
 import { parseInterfaceLanguageMessage, type InterfaceLanguage } from '@video-compressor/shared';
+import { LANGUAGE_FOR_APP_KEY } from '../i18n';
 import { request, requestBody } from './client';
 
 const ROUTE = '/api/interface-language';
-/** The language this browser has brought to the local app already. */
-const DELIVERED_KEY = 'soty-local-app-language';
+/** After a failure while the app stays connected; then the next connection tries again. */
+const RETRY_DELAYS_MS = [2_000, 10_000, 30_000];
 
-function stored(key: string): InterfaceLanguage | null {
-  const value = localStorage.getItem(key);
+function pageLanguage(): InterfaceLanguage | null {
+  const value = localStorage.getItem('language');
   return value === 'en' || value === 'uk' ? value : null;
 }
 
 /**
- * Keeps the local app in the language the person chose on this browser, until the answer is called.
+ * Keeps the local app in the language of Soty on this browser, until the answer is called.
  *
- * Only a choice is told, never what the browser's own languages suggest: the system's language
- * already stands in for that. And only a new one: a browser that is merely opened does not undo
- * what was chosen later in another. A failure waits for the next connection.
+ * A switch made by the person is always told, however long ago the app was last here. Without one,
+ * the page only introduces itself to an app that has no language yet: a browser that is merely
+ * opened does not undo what was chosen later in another.
  */
 export function keepLocalAppLanguage(): () => void {
   let stopped = false;
   let turn: Promise<unknown> = Promise.resolve();
+  let retry: ReturnType<typeof setTimeout> | undefined;
 
   const bring = async () => {
-    const chosen = stored('language');
-    if (stopped || !chosen) return;
-    const known = parseInterfaceLanguageMessage(await request<unknown>(ROUTE));
-    const delivered = stored(DELIVERED_KEY);
-    if (stopped) return;
-    if (known === null || (delivered !== null && delivered !== chosen))
-      await requestBody<unknown>(ROUTE, { language: chosen });
-    localStorage.setItem(DELIVERED_KEY, chosen);
+    const language = pageLanguage();
+    if (stopped || !language) return;
+    if (localStorage.getItem(LANGUAGE_FOR_APP_KEY) === null) {
+      const known = parseInterfaceLanguageMessage(await request<unknown>(ROUTE));
+      if (stopped || known !== null) return;
+    }
+    await requestBody<unknown>(ROUTE, { language });
+    // A switch made meanwhile has yet to be told.
+    if (pageLanguage() === language) localStorage.removeItem(LANGUAGE_FOR_APP_KEY);
   };
   // One after another, each reading the choice as it is by then: the last one wins.
-  const next = () => {
-    turn = turn.then(bring).catch(() => undefined);
+  const next = (attempt: number) => {
+    clearTimeout(retry);
+    turn = turn.then(bring).catch(() => {
+      if (stopped || attempt >= RETRY_DELAYS_MS.length) return;
+      clearTimeout(retry);
+      retry = setTimeout(() => next(attempt + 1), RETRY_DELAYS_MS[attempt]);
+    });
   };
+  const changed = () => next(0);
 
-  window.addEventListener('wishly-language-changed', next);
-  next();
+  window.addEventListener('wishly-language-changed', changed);
+  changed();
   return () => {
     stopped = true;
-    window.removeEventListener('wishly-language-changed', next);
+    clearTimeout(retry);
+    window.removeEventListener('wishly-language-changed', changed);
   };
 }

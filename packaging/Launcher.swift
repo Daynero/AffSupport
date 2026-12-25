@@ -523,6 +523,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// True while the pending ids came from an Agent that predates `/native/actions`.
   private var finderPollUsesLegacyFeed = false
   private var lastFinderFailure: Phrase?
+  /// Why, when the agent named a cause a person can act on.
+  private var lastFinderFailureReason: Phrase?
   private var busyPollTimer: Timer?
   private var busyPollInFlight = false
   private var agentBusy = false
@@ -845,7 +847,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func showStatusMenu() {
     guard let statusItem, let statusMenu else { return }
     pollLanguage()
-    folderMenu?.refresh()
     refreshLoginItemMenu()
     widget.hide()
     statusItem.menu = statusMenu
@@ -1580,6 +1581,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     updateMonitorTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
       self?.checkInstalledBuild()
       self?.pollLanguage()
+      // Here and not as the menu opens: a row must not come under the pointer.
+      self?.folderMenu?.refresh()
       // The same tick applies a choice made on the page and notices one made in System
       // Settings. Only the copy holding the instance lock speaks for this Mac.
       if let self, self.lockFD >= 0, !self.isTerminating { self.loginItem?.poll() }
@@ -1899,6 +1902,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }.resume()
   }
 
+  /// The codes are those of `ImageConversionError` in the agent.
+  private func finderFailureReason(_ code: String?) -> Phrase? {
+    switch code {
+    case "PERMISSION_DENIED": return .finderNoPermission
+    case "INPUT_UNAVAILABLE": return .finderFileGone
+    case "INPUT_UNSUPPORTED": return .finderNotAnImage
+    case "ANIMATED_IMAGE_UNSUPPORTED": return .finderAnimated
+    case "IMAGE_TOO_LARGE": return .finderTooLarge
+    default: return nil
+    }
+  }
+
   private func applyFinderActivity(_ items: [FinderActivityItem]) {
     let itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     var moved = false
@@ -1929,6 +1944,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         showFinderActionFailure(
           item.name.map { .finderFileFailed($0) } ?? .finderSomethingFailed,
+          reason: finderFailureReason(item.errorCode),
           fromFeed: !finderPollUsesLegacyFeed)
       default:
         let fingerprint = "\(item.status):\(item.progress ?? -1)"
@@ -2081,6 +2097,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func clearFinderActionFailure() {
     lastFinderFailure = nil
+    lastFinderFailureReason = nil
     lastFinderFailureFromFeed = false
     lastFinderFailureHeadline = nil
     refreshStatusIcon()
@@ -2089,9 +2106,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// The red dot on the icon, and the menu item that tells what happened.
   private func showFinderActionFailure(
-    _ details: Phrase, fromFeed: Bool = false, headline: Phrase? = nil
+    _ details: Phrase, reason: Phrase? = nil, fromFeed: Bool = false, headline: Phrase? = nil
   ) {
     lastFinderFailure = details
+    lastFinderFailureReason = reason
     lastFinderFailureFromFeed = fromFeed
     lastFinderFailureHeadline = headline
     if fromFeed { activityPicture.failed = true }
@@ -2118,7 +2136,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let alert = NSAlert()
     alert.alertStyle = .warning
     alert.messageText = say(lastFinderFailureHeadline ?? .finderFailed)
-    alert.informativeText = lastFinderFailureHeadline == nil ? say(lastFinderFailure) : ""
+    alert.informativeText =
+      lastFinderFailureHeadline == nil
+      ? [lastFinderFailure, lastFinderFailureReason].compactMap { $0.map(say) }.joined(separator: "\n\n")
+      : ""
     alert.addButton(withTitle: say(.ok))
     alert.runModal()
     clearFinderActionFailure()

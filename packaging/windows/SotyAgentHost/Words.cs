@@ -25,7 +25,7 @@ internal static class Words
     "Start Soty when I sign in (off in Task Manager)",
     "Запускати Soty під час входу (вимкнено в диспетчері завдань)");
   public static Phrase Quit(string name) => new($"Quit {name}", $"Вийти з {name}");
-  public static readonly Phrase Ready = new("ready", "готово");
+  public static readonly Phrase Ready = new("ready", "працює");
   public static readonly Phrase Restarting = new("restarting", "перезапуск");
 
   // Start at sign-in
@@ -43,7 +43,7 @@ internal static class Words
   public static Phrase DifferentBuildRunning(Phrase running, string version, string build, string api) => new(
     $"A different Agent build is still running ({running.En}).\nInstalled: {version}, build {build}, API {api}.\n\nRestarting activates the installed update. An active compression would be marked interrupted and can be retried safely.",
     $"Ще працює інша збірка Soty ({running.Uk}).\nВстановлено: {version}, збірка {build}, API {api}.\n\nПісля перезапуску запрацює встановлене оновлення. Поточне стиснення перерветься, і його можна буде безпечно повторити.");
-  public static readonly Phrase RestartUpdatedQuestion = new("Restart the updated Agent?", "Перезапустити оновлений Soty?");
+  public static readonly Phrase RestartUpdatedQuestion = new("Restart the updated Agent?", "Перезапустити Soty після оновлення?");
   public static Phrase RestartToActivate(string build) => new(
     $"Restart now to activate build {build}? If compression is active, choose No to finish it first; the Agent will restart automatically afterward.",
     $"Перезапустити зараз, щоб увімкнути збірку {build}? Якщо триває стиснення, виберіть «Ні»: Soty завершить його і потім перезапуститься сам.");
@@ -61,18 +61,18 @@ internal static class Words
   public static Phrase QuitExistingAndOpen(string version) => new(
     $"Quit the existing tray Agent and open version {version} again.",
     $"Закрийте Soty через значок біля годинника й відкрийте версію {version} ще раз.");
-  public static readonly Phrase ExistingNotReady = new("The existing Agent did not become ready.", "Уже запущений Soty так і не запрацював.");
+  public static readonly Phrase ExistingNotReady = new("The existing Agent did not become ready.", "Soty вже запущено, але програма так і не запрацювала.");
   public static Phrase Running(Phrase running) => new($"Running: {running.En}.", $"Зараз працює: {running.Uk}.");
-  public static readonly Phrase PreviousDidNotStop = new("The previous Agent did not stop.", "Попередній Soty не закрився.");
+  public static readonly Phrase PreviousDidNotStop = new("The previous Agent did not stop.", "Попередня копія Soty не закрилася.");
   public static Phrase QuitPreviousAndOpen(string version) => new(
     $"Quit it from the tray (or end it in Task Manager), then open version {version} again.",
-    $"Закрийте його через значок біля годинника (або в диспетчері завдань) і відкрийте версію {version} ще раз.");
+    $"Закрийте її через значок біля годинника (або в диспетчері завдань) і відкрийте версію {version} ще раз.");
   public static Phrase PortInUse(string port) => new(
     $"An old Agent process is still using port {port}.",
     $"Старий процес Soty досі займає порт {port}.");
   public static Phrase QuitOldAndRetry(Phrase running) => new(
     $"Running: {running.En}. Quit the old Agent and try again.",
-    $"Зараз працює: {running.Uk}. Закрийте старий Soty і спробуйте ще раз.");
+    $"Зараз працює: {running.Uk}. Закрийте стару копію Soty і спробуйте ще раз.");
   public static readonly Phrase RuntimeUnavailable = new(
     "The bundled media runtime is unavailable.",
     "Бракує вбудованих медіакомпонентів.");
@@ -84,20 +84,20 @@ internal static class Words
     "Не вдалося запустити вбудований компонент Soty.");
   public static Phrase AgentExited(int status) => new(
     $"The local agent exited with status {status}.",
-    $"Локальний агент завершився з кодом {status}.");
+    $"Локальна частина Soty завершилася з кодом {status}.");
   public static readonly Phrase MediaEngineBlocked = new(
     "Windows blocked Soty's media engine.",
     "Windows заблокувала медіарушій Soty.");
   public static Phrase AllowBlocked(string files) => new(
     $"Blocked: {files}.\n\nOpen Windows Security → Protection history and allow the blocked Soty files, or ask your administrator to allow the Soty installation folder. Then start Soty again.",
-    $"Заблоковано: {files}.\n\nВідкрийте «Безпека Windows» → «Журнал захисту» й дозвольте заблоковані файли Soty або попросіть адміністратора дозволити теку встановлення Soty. Потім запустіть Soty ще раз.");
+    $"Заблоковано: {files}.\n\nВідкрийте «Безпека Windows» → «Журнал захисту» й дозвольте заблоковані файли Soty або попросіть адміністратора дозволити папку встановлення Soty. Потім запустіть Soty ще раз.");
   public static readonly Phrase DifferentAgentAnswered = new(
     "A different Agent answered the readiness check.",
-    "На перевірку готовності відповів інший Soty.");
+    "На перевірку готовності відповіла інша копія Soty.");
   public static Phrase RunningExpected(Phrase running, string build) => new(
     $"Running: {running.En}; expected build {build}.",
     $"Зараз працює: {running.Uk}; очікувана збірка {build}.");
-  public static readonly Phrase AgentNotReady = new("The local agent did not become ready.", "Локальний агент так і не запрацював.");
+  public static readonly Phrase AgentNotReady = new("The local agent did not become ready.", "Локальна частина Soty так і не запрацювала.");
 
   // What is running, inside the texts above
   public static Phrase RunningBuild(Phrase version, Phrase build, Phrase api, Phrase source) => new(

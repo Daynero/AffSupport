@@ -1,8 +1,8 @@
 /**
  * The language of the local app: its menu, windows, Finder menu, file dialogs and widget.
  *
- * It is the one the person chose last in Soty on the web. The signed-in page tells the agent
- * (`POST /api/interface-language`), the agent keeps it in `interface-language.json` in its support
+ * It is the one the person switched to last in Soty on the web; before any switch, the one the page
+ * itself is in. The signed-in page tells the agent (`POST /api/interface-language`), the agent keeps it in `interface-language.json` in its support
  * directory, and the native host reads that file within seconds. Until a page has said anything the
  * system's language decides: Ukrainian, or English for every other one.
  */

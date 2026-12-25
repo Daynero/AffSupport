@@ -48,7 +48,7 @@ function expressionAt(source: string, from: number): string {
 
 /** Where AppKit shows a text to a person. */
 const SINKS =
-  /\b(?:withTitle|title|accessibilityDescription|displayName):|\.(?:title|messageText|informativeText|toolTip|stringValue|pointee)\s*=(?!=)|\bsetAccessibility(?:Label|Title|Help)\(/gu;
+  /\b(?:withTitle|title|accessibilityDescription|displayName|details):|\.(?:title|body|subtitle|messageText|informativeText|toolTip|stringValue|pointee)\s*=(?!=)|\bsetAccessibility(?:Label|Title|Help)\(/gu;
 
 /** The names of the formats in the Finder menu. */
 const SAME_EVERYWHERE = new Set(['PNG', 'JPEG', 'WebP']);
@@ -98,6 +98,20 @@ describe('Words.swift', () => {
 });
 
 describe('the rest of the macOS app', () => {
+  it('has no text over several lines, which the guard would not see', () => {
+    for (const file of SOURCES) expect(withoutComments(read(file))).not.toContain('"""');
+  });
+
+  it('knows the causes the agent names', () => {
+    const reasons = /func finderFailureReason[\s\S]+?\n {2}\}/u.exec(
+      read('packaging/Launcher.swift')
+    );
+    const converter = read('apps/agent/src/media-actions/image-converter.ts');
+    const codes = [...reasons![0].matchAll(/case "(\w+)"/gu)].map(match => match[1]);
+    expect(codes).toHaveLength(5);
+    for (const code of codes) expect(converter).toContain(`'${code}'`);
+  });
+
   it('has its texts noticed, wherever they are shown', () => {
     const sample = `
       // item.title = "a comment"
@@ -106,9 +120,15 @@ describe('the rest of the macOS app', () => {
       menu.addItem(withTitle: "Open Soty", action: nil, keyEquivalent: "oo")
       alert.messageText = say(.ok)
       error.pointee = "Not a request"
+      showFailure(.runtimeMissing, details: "Reinstall Soty")
       item.title = "\\(name)…"
     `;
-    expect(visibleLiterals(sample)).toEqual(['Finish later', 'Open Soty', 'Not a request']);
+    expect(visibleLiterals(sample)).toEqual([
+      'Finish later',
+      'Open Soty',
+      'Not a request',
+      'Reinstall Soty'
+    ]);
   });
 
   it.each(SOURCES)('%s takes its words from Words.swift', file => {

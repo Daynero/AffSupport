@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   INTERFACE_LANGUAGE_FILE_NAME,
@@ -9,6 +9,7 @@ import {
   type InterfaceLanguage,
   type InterfaceLanguageChoice
 } from '@video-compressor/shared';
+import { replaceFile } from '../files/replace-file.js';
 
 export interface InterfaceLanguageServiceOptions {
   directory: string;
@@ -75,7 +76,7 @@ export class InterfaceLanguageService {
     const temporary = `${this.file}.${process.pid}.${randomUUID()}.tmp`;
     try {
       await writeFile(temporary, `${JSON.stringify(choice)}\n`, { encoding: 'utf8', mode: 0o600 });
-      await rename(temporary, this.file);
+      await replaceFile(temporary, this.file);
     } catch (error) {
       await unlink(temporary).catch(() => undefined);
       throw error;
