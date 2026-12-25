@@ -258,8 +258,9 @@ extension SpaceFolder {
     while true {
       try await keepLastCopies()
       let back = try await comingBack(since: Anchor(text)?.pins ?? 0)
-      news = try self.news(since: text, phrases, but: back)
-      guard let news, isBeingBorn(in: news), world.clock() < end else { break }
+      let isPatient = world.clock() < end
+      news = try self.news(since: text, phrases, but: back, isPatient: isPatient)
+      guard isPatient, let news, news.isMore, news.next.seq == Anchor(text)?.seq else { break }
       try await world.sleep(Self.look)
     }
     if let news, !news.gone.isEmpty { taken.withLock { $0 = Taken(ids: news.gone, seq: news.next.seq) } }
@@ -267,13 +268,22 @@ extension SpaceFolder {
   }
 
   /// Something that has no number yet which the system knows. A file is known by its content: the space may call it
-  /// otherwise, and lay it elsewhere.
-  enum Birth: Equatable {
+  /// otherwise, and lay it elsewhere. `but`: the one it was written into, which the system knows.
+  enum Birth {
     case folder(String)
-    case file(String)
+    case file(String, but: String? = nil)
+
+    func isOf(_ row: SpaceItem) -> Bool {
+      switch self {
+      case .folder(let name): return row.kind == .folder && ItemName.key(row.name) == name
+      case .file(let content, let known): return row.contentV == content && row.id != known
+      }
+    }
   }
   /// The longest that the news wait for an answer. A long upload of the same content must not hold them back.
   static let birth: TimeInterval = 2
+  /// The answer and the news go to the system on two ways, and this is what the first one has for its own.
+  static let settling: TimeInterval = 0.5
 
   /// One call of the system, from its question until it has the answer. Does it hear of a new file in the news first,
   /// it lays that beside the one it asked about, and then sends the one it asked about once more: two files in the space.
@@ -281,20 +291,16 @@ extension SpaceFolder {
     let call = UUID()
     await Self.$call.withValue(call, operation: body)
     guard births.withLock({ $0[call] }) != nil else { return }
-    // The answer and the news go to the system on two ways.
-    try? await world.sleep(Self.look)
+    try? await world.sleep(Self.settling)
     births.withLock { $0[call] = nil }
   }
   func bears(_ birth: Birth) {
     guard let call = Self.call else { return }
     births.withLock { $0[call, default: []].append(birth) }
   }
-  private func isBeingBorn(in news: News) -> Bool {
-    let born = births.withLock { $0.values.flatMap { $0 } }
-    if born.isEmpty { return false }
-    return news.changed.contains { face in
-      born.contains(face.item.kind == .folder ? .folder(ItemName.key(face.item.name)) : .file(face.contentVersion))
-    }
+  private func isBeingBorn(_ row: SpaceRow) -> Bool {
+    guard case .item(let item) = row else { return false }
+    return births.withLock { $0.values.contains { $0.contains { $0.isOf(item) } } }
   }
 
   struct Taken {
@@ -317,8 +323,10 @@ extension SpaceFolder {
   }
 
   /// nil: the anchor is of another history, or older than the list, and the system must read everything anew.
+  /// `isPatient`: they end before what still waits for its answer.
   func news(
-    since text: String, _ phrases: Phrases, but back: Set<String> = [], limit: Int = SpaceFolder.page
+    since text: String, _ phrases: Phrases, but back: Set<String> = [], limit: Int = SpaceFolder.page,
+    isPatient: Bool = false
   ) throws -> News? {
     guard let now = try anchor(), let since = Anchor(text), since.mayDelete == now.mayDelete,
       since.epoch == now.epoch, since.seq <= now.seq,
@@ -336,7 +344,11 @@ extension SpaceFolder {
         rows = whole
       }
     }
-    let next = isMore ? now.at(rows.last?.mark ?? now.seq, pins: since.pins) : now
+    if isPatient, let born = rows.first(where: { isBeingBorn($0.row) })?.mark {
+      rows = rows.filter { $0.mark < born }
+      isMore = true
+    }
+    let next = isMore ? now.at(rows.last?.mark ?? since.seq, pins: since.pins) : now
     var news = News(next: next, isMore: isMore)
     var gone: [String] = []
     for (row, _) in rows {

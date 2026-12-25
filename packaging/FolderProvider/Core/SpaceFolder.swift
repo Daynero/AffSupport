@@ -412,6 +412,7 @@ final class SpaceFolder {
     let intent = try outbox.newVersion(
       of: row, in: parent, content: content, savedAt: WallClock.text(savedAt), epoch: try await epoch(),
       now: world.clock())
+    bears(.file(content.id, but: row.id))
     let change = try await deliver(intent, Cargo(file: file, content: content), progress)
     let now = try await finish(change, of: intent, content: content)
     let isOurs = now.contentV == content.id

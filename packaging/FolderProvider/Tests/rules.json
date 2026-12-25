@@ -10169,13 +10169,52 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "guard let news, isBeingBorn(in: news), world.clock() < end else { break }",
-        "replace": "guard news == nil, world.clock() < end else { break }"
+        "find": "    if isPatient, let born = ",
+        "replace": "    if !isPatient, let born = "
       }
     ],
     "tests": [
-      "the news name what a call has made only when the system has the answer to it",
+      "the news end before what a call has made, until the system has its answer or two seconds are over",
       "news that wait for an answer go as soon as it is there"
+    ]
+  },
+  {
+    "rule": "What comes before it is told at once",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      rows = rows.filter { $0.mark < born }\n",
+        "replace": "      rows = rows.filter { $0.mark < min(born, 0) }\n"
+      }
+    ],
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
+  },
+  {
+    "rule": "And the system asks on for the rest",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "      rows = rows.filter { $0.mark < born }\n      isMore = true\n",
+        "replace": "      rows = rows.filter { $0.mark < born }\n"
+      }
+    ],
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
+  },
+  {
+    "rule": "News that end before the first of them begin there again",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "now.at(rows.last?.mark ?? since.seq, pins",
+        "replace": "now.at(rows.last?.mark ?? now.seq, pins"
+      }
+    ],
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
     ]
   },
   {
@@ -10187,7 +10226,9 @@
         "replace": "  static let birth: TimeInterval = 4\n"
       }
     ],
-    "tests": ["the news name what a call has made only when the system has the answer to it"]
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
   },
   {
     "rule": "With the answer the news go on",
@@ -10198,21 +10239,20 @@
         "replace": ""
       }
     ],
-    "tests": ["the news name what a call has made only when the system has the answer to it"]
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
   },
   {
-    "rule": "The system has a moment for the answer before the news come",
+    "rule": "The answer has a moment for its way before the news come",
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "    try? await world.sleep(Self.look)\n    births",
-        "replace": "    births"
+        "find": "    try? await world.sleep(Self.settling)\n",
+        "replace": ""
       }
     ],
-    "tests": [
-      "the news name what a call has made only when the system has the answer to it",
-      "news that wait for an answer go as soon as it is there"
-    ]
+    "tests": ["news that wait for an answer go as soon as it is there"]
   },
   {
     "rule": "A file that is sent as a new one waits in the news for its answer",
@@ -10224,7 +10264,7 @@
       }
     ],
     "tests": [
-      "the news name what a call has made only when the system has the answer to it",
+      "the news end before what a call has made, until the system has its answer or two seconds are over",
       "news that wait for an answer go as soon as it is there"
     ]
   },
@@ -10237,7 +10277,9 @@
         "replace": ""
       }
     ],
-    "tests": ["the news name what a call has made only when the system has the answer to it"]
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
   },
   {
     "rule": "So does a new folder",
@@ -10248,6 +10290,34 @@
         "replace": ""
       }
     ],
-    "tests": ["the news name what a call has made only when the system has the answer to it"]
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
+  },
+  {
+    "rule": "So does what is laid beside the file it was written into",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    bears(.file(content.id, but: row.id))\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
+  },
+  {
+    "rule": "The file it was written into has its number, and waits for nothing",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "row.contentV == content && row.id != known",
+        "replace": "row.contentV == content"
+      }
+    ],
+    "tests": [
+      "the news end before what a call has made, until the system has its answer or two seconds are over"
+    ]
   }
 ]

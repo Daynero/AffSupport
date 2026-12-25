@@ -82,8 +82,10 @@ final class Connection {
   /// The bell is not rung while a change waits for its answer, and the news do not come before it.
   func change(_ body: () async -> Void) async {
     bell.begins()
-    await folder.answering(body)
-    bell.ends()
+    await folder.answering {
+      await body()
+      bell.ends()
+    }
   }
 
   func place(of id: NSFileProviderItemIdentifier) async throws -> String {
