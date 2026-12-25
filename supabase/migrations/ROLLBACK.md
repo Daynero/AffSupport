@@ -1,5 +1,101 @@
 # Rollback notes
 
+## 20270330110000 — a buyer in any alphabet
+
+```sql
+do $patch$
+declare
+  d text;
+  v_signature text;
+  c_old constant text := $old$if char_length(v) not between 1 and 80 or v !~ '^[A-Za-z0-9_-]+$' then raise exception 'LAUNCH_SUB_INVALID' using errcode='22023';end if;$old$;
+  c_new constant text := $new$if char_length(v) not between 1 and 80 or v ~ '[[:cntrl:]]' then raise exception 'INVALID_INPUT' using errcode='22023';end if;$new$;
+begin
+  foreach v_signature in array array[
+    'public.create_launch_dictionary(uuid,text,text,text)',
+    'public.edit_launch_dictionary(uuid,text,uuid,text,text,text,text)'] loop
+    select pg_get_functiondef(v_signature::regprocedure) into d;
+    if strpos(d, c_old) > 0 then continue; end if;
+    if strpos(d, c_new) = 0 then raise exception 'BUYER_ALPHABET_UNDO_MISSING: %', v_signature; end if;
+    execute replace(d, c_new, c_old);
+  end loop;
+end
+$patch$;
+alter table public.team_launch_buyers drop constraint if exists team_launch_buyers_value_check;
+alter table public.team_launch_buyers add constraint team_launch_buyers_value_check
+  check (char_length(value) between 1 and 80 and value ~ '^[A-Za-z0-9_-]+$') not valid;
+```
+
+`not valid`: buyers already named in another alphabet stay, and cannot be edited until renamed. The
+older web and `drive-ops` refuse a Launch with such a buyer (`LAUNCH_SUB_INVALID`), so rename them.
+
+## 20270330100000 — a deleted batch ends its creations
+
+```sql
+do $cron$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron')
+     and exists (select 1 from cron.job where jobname = 'soty-deleted-quick-creations') then
+    perform cron.unschedule('soty-deleted-quick-creations');
+  end if;
+end $cron$;
+
+do $patch$
+declare
+  d text;
+  piece record;
+begin
+  for piece in
+    select * from (values
+      ('public.cancel_quick_catalog_attempt(uuid,uuid,uuid)',
+$old$  update private.catalog_generation_intents i
+    set state = 'canceled'
+    from private.quick_catalog_rows r
+    where r.attempt_id = attempt.id
+      and i.team_id = attempt.team_id and i.actor_id = attempt.actor_id
+      and i.request_key = 'product-catalog:' || r.child_key
+      and i.state in ('reserved', 'planning', 'planned');
+$old$,
+$new$  -- 20270330100000: and the ones that failed once, with whatever a worker holds of them.
+  perform private.end_deleted_quick_creations(attempt.id, null);
+$new$),
+      ('public.cancel_quick_catalog_row(uuid,uuid,integer,uuid)',
+$old$  update private.catalog_generation_intents
+    set state = 'canceled'
+    where team_id = attempt.team_id and actor_id = attempt.actor_id
+      and request_key = 'product-catalog:' || target.child_key
+      and state in ('reserved', 'planning', 'planned');
+$old$,
+$new$  -- 20270330100000: the one that failed once too, with whatever a worker holds of it.
+  perform private.end_deleted_quick_creations(attempt.id, p_ordinal);
+$new$),
+      ('public.service_defer_initial_catalog_recovery(uuid,uuid,text,text)',
+$old$ if i.id is null then return 'missing';end if;
+$old$,
+$new$ if i.id is null then return 'missing';end if;
+ -- 20270330100000: its batch was deleted and it has made nothing: it ends instead of waiting.
+ if private.end_deleted_quick_creation(i.id) then return 'canceled';end if;
+$new$)) as p(signature, old, new)
+  loop
+    select pg_get_functiondef(piece.signature::regprocedure) into d;
+    if strpos(d, '20270330100000') = 0 then continue; end if;
+    if strpos(d, piece.new) = 0 then
+      raise exception 'DELETED_BATCH_UNDO_MISSING: %', piece.signature;
+    end if;
+    execute replace(d, piece.new, piece.old);
+  end loop;
+end
+$patch$;
+drop function if exists private.sweep_deleted_quick_creations(integer);
+drop function if exists private.end_deleted_quick_creations(uuid, integer);
+drop function if exists private.end_deleted_quick_creation(uuid);
+drop function if exists private.quick_creation_made(uuid, jsonb);
+```
+
+Any older migration that writes one of the three patched functions whole and is applied again takes
+the patch away: apply 20270330100000 again after it.
+
+The creations it ended stay `canceled`: their batches were deleted and they had made nothing. Undone,
+a failed creation of a deleted batch is taken again every five minutes and keeps its video busy.
+
 ## 20270328110000 — content that comes back to a folder needs room
 
 Take the piece marked `20270328110000` out of the live body of `public.service_space_folder_upload(…)`

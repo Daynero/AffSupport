@@ -11,6 +11,7 @@ import type {
 import {
   normalizeLaunchCreativeLabel,
   normalizeLaunchSub,
+  normalizeLaunchSubName,
   normalizeLaunchOffer,
   parseLaunchConfig
 } from './validation.js';
@@ -22,7 +23,7 @@ import {
   isLaunchDate
 } from './naming.js';
 import { renderLaunchName, type CampaignNameField, type LaunchNameBlock } from './name-template.js';
-import { patchLaunchUrl } from './url.js';
+import { isLaunchSubText, patchLaunchUrl } from './url.js';
 /**
  * 062: a catalog Launch without a creative list stays video-only, as before.
  * With one, every creative must be a material of the declared kind, in order.
@@ -60,7 +61,7 @@ export function launchPreview(
   if (!parsed.ok) return parsed;
   config = parsed.value;
   const errors: Record<string, string> = {};
-  const buyer = normalizeLaunchSub(sources.buyer, 80);
+  const buyer = normalizeLaunchSubName(sources.buyer, 80);
   const offer = normalizeLaunchOffer(sources.offer);
   if (!buyer) errors.buyerId = 'LAUNCH_SUB_INVALID';
   if (!offer) errors.offerId = 'INVALID_INPUT';
@@ -72,7 +73,7 @@ export function launchPreview(
   }
   const vars = {
     buyer,
-    social: normalizeLaunchSub(sources.social),
+    social: normalizeLaunchSubName(sources.social),
     adAccountSuffix: sources.agentId.slice(-3),
     catalogName: catalogName ?? null,
     // 062: one value for the whole Launch — the first creative with «+N» for the others, as
@@ -91,9 +92,7 @@ export function launchPreview(
     if (
       selected.includes('catalogName') &&
       catalogName !== undefined &&
-      (!catalogName ||
-        catalogName.length > LAUNCH_SUB_VALUE_MAX ||
-        /[\p{Cc}\p{Cs}]/u.test(catalogName))
+      (!catalogName || catalogName.length > LAUNCH_SUB_VALUE_MAX || !isLaunchSubText(catalogName))
     ) {
       errors[slot] = 'LAUNCH_SUB_INVALID';
       continue;
@@ -126,15 +125,7 @@ export function launchPreview(
     return {
       ok: true,
       value: {
-        advertisingUrl: patchLaunchUrl(
-          config.originalUrl,
-          subValues,
-          new Set(
-            (['sub1', 'sub2', 'sub3'] as const).filter(slot =>
-              config.subConfig[slot].includes('catalogName')
-            )
-          )
-        ),
+        advertisingUrl: patchLaunchUrl(config.originalUrl, subValues),
         subValues,
         campaigns
       }
@@ -159,8 +150,8 @@ export function launchSubPreview(
   sources: Partial<Pick<LaunchSources, 'buyer' | 'social' | 'agentId'>>
 ): Record<LaunchSubSlot, string | null> {
   const variables = {
-    buyer: normalizeLaunchSub(sources.buyer, 80),
-    social: normalizeLaunchSub(sources.social),
+    buyer: normalizeLaunchSubName(sources.buyer, 80),
+    social: normalizeLaunchSubName(sources.social),
     adAccountSuffix: /^[0-9]{3,64}$/u.test(sources.agentId ?? '')
       ? (sources.agentId ?? '').slice(-3)
       : null,

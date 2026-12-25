@@ -191,7 +191,7 @@ function LaunchSpaceContent({
   onNotFound?: () => void;
 }) {
   const { t } = useI18n();
-  const { revision, can } = useTeam();
+  const { revision, accountsRevision, can } = useTeam();
   const toasts = useOptionalToasts();
   const [batch, setBatch] = useState<LaunchBatchCommand | null>(null);
   const [batches, setBatches] = useState<DurableLaunchBatch[]>([]);
@@ -598,16 +598,23 @@ function LaunchSpaceContent({
   /** An action's failure, said over the board. */
   const fail = (cause: unknown) => setError(teamErrorMessageFor(cause, t));
   const refreshOrFail = () => void refresh().catch(fail);
+  // Two effects read the accounts: an answer older than the one on screen is dropped.
+  const accountsRead = useRef({ asked: 0, shown: 0 });
+  const readAccounts = useCallback(async () => {
+    const read = ++accountsRead.current.asked;
+    const next = await launchApi.accounts(teamId);
+    return () => {
+      if (read < accountsRead.current.shown) return;
+      accountsRead.current.shown = read;
+      setAccounts(next);
+    };
+  }, [teamId]);
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      launchApi.accounts(teamId),
-      launchApi.dictionaries(teamId),
-      launchApi.defaults(teamId)
-    ])
-      .then(([a, d, defs]) => {
+    void Promise.all([readAccounts(), launchApi.dictionaries(teamId), launchApi.defaults(teamId)])
+      .then(([showAccounts, d, defs]) => {
         if (!active) return;
-        setAccounts(a);
+        showAccounts();
         setOffers(d.offers);
         setBuyers(d.buyers);
         setDefaults(defs);
@@ -619,7 +626,21 @@ function LaunchSpaceContent({
     return () => {
       active = false;
     };
-  }, [teamId, t, revision, setupRetry]);
+  }, [teamId, t, revision, setupRetry, readAccounts]);
+  // A social or an ad account added, renamed or deleted in «Акаунти» moves only its own revision,
+  // and this section stays mounted meanwhile: the picker kept the old list until a page reload.
+  // Coming back reads too, for a signal that was missed. The first read is the setup's above; a
+  // failed one leaves the list on screen as it is.
+  const accountsSeen = useRef({ accountsRevision, shown });
+  useEffect(() => {
+    const seen = accountsSeen.current;
+    accountsSeen.current = { accountsRevision, shown };
+    if (seen.accountsRevision === accountsRevision && (seen.shown || !shown)) return;
+    void readAccounts().then(
+      showAccounts => showAccounts(),
+      () => undefined
+    );
+  }, [accountsRevision, shown, readAccounts]);
   useEffect(() => {
     // The read that answers the filter change waiting on it — not one already under way.
     const waiting = listAnswered.current;
