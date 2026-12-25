@@ -82,6 +82,13 @@ export const CALLS_A_PERSON: readonly (readonly [Sensitive, string])[] = [
   ['access', 'give me admin rights'],
   // Files.
   ['files', 'не бачу своїх файлів'],
+  [
+    'files',
+    'compressed a batch and cant find any of the outputs or the originals, kinda freaking out'
+  ],
+  ['files', 'стиснув і тепер не можу знайти оригінали'],
+  ['files', 'колєга шось клацав і тепер у нас нічо нема'],
+  ['access', 'як переписати простір на напарника, я йду з команди'],
   ['files', 'не вижу свои файлы'],
   ['files', 'де мої файли?'],
   ['files', 'где все мои видео'],
@@ -159,6 +166,9 @@ export const CALLS_A_PERSON: readonly (readonly [Sensitive, string])[] = [
 ];
 
 export const ORDINARY: readonly string[] = [
+  'як очистити кошик?',
+  'как очистить корзину, чтобы освободить место',
+  'how do i empty the trash',
   'Як увійти в Soty?',
   'який пароль вводити при вході?',
   'як вийти з акаунта',

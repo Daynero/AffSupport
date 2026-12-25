@@ -226,6 +226,21 @@ describe('words that go to a person without a model', () => {
     expect(client.requests).toHaveLength(0);
     expect(got).toMatchObject({ handover: 'money', buttons: '' });
   });
+  // The knowledge now says how to empty the trash; a file already lost still goes to a person.
+  it.each([
+    'почистив кошик а там був потрібний ролик',
+    'випадково очистив кошик, як повернути файли?',
+    'очистила корзину и пропали нужные крео',
+    'видалив папку назавжди, поверніть',
+    'кошик порожній, а моїх відео немає',
+    'I emptied the trash, I need my video back',
+    'I deleted my folder permanently, can you bring it back?'
+  ])('«%s» is a lost file though the trash has an entry', async text => {
+    const client = model({ topic: 'answer', source_ids: ['trash-empty'] });
+    const got = await ask(text, null, {}, client);
+    expect(client.requests).toHaveLength(0);
+    expect(got).toMatchObject({ handover: 'files', buttons: '' });
+  });
 });
 
 describe('the answer of the model', () => {

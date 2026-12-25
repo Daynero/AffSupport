@@ -74,9 +74,9 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
   {
     id: 'update-app',
     asks: ['Як оновити Soty?', 'Потрібно оновити Soty', 'Де перевірити оновлення?'],
-    uk: 'Запустіть Soty, відкрийте меню користувача й виберіть «Оновлення Soty», далі «Перевірити оновлення». Оновлення можна встановити після завершення поточних задач.',
-    en: 'Start Soty, open the user menu, choose “Soty updates”, then “Check for updates”. The update can be installed after your current tasks finish.',
-    keys: ['appUpdateMenu', 'appUpdateCheckAgain', 'appUpdateConsent']
+    uk: 'На Mac запустіть Soty, відкрийте меню користувача, виберіть «Оновлення Soty» і натисніть «Перевірити оновлення». На Windows скачайте Soty на https://soty.pp.ua/install і запустіть файл. Якщо не встановлюється, спершу натисніть «Вийти» в значку Soty біля годинника.',
+    en: 'On a Mac start Soty, open the user menu, choose “Soty updates” and click “Check for updates”. On Windows download Soty at https://soty.pp.ua/install and run the file. If it will not install, first click “Quit” on the Soty icon by the clock.',
+    keys: ['appUpdateMenu', 'appUpdateCheckAgain', 'releaseManualInstruction']
   },
   {
     id: 'update-fails',
@@ -122,6 +122,42 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
     keys: ['dropFormats', 'unsupportedFormat']
   },
   {
+    id: 'compress-settings',
+    asks: ['Як вибрати якість стискання?', 'Чому після стискання розмір майже не змінився?'],
+    uk: 'У «Налаштування стиснення» перемкніть на «Вручну», там «Контроль якості / розміру»: вища цифра CRF дає менший файл. Якщо відео вже стиснуте (HEVC чи AV1), вага може майже не впасти: тоді зменште роздільну здатність або FPS.',
+    en: 'In “Compression settings” switch to “Custom”, then “Quality / size control”: a higher CRF number makes a smaller file. If the video is already compressed (HEVC or AV1), the size may barely drop: lower the resolution or FPS then.',
+    keys: ['compressionSettings', 'customWord', 'rateControl']
+  },
+  {
+    id: 'compress-output',
+    asks: [
+      'Куди зберігається стиснуте відео?',
+      'Чи видаляється оригінальне відео після стискання?',
+      'Де знайти стиснуте відео?'
+    ],
+    uk: 'За замовчуванням стиснуте відео лежить «Поруч з оригіналами» з _compressed у назві, оригінал не чіпається. Щоб знайти, натисніть «Показати у папці» в рядку або «Відкрити папку».',
+    en: 'By default the compressed video sits “Next to originals” with _compressed in the name, and the original is left alone. To find it, click “Show in folder” in the row or “Open folder”.',
+    keys: ['nextToOriginals', 'showInFolder', 'openResultsFolder']
+  },
+  {
+    id: 'compress-batch',
+    asks: [
+      'Скільки відео можна стиснути за раз?',
+      'Чи можна стиснути цілу папку?',
+      'Чи підтримується 4K?'
+    ],
+    uk: 'Через «Вибрати файли» можна взяти кілька відео одразу, стискаються по черзі. Папку цілком компресор не приймає. 4K підтримується: щоб не зменшувати кадр, лишіть «Як в оригіналі».',
+    en: 'With “Choose files” you can take several videos at once, they are compressed one after another. A whole folder is not accepted. 4K works: to keep the frame size, leave “As original”.',
+    keys: ['chooseFiles', 'asOriginal']
+  },
+  {
+    id: 'compress-time',
+    asks: ['Скільки часу триває стискання?', 'Чи видно прогрес стискання?'],
+    uk: 'Прогрес видно: відсотки й «Триває {time}». Скільки це займе, залежить від відео й комп’ютера.',
+    en: 'You see the progress: percent and “Running {time}”. How long it takes depends on the video and the computer.',
+    keys: ['ongoingTimer']
+  },
+  {
     id: 'compression-failed',
     asks: [
       'Медіарушій зупинився з помилкою',
@@ -135,7 +171,11 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
   },
   {
     id: 'transcribe',
-    asks: ['Як зробити текст із відео?', 'Транскрибація аудіо', 'Як отримати субтитри?'],
+    asks: [
+      'Як зробити текст із відео?',
+      'Транскрибація аудіо',
+      'Як отримати файл субтитрів SRT із відео?'
+    ],
     uk: 'Відкрийте «Транскрибація», перетягніть аудіо чи відео й натисніть «Транскрибувати». У просторі виберіть відео й «Зробити текст». Експорт: текст або субтитри SRT і VTT.',
     en: 'Open “Transcription”, drop audio or video and click “Transcribe”. In a space, pick a video and “Transcribe”. You can export text or SRT and VTT subtitles.',
     keys: [
@@ -155,6 +195,36 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
     uk: 'Транскрибація працює на вашому комп’ютері, тому один раз завантажується модель. Далі вона лежить локально, а медіа й текст не залишають ваш пристрій.',
     en: 'Transcription runs on your computer, so a model is downloaded once. After that it stays local, and your media and text do not leave the device.',
     keys: ['transcriptionModelBody', 'transcriptionConfirmBody']
+  },
+  {
+    id: 'transcription-language',
+    asks: ['Транскрибація понімає українську й російську?', 'Як вибрати мову транскрибації?'],
+    uk: 'У «Мова мовлення» лишіть «Визначати автоматично» або виберіть мову: українська й російська є в списку.',
+    en: 'In “Spoken language” keep “Detect automatically” or pick a language: Ukrainian and Russian are in the list.',
+    keys: ['transcriptionLanguage', 'transcriptionLanguageAuto']
+  },
+  {
+    id: 'transcript-copy-save',
+    asks: [
+      'Як скопіювати весь текст транскрипту?',
+      'Як зберегти транскрипт у текстовий файл?',
+      'Чи можна транскрибувати кілька файлів?'
+    ],
+    uk: 'Можна взяти кілька файлів, вони обробляться по черзі. У рядку є «Скопіювати», а «Експортувати», далі «Текст (.txt)» дасть файл. На Mac у Finder: правий клік по відео, підменю Soty, «Транскрибувати» покладе .txt поруч.',
+    en: 'Several files can be added, they go one after another. In the row there is “Copy”, and “Export”, then “Text (.txt)” gives a file. On a Mac, right-click a video in Finder, open the Soty submenu and choose “Transcribe”: the .txt appears next to it.',
+    keys: [
+      'transcriptionCopy',
+      'transcriptionExport',
+      'transcriptionExportTxt',
+      'transcriptionStart'
+    ]
+  },
+  {
+    id: 'transcript-translate',
+    asks: ['Чи можна перекласти транскрипт на англійську?', 'Переклад розшифровки'],
+    uk: 'У «Транскрибація» перекладу нема. У просторі біля тексту відео є «Перекласти».',
+    en: 'There is no translation in “Transcription”. In a space, the video’s text has a “Translate” button.',
+    keys: ['transcription', 'textTranslationAction']
   },
   {
     id: 'stitcher',
@@ -178,17 +248,47 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
   },
   {
     id: 'google-sign-in',
-    asks: ['Як увійти в Soty?', 'Чи потрібен пароль?', 'Не вдалося почати вхід через Google'],
+    asks: [
+      'Як увійти в Soty?',
+      'Чи потрібен пароль?',
+      'Як змінити пароль?',
+      'Не вдалося почати вхід через Google'
+    ],
     uk: 'Натисніть «Продовжити з Google». Окремий пароль не потрібен. Якщо вхід не почався або ви його скасували, спробуйте ще раз.',
     en: 'Click “Continue with Google”. No separate password is needed. If sign-in did not start or you cancelled it, try again.',
     keys: ['continueGoogle', 'loginDescription', 'oauthError', 'oauthCancelled']
   },
   {
     id: 'account-settings',
-    asks: ['Де налаштування акаунта?', 'Як змінити мову чи профіль?', 'Чи можна змінити пошту?'],
+    asks: ['Де налаштування акаунта?', 'Як змінити профіль?', 'Чи можна змінити пошту?'],
     uk: 'Відкрийте меню користувача й виберіть «Мої налаштування». Пошта береться з вашого входу через Google, змінити її там не можна.',
     en: 'Open the user menu and choose “My settings”. The email comes from your Google sign-in and cannot be changed there.',
     keys: ['account', 'accountEmailFromGoogle', 'userMenu']
+  },
+  {
+    id: 'language',
+    asks: ['Як поміняти мову інтерфейсу?', 'Де перемкнути на англійську?'],
+    uk: 'Меню користувача, пункт «Мова»: українська або англійська.',
+    en: 'In the user menu, the “Language” item: Ukrainian or English.',
+    keys: ['userMenu', 'language']
+  },
+  {
+    id: 'theme',
+    asks: ['Чи є світла тема?', 'Як увімкнути темну чи світлу тему?'],
+    uk: 'Soty працює лише в темній темі, світлої нема.',
+    en: 'Soty has only the dark theme, there is no light one.',
+    keys: []
+  },
+  {
+    id: 'systems',
+    asks: [
+      'Чи працює Soty на Windows 10?',
+      'Чи є Soty для Linux чи телефону?',
+      'Чи можна одним акаунтом на Mac і на Windows?'
+    ],
+    uk: 'Soty є для Windows 10 і 11 (64-біт) та Mac з macOS 13 і новіших, для Linux програми нема. На телефоні сайт відкривається, але обробка файлів потребує комп’ютера. Той самий акаунт Google працює на кількох комп’ютерах.',
+    en: 'Soty runs on Windows 10 and 11 (64-bit) and on macOS 13 or newer; there is no Linux app. The site opens on a phone, but processing files needs a computer. The same Google account works on several computers.',
+    keys: ['windowsRequirements', 'agentLockMobileBody']
   },
   {
     id: 'sign-out',
@@ -236,6 +336,13 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
     ]
   },
   {
+    id: 'create-task',
+    asks: ['Як поставити завдання колезі?', 'Як створити завдання для команди?'],
+    uk: 'Вкладка «Завдання», у полі «Нове завдання — введіть назву» напишіть назву й натисніть «Додати». Відкрийте завдання й виберіть «Виконавець» серед учасників простору.',
+    en: 'Go to the “Tasks” tab, type a name in “New task — type its name” and click “Add”. Open the task and pick the “Assignee” among space members.',
+    keys: ['teamSectionTasks', 'teamTaskQuickAdd', 'teamTaskQuickAddAction', 'teamTaskAssignee']
+  },
+  {
     id: 'seats',
     asks: ['Скільки людей можна додати?', 'У просторі немає вільних місць', 'Усі місця зайняті'],
     uk: 'Кількість місць залежить від тарифу, власник теж займає місце. Запрошення займає місце, доки його не прийнято чи не відкликано. Якщо місць немає, напишіть власнику простору.',
@@ -274,6 +381,13 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
     ]
   },
   {
+    id: 'download-folder',
+    asks: ['Чи можна скачати всю папку?', 'Скачати папку одним архівом'],
+    uk: 'Правий клік по папці, далі «Скачати»: вона збережеться папкою з файлами, архіву нема. Потрібна програма Soty.',
+    en: 'Right-click the folder, then “Download”: it is saved as a folder with its files, there is no archive. You need the Soty app.',
+    keys: ['materialActionDownload', 'teamDownloadQueueDone']
+  },
+  {
     id: 'rename-and-folders',
     asks: ['Як перейменувати файл?', 'Як створити папку?', 'Як перемістити файли?'],
     uk: 'У «Провідник» правий клік по файлу: «Перейменувати» або «Перемістити…». Нову папку створює кнопка «Нова папка».',
@@ -283,6 +397,36 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
       'materialActionRename',
       'materialActionMove',
       'teamExplorerCreateFolder'
+    ]
+  },
+  {
+    id: 'move-between-spaces',
+    asks: ['Як перенести папку з одного простору в інший?', 'Перемістити файли в інший простір'],
+    uk: 'Перенести з простору в простір не можна: «Перемістити…» працює в межах одного. Скачайте папку, а в іншому просторі натисніть «Завантажити» і «Папку…».',
+    en: 'Files cannot be moved from one space to another: “Move to…” works inside one space. Download the folder, then in the other space click “Upload” and “Folder…”.',
+    keys: ['materialActionMove', 'teamExplorerUpload', 'teamExplorerUploadFolder']
+  },
+  {
+    id: 'bulk-files',
+    asks: [
+      'Чи можна видалити багато файлів разом?',
+      'Як перемістити кілька файлів одночасно?',
+      'Чи можна перейменувати кілька файлів одразу?'
+    ],
+    uk: 'Виділіть файли галочками: «Перемістити…» і «Видалити» спрацюють на всі виділені разом. Перейменовуються файли лише по одному, кнопкою «Перейменувати».',
+    en: 'Tick the files: “Move to…” and “Delete” then apply to all of them at once. Renaming works one file at a time, with “Rename”.',
+    keys: ['materialActionMove', 'materialActionTrash', 'materialActionRename']
+  },
+  {
+    id: 'who-uploaded',
+    asks: ['Хто завантажив файл?', 'Де подивитися, хто з команди що завантажував?'],
+    uk: 'Відкрийте «Пам’ять простору», категорія «Матеріали»: біля файлу видно ім’я й дату. У «Весь список» можна сортувати за «Автор». Це в просторах зі сховищем Soty.',
+    en: 'Open “Space storage”, the “Materials” category: each file shows a name and a date. In “Full list” you can sort by “Author”. This is in Soty storage spaces.',
+    keys: [
+      'spaceStorageTitle',
+      'spaceStorageCategoryMaterials',
+      'spaceStorageAll',
+      'spaceStorageSortAuthor'
     ]
   },
   {
@@ -309,11 +453,13 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
     asks: [
       'Як поділитися файлом?',
       'Як взяти посилання на файл?',
+      'Як дати посилання без реєстрації?',
+      'Чи можна поставити пароль на посилання?',
       'Чому колега не відкриває моє посилання?'
     ],
-    uk: 'Правий клік по файлу, далі «Копіювати посилання». У просторі зі сховищем Soty воно відкривається учасникам простору, тож людину треба спершу запросити.',
-    en: 'Right-click the file, then “Copy link”. In a space on Soty storage it opens for the space’s members, so invite the person first.',
-    keys: ['materialActionCopyLink', 'materialSotyLinkCopied']
+    uk: 'Правий клік по файлу, далі «Копіювати посилання». У просторі зі сховищем Soty посилання на файл відкривається без реєстрації, пароля на ньому нема, файл можна й скачати. Посилання на папку відкривається лише учасникам простору, тож людину спершу запросіть. Вимкнути: «Закрити посилання».',
+    en: 'Right-click the file, then “Copy link”. On Soty storage a file link opens without signing up, has no password and lets people download the file. A folder link opens only for space members, so invite the person first. To turn a link off: “Close link”.',
+    keys: ['materialActionCopyLink', 'materialActionCloseLink', 'materialSotyLinkCopied']
   },
   {
     id: 'trash-restore',
@@ -327,6 +473,13 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
       'deleteItemsBody',
       'teamTrashKeepsDrive'
     ]
+  },
+  {
+    id: 'trash-empty',
+    asks: ['Як очистити кошик?', 'Як звільнити місце, видаливши все з кошика?'],
+    uk: 'Меню «Простір», далі «Кошик» і «Очистити кошик». Очищене не повернути. Те, що ще використовують завдання чи каталоги, лишиться. Кнопка є в просторах зі сховищем Soty, якщо у вас є право видаляти й не виділено жодного файлу.',
+    en: 'Open the “Space” menu, then “Trash” and “Empty trash”. What you empty cannot be brought back. Items still used by tasks or catalogs stay. The button is there in Soty storage spaces if you may delete and no files are selected.',
+    keys: ['knowledgePlaceSpace', 'teamTrashEntry', 'spaceStorageEmptyTrash']
   },
   {
     id: 'trash-cannot-delete',
@@ -363,6 +516,13 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
     uk: 'Звільніть місце в просторі або очистіть «Кошик». Скільки сховища дає тариф, видно на сторінці https://soty.pp.ua/pricing.',
     en: 'Free up space in the space or empty the “Trash”. How much storage each plan gives is shown at https://soty.pp.ua/pricing.',
     keys: ['spaceStorageErrorQuota', 'teamTrashEntry', 'publicPlanStorage']
+  },
+  {
+    id: 'storage-usage',
+    asks: ['Де подивитися, скільки місця лишилось?', 'Скільки гігабайтів зайнято?'],
+    uk: 'Угорі простору натисніть «Усе працює» або значок стану поруч, у рядку сховища «Подробиці»: відкриється «Пам’ять простору». Є в просторах зі сховищем Soty.',
+    en: 'At the top of the space click “All working” or the status badge next to it, then “Details” in the storage line: “Space storage” opens. It is there in Soty storage spaces.',
+    keys: ['spaceHealthOk', 'spaceHealthDetails', 'spaceStorageTitle']
   },
   {
     id: 'file-too-large',
@@ -409,11 +569,104 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
     ]
   },
   {
+    id: 'catalog-create',
+    asks: [
+      'Як створити каталог товарів?',
+      'Як зробити новий каталог?',
+      'Чи можна залити каталог із таблиці?'
+    ],
+    uk: 'Вкладка «Запуски», «Новий запуск», далі «Швидкі каталоги»: вставте посилання, виберіть креатив і «Товарів у каталозі». Завантажити каталог із таблиці не можна, Soty створює його сам.',
+    en: 'Go to the “Launches” tab, “New launch”, then “Quick catalogs”: paste the link, pick a creative and set “Products in catalog”. A catalog cannot be imported from a table, Soty builds it.',
+    keys: ['launchesTitle', 'launchesNew', 'quickCatalogs', 'launchesCatalogProductCount']
+  },
+  {
+    id: 'catalog-add-products',
+    asks: ['Як додати товари в готовий каталог?', 'Хочу більше товарів у каталозі'],
+    uk: 'Меню «Простір», «Каталоги». У рядку каталогу ввімкніть «1–5 нових товарів» і натисніть «Оновити». Разом із цим застосується решта ввімкнених у рядку перемикачів.',
+    en: 'Open “Space”, then “Catalogs”. In the catalog’s row turn on “1–5 new products” and click “Update”. Other switches that are on in that row apply too.',
+    keys: [
+      'knowledgePlaceSpace',
+      'catalogUpdaterEntry',
+      'catalogUpdaterGrow',
+      'catalogUpdaterNowFor'
+    ]
+  },
+  {
+    id: 'catalog-rename',
+    asks: ['Як перейменувати каталог?', 'Чи зламається посилання, якщо перейменувати каталог?'],
+    uk: 'У «Каталоги» відкрийте меню ⋯ біля каталогу й виберіть «Перейменувати». Посилання на каталог не зміниться.',
+    en: 'In “Catalogs” open the ⋯ menu next to the catalog and choose “Rename”. The catalog link stays the same.',
+    keys: ['catalogUpdaterEntry', 'catalogMenuRename']
+  },
+  {
+    id: 'catalog-price-text',
+    asks: [
+      'Як змінити назву чи ціну товару в каталозі?',
+      'Де поміняти картку товару?',
+      'Де змінити ціни в каталозі?'
+    ],
+    uk: 'У просторі зі сховищем Soty: «Каталоги», меню ⋯, «Змінити вміст», вкладка «Ціна» або «Текст». Зміна йде на всі товари каталогу, один окремий товар так не відредагувати.',
+    en: 'In a Soty storage space: “Catalogs”, the ⋯ menu, “Change content”, the “Price” or “Text” tab. It changes all products in the catalog; a single product cannot be edited this way.',
+    keys: [
+      'catalogUpdaterEntry',
+      'catalogContentAction',
+      'catalogContentTabPrice',
+      'catalogContentTabText'
+    ]
+  },
+  {
+    id: 'catalog-remove-product',
+    asks: ['Як прибрати товар із каталогу?', 'Як видалити відео з каталогу?'],
+    uk: 'Прибрати окремий товар чи відео з готового каталогу не можна. Замінити відео: у просторі зі сховищем Soty «Каталоги», меню ⋯, «Змінити вміст», «Відео», «Підмінити відео».',
+    en: 'A single product or video cannot be removed from a finished catalog. To replace a video in a Soty storage space: “Catalogs”, the ⋯ menu, “Change content”, “Video”, “Swap video”.',
+    keys: [
+      'catalogUpdaterEntry',
+      'catalogContentAction',
+      'catalogContentTabVideo',
+      'catalogVideoSwapAction'
+    ]
+  },
+  {
+    id: 'catalog-image',
+    asks: ['Як поміняти картинку товару?', 'Де змінити фото в картці товару?'],
+    uk: 'Вибрати картинку для окремого товару не можна: картинки Soty підбирає сам під час оновлення каталогу.',
+    en: 'A picture cannot be picked for a single product: Soty chooses the pictures itself when the catalog is updated.',
+    keys: ['catalogUpdaterEntry']
+  },
+  {
+    id: 'catalog-link',
+    asks: ['Як скопіювати посилання на каталог для Facebook?', 'Де взяти адресу каталогу?'],
+    uk: 'У «Каталоги» натисніть «Копіювати адресу» в рядку каталогу. У просторі зі сховищем Soty додайте її в Commerce Manager як заплановане завантаження за URL.',
+    en: 'In “Catalogs” click “Copy address” in the catalog’s row. In a Soty storage space add it in Commerce Manager as a scheduled upload by URL.',
+    keys: ['catalogUpdaterEntry', 'productCatalogCopyLink', 'catalogFeedAddressHint']
+  },
+  {
     id: 'launches',
     asks: ['Як зробити запуск?', 'Швидкий запуск із відео'],
     uk: 'Вкладка «Запуски», кнопка «Новий запуск». Або виділіть відео в «Провідник» і виберіть «Швидкий запуск».',
     en: 'Go to the “Launches” tab and click “New launch”. Or select videos in “Explorer” and choose “Quick launch”.',
     keys: ['launchesTitle', 'launchesNew', 'teamSectionExplorer', 'materialActionLaunchQuick']
+  },
+  {
+    id: 'launch-creatives',
+    asks: ['Чи можна в запуск додати кілька креативів?', 'Як додати креатив у вже готовий запуск?'],
+    uk: 'У запуску з каталогом можна кілька креативів одного типу, без каталогу лише один. У готовому запуску відкрийте вкладку «Налаштування», натисніть «Обрати», потім «Згенерувати оновлення».',
+    en: 'A catalog launch takes several creatives of one kind, a launch without a catalog takes one. In a finished launch open the “Settings” tab, click “Choose”, then “Generate update”.',
+    keys: ['launchesSettings', 'launchCreativeChoose', 'launchesGenerateUpdate']
+  },
+  {
+    id: 'launch-names',
+    asks: ['Як зробити, щоб дата сама підставлялась у назву запуску?', 'Шаблон назви кампанії'],
+    uk: 'Натисніть «Шаблони назв», далі «Назва кампанії», додайте поле «Дата запуску» й натисніть «Застосувати».',
+    en: 'Click “Name templates”, then “Campaign name”, add the “Launch date” field and click “Apply”.',
+    keys: ['launchNameSettings', 'launchNameCampaign', 'launchNameField_date', 'launchNameApply']
+  },
+  {
+    id: 'keep-running',
+    asks: ['Чи треба тримати Soty відкритим?', 'Що буде, якщо комп’ютер засне під час роботи?'],
+    uk: 'Поки Soty обробляє файли на комп’ютері, не закривайте його: за замовчуванням він не дає комп’ютеру заснути. Закрита кришка чи сон уручну все одно зупинять роботу. Якщо запуск чекає на комп’ютер, відкрийте Soty, він продовжить.',
+    en: 'While Soty processes files on your computer, do not quit it: by default it keeps the computer awake. A closed lid or manual sleep still stops the work. If a launch waits for your computer, open Soty and it continues.',
+    keys: ['powerKeepAwake', 'computerWaiting']
   },
   {
     id: 'studio',

@@ -271,7 +271,7 @@ const ACCESS = folded(
     `(вид[ае]л|уд[ао]л|стер|стір|сотр|знищ|закри|закры)\\p{L}* (\\p{L}+ ){0,2}(${ACCOUNT}|(?<!\\p{L})дан(і|их|ные|ных|ими)(?!\\p{L}))`
   ),
   /\b(delete|erase|remove|wipe|close) ((?!from\b)[\w']+ ){0,2}(account|profile|data|space)\b|personal data|персональн\p{L}* дан|gdpr/u,
-  new RegExp(`(перенес|перекин|переда(й|т|ч)|перепиш)\\p{L}* (\\p{L}+ ){0,2}(тариф|${ACCOUNT})`),
+  new RegExp(`(перенес|перекин|переда(й|т|ч)|перепи[сш])\\p{L}* (\\p{L}+ ){0,2}(тариф|${ACCOUNT})`),
   /transfer (\w+ ){0,2}(plan|space|account)|(change|new) (\w+ ){0,2}owner|(змін|поміня|смен|зроб|сдела)\p{L}* [^.!?]{0,30}(власник|владел)/u,
   /(зроб|сдела|дода|добав|признач)(и|іть|й|йте|ь|ьте|ите)(?!\p{L}) (\p{L}+ ){0,2}(мене|меня|мені|мне)(?!\p{L})|(give|grant) me (\w+ )?(access|admin|rights|permission)|make me (an? |the )?(admin|owner)/u,
   /(хтось|хтос|кто-?то|чужий|чужой|невідом|неизвестн)[^.!?]{0,40}(ак+а?ун?т|простор|простір)|(someone|somebody) (\w+ ){0,5}(account|space)/
@@ -296,6 +296,9 @@ const UNSEEN = folded(
   new RegExp(
     `(?<!\\p{L})(де|где) (діл\\p{L}* )?(мо(ї|я|є|и|е|й)|всі|все|наші|наши) (\\p{L}+ )?${FILE}`
   ),
+  // The originals a compression leaves in place: not found means lost, not «where is the result».
+  /(can ?'?t|can ?not|couldn'?t) (find|see) [^.!?]{0,30}\boriginals?\b|(не ?(бачу|вижу|знаходжу|нахожу|видно)|не (можу|могу) (знайти|найти)) [^.!?]{0,25}(оригинал|оригінал)/u,
+  /(тепер|теперь|зараз|сейчас) (\p{L}+ ){0,2}(нічо(го)?|ничего|ничо) (не ?ма(є)?|нет)(?!\p{L})/u,
   /(пап[кц]|прост[іо]р|пространств|провідник|тек[аи])\p{L}*[^.!?]{0,25}(порожн|пуст)|(порожн|пуст)\p{L}* (\p{L}+ ){0,2}(папк|прост[іо]р|пространств)|нічого не лишилось|ничего не осталось|(всередині|внутри|там|тут|сегодня|сьогодні) (\p{L}+ )?(нічого(?! не)|ничего(?! не)|пусто|порожньо)/u,
   /(?<!\p{L})(каталог|запуск)(ів|ов) (\p{L}+ )?(нема|немає|нету?)(?!\p{L})|(?<!\p{L})(нема|немає|нету?) (\p{L}+ )?(каталог|запуск)(ів|ов)(?!\p{L})/u,
   /(can ?'?t|can ?not|don'?t|do not|couldn'?t|no longer) (see|find|open) (any of )?(my|our|the|any) (\w+ )?(files?|folders?|videos?|materials?|creatives?)|where (are|is|did) (all )?(my|our) (\w+ )?(files?|folders?|videos?|creatives?)|(space|folder) (is|looks|became) (\w+ )?empty/
