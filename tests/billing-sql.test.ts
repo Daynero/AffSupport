@@ -2431,27 +2431,26 @@ describe('the terms change', () => {
         expect(left).toBeLessThan(18400);
       });
 
-      it.each<[string, number, number, number]>([
-        ['a month of the dearer plan', 69.01, 0, 0],
-        ['a month with many seats', 218.01, 8, 0],
-        ['a month ahead of the dearer plan', 69.01, 0, 30],
-        ['a month ahead with many seats', 218.01, 8, 30]
-      ])(
-        '%s, written down before the edit, is no year of the cheap one',
-        async (_name, dollars, seats, ahead) => {
-          const { team, id, days } = await granted('solo', 1);
-          if (ahead > 0) await record(id, 20);
-          await record(id, dollars);
-          await asAdmin(
-            `public.admin_update_space_tariff($1, 'lead', private.kyiv_today() + $2::integer, $3, null, null)`,
-            [id, days + ahead, seats]
-          );
-          await passGiven(team, days + ahead - 1);
-          await edit(id, 'solo', 31);
-          await runOut(team);
-          expect(await unusedOf(id)).toBe(0);
-        }
-      );
+      it.each<[string, (id: string, days: number) => Promise<unknown>]>([
+        [
+          'a dearer plan by mistake, put right at once',
+          async (id, days) => {
+            await asAdmin(
+              `public.admin_update_space_tariff($1, 'lead', private.kyiv_today() + $2::integer, 2, null, null)`,
+              [id, days]
+            );
+            await edit(id, 'solo', days);
+          }
+        ],
+        ['nothing', async () => {}]
+      ])('a year paid in the month just given, then %s: it still waits', async (_name, change) => {
+        const { team, id, days } = await granted('solo', 1);
+        await record(id, 200.01);
+        await change(id, days);
+        await runOut(team);
+        expect(await unusedOf(id)).toBeGreaterThan(17500);
+        expect(await unusedOf(id)).toBeLessThan(18800);
+      });
 
       it('a purchase that was refunded gives the whole credit back', async () => {
         const { user, team, id } = await given('solo', 1, 20);
