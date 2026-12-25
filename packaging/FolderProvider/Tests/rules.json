@@ -2430,8 +2430,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        mayAlreadyExist: new.mayExist, epoch",
-        "replace": "        mayAlreadyExist: false, epoch"
+        "find": "mayAlreadyExist: new.mayExist || new.isAnew, epoch",
+        "replace": "mayAlreadyExist: new.isAnew, epoch"
       }
     ],
     "tests": ["what the system offers after it has forgotten everything is not taken twice"]
@@ -4160,8 +4160,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "    return try isInBin(id) || isLeftBehind(id) ? outbox.inBin(id) ?? outbox.kept(id) : nil\n",
-        "replace": "    return nil\n"
+        "find": "guard try isInBin(id) || isLeftBehind(id), var row",
+        "replace": "guard false, var row"
       }
     ],
     "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
@@ -9265,8 +9265,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "isInBin(id) || isLeftBehind(id) ?",
-        "replace": "isInBin(id) ?"
+        "find": "guard try isInBin(id) || isLeftBehind(id), var row",
+        "replace": "guard try isInBin(id), var row"
       }
     ],
     "tests": [
@@ -10356,5 +10356,148 @@
       }
     ],
     "tests": ["a look on this disk that takes long does not use up the time that the news wait"]
+  },
+  {
+    "rule": "What is made in a folder goes into the one it is now",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "new.parent = try outbox.heir(of: asked.parent, mirror)",
+        "replace": "new.parent = asked.parent"
+      }
+    ],
+    "tests": ["a new file laid into a folder under its old number goes into the one that has come back"]
+  },
+  {
+    "rule": "What is made anew under an old number is there already",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try self.outbox.created(new.template) ?? self.outbox.created(\"lost:\\(new.template)\")",
+        "replace": "try self.outbox.created(new.template)"
+      }
+    ],
+    "tests": ["what the system makes anew under an old number is what has come back already"]
+  },
+  {
+    "rule": "A folder in one that has come back is not gone",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "isLeftBehind(edit.id) || isHeld(edit) else",
+        "replace": "isLeftBehind(edit.id) else"
+      }
+    ],
+    "tests": ["an empty folder in one that comes back comes back too"]
+  },
+  {
+    "rule": "A folder that is there meanwhile is taken",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if new == nil, try outbox.intent(key) == nil {",
+        "replace": "if new == nil, try outbox.intent(key) == nil, false {"
+      }
+    ],
+    "tests": ["a folder that somebody has brought back in Soty meanwhile is not made once more"]
+  },
+  {
+    "rule": "A folder on its way to the trash is not taken",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try !deletions.isOnItsWay(twin.id, now: world.clock())",
+        "replace": "!twin.id.isEmpty"
+      }
+    ],
+    "tests": ["a folder of that name that is on its way to the trash is not taken for the one that comes back"]
+  },
+  {
+    "rule": "A folder comes back where the person has put it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "guard let above = try around ?? road(id).dropFirst().first",
+        "replace": "_ = around\n    guard let above = try road(id).dropFirst().first"
+      }
+    ],
+    "tests": ["a folder that comes back lies where the person has put it, whoever is first"]
+  },
+  {
+    "rule": "A folder in the trash is not brought back by a file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let place = await world.place(id), Self.isOutside(place)",
+        "replace": "let place = await world.place(id)"
+      }
+    ],
+    "tests": ["a file in a folder that lies in the trash still does not bring that back"]
+  },
+  {
+    "rule": "The last copies in a folder are known before it leaves the trash",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try await keepLastCopies(leaving: id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the files of a folder that comes back are kept, also when nobody could find them in the trash"]
+  },
+  {
+    "rule": "A folder leaves the trash also when its answer was lost",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if try outbox.folder(of: id) != new {",
+        "replace": "if try outbox.folder(of: id) != new, try outbox.created(template) == nil {"
+      }
+    ],
+    "tests": ["a folder that has a new number is out of the trash also when the process ended before"]
+  },
+  {
+    "rule": "A file that waits is shown in the folder that has come back",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "try row.parentId.map { try outbox.heir(of: $0, mirror) }",
+        "replace": "row.parentId.map { $0 }"
+      }
+    ],
+    "tests": ["the files of a folder that comes back are kept, also when nobody could find them in the trash"]
+  },
+  {
+    "rule": "The road goes on with the new folder",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "let heir = try place == id ? nil : outbox.heir(of: place, mirror)",
+        "replace": "let heir: String? = nil"
+      }
+    ],
+    "tests": ["what has not gone yet when its folder is thrown away again stays with it in the trash"]
+  },
+  {
+    "rule": "The nearest folder is looked for from the new one",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "try mirror.nearestLive(folder) { try outbox.heir(of: $0, mirror) }",
+        "replace": "try mirror.nearestLive(folder)"
+      }
+    ],
+    "tests": ["a folder that has come back and is erased once more comes back again"]
+  },
+  {
+    "rule": "A folder that has come back is moved under its new number",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if edit.isFolder, let new = try outbox.created(template) {",
+        "replace": "if edit.isFolder, let new = try outbox.created(template), new.isEmpty {"
+      }
+    ],
+    "tests": ["a folder that comes back lies where the person has put it, whoever is first"]
   }
 ]
