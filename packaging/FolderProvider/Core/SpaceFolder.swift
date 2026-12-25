@@ -255,8 +255,11 @@ final class SpaceFolder {
           row = theirs
         }
       }
-      // It lies there now, whatever is wrong with its content.
-      if edit.parent != nil { try self.outbox.land(taken: row.id) }
+      // It lies there now, whatever is wrong with its content. When somebody else has put it elsewhere, the system does
+      // not hear of that with an error, and the folder is still held.
+      if edit.parent != nil, refused == nil || edit.file == nil || row.parentId == edit.parent {
+        try self.outbox.land(taken: row.id)
+      }
       if let refused {
         // The system would take the place for what was refused, and find that it is as it should be.
         guard edit.file == nil else { throw refused }

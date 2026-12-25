@@ -10061,8 +10061,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      if edit.parent != nil { try self.outbox.land(taken: row.id) }\n",
-        "replace": ""
+        "find": "refused == nil || edit.file == nil || row.parentId == edit.parent {\n        try self.outbox.land(taken: row.id)\n",
+        "replace": "refused == nil || edit.file == nil || row.parentId == edit.parent {\n        _ = row.id\n"
       }
     ],
     "tests": ["a folder the space refused to move holds the one it lies in now"]
@@ -10072,11 +10072,24 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      // It lies there now, whatever is wrong with its content.\n      if edit.parent != nil {",
-        "replace": "      if edit.parent != nil, refused == nil {"
+        "find": "refused == nil || edit.file == nil || row.parentId == edit.parent {",
+        "replace": "refused == nil {"
       }
     ],
     "tests": ["a file is where the space has moved it, although its content is refused each time"]
+  },
+  {
+    "rule": "with an error the system does not hear where somebody else has put it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if edit.parent != nil, refused == nil || edit.file == nil || row.parentId == edit.parent {",
+        "replace": "if edit.parent != nil {"
+      }
+    ],
+    "tests": [
+      "a file somebody else has moved meanwhile holds the folder it lies in here, when its content is refused"
+    ]
   },
   {
     "rule": "What lies in the trash of the Mac does not come out as a new file",

@@ -2062,6 +2062,21 @@ private func vanishTests() {
       try same(try desk.folder.outbox.landed(), ["f0"], time)
     }
   }
+  test("a file somebody else has moved meanwhile holds the folder it lies in here, when its content is refused") { _ in
+    let desk = try await Desk(
+      try Place(), [row("d", "folder"), row("g", "folder"), row("k", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    try desk.folder.outbox.fallsBehind("f0")
+    desk.live["f0"] = try desk.lies("f0", "last")
+    let since = try await desk.folder.changes(since: try desk.folder.anchor()!.text, Phrases("en"))!.next.text
+    desk.space.room = 0
+    desk.space.change("f0", ["parentId": "k", "metaV": 2])
+    let reply = try await desk.edit("f0", parent: "g", file: desk.live["f0"], base: "v1", home: "g")
+    try same(reply, .trouble(.room))
+    try same(desk.space.rows["f0"]?["parentId"] as? String, "k", "theirs stays")
+    desk.space.change("g", ["state": "trashed"])
+    try same(try await desk.folder.changes(since: since, Phrases("en"))?.gone, [])
+  }
   test("a new name does not say that a file is in the folder it was moved to") { _ in
     let desk = try await Desk(
       try Place(), [row("d", "folder"), row("g", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
