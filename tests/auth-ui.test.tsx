@@ -120,6 +120,20 @@ describe('Soty login and OAuth callback', () => {
     );
   });
 
+  it.each([
+    ['/login?returnTo=%2Fteam%2Fspace-1%3Fitem%3Df1', '/team/space-1?item=f1'],
+    ['/login?returnTo=https%3A%2F%2Felsewhere.example%2Fteam', '/'],
+    ['/login', '/']
+  ])('takes a person who is signed in already from %s to %s', async (from, to) => {
+    history.replaceState(null, '', from);
+    render(
+      <AuthContextOverride value={authValue({ status: 'authenticated' })}>
+        <LoginPage />
+      </AuthContextOverride>
+    );
+    await waitFor(() => expect(location.pathname + location.search).toBe(to));
+  });
+
   it('keeps the Google button width stable and prevents repeat input while authenticating', () => {
     render(
       <AuthContextOverride value={authValue({ status: 'authenticating', loading: true })}>
