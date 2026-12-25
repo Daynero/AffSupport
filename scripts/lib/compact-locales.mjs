@@ -82,6 +82,32 @@ function dictionary(source, name) {
   return entries;
 }
 
+/* One string and a separator instead of an array of quoted strings: the quotes and commas of
+ * six thousand entries, three times over, were worth 4 kB of gzip. The first separator no string
+ * holds: a translation that gains a line break moves the whole list to the next one. */
+const SEPARATORS = ['\n', '\u001f', '\u001e'];
+/** @param {string[]} strings */
+function packed(strings) {
+  const separator =
+    SEPARATORS.find(mark => !strings.some(text => text.includes(mark))) ?? invalid();
+  return `${JSON.stringify(strings.join(separator))}.split(${JSON.stringify(separator)})`;
+}
+
+/* Neighbouring keys of a dictionary mostly begin alike (`teamExplorerMove…`), so each is stored as
+ * how much of the one before it repeats, one character from «0», and the rest: 4 kB of gzip more.
+ * Capped so the character stays clear of the backslash. */
+const REPEAT_CAP = 42;
+/** @param {string[]} keys */
+function frontCoded(keys) {
+  let previous = '';
+  return keys.map(key => {
+    let same = 0;
+    while (same < REPEAT_CAP && same < key.length && key[same] === previous[same]) same++;
+    previous = key;
+    return String.fromCharCode(48 + same) + key.slice(same);
+  });
+}
+
 /** Build-only data representation. No source evaluation or translation removal.
  * @param {string} english @param {string} ukrainian */
 export function compactLocaleSources(english, ukrainian) {
@@ -90,9 +116,9 @@ export function compactLocaleSources(english, ukrainian) {
   if (en.length !== uk.length || en.some(([key], index) => key !== uk[index][0])) invalid();
   const keys = en.map(([key]) => key);
   const module = (name, entries) =>
-    `import{keys}from${JSON.stringify(REQUEST)};const values=${JSON.stringify(entries.map(([, value]) => value))};export const ${name}={};for(let i=0;i<keys.length;i++)Object.defineProperty(${name},keys[i],{value:values[i],enumerable:true,configurable:true,writable:true});`;
+    `import{keys}from${JSON.stringify(REQUEST)};const values=${packed(entries.map(([, value]) => value))};export const ${name}={};for(let i=0;i<keys.length;i++)Object.defineProperty(${name},keys[i],{value:values[i],enumerable:true,configurable:true,writable:true});`;
   return {
-    keys: `export const keys=${JSON.stringify(keys)};`,
+    keys: `export const keys=${packed(frontCoded(keys))};for(let i=0,previous='';i<keys.length;i++)keys[i]=previous=previous.slice(0,keys[i].charCodeAt(0)-48)+keys[i].slice(1);`,
     en: module('en', en),
     uk: module('uk', uk)
   };
