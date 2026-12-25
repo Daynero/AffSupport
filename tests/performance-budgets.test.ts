@@ -742,8 +742,12 @@ interface Feature045Comparison {
   };
 }
 
-/** The window, its styles and what comes with them, over what a Mac already has of a space. */
-const SPACE_FOLDER_WINDOW_GZIP = 20_000;
+/**
+ * The window, its styles and what comes with them, over what a Mac already has of a space. 19 981 B in
+ * CI at first, under 20 000; 20 078 B (run 51703557883) since the window says «Soty не відповідає» apart
+ * from «Немає мережі». The coordinator allowed 20 200 on 2026-12-25; the ceiling of the whole stays.
+ */
+const SPACE_FOLDER_WINDOW_GZIP = 20_200;
 
 /** Gzipped size of every built asset, plus the entry the document loads first. */
 function measure() {
