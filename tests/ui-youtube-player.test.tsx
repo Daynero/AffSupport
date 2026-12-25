@@ -102,6 +102,50 @@ describe('YouTubePlayer', () => {
     expect(ended).toHaveBeenCalledTimes(1);
   });
 
+  it('tells where the player is, from messages that carry only what changed', () => {
+    const progress = vi.fn();
+    const ended = vi.fn();
+    render(
+      <YouTubePlayer
+        youtubeId={ID}
+        title="Explorer"
+        playLabel="Play: Explorer"
+        fallbackLabel="Open on YouTube"
+        onProgress={progress}
+        onEnded={ended}
+      />
+    );
+    fireEvent.click(screen.getByRole('button'));
+    const source = document.querySelector('iframe')!.contentWindow;
+    const say = (data: object) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: JSON.stringify(data),
+            origin: YOUTUBE_EMBED_ORIGIN,
+            source
+          })
+        );
+      });
+    say({ event: 'infoDelivery', info: { playerState: 1 } });
+    expect(progress).not.toHaveBeenCalled();
+    say({ event: 'infoDelivery', info: { currentTime: 0.2, duration: 30 } });
+    say({ event: 'infoDelivery', info: { volume: 100 } });
+    say({ event: 'infoDelivery', info: { currentTime: 0.5 } });
+    say({ event: 'onStateChange', info: 0 });
+    expect(progress.mock.calls.map(([sample]) => sample)).toEqual([
+      { time: 0.2, duration: 30, state: 1 },
+      { time: 0.5, duration: 30, state: 1 },
+      { time: 0.5, duration: 30, state: 0 }
+    ]);
+    // Played again in the same frame: its end is an end again.
+    say({ event: 'onStateChange', info: 0 });
+    expect(ended).toHaveBeenCalledTimes(1);
+    say({ event: 'onStateChange', info: 1 });
+    say({ event: 'onStateChange', info: 0 });
+    expect(ended).toHaveBeenCalledTimes(2);
+  });
+
   it('still plays when only the poster cannot be fetched', () => {
     render(player());
     fireEvent.error(document.querySelector('img')!);

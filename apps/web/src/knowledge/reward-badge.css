@@ -40,6 +40,7 @@
   transform: scale(0.4);
 }
 .kg-reward-faces {
+  position: relative;
   display: grid;
   justify-items: start;
 }
@@ -73,10 +74,28 @@
   font-size: var(--text-caption);
   font-weight: var(--weight-label);
   color: var(--color-primary-text);
+  transition: color var(--motion-base) var(--ease-fade);
+}
+.kg-reward-more[data-none] {
+  color: var(--color-neutral-text-muted);
+}
+.kg-reward,
+.kg-reward-more > span {
+  animation: kg-reward-in var(--motion-base) var(--ease-out-curve);
+}
+@keyframes kg-reward-in {
+  from {
+    opacity: 0;
+  }
 }
 @media (max-width: 768px) {
   .kg-lesson .kg-reward-noun {
     display: none;
+  }
+  /* The tick says it: the word would take its width from every title. */
+  .kg-lesson .kg-reward-faces > [data-is='paid'] {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 @media (prefers-reduced-motion: reduce) {

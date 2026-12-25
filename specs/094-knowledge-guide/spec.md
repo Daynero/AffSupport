@@ -84,10 +84,22 @@
 - Клік по рядку грає ролик одразу. Дограно — рядок із галочкою, у плеєрі постер наступного. Фокус, що був у плеєрі, переходить на цей постер.
 - Один ролик — без списку. Жодного — лише текст, без порожнього плеєра.
 - Список не прочитано — стаття показує ролик зі стану; якщо роликів більше одного, під плеєром «Не вдалося завантажити список» і «Спробувати знову».
-- «Переглянуто», що не дійшло до бази, надсилається ще двічі (через 1 і 4 с), потім — при наступному відкритті Атласу, доки живе вкладка.
+- Відтворене, що не дійшло до бази, лишається в браузері й надсилається саме: ще кілька разів одразу, потім при наступному відкритті Атласу чи поповера.
 - Та сама галочка «Більше не показувати».
 - Входи: меню профілю, ⌘K (запис `knowledge`, `PaletteHost.tsx`), довідка, поповер, пряме посилання.
 - Працює завжди, навіть коли підказки вимкнено.
+
+### Чарунки за перегляд
+
+- Ролик, переглянутий від початку до кінця, дає 20 бонусних чарунок. Один раз на людину: повтор, друга вкладка, той самий кліп в іншому місці чи новий файл того самого ролика вдруге не платять.
+- «Переглянуто» й нарахування ставить лише база, в одній транзакції. Умова: відтворено 90 % секунд, дійшло до кінця, від початку минуло щонайменше пів довжини, ролик є в Атласі.
+- Перемотане не рахується. Швидкість до 2× — можна. Частини, переглянуті в різні дні, складаються.
+- Бонусні чарунки не згорають; спершу витрачаються денні.
+- Обіцянку бачить лише той, кому веб показує чарунки (тариф, доданий у платний простір, адмін). Решті — ні слова; їхні перегляди записуються, а чарунки приходять при першому відкритті Атласу з тарифом.
+- Біля ролика — «+20 чарунок» і сота, що наповнюється; далі «Отримано». Над списком статті — «Ще N роликів, +M чарунок».
+- Кінець після перемотки: ролик лишається в плеєрі, біля нього «Ще 0:42». Без обіцянки — як раніше, наступний ролик.
+- Після відповіді бази соти летять від ролика в лічильник чарунок, число докручується. Лічильника не видно (вікно Атласу, телефон) — такий самий з'являється над вікном і зникає. `prefers-reduced-motion` — лише число. Читачу екрана — одне повідомлення.
+- Розмір і вимикач: `private.ai_settings.knowledge_reward_cells`, `knowledge_reward_enabled`. Вимкнено — обіцянок і нарахувань нема, перегляди записуються й оплачуються після ввімкнення.
 
 ### Перемикач
 
@@ -105,19 +117,23 @@
 
 ## Дані й RPC
 
-Міграції: `20270129400000_knowledge_guide.sql`, `20270129410000_knowledge_guide_dismiss.sql`, `20270202100000_knowledge_place_catalog_content.sql`, `20270325140000_knowledge_place_has_a_list.sql`. Тест: `supabase/tests/database/knowledge-guide.test.sql`.
+Міграції: `20270129400000_knowledge_guide.sql`, `20270129410000_knowledge_guide_dismiss.sql`, `20270202100000_knowledge_place_catalog_content.sql`, `20270325140000_knowledge_place_has_a_list.sql`, `20270401100000_cells_for_a_watched_video.sql`. Тести: `supabase/tests/database/knowledge-guide.test.sql`, `tests/knowledge-reward-sql.test.ts`, `tests/knowledge-reward-postgres.test.ts`.
 
 - `knowledge_places(place, version)` — закритий перелік: 37 рядків, у вебі 36 (`catalog-images` лишився тільки в базі). Прямого доступу ролям нема.
 - `knowledge_videos(id, place, position, title_uk, title_en, youtube_id, duration_seconds 1–900, version, updated_at, updated_by)`. Ролики без `youtube_id` — без довжини (check). Читання — лише рядки з роликом.
 - `knowledge_guide_progress(user_id, place, video_version, opened_at, completed_at, dismissed_at, dismissed_by_person)` — позначки місця; `video_version` = версія місця; `dismissed_by_person` — галочку поставила людина, а не перегляд. Читання — свої рядки. Запис — лише RPC.
 - `knowledge_video_progress(user_id, video_id, video_version, completed_at)` — які ролики людина додивилась. Доступ такий самий.
+- `private.knowledge_video_views(user_id, youtube_id, …)` — які секунди кліпу відтворено, чи дійшло до кінця, коли почато й завершено.
+- `private.knowledge_video_rewards(user_id, …)` — за що вже заплачено.
 - `profiles.knowledge_guides_enabled boolean default true`.
 
 RPC (security definer, `search_path = ''`):
 
 - `knowledge_guide_state()` → `{ enabled, videos[], progress[] }`. На місце — один доречний ролик: `place, youtube_id, duration_seconds, version` (місця) `, id, video_version, title_uk, title_en, total`. Одне читання на сесію.
-- `knowledge_guide_list()` → усі ролики в порядку місць, з `watched`. Читається, коли відкривають Атлас.
-- `knowledge_video_watched(p_video, p_version)` → свіжий стан; null, якщо ролик прибрано чи замінено.
+- `knowledge_atlas_open()` → `{ videos, left, reward }`: ролики як у `knowledge_guide_list()`, скільки секунд лишилось у початих, чарунки (`cells, given, paid[], credits`; null — не обіцяти). Доплачує за переглянуте раніше. Читається, коли відкривають Атлас або поповер.
+- `knowledge_video_played(p_video, p_version, p_spans, p_ended)` → `{ left, wait, watched, reward, state }`: відтворені відрізки, від-до в цілих секундах. Єдиний, хто ставить «переглянуто» й платить. Null — ролик прибрано чи замінено.
+- `knowledge_guide_list()` → усі ролики в порядку місць, з `watched`.
+- `knowledge_video_watched(p_video, p_version)` — для вебу, випущеного до чарунок; чарунок не дає → свіжий стан; null, якщо ролик прибрано чи замінено.
 - `knowledge_guide_mark(p_place, p_version, p_event)` — `opened | completed | dismissed | restored`. `completed` — доречний ролик додивлено.
 - `set_knowledge_guides_enabled(p_enabled)`.
 - `admin_list_knowledge_place_videos()`, `admin_save_knowledge_place_video(…)`, `admin_remove_knowledge_place_video(p_id)`, `admin_order_knowledge_place_videos(p_place, p_ids)` — лише адмін.
@@ -125,7 +141,7 @@ RPC (security definer, `search_path = ''`):
 
 Стара версія вебу працює на цій базі: імена, аргументи й поля старих RPC не змінились.
 
-Клієнт: `knowledge-read.ts` (сире читання), `knowledge-store.ts`, `knowledge-list.ts` (список, у чанку поверхні), `api/knowledge*.ts`.
+Клієнт: `knowledge-read.ts` (сире читання), `knowledge-store.ts`, `knowledge-list.ts` (список, у чанку поверхні), `watch-spans.ts` (які секунди відтворено), `watch-report.ts` (доставка в базу), `useWatching.ts`, `RewardBadge.tsx`, `credits/reward-scene.tsx` (політ сот), `api/knowledge*.ts`.
 
 ## Адреса й історія
 
@@ -142,6 +158,7 @@ RPC (security definer, `search_path = ''`):
 - `feature_identifier` — лише `KnowledgePlaceId` із закритого переліку.
 - `source_kind`: показ піна — `section | window`; відкриття поповера — `mark`; відео — `popover | atlas`; Атлас — `menu | popover | palette | help | link`.
 - `result_position` — номер ролика в списку статті, від 1. У поповері його нема.
+- `knowledge_video_completed` — програвач дійшов до кінця. Чи зараховано й оплачено — у базі, подій про чарунки нема.
 - `duration_ms` — переглянутий час. `success` — новий стан перемикача.
 - Охоронна функція в базі не змінювалась.
 - Події внесені в реєстр покриття.

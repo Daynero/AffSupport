@@ -66,7 +66,7 @@ function applyMark(
 /** The pauses before each further try of a write that can safely be repeated. */
 const RETRY_MS = [1_000, 4_000];
 
-export async function insist<T>(run: () => Promise<T>): Promise<T> {
+async function insist<T>(run: () => Promise<T>): Promise<T> {
   for (const wait of RETRY_MS) {
     try {
       return await run();
@@ -79,14 +79,10 @@ export async function insist<T>(run: () => Promise<T>): Promise<T> {
 
 /**
  * Leave a mark on the place's current video: the snapshot changes now, the database after.
- * A mark that would change nothing is not sent. «Watched» is tried again, and `lost` hears
- * that it never arrived; the other marks are not, or a late one would undo the person's next.
+ * A mark that would change nothing is not sent. «Watched» is tried again; the other marks are
+ * not, or a late one would undo the person's next.
  */
-export function markKnowledge(
-  place: KnowledgePlaceId,
-  event: KnowledgeMarkEvent,
-  lost?: () => void
-): void {
+export function markKnowledge(place: KnowledgePlaceId, event: KnowledgeMarkEvent): void {
   const snapshot = knowledgeSnapshot();
   if (snapshot.status !== 'ready') return;
   const video = snapshot.videos.get(place);
@@ -105,7 +101,7 @@ export function markKnowledge(
   progress.set(place, next);
   publishKnowledgeSnapshot({ ...snapshot, progress });
   const send = () => knowledgeWrites.mark(place, video.version, event);
-  void (event === 'completed' ? insist(send) : send()).catch(() => lost?.());
+  void (event === 'completed' ? insist(send) : send()).catch(() => undefined);
 }
 
 /** The switch «Відеопідказки». Optimistic; a refusal puts it back. */

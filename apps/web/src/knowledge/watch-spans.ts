@@ -5,16 +5,10 @@
  * player's own may differ by a second or by a typing error.
  */
 
+import type { PlayerSample } from '../components/ui/YouTubePlayer';
+
 /** From, to, from, to… — sorted, apart from each other: what `knowledge_video_played` takes. */
 export type Spans = number[];
-
-export interface PlayerSample {
-  /** Where the player is and how long the video is, in seconds. */
-  time: number;
-  duration: number;
-  /** YouTube's own number: 1 plays, 3 waits for data, 0 ended. */
-  state: number;
-}
 
 /** The fastest that counts. */
 const FASTEST = 2;
@@ -54,6 +48,10 @@ export class WatchSpans {
       Math.floor(last.time * scale),
       Math.min(this.seconds, Math.ceil(time * scale))
     ]);
+  }
+
+  some(): boolean {
+    return this.played.length > 0;
   }
 
   /** What was played since the last time it was asked. */

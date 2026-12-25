@@ -20,6 +20,8 @@ import {
   SearchField
 } from '../components/ui';
 import { YouTubePlayer } from '../components/ui/YouTubePlayer';
+import { paidAccessState } from '../credits/access';
+import { RewardStage } from '../credits/reward-scene';
 import type { Language } from '../i18n';
 import { isInBuild } from '../lib/feature-flags';
 import { navigateTo } from '../lib/navigation';
@@ -40,7 +42,6 @@ import {
 } from './knowledge-marks';
 import {
   lessonOf,
-  lessonWatched,
   loadKnowledgeList,
   useKnowledgeList,
   type KnowledgeLesson
@@ -48,6 +49,8 @@ import {
 import { useWords } from './knowledge-names';
 import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
 import { knowledgeWords, type KnowledgeWord } from './knowledge-words';
+import { LessonReward, RewardLeft, RewardMore } from './RewardBadge';
+import { useWatching } from './useWatching';
 import './knowledge-surface.css';
 
 /**
@@ -62,6 +65,8 @@ import './knowledge-surface.css';
  *   end; on the right the place's article: the path to it, its name, what it is, the player with
  *   the list of its videos under it, one action each, and the places next to it. One video has no
  *   list; an article without a video is text alone.
+ * - Whoever is shown чарунки sees what each video pays, in both; the database counts what was
+ *   played, and only its answer ticks a video or pays (`useWatching.ts`, `RewardBadge.tsx`).
  */
 
 /** The places this build has: the landing editor is only in some builds. */
@@ -153,7 +158,6 @@ function trackEnded(
   watchedMs: number,
   position?: number
 ) {
-  void lessonWatched(lesson);
   analytics.track('knowledge_video_completed', {
     feature_identifier: lesson.place,
     source_kind: source,
@@ -173,6 +177,8 @@ export interface KnowledgePopoverProps {
 export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverProps) {
   const { t, language } = useKnowledgeWords();
   const snapshot = useKnowledgeSnapshot();
+  const userId = useOptionalAuth()?.user?.id ?? null;
+  const list = useKnowledgeList(userId);
   // The video the popover opened with: watched to the end, it stays, and the next one is the
   // next opening's.
   const [video] = useState(() => snapshot.videos.get(place));
@@ -180,6 +186,14 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
   const lesson = video && lessonOf(video);
   const own = lesson && lessonTitle(lesson, language);
   const length = formatVideoLength(video?.durationSeconds ?? null);
+  const row = list.lessons.find(known => known.id === lesson?.id) ?? lesson;
+  const watching = useWatching(lesson, userId);
+  const [short, setShort] = useState(false);
+
+  const hasVideo = !!lesson;
+  useEffect(() => {
+    if (userId && hasVideo) void loadKnowledgeList(userId);
+  }, [userId, hasVideo]);
 
   // Opening the popover is «seen» for this version of the video: the pin turns quiet.
   useEffect(() => {
@@ -200,6 +214,9 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
         <KnowledgeGlyph size={16} state="seen" />
         <strong className="kg-popover-title">{title}</strong>
         {length && <span className="kg-popover-length">{length}</span>}
+        {row && list.reward && (
+          <LessonReward lesson={row} reward={list.reward} short={short} language={language} />
+        )}
         <IconButton size="sm" variant="ghost" title="" label={t('teamClose')} onClick={onClose}>
           <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
@@ -211,10 +228,19 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
           title={own ?? title}
           playLabel={t('knowledgePlay', { title: own ?? title })}
           fallbackLabel={t('knowledgeOpenOnYouTube')}
-          onStarted={() => trackStarted(place, 'popover')}
-          onEnded={ms => trackEnded(lesson, 'popover', ms)}
+          onStarted={() => {
+            trackStarted(place, 'popover');
+            watching.start();
+          }}
+          onProgress={watching.progress}
+          onEnded={ms => {
+            trackEnded(lesson, 'popover', ms);
+            void watching.finish().then(left => setShort(left !== null));
+          }}
         />
       )}
+      {row && list.reward && <RewardLeft lesson={row} short={short} language={language} />}
+      <RewardStage />
       {own && <p className="kg-popover-video">{own}</p>}
       <div className="kg-popover-foot">
         <Checkbox
@@ -392,6 +418,7 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
           onShow={showAtlasPlace}
         />
       </div>
+      <RewardStage />
     </Modal>
   );
 }
@@ -482,7 +509,8 @@ type Choice = { id: number | null; run: number; play: boolean };
 /**
  * The player and, for more than one video, their list: a press on a row plays it in the player
  * above. It starts on the first video not watched yet; one watched to the end gets its tick and
- * hands the player to the next, which waits on its poster.
+ * hands the player to the next, which waits on its poster. One that ended with parts jumped over
+ * keeps the player while there are чарунки to earn, and says how much is left.
  */
 function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: string | null }) {
   const { t, language } = useKnowledgeWords();
@@ -490,6 +518,7 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
   const list = useKnowledgeList(userId);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [started, setStarted] = useState(false);
+  const [short, setShort] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
 
@@ -504,6 +533,10 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
     lessons.find(lesson => choice && lesson.id === choice.id) ??
     lessons.find(lesson => !lesson.watched) ??
     lessons[0];
+  const watching = useWatching(current, userId);
+  const replayed = useRef(false);
+  const playing = useRef('');
+  playing.current = `${current?.id}:${choice?.run ?? 0}`;
   // A video that ended took its player, and the focus in it, away: the next one's poster has it.
   useEffect(() => {
     if (!refocus.current) return;
@@ -528,9 +561,18 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
     setStarted(false);
     setChoice({ id: lesson.id, run: (choice?.run ?? 0) + 1, play: true });
   };
-  const ended = (ms: number) => {
+  const { reward } = list;
+  const ended = async (ms: number) => {
     trackEnded(current, 'atlas', ms, position);
     setStarted(false);
+    const mine = playing.current;
+    const left = await watching.finish();
+    if (left !== null && reward && current.id !== null && !reward.paid.has(current.id)) {
+      setShort(current.id);
+      return;
+    }
+    // Another one was chosen, or this one started over, while the database answered.
+    if (playing.current !== mine || replayed.current) return;
     const next = lessons[index + 1];
     refocus.current =
       !!next && !!box.current?.querySelector('.ui-youtube')?.contains(document.activeElement);
@@ -548,12 +590,20 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
         startNow={chosen?.play}
         onStarted={() => {
           trackStarted(place, 'atlas', position);
+          watching.start();
           setStarted(true);
           // A fresh list that says «watched» must not take the player from what is playing.
           setChoice(kept => kept ?? { id: current.id, run: 0, play: false });
         }}
-        onEnded={ended}
+        onProgress={sample => {
+          replayed.current = sample.state === 1;
+          watching.progress(sample);
+        }}
+        onEnded={ms => void ended(ms)}
       />
+      {(reward ?? (coming > 0 && paidAccessState().paid)) && (lessons.length > 1 || coming > 0) && (
+        <RewardMore lessons={lessons} reward={reward} language={language} />
+      )}
       {lessons.length > 1 && (
         <ol className="kg-lessons" aria-label={t('knowledgeLessons')}>
           {lessons.map((lesson, at) => {
@@ -590,6 +640,14 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
                   {lesson.watched && (
                     <span className="visually-hidden">{t('knowledgeWatched')}</span>
                   )}
+                  {reward && (
+                    <LessonReward
+                      lesson={lesson}
+                      reward={reward}
+                      short={short === lesson.id}
+                      language={language}
+                    />
+                  )}
                   {time && <span className="kg-atlas-length">{time}</span>}
                 </Button>
               </li>
@@ -610,10 +668,21 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
       )}
       <div className="kg-atlas-video-foot">
         {lessons.length === 1 && !coming && length && (
-          <span className="kg-atlas-length">
-            {own ? `${own} · ${length}` : t('knowledgeVideoMeta', { length })}
+          <span className="kg-atlas-only">
+            <span className="kg-atlas-length">
+              {own ? `${own} · ${length}` : t('knowledgeVideoMeta', { length })}
+            </span>
+            {reward && (
+              <LessonReward
+                lesson={current}
+                reward={reward}
+                short={short === current.id}
+                language={language}
+              />
+            )}
           </span>
         )}
+        {reward && <RewardLeft lesson={current} short={short === current.id} language={language} />}
         {/* The way back after «Більше не показувати»: untick, and the pin returns. */}
         <Checkbox
           size="sm"

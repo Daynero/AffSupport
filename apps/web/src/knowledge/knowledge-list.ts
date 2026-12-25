@@ -1,5 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import { isKnowledgePlace, type KnowledgePlaceId } from '@video-compressor/shared';
+import {
+  isKnowledgePlace,
+  parseAiCreditsStatus,
+  type KnowledgePlaceId
+} from '@video-compressor/shared';
 import {
   YOUTUBE_ID,
   isObject,
@@ -10,14 +14,16 @@ import {
   videoTitle,
   type KnowledgeVideo
 } from '../api/knowledge';
-import { insist, markKnowledge } from './knowledge-marks';
+import { playReward } from '../credits/reward-scene';
+import { markKnowledge } from './knowledge-marks';
 import { knowledgeSnapshot, publishKnowledgeSnapshot } from './knowledge-store';
+import { sendOwed, type Clip, type PlayedAnswer } from './watch-report';
 
 /**
- * 094 — every video of every place, in the owner's order (`knowledge_guide_list()`): what an
- * article draws under its player. Read each time the atlas opens and by nothing else; the pins
- * need only the one video a place offers, and the person's state already has it. Rides in the
- * surface's lazy chunk.
+ * 094 — every video of every place, in the owner's order, how much of each is left to play and
+ * what watching pays (`knowledge_atlas_open()`). Read each time the atlas or a pin's popover opens
+ * and by nothing else; the pins need only the one video a place offers, and the person's state
+ * already has it. Rides in the surface's lazy chunk.
  *
  * An unread list costs nothing but the list: the article shows the video from the state.
  */
@@ -32,21 +38,25 @@ export interface KnowledgeLesson {
   titleUk: string | null;
   titleEn: string | null;
   watched: boolean;
+  /** Seconds still to play before it counts as watched; null when nothing was played yet. */
+  left: number | null;
+}
+
+/** What a watched video pays, and the videos that already did. */
+export interface KnowledgeReward {
+  cells: number;
+  paid: ReadonlySet<number>;
 }
 
 export interface KnowledgeList {
   userId: string | null;
   status: 'loading' | 'ready' | 'error';
   lessons: readonly KnowledgeLesson[];
+  /** Null for a person who is not shown чарунки, and while nothing is promised. */
+  reward: KnowledgeReward | null;
 }
 
-/**
- * «Watched» marks the database never got, by video: sent again the next time the atlas opens.
- * Only as long as this tab lives.
- */
-const owed = new Map<number, { userId: string; version: number; place: KnowledgePlaceId }>();
-
-const NOTHING: KnowledgeList = { userId: null, status: 'loading', lessons: [] };
+const NOTHING: KnowledgeList = { userId: null, status: 'loading', lessons: [], reward: null };
 let list: KnowledgeList = NOTHING;
 const listeners = new Set<() => void>();
 
@@ -60,7 +70,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function parseKnowledgeList(data: unknown): KnowledgeLesson[] {
+export function parseKnowledgeList(data: unknown, left: unknown = null): KnowledgeLesson[] {
   if (!Array.isArray(data)) throw new Error('INVALID_RESPONSE');
   const lessons: KnowledgeLesson[] = [];
   for (const row of data as unknown[]) {
@@ -76,35 +86,54 @@ export function parseKnowledgeList(data: unknown): KnowledgeLesson[] {
       version: positive(row.version) ?? 1,
       titleUk: videoTitle(row.title_uk),
       titleEn: videoTitle(row.title_en),
-      watched: row.watched === true
+      watched: row.watched === true,
+      left: isObject(left) ? seconds(left[id]) : null
     });
   }
   return lessons;
+}
+
+const seconds = (value: unknown): number | null =>
+  typeof value === 'number' && value >= 0 ? value : null;
+
+function parseReward(data: unknown): KnowledgeReward | null {
+  const cells = isObject(data) ? positive(data.cells) : null;
+  if (!isObject(data) || cells === null) return null;
+  const paid = Array.isArray(data.paid) ? data.paid : [];
+  return { cells, paid: new Set(paid.filter(id => typeof id === 'number')) };
+}
+
+/** The first of these a person can see: чарунки leave from it. */
+function onScreen(...selectors: string[]): Element | null {
+  for (const selector of selectors)
+    for (const element of document.querySelectorAll(selector)) {
+      const { width, height, top, bottom } = element.getBoundingClientRect();
+      if (width > 0 && height > 0 && bottom > 0 && top < window.innerHeight) return element;
+    }
+  return null;
+}
+
+/** Чарунки the database has just given fly into the balance. */
+function celebrate(reward: unknown, from: () => Element | null) {
+  if (!isObject(reward)) return;
+  const given = positive(reward.given);
+  const credits = parseAiCreditsStatus(reward.credits);
+  if (given !== null && credits) void playReward(credits, given, from);
 }
 
 /** What was read before stays on screen while the fresh list comes. */
 export async function loadKnowledgeList(userId: string): Promise<void> {
   if (list.userId !== userId) publish({ ...NOTHING, userId });
   else if (list.status === 'error') publish({ ...list, status: 'loading' });
-  for (const [id, mark] of owed) {
-    if (mark.userId !== userId) continue;
-    // Unticked by the person since: the late mark must not tick «Більше не показувати» again.
-    const marks = knowledgeSnapshot().progress.get(mark.place);
-    const unticked = !!marks?.completed && !marks.dismissed;
-    try {
-      await sendWatched(userId, mark.place, id, mark.version);
-      owed.delete(id);
-      if (unticked) markKnowledge(mark.place, 'restored');
-    } catch {
-      break;
-    }
-  }
+  await sendOwed(userId, hearPlayed);
   try {
-    const lessons = parseKnowledgeList(await settle(() => rpc().rpc('knowledge_guide_list'))).map(
-      row =>
-        row.id !== null && owed.get(row.id)?.userId === userId ? { ...row, watched: true } : row
-    );
-    if (list.userId === userId) publish({ userId, status: 'ready', lessons });
+    const atlas: unknown = await settle(() => rpc().rpc('knowledge_atlas_open'));
+    if (!isObject(atlas)) throw new Error('INVALID_RESPONSE');
+    const lessons = parseKnowledgeList(atlas.videos, atlas.left);
+    if (list.userId !== userId) return;
+    publish({ userId, status: 'ready', lessons, reward: parseReward(atlas.reward) });
+    // Watched before the tariff: paid now.
+    celebrate(atlas.reward, () => onScreen('.kg-reward[data-face="paid"]', '.ui-youtube'));
   } catch {
     if (list.userId === userId && list.status !== 'ready') publish({ ...list, status: 'error' });
   }
@@ -112,7 +141,6 @@ export async function loadKnowledgeList(userId: string): Promise<void> {
 
 /** For tests: the list outlives the atlas. */
 export function resetKnowledgeList() {
-  owed.clear();
   publish(NOTHING);
 }
 
@@ -135,57 +163,61 @@ export function lessonOf(video: KnowledgeVideo): KnowledgeLesson {
     version: video.videoVersion,
     titleUk: video.titleUk,
     titleEn: video.titleEn,
-    watched: false
+    watched: false,
+    left: null
   };
 }
 
-/** One «watched», and what the database says the place offers now. */
-async function sendWatched(
-  userId: string | null,
-  place: KnowledgePlaceId,
-  id: number,
-  version: number
-): Promise<void> {
-  const answer = await settle(() =>
-    rpc().rpc('knowledge_video_watched', { p_video: id, p_version: version })
-  );
-  // The video was removed or replaced while it played.
-  if (answer === null) return;
-  const fresh = parseKnowledgeState(answer);
+/** The place's part of a fresh state; marks still on their way elsewhere are not undone. */
+function takePlace(userId: string, place: KnowledgePlaceId, state: unknown) {
   const now = knowledgeSnapshot();
-  if (now.status !== 'ready' || now.userId !== userId) return;
+  if (!isObject(state) || now.status !== 'ready' || now.userId !== userId) return;
+  const fresh = parseKnowledgeState(state);
   const videos = new Map(now.videos);
   const progress = new Map(now.progress);
   const video = fresh.videos.find(row => row.place === place);
   const marks = fresh.progress.find(row => row.place === place);
+  const before = progress.get(place);
   if (video) videos.set(place, video);
   if (marks) progress.set(place, marks);
   publishKnowledgeSnapshot({ ...now, videos, progress });
+  // Unticked by the person since: a late «watched» must not tick «Більше не показувати» again.
+  if (
+    before?.completed &&
+    !before.dismissed &&
+    marks?.dismissed &&
+    marks.videoVersion === before.videoVersion
+  )
+    markKnowledge(place, 'restored');
 }
 
-/**
- * A video watched to the end. A place's only video closes the place at once, as a mark does. Of
- * several, the database says what the place offers next and whether its pin goes; only this
- * place is taken from the answer, so marks still on their way elsewhere are not undone. A mark
- * that does not arrive is tried again, then kept for the next opening of the atlas.
- */
-export async function lessonWatched(lesson: KnowledgeLesson): Promise<void> {
-  const { place, id, version } = lesson;
-  publish({
-    ...list,
-    lessons: list.lessons.map(row => (row.id === id ? { ...row, watched: true } : row))
-  });
-  const before = knowledgeSnapshot();
-  const owe = () => {
-    if (id !== null && before.userId) owed.set(id, { userId: before.userId, version, place });
-  };
-  if (id === null || (before.videos.get(place)?.total ?? 1) <= 1) {
-    markKnowledge(place, 'completed', owe);
-    return;
+/** What the database says of a video that is being played, or was: the only place it is «watched». */
+export function hearPlayed(userId: string, { id, place }: Clip, answer: PlayedAnswer): void {
+  if (!answer) return;
+  if (list.userId === userId) {
+    const youtubeId = list.lessons.find(row => row.id === id)?.youtubeId;
+    publish({
+      ...list,
+      reward: parseReward(answer.reward),
+      lessons: list.lessons.map(row =>
+        row.youtubeId === youtubeId
+          ? {
+              ...row,
+              left: seconds(answer.left),
+              watched: row.watched || (row.id === id && answer.watched === true)
+            }
+          : row
+      )
+    });
   }
-  try {
-    await insist(() => sendWatched(before.userId, place, id, version));
-  } catch {
-    owe();
-  }
+  takePlace(userId, place, answer.state);
+  if (knowledgeSnapshot().userId === userId)
+    celebrate(answer.reward, () => onScreen(`.kg-reward[data-video="${id}"]`, '.ui-youtube'));
+}
+
+/** Whether playing this video still changes anything: it is not watched, or not paid for. */
+export function stillCounts(userId: string, id: number): boolean {
+  if (list.userId !== userId) return true;
+  const row = list.lessons.find(lesson => lesson.id === id);
+  return !row?.watched || (list.reward !== null && !list.reward.paid.has(id));
 }

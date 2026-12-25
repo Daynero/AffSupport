@@ -6,7 +6,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 /*
  * 094 — a place with a list of videos: the article plays them one by one, the popover offers the
- * first unwatched. The database answers through its RPC names, in the shapes of 20270325140000.
+ * first unwatched. The database answers through its RPC names, in the shapes of 20270325140000 and
+ * 20270401100000: it alone says that a video is watched, and that it paid.
  */
 
 const rpc = vi.hoisted(() => vi.fn());
@@ -29,6 +30,7 @@ import { YOUTUBE_EMBED_ORIGIN } from '../apps/web/src/components/ui/YouTubePlaye
 import { loadLanguage } from '../apps/web/src/i18n';
 import { KnowledgeAtlas, KnowledgePopover } from '../apps/web/src/knowledge/KnowledgeSurface';
 import { parseKnowledgeList, resetKnowledgeList } from '../apps/web/src/knowledge/knowledge-list';
+import { resetPlayed } from '../apps/web/src/knowledge/watch-report';
 import {
   ensureKnowledgeLoaded,
   guideMarkState,
@@ -73,23 +75,44 @@ const stateOf = (
   progress: marks
 });
 
+const atlas = (videos: unknown, reward: object | null = null, left: object = {}) =>
+  settled({ videos, left, reward });
+/** `knowledge_video_played`: the video is watched, and the place's state after it. */
+const played = (state: unknown = null, over: object = {}) =>
+  settled({ left: 0, wait: 0, watched: true, reward: null, state, ...over });
+
 let answers: Record<string, () => unknown>;
+/** What a test's player gives: nothing but the start and the end, so no seconds. */
+const sent = (video: number, ended: boolean) => ({
+  p_video: video,
+  p_version: 1,
+  p_spans: [],
+  p_ended: ended
+});
 const settled = (value: unknown) => Promise.resolve({ data: value, error: null });
 const failed = (message: string) => Promise.resolve({ data: null, error: { message } });
 
 beforeAll(() => loadLanguage('uk'));
 beforeEach(() => {
+  window.localStorage.clear();
   window.localStorage.setItem('language', 'uk');
   track.mockReset();
   answers = {
     knowledge_guide_state: () => settled(stateOf(LIST[1]!, 3)),
-    knowledge_guide_list: () => settled(LIST),
+    knowledge_atlas_open: () => atlas(LIST),
     knowledge_guide_mark: () => settled(null),
-    knowledge_video_watched: () => settled(null)
+    knowledge_video_played: () => played()
   };
-  rpc.mockReset().mockImplementation((name: string) => answers[name]!());
+  rpc.mockReset().mockImplementation(async (name: string, args?: { p_ended: boolean }) => {
+    const answer = (await answers[name]!()) as { data: { reward: object | null } | null };
+    if (name !== 'knowledge_video_played' || args!.p_ended || !answer.data) return answer;
+    // The end was not reached yet: nothing is watched, nobody is paid.
+    const reward = answer.data.reward && { ...answer.data.reward, given: 0, paid: [1] };
+    return { data: { left: 30, wait: 0, watched: false, reward, state: null }, error: null };
+  });
   resetKnowledgeStore();
   resetKnowledgeList();
+  resetPlayed();
 });
 afterEach(cleanup);
 
@@ -125,9 +148,9 @@ describe('an article with several videos', () => {
 
   it('says nothing under the player that the coming list would take back', async () => {
     let arrive = (_rows: unknown) => {};
-    answers.knowledge_guide_list = () =>
+    answers.knowledge_atlas_open = () =>
       new Promise(resolve => {
-        arrive = data => resolve({ data, error: null });
+        arrive = videos => resolve({ data: { videos, left: {}, reward: null }, error: null });
       });
     openAtlas();
     expect(await screen.findByRole('button', { name: 'Відтворити: Змінити роль' })).toBeTruthy();
@@ -173,16 +196,16 @@ describe('an article with several videos', () => {
 
   it('ticks a video at its end and hands the player to the next, on its poster', async () => {
     const opened = { place: 'members', video_version: 4, opened: true, completed: false };
-    answers.knowledge_video_watched = () => settled(stateOf(LIST[2]!, 3, [opened]));
+    answers.knowledge_video_played = () => played(stateOf(LIST[2]!, 3, [opened]));
     const user = userEvent.setup();
     openAtlas();
     await waitFor(() => expect(rows()).toHaveLength(3));
     await user.click(rows()[1]!);
     await say(1);
     await say(0);
-    expect(rpc).toHaveBeenCalledWith('knowledge_video_watched', { p_video: 2, p_version: 1 });
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('knowledge_video_played', sent(2, true)));
+    await waitFor(() => expect(currentRow()).toBe(2));
     expect(rows()[1]!.textContent).toContain('Переглянуто');
-    expect(currentRow()).toBe(2);
     expect(frame()).toBeNull();
     await waitFor(() => expect(knowledgeSnapshot().videos.get('members')?.id).toBe(3));
     // The place is not finished: its pin stays, quiet.
@@ -191,8 +214,8 @@ describe('an article with several videos', () => {
 
   it('after the last video the place is finished and its pin goes', async () => {
     const done = { place: 'members', video_version: 4, opened: true, completed: true };
-    answers.knowledge_video_watched = () =>
-      settled(stateOf(LIST[0]!, 3, [{ ...done, dismissed: true }]));
+    answers.knowledge_video_played = () =>
+      played(stateOf(LIST[0]!, 3, [{ ...done, dismissed: true }]));
     const user = userEvent.setup();
     openAtlas();
     await waitFor(() => expect(rows()).toHaveLength(3));
@@ -216,7 +239,7 @@ describe('an article with several videos', () => {
 
 describe('an article without a list', () => {
   it('shows the video of the state when the list cannot be read', async () => {
-    answers.knowledge_guide_list = () => failed('offline');
+    answers.knowledge_atlas_open = () => failed('offline');
     openAtlas();
     await screen.findByRole('button', { name: 'Відтворити: Змінити роль' });
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Відео по кроках' })).toBeNull());
@@ -230,94 +253,73 @@ describe('an article without a list', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
-  it('one video has no list, and its end closes the place at once', async () => {
+  it('one video has no list, and its end closes the place', async () => {
     const only = lesson(7, null);
     answers.knowledge_guide_state = () => settled(stateOf(only, 1));
-    answers.knowledge_guide_list = () => settled([only]);
+    answers.knowledge_atlas_open = () => atlas([only]);
     const user = userEvent.setup();
     openAtlas();
+    const done = { place: 'members', video_version: 4, opened: true, completed: true };
+    answers.knowledge_video_played = () => played(stateOf(only, 1, [{ ...done, dismissed: true }]));
     // No title of its own: the place's name.
     await user.click(await screen.findByRole('button', { name: 'Відтворити: Учасники' }));
     expect(screen.queryByRole('list', { name: 'Відео по кроках' })).toBeNull();
     await say(1);
     await say(0);
-    expect(rpc).toHaveBeenCalledWith('knowledge_guide_mark', {
-      p_place: 'members',
-      p_version: 4,
-      p_event: 'completed'
-    });
-    expect(guideMarkState(knowledgeSnapshot(), 'members')).toBe('hidden');
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('knowledge_video_played', sent(7, true)));
+    await waitFor(() => expect(guideMarkState(knowledgeSnapshot(), 'members')).toBe('hidden'));
   });
 });
 
 describe('when the database or the keyboard needs care', () => {
-  it('sends a «watched» again, and once more at the next opening if it never arrived', async () => {
-    let calls = 0;
-    answers.knowledge_video_watched = () => {
-      calls += 1;
-      return failed('offline');
-    };
+  it('keeps what was played while offline, goes on, and sends it at the next opening', async () => {
+    answers.knowledge_video_played = () => failed('offline');
     const user = userEvent.setup();
     openAtlas();
     await waitFor(() => expect(rows()).toHaveLength(3));
     await user.click(rows()[1]!);
     await say(1);
-    vi.useFakeTimers();
-    try {
-      await say(0);
-      await act(() => vi.advanceTimersByTimeAsync(6_000));
-      expect(calls).toBe(3);
-    } finally {
-      vi.useRealTimers();
-    }
+    await say(0);
+    await waitFor(() => expect(currentRow()).toBe(2));
+    expect(rows()[1]!.textContent).not.toContain('Переглянуто');
     cleanup();
-    answers.knowledge_video_watched = () => settled(stateOf(LIST[2]!, 3));
+    // Another tab, another day: only the browser's storage is left.
+    resetPlayed();
+    answers.knowledge_video_played = () => played(stateOf(LIST[2]!, 3));
     rpc.mockClear();
     openAtlas();
-    await waitFor(() =>
-      expect(rpc).toHaveBeenCalledWith('knowledge_video_watched', { p_video: 2, p_version: 1 })
-    );
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('knowledge_video_played', sent(2, true)));
     await waitFor(() => expect(knowledgeSnapshot().videos.get('members')?.id).toBe(3));
   });
 
-  it('keeps the mark of a place with one video too, and leaves an unticked box unticked', async () => {
+  it('leaves an unticked «Більше не показувати» unticked when a late answer ticks it', async () => {
     const only = lesson(7, null);
-    answers.knowledge_guide_state = () => settled(stateOf(only, 1));
-    answers.knowledge_guide_list = () => settled([only]);
-    answers.knowledge_guide_mark = () => failed('offline');
-    const sent = (event: string) =>
-      rpc.mock.calls.filter(([, args]) => (args as { p_event?: string })?.p_event === event);
+    const done = { place: 'members', video_version: 4, opened: true, completed: true };
+    answers.knowledge_guide_state = () =>
+      settled(stateOf(only, 1, [{ ...done, dismissed: false }]));
+    answers.knowledge_atlas_open = () => atlas([only]);
+    answers.knowledge_video_played = () => played(stateOf(only, 1, [{ ...done, dismissed: true }]));
     const user = userEvent.setup();
     openAtlas();
     await user.click(await screen.findByRole('button', { name: 'Відтворити: Учасники' }));
     await say(1);
-    vi.useFakeTimers();
-    try {
-      await say(0);
-      await act(() => vi.advanceTimersByTimeAsync(6_000));
-      expect(sent('completed')).toHaveLength(3);
-    } finally {
-      vi.useRealTimers();
-    }
-    await user.click(screen.getByRole('checkbox', { name: 'Більше не показувати' }));
-    cleanup();
-    const done = { place: 'members', video_version: 4, opened: true, completed: true };
-    answers.knowledge_video_watched = () =>
-      settled(stateOf(only, 1, [{ ...done, dismissed: true }]));
-    answers.knowledge_guide_mark = () => settled(null);
-    rpc.mockClear();
-    openAtlas();
-    await waitFor(() => expect(sent('restored')).toHaveLength(1));
-    expect(rpc).toHaveBeenCalledWith('knowledge_video_watched', { p_video: 7, p_version: 1 });
+    await say(0);
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith('knowledge_guide_mark', {
+        p_place: 'members',
+        p_version: 4,
+        p_event: 'restored'
+      })
+    );
     expect(guideMarkState(knowledgeSnapshot(), 'members')).toBe('seen');
   });
 
   it('says that the list did not load and reads it again on the button', async () => {
-    answers.knowledge_guide_list = () => failed('offline');
+    answers.knowledge_atlas_open = () => failed('offline');
     const user = userEvent.setup();
     openAtlas();
     expect(await screen.findByText('Не вдалося завантажити список відео.')).toBeTruthy();
-    answers.knowledge_guide_list = () => settled(LIST);
+    answers.knowledge_atlas_open = () => atlas(LIST);
     await user.click(screen.getByRole('button', { name: 'Спробувати знову' }));
     await waitFor(() => expect(rows()).toHaveLength(3));
     expect(screen.queryByText('Не вдалося завантажити список відео.')).toBeNull();
@@ -331,13 +333,114 @@ describe('when the database or the keyboard needs care', () => {
     await say(1);
     act(() => frame()!.focus());
     await say(0);
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Відтворити: Прибрати людину');
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Відтворити: Прибрати людину')
+    );
+  });
+});
+
+describe('чарунки for a watched video', () => {
+  const credits = {
+    daily: 10,
+    bonus: 20,
+    available: 30,
+    grant: 10,
+    day: '2027-04-01',
+    resetsAt: '2027-04-01T21:00:00Z',
+    paidOpen: true,
+    recent: []
+  };
+  const pays = (paid: number[], given = 0) => ({
+    cells: 20,
+    given,
+    paid,
+    credits: given ? credits : null
+  });
+  const face = (row: number) => rows()[row]!.querySelector('.kg-reward')?.getAttribute('data-face');
+  const more = () => document.querySelector('.kg-reward-more')?.textContent;
+
+  it('says what each video pays, and what the rest of the list does', async () => {
+    answers.knowledge_atlas_open = () => atlas(LIST, pays([1]), { 2: 20 });
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect([face(0), face(1), face(2)]).toEqual(['paid', 'offer', 'offer']);
+    expect(rows()[1]!.textContent).toContain('+20 чарунок');
+    expect(more()).toBe('Ще 2 ролики, +40 чарунок');
+  });
+
+  it('says not a word to a person without a tariff', async () => {
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(document.querySelector('.kg-reward, .kg-reward-more')).toBeNull();
+    // The article «Тариф і чарунки» keeps its name.
+    const text = document.querySelector('.kg-atlas-article')!.textContent!;
+    expect(text.replace('Тариф і чарунки', '')).not.toMatch(/чарун/iu);
+  });
+
+  it('a paid video becomes «Отримано» and the next one takes the player', async () => {
+    answers.knowledge_atlas_open = () => atlas(LIST, pays([1]));
+    answers.knowledge_video_played = () =>
+      played(stateOf(LIST[2]!, 3), { reward: pays([1, 2], 20) });
+    const user = userEvent.setup();
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(rows()[1]!);
+    await say(1);
+    await say(0);
+    await waitFor(() => expect(currentRow()).toBe(2));
+    expect(face(1)).toBe('paid');
+    expect(more()).toBe('Ще 1 ролик, +20 чарунок');
+    expect(await screen.findByText('+20 чарунок. Чарунки: 30')).toBeTruthy();
+  });
+
+  it('a jump to the end keeps the player and says how much is left', async () => {
+    answers.knowledge_atlas_open = () => atlas(LIST, pays([1]));
+    answers.knowledge_video_played = () =>
+      played(null, { left: 28, watched: false, reward: pays([1]) });
+    const user = userEvent.setup();
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(rows()[1]!);
+    await say(1);
+    await say(0);
+    await waitFor(() => expect(face(1)).toBe('left'));
+    expect(currentRow()).toBe(1);
+    expect(frame()).not.toBeNull();
+    expect(screen.getAllByRole('status').map(node => node.textContent)).toContain('Ще 0:28');
+  });
+
+  it('a watched and paid video is played again without a word to the database', async () => {
+    answers.knowledge_atlas_open = () => atlas(LIST, pays([1]));
+    const user = userEvent.setup();
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(rows()[0]!);
+    await say(1);
+    await say(0);
+    await waitFor(() => expect(currentRow()).toBe(1));
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain('knowledge_video_played');
+  });
+
+  it('the popover promises it too', async () => {
+    answers.knowledge_atlas_open = () => atlas(LIST, pays([]));
+    ensureKnowledgeLoaded('user-1', { immediate: true });
+    await waitFor(() => expect(knowledgeSnapshot().status).toBe('ready'));
+    const anchor = createRef<HTMLButtonElement>();
+    render(
+      <>
+        <button ref={anchor}>pin</button>
+        <KnowledgePopover place="members" anchor={anchor} onClose={() => {}} />
+      </>
+    );
+    await waitFor(() =>
+      expect(document.querySelector('.kg-popover-head .kg-reward')?.textContent).toContain('+20')
+    );
   });
 });
 
 describe('the popover', () => {
   it('keeps the video it opened with and leads to all of them', async () => {
-    answers.knowledge_video_watched = () => settled(stateOf(LIST[2]!, 3));
+    answers.knowledge_video_played = () => played(stateOf(LIST[2]!, 3));
     ensureKnowledgeLoaded('user-1', { immediate: true });
     await waitFor(() => expect(knowledgeSnapshot().status).toBe('ready'));
     const anchor = createRef<HTMLButtonElement>();

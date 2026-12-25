@@ -1,3 +1,4 @@
+import { isKnowledgePlace, type KnowledgePlaceId } from '@video-compressor/shared';
 import { isObject, rpc, settle } from '../api/knowledge';
 import { knowledgeSnapshot } from './knowledge-store';
 import { mergeSpans, type Spans } from './watch-spans';
@@ -11,10 +12,17 @@ import { mergeSpans, type Spans } from './watch-spans';
 
 /** The answer of `knowledge_video_played`; null when the atlas has another video there now. */
 export type PlayedAnswer = Record<string, unknown> | null;
-type Hear = (video: number, answer: PlayedAnswer) => void;
+/** A video of the atlas at the version that is being played. */
+export interface Clip {
+  id: number;
+  version: number;
+  place: KnowledgePlaceId;
+}
+type Hear = (userId: string, clip: Clip, answer: PlayedAnswer) => void;
 
 interface Piece {
   version: number;
+  place: KnowledgePlaceId;
   spans: Spans;
   ended: boolean;
 }
@@ -32,7 +40,11 @@ function owed(userId: string): Record<string, Piece> {
     if (!isObject(kept)) return {};
     return Object.fromEntries(
       Object.entries(kept).filter(
-        ([, piece]) => isObject(piece) && Array.isArray(piece.spans) && Number(piece.version) > 0
+        ([, piece]) =>
+          isObject(piece) &&
+          Array.isArray(piece.spans) &&
+          Number(piece.version) > 0 &&
+          isKnowledgePlace(piece.place)
       )
     ) as unknown as Record<string, Piece>;
   } catch {
@@ -53,17 +65,17 @@ function keep(userId: string, pieces: Record<string, Piece>) {
 /** Written down, not sent: a page that is going away has no time for an answer. */
 export function notePlayed(
   userId: string,
-  video: number,
-  version: number,
+  { id, version, place }: Clip,
   spans: Spans,
   ended = false
 ) {
   const pieces = owed(userId);
-  const before = pieces[video]?.version === version ? pieces[video] : undefined;
+  const before = pieces[id]?.version === version ? pieces[id] : undefined;
   keep(userId, {
     ...pieces,
-    [video]: {
+    [id]: {
       version,
+      place,
       spans: mergeSpans(before?.spans ?? [], spans),
       ended: ended || before?.ended === true
     }
@@ -94,22 +106,23 @@ async function send(userId: string, video: number, hear: Hear): Promise<PlayedAn
     keep(userId, now);
   }
   const said = isObject(answer) ? answer : null;
-  hear(video, said);
+  const clip = { id: video, version: piece.version, place: piece.place };
+  hear(userId, clip, said);
   // Everything is played, but sooner than it can be: a clock that started late. Asked again then.
   if (said && typeof said.wait === 'number' && said.wait > 0)
-    again(userId, video, piece.version, said.wait * 1000 + 500, hear);
+    again(userId, clip, said.wait * 1000 + 500, hear);
   return said;
 }
 
-function again(userId: string, video: number, version: number, pause: number, hear: Hear) {
-  const key = `${userId}:${video}`;
+function again(userId: string, clip: Clip, pause: number, hear: Hear) {
+  const key = `${userId}:${clip.id}`;
   clearTimeout(waits.get(key));
   waits.set(
     key,
     setTimeout(() => {
       waits.delete(key);
-      notePlayed(userId, video, version, []);
-      sendPlayed(userId, video, hear).catch(() => undefined);
+      notePlayed(userId, clip, []);
+      sendPlayed(userId, clip.id, hear).catch(() => undefined);
     }, pause)
   );
 }
@@ -118,7 +131,7 @@ function again(userId: string, video: number, version: number, pause: number, he
 export function sendPlayed(userId: string, video: number, hear: Hear): Promise<PlayedAnswer> {
   const key = `${userId}:${video}`;
   const before = sending.get(key);
-  const version = owed(userId)[video]?.version ?? 0;
+  const piece = owed(userId)[video];
   const run = (
     before
       ? before.then(
@@ -130,7 +143,7 @@ export function sendPlayed(userId: string, video: number, hear: Hear): Promise<P
     .then(() => send(userId, video, hear))
     .catch((error: unknown) => {
       const pause = PAUSES_MS[failures++];
-      if (pause) again(userId, video, version, pause, hear);
+      if (pause && piece) again(userId, { id: video, ...piece }, pause, hear);
       throw error;
     });
   sending.set(key, run);
@@ -148,7 +161,7 @@ export async function sendOwed(userId: string, hear: Hear): Promise<void> {
     try {
       await sendPlayed(userId, Number(video), hear);
     } catch {
-      return;
+      // It is tried again by itself; the others go on.
     }
   }
 }

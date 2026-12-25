@@ -8,6 +8,7 @@ const en = {
   noun: (cells: number) => plural('en', cells, 'credit', 'credits', 'credits'),
   left: (length: string) => `${length} left`,
   paid: 'Received',
+  all: 'All credits received',
   more: (videos: number, cells: number) =>
     `${videos} more ${plural('en', videos, 'video', 'videos', 'videos')}, +${cells} ${en.noun(cells)}`
 };
@@ -15,6 +16,7 @@ const uk: typeof en = {
   noun: cells => plural('uk', cells, 'чарунка', 'чарунки', 'чарунок'),
   left: length => `Ще ${length}`,
   paid: 'Отримано',
+  all: 'Усі чарунки отримано',
   more: (videos, cells) =>
     `Ще ${videos} ${plural('uk', videos, 'ролик', 'ролики', 'роликів')}, +${cells} ${uk.noun(cells)}`
 };

@@ -72,6 +72,26 @@ export function playerStateOf(data: unknown): number | null {
   return null;
 }
 
+/** Where the player is: seconds, and YouTube's number of its state (1 plays, 3 waits, 0 ended). */
+export interface PlayerSample {
+  time: number;
+  duration: number;
+  state: number;
+}
+
+/** The player sends only what changed: the rest is what it said before. */
+function sampleAfter(before: PlayerSample, data: unknown): PlayerSample {
+  const { info } = playerMessage(data) ?? {};
+  const said = (info && typeof info === 'object' ? info : {}) as Record<string, unknown>;
+  const number = (value: unknown, kept: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : kept;
+  return {
+    time: number(said.currentTime, before.time),
+    duration: number(said.duration, before.duration),
+    state: number(said.playerState, playerStateOf(data) ?? before.state)
+  };
+}
+
 export interface YouTubePlayerProps {
   youtubeId: string;
   /** Names the frame. */
@@ -86,6 +106,8 @@ export interface YouTubePlayerProps {
   onStarted?: () => void;
   /** The video reached its end; `watchedMs` is the time since it started. */
   onEnded?: (watchedMs: number) => void;
+  /** Where the player is, a few times a second while it plays and at every change of its state. */
+  onProgress?: (sample: PlayerSample) => void;
   className?: string;
 }
 
@@ -97,6 +119,7 @@ export function YouTubePlayer({
   startNow = false,
   onStarted,
   onEnded,
+  onProgress,
   className
 }: YouTubePlayerProps) {
   const [playing, setPlaying] = useState(startNow);
@@ -105,8 +128,8 @@ export function YouTubePlayer({
   const [posterless, setPosterless] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const heard = useRef(false);
-  const callbacks = useRef({ onStarted, onEnded });
-  callbacks.current = { onStarted, onEnded };
+  const callbacks = useRef({ onStarted, onEnded, onProgress });
+  callbacks.current = { onStarted, onEnded, onProgress };
 
   // Another video in the same place starts from its poster again.
   const [shown, setShown] = useState(youtubeId);
@@ -124,6 +147,7 @@ export function YouTubePlayer({
     heard.current = false;
     let startedAt: number | null = null;
     let ended = false;
+    let sample: PlayerSample = { time: 0, duration: 0, state: -1 };
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== YOUTUBE_EMBED_ORIGIN) return;
       if (event.source !== frame.current?.contentWindow) return;
@@ -137,7 +161,12 @@ export function YouTubePlayer({
       if (state === 1 && startedAt === null) {
         startedAt = Date.now();
         callbacks.current.onStarted?.();
-      } else if (state === 0 && !ended) {
+      }
+      const before = sample;
+      sample = sampleAfter(before, event.data);
+      if (sample.duration > 0 && (sample.time !== before.time || sample.state !== before.state))
+        callbacks.current.onProgress?.(sample);
+      if (state === 0 && !ended) {
         ended = true;
         callbacks.current.onEnded?.(startedAt === null ? 0 : Date.now() - startedAt);
       } else if (state === 1) {
