@@ -181,6 +181,13 @@ final class SpaceFolder {
       if edit.file != nil { try self.outbox.look(again: edit.id) }
       guard var row = try await self.known(edit.id) else { throw Ending.gone }
       var isPutBack = edit.parent != nil
+      // Somebody else has thrown it away, and what the space has refused before is here only: a new file, as if it had
+      // been erased. Asked again, it is that one and not one more.
+      if edit.file != nil, !isPutBack, try !self.mirror.isLive(row.id),
+        try self.isLeftBehind(row.id) || self.outbox.created("lost:\(row.id)") != nil
+      {
+        throw Ending.gone
+      }
       // Into the same folder under another name, while the deletion is on its way: the system tells only of the name.
       if !isPutBack, edit.name != nil, try self.deletions.entries().values.contains(where: { $0.contains(row.id) }) {
         isPutBack = await self.isInPlace(row.id)
@@ -371,7 +378,9 @@ final class SpaceFolder {
   /// It came back without the system asking about it, out of the trash of Soty for one, and what was written last is
   /// here only. The system has to hand it over once more.
   func owed() throws -> Set<String> {
-    let owed = Set(try outbox.behind().filter(mirror.isLive)).union(try leftBehind().filter { try mirror.item($0) == nil })
+    // What was taken out of the trash the system hands over by itself, as long as the space has it there.
+    let left = try leftBehind().filter { try mirror.item($0) == nil || outbox.isBehind($0) && outbox.taken($0) == nil }
+    let owed = Set(try outbox.behind().filter(mirror.isLive)).union(left)
     return owed.isEmpty ? [] : owed.subtracting(try leaving())
   }
 

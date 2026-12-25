@@ -8784,7 +8784,7 @@
         "replace": ""
       }
     ],
-    "tests": ["a folder that somebody else has thrown away as well is looked into with the answer"]
+    "tests": ["a file whose content is not here is looked at again when it gets one in the trash"]
   },
   {
     "rule": "what is to stay has the number of the system",
@@ -9292,8 +9292,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": ".union(try leftBehind().filter { try mirror.item($0) == nil })",
-        "replace": ""
+        "find": "filter(mirror.isLive)).union(left)",
+        "replace": "filter(mirror.isLive))"
       }
     ],
     "tests": [
@@ -9305,8 +9305,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }",
-        "replace": "    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true else { return false }"
+        "find": "    guard try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }",
+        "replace": "    guard try outbox.stay(of: id)?.stay.isKept == true else { return false }"
       }
     ],
     "tests": [
@@ -9329,7 +9329,7 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "return try outbox.taken(id) != nil || mirror.item(id) == nil && (outbox.kept(id)?.state == .active || outbox.isBehind(id))",
+        "find": "return try outbox.taken(id) != nil || mirror.item(id) == nil && outbox.kept(id)?.state == .active",
         "replace": "return try outbox.taken(id) != nil || mirror.item(id) == nil"
       }
     ],
@@ -9367,8 +9367,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "prefix { try !mirror.isLive($0) }) }",
-        "replace": "prefix { try mirror.item($0) == nil }) }"
+        "find": "formUnion(try road(id).filter { try !mirror.isLive($0) })",
+        "replace": "formUnion(try road(id).filter { try mirror.item($0) == nil })"
       }
     ],
     "tests": ["a folder that others throw away waits for the last copies in it, and goes then"]
@@ -9414,7 +9414,7 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "where folder = ?1 and item not in (select item from bin)",
+        "find": "where folder = ?1 and item not in (select item from apart)",
         "replace": "where folder = ?1"
       }
     ],
@@ -9425,8 +9425,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "formUnion(try road(id).prefix",
-        "replace": "formUnion(try road(id).dropFirst().prefix"
+        "find": "formUnion(try road(id).filter { try !mirror.isLive($0) })",
+        "replace": "formUnion(try road(id).dropFirst().filter { try !mirror.isLive($0) })"
       }
     ],
     "tests": ["what Soty erased and what it brought back may come with one list"]
@@ -9436,8 +9436,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "    guard try mirror.isWhole else { return }\n    let over",
-        "replace": "    let over"
+        "find": "    guard try mirror.isWhole else { return }\n    // The space has said",
+        "replace": "    // The space has said"
       }
     ],
     "tests": ["a list with a hole in it does not say that the space has a file again"]
@@ -9458,8 +9458,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "    guard try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }",
-        "replace": "    guard try road(id).dropFirst().contains(where: { try mirror.item($0) != nil }), try !mirror.isLive(id), try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }"
+        "find": "    guard try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }",
+        "replace": "    guard try road(id).dropFirst().contains(where: { try mirror.item($0) != nil }), try outbox.stay(of: id)?.stay.isKept == true, try !isInTrash(id) else { return false }"
       }
     ],
     "tests": ["a file is left behind also when nothing is left above it but the space itself"]
@@ -9563,8 +9563,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "return try outbox.taken(id) != nil || mirror.item(id) == nil && (outbox.kept(id)?.state == .active || outbox.isBehind(id))",
-        "replace": "return try mirror.item(id) == nil && (outbox.kept(id)?.state == .active || outbox.isBehind(id))"
+        "find": "return try outbox.taken(id) != nil || mirror.item(id) == nil &&",
+        "replace": "return try mirror.item(id) == nil &&"
       }
     ],
     "tests": ["what was taken out of the trash is kept until the space has it in another folder"]
@@ -9596,7 +9596,7 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "if let folder = try outbox.taken(place), try !mirror.isLive(place) {",
+        "find": "if let folder = try outbox.taken(place) {",
         "replace": "if let folder = try outbox.taken(place), folder.isEmpty {"
       }
     ],
@@ -9607,8 +9607,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": ".union(try leftBehind().filter { try mirror.item($0) == nil })",
-        "replace": ".union(try leftBehind())"
+        "find": "try leftBehind().filter { try mirror.item($0) == nil || outbox.isBehind($0) && outbox.taken($0) == nil }",
+        "replace": "try leftBehind()"
       }
     ],
     "tests": ["what was taken out of the trash is kept until the space has it in another folder"]
@@ -9640,8 +9640,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "    guard try mirror.isWhole else { return }\n    try outbox.leave(taken: id)",
-        "replace": "    try outbox.leave(taken: id)"
+        "find": "    guard try mirror.isWhole else { return }\n    if try outbox.taken(id) != nil",
+        "replace": "    if try outbox.taken(id) != nil"
       }
     ],
     "tests": ["nor does a change that nobody asks the space about say so while the list has a hole"]
@@ -9684,11 +9684,13 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "(outbox.kept(id)?.state == .active || outbox.isBehind(id))",
-        "replace": "outbox.kept(id)?.state == .active && !outbox.isBehind(id)"
+        "find": "if try outbox.isBehind(id) { return try !mirror.isLive(id) || isTaken(id) }",
+        "replace": ""
       }
     ],
-    "tests": ["what the space has refused and then erased is not gone when its folder is back"]
+    "tests": [
+      "what the space has refused stays when somebody else throws it away, by itself or with its folder"
+    ]
   },
   {
     "rule": "nothing is behind that went with the trash",
@@ -9722,5 +9724,158 @@
       }
     ],
     "tests": ["what was taken out of the trash is not forgotten when that is emptied"]
+  },
+  {
+    "rule": "what comes out of the trash with its folder is a last copy too",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "return try isInTrash(id) || isTaken(id)",
+        "replace": "return try isInTrash(id)"
+      }
+    ],
+    "tests": ["what is opened in a folder on its way out of the trash is a last copy as well"]
+  },
+  {
+    "rule": "what the space has moved is not on its way any more",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    for id in try outbox.taken() where try mirror.isLive(id) && !moving.contains(id) { try outbox.leave(taken: id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "where a folder was taken is forgotten when the space has it, also after a hole in the list"
+    ]
+  },
+  {
+    "rule": "what the space has not moved yet is",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "where try mirror.isLive(id) && !moving.contains(id)",
+        "replace": "where try mirror.isLive(id)"
+      }
+    ],
+    "tests": ["the folder is held too that a living one was moved to with a last copy in it"]
+  },
+  {
+    "rule": "the way goes past a folder that lives",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "if let folder = try outbox.taken(place) {",
+        "replace": "if let folder = try outbox.taken(place), try !mirror.isLive(place) {"
+      }
+    ],
+    "tests": ["the folder is held too that a living one was moved to with a last copy in it"]
+  },
+  {
+    "rule": "folders are held on both sides of one that lives",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "formUnion(try road(id).filter { try !mirror.isLive($0) })",
+        "replace": "formUnion(try road(id).prefix { try !mirror.isLive($0) })"
+      }
+    ],
+    "tests": ["the folder is held too that a living one was moved to with a last copy in it"]
+  },
+  {
+    "rule": "what somebody else has thrown away is asked for when the space has refused it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": " || outbox.isBehind($0) && outbox.taken($0) == nil }",
+        "replace": " }"
+      }
+    ],
+    "tests": [
+      "what the space has refused stays when somebody else throws it away, by itself or with its folder"
+    ]
+  },
+  {
+    "rule": "it is not asked for when the system hands it over by itself",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "outbox.isBehind($0) && outbox.taken($0) == nil }",
+        "replace": "outbox.isBehind($0) }"
+      }
+    ],
+    "tests": ["what the system is about to hand over with its content is not asked for"]
+  },
+  {
+    "rule": "it goes to the space as a new file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try self.isLeftBehind(row.id) || self.outbox.created(\"lost:\\(row.id)\") != nil",
+        "replace": "row.id.isEmpty"
+      }
+    ],
+    "tests": [
+      "what the space has refused stays when somebody else throws it away, by itself or with its folder"
+    ]
+  },
+  {
+    "rule": "it goes there once",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try self.isLeftBehind(row.id) || self.outbox.created(\"lost:\\(row.id)\") != nil",
+        "replace": "try self.isLeftBehind(row.id)"
+      }
+    ],
+    "tests": [
+      "what the space has refused stays when somebody else throws it away, by itself or with its folder"
+    ]
+  },
+  {
+    "rule": "what the person puts back is no new file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if edit.file != nil, !isPutBack, try !self.mirror.isLive(row.id),",
+        "replace": "if edit.file != nil, try !self.mirror.isLive(row.id),"
+      }
+    ],
+    "tests": ["what the system is about to hand over with its content is not asked for"]
+  },
+  {
+    "rule": "what the space has refused lies where it was moved to",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "return try !mirror.isLive(id) || isTaken(id) }",
+        "replace": "return try !mirror.isLive(id) }"
+      }
+    ],
+    "tests": [
+      "what the space has refused is held in the folder it was moved to, by itself or with its own folder"
+    ]
+  },
+  {
+    "rule": "what was taken out of the trash by itself goes with its new folder",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "where item not in (select item from taken)",
+        "replace": ""
+      }
+    ],
+    "tests": ["a last copy goes with the folder it was laid into, wherever that is moved"]
+  },
+  {
+    "rule": "a folder that waited is named although its number is past",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    for id in gone where try left.contains(id) && outbox.stay(of: id) == nil { try outbox.leave(unsaid: id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the folder is held that a last copy was moved to, by itself or in its own folder"]
   }
 ]

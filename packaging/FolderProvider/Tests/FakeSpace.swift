@@ -242,12 +242,14 @@ final class FakeSpace: Transport {
   private func land(_ asks: Fields, in parent: String) -> Fields {
     let content = asks["contentId"] as! String
     let name = asks["name"] as! String
-    if let id = asks["itemId"] as? String, let old = rows[id], old["state"] as? String == "active" {
+    if let id = asks["itemId"] as? String, let old = rows[id], old["state"] as? String != "gone" {
       if old["contentV"] as? String == content { return answer([], item: id, ["existing": true]) }
-      if old["contentV"] as? String == asks["baseContentV"] as? String {
+      let isOurs = isLive(old) || thrown.keys.contains { isIn(old, $0) }
+      if isOurs, old["contentV"] as? String == asks["baseContentV"] as? String {
         return answer(write([id], ["contentV": content]), item: id)
       }
-      let copy = create("file", in: old["parentId"] as! String, name, content)
+      // Also what somebody else has thrown away: it comes back into sight beside its place.
+      let copy = create("file", in: nearestLive(old["parentId"] as! String), name, content)
       return answer([copy], item: id, ["conflict": rows[copy]!])
     }
     if let id = asks["itemId"] as? String, state(id) == "gone" {
@@ -412,6 +414,10 @@ final class FakeSpace: Transport {
     if row["id"] as? String == "root" { return true }
     guard row["state"] as? String == "active" else { return false }
     return rows[row["parentId"] as? String ?? ""].map(isLive) ?? false
+  }
+  private func nearestLive(_ folder: String) -> String {
+    guard let row = rows[folder], !isLive(row) else { return rows[folder] == nil ? "root" : folder }
+    return nearestLive(row["parentId"] as? String ?? "root")
   }
   private func isIn(_ row: Fields, _ id: String) -> Bool {
     if row["id"] as? String == id { return true }
