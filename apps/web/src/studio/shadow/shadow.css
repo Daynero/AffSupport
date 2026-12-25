@@ -1,0 +1,94 @@
+/* Shadow subtitles on the strip under the picture. They come with the Studio, not with the first
+   screen: the strip itself is in styles/montage.css. */
+
+/* As tall as two lines whatever is said, so nothing around it moves while the video plays. */
+.montage-shadow {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  height: var(--montage-shadow-height);
+}
+
+.montage-shadow-said {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+}
+
+.montage-shadow-part {
+  display: -webkit-box;
+  grid-area: 1 / 1;
+  overflow: hidden;
+  margin: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--text-label);
+  line-height: var(--leading-caption);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.montage-shadow-busy {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.montage-shadow-offer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.montage-shadow-language {
+  margin-inline-start: auto;
+}
+
+.montage-shadow-language + .montage-transport-end {
+  margin-inline-start: 0;
+}
+
+.montage-shadow,
+.montage-shadow-part,
+.montage-shadow-busy,
+.montage-shadow-offer,
+.montage-shadow-language {
+  animation: montage-part-arrive var(--motion-base) var(--ease-fade) backwards;
+}
+
+:is(
+  .montage-shadow,
+  .montage-shadow-part,
+  .montage-shadow-busy,
+  .montage-shadow-offer,
+  .montage-shadow-language
+).is-leaving {
+  margin: 0;
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
+}
+
+/* Beside the buttons there would be room for a word or two: the line takes a row of its own. */
+@container (max-width: 700px) {
+  .montage-transport[data-shadow] {
+    flex-wrap: wrap;
+  }
+
+  .montage-transport[data-shadow] > .montage-shadow {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  /* The row of the buttons is as tall with the line as without it: nothing on it shifts. */
+  .montage-transport-end {
+    min-height: var(--montage-transport-height);
+  }
+}

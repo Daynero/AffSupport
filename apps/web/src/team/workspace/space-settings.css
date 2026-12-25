@@ -604,3 +604,26 @@
   flex: none;
   white-space: nowrap;
 }
+
+/* A phone has no room for the tabs and the way out beside them: the first tab was cut in the middle
+   of its word. There the way out has a row of its own, over the tabs, and the tabs go on to the
+   window's edge, so a tab that does not fit is seen to go on past it. */
+@media (max-width: 640px) {
+  .team-space-settings-nav {
+    flex-wrap: wrap;
+  }
+
+  .team-space-settings-nav .team-settings-tabs {
+    flex-basis: 100%;
+    gap: 0;
+    margin-inline-end: calc(-1 * var(--modal-padding, 36px));
+  }
+
+  .team-space-settings-nav .ui-separator--vertical {
+    display: none;
+  }
+
+  .team-space-settings-account {
+    order: -1;
+  }
+}
