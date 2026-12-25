@@ -115,7 +115,14 @@ describe('the stylesheets', () => {
       }
       return anchor;
     };
-    const wide = [...withoutComments.matchAll(/([^{}]*:has\([^{}]*)\{/g)].flatMap(([, selector]) =>
+    // It is about how fast the product draws, so a mock page of a dev build is not asked.
+    const product = SHEETS.filter(
+      sheet => !sheet.includes(`${path.sep}src${path.sep}dev${path.sep}`)
+    )
+      .map(sheet => readFileSync(sheet, 'utf8'))
+      .join('\n')
+      .replace(/\/\*[\s\S]*?\*\//g, ' ');
+    const wide = [...product.matchAll(/([^{}]*:has\([^{}]*)\{/g)].flatMap(([, selector]) =>
       [...selector.matchAll(/:has\(/g)]
         .filter(match =>
           /^(?:\*|html|body|:root|\.app-shell)?$/.test(anchorOf(selector, match.index))
