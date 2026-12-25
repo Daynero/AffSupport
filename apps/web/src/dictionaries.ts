@@ -30,6 +30,32 @@ const fetchers = {
 };
 
 /**
+ * A module that failed once fails for the life of the page: the browser keeps the failure under its
+ * address, so «Try again» asked for nothing. The next attempt goes to the same file under another.
+ */
+const failed: Partial<Record<Language, { url: string; tries: number }>> = {};
+
+type DictionaryModule = Partial<Record<Language, Dictionary>> & Record<string, unknown>;
+
+/** The build renames the export, and may hand the whole module over as one value of it. */
+export function dictionaryIn(module: DictionaryModule, language: Language): Dictionary {
+  const found = [module, ...Object.values(module)]
+    .map(value => (value as DictionaryModule | null)?.[language])
+    .find(value => typeof value === 'object');
+  if (!found) throw new Error(`No ${language} dictionary in the module`);
+  return found;
+}
+
+function fetchAgain(language: Language): Promise<Dictionary> {
+  const last = failed[language];
+  if (!last) return fetchers[language]();
+  const url = `${last.url}?again=${++last.tries}`;
+  return import(/* @vite-ignore */ url).then((module: DictionaryModule) =>
+    dictionaryIn(module, language)
+  );
+}
+
+/**
  * A dictionary that did not arrive only rejects: the page is readable without it, and a reload
  * would take what is unsaved with it. `boot`: nothing is on the page yet, and the recovery of a
  * broken chunk in `main.tsx` may reload it.
@@ -38,11 +64,19 @@ export function loadLanguage(language: Language, boot = false): Promise<void> {
   if (dictionaries[language]) return Promise.resolve();
   let load = pending.get(language);
   if (!load) {
-    const fetcher = fetchers[language];
+    const fetcher = () => fetchAgain(language);
     load = (boot ? fetcher() : quietImport<Dictionary>(fetcher))
-      .then(dictionary => {
-        dictionaries[language] = dictionary;
-      })
+      .then(
+        dictionary => {
+          dictionaries[language] = dictionary;
+        },
+        (error: unknown) => {
+          // Safari names no address: there the first request is simply made again.
+          const url = /[a-z]+:\/\/[^\s?]+/.exec(String(error))?.[0];
+          if (url) failed[language] ??= { url, tries: 0 };
+          throw error;
+        }
+      )
       .finally(() => pending.delete(language));
     pending.set(language, load);
   }
