@@ -3312,19 +3312,78 @@ private func vanishTests() {
     try same(desk.tree(), [])
   }
   test("what is thrown away out of a folder on its way back does not come back with it") { _ in
-    let desk = try await Desk(try Place(), [row("d", "folder"), row("f0", in: "d")] + files(9, prefix: "h"))
+    // Into the trash or into a folder that lies there, and with nothing of it on this disk.
+    for (isEmpty, isInside) in [(false, false), (true, false), (false, true), (true, true)] {
+      let what = "\(isEmpty) \(isInside)"
+      let desk = try await Desk(
+        try Place(), [row("d", "folder"), row("t", "folder"), row("f0", in: "d")] + files(9, prefix: "h"))
+      if !isEmpty { try desk.folder.outbox.setBase(of: "f0", to: "v1") }
+      try await desk.throwAway("t")
+      desk.live["t"] = desk.place.file(".Trash/t")
+      try await desk.throwAway("d")
+      func throwAway() async throws -> SpaceFolder.Reply {
+        isInside ? try await desk.edit("f0", parent: "t", home: "d") : try await desk.remove(["f0"])[0]
+      }
+      desk.space.lose = { _, asked in asked.path == "/items/restore" ? .request : nil }
+      try same(
+        try await desk.edit("d", parent: "root", isFromTrash: true, isFolder: true), .trouble(.unreachable), what)
+      try same(try desk.folder.outbox.taken("d"), isEmpty ? nil : "root", what)
+      try same(try await throwAway(), .trouble(.waits), what)
+      desk.space.lose = { _, _ in nil }
+      desk.clock.sleep(60)
+      _ = try shown(try await desk.edit("d", parent: "root", isFromTrash: true, isFolder: true))
+      try same(try await throwAway(), .trouble(.waits), what)
+      try await desk.settle()
+      _ = try shown(try await throwAway())
+      try same(desk.tree(), ["/d"], what)
+    }
+  }
+  test("what lay in a folder that is in the trash again waits for nothing") { _ in
+    let desk = try await Desk(
+      try Place(), [row("d", "folder"), row("g", "folder"), row("f0", in: "d")] + files(9, prefix: "h"))
     try desk.folder.outbox.setBase(of: "f0", to: "v1")
     try await desk.throwAway("d")
-    desk.space.lose = { _, asked in asked.path == "/items/restore" ? .request : nil }
-    try same(try await desk.edit("d", parent: "root", isFromTrash: true, isFolder: true), .trouble(.unreachable))
-    try same(try await desk.remove(["f0"]), [.trouble(.waits)])
-    desk.space.lose = { _, _ in nil }
-    desk.clock.sleep(60)
-    _ = try shown(try await desk.edit("d", parent: "root", isFromTrash: true, isFolder: true))
-    try same(try await desk.remove(["f0"]), [.trouble(.waits)])
-    try await desk.settle()
+    desk.space.instead["/items/restore"] = [.refused(403, "NO_DELETE")]
+    guard case .trouble = try await desk.edit("d", parent: "g", isFolder: true) else {
+      throw Broken(description: "the space has not refused it")
+    }
+    try same(try desk.folder.outbox.taken("d"), "g")
+    try await desk.throwAway("g")
     _ = try shown(try await desk.remove(["f0"])[0])
-    try same(desk.tree(), ["/d"])
+  }
+  test("what was written last goes to the trash as the new file it has become") { _ in
+    // The answer was lost, or only the system has not heard it. Or somebody has erased the new one since.
+    for (isHeard, isErased) in [(false, false), (true, false), (false, true)] {
+      let what = "\(isHeard) \(isErased)"
+      let desk = try await Desk(try Place(), [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+      try desk.folder.outbox.setBase(of: "f0", to: "v1")
+      try desk.folder.outbox.fallsBehind("f0")
+      desk.live["f0"] = try desk.lies("f0", "last")
+      _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, Phrases("en"))
+      desk.space.change("f0", ["state": "trashed"])
+      try await desk.hear()
+      if !isHeard { desk.space.lose = cutAtTheEnd() }
+      let sent = try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")
+      if isHeard { _ = try shown(sent) } else { try same(sent, .trouble(.unreachable), what) }
+      desk.space.lose = { _, _ in nil }
+      try same(desk.tree(), ["/d", "/d/f0"], what)
+      desk.clock.sleep(60)
+      if isErased {
+        let new = desk.space.live().first { $0["parentId"] as? String == "d" }?["id"] as? String ?? ""
+        desk.space.erase(new)
+        // The space says so for a month to whoever asks again under the same number.
+        try await desk.hear()
+        let answer = change([], prev: 0, seq: 0, epoch: epoch).merging(
+          ["done": true, "repeat": true, "item": gone(new, seq: 0)]) { $1 }
+        desk.space.instead["/uploads"] = [.ok(answer), .ok(answer)]
+        try same(try await desk.remove(["f0"]), [.trouble(.unreachable)], what)
+      } else {
+        try same(try await desk.remove(["f0"]), [.trouble(.waits)], what)
+        try await desk.settle()
+      }
+      _ = try shown(try await desk.remove(["f0"])[0])
+      try same(desk.tree(), ["/d"], what)
+    }
   }
   test("what is laid into the trash again before the space has answered stays there") { _ in
     let desk = try await Desk(try Place(), files(1) + files(9, prefix: "h"))

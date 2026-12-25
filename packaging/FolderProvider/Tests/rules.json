@@ -11753,7 +11753,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "try outbox.restoring(id) != nil || outbox.created(anew)",
+        "find": "try road(id).contains { try outbox.restoring($0) != nil } || outbox.created(anew)",
         "replace": "try outbox.created(anew)"
       }
     ],
@@ -11830,10 +11830,76 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if try row.state == .active && self.road(id)",
-        "replace": "if try id.isEmpty && self.road(id)"
+        "find": "        if row.state == .active && isComingBack {\n",
+        "replace": "        if id.isEmpty && isComingBack {\n"
       }
     ],
     "tests": ["what is thrown away out of a folder on its way back does not come back with it"]
+  },
+  {
+    "rule": "What lies in a folder that comes back is on its way out of the trash with it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try road(id).contains { try outbox.restoring($0) != nil }",
+        "replace": "try outbox.restoring(id) != nil"
+      }
+    ],
+    "tests": ["what is thrown away out of a folder on its way back does not come back with it"]
+  },
+  {
+    "rule": "A folder with nothing of it on this disk is waited for as well",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try self.outbox.restoring($0) != nil || self.outbox.taken($0) != nil && !self.isInTrash($0)",
+        "replace": "try self.outbox.taken($0) != nil && !self.isInTrash($0)"
+      }
+    ],
+    "tests": ["what is thrown away out of a folder on its way back does not come back with it"]
+  },
+  {
+    "rule": "Nobody waits for a folder that lies in the trash again",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "self.outbox.taken($0) != nil && !self.isInTrash($0)",
+        "replace": "self.outbox.taken($0) != nil"
+      }
+    ],
+    "tests": ["what lay in a folder that is in the trash again waits for nothing"]
+  },
+  {
+    "rule": "What was written last is thrown away under its new number though the old one is there",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    guard try !mirror.isLive(id) else { return nil }\n    if let task",
+        "replace": "    guard try mirror.item(id) == nil else { return nil }\n    if let task"
+      }
+    ],
+    "tests": ["what was written last goes to the trash as the new file it has become"]
+  },
+  {
+    "rule": "The number of the new file is known though the old one is there",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "heir(of: outbox.created(anew) ?? id, mirror)",
+        "replace": "heir(of: id, mirror)"
+      }
+    ],
+    "tests": ["what was written last goes to the trash as the new file it has become"]
+  },
+  {
+    "rule": "A new file that somebody has erased since is not asked for once more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "where intent.route == .folder || intent.key.hasPrefix(Outbox.creation(\"lost:\")):",
+        "replace": "where intent.route == .folder:"
+      }
+    ],
+    "tests": ["what was written last goes to the trash as the new file it has become"]
   }
 ]

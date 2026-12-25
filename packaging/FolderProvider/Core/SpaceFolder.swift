@@ -328,7 +328,8 @@ final class SpaceFolder {
   /// The space was asked for it or has made it anew, and may have it in a folder that lives, whatever this Mac knows.
   private func isOnItsWayOut(_ id: String) throws -> Bool {
     let anew = "lost:\(id)"
-    return try outbox.restoring(id) != nil || outbox.created(anew) != nil
+    // Or with a folder above it.
+    return try road(id).contains { try outbox.restoring($0) != nil } || outbox.created(anew) != nil
       || outbox.intent(Outbox.creation(anew)) != nil
   }
   /// Nothing is wrong with the file but what is in it, and the server is there.
@@ -500,11 +501,12 @@ final class SpaceFolder {
   }
 
   /// The number of a folder or a file that has gone to the space anew. The system may not have heard of that, and asks
-  /// under the old one.
+  /// under the old one. Somebody else may only have thrown the old one away, and what was written last is a new file.
   private func successor(of id: String) async throws -> String? {
-    guard try mirror.item(id) == nil else { return nil }
+    let anew = "lost:\(id)"
+    guard try !mirror.isLive(id) else { return nil }
     if let task = renewals.withLock({ $0[id] }) { _ = try? await task.value }
-    let key = Outbox.creation("lost:\(id)")
+    let key = Outbox.creation(anew)
     if let intent = try outbox.intent(key), intent.route == .folder {
       // Nobody has heard how that ended, and the space may have it.
       do {
@@ -522,7 +524,7 @@ final class SpaceFolder {
         try outbox.close(key)
       }
     }
-    let new = try outbox.heir(of: id, mirror)
+    let new = try outbox.heir(of: outbox.created(anew) ?? id, mirror)
     return new == id ? nil : new
   }
 
@@ -710,7 +712,10 @@ final class SpaceFolder {
           return .removed
         }
         // Its folder is on its way out of the trash, and would bring it back to everybody.
-        if try row.state == .active && self.road(id).dropFirst().contains(where: { try self.outbox.taken($0) != nil }) {
+        let isComingBack = try self.road(id).dropFirst().contains {
+          try self.outbox.restoring($0) != nil || self.outbox.taken($0) != nil && !self.isInTrash($0)
+        }
+        if row.state == .active && isComingBack {
           return .trouble(.waits)
         }
         // Its folder went, before it or after it: the space knows only of the folder, and here it lies by itself.
@@ -1324,7 +1329,7 @@ final class SpaceFolder {
       // Under the old number there is nothing any more, and nobody is to look for it.
       try outbox.catchesUp(id)
       try outbox.forget(copy: id)
-    case (.gone?, nil) where intent.route == .folder:
+    case (.gone?, nil) where intent.route == .folder || intent.key.hasPrefix(Outbox.creation("lost:")):
       // It was made, nobody heard of it, and somebody has erased it since. Asked again under the same number, the space
       // would say so for a month, and what lies in the folder here would wait as long.
       try outbox.close(intent.key)
