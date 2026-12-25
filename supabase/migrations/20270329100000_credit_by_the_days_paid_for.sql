@@ -41,8 +41,9 @@ revoke all on function private.tariff_days_worth(date, numeric) from public, ano
 -- whole sum is for them. Any other sum that big is only a price above the list: it is worth its days. A year
 -- costs ten months. Whether a sum is a year's goes by the price of its own day, without the storage and the
 -- helpers: a dearer plan later makes no month of a paid year. But a sum below two months of the dearest plan
--- given for the named days was for that plan, written down before the edit. A payment said to be for more than
--- ten years is a slip of the pen and is left to the guess.
+-- an administrator then gave for the named days was for that plan, written down before the edit. A purchase
+-- says nothing of it: it may be refunded. A payment said to be for more than ten years is a slip of the pen
+-- and is left to the guess.
 create function private.tariff_payment_left(p_tariff uuid)
 returns table (payment_id uuid, cents integer, unused integer, ahead date[])
 language plpgsql
@@ -65,7 +66,7 @@ declare
   seats integer;
   price integer;
   price_then integer;
-  -- The month of the dearest plan given after the payment and before its last day.
+  -- The month of the dearest plan an administrator gave after the payment and before its last day.
   dearest integer;
   -- The price of what an administrator gave so far without the money recorded so far.
   unpaid numeric := 0;
@@ -128,7 +129,7 @@ begin
                  e.after ->> 'planCode', (e.after ->> 'extraSeats')::integer, 0, 0)), 0)
         into dearest
         from public.space_tariff_events as e
-        where e.tariff_id = p_tariff and e.undone_at is null and e.after ? 'endsOn'
+        where e.tariff_id = p_tariff and e.undone_at is null and e.kind in ('granted', 'extended', 'updated')
           and e.created_at > step.happened and private.kyiv_today(e.created_at) < step.covers_until;
         months := greatest(1, round((step.covers_until - step.told_from) / 30.4375));
         cost := price * (months - months / 12 * 2);

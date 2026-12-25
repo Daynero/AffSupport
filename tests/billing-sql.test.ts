@@ -2453,6 +2453,25 @@ describe('the terms change', () => {
         }
       );
 
+      it('a purchase that was refunded gives the whole credit back', async () => {
+        const { user, team, id } = await given('solo', 1, 20);
+        await record(id, 110);
+        const offer = await quote(user, team, 'lead', year);
+        if (!offer.ok) throw new Error(offer.code);
+        expect(offer.creditCents).toBeGreaterThan(11000);
+        const made = await create(user, {
+          team,
+          plan: 'lead',
+          period: 'year',
+          cents: offer.amountCents
+        });
+        await event('paid', made.invoice!.id, { cents: offer.amountCents });
+        await event('refunded', made.invoice!.id, { cents: offer.amountCents });
+        expect(await quote(user, team, 'lead', year)).toMatchObject({
+          creditCents: offer.creditCents
+        });
+      });
+
       it('less than five months of money, paid for a month, does not wait', async () => {
         const { team, id } = await given('solo', 1, 20);
         await record(id, 99);
