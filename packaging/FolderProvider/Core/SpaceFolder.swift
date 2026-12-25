@@ -255,12 +255,13 @@ final class SpaceFolder {
           row = theirs
         }
       }
+      // It lies there now, whatever is wrong with its content.
+      if edit.parent != nil { try self.outbox.land(taken: row.id) }
       if let refused {
         // The system would take the place for what was refused, and find that it is as it should be.
         guard edit.file == nil else { throw refused }
         _ = try self.explain(refused, at: row.id, row.name)
       }
-      if edit.parent != nil { try self.outbox.land(taken: row.id) }
       if try self.mirror.isLive(row.id) { try self.arrived(row.id) }
       return .item(row, fetch: fetch)
     }

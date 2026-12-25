@@ -324,10 +324,7 @@ extension SpaceFolder {
   func arrived(_ id: String) throws {
     // With a hole in the list it only seems so.
     guard try mirror.isWhole else { return }
-    if try outbox.landed().contains(id) {
-      try letGo(above: id)
-      try outbox.leave(taken: id)
-    }
+    if try outbox.landed().contains(id) { try outbox.leave(taken: id) }
     guard try outbox.stay(of: id)?.stay.isKept == true, try !isLastCopy(id) else { return }
     try outbox.database.transaction { try outbox.write(id, .over, next: try outbox.pins() + 1) }
   }

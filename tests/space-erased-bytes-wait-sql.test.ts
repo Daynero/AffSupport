@@ -361,8 +361,10 @@ it.each([
   try {
     const theirs = now.replace(piece, '').replace(before, `  -- theirs\n${before}`);
     await db.root(theirs);
-    await db.root(patch);
-    expect(await body()).toBe(now.replace(piece, `  -- theirs\n${piece}`));
+    for (const run of ['first', 'again']) {
+      await db.root(patch);
+      expect(await body(), run).toBe(now.replace(piece, `  -- theirs\n${piece}`));
+    }
     await db.root(theirs.replace(before, before.replace('revive', 'wake')));
     await expect(db.root(patch)).rejects.toThrow(/PATCH_MISSING/);
   } finally {

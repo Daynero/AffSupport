@@ -95,6 +95,8 @@ declare
   c_before constant text := '  if found and not private.space_object_revive(v_object.id) then';
   v_body constant text := pg_catalog.pg_get_functiondef(c_function);
 begin
+  -- Run once more, it changes nothing.
+  if pg_catalog.strpos(v_body, '-- 20270328100000:') > 0 then return; end if;
   if length(v_body) - length(replace(v_body, c_before, '')) <> length(c_before) then
     raise exception 'ERASED_BYTES_PATCH_MISSING %', c_function using errcode = '55000';
   end if;

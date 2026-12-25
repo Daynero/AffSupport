@@ -10009,6 +10009,30 @@
     "tests": ["the answer about a file thrown away meanwhile is lost, and there is one new file"]
   },
   {
+    "rule": "A folder is let go before the space counts as having the file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try forget(copy: row.id)\n      try outbox.catchesUp(row.id)\n",
+        "replace": "      try outbox.catchesUp(row.id)\n      try forget(copy: row.id)\n"
+      }
+    ],
+    "tests": ["a folder is let go when the last copy in it lies beside as a file of its own"]
+  },
+  {
+    "rule": "a file that is back takes what is written into it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if edit.file != nil, !isPutBack, try !self.mirror.isLive(row.id) {",
+        "replace": "if edit.file != nil, !isPutBack {"
+      }
+    ],
+    "tests": [
+      "what is written into a file that is back does not go into the new one, also before the system has heard of that"
+    ]
+  },
+  {
     "rule": "A file that went under a new number is not named as gone twice",
     "file": "SpaceFolder.swift",
     "edits": [
@@ -10042,6 +10066,17 @@
       }
     ],
     "tests": ["a folder the space refused to move holds the one it lies in now"]
+  },
+  {
+    "rule": "a refused content does not hide where the space has the file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      // It lies there now, whatever is wrong with its content.\n      if edit.parent != nil {",
+        "replace": "      if edit.parent != nil, refused == nil {"
+      }
+    ],
+    "tests": ["a file is where the space has moved it, although its content is refused each time"]
   },
   {
     "rule": "What lies in the trash of the Mac does not come out as a new file",
