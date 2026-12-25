@@ -373,6 +373,17 @@ export default defineConfig(({ mode }) => ({
               priority: 1
             },
             /*
+             * What the parts of Launches share, one chunk: the section, the editor and the batch
+             * each want two or three of these, and every one was a file of its own. Nothing outside
+             * Launches imports them. Only these modules, not what they import.
+             */
+            {
+              name: 'launch-leaves',
+              test: /[\\/]src[\\/]team[\\/]launches[\\/](?:creativeDelivery|durableBatchModel|launchPresentation)\.ts$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
              * What the queue tools share around their files (the free-tools redesign), one chunk:
              * each piece is wanted by a different two or three of the tools. Only these modules.
              */
