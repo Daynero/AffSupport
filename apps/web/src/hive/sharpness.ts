@@ -3,8 +3,10 @@ const WARM_UP = 90;
 /** Frames after a step that are not counted: the step itself costs one or two. */
 const SETTLE = 8;
 const SAMPLE = 30;
-/** One gap this long is a sleeping tab; one right after another is a slow machine. */
+/** One gap this long is a sleeping tab; another soon after it is a slow machine. */
 const ASLEEP_MS = 250;
+/** Soon is so much drawn time. */
+const AWAKE_MS = 5000;
 const SLOW_MS = 21;
 const SMOOTH_MS = 18.5;
 const DOWN = 0.93;
@@ -21,6 +23,7 @@ const DROP_AFTER_MS = 900;
 /** Slow for so long all the same, the machine cannot carry the wall. */
 const GIVE_UP_MS = 2400;
 /** While pictures and shaders arrive, long frames are usual on a good machine too. */
+const DROP_LOADING_MS = 3000;
 const GIVE_UP_LOADING_MS = 6000;
 /** The most one frame adds: a computer may wake for a moment and sleep again. */
 const LONGEST_MS = 1000;
@@ -62,16 +65,17 @@ export function createSharpness(most: number, least: () => number): Sharpness {
   let hold = 20;
   let block = 0;
   let trial: { from: number; frame: number; left: number } | null = null;
-  let gap = false;
+  let awake = AWAKE_MS;
   let stretch = { time: 0, frames: 0, own: 0 };
   let crawling = 0;
-  let wasLoading = true;
+  let started = false;
   let hopeless = false;
 
   /** Watches for a slide show; returns the least sharpness when it is time to try it. */
   const watch = (frame: number, now: number, loading: boolean): number | null => {
-    if (loading !== wasLoading) {
-      wasLoading = loading;
+    // New cells bring pictures later too, one to a frame: that is no loading any more.
+    if (!loading && !started) {
+      started = true;
       crawling = 0;
       stretch = { time: 0, frames: 0, own: 0 };
     }
@@ -85,10 +89,12 @@ export function createSharpness(most: number, least: () => number): Sharpness {
       return null;
     }
     crawling += time;
-    hopeless ||= crawling >= (loading ? GIVE_UP_LOADING_MS : GIVE_UP_MS);
+    hopeless ||= crawling >= (started ? GIVE_UP_MS : GIVE_UP_LOADING_MS);
     const floor = Math.min(most, least());
     const late = own > time * BUSY_SHARE;
-    return !loading && !late && crawling >= DROP_AFTER_MS && now > floor ? floor : null;
+    return !late && crawling >= (started ? DROP_AFTER_MS : DROP_LOADING_MS) && now > floor
+      ? floor
+      : null;
   };
 
   const judge = (frame: number, own: number, now: number): number | null => {
@@ -146,9 +152,10 @@ export function createSharpness(most: number, least: () => number): Sharpness {
       stretch.own += milliseconds;
     },
     frame(milliseconds, now, loading = false) {
-      const first = milliseconds >= ASLEEP_MS && !gap;
-      gap = milliseconds >= ASLEEP_MS;
-      if (first) return null;
+      const long = milliseconds >= ASLEEP_MS;
+      const slept = long && awake >= AWAKE_MS;
+      awake = long ? 0 : awake + milliseconds;
+      if (slept) return null;
       const least = watch(milliseconds, now, loading);
       if (least !== null) {
         trial = null;

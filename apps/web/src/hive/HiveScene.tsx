@@ -22,6 +22,7 @@ import type { HiveSpace } from './show/HiveSpace';
 import type { HiveStage } from './show/HiveStage';
 import type { SpaceHandle } from './show/space';
 import type { StageHandle } from './show/stage';
+import type { ToolShowId } from './show/stories';
 import type { WallFilter } from './wall-play';
 
 type Props<Part extends (props: never) => unknown> = Parameters<Part>[0];
@@ -117,6 +118,8 @@ export function HiveScene({
   const director = useRef<Director | null>(null);
   /** Where a person was when the wall failed under them. */
   const kept = useRef<'tools' | number | null>(null);
+  /** The tool they had chosen, and where in it their keyboard was. */
+  const chosen = useRef<{ tool: ToolShowId; focus: string | null } | null>(null);
   const latest = useRef({ language, caps, sections });
   useLayoutEffect(() => {
     latest.current = { language, caps, sections };
@@ -129,6 +132,13 @@ export function HiveScene({
   const wake = useCallback(() => director.current?.wake(), []);
   const holdTools = useCallback((handle: StageHandle | null) => {
     tools.current = handle;
+    const was = chosen.current;
+    if (handle && was) {
+      chosen.current = null;
+      handle.pick(was.tool, true);
+      if (was.focus !== null)
+        (document.getElementById(was.focus) ?? shows.current)?.focus({ preventScroll: true });
+    }
     if (handle) director.current?.arrived();
   }, []);
   const holdSpace = useCallback((handle: SpaceHandle | null) => {
@@ -189,6 +199,12 @@ export function HiveScene({
       const passed = stage.current && hero.current ? -hero.current.getBoundingClientRect().top : 0;
       if (below < window.innerHeight) kept.current = below;
       else if (passed > window.innerHeight / 2) kept.current = 'tools';
+      const focus = document.activeElement;
+      if (tools.current?.ready)
+        chosen.current = {
+          tool: tools.current.tool,
+          focus: shows.current?.contains(focus) ? focus!.id : null
+        };
       setLost(true);
     };
     /** A slow wall melts into the still page: the layout under it changes behind the pictures. */
@@ -198,13 +214,17 @@ export function HiveScene({
       } catch {
         // Only this visit will remember it.
       }
-      const picture = new Image();
-      picture.src = stillPicture(latest.current.language);
-      await Promise.race([
-        picture.decode?.().catch(() => undefined),
-        new Promise(done => setTimeout(done, PICTURE_MS))
-      ]);
-      if (gone) return;
+      let language;
+      do {
+        language = latest.current.language;
+        const picture = new Image();
+        picture.src = stillPicture(language);
+        await Promise.race([
+          picture.decode?.().catch(() => undefined),
+          new Promise(done => setTimeout(done, PICTURE_MS))
+        ]);
+        if (gone) return;
+      } while (language !== latest.current.language);
       if (!document.startViewTransition) return lose();
       const root = document.documentElement;
       root.dataset.hiveMelt = '';

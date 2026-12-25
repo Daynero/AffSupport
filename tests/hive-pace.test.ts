@@ -95,12 +95,30 @@ describe('a machine that cannot carry the wall', () => {
     expect(watch((_, index) => (index % 60 ? 16.7 : 200)).hopeless).toBe(false);
   });
 
+  it('is known by uneven frames too', () => {
+    const { hopeless, seconds } = watch((_, index) => (index % 2 ? 16.7 : 300));
+    expect(hopeless).toBe(true);
+    expect(seconds).toBeLessThan(4);
+  });
+
+  it('is known although new cells keep bringing pictures', () => {
+    const sharpness = createSharpness(1, () => 1);
+    sharpness.frame(16.7, 1, false);
+    let time = 0;
+    for (let index = 0; time < 30_000 && !sharpness.hopeless; index += 1) {
+      time += 60;
+      sharpness.frame(60, 1, index % 10 === 0);
+    }
+    expect(time).toBeLessThanOrEqual(3000);
+  });
+
   it('is not a screen or a battery saver that gives thirty frames a second', () => {
     expect(watch(33.4).hopeless).toBe(false);
   });
 
   it('is given longer while the pictures are still coming', () => {
-    const { hopeless, seconds } = watch(100, { loading: true });
+    const { hopeless, seconds, steps } = watch(100, { loading: true });
+    expect(steps).toEqual([1]);
     expect(hopeless).toBe(true);
     expect(seconds).toBeGreaterThan(5);
     expect(seconds).toBeLessThan(7);

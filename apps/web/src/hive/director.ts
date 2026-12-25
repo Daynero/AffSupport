@@ -18,8 +18,8 @@ const TRAVEL_MS = 950;
 const LONGEST_STEP = 0.05;
 /** With no word from the person for this long, the wall is drawn at half the pace. */
 const IDLE_AFTER_MS = 10_000;
-/** Just under two frames of a usual screen: 30 pictures a second, enough for so slow a drift. */
-const IDLE_FRAME_MS = 30;
+/** The longest frame then: 30 pictures a second are enough for so slow a drift, fewer are not. */
+const IDLE_FRAME_MS = 35;
 /** What tells that somebody is here. A scroll has a listener of its own. */
 const SIGNS = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const;
 
@@ -106,6 +106,7 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
   let last = 0;
   /** When the person last did anything, and whether a frame was held back since the last one. */
   let active = 0;
+  let ticked = 0;
   let held = false;
   let posterTimer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
@@ -192,8 +193,10 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
   const loop = (now: number) => {
     frame = 0;
     const raw = now - last;
+    const tick = now - ticked;
+    ticked = now;
     const drawn = !!scene && seen && open < 1;
-    if (drawn && lit && raw < IDLE_FRAME_MS && now - active > IDLE_AFTER_MS) {
+    if (drawn && lit && raw + tick < IDLE_FRAME_MS && now - active > IDLE_AFTER_MS) {
       held = true;
       return wake();
     }

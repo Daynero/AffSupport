@@ -465,6 +465,40 @@ describe('a page without its wall', () => {
       expect(gate.walls).toHaveLength(1);
     });
 
+    it('waits for the picture in the language it will stand in', async () => {
+      const asked: string[] = [];
+      const arrive: Array<() => void> = [];
+      HTMLImageElement.prototype.decode = function () {
+        asked.push(this.src);
+        return new Promise(done => arrive.push(done));
+      };
+      const { container } = render(<PublicHomePage />);
+      await settle();
+      await slow();
+      fireEvent.click(screen.getByText('EN'));
+      await vi.waitFor(() => screen.getByRole('heading', { name: homeWords.en.listOpen }), CHUNK);
+      arrive[0]!();
+      await settle();
+      expect(container.querySelector('.is-still')).toBeNull();
+      expect(asked.map(src => src.match(/poster\.(\w+)/u)?.[1])).toEqual(['uk', 'en']);
+      arrive[1]!();
+      await settle();
+      isStill(container);
+    });
+
+    it('keeps the tool a person has chosen, and the focus in it', async () => {
+      const { container } = render(<PublicHomePage />);
+      await settle();
+      fireEvent.click(screen.getByRole('link', { name: 'Транскрибація' }));
+      const tab = () => container.querySelector<HTMLElement>('#tab-transcribe');
+      await vi.waitFor(() => expect(tab()).not.toBeNull(), CHUNK);
+      act(() => tab()!.focus());
+      await slow();
+      isStill(container);
+      expect(tab()!.getAttribute('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(tab());
+    }, 30_000);
+
     it('goes still at once where the browser has no transitions', async () => {
       const { container } = render(<PublicHomePage />);
       await settle();
