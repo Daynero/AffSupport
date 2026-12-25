@@ -1096,6 +1096,107 @@
   --hex-done: var(--grey-600);
 }
 
+/* Hive home: wall */
+/* The names on the glass cases of the open home page (hive-wall.css). */
+@property --hive-wall-opacity {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+:root {
+  --hive-label-ink: #fdfcff;
+  --hive-label-open: #8fe6bd;
+  --hive-label-space: #cfc2ff;
+  /* In em, because a label's size follows its cell. */
+  --hive-label-shadow: 0 0.05em 0.35em rgba(0, 0, 0, 0.8);
+  /* hive/wall/label-type.ts measures the names at this weight: change both together. */
+  --hive-label-weight: 680;
+  --hive-label-note-weight: 520;
+  --hive-wall-reveal: 600ms;
+}
+
+/* Hive home: shows */
+/* The live shows of the open home page (hive-show.css), which is dark whatever the theme. */
+:root {
+  /* Type: headings follow the window; the rest is the size inside a shown screen, in pixels,
+     because the panel is a picture whose parts must keep to each other. */
+  --hive-text-title: clamp(32px, 3.7vw, 56px);
+  --hive-text-title-low: clamp(30px, 5.4vh, 46px);
+  --hive-text-section: clamp(27px, 2.7vw, 40px);
+  --hive-text-lead: clamp(16px, 1.35vw, 19px);
+  --hive-text-page: clamp(24px, 3.5cqw, 42px);
+  --hive-text-29: 29px;
+  --hive-text-25: 25px;
+  --hive-text-23: 23px;
+  --hive-text-22: 22px;
+  --hive-text-21: 21px;
+  --hive-text-19: 19px;
+  --hive-text-18: 18px;
+  --hive-text-17: 17px;
+  --hive-text-16: 16px;
+  --hive-text-15: 15px;
+  --hive-text-14: 14px;
+  --hive-text-13: 13px;
+  --hive-text-12: 12px;
+  --hive-text-tiny: 9.5px;
+
+  --radius-hive-panel: 28px;
+  --radius-hive-panel-phone: 22px;
+  --radius-hive-card: 16px;
+  --radius-hive-control: 12px;
+  --radius-hive-chip: 8px;
+
+  --hive-wash-card: rgba(255, 255, 255, 0.04);
+  --hive-wash-raised: rgba(255, 255, 255, 0.07);
+  --hive-wash-line: rgba(255, 255, 255, 0.09);
+  --hive-wash-dot: rgba(255, 255, 255, 0.12);
+  --hive-wash-knob: rgba(255, 255, 255, 0.14);
+  --hive-wash-edge: rgba(255, 255, 255, 0.18);
+  --hive-shade-well: rgba(0, 0, 0, 0.35);
+  --hive-shade-over: rgba(0, 0, 0, 0.53);
+  --hive-shade-tag: rgba(0, 0, 0, 0.67);
+
+  --hive-lead: #cabfd2;
+  --hive-good: #6fe0aa;
+  --hive-good-text: #7ee7b4;
+  --hive-good-on-solid: #06281a;
+  --hive-queued: #5b8df0;
+  --hive-queued-text: #a9c4ff;
+  --hive-work-text: #ffd27a;
+  --hive-drop-text: #ffe2a6;
+  --hive-rim: rgba(255, 233, 196, 0.7);
+  --hive-panel-back: linear-gradient(180deg, #18131f, #0d0a12 70%);
+  --hive-progress: linear-gradient(90deg, #ff9f1b, #ffc94a);
+  --hive-scan: linear-gradient(90deg, transparent, rgba(255, 201, 74, 0.4) 90%, #ffffff);
+  --hive-shadow-phone: 0 0 0 3px #3b3345, 0 14px 30px rgba(0, 0, 0, 0.6);
+  --hive-shadow-lifted: 0 18px 40px rgba(0, 0, 0, 0.8), 0 0 34px rgba(255, 181, 27, 0.5);
+
+  /* The landings shown inside: light pages of their own. */
+  --hive-page: #fbf8f3;
+  --hive-page-line: #cfc7bd;
+  --hive-page-ink: #241c22;
+  --hive-page-muted: #5b4f57;
+  --hive-page-bar: #ece5dc;
+  --hive-page-dot: #cbc1b5;
+  --hive-page-action: #1f7a62;
+
+  /* Each show's own light. */
+  --hive-glow-compress: #ff7a3c;
+  --hive-glow-cover: #ff5f9e;
+  --hive-glow-transcribe: #6f8bff;
+  --hive-glow-landopt: #38c98c;
+  --hive-glow-landview: #ffb03a;
+  --hive-glow-studio: #7b5cff;
+  --hive-glow-launches: #ff9a2e;
+  --hive-glow-catalogs: #4f7dff;
+  --hive-glow-landings: #2fbf9b;
+  --hive-glow-files: #b06bff;
+
+  --hive-motion-state: 400ms;
+  --hive-motion-line: 600ms;
+  --hive-motion-panel: 800ms;
+}
+
 /* ---- Holiday decorations (lib/holiday-gate.ts) -----------------------------------------
    Only the lazy holiday sheets read these; outside a holiday's season nothing names them.
    Winter: settled snow and icicles, a garland's lights and falling flakes. */
