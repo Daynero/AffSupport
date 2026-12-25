@@ -49,11 +49,26 @@ describe.skipIf(!container)(
       ) as { teamId: string; rootMaterialId: string };
       team = space.teamId;
       root = space.rootMaterialId;
+      // The space's own upload: a file of an R2 space has content, and the table insists on it.
       video = lastLine(
-        await sql(`insert into public.team_materials(team_id,parent_folder_id,name,kind,mime_type,
-            file_extension,category,classification_source,size_bytes,modified_at,placement_state)
-          values('${team}','${root}','race.mp4','file','video/mp4','mp4','video','mime',100,now(),'ready')
-          returning id;`)
+        await sql(`update private.catalog_video_r2_config
+            set enabled=true, public_origin='https://videos.test', policy_confirmed_at=now();
+          create function pg_temp.upload() returns uuid language plpgsql as $$
+          declare v_upload uuid;
+          begin
+            v_upload := (public.service_admit_space_upload('${OWNER}', jsonb_build_object(
+              'teamId','${team}','parentMaterialId','${root}','name','race.mp4','contentType','video/mp4',
+              'bytes','400','contentId',repeat('a',64),'sha256',null,'ingress','explorer',
+              'idempotencyKey','delete-race-video-1','category','video','classificationSource','mime',
+              'fileExtension','mp4'))->>'uploadId')::uuid;
+            perform public.service_attach_space_upload(v_upload,'${OWNER}','r2-upload-'||v_upload::text);
+            perform public.service_mark_space_upload_completing(v_upload,'${team}','${OWNER}',
+              repeat('a',64),repeat('e',32)||'-1');
+            perform public.service_complete_space_upload(v_upload,'${team}','${OWNER}',
+              '{"category":"video","classificationSource":"mime","fileExtension":"mp4"}');
+            return (select id from public.team_materials where team_id='${team}' and name='race.mp4');
+          end $$;
+          select pg_temp.upload();`)
       );
     }, 60_000);
 
