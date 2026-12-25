@@ -16,10 +16,12 @@
 
 ## Терміни
 
-- **Місце** — розділ, вікно чи інструмент з одним роликом. Закритий перелік `KNOWLEDGE_PLACES` (25 id, `packages/shared/src/knowledge.ts`).
+- **Місце** — розділ, вікно, інструмент чи тема з упорядкованим списком роликів, «одна дія = один ролик». Закритий перелік `KNOWLEDGE_PLACES` (36 id, `packages/shared/src/knowledge.ts`).
 - **Пін** — кружок-знак біля місця. Знак у ньому — «Загнута чарунка» з «?» (`KnowledgeGlyph.tsx`; константа `GLYPH_VARIANT`: `'question'` або `'lines'`).
 - **Атлас** — вікно з усіма роликами й текстами місць.
-- **Ролик** — YouTube-відео місця. Версія росте, коли власник міняє посилання.
+- **Ролик** — YouTube-відео про одну дію, до півтори хвилини, з назвою двома мовами. Без назви люди бачать назву місця.
+- **Доречний ролик** — перший непереглянутий у місці; коли переглянуто всі — перший.
+- **Версія місця** — росте, коли в місці з'являється новий YouTube id. Порядок, назва, довжина й прибирання її не міняють.
 
 ## Користувачі й флоу
 
@@ -31,8 +33,8 @@
 
 1. Людина в розділі. Праворуч від останньої вкладки — пін.
 2. Клік → поповер: що це, постер, «Відтворити».
-3. «Відтворити» → YouTube. Ролик дограно → підказка ховається сама.
-4. «Відкрити в Атласі» → зміст, пошук, статті.
+3. «Відтворити» → YouTube. Дограно останній непереглянутий ролик місця → підказка ховається сама.
+4. «Усі 5 відео» (один ролик — «Відкрити в Атласі») → зміст, пошук, статті.
 
 ## Поведінка
 
@@ -55,9 +57,10 @@
 ### Поповер
 
 - Що це: 2 речення.
+- Один ролик — доречний, з назвою під ним. Дограно — він лишається; наступний буде в наступному відкритті.
 - Постер з `i.ytimg.com`. YouTube (`youtube-nocookie.com`) вантажиться лише після кліку «Відтворити».
-- «Більше не показувати» — галочка. Сама ставиться, коли ролик дограно.
-- «Відкрити в Атласі».
+- «Більше не показувати» — галочка. Сама ставиться, коли дограно всі ролики місця.
+- «Усі {count} відео», коли роликів кілька; інакше «Відкрити в Атласі».
 - Esc, клік поза поповером чи «×» закривають. Фокус повертається на пін.
 - YouTube недоступний (мережа, CSP) — постер і посилання «Відкрити на YouTube».
 
@@ -65,16 +68,20 @@
 
 - `new` — цю версію ще не відкривали.
 - `seen` — відкривали. Пін тихий.
-- Прихований — «Більше не показувати» (`dismissed`) або дограно (`completed`).
-- Нова версія ролика скидає все. Галочку можна зняти в статті Атласа.
+- Прихований — «Більше не показувати» (`dismissed`) або переглянуто всі ролики (`completed`).
+- Нова версія місця скидає все; які ролики людина вже дивилась, лишається. Галочку можна зняти в статті Атласа.
 - Місце без ролика — піна нема. В Атласі лише текст.
 - Пін не відкривається сам. Жодних турів і автопоказів.
 
 ### Атлас
 
-- Зміст за групами: Простір, Запуски й каталоги, Студія, Команда, Інструменти.
-- Пошук, мітка «Нове», мітка «Переглянуто».
-- Стаття: відео (якщо є) або лише текст. Та сама галочка «Більше не показувати».
+- Зміст за групами: Початок роботи, Простір, Запуски й каталоги, Студія, Акаунти й учасники, Інструменти, Коли щось не працює.
+- Пошук за назвою місця, шляхом і назвами роликів; мітка «Нове», мітка «Переглянуто».
+- Стаття: шлях, назва, текст, плеєр і під ним список роликів: номер, галочка на переглянутих, медовий кружок на поточному, назва, довжина.
+- Клік по рядку грає ролик одразу. Дограно — рядок із галочкою, у плеєрі постер наступного.
+- Один ролик — без списку. Жодного — лише текст, без порожнього плеєра.
+- Список не прочитано — стаття показує ролик зі стану.
+- Та сама галочка «Більше не показувати».
 - Входи: меню профілю, ⌘K (запис `knowledge`, `PaletteHost.tsx`), довідка, поповер, пряме посилання.
 - Працює завжди, навіть коли підказки вимкнено.
 
@@ -88,27 +95,33 @@
 ### Адмінка
 
 - Вкладка «Відеопідказки» (`pages/admin/KnowledgeVideosPanel.tsx`).
-- Рядок на місце: назва, посилання YouTube (watch, youtu.be, shorts, embed, голий id), довжина, версія, хто й коли змінив, прев'ю.
-- Нове посилання → версія +1. Порожнє поле → місце без ролика.
+- По кожному місцю — список роликів: прев'ю, назва українською й англійською, посилання YouTube (watch, youtu.be, shorts, embed, голий id), довжина.
+- «Додати відео» — новий рядок у кінці місця. «Вище» й «Нижче» зберігають порядок одразу. «Прибрати» питає підтвердження.
+- Новий YouTube id → версія місця +1. Той самий ролик двічі в одному місці — відмова. До 60 роликів на місце.
 
 ## Дані й RPC
 
-Міграції: `20270129400000_knowledge_guide.sql`, `20270129410000_knowledge_guide_dismiss.sql`, `20270202100000_knowledge_place_catalog_content.sql`. Тест: `supabase/tests/database/knowledge-guide.test.sql`.
+Міграції: `20270129400000_knowledge_guide.sql`, `20270129410000_knowledge_guide_dismiss.sql`, `20270202100000_knowledge_place_catalog_content.sql`, `20270325140000_knowledge_place_has_a_list.sql`. Тест: `supabase/tests/database/knowledge-guide.test.sql`.
 
-- `knowledge_places(place)` — закритий перелік (25). Прямого доступу ролям нема.
-- `knowledge_videos(place, youtube_id, duration_seconds 1–900, version, updated_at, updated_by)`. Ролики без `youtube_id` — без довжини (check). Читання — лише рядки з роликом.
-- `knowledge_guide_progress(user_id, place, video_version, opened_at, completed_at, dismissed_at)`. Читання — свої рядки. Запис — лише RPC.
+- `knowledge_places(place, version)` — закритий перелік: 37 рядків, у вебі 36 (`catalog-images` лишився тільки в базі). Прямого доступу ролям нема.
+- `knowledge_videos(id, place, position, title_uk, title_en, youtube_id, duration_seconds 1–900, version, updated_at, updated_by)`. Ролики без `youtube_id` — без довжини (check). Читання — лише рядки з роликом.
+- `knowledge_guide_progress(user_id, place, video_version, opened_at, completed_at, dismissed_at)` — позначки місця; `video_version` = версія місця. Читання — свої рядки. Запис — лише RPC.
+- `knowledge_video_progress(user_id, video_id, video_version, completed_at)` — які ролики людина додивилась. Доступ такий самий.
 - `profiles.knowledge_guides_enabled boolean default true`.
 
 RPC (security definer, `search_path = ''`):
 
-- `knowledge_guide_state()` → `{ enabled, videos[], progress[{place, video_version, opened, completed, dismissed}] }`. Одне читання на сесію.
-- `knowledge_guide_mark(p_place, p_version, p_event)` — `opened | completed | dismissed | restored`. `completed` ставить також `opened` і `dismissed`. Нова версія скидає все.
+- `knowledge_guide_state()` → `{ enabled, videos[], progress[] }`. На місце — один доречний ролик: `place, youtube_id, duration_seconds, version` (місця) `, id, video_version, title_uk, title_en, total`. Одне читання на сесію.
+- `knowledge_guide_list()` → усі ролики в порядку місць, з `watched`. Читається, коли відкривають Атлас.
+- `knowledge_video_watched(p_video, p_version)` → свіжий стан; null, якщо ролик прибрано чи замінено.
+- `knowledge_guide_mark(p_place, p_version, p_event)` — `opened | completed | dismissed | restored`. `completed` — доречний ролик додивлено.
 - `set_knowledge_guides_enabled(p_enabled)`.
-- `admin_set_knowledge_video(p_place, p_youtube_id, p_duration_seconds)` — лише адмін; зміна id → версія +1.
-- `admin_list_knowledge_videos()` — усі рядки з email автора зміни.
+- `admin_list_knowledge_place_videos()`, `admin_save_knowledge_place_video(…)`, `admin_remove_knowledge_place_video(p_id)`, `admin_order_knowledge_place_videos(p_place, p_ids)` — лише адмін.
+- `admin_set_knowledge_video(…)`, `admin_list_knowledge_videos()` — для вебу, випущеного до списків: перший ролик місця.
 
-Клієнт: `knowledge-read.ts` (сире читання), `knowledge-store.ts`, `api/knowledge*.ts`.
+Стара версія вебу працює на цій базі: імена, аргументи й поля старих RPC не змінились.
+
+Клієнт: `knowledge-read.ts` (сире читання), `knowledge-store.ts`, `knowledge-list.ts` (список, у чанку поверхні), `api/knowledge*.ts`.
 
 ## Адреса й історія
 
@@ -124,6 +137,7 @@ RPC (security definer, `search_path = ''`):
 - Наявні властивості, нових нема.
 - `feature_identifier` — лише `KnowledgePlaceId` із закритого переліку.
 - `source_kind`: показ піна — `section | window`; відкриття поповера — `mark`; відео — `popover | atlas`; Атлас — `menu | popover | palette | help | link`.
+- `result_position` — номер ролика в списку статті, від 1. У поповері його нема.
 - `duration_ms` — переглянутий час. `success` — новий стан перемикача.
 - Охоронна функція в базі не змінювалась.
 - Події внесені в реєстр покриття.
@@ -166,9 +180,9 @@ RPC (security definer, `search_path = ''`):
 3. Тексти: ключ назви й опис у словниках uk і en.
 4. Проп `knowledgePlace="…"` у `Modal` вікна. Для інших поверхонь — `useKnowledgePlace` / `useKnowledgeAnchor`. Розділ ставиться через оболонку.
 5. Тест на коректність переліку й словників. Перевірити бюджет.
-6. Власник вставляє посилання в адмінці. До того піна нема.
+6. Власник додає ролики в адмінці. До того піна нема.
 
-Хто ставить місця у вікнах: Ремус (`catalogs`, `catalog-images`, `catalog-content`), Чо (`quick-launch`, `launch-editor`, `launch-names`), Мінерва (`explorer-trash`, `explorer-actions`), Северус (`studio-inserts`, `studio-reinsert`), Волдеморт (`catalog-swap`, `studio-reinsert` у каталогах), Сіріус (`space-find` у ⌘K, `settings` у налаштуваннях).
+Хто ставить місця у вікнах: Ремус (`catalogs`, `catalog-content`), Чо (`quick-launch`, `launch-editor`, `launch-names`), Мінерва (`explorer-trash`, `explorer-actions`), Северус (`studio-inserts`, `studio-reinsert`), Волдеморт (`catalog-swap`, `studio-reinsert` у каталогах), Сіріус (`space-find` у ⌘K, `settings` у налаштуваннях).
 
 ## Критерії успіху
 
@@ -176,7 +190,7 @@ RPC (security definer, `search_path = ''`):
 - SC-2. Перший екран росте не більше допуску; лінивий чанк — не більше допуску.
 - SC-3. Власник вставив посилання в адмінці → пін з'явився без релізу (після перезаходу).
 - SC-4. Стан «приховано» однаковий у двох браузерах одного акаунта.
-- SC-5. Нова версія ролика повертає пін.
+- SC-5. Новий ролик у місці повертає пін.
 - SC-6. Пін розділу не перекриває вкладки на 1440×800 і 1024 px; пін вікна стоїть біля заголовка до кінця анімації.
 - SC-7. Перемикач вимкнено — пінів нема, Атлас відкривається.
 - SC-8. Зелені: `check-design-tokens`, `check-tailwind-classes`, `verify-styles`, тести контрактів аналітики й інвентаря, тест SQL.
