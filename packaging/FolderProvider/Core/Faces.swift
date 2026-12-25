@@ -275,8 +275,11 @@ extension SpaceFolder {
       defer { taken = Taken() }
       return taken.ids
     }
-    // Meanwhile the person may have thrown it away here too, and then it lies in the trash of this Mac.
-    for id in ids where try shown(id) == nil { try outbox.setBase(of: id, to: nil) }
+    for id in ids {
+      try outbox.said(id)
+      // Meanwhile the person may have thrown it away here too, and then it lies in the trash of this Mac.
+      if try shown(id) == nil { try outbox.setBase(of: id, to: nil) }
+    }
   }
 
   /// nil: the anchor is of another history, or older than the list, and the system must read everything anew.
@@ -301,14 +304,20 @@ extension SpaceFolder {
     }
     let next = isMore ? now.at(rows.last?.mark ?? now.seq, pins: since.pins) : now
     var news = News(next: next, isMore: isMore)
-    let left = try notGone()
+    var gone: [String] = []
     for (row, _) in rows {
       if case .item = row, let item = try shown(row.id) {
         news.changed.append(try face(item, phrases))
-      } else if try !isInBin(row.id) && !left.contains(row.id) {
-        news.gone.append(row.id)
+      } else if try !isInBin(row.id) {
+        gone.append(row.id)
       }
     }
+    if !isMore {
+      gone += try outbox.unsaid().filter { try !gone.contains($0) && shown($0) == nil && !isInBin($0) }
+    }
+    // Every kept file is looked at for this, so not without a reason.
+    let left = gone.isEmpty ? [] : try notGone()
+    news.gone = gone.filter { !left.contains($0) }
     if !isMore {
       let known = Set(news.changed.map(\.item.id))
       let chosen = try outbox.pinned(after: since.pins)

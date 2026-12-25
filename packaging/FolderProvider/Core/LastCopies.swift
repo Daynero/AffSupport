@@ -13,6 +13,9 @@ extension Outbox {
   /// Of a kept file and of the folders above it: where each lies. A new list does not name what was erased.
   static let roadsTable = "create table if not exists roads(item text primary key, folder text not null) without rowid"
 
+  /// Folders the space has no more, and the system has not heard it: a last copy lay in them.
+  static let unsaidTable = "create table if not exists unsaid(item text primary key) without rowid"
+
   enum Stay: Int {
     /// Its content was not on this disk when it was looked at: nothing to keep, and nothing to bring for the trash.
     case empty
@@ -89,6 +92,11 @@ extension Outbox {
       """, item, Stay.kept.rawValue, Stay.unseen.rawValue, limit
     ) { $0.text(0) }.compactMap { $0 }
   }
+  func unsaid() throws -> [String] {
+    try database.rows("select item from unsaid order by item") { $0.text(0) }.compactMap { $0 }
+  }
+  func leave(unsaid item: String) throws { try database.run("insert or ignore into unsaid values(?)", item) }
+  func said(_ item: String) throws { try database.run("delete from unsaid where item = ?", item) }
   /// The person has deleted it from the trash too. Its folder may lie there still.
   func forget(copy item: String) throws {
     try setBase(of: item, to: nil)
@@ -127,6 +135,8 @@ extension SpaceFolder {
     // Whoever is not looked for any more has no time to be looked for either: a time that is over would call for ever.
     absences.withLock { $0 = $0.filter { here.contains($0.key) && (known[$0.key] ?? .over).isOpen } }
     try await look(at: here)
+    // Of a list with a hole nobody knows what was erased in it, and what seems to be in the space may be gone.
+    guard try mirror.isWhole else { return }
     let over = try outbox.stays().filter { $0.value == .unseen || $0.value != .over && !here.contains($0.key) }.keys
     if over.isEmpty { return }
     try outbox.database.transaction {
@@ -181,10 +191,12 @@ extension SpaceFolder {
     let ids = try outbox.stayed(after: pins).filter { try !mirror.isLive($0) && !outbox.isBehind($0) }
     var back: Set<String> = []
     try await each(ids, world.place) { seen in
-      for (id, place) in seen { if let place, !place.pathComponents.contains(".Trash") { back.insert(id) } }
+      for (id, place) in seen where Self.isOutside(place) { back.insert(id) }
     }
     return back
   }
+  /// It lies on this disk, and not in the trash.
+  private static func isOutside(_ place: URL?) -> Bool { place.map { !$0.pathComponents.contains(".Trash") } ?? false }
   private func note(_ seen: [(String, Sight)], isAsked: Bool = false) throws {
     let now = world.clock()
     try outbox.database.transaction {
@@ -230,28 +242,28 @@ extension SpaceFolder {
     if try mirror.isLive(id) { return false }
     return try road(id).contains { try outbox.nameInBin($0) != nil && (!mirror.isLive($0) || outbox.isLeaving($0)) }
   }
-  /// Soty has erased it while its folder lay in the trash of this Mac, and the folder is back: the space brings the
-  /// folder without it, no news will ever name it, and it lies in there still. It is to go to the space as a new file.
+  /// Soty has erased it while its folder lay in the trash of this Mac, and in that trash it lies no more: it is back with
+  /// the folder, or was taken out of it. The space has nothing under its number, and no news will ever name it. It is to
+  /// go there as a new file, whatever has become of its folder meanwhile.
   func isLeftBehind(_ id: String) throws -> Bool {
-    guard try mirror.item(id) == nil, try outbox.stay(of: id)?.stay.isKept == true, try !outbox.isBehind(id),
+    try mirror.item(id) == nil && outbox.stay(of: id)?.stay.isKept == true && !outbox.isBehind(id)
       // What was thrown away by itself has come back by itself, and then the news name it.
-      try outbox.kept(id)?.state == .active, try !isInBin(id),
-      // The nearest that the space still has: those between may have been erased with it.
-      let folder = try road(id).dropFirst().first(where: { try mirror.item($0) != nil })
-    else { return false }
-    return try mirror.isLive(folder)
+      && outbox.kept(id)?.state == .active && !isInBin(id)
   }
-  /// Such files, and the erased folders above them. Until the files have gone to the space, the system must not hear that
-  /// there is none of these: it would take the last copies away, with their folder too.
+  /// Such files, and the folders above them that were erased or that somebody else has thrown away. Until the files have
+  /// gone to the space, the system must not hear that there is none of these: it would take the last copies away, with
+  /// their folder too.
   func notGone() throws -> Set<String> {
     var all: Set<String> = []
-    for id in try leftBehind() { all.formUnion(try road(id).prefix { try mirror.item($0) == nil }) }
+    for id in try leftBehind() { all.formUnion(try road(id).prefix { try !mirror.isLive($0) }) }
     return all
   }
-  /// The person has emptied the trash of this folder, and what Soty had erased in it is nowhere now.
-  func forgetCopies(in folder: String) throws {
-    for id in try outbox.kept(in: folder) where try mirror.item(id) == nil && !outbox.isBehind(id) {
-      try outbox.forget(copy: id)
+  /// The person empties the trash of this folder, and what lay in it is nowhere then. But they may have taken a file out
+  /// of it before, and the space has not heard of that: only the disk knows.
+  func forgetCopies(in folder: String) async throws {
+    let ids = try outbox.kept(in: folder).filter { try !mirror.isLive($0) && !outbox.isBehind($0) }
+    try await each(ids, world.place) { seen in
+      for (id, place) in seen where !Self.isOutside(place) { try outbox.forget(copy: id) }
     }
   }
   /// All of them that the list of the space can lead to.

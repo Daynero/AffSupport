@@ -85,6 +85,7 @@ final class Outbox {
         "create table if not exists pins(item text primary key, keep integer not null, at integer not null) without rowid")
       try database.run(Self.staysTable)
       try database.run(Self.roadsTable)
+      try database.run(Self.unsaidTable)
       try database.setVersion(Self.version)
     }
   }

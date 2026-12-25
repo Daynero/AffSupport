@@ -108,6 +108,13 @@ final class Mirror {
     }
   }
 
+  /// No row is newer than the cursor. Otherwise something before that row is missing, and may have erased another one.
+  var isWhole: Bool {
+    get throws {
+      try database.rows("select 1 from items where seq > ? limit 1", try cursor ?? 0) { _ in }.isEmpty
+    }
+  }
+
   /// The new list is the truth: a row that is not in it was erased. Only what is newer than the list stays.
   ///
   /// False when another process of Soty has a later one already: the cursor never goes back.

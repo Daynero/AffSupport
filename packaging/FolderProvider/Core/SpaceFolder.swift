@@ -280,7 +280,6 @@ final class SpaceFolder {
     }
     let isBegun = try outbox.created(template) != nil || outbox.intent(Outbox.creation(template)) != nil
     guard try edit.file != nil || isLeft || isBack || isBegun || isLeftBehind(edit.id) else {
-      if try notGone().contains(edit.id) { throw Trouble.waits }
       return .noSuchItem
     }
     let there = await edit.file == nil ? world.place(edit.id) : nil
@@ -303,7 +302,7 @@ final class SpaceFolder {
       // It may have lain in a folder that is in the trash still. Under the old number there is nothing any more, and
       // what was written last has gone with the new one.
       try outbox.catchesUp(edit.id)
-      try outbox.forget(copy: edit.id)
+      try forget(copy: edit.id)
     }
     return reply
   }
@@ -421,13 +420,14 @@ final class SpaceFolder {
       // With all that was written into it.
       if fromTrash || how == .erase {
         try self.outbox.catchesUp(id)
+        // First: once the folder is out of the trash, its files would pass for such as were left behind.
+        try await self.forgetCopies(in: id)
         // Out of the trash of this Mac too, should it have been there.
         try self.outbox.unbin(id)
-        try self.forgetCopies(in: id)
       }
       if fromTrash {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
-        try self.outbox.forget(copy: id)
+        try self.forget(copy: id)
         return .removed
       }
       _ = try await self.epoch()
@@ -445,13 +445,13 @@ final class SpaceFolder {
           try await self.keepLastCopies(of: id)
           return .item(thrown, fetch: false)
         }
-        try self.outbox.forget(copy: id)
+        try self.forget(copy: id)
         return .removed
       }
       if try row.state == .trashed || !self.mirror.isLive(id) {
         try self.outbox.forget(vanished: id)
         if how == .erase || row.state == .active && row.kind == .catalog {
-          try self.outbox.forget(copy: id)
+          try self.forget(copy: id)
           return .removed
         }
         // Its folder went, before it or after it: the space knows only of the folder, and here it lies by itself.
@@ -620,6 +620,16 @@ final class SpaceFolder {
       if try self.outbox.pins() != told { settled.isNews = true }
       return settled
     }
+  }
+  /// Neither do the folders have to wait any more that did so only for this file. Their numbers are past, nothing else
+  /// would name them, and they would lie there empty. The system is to ask.
+  private func forget(copy id: String) throws {
+    if try isLeftBehind(id) {
+      let folders = try road(id).dropFirst().prefix { try !mirror.isLive($0) }
+      for folder in folders { try outbox.leave(unsaid: folder) }
+      if !folders.isEmpty { try wakes(world.clock()) }
+    }
+    try outbox.forget(copy: id)
   }
   private func wakes(_ date: Date) throws {
     let at = date.timeIntervalSince1970
@@ -903,7 +913,7 @@ final class SpaceFolder {
     } catch let refusal as Refusal where refusal.verdict.step == .noSuchItem {
       try await journal.catchUp()
       // It stays in the trash of this Mac, though nobody can bring its content.
-      if try isInBin(id) { throw Trouble.waits }
+      if try isInBin(id) || notGone().contains(id) { throw Trouble.waits }
       throw Ending.gone
     }
   }
@@ -1128,6 +1138,8 @@ final class SpaceFolder {
     do {
       let reply: Reply
       do { reply = try await body() } catch Ending.gone { reply = try await lost() }
+      // The system would take the last copies away with it.
+      if reply == .noSuchItem, try notGone().contains(item) { throw Trouble.waits }
       try show(nil)
       switch reply {
       case .trouble, .excluded: break
