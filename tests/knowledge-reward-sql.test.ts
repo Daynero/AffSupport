@@ -176,7 +176,7 @@ describe('a video watched from start to end', () => {
   it('pays once for one clip in two places, and for one video with a new file', async () => {
     const user = await paidPerson();
     const clip = await video('launches');
-    const same = await video('files', clip.youtube_id);
+    const same = await video('members', clip.youtube_id);
     await watch(user, clip);
     expect((await open(user)).reward!.paid).toEqual(expect.arrayContaining([clip.id, same.id]));
     expect(await play(user, same, [0, 1], true)).toMatchObject({
@@ -199,7 +199,7 @@ describe('a video watched from start to end', () => {
     });
     // Removed and added again: a new row of the atlas, the same clip.
     await harness.root('delete from public.knowledge_videos where id = $1', [same.id]);
-    const again = await video('files', clip.youtube_id);
+    const again = await video('members', clip.youtube_id);
     expect((await play(user, again, [], true))!.reward!.given).toBe(0);
     expect(await bonus(user)).toBe(20);
   });
@@ -226,7 +226,7 @@ describe('who is paid', () => {
   it('says nothing of чарунки to a person without a tariff, and pays when they have one', async () => {
     const user = await person();
     const clip = await video();
-    const second = await video('files');
+    const second = await video('members');
     const done = await watch(user, clip);
     await watch(user, second);
     expect(done).toMatchObject({ watched: true, reward: null });
@@ -251,7 +251,7 @@ describe('who is paid', () => {
     )) as [{ id: string }];
     expect(await cells(member)).toBeNull();
     await harness.root(
-      `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'member')`,
+      `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'viewer')`,
       [team, member]
     );
     expect(await cells(member)).toBe(20);
@@ -296,9 +296,9 @@ describe('who is paid', () => {
            (select price_version from private.ai_settings where id), null, 0.001)`,
         [user, key, amount]
       );
-    await spend('launch_assistant:day', daily);
+    await spend('launch_assistant:day-0001', daily);
     expect(await balance()).toMatchObject({ daily: 0, bonus: 20 });
-    await spend('launch_assistant:bonus', 5);
+    await spend('launch_assistant:bonus-0001', 5);
     expect(await balance()).toMatchObject({ daily: 0, bonus: 15 });
     await harness.root(
       'update private.ai_credit_ledger set kyiv_day = kyiv_day - 1 where user_id = $1',

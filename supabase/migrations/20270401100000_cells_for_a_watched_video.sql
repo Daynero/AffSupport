@@ -163,6 +163,7 @@ declare
   v_to integer;
   v_left integer;
   v_wait integer;
+  v_given integer;
 begin
   if v_user is null then
     raise exception 'Authentication required' using errcode = '42501';
@@ -205,13 +206,15 @@ begin
   if v_view.finished_at is not null and (p_ended or v_view.finished_at = now()) then
     perform private.knowledge_watch(v_user, p_video, p_version);
   end if;
+  -- A statement of its own: the balance below is read as it is after the payment.
+  v_given := private.knowledge_reward_settle(v_user);
   return jsonb_build_object(
     'left', case when v_view.finished_at is null then v_left else 0 end,
     -- The wait is said only when it is the one thing missing.
     'wait', case when v_view.finished_at is null and v_view.reached_end and v_left = 0 then v_wait else 0 end,
     'watched', exists (select 1 from public.knowledge_video_progress g
       where g.user_id = v_user and g.video_id = p_video and g.video_version >= p_version),
-    'reward', private.knowledge_reward_json(v_user, private.knowledge_reward_settle(v_user)),
+    'reward', private.knowledge_reward_json(v_user, v_given),
     'state', case when v_view.finished_at is not null then public.knowledge_guide_state() end);
 end;
 $$;
