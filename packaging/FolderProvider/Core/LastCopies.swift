@@ -226,7 +226,6 @@ extension Outbox {
   func forget(copy item: String) throws {
     try setBase(of: item, to: nil)
     try leave(taken: item)
-    try forget(sought: item)
     try database.run("update stays set state = ?, body = null where item = ?", Stay.over.rawValue, item)
   }
 }

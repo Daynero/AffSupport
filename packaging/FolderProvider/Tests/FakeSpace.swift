@@ -289,9 +289,9 @@ final class FakeSpace: Transport {
     return .ok(answer([id], item: id))
   }
   private func update(_ body: Fields) -> FakeServer.Answer {
-    guard let id = body["id"] as? String, let row = rows[id], row["state"] as? String == "active", isLive(row) else {
-      return .refused(404, "GONE")
-    }
+    guard let id = body["id"] as? String, let row = rows[id], state(id) != "gone" else { return .refused(404, "GONE") }
+    // What lies in the trash, by itself or with a folder, changes neither its name nor its place.
+    guard isLive(row) else { return .ok(answer([], item: id)) }
     if let base = body["baseMetaV"] as? Int, base != row["metaV"] as? Int {
       return .refused(409, "VERSION_CHANGED", ["item": row])
     }
@@ -373,11 +373,13 @@ final class FakeSpace: Transport {
     let ids =
       body["ids"] as? [String] ?? thrown.filter { $0.value.group == group && state($0.key) == "trashed" }.keys.sorted()
     let there = ids.filter { state($0) == "trashed" || state($0) == "active" }
+    // Also what went there with its folder, and with it all that is in it.
+    let isBack = Dictionary(uniqueKeysWithValues: there.map { ($0, !isLive(rows[$0]!)) })
     if there.isEmpty { return .refused(404, "GONE") }
     if isFull { return .refused(409, "QUOTA", ["need": 5, "free": 0]) }
     for id in there where !isFolder(rows[id]!["parentId"]) { rows[id]!["parentId"] = "root" }
     let refused = ids.filter { !there.contains($0) }.map { ["id": $0, "error": "GONE"] as Fields }
-    let back = there.filter { state($0) == "trashed" }
+    let back = there.filter { isBack[$0]! }
     return .ok(answer(write(back, ["state": "active"]), item: there.first, ["refused": refused]))
   }
 

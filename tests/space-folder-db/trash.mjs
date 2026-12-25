@@ -1246,6 +1246,43 @@ async function returnProofs() {
     }
   });
 
+  // On the Mac the person drags a part of a folder out of the trash and leaves the rest there.
+  await proof('BACK-INSIDE', 'a folder taken out of one in the trash comes back with its files', {
+    old: { functions: { [BACK]: swap('and x.folder_trash_root = coming.root', 'and false') } },
+    check: async () => {
+      const s = await space();
+      const f = await folder(s, 'F');
+      const e = await folder(s, 'E', f);
+      const deep = await folder(s, 'deep', e);
+      const [a, , c, early] = [
+        await file(s, 'a.txt', f),
+        await file(s, 'b.txt', f),
+        await file(s, 'c.txt', deep),
+        await file(s, 'early.txt', e)
+      ];
+      const clip = await video(s, 'clip.mp4', e);
+      await transcript(s, 'clip.txt', clip, e);
+      const other = await folder(s, 'G');
+      const computer = await on(s);
+      for (const ids of [[early], [f]]) await throwAway(computer, ids);
+      for (const [id, left] of [
+        [e, 'F, a.txt, b.txt, early.txt'],
+        [a, 'F, b.txt, early.txt']
+      ]) {
+        const back = await bringBack(computer, { ids: [id] });
+        if (back.status !== 200) return `the answer: ${word(back, computer)}`;
+        if (back.item?.id !== id) return `the answer is about ${back.item?.id}`;
+        if ((await thrown(s)) !== left) return `in the trash: ${await thrown(s)}, not ${left}`;
+        const moved = await updateItem(computer.mounted, id, { parent: other });
+        if (moved.kind !== 'ok') return `it does not go on into its new folder: ${said(moved)}`;
+      }
+      const files = await filesOf(s);
+      if (files.get(c).parent !== deep) return 'a file came back outside its folder';
+      if (files.get(a).parent !== other) return 'the file is not in its new folder';
+      return mirrors(s);
+    }
+  });
+
   await proof(
     'BACK-SPACE',
     'a gesture can be taken back after the space itself was deleted and has come back',

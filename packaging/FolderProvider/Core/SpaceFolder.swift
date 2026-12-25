@@ -240,7 +240,8 @@ final class SpaceFolder {
           try await self.journal.catchUp()
           row = try self.mirror.item(row.id) ?? row
         }
-        if row.state == .trashed {
+        // Also what the person takes out of a folder that lies in the trash: by itself it was never thrown away.
+        if try row.state == .trashed || !self.mirror.isLive(row.id) {
           isBack = true
           row = try await self.restore(row)
         }
@@ -1273,6 +1274,11 @@ final class SpaceFolder {
       // Under the old number there is nothing any more, and nobody is to look for it.
       try outbox.catchesUp(id)
       try outbox.forget(copy: id)
+    case (.gone?, nil) where intent.route == .folder:
+      // It was made, nobody heard of it, and somebody has erased it since. Asked again under the same number, the space
+      // would say so for a month, and what lies in the folder here would wait as long.
+      try outbox.close(intent.key)
+      throw Trouble.unreachable
     default: throw Trouble.unreachable
     }
     if let content, row.contentV == content.id { try outbox.setBase(of: row.id, to: content.id) }
