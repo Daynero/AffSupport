@@ -14,6 +14,7 @@ import {
   edited,
   historyOf,
   redone,
+  rewritten,
   settled,
   undone,
   type MontageHistory
@@ -41,6 +42,8 @@ export interface MontageHandle extends MontageModel {
   editAll(change: (doc: MontageDoc, index: number) => MontageDoc, live?: boolean): void;
   /** Ends a live `editAll`, and leaves alone what the person is dragging or typing. */
   settleAll(): void;
+  /** The files behind the documents changed: every step of the history, and no step of its own. */
+  rewrite(change: (doc: MontageDoc) => MontageDoc): void;
   /** Every document (`kept`) as it is now: what is typed or dragged at the moment is in them. */
   snapshot(): MontageDoc[];
 }
@@ -173,6 +176,18 @@ export function useMontage(input: {
         const dragged = !going && ref.current.histories.some(entry => entry.anchor !== null);
         going = Boolean(live) && !dragged;
         changeTogether((history, at) => edited(history, doc => make(doc, at), live));
+      },
+      rewrite: (make: (doc: MontageDoc) => MontageDoc) => {
+        const made = new Map<MontageDoc, MontageDoc>();
+        const of = (doc: MontageDoc) => {
+          const next = made.get(doc) ?? make(doc);
+          made.set(doc, next);
+          // A step several variations took together stays one.
+          const shared = together.get(doc);
+          if (shared) together.set(next, shared);
+          return next;
+        };
+        change(history => rewritten(history, of));
       },
       snapshot: () => ref.current.histories.map(history => history.now)
     };

@@ -29,6 +29,7 @@ import {
 import { Film, type LucideIcon } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Tabs } from '../../components/ui/index';
+import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../../team/TeamContext';
 import { useFacts, useFactsOf, useTile } from '../media/hooks';
@@ -41,7 +42,14 @@ import { Timeline, type TimelineProps } from '../timeline/Timeline';
 import type { CaptionFocus, CaptionListProps } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
 import { createClipDrag } from './clipDrag';
-import { filesOf, insertClipOf, previewSourceOf, type MontageContext } from './document';
+import {
+  filesOf,
+  insertClipOf,
+  layFiles,
+  previewSourceOf,
+  type MontageContext
+} from './document';
+import { FILE_DRAG_CLIP, FILE_DRAG_KEY, useFileDrop } from './fileDrop';
 import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
@@ -50,10 +58,11 @@ import type {
   ClipThemes,
   MontageDoc,
   MontagePlayer,
-  MontageSelection,
-  SpaceMedia
+  MontageSelection
 } from './types';
+import { UploadNote } from './UploadNote';
 import { useEditing } from './useEditing';
+import type { OutsideVideos } from './useOutsideVideos';
 import type { MontageHandle } from './useMontage';
 
 /** The picture's shape until the video's own is known: most of them are for a phone. */
@@ -127,7 +136,10 @@ export interface MontageEditorProps {
   /** Something of the tool's is open over the editor: the keys are not the timeline's then. */
   covered: boolean;
   montage: MontageHandle;
-  media: SpaceMedia;
+  /** Its library, with the videos brought from this computer in it. */
+  outside: OutsideVideos;
+  /** A video let go where the main one is chosen: on the empty picture, or its window. */
+  onMainFiles(files: File[]): void;
   video: MainVideo;
   pool: ClipPool;
   /** The gap kept between the hook's end and the first insert. */
@@ -172,7 +184,8 @@ export function MontageEditor({
   place,
   covered,
   montage,
-  media,
+  outside,
+  onMainFiles,
   video,
   pool,
   hookGapMs,
@@ -187,7 +200,9 @@ export function MontageEditor({
   onKeep
 }: MontageEditorProps) {
   const { t } = useI18n();
+  const { push } = useToasts();
   const { revision } = useTeam();
+  const { media, saved: savedDocs } = outside;
   const { doc, docs, kept: all, index, live } = montage;
   const { key: mainKey, heard, burned, doubts } = video;
   const finished = burned !== undefined;
@@ -223,11 +238,13 @@ export function MontageEditor({
       )
         return;
       kept.current = { docs: all, index };
-      onKeep({ docs: all, index, facts });
+      const docs = savedDocs(all);
+      const known = filesOf(mainKey, docs).flatMap(key => media.facts(key) ?? []);
+      onKeep({ docs, index, facts: known });
     };
     if (live) unkept.current = keep;
     else keep();
-  }, [all, index, live, facts, onKeep]);
+  }, [all, index, live, facts, onKeep, savedDocs, media, mainKey]);
   // A line still being typed when the screen closes is kept too (a layout effect: it ends
   // before the project's session does).
   useLayoutEffect(() => () => unkept.current?.(), []);
@@ -338,12 +355,19 @@ export function MontageEditor({
   }, [tab]);
   const [clipDrag] = useState(createClipDrag);
 
-  const clips = useMemo<readonly ClipFacts[]>(() => {
+  const own = useMemo(() => {
+    const picked = new Set([...pool.clips, ...pool.hooks].map(entry => entry.key));
+    return outside.clips
+      .filter(entry => !picked.has(entry.key))
+      .map(entry => ({ ...entry, folder: t('launchCreativeComputer') }));
+  }, [outside.clips, pool.clips, pool.hooks, t]);
+  const pooled = useMemo<readonly ClipFacts[]>(() => {
     if (selection !== 'hook') return pool.clips;
     const own = pool.hooks.map(entry => ({ ...entry, folder: pool.hooksTitle }));
     const seen = new Set(own.map(entry => entry.key));
     return [...own, ...pool.clips.filter(entry => !seen.has(entry.key))];
   }, [pool.clips, pool.hooks, pool.hooksTitle, selection]);
+  const clips = useMemo(() => [...own, ...pooled], [own, pooled]);
   const used = useMemo(() => new Set(filesOf(null, [doc])), [doc]);
   const inUse =
     (typeof selection === 'number'
@@ -355,6 +379,79 @@ export function MontageEditor({
     const clip = clips.find(entry => entry.key === key);
     if (clip) editing.put(insertClipOf(clip));
   };
+
+  // ------------------------------------------------------------ videos from the computer
+
+  // Reading a file takes a moment: what it is laid into is what stands there by then.
+  const latest = useRef({ montage, context, editing });
+  latest.current = { montage, context, editing };
+  const takeFiles = useCallback(
+    async (files: readonly File[], over: 'hook' | number | null, atMs: number) => {
+      const read = await outside.read(files);
+      if (!read.length) return;
+      const now = latest.current;
+      const before = now.montage.doc;
+      const { doc: next, target, laid, refused } = layFiles(
+        before,
+        read.map(insertClipOf),
+        over,
+        atMs,
+        now.context
+      );
+      if (target !== null) {
+        now.montage.edit(() => next);
+        now.editing.select(target, next);
+      }
+      const kept = new Set(laid.map(clip => clip.key));
+      for (const clip of read)
+        if (kept.has(clip.key))
+          outside.keep(clip, before, file => void takeFiles([file], over, atMs));
+        else outside.forget(clip);
+      const short = refused.find(({ why }) => why === 'short');
+      if (short)
+        push({
+          tone: 'warning',
+          text: t('montageFileShort', {
+            length: (short.clip.durationMs / 1000).toFixed(1),
+            need: (short.needMs / 1000).toFixed(1)
+          })
+        });
+      if (refused.some(({ why }) => why === 'room'))
+        push({ tone: 'info', text: t('montageNoRoom') });
+    },
+    [outside, push, t]
+  );
+  /** Where a press on a clip's tile would put it. */
+  const takeHere = (files: readonly File[]) => {
+    const atMs = player?.now() ?? 0;
+    const under = doc.placements.find(item => atMs >= item.startMs && atMs < item.endMs);
+    const over =
+      typeof selection === 'number' || selection === 'hook'
+        ? selection
+        : (under?.slotIndex ?? null);
+    void takeFiles(files, over, atMs);
+  };
+  const heldFiles = useRef<File[]>([]);
+  useFileDrop({
+    inside: strip,
+    drag: clipDrag,
+    active: shown,
+    covered,
+    ready: mainKey !== null && totalMs > 0,
+    onHeld: files => {
+      heldFiles.current = files;
+    },
+    onBlocked: () => push({ tone: 'info', text: t('montageNoRoom') }),
+    onPanel: files => {
+      setTab('clips');
+      takeHere(files);
+    },
+    onMain: onMainFiles
+  });
+  const uploading = useCallback(
+    () => outside.waits(montage.docs) ?? outside.bringing(),
+    [outside, montage.docs]
+  );
 
   // ------------------------------------------------------------ the screen
 
@@ -419,6 +516,7 @@ export function MontageEditor({
                 themes={pool.themes}
                 empty={pool.empty}
                 onPick={pick}
+                onFiles={takeHere}
                 drag={clipDrag}
               />
               {panel.foot}
@@ -428,7 +526,10 @@ export function MontageEditor({
       }
       stage={
         !mainKey ? (
-          <div className="montage-canvas">{start}</div>
+          <div className="montage-canvas">
+            {start}
+            <UploadNote library={media} percent={uploading} />
+          </div>
         ) : (
           player && (
             <>
@@ -450,6 +551,7 @@ export function MontageEditor({
                   ratio={width && height ? width / height : USUAL_RATIO}
                   nameOf={key => media.facts(key)?.name ?? ''}
                 />
+                <UploadNote library={media} percent={uploading} />
               </Preview>
               <Transport
                 clock={player}
@@ -517,10 +619,14 @@ export function MontageEditor({
               duplicate: editing.duplicate,
               replace: target => (target === 'music' ? onPickMusic?.() : setTab('clips')),
               clipOf: key => {
-                const clip = [...pool.clips, ...pool.hooks].find(entry => entry.key === key);
+                if (key === FILE_DRAG_KEY) return FILE_DRAG_CLIP;
+                const clip = [...own, ...pool.clips, ...pool.hooks].find(entry => entry.key === key);
                 return clip ? insertClipOf(clip) : null;
               },
-              dropClip: editing.drop,
+              dropClip: (clip, over, atMs) =>
+                clip.key === FILE_DRAG_KEY
+                  ? void takeFiles(heldFiles.current, over, atMs)
+                  : editing.drop(clip, over, atMs),
               addMusic: onPickMusic
             }}
             clipDrag={clipDrag}
