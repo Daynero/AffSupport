@@ -8565,7 +8565,7 @@
   },
   {
     "rule": "The system hears that the connection is there again",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "    await ease(domain, core, state)\n",
@@ -8576,7 +8576,7 @@
   },
   {
     "rule": "a break that is over is told of once",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "try? core.board.change { if $0.easeAt == easeAt { $0.easeAt = nil } }",
@@ -8609,7 +8609,7 @@
   },
   {
     "rule": "the app asks after a break that only the extension has met",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "if one.askAt == nil, state.connection == .offline || state.connection == .hold {",
@@ -8620,7 +8620,7 @@
   },
   {
     "rule": "while the connection is broken the system is left alone",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "guard state.connection == .good, let easeAt = state.easeAt",
@@ -8646,7 +8646,7 @@
   },
   {
     "rule": "there is a pause between two times the system hears of the connection",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "guard quiet >= one.easing else { return }",
@@ -8657,7 +8657,7 @@
   },
   {
     "rule": "the pause grows with every break",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "min(2 * one.easing, Self.easing.last)",
@@ -8668,7 +8668,7 @@
   },
   {
     "rule": "the pause has an end",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "min(2 * one.easing, Self.easing.last)",
@@ -8679,7 +8679,7 @@
   },
   {
     "rule": "after a long silence the pause is short again",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "quiet > 2 * Self.easing.last ? Self.easing.first :",
@@ -8861,7 +8861,7 @@
   },
   {
     "rule": "what the system did not hear is said once more",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "      try? core.board.change { $0.easeAt = min($0.easeAt ?? easeAt, easeAt) }\n",
@@ -8874,7 +8874,7 @@
   },
   {
     "rule": "the system hears of a time when it has come",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": ", now.timeIntervalSince1970 >= easeAt,",
@@ -8979,7 +8979,7 @@
   },
   {
     "rule": "the time of another file survives the signal",
-    "file": "FolderKeeper.swift",
+    "file": "App/FolderKeeper.swift",
     "edits": [
       {
         "find": "    try? core.board.change { if $0.easeAt == easeAt { $0.easeAt = nil } }\n    guard await mac.resolved(domain, .offline) else {\n",
