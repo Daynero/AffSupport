@@ -46,7 +46,8 @@ const en = {
   knowledgePlaceSpaceHistoryPath: 'Space → Space menu → Space history',
   knowledgePlaceSpaceHistorySummary: 'Who did what, and when. The owner and administrators see it.',
   knowledgePlaceTariffPath: 'Space → Space menu → Settings',
-  knowledgePlaceTariffSummary:
+  knowledgePlaceTariffSummary: 'The space’s plan, its last day and the seats.',
+  knowledgePlaceTariffSummaryWithCells:
     'The space’s plan, its last day and the seats. Cells pay for AI work: translation, auto inserts.',
   knowledgePlaceLandingEditorPath: 'Studio → Landing editor',
   knowledgePlaceLandingEditorSummary:
@@ -178,7 +179,8 @@ const uk: Record<keyof typeof en, string> = {
   knowledgePlaceSpaceHistorySummary:
     'Хто, що й коли зробив. Історію бачать власник і адміністратори.',
   knowledgePlaceTariffPath: 'Простір → меню «Простір» → Налаштування',
-  knowledgePlaceTariffSummary:
+  knowledgePlaceTariffSummary: 'План простору, його останній день і місця для людей.',
+  knowledgePlaceTariffSummaryWithCells:
     'План простору, його останній день і місця для людей. Чарунки йдуть на роботу ШІ: переклад, авто-вставки.',
   knowledgePlaceLandingEditorPath: 'Студія → Редактор лендінгів',
   knowledgePlaceLandingEditorSummary:

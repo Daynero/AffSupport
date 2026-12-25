@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { useCellsKnown } from '../credits/access';
 import { translate, useI18n, type Language, type TranslationKey } from '../i18n';
 
 /**
@@ -18,7 +19,8 @@ const en = {
   knowledgePlacePower: 'Power',
   knowledgePlaceSpaceStorage: 'Space storage',
   knowledgePlaceSpaceHistory: 'Space history',
-  knowledgePlaceTariff: 'Plan and cells',
+  knowledgePlaceTariff: 'Plan',
+  knowledgePlaceTariffWithCells: 'Plan and cells',
   knowledgePlaceLandingEditor: 'Landing editor',
   knowledgePlaceLandingOptimizer: 'Landing Optimizer',
   knowledgePlaceLandingPreview: 'Landing Preview',
@@ -60,7 +62,8 @@ const uk: Record<keyof typeof en, string> = {
   knowledgePlacePower: 'Потужність',
   knowledgePlaceSpaceStorage: 'Пам’ять простору',
   knowledgePlaceSpaceHistory: 'Історія простору',
-  knowledgePlaceTariff: 'Тариф і чарунки',
+  knowledgePlaceTariff: 'Тариф',
+  knowledgePlaceTariffWithCells: 'Тариф і чарунки',
   knowledgePlaceLandingEditor: 'Редактор лендінгів',
   knowledgePlaceLandingOptimizer: 'Оптимізатор лендінгів',
   knowledgePlaceLandingPreview: 'Перегляд лендінгів',
@@ -96,21 +99,26 @@ export const knowledgeNames = { en, uk };
 
 type Values = Record<string, string | number>;
 
-/** `t` of the site, which also knows the words given here. */
+/**
+ * `t` of the site, which also knows the words given here. A word that names чарунки has the key
+ * `…WithCells` beside the plain one, and is read only by a person who is shown them.
+ */
 export function useWords<Key extends string>(
   words: Record<Language, Record<Key, string>>
 ): { t: (key: Key | TranslationKey, values?: Values) => string; language: Language } {
   const { language } = useI18n();
+  const cells = useCellsKnown();
   const t = useCallback(
     (key: Key | TranslationKey, values: Values = {}) => {
-      const own = (words[language] as Partial<Record<string, string>>)[key];
+      const table: Partial<Record<string, string>> = words[language];
+      const own = (cells ? table[`${key}WithCells`] : undefined) ?? table[key];
       if (own === undefined) return translate(language, key as TranslationKey, values);
       return Object.entries(values).reduce(
         (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
         own
       );
     },
-    [language, words]
+    [language, words, cells]
   );
   return { t, language };
 }
