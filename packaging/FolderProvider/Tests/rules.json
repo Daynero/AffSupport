@@ -3310,17 +3310,6 @@
     "tests": ["«put back» brings back what had gone before the question too"]
   },
   {
-    "rule": "What is back is no longer in the trash of this Mac",
-    "file": "SpaceFolder.swift",
-    "edits": [
-      {
-        "find": "      try outbox.unbin(backIn: mirror)\n",
-        "replace": ""
-      }
-    ],
-    "tests": ["«put back» brings back what had gone before the question too"]
-  },
-  {
     "rule": "What was brought back in Soty leaves the trash of this Mac before the next change",
     "file": "Journal.swift",
     "edits": [
@@ -8548,7 +8537,7 @@
     "tests": ["a new list of the space takes nothing out of the trash of this Mac"]
   },
   {
-    "rule": "a file the list names no more is not taken for one the space has",
+    "rule": "What became the last copy during the look is not let go",
     "file": "LastCopies.swift",
     "edits": [
       {
@@ -8556,7 +8545,7 @@
         "replace": "for id in over {"
       }
     ],
-    "tests": ["a new list of the space takes nothing out of the trash of this Mac"]
+    "tests": ["what the space refuses while the disk is looked at stays kept"]
   },
   {
     "rule": "what is kept in the trash is in the working set",
@@ -10882,7 +10871,7 @@
     "tests": ["a file nobody has found is not said to be gone before its folder has a new number"]
   },
   {
-    "rule": "What Soty has erased in a folder that stays is looked for when that leaves the trash of this Mac",
+    "rule": "A file is looked for at once when a folder that stays leaves the trash of this Mac",
     "file": "SpaceFolder.swift",
     "edits": [
       {
@@ -10890,7 +10879,9 @@
         "replace": ""
       }
     ],
-    "tests": ["a file that Soty has erased before its folder is looked for when that comes back"]
+    "tests": [
+      "what was not found for hours in the trash is looked for at once when its folder is back"
+    ]
   },
   {
     "rule": "The search ends also when no process lives until then",
@@ -11244,7 +11235,7 @@
     "edits": [
       {
         "find": "for id in try outbox.sought() where try road(id).contains(where: former.contains) {",
-        "replace": "for id in try downloaded(in: former) {"
+        "replace": "for id in try outbox.sought() where try mirror.way(id).contains(where: former.contains) {"
       }
     ],
     "tests": ["a file nobody finds is known to lie in its folder also after a new list"]

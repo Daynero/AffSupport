@@ -2520,9 +2520,11 @@ private func vanishTests() {
       try await desk.throwAway(first)
       desk.space.erase(first)
       try await desk.hear()
+      desk.clock.sleep(7200)
       let again = try await desk.edit(first, name: "d", parent: "root", isFromTrash: true, isFolder: true)
       try check(try shown(again).id != first)
-      for pause in isOften ? [11, 90_000] : [3601, 3601, 3601] {
+      // As soon as each look is due, and then so late that the Mac may have slept.
+      for pause in [11, 21, 41, isOften ? 90_000 : 3601] {
         desk.clock.sleep(TimeInterval(pause))
         _ = try await desk.folder.changes(since: since, words)
       }
@@ -3183,18 +3185,55 @@ private func vanishTests() {
       try same(desk.tree(), ["/g"], what)
     }
   }
+  test("what was not found for hours in the trash is looked for at once when its folder is back") { _ in
+    let words = Phrases("en")
+    let desk = try await Desk(try Place(), [row("d", "folder")] + files(2, in: "d") + files(9, prefix: "h"))
+    for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    try await desk.throwAway("d")
+    let since = try desk.folder.anchor()!.text
+    for id in ids(0..<2) { desk.space.erase(id) }
+    for _ in 0..<12 {
+      _ = try await desk.folder.changes(since: since, words)
+      desk.clock.sleep(3601)
+    }
+    _ = try await desk.folder.changes(since: since, words)
+    try desk.putBack(["d": "d"], ["f0": "d", "f1": "d"])
+    try same(try await desk.comesBack("d").id, "d")
+    desk.clock.sleep(11)
+    _ = try await desk.folder.changes(since: since, words)
+    try same(try desk.folder.owed(), Set(ids(0..<2)), "the pause of the time in the trash goes on")
+  }
+  test("what the space refuses while the disk is looked at stays kept") { _ in
+    let words = Phrases("en")
+    let desk = try await Desk(
+      try Place(), [row("d", "folder"), row("e", "folder"), row("f0", in: "d"), row("f1", in: "e")] + files(9, prefix: "h"))
+    for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    desk.live["f0"] = try desk.lies("f0", "f0", in: ".Trash")
+    for id in ["d", "e"] { try await desk.throwAway(id) }
+    let since = try desk.folder.anchor()!.text
+    _ = try await desk.folder.changes(since: since, words)
+    try same(try desk.folder.outbox.stay(of: "f0")?.stay, .kept)
+    // The space has it again, so nobody needs to hold it. The other one is not found, and that takes a while.
+    desk.space.change("d", ["state": "active"])
+    let outbox = desk.folder.outbox
+    desk.seeks = { id in if id == "f1" { try? outbox.fallsBehind("f0") } }
+    desk.clock.sleep(3601)
+    _ = try await desk.folder.changes(since: since, words)
+    try same(try outbox.isBehind("f0"), true, "nobody has looked for the other one")
+    try same(try outbox.stay(of: "f0")?.stay, .kept, "the last copy is let go")
+  }
   test("a folder that two calls bring back at once is not taken for one of somebody else") { _ in
     let desk = try await awayDesk()
     try desk.putBackAll()
     let looks = OSAllocatedUnfairLock(initialState: 0)
     desk.seeks = { id in
-      // Each of the two looks where the folder is, and whoever makes it does so once more: the first waits for the second
-      // each time. A second maker would hear of what the first has just made.
+      // Each of the two looks twice where the folder is, and whoever makes it does so once more: the first waits for the
+      // second each time. A second maker would hear of what the first has just made.
       guard id == "d" else { return }
       let look = looks.withLock { $0 += 1; return $0 }
-      if look == 1 || look == 3 {
+      if [1, 3, 5].contains(look) {
         for _ in 0..<1000 where looks.withLock({ $0 }) <= look { try? await Task.sleep(nanoseconds: 1_000_000) }
-      } else if look == 4 {
+      } else if look == 6 {
         for _ in 0..<2000 where !desk.tree().contains("/d") { try? await Task.sleep(nanoseconds: 1_000_000) }
       }
     }

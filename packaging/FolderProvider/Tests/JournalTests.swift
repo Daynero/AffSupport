@@ -40,20 +40,20 @@ func journalTests() {
   }
   test("a file that came back leaves the trash of this Mac, however it is erased after it") { _ in
     // On the next page, in a signal, in the answer to a change of this computer, and in a new list that lacks it. Or the
-    // process ended between the list and the trash, which are two files.
+    // process ended between the list and the trash, which are two files, and then come the news or a new list.
     let erased = changesPage([gone("a", seq: 12)], prev: 11, seq: 12)
-    for way in 0..<5 {
+    for way in 0..<6 {
       let place = try Place()
       let mirror = try place.mirror([row("a", state: "trashed"), row("b", state: "trashed")])
       let outbox = try place.outbox()
       for id in ["a", "b"] { try outbox.bin(try mirror.item(id)!, as: id) }
       var answers: [FakeServer.Answer] = [.ok(changesPage([row("a", seq: 11)], prev: 10, seq: 11, more: way == 0))]
       if way == 0 { answers.append(.ok(erased)) }
-      if way == 4 {
-        answers = [.ok(erased)]
+      if way >= 4 {
+        answers = way == 4 ? [.ok(erased)] : []
         try check(try mirror.apply(epoch: epoch, prev: 10, seq: 11, items: rows([row("a", seq: 11)])) == .applied)
       }
-      if way == 3 {
+      if way == 3 || way == 5 {
         answers += [
           .refused(410, "CURSOR_EXPIRED", ["epoch": epoch]),
           .ok(listPage([row("b", seq: 1, state: "trashed")], cursor: 50)), .ok(changesPage([], prev: 50, seq: 50))

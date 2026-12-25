@@ -962,7 +962,6 @@ final class SpaceFolder {
       for (id, files) in one.files ?? [:] {
         if try mirror.item(id)?.state == .trashed { left += files }
       }
-      try outbox.unbin(backIn: mirror)
       let until = one.at + Self.trash
       try board.change { state in
         state.left.removeAll { $0.group == one.group }
