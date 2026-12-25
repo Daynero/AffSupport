@@ -1,9 +1,14 @@
 # Rollback notes
 
+## 20270328110000 — content that comes back to a folder needs room
+
+Run the body of `public.service_space_folder_upload(…)` from 20270320140000 again.
+
 ## 20270328100000 — erased bytes wait a week
 
 Run the bodies of `private.space_purge_due_at(text)` and `private.space_object_refs_released()` from
-20261226380000 again. What already waits keeps its week; to erase it now:
+20261226380000 again. The bodies of `private.space_object_revive(uuid)` (20261226150000) and
+`public.service_admit_space_upload(uuid, jsonb)` (20270324100000) need not go back with them. What already waits keeps its week; to erase it now:
 `update public.space_object_purges set due_at = now() where state = 'due' and reason in ('trash_emptied', 'trash_expired');`
 
 ## 20270327100000 — an abandoned creation frees its video

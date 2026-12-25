@@ -4,6 +4,8 @@ import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db
 /**
  * What the trash gives up is erased from storage a week later (20270328100000), on the real
  * migration chain and through the functions the space itself calls.
+ *
+ * Marked [guard]: true before the migration too, and has to stay so. Every other test fails without it.
  */
 
 const OWNER = '27032810-0000-4000-8000-000000000001';
@@ -17,7 +19,7 @@ let made = 0;
 const one = async <T>(sql: string, params: unknown[] = []) =>
   (await db.root<{ v: T }>(sql, params))[0]!.v;
 
-const admit = (content: string, bytes: number) =>
+const admit = (content: string, bytes: number, video = false) =>
   one<{ kind: string; uploadId?: string }>(
     'select public.service_admit_space_upload($1,$2::jsonb) as v',
     [
@@ -25,20 +27,20 @@ const admit = (content: string, bytes: number) =>
       JSON.stringify({
         teamId: team,
         parentMaterialId: root,
-        name: `File ${++made}.png`,
-        contentType: 'image/png',
+        name: `File ${++made}.${video ? 'mp4' : 'png'}`,
+        contentType: video ? 'video/mp4' : 'image/png',
         bytes: String(bytes),
         contentId: content,
         ingress: 'explorer',
         idempotencyKey: `erased-key-${String(made).padStart(8, '0')}`,
-        category: 'image',
+        category: video ? 'video' : 'image',
         classificationSource: 'mime',
-        fileExtension: 'png'
+        fileExtension: video ? 'mp4' : 'png'
       })
     ]
   );
-const upload = async (content: string, bytes: number) => {
-  const { uploadId } = await admit(content, bytes);
+const upload = async (content: string, bytes: number, video = false) => {
+  const { uploadId } = await admit(content, bytes, video);
   await db.root('select public.service_attach_space_upload($1,$2,$3)', [
     uploadId,
     OWNER,
@@ -82,6 +84,19 @@ const waits = async () =>
       [team]
     )
   ).map(row => row.w);
+/** The pictures of a file and what waits for them, and what the page says about its own picture. */
+const pictures = (content: string) =>
+  db.root<{ variant: string; state: string; days: number | null }>(
+    `select o.variant,o.state,round(extract(epoch from q.due_at-now())/86400)::integer as days
+       from public.space_objects o left join public.space_object_purges q on q.object_id=o.id
+      where o.team_id=$1 and o.content_id=$2 and o.kind='derivative' and o.state<>'purged' order by 1`,
+    [team, content]
+  );
+const picture = (id: string) =>
+  one<string>(
+    "select provider_thumbnail_state||coalesce(':'||provider_thumbnail_reason,'') as v from public.team_materials where id=$1",
+    [id]
+  );
 const passes = (time: string) =>
   db.root(
     "update public.space_object_purges set due_at=due_at-$2::interval,next_attempt_at=next_attempt_at-$2::interval where team_id=$1 and state='due'",
@@ -132,7 +147,7 @@ describe('a file erased from the trash of a space', () => {
     expect((await claimed()).map(item => item.key)).toEqual([`t/${team}/o/${content}`]);
   });
 
-  it('frees its room in the plan at once', async () => {
+  it('frees its room in the plan at once [guard]', async () => {
     const id = await upload(content, SPACE - 100);
     expect(await used()).toBe(String(SPACE - 100));
     expect((await admit('b'.repeat(64), 500)).kind).toBe('quota');
@@ -153,7 +168,124 @@ describe('a file erased from the trash of a space', () => {
     expect(await claimed()).toEqual([]);
   });
 
-  it('is sent anew once its bytes are gone', async () => {
+  it('comes back with its pictures, and goes with them', async () => {
+    const id = await upload(content, 500, true);
+    const object = await one<string>(
+      'select space_object_id as v from public.team_materials where id=$1',
+      [id]
+    );
+    // An agent has made them and has told the codec: its job is done and is never opened again.
+    await db.root('select private.space_put_derivatives($1,$2::jsonb)', [
+      object,
+      JSON.stringify(
+        ['sprite', 'tile'].map(variant => ({
+          variant,
+          contentType: 'image/webp',
+          bytes: 900,
+          width: 200,
+          height: 100
+        }))
+      )
+    ]);
+    await db.root("update public.space_objects set codec='h264',fps=30 where id=$1", [object]);
+    await db.root(
+      "update public.space_derivative_jobs set state='ready',claim_id=null,lease_hash=null,lease_until=null where object_id=$1",
+      [object]
+    );
+    await db.root('select private.space_object_preview_sync($1)', [object]);
+    expect(await picture(id)).toBe('ready');
+
+    await erase(id);
+    await passes('3 days');
+    expect((await pictures(content)).map(item => item.days)).toEqual([4, 4]);
+    const back = await one<{ materialId: string }>(
+      'select public.service_admit_space_upload($1,$2::jsonb) as v',
+      [
+        OWNER,
+        JSON.stringify({
+          teamId: team,
+          parentMaterialId: root,
+          name: 'Back.mp4',
+          contentType: 'video/mp4',
+          bytes: '500',
+          contentId: content,
+          ingress: 'explorer',
+          idempotencyKey: `erased-back-${String(++made).padStart(8, '0')}`,
+          category: 'video',
+          classificationSource: 'mime',
+          fileExtension: 'mp4'
+        })
+      ]
+    );
+    expect(await picture(back.materialId)).toBe('ready');
+    expect(await pictures(content)).toEqual([
+      { variant: 'sprite', state: 'committed', days: null },
+      { variant: 'tile', state: 'committed', days: null }
+    ]);
+
+    await erase(back.materialId);
+    expect((await pictures(content)).map(item => item.days)).toEqual([7, 7]);
+    await passes('8 days');
+    expect((await claimed()).map(item => item.key).sort()).toEqual([
+      `t/${team}/d/${content}/1/sprite`,
+      `t/${team}/d/${content}/1/tile`,
+      `t/${team}/o/${content}`
+    ]);
+  });
+
+  it('needs room in the plan when it comes back', async () => {
+    const other = 'b'.repeat(64);
+    await erase(await upload(content, SPACE - 100));
+    const id = await upload(other, 500);
+    expect(await admit(content, SPACE - 100)).toMatchObject({
+      kind: 'quota',
+      needBytes: String(SPACE - 100),
+      freeBytes: String(SPACE - 500)
+    });
+    expect(await state(content)).toBe('purge_pending');
+    expect(await waits()).toEqual(['trash_emptied 168']);
+    expect(await used()).toBe('500');
+    await erase(id);
+    expect((await admit(content, SPACE - 100)).kind).toBe('exists');
+    expect(await used()).toBe(String(SPACE - 100));
+  });
+
+  it('is not an orphan to the daily look at storage while it waits [guard]', async () => {
+    await erase(await upload(content, 500));
+    await passes('3 days');
+    await db.root('delete from public.space_storage_reconciliations');
+    await db.root('select public.service_start_space_reconciliations()');
+    const run = await one<{ reconciliationId: string; fence: number }>(
+      "select public.service_claim_space_reconciliation('erased-worker') as v"
+    );
+    const old = new Date(Date.now() - 5 * 24 * 3600_000).toISOString();
+    const page = await one<{ orphans: unknown[]; missing: number }>(
+      'select public.service_space_reconcile_page($1,$2,$3::jsonb,0,true) as v',
+      [
+        run.reconciliationId,
+        run.fence,
+        JSON.stringify([{ key: `t/${team}/o/${content}`, etag: 'e', lastModified: old }])
+      ]
+    );
+    expect(page).toMatchObject({ orphans: [], missing: 0 });
+  });
+
+  it('is not given by its public link any more', async () => {
+    const id = await upload(content, 500);
+    const [link] = await db.asUser<{ token: string }>(
+      OWNER,
+      'select public.space_share_link_get_or_create($1,$2) as token',
+      [team, id]
+    );
+    const opened = () =>
+      db.root('select state from public.service_space_share_open($1)', [link!.token]);
+    expect(await opened()).toHaveLength(1);
+    await erase(id);
+    expect(await waits()).toContain('trash_emptied 168');
+    expect(await opened()).toEqual([]);
+  });
+
+  it('is sent anew once its bytes are gone [guard]', async () => {
     await erase(await upload(content, 500));
     await passes('8 days');
     const [item] = await claimed();
@@ -181,7 +313,7 @@ describe('a file erased from the trash of a space', () => {
   });
 });
 
-it('every other reason keeps its time', async () => {
+it('every other reason keeps its time [guard]', async () => {
   const hours = (reason: string) =>
     one<number>(
       'select round(extract(epoch from private.space_purge_due_at($1)-now())/3600)::integer as v',
@@ -192,7 +324,7 @@ it('every other reason keeps its time', async () => {
   expect(await hours('orphan')).toBe(24);
 });
 
-it('a deleted space does not wait for the week of its files', async () => {
+it('a deleted space does not wait for the week of its files [guard]', async () => {
   await erase(await upload('c'.repeat(64), 500));
   await removeSpace();
   expect(

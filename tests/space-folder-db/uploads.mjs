@@ -572,6 +572,39 @@ export async function uploadProofs() {
     }
   });
 
+  await proof('UP-RETURN-ROOM', 'a file that comes back after it was erased needs room too', {
+    old: {
+      functions: {
+        [START]: swap("if o.id is null or o.state <> 'committed' then", 'if o.id is null then')
+      }
+    },
+    check: async () => {
+      const s = await space();
+      await capacity(s, 50 * MIB);
+      const computer = await on(s);
+      const [erased, other] = [await content(40 * MIB), await content(30 * MIB)];
+      const first = await computer.save(erased);
+      await trash(s, first.item.id);
+      await purge(s, first.item.id);
+      const second = await computer.save(other);
+      if (word(second) !== 'ok') return `its room is not free: ${word(second, computer)}`;
+      // Its bytes still lie in storage, out of the plan. The folder gives it back.
+      const request = { op: uuid(), name: 'Back.txt' };
+      const full = await computer.start(erased, request);
+      if (word(full) !== 'QUOTA') return `a full space took it back: ${word(full, computer)}`;
+      if (full.need !== 40 * MIB || full.free !== 20 * MIB)
+        return `needed ${full.need}, free ${full.free}`;
+      await trash(s, second.item.id);
+      await purge(s, second.item.id);
+      const sent = computer.r2.uploads.size;
+      const back = await computer.start(erased, request);
+      if (word(back) !== 'ok' || !back.done)
+        return `there is room and its bytes are here: ${word(back, computer)}`;
+      if (computer.r2.uploads.size !== sent) return 'its bytes were asked for again';
+      return (await leftovers(s, computer.r2)) ?? mirrors(s);
+    }
+  });
+
   await expectation(
     'UP-CHECKSUM',
     'what came is not what was declared: nothing in Soty, and the same request goes on',
