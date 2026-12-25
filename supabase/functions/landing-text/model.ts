@@ -2,6 +2,7 @@ import '../_shared/deno-type-dependencies.ts';
 // @deno-types="../../../packages/shared/dist/landing-editor/ask.d.ts"
 import {
   landingUniqueTexts,
+  nameCases,
   type LandingAnalyzeAsk,
   type LandingAsk,
   type LandingAskBlock,
@@ -92,23 +93,6 @@ const DATA_RULE =
 
 const CASE_NAMES =
   'n nominative, g genitive, d dative, a accusative, i instrumental, v vocative (the name as the person is called: "Ганно, дякую!")';
-
-/** Names do not change their written form by case here: only the nominative is asked and kept. */
-const CASELESS = new Set(
-  'ar bn ca da en es fa fil fr gl he hi id it ja ko lo km ms my nb nl nn no pt sv sw th tl ur vi zh'.split(
-    ' '
-  )
-);
-
-/** Names keep one form here too, except when the person is called by it: "Иване, благодаря!". */
-const VOCATIVE_ONLY = new Set(['bg', 'mk']);
-
-/** The cases a name is written differently in. */
-export function nameCases(language: string): readonly LandingCase[] {
-  const plain = language.split('-')[0]!;
-  if (CASELESS.has(plain)) return ['n'];
-  return VOCATIVE_ONLY.has(plain) ? ['n', 'v'] : LANDING_CASES;
-}
 
 /** What the model is told where it is not to give every case; '' where it is. */
 function onlyCases(language: string): string {

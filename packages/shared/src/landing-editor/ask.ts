@@ -1,5 +1,6 @@
 import { TRANSLATION_UNITS_PER_MINUTE } from '../team/transcript-translation.js';
 import {
+  blockLanguage,
   blockTemplate,
   sourceLanguage,
   type LandingAnalysis,
@@ -8,13 +9,16 @@ import {
 } from './edits.js';
 import { isLandingLanguage } from './project.js';
 import {
+  LANDING_CASES,
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_BLOCKS,
   LANDING_MAX_LANGUAGES,
   LANDING_MAX_VALUE_CHARS,
   LANDING_UNKNOWN_LANGUAGE,
   type LandingBlock,
-  type LandingEditState
+  type LandingCase,
+  type LandingEditState,
+  type LandingForms
 } from './types.js';
 import { isLandingId } from './view.js';
 
@@ -237,7 +241,7 @@ export function landingLanguagesFull(state: LandingEditState): boolean {
 
 /**
  * The parts of a translation still to be made: blocks already translated, or written in that
- * language by the person, are left out. Names without their forms are a part of their own.
+ * language by the person, are left out. A name that lacks its forms alone is `landingFormsAsk`'s.
  */
 export function landingTranslateAsks(
   state: LandingEditState,
@@ -291,7 +295,6 @@ export function landingTranslateAsks(
     (names.person !== null && !person.forms[to]?.n) ||
     (names.product !== null && !product.forms[to]?.n);
   const wantsForms = formless || !groups.size;
-  if (!parts.length && begun && formless) parts.push([]);
   return parts.map((part, index) => ({
     action: 'translate',
     from,
@@ -302,15 +305,107 @@ export function landingTranslateAsks(
   }));
 }
 
+/** Names do not change their written form by case here: only the nominative is asked and kept. */
+const CASELESS = new Set(
+  'ar bn ca da en es fa fil fr gl he hi id it ja ko lo km ms my nb nl nn no pt sv sw th tl ur vi zh'.split(
+    ' '
+  )
+);
+/** Names keep one form here too, except when the person is called by it: "Иване, благодаря!". */
+const VOCATIVE_ONLY = new Set(['bg', 'mk']);
+
+/** The cases a name is written differently in. */
+export function nameCases(language: string): readonly LandingCase[] {
+  const plain = language.split('-')[0]!;
+  if (CASELESS.has(plain)) return ['n'];
+  return VOCATIVE_ONLY.has(plain) ? ['n', 'v'] : LANDING_CASES;
+}
+
+/** The scripts whose code for a language is not the name Unicode gives the letters. */
+const LETTERS: Record<string, string> = {
+  Hans: '\\p{Script=Han}',
+  Hant: '\\p{Script=Han}',
+  Jpan: '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]',
+  Kore: '[\\p{Script=Hangul}\\p{Script=Han}]'
+};
+
+/** Whether the name is in letters this language is not written in; false where it cannot be told. */
+function inOtherLetters(name: string, language: string): boolean {
+  if (!/\p{L}/u.test(name)) return false;
+  try {
+    const { script } = new Intl.Locale(language).maximize();
+    if (!script) return false;
+    return !new RegExp(LETTERS[script] ?? `\\p{Script=${script}}`, 'u').test(name);
+  } catch {
+    return false;
+  }
+}
+
+/** A name in the text in a case of its own; an escaped brace is no token. */
+const NAME_IN_CASE = /\\[\\<{]|\{([PpD])\.([gdaiv])\^?\}/gu;
+
+/** Whether the landing's text in this language has the name in a case other than the nominative. */
+function standsInCase(
+  state: LandingEditState,
+  blocks: readonly LandingBlock[],
+  language: string,
+  key: 'person' | 'product'
+): boolean {
+  const cases: readonly string[] = nameCases(language);
+  if (cases.length < 2) return false;
+  return blocks.some(
+    block =>
+      blockLanguage(state, block, language) === language &&
+      [...blockTemplate(state, block, language).matchAll(NAME_IN_CASE)].some(
+        ([, name, form]) =>
+          name !== undefined && (name === 'D') === (key === 'product') && cases.includes(form!)
+      )
+  );
+}
+
+/**
+ * The languages a name cannot be put into as it is typed: its text there has the name in a case,
+ * or is written in other letters. Everywhere else the AI would only give the same word back, so
+ * nothing is asked and nothing is paid. A brand in Latin letters stays as it is in every language.
+ */
+export function landingFormsLeft(
+  state: LandingEditState,
+  blocks: readonly LandingBlock[],
+  key: 'person' | 'product'
+): string[] {
+  const { value, forms } = state.entities[key];
+  if (!value || (key === 'product' && /\p{Script=Latin}/u.test(value))) return [];
+  return [...new Set([sourceLanguage(state), ...state.languages])].filter(
+    language =>
+      isTarget(language) &&
+      !forms[language] &&
+      (inOtherLetters(value, language) || standsInCase(state, blocks, language, key))
+  );
+}
+
+/**
+ * Another name at once, before anything is asked. Letters of another script typed over a language
+ * were meant so: there the name stands as it is typed.
+ */
+export function landingTypedForms(typedIn: string, value: string): Record<string, LandingForms> {
+  return isTarget(typedIn) && inOtherLetters(value, typedIn) ? { [typedIn]: { n: value } } : {};
+}
+
+/** The one question about the forms a new name still lacks; null when it needs none. */
 export function landingFormsAsk(
   state: LandingEditState,
-  names: { person?: string; product?: string }
+  blocks: readonly LandingBlock[],
+  key: 'person' | 'product'
 ): LandingFormsAsk | null {
-  const languages = [...new Set([sourceLanguage(state), ...state.languages])].filter(isTarget);
-  const person = names.person?.trim() || null;
-  const product = names.product?.trim() || null;
-  if (!languages.length || (!person && !product)) return null;
-  return { action: 'forms', languages: languages.slice(0, LANDING_MAX_LANGUAGES), person, product };
+  const languages = landingFormsLeft(state, blocks, key).slice(0, LANDING_MAX_LANGUAGES);
+  if (!languages.length) return null;
+  const { value } = state.entities[key];
+  return {
+    action: 'forms',
+    languages,
+    person: key === 'person' ? value : null,
+    product: key === 'product' ? value : null
+  };
 }
 
 const LANGUAGES_PER_CREDIT = 3;

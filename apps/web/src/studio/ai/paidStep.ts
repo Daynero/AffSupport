@@ -53,8 +53,11 @@ export async function paidJobKey(job: PaidJob, salt = ''): Promise<string> {
   return `job_${hex.join('').slice(0, 40)}`;
 }
 
-/** Runs a job on the server, or is given the result it has kept of it. */
-export async function askPaid(job: PaidJob, salt = ''): Promise<PaidAnswer> {
+/**
+ * Runs a job on the server, or is given the result it has kept of it. `signal` ends the waiting
+ * alone: the server may still finish the job, and the same press again is then given its result.
+ */
+export async function askPaid(job: PaidJob, salt = '', signal?: AbortSignal): Promise<PaidAnswer> {
   return invokeTeamFunction(
     job.fn,
     {
@@ -64,7 +67,8 @@ export async function askPaid(job: PaidJob, salt = ''): Promise<PaidAnswer> {
       expectedPrice: job.price,
       priceVersion: AI_PRICE_VERSION
     },
-    isPaidAnswer
+    isPaidAnswer,
+    signal ? { signal } : {}
   );
 }
 

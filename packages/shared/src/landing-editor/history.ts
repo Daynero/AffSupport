@@ -30,6 +30,24 @@ export function commit(
   };
 }
 
+/**
+ * Something found out about what the steps already say, such as the case forms of a name put in
+ * before: every step that has it learns it, and none is added.
+ */
+export function amend(
+  history: LandingHistory,
+  edit: (state: LandingEditState) => LandingEditState
+): LandingHistory {
+  const present = edit(history.present);
+  const past = history.past.map(edit);
+  const future = history.future.map(edit);
+  const same =
+    present === history.present &&
+    past.every((state, index) => state === history.past[index]) &&
+    future.every((state, index) => state === history.future[index]);
+  return same ? history : { ...history, past, present, future };
+}
+
 /** The next change starts a step of its own, even in the same group. */
 export function endGroup(history: LandingHistory): LandingHistory {
   return history.group === null ? history : { ...history, group: null };
