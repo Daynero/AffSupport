@@ -292,6 +292,7 @@ describe('the editor of auto inserts', () => {
         {
           id: 'money',
           auto: false,
+          autoNew: true,
           autoLeft: 9,
           editable: true,
           themes: [THEME],
@@ -405,6 +406,7 @@ describe('the editor of auto inserts', () => {
   const LOOKED = {
     id: 'money',
     auto: true,
+    autoNew: false,
     autoLeft: 0,
     editable: true,
     themes: [],
@@ -433,8 +435,11 @@ describe('the editor of auto inserts', () => {
     expect(screen.queryByText('Variations')).toBeNull();
     expect(document.body.querySelector('.montage-clip.is-place')).toBeNull();
     // Nor is there anything of the looks at the clips: no switch, no price, no question asked.
-    expect(mocks.sights).not.toHaveBeenCalled();
-    expect(screen.queryByText(/New clips|without a press|\bcells?\b|credits?/iu)).toBeNull();
+    const nothingOfLooks = () => {
+      expect(mocks.sights).not.toHaveBeenCalled();
+      expect(screen.queryByText(/New clips|without a press|\bcells?\b|credits?/iu)).toBeNull();
+    };
+    nothingOfLooks();
     const exporting = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
     expect(exporting().disabled).toBe(true);
     await user.click(
@@ -446,6 +451,8 @@ describe('the editor of auto inserts', () => {
     expect(
       screen.queryByRole('button', { name: /^(?:Compose|Find inserts|To the words|Add a var)/u })
     ).toBeNull();
+    // The folder was read by now, for the clips to lay by hand.
+    nothingOfLooks();
   }, 30_000);
 
   it('leaves for the list of montages from the bar', async () => {

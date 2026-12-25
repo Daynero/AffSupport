@@ -195,6 +195,7 @@ describe('what is known of a folder', () => {
         {
           id: 'f1',
           auto: true,
+          autoNew: false,
           autoLeft: 9,
           editable: true,
           themes: [{ id: 't1', name: 'Море', family: '', about: 'waves' }],

@@ -21,8 +21,8 @@ export const CLIP_LOOKS_VERSION = 1;
 export const CLIP_LOOKS_BATCH = 9;
 export const CLIP_SORT_BATCH = 30;
 /**
- * The most new clips of a folder looked at in a day without a press. The database counts them
- * (20270325100000); this is the number the page says.
+ * The most new clips of a folder looked at in a day without a press, for the чарунки that many cost
+ * at once. The database counts both (20270325100000); this is the number the page says.
  */
 export const CLIP_LOOKS_AUTO_DAILY = 9;
 /** A folder with fewer clips is one pool already. */
@@ -325,6 +325,8 @@ export interface FolderSights {
   id: string;
   /** What is added to it is looked at by itself, and this person pays for it. */
   auto: boolean;
+  /** This person has not chosen yet: the first press turns `auto` on. */
+  autoNew: boolean;
   /** How many more clips may be looked at by themselves today. */
   autoLeft: number;
   /** This person may have it looked at, and put its clips into other themes. */
@@ -340,6 +342,7 @@ export function parseClipSights(value: unknown): FolderSights[] | null {
   return rowsOf(folders).map(row => ({
     id: String(row.id),
     auto: row.auto === true,
+    autoNew: row.autoNew === true,
     autoLeft: typeof row.autoLeft === 'number' && row.autoLeft > 0 ? row.autoLeft : 0,
     editable: row.editable === true,
     themes: rowsOf(row.themes).map(theme => ({

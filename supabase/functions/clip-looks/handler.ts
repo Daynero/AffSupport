@@ -68,6 +68,8 @@ const NAME_LESS_TAKES_MS = 35_000;
 /** A function answers within 150 s: after this no more is asked, and the page calls again. */
 const SORT_ASK_UNTIL_MS = 75_000;
 const NAME_ASK_UNTIL_MS = 45_000;
+/** One sorting call: with the time it may begin at, still within the function's. */
+const SORT_TAKES_MS = 55_000;
 
 const JOB_KEY = /^[A-Za-z0-9_-]{8,100}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -158,7 +160,7 @@ interface Looked {
   contentId: string;
   /** Null: the model would not say what is in it. */
   look: ClipLook | null;
-  /** The model could not read the picture: the clip itself was not refused. */
+  /** The model never saw the picture: the clip itself was not refused. */
   unread?: true;
 }
 
@@ -377,11 +379,12 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
             const untaken = new Map<string, boolean>();
             const looks = await lookAt(sprites, ask, untaken);
             // All of them turned back is a fault of the request or of the account, unless the
-            // pictures are named: a clip that is refused is never asked about again.
+            // pictures are named. A clip turned back at the door is not one the model refused: the
+            // account may have run dry between two calls.
             if (untaken.size === sprites.length && [...untaken.values()].includes(false))
               throw new ModelFailure();
             const told = looks.map(entry =>
-              untaken.get(entry.contentId) ? { ...entry, unread: true as const } : entry
+              untaken.has(entry.contentId) ? { ...entry, unread: true as const } : entry
             );
             return { ok: true, value: { looks: told } };
           } catch (error) {
@@ -515,8 +518,11 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
     return Array.isArray(kept) ? kept.length : themes.length;
   };
 
+  /** How many themes were named, and whether some of the clips were not shown for it. */
   const name = async (of: readonly Clip[]) => {
+    let shown = 0;
     const askFor = async (size: number, takes: number) => {
+      shown = size;
       const answer = await ask(
         {
           effort: 'high',
@@ -539,7 +545,7 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
     });
     themes.push(...named);
     if (named.length) await keep(named, []);
-    return named.length;
+    return { named: named.length, some: of.length > shown };
   };
 
   /**
@@ -559,13 +565,16 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
         }
         const part = of.slice(next, (next += CLIP_SORT_BATCH));
         try {
-          const answer = await ask({
-            effort: 'low',
-            system: CLIP_SORT_SYSTEM,
-            user: clipSortUserMessage({ themes: into, looks: part.map(clip => clip.look) }),
-            schema: CLIP_SORT_SCHEMA as unknown as Record<string, unknown>,
-            maxTokens: CLIP_SORT_MAX_TOKENS
-          });
+          const answer = await ask(
+            {
+              effort: 'low',
+              system: CLIP_SORT_SYSTEM,
+              user: clipSortUserMessage({ themes: into, looks: part.map(clip => clip.look) }),
+              schema: CLIP_SORT_SCHEMA as unknown as Record<string, unknown>,
+              maxTokens: CLIP_SORT_MAX_TOKENS
+            },
+            AbortSignal.timeout(SORT_TAKES_MS)
+          );
           const placed: [Clip, string][] = [];
           parseClipSort(answer, part.length, into.length).forEach((theme, index) => {
             const clip = part[index]!;
@@ -589,16 +598,21 @@ async function sort(job: Extract<ClipLooksJob, { op: 'sort' }>, deps: ClipLooksD
   let loose: readonly Clip[] = [];
   try {
     if (!themes.length) {
-      if (clips.length >= CLIP_THEMES_MIN_CLIPS) await name(clips);
+      const some = clips.length >= CLIP_THEMES_MIN_CLIPS && (await name(clips)).some;
       const none = themes.length ? await sortInto(fresh) : fresh;
       // Themes named from some of the clips may miss what is in the others: they are asked again.
-      if (themes.length && none.length && clips.length > CLIP_THEMES_SAMPLE) more = true;
+      if (themes.length && none.length && some) more = true;
       if (!more) loose = none;
     } else {
       let none = await sortInto(fresh);
       if (!more && none.length >= 2 && themes.length < CLIP_THEMES_MAX) {
         if (!timeLeft(NAME_ASK_UNTIL_MS)) more = true;
-        else if (await name(none)) none = await sortInto(none);
+        else {
+          const { named, some } = await name(none);
+          if (named) none = await sortInto(none);
+          // Each round names new themes or is the last one.
+          if (named && some && none.length) more = true;
+        }
       }
       if (!more) loose = none;
     }

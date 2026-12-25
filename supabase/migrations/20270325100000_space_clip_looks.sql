@@ -198,13 +198,21 @@ language sql stable security definer set search_path = '' as $$
       and b.sprite_id = newest.id and b.until > now());
 $$;
 
--- How many more clips of a folder may be looked at today without a press, for one person.
+-- How many more clips of a folder may be looked at today without a press, for one person: nine, and
+-- three чарунки at most. A чарунка is three clips of one job, so clips that come one by one would
+-- otherwise cost three times what the switch says.
 create function private.space_clip_auto_left(p_team uuid, p_folder uuid, p_user uuid)
 returns integer
 language sql stable security definer set search_path = '' as $$
-  select greatest(0, 9 - count(*))::integer from private.space_clip_auto_looks a
-  where a.team_id = p_team and a.folder_id = p_folder and a.user_id = p_user
-    and a.day = private.kyiv_today();
+  select greatest(0, least(
+    9 - coalesce(sum(job.clips), 0),
+    3 * (3 - coalesce(sum(ceil(job.clips / 3.0)), 0))))::integer
+  from (
+    select count(*) as clips from private.space_clip_auto_looks a
+    where a.team_id = p_team and a.folder_id = p_folder and a.user_id = p_user
+      and a.day = private.kyiv_today()
+    group by a.holder
+  ) as job;
 $$;
 
 -- The door of the service functions: the person may edit, and the folder is a live one.
@@ -252,6 +260,10 @@ begin
         select 1 from private.space_clip_auto a
         where a.team_id = p_team and a.folder_id = asked.id
           and a.user_id = auth.uid() and a.is_on),
+      -- Nothing was chosen yet: the first press turns it on, and the page says so beside it.
+      'autoNew', not exists (
+        select 1 from private.space_clip_auto a
+        where a.team_id = p_team and a.folder_id = asked.id and a.user_id = auth.uid()),
       'autoLeft', private.space_clip_auto_left(p_team, asked.id, auth.uid()),
       'editable', v_editable,
       'themes', private.space_clip_theme_list(p_team, asked.id),
@@ -452,10 +464,18 @@ end;
 $$;
 
 -- The job ended with nothing kept and nothing paid: its clips are free for anybody, and are not
--- counted as looked at by themselves.
+-- counted as looked at by themselves. Two tabs may ask with one key: while the other still runs, or
+-- has paid and is about to keep the looks, they stay held.
 create function public.service_space_clip_looks_release(p_user uuid, p_team uuid, p_job text)
 returns void
-language sql volatile security definer set search_path = '' as $$
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if exists (
+    select 1 from private.ai_jobs j
+    where j.op_key = 'clip_looks:' || p_job and j.user_id = p_user and j.state <> 'failed'
+  ) then
+    return;
+  end if;
   delete from private.space_clip_auto_looks a
   where a.team_id = p_team and a.user_id = p_user and a.holder = p_user::text || ':' || p_job
     -- What this job has kept before is paid for, is not held any more, and stays counted.
@@ -464,6 +484,7 @@ language sql volatile security definer set search_path = '' as $$
       where h.team_id = p_team and h.content_id = a.content_id and h.holder = a.holder);
   delete from private.space_clip_looking h
   where h.team_id = p_team and h.holder = p_user::text || ':' || p_job;
+end;
 $$;
 
 -- The sprites that could not be read, of the clips a job holds. Nothing is known of the clips and

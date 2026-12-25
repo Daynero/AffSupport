@@ -312,7 +312,9 @@ describe('clip-looks: look', () => {
     const one = model(request => (pictures(request).includes(3) ? turned : described(request)));
     const w = world({ waiting: [1, 2, 3, 4] }, one.client);
     await look([1, 2, 3, 4], w.deps);
-    expect(saved(w)).toEqual(['clip 1', 'clip 2', null, 'clip 4']);
+    expect(saved(w)).toEqual(['clip 1', 'clip 2', 'clip 4']);
+    // It was turned back at the door, not refused: asked about again another day.
+    expect(blind(w)).toEqual(['sprite-3']);
 
     const all = world({ waiting: [1, 2] }, model(() => turned).client);
     await expect(look([1, 2], all.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
@@ -444,6 +446,17 @@ describe('clip-looks: sort', () => {
     expect(calls.filter(isNaming).map(of)).toEqual([300, 100]);
     expect(placed(w).themes).toEqual(['A', 'B']);
     expect(w.sent('service_ai_credit_debit')).toHaveLength(0);
+  });
+
+  it('does not leave out what the fewer clips did not show', async () => {
+    const clips = Array.from({ length: 200 }, (_, n) => seen(n + 1));
+    const { client } = model(request => {
+      if (!isNaming(request)) return sorting(request, clip => (clip === 2 ? -1 : 0));
+      return request.user.match(/clip \d+/gu)!.length > 100 ? new Error('timeout') : naming('A');
+    });
+    const w = world({ claim: claim([], clips) }, client);
+    await expect(sort(w.deps)).resolves.toMatchObject({ sorted: 199, state: 'more' });
+    expect(placed(w).clips[2]).toBeUndefined();
   });
 
   it('asks nothing of a folder with too few clips', async () => {

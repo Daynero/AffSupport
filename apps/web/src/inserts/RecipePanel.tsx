@@ -430,7 +430,7 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
   const withheld = useAiWithheld();
   const box = useRef<HTMLDivElement>(null);
   const cells = useCellsVisible();
-  const { waiting, today, unsorted, price, missing, rest, auto, progress, error } = sights;
+  const { waiting, today, unsorted, price, missing, rest, auto, turnsOn, progress, error } = sights;
   const kind = withheld
     ? null
     : progress
@@ -447,7 +447,11 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
   // Not the clips done so far: the line counts them by itself.
   const shows =
     kind &&
-    JSON.stringify([kind, error, kind === 'offer' && [price, missing, today < waiting, rest]]);
+    JSON.stringify([
+      kind,
+      error,
+      kind === 'offer' && [price, missing, today < waiting, rest, turnsOn]
+    ]);
   const change = () => {
     rememberPlaces(root.current, '.montage-section, .montage-section > *');
     if (shows === null) leaveCopy(box.current, 'is-leaving');
@@ -512,6 +516,11 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
               {t('insertsLookRest', {
                 price: t(creditsCountKey(language, rest), { count: rest })
               })}
+            </p>
+          )}
+          {kind === 'offer' && turnsOn && (
+            <p className="montage-muted">
+              {t('insertsAutoBegins', { count: CLIP_LOOKS_AUTO_DAILY })}
             </p>
           )}
           {error && !progress && (

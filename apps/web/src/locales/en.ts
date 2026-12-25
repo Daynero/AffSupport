@@ -6456,6 +6456,8 @@ export const en = {
   insertsAuto: 'New clips without a press',
   insertsAutoPrice: 'up to {price} a day',
   insertsAutoHint: 'New clips of each folder a day: up to {count}. More only with the button.',
+  insertsAutoBegins:
+    'After this, new clips of these folders are looked at by themselves: up to {count} a day. You can turn it off.',
   insertsAutoNoCells: 'You are out of cells. New clips are waiting.',
   insertsLookHeld:
     'Somebody else is having some of these clips looked at. Try again in a few minutes.',

@@ -207,6 +207,7 @@ describe('clip looks and themes', () => {
     expect(folder).toMatchObject({
       id: FOLDER,
       auto: false,
+      autoNew: true,
       autoLeft: 9,
       editable: false,
       themes: []
@@ -290,7 +291,8 @@ describe('clip looks and themes', () => {
       db.root(
         `insert into public.space_objects(team_id, kind, content_id, byte_size, content_type,
                                           r2_key, derivative_of, recipe_version, variant)
-         values ($1::uuid, 'derivative', $2, 300, 'image/webp', 't/new-sprite', $3, 3, 'sprite')`,
+         values ($1::uuid, 'derivative', $2::text, 300, 'image/webp',
+                 't/' || $1::text || '/d/' || $2::text || '/3/sprite', $3::uuid, 3, 'sprite')`,
         [team, hex('1'), obj(1)]
       )
     );
@@ -444,17 +446,17 @@ describe('clips looked at without a press', () => {
       await db.root(
         `with file as (
            insert into public.space_objects(team_id, content_id, byte_size, content_type, r2_key)
-           select $1::uuid, c, 1000, 'video/mp4', 'many/' || c from unnest($2::text[]) as c
+           select $1::uuid, c, 1000, 'video/mp4', 't/' || $1::text || '/o/' || c from unnest($2::text[]) as c
            returning id, content_id
          ), sprite as (
            insert into public.space_objects(team_id, kind, content_id, byte_size, content_type,
                                             r2_key, derivative_of, recipe_version, variant)
            select $1::uuid, 'derivative', content_id, 100, 'image/webp',
-                  'many/' || content_id || '/sprite', id, 1, 'sprite' from file
+                  't/' || $1::text || '/d/' || content_id || '/1/sprite', id, 1, 'sprite' from file
          )
          insert into public.team_materials(team_id, parent_folder_id, name, kind, category,
                                            mime_type, space_object_id)
-         select $1::uuid, $3::text, content_id, 'file', 'video', 'video/mp4', id from file`,
+         select $1::uuid, $3::uuid, content_id, 'file', 'video', 'video/mp4', id from file`,
         [team, all, MANY]
       );
     });
@@ -481,19 +483,32 @@ describe('clips looked at without a press', () => {
     await release('auto-2');
     expect(await left()).toBe(3);
     await save(1, [{ contentId: all[0], look: LOOK }]);
-    await release('auto-1');
-    expect(await left()).toBe(8);
+    // The other tab with the same key has paid, and is about to keep the rest.
+    await service("service_ai_job_claim($1::uuid, 'clip_looks', 'clip_looks:auto-1-0000', 2)", [
+      OWNER
+    ]);
+    await db.root(
+      "update private.space_clip_looking set holder = holder || '-0000' where holder like '%:auto-1'"
+    );
+    await db.root(
+      "update private.space_clip_auto_looks set holder = holder || '-0000' where holder like '%:auto-1'"
+    );
+    await release('auto-1-0000');
+    expect(await left()).toBe(3);
+    await service('service_ai_job_fail($1::uuid, $2)', [OWNER, 'clip_looks:auto-1-0000']);
+    await release('auto-1-0000');
+    expect(await left()).toBe(6);
   });
 
   it('are none of what was pressed for', async () => {
     expect(await given(all.slice(1, 10), 'press-1', { folder: MANY })).toHaveLength(9);
-    expect(await left()).toBe(8);
+    expect(await left()).toBe(6);
     await release('press-1');
-    expect(await left()).toBe(8);
+    expect(await left()).toBe(6);
   });
 
   it('begin anew the next day', async () => {
-    expect(await given(all.slice(1, 10), 'auto-4')).toHaveLength(8);
+    expect(await given(all.slice(1, 10), 'auto-4')).toHaveLength(6);
     expect(await left()).toBe(0);
     await db.root('update private.space_clip_auto_looks set day = day - 1');
     await db.root('delete from private.space_clip_looking');
@@ -504,8 +519,20 @@ describe('clips looked at without a press', () => {
 
   it('do not spend the day on a picture that cannot be read', async () => {
     const held = (await batch(OWNER, all.slice(10, 19), 'auto-5', alone)).clips;
-    await blind('auto-5', [held[0]!.spriteId]);
-    expect(await left()).toBe(1);
+    await blind(
+      'auto-5',
+      held.slice(0, 3).map(clip => clip.spriteId)
+    );
+    expect(await left()).toBe(3);
+  });
+
+  it('cost what nine at once cost, even when they come one by one', async () => {
+    await db.root('delete from private.space_clip_auto_looks');
+    await db.root('delete from private.space_clip_looking');
+    const got: number[] = [];
+    for (const [at, one] of all.slice(1, 6).entries())
+      got.push((await given([one], `single-${at}`)).length);
+    expect(got).toEqual([1, 1, 1, 0, 0]);
   });
 });
 

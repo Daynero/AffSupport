@@ -6426,6 +6426,8 @@ export const uk: Record<keyof typeof en, string> = {
   insertsAuto: 'Нові кліпи без натискання',
   insertsAutoPrice: 'до {price} на день',
   insertsAutoHint: 'Нових кліпів кожної теки за день: до {count}. Більше лише кнопкою.',
+  insertsAutoBegins:
+    'Після натискання нові кліпи цих тек розглядатимуться самі: до {count} на день. Це можна вимкнути.',
   insertsAutoNoCells: 'Чарунки скінчились. Нові кліпи чекають.',
   insertsLookHeld: 'Частину кліпів саме розглядає хтось інший. Спробуйте за кілька хвилин.',
   insertsSortBusy: 'Цю теку саме розкладають. Спробуйте за кілька хвилин.',

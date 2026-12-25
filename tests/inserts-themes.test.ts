@@ -133,6 +133,7 @@ describe('the clips that were read, in their themes', () => {
   const sights: FolderSights = {
     id: 'f',
     auto: true,
+    autoNew: false,
     autoLeft: 9,
     editable: true,
     themes: [

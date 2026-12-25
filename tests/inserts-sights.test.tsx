@@ -81,17 +81,28 @@ const looks = () => mocks.invoke.mock.calls.map(call => call[1] as Asked);
 
 beforeEach(() => {
   primeCellsVisible(true);
-  folder = { id: 'f', auto: false, autoLeft: 9, editable: true, themes: [], clips: [] };
+  folder = {
+    id: 'f',
+    auto: false,
+    autoNew: true,
+    autoLeft: 9,
+    editable: true,
+    themes: [],
+    clips: []
+  };
   mocks.available = 1000;
   chosen = null;
   mocks.auto.mockImplementation(async (_team: string, _ids: string[], on: boolean) => {
     folder.auto = chosen = on;
+    folder.autoNew = false;
   });
   mocks.read.mockImplementation(async () => [structuredClone(folder)]);
   mocks.invoke.mockImplementation(async (_fn: string, body: Asked) => {
     let given = body.contentIds;
-    if (body.pressed) folder.auto = chosen ?? true;
-    else {
+    if (body.pressed) {
+      folder.auto = chosen ?? true;
+      folder.autoNew = false;
+    } else {
       given = folder.auto ? given.slice(0, folder.autoLeft) : [];
       folder.autoLeft -= given.length;
     }
@@ -132,7 +143,12 @@ describe('the clips looked at', () => {
   it('wait for the press, with the price of every batch on it', async () => {
     folder.clips = Array.from({ length: 20 }, (_, n) => clip(n));
     const view = await open();
-    expect(view.result.current).toMatchObject({ waiting: 20, price: 7, begun: false });
+    expect(view.result.current).toMatchObject({
+      waiting: 20,
+      price: 7,
+      begun: false,
+      turnsOn: true
+    });
     expect(mocks.invoke).not.toHaveBeenCalled();
 
     act(() => view.result.current.look());
@@ -162,7 +178,12 @@ describe('the clips looked at', () => {
     await waitFor(() => expect(view.result.current.waiting).toBe(31));
     await quiet(view);
     expect(looks().map(({ contentIds }) => contentIds.length)).toEqual([9]);
-    expect(view.result.current).toMatchObject({ price: 11, error: null, auto: true });
+    expect(view.result.current).toMatchObject({
+      price: 11,
+      error: null,
+      auto: true,
+      turnsOn: false
+    });
 
     // The folder is read again with more in it: the day's nine are gone.
     folder.clips.push(clip(50), clip(51));
@@ -240,7 +261,7 @@ describe('the clips looked at', () => {
     await quiet(view);
     expect(looks().map(({ pressed }) => pressed)).toEqual([false]);
 
-    mocks.auto.mockRejectedValueOnce(new TeamApiError('NETWORK_FAILED', true));
+    mocks.auto.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
     await act(async () => view.result.current.setAuto(false));
     // Not kept by the space, so not shown as if it were.
     expect(view.result.current.auto).toBe(true);
@@ -309,6 +330,29 @@ describe('the clips looked at', () => {
     await quiet(view);
     expect(view.result.current.waiting).toBe(0);
     expect(looks()).toHaveLength(7);
+  });
+
+  it('go on when turned on again before what was stopped has ended', async () => {
+    folder.auto = true;
+    folder.autoNew = false;
+    folder.clips = [clip(1), clip(2)];
+    const answer = mocks.invoke.getMockImplementation()!;
+    let letGo = () => {};
+    const held = new Promise<void>(resolve => (letGo = resolve));
+    // The first answer takes one of the two only.
+    mocks.invoke.mockImplementationOnce(async (fn: string, body: Asked) => {
+      await held;
+      return answer(fn, { ...body, contentIds: body.contentIds.slice(0, 1) });
+    });
+    const view = await open();
+    await waitFor(() => expect(looks()).toHaveLength(1));
+    act(() => view.result.current.stop());
+    await act(async () => undefined);
+    act(() => view.result.current.setAuto(true));
+    await act(async () => undefined);
+    await act(async () => letGo());
+    await waitFor(() => expect(view.result.current.waiting).toBe(0));
+    expect(looks()).toHaveLength(2);
   });
 
   it('go on when pressed again before what was on its way has ended', async () => {
@@ -525,6 +569,7 @@ describe('a clip put into another theme', () => {
     folder = {
       id: 'f',
       auto: true,
+      autoNew: false,
       autoLeft: 9,
       editable: true,
       themes: [THEME],

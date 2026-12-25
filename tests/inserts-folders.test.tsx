@@ -26,6 +26,7 @@ const NO_SIGHTS: SightsModel = {
   missing: 0,
   rest: null,
   auto: null,
+  turnsOn: false,
   autoPrice: 0,
   progress: null,
   error: null,

@@ -170,7 +170,7 @@ export function useSights(options: {
   const withMoves = useCallback(
     (folder: FolderSights): FolderSights => ({
       ...folder,
-      auto: wish.current ?? folder.auto,
+      ...(wish.current === null ? {} : { auto: wish.current, autoNew: false }),
       clips: folder.clips.map(clip => {
         const theme = moved.current.get(folder.id + clip.contentId);
         return theme === undefined ? clip : { ...clip, theme, sorted: true };
@@ -363,7 +363,9 @@ export function useSights(options: {
       } finally {
         running.current = null;
         worked.current = [];
-        tried.current = leftIn(live.current.asked, live.current.known);
+        // What was cut short was not tried: turned on again meanwhile, it goes on.
+        if (signal.aborted) setKnown(now => now && new Map(now));
+        else tried.current = leftIn(live.current.asked, live.current.known);
         void refreshCredits();
         if (failure) {
           trace('failed', 'failed');
@@ -448,19 +450,19 @@ export function useSights(options: {
       ...new Set([...editableOf(now, before).map(({ id }) => id), ...(on ? [] : worked.current)])
     ];
     if (!ids.length) return;
-    const put = (to: (folder: FolderSights) => boolean) =>
+    const put = (to: (folder: FolderSights) => Pick<FolderSights, 'auto' | 'autoNew'>) =>
       setKnown(
         current =>
-          current &&
-          new Map([...current].map(([id, folder]) => [id, { ...folder, auto: to(folder) }]))
+          current && new Map([...current].map(([id, folder]) => [id, { ...folder, ...to(folder) }]))
       );
+    const turned = { auto: on, autoNew: false };
     if (on) {
       halted.current = false;
       tried.current = '';
     } else if (alone.current) running.current?.abort();
     wish.current = on;
     setError(null);
-    put(() => on);
+    put(() => turned);
     const turn = (turns.current += 1);
     telling.current = telling.current
       .then(() => setClipLooksAuto(team, ids, on))
@@ -471,7 +473,7 @@ export function useSights(options: {
         wish.current = null;
         if (live.current.teamId !== team) return;
         if (caught) setError(teamErrorMessageFor(caught, live.current.t));
-        put(folder => (caught ? before?.get(folder.id)?.auto === true : on));
+        put(folder => (caught ? (before?.get(folder.id) ?? folder) : turned));
       });
   }, []);
 
@@ -486,6 +488,7 @@ export function useSights(options: {
     missing: sortOnly ? 0 : missing,
     rest: credits ? (sortOnly ? credits.available : purse) : null,
     auto: editable.length ? editable.some(({ auto }) => auto) : null,
+    turnsOn: waiting > 0 && !sortOnly && editable.some(({ autoNew }) => autoNew),
     autoPrice: editable.length * clipLooksPrice(CLIP_LOOKS_AUTO_DAILY),
     progress,
     error,

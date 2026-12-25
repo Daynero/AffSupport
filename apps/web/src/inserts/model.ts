@@ -88,6 +88,8 @@ export interface SightsModel {
   rest: number | null;
   /** New clips are looked at by themselves; null when there is no folder that can be. */
   auto: boolean | null;
+  /** A press also turns that on: nothing was chosen before. */
+  turnsOn: boolean;
   /** The most чарунки that may take in a day, for all the folders that are on. */
   autoPrice: number;
   /** Clips of some folder that is on were looked at: `waiting` is what is left. */
