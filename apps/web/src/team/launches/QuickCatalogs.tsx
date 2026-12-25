@@ -73,6 +73,7 @@ import {
   useComputerWait
 } from './computerWait';
 import { CatalogFixButton } from '../catalogFixActions';
+import { RefusalAlert } from '../pool/RefusalAlert';
 import {
   readQuickCatalogSettings,
   rememberQuickCatalogSettings,
@@ -1885,9 +1886,9 @@ export function QuickCatalogs({
         <Collapse open={problem !== undefined} className="-mb-3">
           {errorShown.current !== undefined && (
             <div className="pb-3">
-              <Alert color="error" live="alert">
+              <RefusalAlert teamId={teamId} cause={errorShown.current} live="alert">
                 {teamErrorMessageFor(errorShown.current, t)}
-              </Alert>
+              </RefusalAlert>
             </div>
           )}
         </Collapse>

@@ -18,7 +18,9 @@ import { useToasts } from '../../components/toast';
 import { teamErrorMessage } from '../errors';
 import { Alert, Button, FormField, Input, RadioGroup } from '../../components/ui/index';
 import { spaceMaterialOf } from '../../api/space-storage';
+import { pushFailure } from '../pool/refusal';
 import { SpaceStorageWarning } from '../storage/SpaceStorageWarning';
+import { useStorageWords } from '../storage/useSpaceStorage';
 
 type TeamProcessTool = 'compressor' | 'imageEmbedding' | 'transcription' | 'landingOptimizer';
 
@@ -66,7 +68,8 @@ export function ProcessMaterialDialog({
   /** Preselect a tool (e.g. transcription from the card's Transcribe). */
   initialTool?: TeamProcessTool;
 }) {
-  const { t } = useI18n();
+  const words = useStorageWords();
+  const { t } = words;
   const { push } = useToasts();
   const tools = useMemo(() => toolsForMaterial(material), [material]);
   const initialToolId: TeamProcessTool =
@@ -108,7 +111,7 @@ export function ProcessMaterialDialog({
       const code = caught instanceof Error ? caught.message : 'PROCESS_FAILED';
       // A name clash asks a question; anything else is a failure to announce.
       if (code === 'NAME_CONFLICT') setConflict(true);
-      else push({ tone: 'error', text: teamErrorMessage(code, t) });
+      else pushFailure(teamId, caught, teamErrorMessage(code, t), words, push);
     } finally {
       setBusy(false);
     }

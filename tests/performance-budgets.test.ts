@@ -622,6 +622,18 @@ const FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE = 330;
 // Merged after catalogs-tail: total 1 993 891 B on 5ce5c26ef, 63 B over, where the same web read
 // 1 993 813 on 689538a4b: a build's own spread. Raised to 1 800, under the 1 850 allowed.
 const FEATURE_SPACE_DELETE = 1_800;
+// team-pool, 2026-12-25: a team's pool of gigabytes and places, a person's share of it, asking for
+// more, and a refusal for room in the pool's words wherever one is shown. No new dependency.
+// MEASURED in CI (run 51772170690), two builds side by side, gzip: the pool against the line
+// a52a66153, total 2 023 600 -> 2 053 503 = +29 903 B, shared/existing 1 894 708 -> 1 924 507 =
+// +29 799 B, the exclusive Launch graph 110 286 -> 110 397 = +111 B. Cut first: what the space's
+// screens want of the pool is one chunk on demand (team/pool/pieces.ts), so the space's first
+// screen pays 936 973 -> 940 678 = +3 705 B of it; it was +15 033 B, and the Launch graph +322 B.
+// Over the ratchets: the total by 22 708 B, the Launch graph by 27 B at the tighter of its two.
+// Here is what is over and the neighbours' room for a build's own spread, 384 B and 150 B; the
+// Launch part counts in the total too, so the shared one is less by it.
+const FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE = 27 + 150;
+const FEATURE_TEAM_POOL_SHARED_ALLOWANCE = 22_708 + 384 - FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -862,6 +874,7 @@ describeRequiring(
         FEATURE_SMALL_GAPS +
         FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_SPACE_DELETE +
+        FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -886,6 +899,7 @@ describeRequiring(
         FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
         FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
         FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
+        FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE +
         FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
@@ -955,7 +969,8 @@ describeRequiring(
             FEATURE_096_LAUNCH_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
             FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
-            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
+            FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE
         );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -989,7 +1004,8 @@ describeRequiring(
             FEATURE_096_LAUNCH_ALLOWANCE +
             FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
             FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
-            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
+            FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE
         );
       expect
         .soft(
@@ -1040,6 +1056,7 @@ describeRequiring(
             FEATURE_SMALL_GAPS +
             FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_SPACE_DELETE +
+            FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -1127,6 +1144,7 @@ describeRequiring(
             FEATURE_SMALL_GAPS +
             FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_SPACE_DELETE +
+            FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -1180,6 +1198,7 @@ describeRequiring(
         FEATURE_SMALL_GAPS +
         FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_SPACE_DELETE +
+        FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
@@ -1236,14 +1255,17 @@ describeRequiring(
       }
     });
 
-    it('keeps the delete window off the space’s first screen', () => {
+    it.each([
+      ['the delete window', 'delete-window'],
+      ['the pool of a team', 'team-pool']
+    ])('keeps %s off the space’s first screen', (_, name) => {
       // A static import of it from the explorer would fold it back into the first screen's files.
       const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
         string,
         { file: string; name?: string; isEntry?: boolean; imports?: string[] }
       >;
-      const own = Object.keys(manifest).find(key => manifest[key]!.name === 'delete-window');
-      expect(own, 'the window has a chunk of its own').toBeDefined();
+      const own = Object.keys(manifest).find(key => manifest[key]!.name === name);
+      expect(own, 'it has a chunk of its own').toBeDefined();
       const loaded = new Set<string>();
       const visit = (key: string) => {
         if (!loaded.has(key)) {

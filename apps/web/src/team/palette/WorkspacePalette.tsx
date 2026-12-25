@@ -25,7 +25,7 @@ import type {
 } from '@video-compressor/shared';
 import { KindIcon } from '../explorer/KindIcon';
 import { CATEGORY_LABEL } from '../explorer/rowKinds';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import { taskStatusLabel } from '../tasks/TaskStatusControl';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
 import { shortcutKeys } from './shortcuts';
@@ -183,7 +183,9 @@ function hintOf(
       facts.path ?? null,
       facts.category ? t(CATEGORY_LABEL[facts.category]) : null,
       // A Google document has no size worth saying ("1 B"), so none is said.
-      facts.sizeBytes && facts.category !== 'other' ? formatSize(facts.sizeBytes, language) : null
+      facts.sizeBytes && facts.category !== 'other'
+        ? formatStorage(facts.sizeBytes, language)
+        : null
     ]
       .filter(Boolean)
       .join(' · ') || null

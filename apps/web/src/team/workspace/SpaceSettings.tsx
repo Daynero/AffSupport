@@ -1,10 +1,12 @@
 import './space-settings.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { CircleUserRound, Link2 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { initials } from '../../components/UserAvatar';
 import { Button, Link, Separator } from '../../components/ui/index';
+import { isR2Space } from '../../api/space-storage';
 import { useI18n } from '../../i18n';
+import { recoverableLazy } from '../../lib/recoverable-lazy';
 import { useTeam } from '../TeamContext';
 import type { MemberManagementClient } from '../members/MemberList';
 import type { InvitationPanelClient } from '../members/InvitationPanel';
@@ -20,11 +22,19 @@ import { SpaceNameSection, type SpaceNameClient } from './SpaceNameSection';
 import { SpaceRemovalSection } from './SpaceRemovalSection';
 import type { SpaceRemovalClient } from '../lobby/SpaceRemovalDialog';
 import { CatalogSettingsSection, type CatalogSettingsClient } from './CatalogSettingsSection';
+import { PoolSkeletons } from '../pool/PoolSkeleton';
+import { poolPieces } from '../pool/refusal';
 import { SpaceTariffSection } from '../tariffs/SpaceTariffSection';
 import { CatalogVideoR2UsageSection } from '../tariffs/CatalogVideoR2UsageSection';
 import type { TeamSettingsTab } from '../routes';
 import { Tabs } from '../../components/ui/index';
 import type { StorageHealth } from '@video-compressor/shared';
+
+/* A team's pool, or the tariff as it is: known once the pool of an R2 space is read. */
+const { Component: SpacePlanSection } = recoverableLazy(
+  poolPieces,
+  pieces => pieces.SpacePlanSection
+);
 
 export interface SharePreferenceSettingsClient {
   getLibrarySharePreference?: (
@@ -283,8 +293,19 @@ export function SpaceSettings({
         {tab === 'general' && (
           <>
             {activeTeam?.role === 'owner' && <SpaceNameSection teamId={teamId} client={client} />}
-            {activeTeam?.role === 'owner' && (
-              <SpaceTariffSection teamId={teamId} spaceName={activeTeam.name} client={client} />
+            {isR2Space(teamId) ? (
+              <Suspense fallback={activeTeam?.role === 'owner' ? <PoolSkeletons /> : null}>
+                <SpacePlanSection
+                  teamId={teamId}
+                  spaceName={activeTeam?.name ?? ''}
+                  owner={activeTeam?.role === 'owner'}
+                  client={client}
+                />
+              </Suspense>
+            ) : (
+              activeTeam?.role === 'owner' && (
+                <SpaceTariffSection teamId={teamId} spaceName={activeTeam.name} client={client} />
+              )
             )}
             {activeTeam?.role === 'owner' && <CatalogVideoR2UsageSection teamId={teamId} />}
             {/* How team mode behaves, first: it is what a person opens these

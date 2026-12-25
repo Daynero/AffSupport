@@ -12,6 +12,7 @@ import { useTeamOperation } from '../processing/useTeamOperation';
 import { useOptionalTeam } from '../TeamContext';
 import { teamErrorMessage } from '../errors';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
+import { RefusalAlert } from '../pool/RefusalAlert';
 import {
   launchProgressStages,
   launchProgressDisplayStage,
@@ -61,6 +62,7 @@ export function LaunchGenerationProgress({
   launchId,
   requestErrorCode,
   requestErrorDefinitive = false,
+  requestCause,
   retryActions,
   creativeAliases,
   space = false,
@@ -93,6 +95,8 @@ export function LaunchGenerationProgress({
   requestError?: string | null;
   /** The server refused the request outright; no generation is running. */
   requestErrorDefinitive?: boolean;
+  /** What was thrown: a refusal for room carries its numbers. */
+  requestCause?: unknown;
   onRefresh?: (signal: AbortSignal) => Promise<void>;
 }) {
   const { t, language } = useI18n();
@@ -454,8 +458,9 @@ export function LaunchGenerationProgress({
       }
     >
       {showError && (
-        <Alert
-          color="error"
+        <RefusalAlert
+          teamId={teamId ?? ''}
+          cause={{ ...(canonicalTerminalCause ? null : (requestCause as object)), code }}
           live="alert"
           icon={<CircleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
           title={t(
@@ -469,16 +474,18 @@ export function LaunchGenerationProgress({
                     ? 'launchesProgressErrorUnconfirmed'
                     : 'launchesProgressActionRequired'
           )}
+          hint={
+            unconfirmed && (
+              <span className="launch-progress-error-hint">
+                {t(googleBusy ? 'launchesProgressRetrySafe' : 'launchesProgressUnconfirmedHint')}
+              </span>
+            )
+          }
         >
           {(!canonicalTerminalCause && !reconciling && requestError) ||
             codeMessage ||
             t('launchesProgressActionRequired')}
-          {unconfirmed && (
-            <span className="launch-progress-error-hint">
-              {t(googleBusy ? 'launchesProgressRetrySafe' : 'launchesProgressUnconfirmedHint')}
-            </span>
-          )}
-        </Alert>
+        </RefusalAlert>
       )}
       <StageProgress
         captionBelow

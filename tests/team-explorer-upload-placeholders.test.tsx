@@ -18,7 +18,11 @@ import { batchSummary, withUnread } from '../apps/web/src/team/explorer/pendingU
 import { translate } from '../apps/web/src/i18n';
 import { MATERIAL_ACTION_SURFACES } from '../apps/web/src/team/materials/materialActionAnalytics';
 import { uploadTeamFile } from '../apps/web/src/team/catalog/material-actions-client';
+import { TeamApiError } from '../apps/web/src/api/team';
+import { teamPoolApi } from '../apps/web/src/api/team-pool';
+import { teamErrorMessageFor } from '../apps/web/src/team/errors';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
+import { calmShare, shareView } from './fixtures/team-share';
 import { fakeAgentValue } from './support/fake-agent';
 import { makeTeam } from './team-space-fixtures';
 
@@ -245,6 +249,52 @@ describe('the batch summary', () => {
     expect(await screen.findByText('Uploaded 3 files')).toBeTruthy();
     expect(screen.queryByText('cover.png uploaded')).toBeNull();
     expect(uploadTeamFile).toHaveBeenCalledTimes(3);
+  });
+
+  describe('of files that do not fit', () => {
+    const noRoom = () =>
+      new TeamApiError('STORAGE_QUOTA_EXCEEDED', false, {
+        needBytes: '14000000000',
+        freeBytes: '2000000000'
+      });
+    const heavy = (name: string) => {
+      const file = new File(['x'], name, { type: 'image/png' });
+      Object.defineProperty(file, 'size', { value: 7_000_000_000 });
+      return file;
+    };
+    // Said in full, so no case leaves the next one its refusal.
+    afterEach(() => {
+      vi.mocked(uploadTeamFile).mockReset();
+      vi.restoreAllMocks();
+    });
+
+    it('counts them together against the share, and one press asks for the shortage', async () => {
+      vi.mocked(uploadTeamFile).mockRejectedValue(noRoom());
+      // 58 of 60 GB: 2 left.
+      vi.spyOn(teamPoolApi, 'read').mockResolvedValue(
+        shareView(calmShare({ used: [58, 0, 0, 0, 0, 0] }))
+      );
+      const ask = vi.spyOn(teamPoolApi, 'ask').mockResolvedValue(shareView(calmShare()));
+      render(shell());
+      await drop(heavy('a.png'), heavy('b.png'));
+      expect(
+        await screen.findByText(/Doesn’t fit your share\. Needs 14 GB, 2 GB left\./u)
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Ask for 20 GB more' }));
+      expect(await screen.findByText('Asked for 20 GB')).toBeTruthy();
+      expect(ask).toHaveBeenCalledWith(team.id, 'storage', 20);
+    });
+
+    it('in a space without a pool says what it always said', async () => {
+      vi.mocked(uploadTeamFile).mockRejectedValue(noRoom());
+      vi.spyOn(teamPoolApi, 'read').mockResolvedValue({ pool: false });
+      render(shell());
+      await drop(heavy('a.png'));
+      const words = teamErrorMessageFor(noRoom(), en as never);
+      expect(await screen.findByText(new RegExp(words.slice(0, 20), 'u'))).toBeTruthy();
+      expect(screen.queryByText(/share/iu)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Ask for/u })).toBeNull();
+    });
   });
 
   it('names a single file, counts several, and tells a partial success as "2 of 3"', () => {

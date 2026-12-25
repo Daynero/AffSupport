@@ -184,6 +184,7 @@ import {
 import {
   errorResponse,
   mapUnknownError,
+  quotaRefusalDetails,
   successResponse,
   TeamFunctionError
 } from '../_shared/errors.ts';
@@ -245,6 +246,7 @@ import {
 interface RpcFailure {
   code?: string;
   message?: string;
+  details?: unknown;
 }
 
 type RpcClient = ServiceRpcClient;
@@ -327,7 +329,8 @@ function mappedRpcError(error: RpcFailure): TeamFunctionError {
     (TEAM_ERROR_CODES as readonly string[]).includes(candidate)
   ) as TeamErrorCode | undefined;
   return new TeamFunctionError(code ?? 'INVALID_RESPONSE', {
-    retryable: code === 'DRIVE_UNAVAILABLE' || code === 'RATE_LIMITED'
+    retryable: code === 'DRIVE_UNAVAILABLE' || code === 'RATE_LIMITED',
+    details: quotaRefusalDetails(code, error.details)
   });
 }
 

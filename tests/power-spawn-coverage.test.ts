@@ -162,7 +162,8 @@ describe('the governed seam still bounds everything that spawns', () => {
   const SUPPORT_SPAWN_ALLOWLIST: Record<string, string> = {
     'machine-probe.ts': 'observes the machine with ps and PowerShell; starts no tool',
     'agent-process.ts': 'boots the agent under test, which owns its own governor',
-    'requires.ts': 'asks a binary for its version at collection time'
+    'requires.ts': 'asks a binary for its version at collection time',
+    'local-postgres.ts': 'starts and stops a PostgreSQL server of its own; no media tool'
   };
 
   async function supportSources(): Promise<{ relative: string; source: string }[]> {

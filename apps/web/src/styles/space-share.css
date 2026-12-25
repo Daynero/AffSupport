@@ -1,0 +1,417 @@
+/*
+ * A buyer's share of the team's pool: the card with what it holds, the place where more is asked
+ * for, and the scale of a thing that does not fit. The colours of the kinds are the storage
+ * scale's own (`storage-meter.css`); red stands only at the limit.
+ */
+
+/* ---- «Попросити ще»: three steps in one place ---- */
+
+.share-ask {
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  min-height: var(--control-height-sm);
+}
+.share-ask-step {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(var(--space-1));
+  transition:
+    opacity var(--motion-base) var(--ease-out-curve),
+    transform var(--motion-slow) var(--ease-tab),
+    visibility 0s linear var(--motion-base);
+}
+.share-ask-step.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--motion-base) var(--ease-out-curve),
+    transform var(--motion-slow) var(--ease-tab),
+    visibility 0s;
+}
+.share-ask-step[data-step='asked'] {
+  gap: var(--space-3);
+}
+.share-ask-told {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.share-ask.is-start {
+  justify-items: start;
+}
+
+/* In a form's refusal: beside the words, or under them where they need the whole line. */
+.team-inline-error:has(> .share-ask) {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.team-inline-error > .share-ask {
+  margin-left: auto;
+}
+
+/* Beside another way out of the same refusal. */
+.share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* ---- The card ---- */
+
+.share-card {
+  color: var(--color-neutral-text);
+}
+.share-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'head ask'
+    'bar bar'
+    'legend legend'
+    'lists lists';
+  align-items: center;
+  gap: 0 var(--space-5);
+  min-width: 0;
+}
+.share-card-head {
+  grid-area: head;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+  min-width: 0;
+}
+.share-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-section);
+  font-weight: var(--weight-label);
+  white-space: nowrap;
+}
+.share-card-title svg {
+  flex: none;
+  color: var(--color-secondary-solid);
+}
+.share-card-number {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: color var(--motion-base) var(--ease-out-curve);
+}
+.share-card-number[data-near] {
+  color: var(--color-error-text);
+}
+.share-card-of {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-label);
+  font-weight: 400;
+}
+.share-card-ask {
+  grid-area: ask;
+}
+
+/*
+ * Each kind is a full-width layer moved left until its right edge stands where the kind ends; the
+ * first lies on top. So a new share slides by transform alone, and the gap is the layer's own edge.
+ */
+.share-bar {
+  position: relative;
+  overflow: hidden;
+  height: var(--space-3);
+  background: var(--color-neutral-surface-muted);
+  border-radius: var(--radius-full);
+}
+.share-bar-layer {
+  position: absolute;
+  inset: 0;
+  border-right: calc(var(--space-px) * 2) solid var(--color-neutral-surface-muted);
+  transform: translateX(calc((var(--share-end) - 1) * 100%));
+  /* A colour under the edge would shine through it at a fraction of a pixel. */
+  background-clip: padding-box;
+  transition: transform var(--motion-tab) var(--ease-tab);
+}
+.share-bar-layer[data-last] {
+  border-right-width: 0;
+}
+.share-bar-layer[data-category='materials'] {
+  background-color: var(--color-storage-materials);
+}
+.share-bar-layer[data-category='catalogs'] {
+  background-color: var(--color-storage-catalogs);
+}
+.share-bar-layer[data-category='process'] {
+  background-color: var(--color-storage-process);
+}
+.share-bar-layer[data-category='attachments'] {
+  background-color: var(--color-storage-attachments);
+}
+.share-bar-layer[data-category='versions'] {
+  background-color: var(--color-storage-versions);
+}
+.share-bar-layer[data-category='trash'] {
+  background-color: var(--color-storage-trash);
+}
+.share-bar-layer[data-category='reserved'] {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-storage-reserved) 0 var(--space-px),
+    transparent var(--space-px) calc(var(--space-1) - var(--space-px)),
+    var(--color-storage-reserved) calc(var(--space-1) - var(--space-px)) var(--space-1)
+  );
+}
+.share-card-bar {
+  grid-area: bar;
+  margin-top: var(--space-3);
+}
+
+.share-card-legend {
+  grid-area: legend;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-caption);
+}
+.share-card-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+.share-card-size {
+  flex: none;
+  color: var(--color-neutral-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.share-card-lists {
+  grid-area: lists;
+  display: flex;
+  gap: var(--space-4) calc(var(--space-5) * 2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: var(--space-px) solid var(--color-neutral-border);
+}
+.share-card-lists > section {
+  flex: 1;
+  min-width: 0;
+}
+.share-card-lists > section:first-child:not(:last-child) {
+  flex: 1.7;
+}
+.share-card-lists h3 {
+  margin: 0 0 var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+}
+.share-card-lists ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.share-card-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-md);
+  font-size: var(--text-label);
+}
+.share-card-row.is-vacant {
+  color: var(--color-neutral-text-muted);
+}
+/* A row of the list that opens its file: in line with the helpers beside it, not a plate. */
+.share-card-file.ui-button {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  min-height: var(--control-height-md);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font-size: var(--text-label);
+  font-weight: inherit;
+  text-align: left;
+}
+.share-card-file.ui-button:hover:not(:disabled) {
+  background: transparent;
+}
+.share-card-file .ui-button-label {
+  flex: 1;
+}
+.share-card-file:hover .share-card-name {
+  color: var(--color-secondary-text);
+}
+.share-card-file:disabled {
+  opacity: 1;
+}
+.share-card-file[data-opening] {
+  opacity: 0.6;
+}
+@media (max-width: 640px) {
+  .share-card-file.ui-button {
+    min-height: 40px;
+  }
+}
+.share-card-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-surface-muted);
+  color: var(--color-secondary-text);
+}
+.share-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--motion-fast) var(--ease-out-curve);
+}
+.share-card-seat {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-raised);
+  color: var(--color-neutral-text);
+  font-size: var(--text-micro);
+  font-weight: 700;
+}
+.is-vacant > .share-card-seat {
+  border: var(--space-px) dashed var(--color-neutral-border-strong);
+  background: transparent;
+}
+
+/* ---- What does not fit ---- */
+
+.share-room {
+  display: grid;
+  gap: var(--space-2);
+  animation: ui-fade-in var(--motion-slow) var(--ease-out-curve);
+}
+.share-room-need {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.share-room-need > span {
+  color: var(--color-neutral-text-muted);
+}
+.share-bar-layer[data-category='room'] {
+  background-color: var(--color-secondary-solid);
+}
+.share-bar-layer[data-category='missing'] {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-neutral-text-muted) 0 var(--space-px),
+    transparent var(--space-px) calc(var(--space-1-5) - var(--space-px)),
+    var(--color-neutral-text-muted) calc(var(--space-1-5) - var(--space-px)) var(--space-1-5)
+  );
+}
+.share-room-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.share-room-missing {
+  color: var(--color-error-text);
+}
+/* The scale keeps to the buttons: a scrolled dialog never hides why it does not go on. */
+.team-dialog-actions.share-room-actions {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.share-room-actions > .share-room {
+  flex: 1 0 100%;
+}
+/* On a phone a dialog's buttons take the whole row, and with it the words beside this one. */
+.team-dialog-actions .share-ask-step .ui-button {
+  width: auto;
+}
+
+@media (max-width: 768px) {
+  .share-card-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'head'
+      'bar'
+      'legend'
+      'ask'
+      'lists';
+  }
+  .share-card-head {
+    justify-content: space-between;
+  }
+  .share-card-legend {
+    gap: var(--space-0) var(--space-4);
+  }
+  .share-card-ask {
+    margin-top: var(--space-3);
+  }
+  .share-card-ask,
+  .share-ask.is-wide {
+    justify-items: stretch;
+  }
+  .share-card-ask .share-ask-step:not([data-step='asked']) .ui-button:not(.is-square),
+  .share-ask.is-wide .share-ask-step:not([data-step='asked']) .ui-button:not(.is-square) {
+    flex: 1;
+  }
+  .share-card-ask [data-step='asked'],
+  .share-ask.is-wide [data-step='asked'] {
+    justify-content: space-between;
+  }
+  .share-card-lists {
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .product-catalog-create-surface .team-dialog-actions.share-room-actions {
+    flex-flow: column;
+    align-items: stretch;
+  }
+  .share-room-actions > .share-room {
+    flex: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-bar-layer {
+    transition: none;
+  }
+  .share-room {
+    animation: none;
+  }
+  .share-ask-step {
+    transform: none;
+  }
+}

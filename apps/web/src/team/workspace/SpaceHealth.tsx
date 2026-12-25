@@ -17,8 +17,8 @@ import { SpaceStorageDialog } from '../storage/SpaceStorageDialog';
 import { spaceOnR2 } from '../storage/spaceSignals';
 import {
   STORAGE_CATEGORY_LABEL,
-  STORAGE_LEVEL_LABEL,
   storageLevelOf,
+  storageScopeLabels,
   useSpaceStorage,
   useStorageWords
 } from '../storage/useSpaceStorage';
@@ -331,13 +331,13 @@ function HealthPanel({
                     formatBytes={words.bytes}
                     formatShare={words.share}
                     labels={{
-                      name: t('spaceStorageTitle'),
+                      name: t(storageScopeLabels(storage.summary).title),
                       summary: words.summaryLine(storage.summary),
                       reserved: t('spaceStorageReserved'),
                       free: t('spaceStorageFree'),
                       ...(storageLevel === 'ok'
                         ? {}
-                        : { level: t(STORAGE_LEVEL_LABEL[storageLevel]) })
+                        : { level: t(storageScopeLabels(storage.summary).level[storageLevel]) })
                     }}
                   />
                 )

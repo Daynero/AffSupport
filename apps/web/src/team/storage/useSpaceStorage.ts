@@ -7,8 +7,9 @@ import {
   type SpaceStorageSummary
 } from '@video-compressor/shared';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
-import { formatSize } from '../../format';
+import { formatStorage, sizeUnits } from '../../format';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { setAmbientShare } from '../errors';
 import { registerPrivateCache } from '../private-cache-scope';
 import { useSpaceUsageRevision } from './spaceSignals';
 
@@ -39,10 +40,25 @@ export function readSpaceStorage(
   revision: number
 ): Promise<SpaceStorageSummary> {
   const kept = entries.get(teamId);
-  if (kept && kept.revision === revision) return kept.promise;
+  return kept && kept.revision === revision ? kept.promise : start(client, teamId, revision);
+}
+
+/** The summary as of now, whatever was read before: an action is refused on no older number. */
+export function rereadSpaceStorage(
+  client: SpaceStorageClient,
+  teamId: string
+): Promise<SpaceStorageSummary> {
+  return start(client, teamId, entries.get(teamId)?.revision ?? -1);
+}
+
+function start(
+  client: SpaceStorageClient,
+  teamId: string,
+  revision: number
+): Promise<SpaceStorageSummary> {
   const entry: Entry = {
     revision,
-    value: kept?.value ?? null,
+    value: entries.get(teamId)?.value ?? null,
     promise: client.storageSummary(teamId)
   };
   entries.set(teamId, entry);
@@ -86,7 +102,9 @@ export function useSpaceStorage(
     let active = true;
     void readSpaceStorage(client, teamId, signals * 1_000 + manual).then(
       summary => {
-        if (active) setState({ summary, failed: false });
+        if (!active) return;
+        setAmbientShare(summary.scope === 'share');
+        setState({ summary, failed: false });
       },
       () => {
         // The last good scale stays on screen; the next signal tries again.
@@ -132,10 +150,28 @@ export const STORAGE_LEVEL_LABEL: Readonly<
   full: 'spaceStorageLevelFull'
 };
 
+const SHARE_LEVEL_LABEL: typeof STORAGE_LEVEL_LABEL = {
+  warning: 'shareLevelWarning',
+  critical: 'shareLevelCritical',
+  full: 'shareLevelFull'
+};
+
+/** What the scale is of: the space, or the person's share of the team's pool. */
+export function storageScopeLabels(summary: SpaceStorageSummary | null): {
+  title: TranslationKey;
+  level: typeof STORAGE_LEVEL_LABEL;
+} {
+  return summary?.scope === 'share'
+    ? { title: 'shareTitle', level: SHARE_LEVEL_LABEL }
+    : { title: 'spaceStorageTitle', level: STORAGE_LEVEL_LABEL };
+}
+
 /** The words every storage surface shares: sizes, shares, the summary line. */
 export function useStorageWords() {
   const { t, language } = useI18n();
-  const bytes = (value: bigint | number) => formatSize(Number(value), language);
+  // Room is sold in gigabytes: none of it is «0 ГБ», not «0 Б».
+  const bytes = (value: bigint | number) =>
+    Number(value) === 0 ? `0 ${sizeUnits(language)[3]}` : formatStorage(Number(value), language);
   const share = (value: number) =>
     new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 }).format(value);
   const summaryLine = (summary: SpaceStorageSummary) =>

@@ -1,7 +1,8 @@
 import type { TeamOperationSnapshot } from '../../api/team';
-import { Alert, Button, Progress } from '../../components/ui/index';
+import { Button, Progress } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessage } from '../errors';
+import { RefusalAlert } from '../pool/RefusalAlert';
 
 export interface LocalTeamProgress {
   stage: string;
@@ -66,9 +67,15 @@ export function OperationStatus({
       {/* Named as well as coloured: the word "failed" carries the state for a
           reader who cannot see the red (FR-032). */}
       {(localFailureCode ?? operation.errorCode) && (
-        <Alert color="error" variant="soft" live="alert" title={t('teamOperationFailed')}>
+        <RefusalAlert
+          teamId={operation.teamId}
+          cause={{ code: localFailureCode ?? operation.errorCode }}
+          variant="soft"
+          live="alert"
+          title={t('teamOperationFailed')}
+        >
           {teamErrorMessage(localFailureCode ?? operation.errorCode, t)}
-        </Alert>
+        </RefusalAlert>
       )}
       <div className="team-material-action-buttons">
         {running && (

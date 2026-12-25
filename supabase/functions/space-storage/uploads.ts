@@ -297,7 +297,10 @@ type SessionAnswer =
   | { kind: 'exists'; public: SpaceAdmitResult }
   | { kind: 'expired' }
   | { kind: 'rejected'; code: string }
-  | { kind: 'quota'; needBytes: string; freeBytes: string };
+  | { kind: 'quota'; details: QuotaDetails };
+
+/** `share`: the person's part of the team's pool ran out, not the space itself. */
+type QuotaDetails = { needBytes: string; freeBytes: string; share?: true };
 
 function parseSession(value: unknown): SessionAnswer {
   if (!isRecord(value)) return refuse('INVALID_RESPONSE');
@@ -311,7 +314,14 @@ function parseSession(value: unknown): SessionAnswer {
     const need = parseByteCount(value.needBytes);
     const free = parseByteCount(value.freeBytes);
     if (need === null || free === null) return refuse('INVALID_RESPONSE');
-    return { kind: 'quota', needBytes: formatByteCount(need), freeBytes: formatByteCount(free) };
+    return {
+      kind: 'quota',
+      details: {
+        needBytes: formatByteCount(need),
+        freeBytes: formatByteCount(free),
+        ...(value.share === true ? { share: true } : {})
+      }
+    };
   }
   const parsed = parseSpaceAdmitResult(value);
   if (!parsed.ok) return refuse('INVALID_RESPONSE');
@@ -346,11 +356,8 @@ function parseSession(value: unknown): SessionAnswer {
   };
 }
 
-function quotaExceeded(needBytes: string, freeBytes: string): never {
-  throw new TeamFunctionError('STORAGE_QUOTA_EXCEEDED', {
-    retryable: false,
-    details: { needBytes, freeBytes }
-  });
+function quotaExceeded(details: QuotaDetails): never {
+  throw new TeamFunctionError('STORAGE_QUOTA_EXCEEDED', { retryable: false, details });
 }
 
 /** Database refusals arrive as thrown errors; map anything that is not ours yet. */
@@ -441,7 +448,7 @@ export async function admitUpload(
           }
         })
       );
-      if (answer.kind === 'quota') return quotaExceeded(answer.needBytes, answer.freeBytes);
+      if (answer.kind === 'quota') return quotaExceeded(answer.details);
       if (answer.kind === 'exists') return answer.public;
       if (answer.kind !== 'session') return refuse('UPLOAD_EXPIRED');
       if (answer.facts.r2UploadId === null && answer.facts.state === 'open') {

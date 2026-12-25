@@ -2940,6 +2940,8 @@ export const teamApi = {
     teamId: string;
     email: string;
     initialRole?: TeamBaseRole;
+    /** The buyer whose helper is invited; without it the server gives the seat. */
+    helperOf?: string;
   }): Promise<TeamInvitationSummary> {
     const value = await invokeTeamFunction(
       'team-invitations',
@@ -2948,6 +2950,7 @@ export const teamApi = {
         teamId: input.teamId,
         email: input.email,
         initialRole: input.initialRole ?? 'viewer',
+        ...(input.helperOf ? { helperOf: input.helperOf } : {}),
         idempotencyKey: crypto.randomUUID()
       },
       invitationGuard

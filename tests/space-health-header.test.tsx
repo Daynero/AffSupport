@@ -16,6 +16,9 @@ import type { TeamRealtimeState } from '../apps/web/src/team/useTeamRealtime';
 import { readSpaceStorage } from '../apps/web/src/team/storage/useSpaceStorage';
 import { SpaceHealth, type SpaceHealthProps } from '../apps/web/src/team/workspace/SpaceHealth';
 import { SpaceHeader } from '../apps/web/src/team/workspace/SpaceHeader';
+import { teamPoolApi } from '../apps/web/src/api/team-pool';
+import { clearTeamPoolReads } from '../apps/web/src/team/pool/useTeamPool';
+import { fakePool, POOL_SPACE, poolWith, ZHEKA } from './fixtures/team-pool';
 import { fakeAgentValue } from './support/fake-agent';
 
 /**
@@ -304,14 +307,15 @@ describe('the header’s analytics after the move (T031)', () => {
 describe('the catalog manager in the header (070, phase 9д)', () => {
   function renderHeader(
     overrides: Partial<SpaceHealthProps> = {},
-    onSettings: () => void = vi.fn()
+    onSettings: () => void = vi.fn(),
+    activeTeam: TeamContextValue['activeTeam'] = null
   ) {
     return render(
       <ToastProvider>
         <AgentContextOverride value={fakeAgentValue()}>
           <TeamContextOverride value={teamContext()}>
             <SpaceHeader
-              activeTeam={null}
+              activeTeam={activeTeam}
               teams={[]}
               health={props(overrides)}
               onFind={vi.fn()}
@@ -333,6 +337,22 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
     renderHeader({}, onSettings);
     fireEvent.click(screen.getByRole('button', { name: 'Space settings' }));
     expect(onSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks the way to the settings while somebody asks for a share of the pool', async () => {
+    clearTeamPoolReads();
+    rememberSpaceBackend(POOL_SPACE, 'r2');
+    const pool = fakePool(poolWith({ [ZHEKA]: { wantsGb: 20 } }));
+    vi.spyOn(teamPoolApi, 'read').mockImplementation(team => pool.read(team));
+    renderHeader({}, vi.fn(), {
+      id: POOL_SPACE,
+      name: 'Rara',
+      role: 'owner'
+    } as TeamContextValue['activeTeam']);
+    const door = await screen.findByRole('button', { name: 'Space settings. Asking: 1' });
+    const mark = door.querySelector('.team-space-shell-asking');
+    expect(mark?.hasAttribute('data-on')).toBe(true);
+    expect(mark?.textContent).toBe('1');
   });
 
   it('is a door on screen while nothing is scheduled', () => {

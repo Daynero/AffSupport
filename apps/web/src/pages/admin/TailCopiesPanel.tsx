@@ -8,7 +8,7 @@ import {
 import { Alert, Badge, Button, Card, Progress } from '../../components/ui/index';
 import { sendEndVideoPoolSession, useEndVideoPoolSession } from '../../lib/end-video-pool-session';
 import { getSupabaseClient } from '../../lib/supabase';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import { useI18n } from '../../i18n';
 import {
   tailCopiesAgent,
@@ -224,8 +224,8 @@ export function TailCopiesPanel({ videoCount }: { videoCount: number | null }) {
             <h3>{t('adminTailCopiesDemand')}</h3>
             <span className="numeric">
               {t('adminTailCopiesStorage', {
-                used: formatSize(view.demandBytes, language),
-                ceiling: formatSize(view.ceilingBytes, language)
+                used: formatStorage(view.demandBytes, language),
+                ceiling: formatStorage(view.ceilingBytes, language)
               })}
             </span>
           </div>

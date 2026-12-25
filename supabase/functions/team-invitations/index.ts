@@ -107,11 +107,13 @@ function parseCommand(url: URL, body: Record<string, unknown>): InvitationComman
     const email = parseBoundedString(body.email, 3, 320);
     const initialRole = parseEnum(body.initialRole, TEAM_BASE_ROLES);
     const idempotencyKey = parseIdempotencyKey(body.idempotencyKey);
+    const helperOf = body.helperOf === undefined ? null : parseUuid(body.helperOf);
     if (
       !teamId.ok ||
       !email.ok ||
       !initialRole.ok ||
       !idempotencyKey.ok ||
+      (helperOf && !helperOf.ok) ||
       !email.value.includes('@')
     ) {
       throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
@@ -121,7 +123,8 @@ function parseCommand(url: URL, body: Record<string, unknown>): InvitationComman
       teamId: teamId.value,
       email: email.value,
       initialRole: initialRole.value,
-      idempotencyKey: idempotencyKey.value
+      idempotencyKey: idempotencyKey.value,
+      ...(helperOf ? { helperOf: helperOf.value } : {})
     };
   }
   if (action === 'direct-add') {

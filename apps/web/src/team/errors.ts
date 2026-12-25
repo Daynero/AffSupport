@@ -204,6 +204,10 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   SEATS_FULL: 'tariffErrorSeatsFull',
   SEATS_IN_USE: 'tariffErrorSeatsInUse',
   HELPER_NOT_ADMIN: 'teamSeatHelperNotAdmin',
+  HELPER_SEATS_FULL: 'teamPoolSeatsFull',
+  POOL_CHANGED: 'teamPoolChanged',
+  POOL_EMPTY: 'teamPoolEmpty',
+  SHARE_IN_USE: 'teamPoolInUse',
   SPACE_BLOCKED: 'tariffErrorSpaceBlocked',
   TARIFF_BOUND: 'tariffErrorBound',
   LEGACY_SPACES_REMAIN: 'tariffErrorLegacyRemain',
@@ -307,11 +311,23 @@ export function setAmbientStorage(storage: StorageBackend | undefined): void {
   ambientStorage = storage;
 }
 
+/**
+ * The room this person has in the space on screen is a share of the team's pool, so a refusal for
+ * room is about the share. Set by what the storage scale was last read as.
+ */
+let ambientShare = false;
+export function setAmbientShare(share: boolean): void {
+  ambientShare = share;
+}
+
 /** Holds the ambient storage while a space is open; leaving or changing the space clears it. */
 export function useAmbientStorage(onSoty: boolean): void {
   useEffect(() => {
     setAmbientStorage(onSoty ? 'r2' : undefined);
-    return () => setAmbientStorage(undefined);
+    return () => {
+      setAmbientStorage(undefined);
+      setAmbientShare(false);
+    };
   }, [onSoty]);
 }
 
@@ -329,6 +345,7 @@ export function teamErrorMessage(
   /** Where the space keeps its files, when the caller knows it (see R2_COPY). */
   storage?: StorageBackend
 ): string {
+  if (code === 'STORAGE_QUOTA_EXCEEDED' && ambientShare) return t('shareErrorQuota');
   const r2Copy = code && (storage ?? ambientStorage) === 'r2' ? R2_COPY[code] : undefined;
   if (r2Copy && (syncErrorCopy(code!) || isTeamErrorCode(code!))) return t(r2Copy);
   const syncCopy = code ? syncErrorCopy(code) : undefined;
@@ -355,6 +372,8 @@ export function teamErrorMessageFor(
 ): string {
   if (error && typeof error === 'object' && 'code' in error) {
     const { code } = error;
+    const { details } = error as { details?: { share?: unknown } };
+    if (code === 'STORAGE_QUOTA_EXCEEDED' && details?.share === true) return t('shareErrorQuota');
     if (typeof code === 'string' && (isTeamErrorCode(code) || syncErrorCopy(code)))
       return teamErrorMessage(code, t, storage);
     if (typeof code === 'string' && code in LOCAL_RUN) return t(LOCAL_RUN[code]!);

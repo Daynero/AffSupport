@@ -53,6 +53,7 @@ function fakeDatabase(contentId: string) {
     session: null as Session | null,
     exists: null as null | 'same' | 'linked',
     quota: false,
+    share: false,
     commits: 0
   };
   const sessionJson = (s: Session) => ({
@@ -102,7 +103,13 @@ function fakeDatabase(contentId: string) {
         };
       case 'service_admit_space_upload': {
         const input = args.p_input as Record<string, unknown>;
-        if (state.quota) return { kind: 'quota', needBytes: input.bytes, freeBytes: '3' };
+        if (state.quota)
+          return {
+            kind: 'quota',
+            needBytes: input.bytes,
+            freeBytes: '3',
+            ...(state.share ? { share: true } : {})
+          };
         if (state.exists === 'same') return { kind: 'exists', materialId: MATERIAL };
         if (state.exists === 'linked')
           return { kind: 'exists', materialId: '05721000-0000-4000-8000-0000000000b2' };
@@ -282,6 +289,23 @@ describe('admit', () => {
     expect((error as TeamFunctionError).code).toBe('STORAGE_QUOTA_EXCEEDED');
     expect((error as TeamFunctionError).status).toBe(409);
     expect((error as TeamFunctionError).details).toEqual({ needBytes: '10', freeBytes: '3' });
+  });
+
+  it("says that it was the person's share of the pool that ran out", async () => {
+    const contentId = await contentOf([PART_MD5]);
+    const db = fakeDatabase(contentId);
+    db.state.quota = true;
+    db.state.share = true;
+    const { bucket } = fakeBucket(() => []);
+    const error = await admitUpload(
+      parseAdmitCommand(admitBody(contentId)),
+      deps(db.rpc, bucket)
+    ).catch(cause => cause as TeamFunctionError);
+    expect((error as TeamFunctionError).details).toEqual({
+      needBytes: '10',
+      freeBytes: '3',
+      share: true
+    });
   });
 
   it('refuses malformed declarations before the database', () => {

@@ -34,7 +34,7 @@ import { buildXlsx, type XlsxCell } from '../_shared/xlsx.ts';
 import { PRODUCT_CATALOG_SHEET_NAME } from '../_shared/product-catalog.ts';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { isRecord } from '../_shared/validation.ts';
-import { TeamFunctionError } from '../_shared/errors.ts';
+import { quotaRefusalDetails, TeamFunctionError } from '../_shared/errors.ts';
 import type { GoogleDriveClient, DriveFileMetadata } from '../_shared/drive.ts';
 import {
   createProductCatalog,
@@ -179,7 +179,10 @@ export function catalogIntentRpcFailure(
   if (INTENT_STEP_ANSWERS.has(message) || message === 'GROUP_RECONCILING')
     return new TeamFunctionError(message as TeamErrorCode, { retryable: true });
   const known = TEAM_ERROR_CODES.find(code => code === message);
-  if (known) return new TeamFunctionError(known);
+  if (known)
+    return new TeamFunctionError(known, {
+      details: quotaRefusalDetails(known, (error as { details?: unknown }).details)
+    });
   console.warn(
     '[catalog] intent step answered outside its codes',
     JSON.stringify({

@@ -9,6 +9,11 @@ import {
 } from '../apps/web/src/team/launches/LaunchGenerationProgress';
 import { LAUNCH_STATUS_POLL_MS } from '../apps/web/src/team/launches/useLaunchProgressWatch';
 import type { LaunchGeneration } from '../packages/shared/src/team/launches';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { teamPoolApi } from '../apps/web/src/api/team-pool';
+import { clearTeamPoolReads } from '../apps/web/src/team/pool/useTeamPool';
+import { POOL_SPACE } from './fixtures/team-pool';
+import { calmShare, shareView } from './fixtures/team-share';
 const child = vi.hoisted(() => ({
   operation: null as { progress: number; state: string } | null,
   localState: null as string | null,
@@ -838,6 +843,46 @@ it('says Google is busy and Repeat is safe when Google refused even after the au
   expect(alert.textContent).not.toContain('may still be running');
   expect(alert.textContent).not.toContain('check the status');
 });
+
+it.each(['share', 'none'] as const)(
+  'a launch that does not fit is told by the pool of the space (%s)',
+  async scope => {
+    rememberSpaceBackend(POOL_SPACE, 'r2');
+    clearTeamPoolReads();
+    const read = vi
+      .spyOn(teamPoolApi, 'read')
+      .mockResolvedValue(scope === 'share' ? shareView(calmShare()) : { pool: false });
+    render(
+      <LaunchGenerationProgress
+        teamId={POOL_SPACE}
+        generation={null}
+        pendingStage="preparing"
+        requestError="As before."
+        requestErrorCode="STORAGE_QUOTA_EXCEEDED"
+        requestErrorDefinitive
+        requestCause={{
+          code: 'STORAGE_QUOTA_EXCEEDED',
+          details: { needBytes: '84000000000', freeBytes: '14000000000' }
+        }}
+        onCancel={vi.fn()}
+        disabled={false}
+      />
+    );
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    if (scope === 'share') {
+      expect(await screen.findByRole('button', { name: 'Ask for 70 GB more' })).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toContain(
+        'Doesn’t fit your share. Needs 84 GB, 14 GB left.'
+      );
+    } else {
+      await act(async () => undefined);
+      expect(screen.getByRole('alert').textContent).toContain('As before.');
+      expect(document.querySelector('.share-ask')).toBeNull();
+    }
+    read.mockRestore();
+    rememberSpaceBackend(POOL_SPACE, 'drive');
+  }
+);
 
 it('says plainly that a refused launch did not start, without a running clock or "may still be running"', () => {
   // Beta 2026-11-09: a 409 before admission showed "check the status", "may still be running"

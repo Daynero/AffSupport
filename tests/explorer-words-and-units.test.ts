@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayedSize, formatSize } from '../apps/web/src/format';
+import { displayedSize, formatSize, formatStorage } from '../apps/web/src/format';
 import { kindLabelKey } from '../apps/web/src/team/explorer/rowKinds';
 import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
@@ -18,8 +18,15 @@ describe('file sizes follow the language (FR-042)', () => {
   });
 
   it('hands the language to the explorer helper too', () => {
-    expect(displayedSize(2048, 'video/mp4', 'uk')).toBe('2 КБ');
-    expect(displayedSize(2048, 'application/vnd.google-apps.sheet', 'uk')).toBeNull();
+    expect(displayedSize(2000, 'video/mp4', 'uk')).toBe('2 КБ');
+    expect(displayedSize(2000, 'application/vnd.google-apps.sheet', 'uk')).toBeNull();
+  });
+
+  it('writes what a space holds in the gigabytes a plan is sold in', () => {
+    expect(formatStorage(20_000_000_000, 'uk')).toBe('20 ГБ');
+    expect(formatStorage(20_000_000_000, 'en')).toBe('20 GB');
+    expect(formatStorage(46_340_000_000, 'uk')).toBe('46,3 ГБ');
+    expect(displayedSize(20_000_000_000, 'video/mp4', 'uk')).toBe('20 ГБ');
   });
 });
 

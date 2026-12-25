@@ -3,6 +3,7 @@ import type { LaunchBatchCommand } from '@video-compressor/shared';
 import { Accordion, Button, Card, Progress } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
 import { teamErrorMessageFor } from '../errors.js';
+import { RoomAlert } from '../pool/LazyPool.js';
 import { useDurableLaunchBatches } from './useDurableLaunchBatches.js';
 import { durableBatchPending, durableItemPending, durableItemState } from './durableBatchModel.js';
 import { launchCardLabels } from './launchPresentation.js';
@@ -223,6 +224,10 @@ export function LaunchBatch({
                     );
                   })}
                 </div>
+                {/* Out of room, in a team with a pool: one way out for all of them. */}
+                {batch.items.some(item =>
+                  [item.errorCode, item.generation?.errorCode].includes('STORAGE_QUOTA_EXCEEDED')
+                ) && <RoomAlert teamId={teamId} />}
               </div>
             )
           };

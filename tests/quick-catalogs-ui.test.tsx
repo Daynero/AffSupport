@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TeamApiError, teamApi } from '../apps/web/src/api/team';
 import { analytics } from '../apps/web/src/analytics/service';
+import { teamPoolApi } from '../apps/web/src/api/team-pool';
 import { catalogManagerRoute } from '../apps/web/src/team/routes';
+import { calmShare, shareSummary, shareView } from './fixtures/team-share';
 
 /*
  * 079 quick catalogs: a remembered attempt the server never received must not wait for ever,
@@ -173,6 +175,37 @@ it('returns a refused submit to the form instead of a pending that never ends', 
   expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
     'https://example.invalid/offer'
   );
+});
+
+it('a submit refused for room comes back filled, with the shortage to ask for', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  vi.spyOn(spaceStorageApi, 'storageSummary').mockResolvedValue(shareSummary(calmShare(), 'share'));
+  const read = vi.spyOn(teamPoolApi, 'read').mockResolvedValue(shareView(calmShare()));
+  const ask = vi.spyOn(teamPoolApi, 'ask').mockResolvedValue(shareView(calmShare()));
+  api.submit.mockRejectedValue(
+    new TeamApiError('STORAGE_QUOTA_EXCEEDED', false, {
+      needBytes: '84000000000',
+      freeBytes: '14000000000',
+      share: true
+    } as never)
+  );
+  api.read.mockResolvedValue(null);
+  try {
+    renderCatalogs();
+    const link = () => screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement;
+    fireEvent.change(link(), { target: { value: 'https://example.invalid/offer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask for 70 GB more' }));
+    expect(ask).toHaveBeenCalledWith(TEAM, 'storage', 70);
+    expect(screen.getByRole('alert').textContent).toContain('Needs 84 GB, 14 GB left.');
+    expect(link().value).toBe('https://example.invalid/offer');
+  } finally {
+    read.mockRestore();
+    ask.mockRestore();
+    vi.mocked(spaceStorageApi.storageSummary).mockRestore();
+    rememberSpaceBackend(TEAM, 'drive');
+  }
 });
 
 it('counts the window: opened, sent, refused, and closed with nothing sent (091)', async () => {

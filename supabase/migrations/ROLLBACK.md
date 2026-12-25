@@ -8072,6 +8072,43 @@ alter table public.knowledge_guide_progress drop column dismissed_by_person;
 What is lost: every video after a place's first, the titles, and who watched which video. The new
 places can stay: a place without a video is not shown to anyone.
 
+## 20270331100000 — the team's pool
+
+`supabase/rollback/20270331100000_team_pool_shares.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
+applied the migration; later migrations of the pool go back before it, and it goes back before 099
+(`20270225*`), whose functions it asks. One transaction: it puts the five
+functions edited in place back word for word (`service_admit_space_upload`,
+`service_catalog_video_r2_resolve`, `service_reserve_space_creative_image`,
+`private.space_catalog_copy_ledger`, `private.scheduled_restitch_stays`), drops the triggers, functions,
+four tables and five columns, and refuses while a function that stays names one of them. Lost: the shares
+and seats given by hand, who runs a pool, whose helper is whose. No file and no plan changes.
+Where the space is a folder on a computer (`20270320140000`), its `service_space_folder_upload` is the sixth
+function put back; that piece alone, while this migration stands, goes in again with
+`select private.pool_patch_folder_upload();`.
+`tests/team-pool-existing-sql.test.ts` applies it over a team with files, takes it back and compares;
+`tests/team-pool-folder-order.test.ts` does so with the folder, whichever came first.
+The pool holds only while paying is open: `update private.billing_settings set enabled = false` gives every
+space its one limit back at once, but stops new payments too.
+
+## 20270331110000 — who runs the team's pool
+
+The web and the `team-invitations` function go back first: they call what this one brought. Then
+`supabase/rollback/20270331110000_team_pool_manage.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
+applied the migration, and before `20270331100000`. One transaction: it puts the four functions edited in
+place back word for word (`get_space_storage_summary`, `get_catalog_storage_breakdown`,
+`list_space_storage_items`, `service_direct_add_registered_member`), drops the triggers, functions, three
+tables and the index, and refuses while a function that stays names one of them. Lost: open requests, the
+colours of the buyers and the journal of who gave what to whom. The shares stay and hold, and every member reads the numbers of the
+whole space again. `20270331090000` (error codes) stays: rows nobody reads.
+
+## 20270331120000 — a catalog that will not fit is told before it starts
+
+`supabase/rollback/20270331120000_team_pool_catalog_room.sql` with `psql -v ON_ERROR_STOP=1`, as the role
+that applied the migration, and before `20270331110000`. One transaction: it puts
+`service_admit_quick_catalogs` back word for word, drops the trigger on `catalog_generation_intents`, five
+functions and the view `analytics_team_pools`, and refuses while a function that stays names one of them.
+Nothing written is lost. The edge may stay ahead: it only passes on numbers a refusal may carry.
+
 ## 20270401100000 — чарунки for a watched video
 
 To stop paying, nothing is rolled back: `update private.ai_settings set knowledge_reward_enabled =

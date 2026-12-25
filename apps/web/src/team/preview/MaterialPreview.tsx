@@ -21,7 +21,7 @@ import { IconButton } from '../../components/ui/index';
 import { ReconnectAction } from '../../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { CATEGORY_LABEL, kindLabelKey } from '../explorer/rowKinds';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import { useI18n } from '../../i18n';
 import { teamErrorMessage } from '../errors';
 import { LandingPreviewFrame, type LandingPreviewView } from './LandingPreviewFrame';
@@ -595,7 +595,7 @@ function ArchiveManifest({
         {entries.map(entry => (
           <li key={`${entry.directory ? 'd' : 'f'}:${entry.path}`}>
             <span>{entry.path}</span>
-            {!entry.directory && <small>{formatSize(entry.sizeBytes, language)}</small>}
+            {!entry.directory && <small>{formatStorage(entry.sizeBytes, language)}</small>}
           </li>
         ))}
       </ul>

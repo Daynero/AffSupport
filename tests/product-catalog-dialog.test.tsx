@@ -1069,6 +1069,150 @@ describe('creating a catalog', () => {
   });
 });
 
+describe('a catalog that does not fit the share of the pool', () => {
+  const BIG = { id: '22000000-0000-4000-8000-0000000000ce', name: 'clip.mp4' };
+  const LINK = 'https://offer.example.test/';
+  let share;
+  let pooled;
+  let usage;
+  let ask;
+  beforeEach(async () => {
+    const storage = await import('../apps/web/src/api/space-storage');
+    const { teamPoolApi } = await import('../apps/web/src/api/team-pool');
+    const { clearTeamPoolReads } = await import('../apps/web/src/team/pool/useTeamPool');
+    const { clearSpaceStorageReads } = await import('../apps/web/src/team/storage/useSpaceStorage');
+    const { publishSpaceStorageSignal } = await import('../apps/web/src/team/storage/spaceSignals');
+    const { calmShare, shareSummary, shareView } = await import('./fixtures/team-share');
+    const { calmPool, poolView } = await import('./fixtures/team-pool');
+    clearTeamPoolReads();
+    clearSpaceStorageReads();
+    storage.rememberSpaceBackend(TEAM_ID, 'r2');
+    // 46 of 60 GB: 14 left.
+    share = calmShare({ used: [36, 7, 2, 0, 0, 1] });
+    pooled = 'share';
+    const view = () =>
+      pooled === 'share'
+        ? shareView(share)
+        : pooled === 'pool'
+          ? poolView(calmPool())
+          : { pool: false };
+    vi.spyOn(storage.spaceStorageApi, 'storageSummary').mockImplementation(async () =>
+      shareSummary(share, pooled === 'share' ? 'share' : undefined)
+    );
+    vi.spyOn(teamPoolApi, 'read').mockImplementation(async () => view());
+    ask = vi.spyOn(teamPoolApi, 'ask').mockImplementation(async (_team, _kind, amount) => {
+      share = { ...share, wantsGb: amount };
+      return view();
+    });
+    usage = () =>
+      act(async () =>
+        publishSpaceStorageSignal({ teamId: TEAM_ID, kind: 'usage', folderId: null, revision: 2 })
+      );
+  });
+  afterEach(async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM_ID, 'drive');
+  });
+  const noRoom = (more = {}) =>
+    new TeamApiError('STORAGE_QUOTA_EXCEEDED', false, {
+      needBytes: '84000000000',
+      freeBytes: '14000000000',
+      ...more
+    });
+  const linkField = () => screen.getByLabelText(/^Link(?: · Required)?$/) as HTMLInputElement;
+  const fillLink = async () => {
+    await userEvent.type(linkField(), LINK);
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+  };
+  const askStep = () => document.querySelector('.share-ask-step.is-on') as HTMLElement;
+
+  it('says so before the start, asks for the shortage, and opens up once it is given', async () => {
+    const createProductCatalogVideo = vi.fn().mockResolvedValue(created);
+    renderDialog(
+      dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        canRestitch: vi.fn().mockResolvedValue('yes'),
+        createProductCatalogVideo
+      }),
+      { video: BIG }
+    );
+    // After the sign-in of the first render, which forgets what the account before it knew.
+    // 420 MB: 100 variations and their public copies take 84 GB.
+    const { rememberSpaceMaterials } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceMaterials(TEAM_ID, [{ id: BIG.id, sizeBytes: 420_000_000 }]);
+    await fillLink();
+    await userEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
+    const variations = (await screen.findByLabelText(/^Video variations/u)) as HTMLInputElement;
+    fireEvent.change(variations, { target: { value: '100' } });
+    const room = (await screen.findByText('70 GB short')).closest('.share-room') as HTMLElement;
+    expect(room.textContent).toContain('100 videos · 84 GB');
+    expect(room.textContent).toContain('14 GB left');
+    expect(confirm().disabled).toBe(true);
+    // One scale, not the general warning beside it.
+    expect(document.querySelector('.space-storage-warning')).toBeNull();
+
+    await userEvent.click(within(askStep()).getByRole('button', { name: 'Ask for 70 GB more' }));
+    expect(ask).toHaveBeenCalledWith(TEAM_ID, 'storage', 70);
+    expect(askStep().textContent).toContain('Asked for 70 GB');
+    expect(createProductCatalogVideo).not.toHaveBeenCalled();
+
+    share = { ...share, gb: 130, wantsGb: 0 };
+    await usage();
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(document.querySelector('.share-room')).toBeNull();
+    expect(linkField().value).toBe(LINK);
+    expect(variations.value).toBe('100');
+  });
+
+  it('after a refusal keeps everything typed, and opens up when room is made', async () => {
+    const createProductCatalog = vi
+      .fn()
+      .mockRejectedValueOnce(noRoom({ share: true }))
+      .mockResolvedValue(created);
+    renderDialog(dialogClient({ createProductCatalog }), { video: BIG });
+    await fillLink();
+    await userEvent.click(confirm());
+    expect(await screen.findByText('70 GB short')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(linkField().value).toBe(LINK);
+    expect(confirm().disabled).toBe(true);
+    expect(within(askStep()).getByRole('button', { name: 'Ask for 70 GB more' })).toBeTruthy();
+    // The buyer deleted something big instead of asking.
+    share = { ...share, gb: 90, used: [1, 0, 0, 0, 0, 0] };
+    await usage();
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(confirm());
+    await waitFor(() => expect(createProductCatalog).toHaveBeenCalledTimes(2));
+  });
+
+  it('sends who runs the pool to the settings of the space', async () => {
+    pooled = 'pool';
+    renderDialog(dialogClient({ createProductCatalog: vi.fn().mockRejectedValue(noRoom()) }), {
+      video: BIG
+    });
+    await fillLink();
+    await userEvent.click(confirm());
+    expect(await screen.findByText('70 GB short')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Space settings' })).toBeTruthy();
+    expect(document.querySelector('.share-ask')).toBeNull();
+  });
+
+  it('without a pool the window is the one it was', async () => {
+    pooled = 'none';
+    renderDialog(dialogClient({ createProductCatalog: vi.fn().mockRejectedValue(noRoom()) }), {
+      video: BIG
+    });
+    await fillLink();
+    await userEvent.click(confirm());
+    expect((await screen.findByRole('alert')).textContent).not.toMatch(/share/iu);
+    expect(document.querySelector('.share-room, .share-ask')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(confirm().disabled).toBe(false);
+    expect(linkField().value).toBe(LINK);
+  });
+});
+
 describe('creating without catalog setup', () => {
   it.each(['missing', 'unavailable', 'absent'] as const)(
     'creates for a member without metadata permission when legacy settings are %s',

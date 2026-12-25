@@ -81,6 +81,10 @@ const STATUS_BY_CODE: Readonly<Record<TeamErrorCode, number>> = {
   SEATS_FULL: 409,
   SEATS_IN_USE: 409,
   HELPER_NOT_ADMIN: 409,
+  HELPER_SEATS_FULL: 409,
+  POOL_CHANGED: 409,
+  POOL_EMPTY: 409,
+  SHARE_IN_USE: 409,
   SPACE_BLOCKED: 403,
   TARIFF_BOUND: 409,
   LEGACY_SPACES_REMAIN: 409,
@@ -373,6 +377,30 @@ export function knownTeamErrorCode(value: unknown): TeamErrorCode | null {
   return typeof value === 'string' && Object.hasOwn(STATUS_BY_CODE, value)
     ? (value as TeamErrorCode)
     : null;
+}
+
+/**
+ * The numbers a database refusal for room carries in its DETAIL (20270331120000): how much was
+ * needed, how much is left, and whether it was the person's own share that ran out. Nothing for any
+ * other code or text: a DETAIL written by Postgres itself is not for a client.
+ */
+export function quotaRefusalDetails(
+  code: TeamErrorCode | null | undefined,
+  detail: unknown
+): { needBytes: string; freeBytes: string; share?: true } | undefined {
+  if (code !== 'STORAGE_QUOTA_EXCEEDED' || typeof detail !== 'string') return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(detail);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { needBytes, freeBytes, share } = value as Record<string, unknown>;
+  const count = (raw: unknown): raw is string =>
+    typeof raw === 'string' && /^(?:0|[1-9]\d{0,18})$/u.test(raw);
+  if (!count(needBytes) || !count(freeBytes)) return undefined;
+  return { needBytes, freeBytes, ...(share === true ? { share } : {}) };
 }
 
 export function mapUnknownError(error: unknown): TeamFunctionError {

@@ -193,8 +193,8 @@ describe('the details pane (FR-021)', () => {
   it('sums up several files, and describes the folder when nothing is chosen', async () => {
     localStorage.setItem('soty.team.explorer.details', 'open');
     renderExplorer([
-      row(1, { sizeBytes: 1024 }),
-      row(2, { sizeBytes: 1024 }),
+      row(1, { sizeBytes: 1000 }),
+      row(2, { sizeBytes: 1000 }),
       row(3, { kind: 'folder', category: null, name: 'Campaign', driveFileId: 'drive-folder' })
     ]);
     await screen.findByText('file-2.png');

@@ -1,0 +1,957 @@
+/*
+ * The team's pool for whoever pays for it or runs it: the plan, the bar of everybody's shares and
+ * a row for each buyer. A person is one colour everywhere: what they have taken in full, the rest
+ * of their share muted. Hatched is what is not there yet. Yellow is the one main action.
+ *
+ * The section stands in the settings and in their dialog, so its layout goes by its own width.
+ */
+
+.pool-sections {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.pool-card {
+  --pool-seats: 120px;
+  --pool-seat: 24px;
+  --pool-seat-gap: 8px;
+  --pool-number: 92px;
+  --pool-inset: var(--space-3);
+  color: var(--color-neutral-text);
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+}
+.pool-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-section);
+  font-weight: var(--weight-label);
+  line-height: 30px;
+  white-space: nowrap;
+}
+.pool-title svg {
+  flex: none;
+  color: var(--color-secondary-solid);
+}
+
+/* One colour a person, and everything drawn in it. */
+.pool-sections [data-pool-tone='teal'] {
+  --pool-tone: var(--task-tag-teal);
+}
+.pool-sections [data-pool-tone='orange'] {
+  --pool-tone: var(--task-tag-orange);
+}
+.pool-sections [data-pool-tone='blue'] {
+  --pool-tone: var(--task-tag-blue);
+}
+.pool-sections [data-pool-tone='green'] {
+  --pool-tone: var(--task-tag-green);
+}
+.pool-sections [data-pool-tone='purple'] {
+  --pool-tone: var(--task-tag-purple);
+}
+.pool-sections [data-pool-tone] {
+  --pool-soft: color-mix(in srgb, var(--pool-tone) 34%, var(--color-neutral-surface));
+}
+.pool-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: calc(var(--radius-sm) / 2);
+  background: var(--pool-tone, var(--task-tag-slate));
+}
+
+/* ---- The plan ---- */
+
+.pool-plan {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-5);
+}
+.pool-price {
+  display: flex;
+  align-items: baseline;
+  font-size: var(--text-body);
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 30px;
+  white-space: nowrap;
+}
+.pool-price-now {
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.pool-plan[data-changed] .pool-price-now {
+  opacity: 0.62;
+}
+.pool-price-next {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-left: 7px;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) both;
+}
+.pool-price-next svg {
+  align-self: center;
+}
+.pool-price-per {
+  margin-left: 5px;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-body);
+}
+.pool-date {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  min-width: 0;
+  font-size: var(--text-caption);
+}
+.pool-until {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-neutral-text-muted);
+  white-space: nowrap;
+}
+.pool-refused {
+  color: var(--color-error-text);
+}
+
+/* «Продовжити» and «Оплатити» share one place, so the date beside them never moves. */
+.pool-swap {
+  display: grid;
+  flex: none;
+  min-width: 132px;
+}
+.pool-swap-side {
+  display: grid;
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(var(--space-1));
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-slow) var(--ease-tab),
+    visibility 0s linear var(--motion-base);
+}
+.pool-swap-side[data-on] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-slow) var(--ease-tab),
+    visibility 0s;
+}
+.pool-card .pool-button {
+  white-space: nowrap;
+}
+.pool-swap .pool-button {
+  width: 100%;
+}
+.pool-card .pool-button.is-quiet:not(:hover) {
+  color: var(--color-neutral-text-muted);
+}
+
+.pool-counters {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: var(--space-3) var(--space-6);
+  margin-top: 14px;
+}
+.pool-counter {
+  --pool-step: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-neutral-text-muted);
+}
+.pool-stepper {
+  display: grid;
+  grid-template-columns: var(--pool-step) minmax(0, 1fr) var(--pool-step);
+  align-items: center;
+  width: 124px;
+  height: 32px;
+  border: 1px solid var(--color-neutral-border-strong);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--motion-slow) var(--ease-fade);
+}
+.pool-counter[data-changed] .pool-stepper {
+  border-color: var(--color-neutral-text-muted);
+}
+.pool-stepper .ui-icon-button {
+  width: var(--pool-step);
+  height: 100%;
+  min-width: 0;
+}
+.pool-stepper .pool-stepper-less {
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-base) var(--ease-tab),
+    visibility 0s,
+    background-color var(--motion-fast) var(--ease-out-curve),
+    color var(--motion-fast) var(--ease-out-curve);
+}
+/* Without «−» the number stands in the middle of what is left. */
+.pool-stepper .pool-stepper-less:disabled {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(6px);
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-base) var(--ease-tab),
+    visibility 0s linear var(--motion-base);
+}
+.pool-stepper-value {
+  color: var(--color-neutral-text);
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+  transition: transform var(--motion-slow) var(--ease-tab);
+}
+.pool-stepper-less:disabled + .pool-stepper-value {
+  transform: translateX(calc(var(--pool-step) / -2));
+}
+.pool-contact {
+  grid-column: 1 / -1;
+  margin-top: var(--space-2);
+}
+.pool-contact .ui-button {
+  height: auto;
+  text-align: start;
+  white-space: normal;
+}
+
+/* ---- The pool: what is left ---- */
+
+.pool-head {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-5);
+}
+.pool-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 30px;
+  white-space: nowrap;
+}
+.pool-left-word,
+.pool-unpaid,
+.pool-told {
+  color: var(--color-neutral-text-muted);
+}
+.pool-left-gb,
+.pool-left .pool-unpaid,
+.pool-left-places b {
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+}
+.pool-left-gb,
+.pool-left > .pool-unpaid {
+  font-size: var(--text-body);
+  line-height: 24px;
+}
+.pool-left-gb {
+  min-width: 3.1em;
+  transition: color var(--motion-base) var(--ease-fade);
+}
+.pool-left-gb:has(+ .pool-unpaid) {
+  min-width: 0;
+}
+.pool-left > .pool-unpaid {
+  margin-right: var(--space-4);
+}
+.pool-left-gb[data-out],
+.pool-over {
+  color: var(--color-error-text);
+}
+.pool-unpaid {
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) both;
+}
+.pool-over {
+  font-size: var(--text-caption);
+}
+.pool-left-seats,
+.pool-left-places {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.pool-left-seats {
+  height: 30px;
+  margin-left: var(--space-3);
+}
+.pool-left-places {
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    visibility 0s;
+}
+.pool-left-places:not([data-on]) {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    visibility 0s linear var(--motion-base);
+}
+.pool-left-places[data-gone] {
+  display: none;
+}
+
+.pool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.pool-told {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height-sm);
+  padding-inline: var(--space-1);
+  font-size: var(--text-caption);
+}
+.pool-told.is-loud {
+  color: var(--color-neutral-text);
+}
+.pool-pay-words {
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.pool-pay-words[data-stale] {
+  opacity: 0.45;
+}
+/* Holds its room from the start, so that nothing moves when the server names the price. */
+.pool-buy-price {
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.pool-buy-price[data-known] {
+  opacity: 1;
+}
+/* Beside «Вільно» the head is as tall without the buttons: they only fade. */
+.pool-head .pool-head-actions {
+  grid-template-rows: 1fr;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.pool-head-actions .pool-actions {
+  justify-content: flex-end;
+}
+
+/* ---- The bar ---- */
+
+.pool-bar {
+  position: relative;
+  overflow: hidden;
+  height: 12px;
+  margin-top: 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-muted);
+}
+.pool-bar i,
+.pool-bar-person {
+  position: absolute;
+  inset: 0;
+}
+.pool-bar-person {
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.pool-bar[data-hot] .pool-bar-person:not([data-hot]) {
+  opacity: 0.42;
+}
+.pool-bar i {
+  --pool-gap: 0px;
+  clip-path: inset(
+    0 max(0px, calc(100% - var(--to) + var(--pool-gap))) 0 var(--from) round
+      calc(var(--radius-sm) / 3)
+  );
+  transition: clip-path var(--motion-tab) var(--ease-tab);
+}
+.pool-bar-block[data-drag] :is(.pool-bar i, .pool-name) {
+  transition: none;
+}
+.pool-bar .is-share {
+  --pool-gap: 2px;
+  background: var(--pool-soft);
+}
+.pool-bar .is-taken {
+  background: var(--pool-tone);
+}
+.pool-bar .is-taken[data-full] {
+  --pool-gap: 2px;
+}
+.pool-bar .is-unpaid {
+  --pool-gap: 2px;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--color-neutral-text-muted) 0 2px,
+    color-mix(in srgb, var(--color-neutral-text-muted) 22%, var(--color-neutral-surface)) 2px 6px
+  );
+}
+.pool-bar .is-common {
+  background: var(--task-tag-slate);
+}
+
+.pool-names {
+  position: relative;
+  overflow: hidden;
+  height: 20px;
+  margin-top: 6px;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  line-height: 20px;
+}
+/* As wide as the bar, so that a share of its width is a share of the bar. */
+.pool-name {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: transform var(--motion-tab) var(--ease-tab);
+}
+.pool-name > span {
+  position: absolute;
+  left: 1px;
+  white-space: nowrap;
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    color var(--motion-base) var(--ease-fade);
+}
+.pool-name[data-fits='false'] > span {
+  opacity: 0;
+}
+.pool-name[data-hot] > span {
+  color: var(--color-neutral-text);
+}
+.pool-name-short {
+  display: none;
+}
+.pool-common {
+  position: absolute;
+  top: 0;
+  right: 1px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pool-common .pool-dot {
+  margin-right: 6px;
+}
+
+/* ---- The people ---- */
+
+.pool-above {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  line-height: 18px;
+}
+.pool-above .pool-files {
+  position: relative;
+  height: auto;
+  min-height: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.pool-above .pool-files::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--space-2) * -1);
+}
+.pool-above .pool-files:hover {
+  color: var(--color-neutral-text);
+}
+.pool-above-seats {
+  width: var(--pool-seats);
+  margin-left: auto;
+}
+.pool-people {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pool-people[data-wide] {
+  --pool-number: 124px;
+}
+.pool-person {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-areas:
+    'who track number seats'
+    '. asked asked asked';
+  grid-template-rows: 51px auto;
+  grid-template-columns: 226px minmax(0, 1fr) var(--pool-number) var(--pool-seats);
+  align-items: center;
+  column-gap: 22px;
+}
+.pool-person::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--color-neutral-border);
+  transition: opacity var(--motion-slow) var(--ease-fade);
+}
+.pool-person[data-ask]::before,
+.pool-person[data-ask] + .pool-person::before {
+  opacity: 0;
+}
+.pool-person-lit {
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(var(--pool-inset) * -1);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface-muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-slow) var(--ease-fade);
+}
+.pool-person[data-ask] .pool-person-lit {
+  opacity: 1;
+}
+.pool-who {
+  grid-area: who;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.pool-who .pool-dot {
+  margin-right: 1px;
+}
+.pool-who-name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 2.5em;
+  font-size: var(--text-body);
+  font-weight: var(--weight-label);
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pool-who-you {
+  flex: none;
+  margin-left: calc(var(--space-1) * -1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+.pool-who .pool-badge,
+.pool-who .pool-owner {
+  flex: none;
+}
+.pool-who .pool-badge.is-choice {
+  position: relative;
+  height: 26px;
+  min-height: 0;
+  padding: 0 5px 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-size: var(--text-caption);
+  gap: 3px;
+}
+/* The place a finger can press it by. */
+.pool-badge.is-choice::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--space-2) * -1) calc(var(--space-1) * -1);
+}
+.pool-badge.is-choice svg {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-slow) var(--ease-tab);
+}
+.pool-badge.is-choice[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.pool-who .pool-owner {
+  color: var(--color-neutral-text-muted);
+  animation: ui-fade-in var(--motion-slow) var(--ease-fade) both;
+}
+.pool-wants {
+  flex: none;
+  font-size: var(--text-caption);
+  line-height: 24px;
+  opacity: 0;
+  white-space: nowrap;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.pool-wants[data-on] {
+  opacity: 1;
+}
+.pool-track {
+  grid-area: track;
+  min-width: 0;
+}
+
+.pool-number {
+  position: relative;
+  grid-area: number;
+  justify-self: end;
+  color: var(--color-neutral-text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.pool-number b {
+  color: var(--color-neutral-text);
+  font-weight: var(--weight-label);
+  transition: color var(--motion-base) var(--ease-fade);
+}
+.pool-number[data-near] .is-taken {
+  color: var(--color-error-text);
+}
+.pool-number-value {
+  position: relative;
+  display: inline-block;
+  transition: transform var(--motion-slow) var(--ease-tab);
+}
+.pool-number[data-undo] .pool-number-value {
+  transform: translateY(-10px);
+}
+/* Nearly full is a sign and a number, not a colour alone. */
+.pool-near {
+  position: absolute;
+  top: 3px;
+  right: calc(100% + 6px);
+  color: var(--color-error-text);
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.6);
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-spring) var(--ease-spring),
+    visibility 0s linear var(--motion-base);
+}
+.pool-number[data-near] .pool-near {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-spring) var(--ease-spring),
+    visibility 0s;
+}
+.pool-undo {
+  position: absolute;
+  top: var(--space-3);
+  right: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(5px);
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-slow) var(--ease-tab),
+    visibility 0s linear var(--motion-base);
+}
+.pool-number[data-undo] .pool-undo {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-slow) var(--ease-tab),
+    visibility 0s;
+}
+.pool-undo .ui-button {
+  position: relative;
+  display: block;
+  font-size: var(--text-caption);
+  line-height: 20px;
+  text-decoration: none;
+}
+.pool-undo .ui-button:hover {
+  color: var(--color-neutral-text);
+}
+/* The place a finger can press it by. */
+.pool-undo .ui-button::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--space-1) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1);
+}
+
+/* ---- Places for helpers ---- */
+
+.pool-seats {
+  grid-area: seats;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+}
+.pool-seat + .pool-seat {
+  margin-left: clamp(
+    -14px,
+    calc((100% - var(--circles) * var(--pool-seat)) / (var(--circles) - 1)),
+    var(--pool-seat-gap)
+  );
+}
+.pool-card .pool-seat {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--pool-seat);
+  height: var(--pool-seat);
+  min-width: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-neutral-text);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-heading);
+}
+.pool-card .pool-seat.is-taken {
+  background: var(--pool-soft);
+}
+.pool-card .pool-seat.is-invited {
+  border: 1px dashed var(--pool-tone);
+  background: color-mix(in srgb, var(--pool-tone) 12%, var(--color-neutral-surface));
+  color: var(--color-neutral-text-muted);
+}
+.pool-card .pool-seat.is-empty {
+  border: 1px dashed
+    color-mix(in srgb, var(--color-neutral-text-muted) 45%, var(--color-neutral-border-strong));
+  background: var(--color-neutral-surface-subtle);
+  color: var(--color-neutral-text-muted);
+}
+.pool-card .pool-seat.is-more {
+  border: 1px solid var(--color-neutral-border-strong);
+  background: var(--color-neutral-surface-subtle);
+  color: var(--color-neutral-text-muted);
+}
+.pool-person[data-ask] :is(.pool-seat.is-empty, .pool-seat.is-more) {
+  background: var(--color-neutral-surface-muted);
+}
+.pool-card .pool-seat.is-count {
+  color: var(--color-neutral-text-muted);
+}
+.pool-seats button.pool-seat:hover {
+  background: var(--color-neutral-surface-raised);
+  color: var(--color-neutral-text);
+}
+.pool-seats .pool-seat.ui-icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+.pool-seats button.pool-seat::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: var(--radius-full);
+}
+
+/* ---- What is asked for ---- */
+
+.pool-asked {
+  grid-area: asked;
+}
+.pool-asked-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding-bottom: var(--space-3);
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.pool-asked-words {
+  font-size: var(--text-caption);
+}
+/* The numbers under the buttons are changing: they wait for the hand to let go. */
+.pool-person[data-drag] .pool-asked-line {
+  opacity: 0;
+  pointer-events: none;
+}
+.pool-person.is-vacant {
+  grid-template-areas: 'who who who who';
+  grid-template-rows: 51px;
+  color: var(--color-neutral-text-muted);
+}
+
+/* ---- Between a desk and a phone ---- */
+
+@container (max-width: 852px) {
+  .pool-card {
+    --pool-seats: 88px;
+    --pool-number: 88px;
+  }
+  .pool-people[data-wide] {
+    --pool-number: 120px;
+  }
+  .pool-counters {
+    column-gap: 18px;
+  }
+  .pool-person {
+    grid-template-columns: 206px minmax(0, 1fr) var(--pool-number) var(--pool-seats);
+    column-gap: 14px;
+  }
+}
+
+/* ---- A phone ---- */
+
+@container (max-width: 712px) {
+  .pool-card {
+    --pool-seats: 108px;
+    --pool-seat: 28px;
+    --pool-seat-gap: 12px;
+    /* The number with its «nearly full» sign: the name goes up to it, over the seats' column. */
+    --pool-number: 100px;
+    --pool-inset: var(--space-2);
+  }
+  .pool-people[data-wide] {
+    --pool-number: 118px;
+  }
+  .pool-card .pool-button {
+    min-height: 40px;
+  }
+  .pool-plan {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .pool-price {
+    justify-self: end;
+  }
+  .pool-date {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    margin-top: 6px;
+  }
+  .pool-until {
+    flex-wrap: wrap;
+    min-width: 0;
+    white-space: normal;
+  }
+  .pool-counters {
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .pool-counter {
+    --pool-step: 40px;
+    justify-content: space-between;
+    min-height: 40px;
+  }
+  .pool-stepper {
+    width: 132px;
+    height: 40px;
+  }
+
+  .pool-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pool-left-seats {
+    margin-left: auto;
+    font-size: var(--text-caption);
+  }
+  .pool-head .pool-head-actions {
+    grid-template-rows: 0fr;
+    transition:
+      grid-template-rows var(--dur-section) var(--ease-standard),
+      opacity var(--dur-section) var(--ease-fade);
+  }
+  .pool-head .pool-head-actions.is-open {
+    grid-template-rows: 1fr;
+  }
+  .pool-head-actions .pool-actions {
+    padding: var(--space-2) 0 2px;
+  }
+  .pool-actions {
+    gap: var(--space-2);
+  }
+  .pool-actions > * {
+    flex: 1 1 auto;
+  }
+  .pool-actions > .pool-told {
+    justify-content: center;
+    min-height: 36px;
+  }
+  /* What is asked in words, or the longest of three buttons, takes a line of its own. */
+  .pool-actions > .pool-told.is-loud,
+  .pool-actions > :first-child:nth-last-child(n + 3) {
+    flex-basis: 100%;
+  }
+
+  .pool-names:has(.pool-common) {
+    height: 40px;
+  }
+  .pool-name-full {
+    display: none;
+  }
+  .pool-name-short {
+    display: inline;
+  }
+  .pool-common {
+    top: 20px;
+    right: auto;
+    left: 1px;
+  }
+
+  .pool-above {
+    margin-top: var(--space-1);
+  }
+  .pool-person {
+    grid-template-areas:
+      'who number'
+      'track seats'
+      'asked asked';
+    grid-template-rows: 26px 36px auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 18px;
+    padding: 10px 0 var(--space-2);
+  }
+  .pool-who {
+    margin-right: calc(var(--pool-number) - var(--pool-seats) - 18px);
+  }
+  .pool-seats {
+    width: var(--pool-seats);
+  }
+  .pool-undo {
+    top: 10px;
+  }
+  .pool-undo .ui-button {
+    line-height: 16px;
+  }
+  /* A finger's 40: up over the empty part of the row, short of the places under it. */
+  .pool-undo .ui-button::after {
+    inset: -20px calc(var(--space-2) * -1) -4px;
+  }
+  .pool-seats button.pool-seat::after {
+    inset: -6px;
+  }
+  /* Up as well: the row of the first buyer is over whatever goes below. */
+  .pool-above .pool-files::after {
+    inset: -18px calc(var(--space-2) * -1) -4px;
+  }
+  .pool-asked-line {
+    padding-block: var(--space-1);
+  }
+  .pool-asked-words,
+  .pool-asked .pool-actions {
+    flex: 1 1 100%;
+  }
+  .pool-person.is-vacant {
+    grid-template-areas: 'who who';
+    grid-template-rows: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pool-card :is(.pool-bar i, .pool-name, .pool-swap-side, .pool-stepper-value) {
+    transition: none;
+  }
+}

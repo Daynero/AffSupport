@@ -42,7 +42,7 @@ import { crossfadePart, leaveCopy } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 import { useSustained } from '../../lib/useSustained';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import { useI18n } from '../../i18n';
 import { useOptionalTeam } from '../TeamContext';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
@@ -269,7 +269,7 @@ export function TaskAttachmentPicker({
       : m.name;
   };
   const sizeOf = (m: TeamMaterialSummary) =>
-    details(m) && m.sizeBytes != null ? ' · ' + formatSize(m.sizeBytes, language) : '';
+    details(m) && m.sizeBytes != null ? ' · ' + formatStorage(m.sizeBytes, language) : '';
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState<{ id: string; name: string }[]>([]);
   /** Every folder read since the picker appeared: gone back into, it is there at once. */

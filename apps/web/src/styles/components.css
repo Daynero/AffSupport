@@ -2543,6 +2543,20 @@
   cursor: not-allowed;
   opacity: 0.55;
 }
+/* Three ways named in words: on a phone they share the line and wrap instead of overlapping. */
+@media (max-width: 640px) {
+  .ui-segmented.restitch-mode {
+    width: 100%;
+    height: auto;
+  }
+  .ui-segmented.restitch-mode > * {
+    min-width: 0;
+    height: auto;
+    flex: 1 1 0;
+    padding: var(--space-1);
+    white-space: normal;
+  }
+}
 
 /* Picto group — docs/DESIGN.md, to the pixel. */
 .ui-pictos {

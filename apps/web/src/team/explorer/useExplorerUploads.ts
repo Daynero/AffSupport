@@ -45,8 +45,9 @@ import {
 } from './uploadVideoChoice';
 import { prepareTrimmedUpload } from './trimmedUpload';
 import { failedReason, type UploadVideoQuestion } from './uploadBatch';
+import { roomAfterUpload, roomForUpload } from './uploadRoom';
 import { usePendingUploads } from './usePendingUploads';
-import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
+import { quotaRefusalOf, readRoomToast, withRoom } from '../pool/refusal';
 import { useStorageWords } from '../storage/useSpaceStorage';
 import {
   batchSummary,
@@ -208,6 +209,7 @@ export function useExplorerUploads({
       const idOf = (item: UploadFile) => rootIds.get(rootOf(item))!;
       const tally: UploadTally = { total: list.length, uploaded: 0, skipped: 0, failed: 0 };
       const reasons = new Set<string>();
+      const noRoom = { bytes: 0, share: false };
       let lastName = list[0]!.file.name;
       const videoChoice = await askAboutVideos(
         list.filter(item => isVideoUpload(item.file.name, item.file.type)).length
@@ -216,24 +218,10 @@ export function useExplorerUploads({
         removePending(made);
         return;
       }
-      // 057 (US9.4): an R2 space says, before a byte moves, what the drop will take once it is
-      // 80 % full — and holds back a drop that cannot fit, which the server would refuse anyway.
-      const notice = await spaceStorageNotice(
-        teamId,
-        list.reduce((sum, item) => sum + item.file.size, 0),
-        storageWords.current
-      );
-      if (notice) {
-        push({
-          tone: notice.level === 'warning' ? 'warning' : 'error',
-          text: `${notice.title}. ${notice.text}`,
-          ...(notice.level === 'full' ? { sticky: true } : {}),
-          action: { label: t('spaceStorageFreeUp'), run: () => openSpaceStorage(teamId) }
-        });
-        if (notice.level === 'full') {
-          removePending(made);
-          return;
-        }
+      const bytes = list.reduce((sum, item) => sum + item.file.size, 0);
+      if (!(await roomForUpload(teamId, bytes, storageWords.current, push))) {
+        removePending(made);
+        return;
       }
       // No folder open means the space root, which the server resolves from the
       // connection. Inferring it from the first top-level folder refused every
@@ -348,6 +336,11 @@ export function useExplorerUploads({
         } catch (cause) {
           tally.failed += 1;
           reasons.add(teamErrorMessageFor(cause, t));
+          const refusal = quotaRefusalOf(cause);
+          if (refusal) {
+            noRoom.bytes += file.size;
+            noRoom.share ||= refusal.share;
+          }
           if (!isNested(item)) removePending([idOf(item)]);
         } finally {
           setUploading(count => Math.max(0, count - 1));
@@ -365,6 +358,15 @@ export function useExplorerUploads({
       else removePending(folderIds);
       // One line for the whole batch, not one per file (090, FR-024).
       const [onlyReason] = reasons;
+      // All of them together, not the one the server happened to name last.
+      const room = noRoom.bytes
+        ? await readRoomToast(
+            teamId,
+            { needBytes: BigInt(noRoom.bytes), freeBytes: null, share: noRoom.share },
+            storageWords.current,
+            push
+          )
+        : null;
       const summary =
         tally.total === 1 && alreadyThere && tally.uploaded === 1
           ? {
@@ -376,12 +378,15 @@ export function useExplorerUploads({
               {
                 name: lastName,
                 reason:
-                  reasons.size === 1 && onlyReason ? onlyReason : t('teamExplorerUploadIncomplete')
+                  room?.text ??
+                  (reasons.size === 1 && onlyReason
+                    ? onlyReason
+                    : t('teamExplorerUploadIncomplete'))
               },
               language,
               t
             );
-      push(summary);
+      push(withRoom(summary, room));
     },
     [
       addPending,
@@ -643,11 +648,19 @@ export function useExplorerUploads({
           settlePending([...placeholderIds.values()]);
         }
         const name = manifest.roots[0]?.name ?? '';
+        const room = await roomAfterUpload(
+          teamId,
+          files,
+          manifest.entries,
+          storageWords.current,
+          push
+        );
+        const reason = room?.text ?? failedReason(group, t);
         const one =
           group.state === 'succeeded' && manifest.roots.length === 1 && tally.skipped === 0;
         if (group.state === 'canceled') push({ tone: 'warning', text: t('teamWorkspaceCanceled') });
         else if (group.state === 'failed' && tally.uploaded === 0)
-          push(withUnread({ tone: 'error', text: failedReason(group, t) }, manifest.issues, t));
+          push(withUnread(withRoom({ tone: 'error', text: reason }, room), manifest.issues, t));
         else if (one)
           // A dropped folder, or one file: named, as before.
           push({
@@ -660,8 +673,8 @@ export function useExplorerUploads({
             )
           });
         else {
-          const line = batchSummary(tally, { name, reason: failedReason(group, t) }, language, t);
-          push(withUnread(line, manifest.issues, t));
+          const line = batchSummary(tally, { name, reason }, language, t);
+          push(withUnread(withRoom(line, room), manifest.issues, t));
         }
       } catch (cause) {
         push({

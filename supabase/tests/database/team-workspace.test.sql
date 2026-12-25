@@ -200,6 +200,8 @@ select is_empty(
           'create_invitation', 'list_my_invitations', 'accept_invitation',
           -- What an opened invitation link means to its caller; anybody else hears only that.
           'read_linked_invitation',
+          -- A helper into one's own share, or by whoever runs the pool into any (20270331110000).
+          'create_helper_invitation',
           'list_team_invitations', 'decline_invitation', 'revoke_invitation', 'resend_invitation',
           'get_drive_connection_status', 'request_team_catalog_resync', 'list_team_materials'
           , 'list_team_members', 'update_membership', 'remove_member',

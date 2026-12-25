@@ -7,7 +7,7 @@ import { TEAM_ERROR_CODES } from '../../../packages/shared/dist/team/transport.j
 import { isLaunchUuid } from '../../../packages/shared/dist/team/launches.js';
 import { QUICK_CATALOG_BATCH_PRODUCTS_MAX } from '../../../packages/shared/dist/team/catalog-video-set.js';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
-import { TeamFunctionError } from '../_shared/errors.ts';
+import { quotaRefusalDetails, TeamFunctionError } from '../_shared/errors.ts';
 import { keepLease } from '../_shared/lease-keeper.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import { isRecord } from '../_shared/validation.ts';
@@ -36,10 +36,11 @@ export const QUICK_CATALOG_TRANSIENT: ReadonlySet<string> = new Set([
   'RATE_LIMITED'
 ]);
 
-function rpcFailure(error: { message?: string }) {
-  return new TeamFunctionError(
-    TEAM_ERROR_CODES.find(code => code === error.message) ?? 'TEAM_TRANSPORT_UNAVAILABLE'
-  );
+function rpcFailure(error: { message?: string; details?: unknown }) {
+  const code = TEAM_ERROR_CODES.find(known => known === error.message);
+  return new TeamFunctionError(code ?? 'TEAM_TRANSPORT_UNAVAILABLE', {
+    details: quotaRefusalDetails(code, error.details)
+  });
 }
 
 async function rpc(service: ServiceRpcClient, name: string, args: Record<string, unknown>) {

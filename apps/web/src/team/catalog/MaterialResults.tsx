@@ -6,7 +6,7 @@ import type {
   TeamAnalyticsStorage,
   TeamPermissions
 } from '@video-compressor/shared';
-import { formatSize } from '../../format';
+import { formatStorage } from '../../format';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { SearchResultActions } from './SearchResultActions';
 import type { FolderPickerClient } from './FolderPicker';
@@ -196,7 +196,7 @@ export function MaterialResults({
             const active = index === activeIndex;
             const facts = [
               picture || material.kind === 'folder' ? null : catalogMaterialTypeLabel(material, t),
-              material.sizeBytes !== null ? formatSize(material.sizeBytes, language) : null
+              material.sizeBytes !== null ? formatStorage(material.sizeBytes, language) : null
             ]
               .filter(Boolean)
               .join(' · ');
@@ -326,7 +326,7 @@ export function MaterialResults({
                           ? ` · ${material.fileExtension.toUpperCase()}`
                           : ''}
                         {material.sizeBytes !== null
-                          ? ` · ${formatSize(material.sizeBytes, language)}`
+                          ? ` · ${formatStorage(material.sizeBytes, language)}`
                           : ''}
                       </span>
                     </div>

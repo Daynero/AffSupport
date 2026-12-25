@@ -244,8 +244,8 @@ describe('StorageItemsList', () => {
     expect(screen.getByText('frees 200 B')).toBeTruthy();
     fireEvent.click(catalog);
     const numbers = screen.getByTestId('catalog-storage-breakdown');
-    expect(numbers.textContent).toContain('Takes1.66 KB');
-    expect(numbers.textContent).toContain('Shared with other catalogs — stays1.46 KB');
+    expect(numbers.textContent).toContain('Takes1.7 KB');
+    expect(numbers.textContent).toContain('Shared with other catalogs — stays1.5 KB');
     expect(numbers.textContent).toContain('Deleting frees200 B');
     expect(screen.getByRole('button', { name: 'Move to trash' })).toBeTruthy();
     cleanup();
@@ -403,7 +403,7 @@ describe('StorageItemsList', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Empty trash' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('Empty the trash?');
-    expect(dialog.textContent).toContain('Frees 1.95 KB at once');
+    expect(dialog.textContent).toContain('Frees 2 KB at once');
     const confirm = await screen.findAllByRole('button', { name: 'Empty trash' });
     fireEvent.click(confirm[confirm.length - 1]!);
     await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM));
@@ -435,7 +435,7 @@ describe('Warnings where bytes are added', () => {
     clearSpaceStorageReads();
 
     const nearly = { storageSummary: vi.fn(async () => summary(8.2)) };
-    render(<SpaceStorageWarning teamId={TEAM} addBytes={500 * 1024 * 1024} client={nearly} />);
+    render(<SpaceStorageWarning teamId={TEAM} addBytes={500_000_000} client={nearly} />);
     const warning = await screen.findByRole('status');
     expect(warning.textContent).toContain('Almost full');
     expect(warning.textContent).toContain('Will take ≈ 500 MB');
@@ -450,7 +450,7 @@ describe('Warnings where bytes are added', () => {
     clearSpaceStorageReads();
 
     const full = { storageSummary: vi.fn(async () => summary(9, 0.5)) };
-    render(<SpaceStorageWarning teamId={TEAM} addBytes={2 * 1024 * 1024 * 1024} client={full} />);
+    render(<SpaceStorageWarning teamId={TEAM} addBytes={2_000_000_000} client={full} />);
     const refused = await screen.findByRole('status');
     expect(refused.textContent).toContain('No space left');
     expect(refused.textContent).toContain('Won’t fit: needs ≈ 2 GB');
@@ -489,12 +489,12 @@ describe('StorageMeterPanel', () => {
         <StorageMeterPanel teamId={TEAM} client={client} itemsClient={items} compact={false} />
       </ToastProvider>
     );
-    expect(await screen.findByText('Used 1.86 GB of 9.31 GB')).toBeTruthy();
+    expect(await screen.findByText('Used 2 GB of 10 GB')).toBeTruthy();
     used = 4;
     act(() =>
       publishSpaceStorageSignal({ teamId: TEAM, kind: 'usage', folderId: null, revision: 2 })
     );
-    expect(await screen.findByText('Used 3.73 GB of 9.31 GB')).toBeTruthy();
+    expect(await screen.findByText('Used 4 GB of 10 GB')).toBeTruthy();
     expect(client.storageSummary).toHaveBeenCalledTimes(2);
     // A content signal is not a usage one.
     act(() =>
@@ -531,11 +531,37 @@ describe('StorageMeterPanel', () => {
         />
       </ToastProvider>
     );
-    expect(await screen.findByText('Used 1.86 GB of 9.31 GB')).toBeTruthy();
+    expect(await screen.findByText('Used 2 GB of 10 GB')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Move to trash' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     // No signal was published: the list told the scale itself.
-    expect(await screen.findByText('Used 954 MB of 9.31 GB')).toBeTruthy();
+    expect(await screen.findByText('Used 1 GB of 10 GB')).toBeTruthy();
+  });
+
+  it.each([
+    ['en', 'Used 2 GB of 20 GB'],
+    ['uk', 'Зайнято 2 ГБ з 20 ГБ']
+  ])('writes the 20 000 000 000 bytes of a plan as sold (%s)', async (language, line) => {
+    localStorage.setItem('language', language);
+    const client = {
+      storageSummary: vi.fn(async () => ({ ...summary(2), capacityBytes: 20n * GB }))
+    };
+    render(
+      <ToastProvider>
+        <StorageMeterPanel
+          teamId={TEAM}
+          client={client}
+          itemsClient={itemsClient(() => ({
+            category: 'materials',
+            items: [],
+            total: 0,
+            nextCursor: null
+          }))}
+          compact={false}
+        />
+      </ToastProvider>
+    );
+    expect(await screen.findByText(line)).toBeTruthy();
   });
 
   it('reads nothing for a Drive space', async () => {

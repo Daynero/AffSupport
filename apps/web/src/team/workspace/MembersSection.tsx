@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { crossfadePart } from '../../lib/auto-crossfade';
+import type { TeamMemberSummary } from '../../api/team';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { InvitationPanel, type InvitationPanelClient } from '../members/InvitationPanel';
@@ -37,7 +38,8 @@ export function MembersSection({
     membersRevision
   } = useTeam();
   const revision = membersRevision ?? generalRevision;
-  const [memberCount, setMemberCount] = useState<number | null>(null);
+  const [members, setMembers] = useState<TeamMemberSummary[]>();
+  const memberCount = members?.length ?? null;
   const isOwner = activeTeam?.role === 'owner';
   const manage = can('manage_members');
   const seats = useSeats(teamId, revision, manage);
@@ -79,7 +81,7 @@ export function MembersSection({
               client={client}
               revision={revision}
               seats={seats}
-              onLoaded={members => setMemberCount(members.length)}
+              onLoaded={setMembers}
               onChanged={() => {
                 changed();
                 void refreshTeams();
@@ -108,6 +110,7 @@ export function MembersSection({
             directAddMode={directAddMode}
             revision={revision}
             seats={seats}
+            members={members}
             onChanged={changed}
           />
         </div>

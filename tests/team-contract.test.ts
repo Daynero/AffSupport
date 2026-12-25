@@ -38,6 +38,7 @@ import {
   SPACE_LIMIT_ERROR_CODES,
   TEAM_BACKEND_REACH_ERROR_CODES,
   TEAM_SEAT_ERROR_CODES,
+  TEAM_POOL_ERROR_CODES,
   TEAM_ERROR_CODES,
   OPERATION_GRANT_TTL_SECONDS,
   TRANSCRIPT_INDEX_MAX_BYTES,
@@ -323,6 +324,10 @@ describe('team contract', () => {
       'supabase/migrations/20270225050000_helper_not_admin_error_code.sql',
       'utf8'
     );
+    const poolDelta = readFileSync(
+      'supabase/migrations/20270331090000_team_pool_error_codes.sql',
+      'utf8'
+    );
     expect(createHash('sha256').update(mutationDelta.replaceAll('\r\n', '\n')).digest('hex')).toBe(
       '5a4c059890f619a630cd9f221bd2774d6af3a68928913179122147ef1dff9eb9'
     );
@@ -364,6 +369,7 @@ describe('team contract', () => {
     expect(codes(backendReachDelta)).toEqual([...TEAM_BACKEND_REACH_ERROR_CODES]);
     expect(codes(spaceLimitDelta)).toEqual([...SPACE_LIMIT_ERROR_CODES]);
     expect(codes(seatDelta)).toEqual([...TEAM_SEAT_ERROR_CODES]);
+    expect(codes(poolDelta)).toEqual([...TEAM_POOL_ERROR_CODES]);
     expect(
       [
         ...codes(base),
@@ -389,7 +395,8 @@ describe('team contract', () => {
         ...codes(spaceStorageDelta),
         ...codes(backendReachDelta),
         ...codes(spaceLimitDelta),
-        ...codes(seatDelta)
+        ...codes(seatDelta),
+        ...codes(poolDelta)
       ].sort()
     ).toEqual([...TEAM_ERROR_CODES].sort());
     const directory = mkdtempSync(join(tmpdir(), 'wishly-team-contract-delta-'));
@@ -521,6 +528,7 @@ describe('team contract', () => {
       await db.db.exec(backendReachDelta);
       await db.db.exec(spaceLimitDelta);
       await db.db.exec(seatDelta);
+      await db.db.exec(poolDelta);
       const catalog = await db.root<{ code: string }>(
         'select code from public.team_error_codes order by code'
       );
@@ -541,7 +549,8 @@ describe('team contract', () => {
               !(SPACE_STORAGE_ERROR_CODES as readonly string[]).includes(code) &&
               !(TEAM_BACKEND_REACH_ERROR_CODES as readonly string[]).includes(code) &&
               !(SPACE_LIMIT_ERROR_CODES as readonly string[]).includes(code) &&
-              !(TEAM_SEAT_ERROR_CODES as readonly string[]).includes(code)
+              !(TEAM_SEAT_ERROR_CODES as readonly string[]).includes(code) &&
+              !(TEAM_POOL_ERROR_CODES as readonly string[]).includes(code)
           )
       ).toEqual(before);
       await db.db.exec(publicationDelta);
@@ -556,6 +565,7 @@ describe('team contract', () => {
       await db.db.exec(backendReachDelta);
       await db.db.exec(spaceLimitDelta);
       await db.db.exec(seatDelta);
+      await db.db.exec(poolDelta);
       expect(
         (
           await db.root<{ code: string }>('select code from public.team_error_codes order by code')
