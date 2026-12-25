@@ -67,6 +67,15 @@ func journalTests() {
       try same(try outbox.binned(), ["b"], "\(way)")
     }
   }
+  test("what an answer has in the trash has not arrived in its folder") { place in
+    let mirror = try place.mirror([row("d", "folder"), row("a", in: "d"), row("b", in: "d")], cursor: 10)
+    let outbox = try place.outbox()
+    for id in ["a", "b"] { try outbox.take(id, along: ["d"]) }
+    let journal = Journal(client: try place.client(FakeServer([])), mirror: mirror, outbox: outbox)
+    let items = [row("a", in: "d", seq: 11, state: "trashed"), row("b", in: "d", seq: 11)]
+    try await journal.absorb(decode(change(items, prev: 10, seq: 11)))
+    try same(try outbox.landed(), ["b"])
+  }
   test("another history of the space changes nothing on the disk") { place in
     let mirror = try place.mirror([row("a")], cursor: 10)
     let answers: [[FakeServer.Answer]] = [

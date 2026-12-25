@@ -1871,7 +1871,9 @@ private func vanishTests() {
       desk.live["f0"] = try desk.lies("f0", "last")
       let since = try await desk.folder.changes(since: try desk.folder.anchor()!.text, words)!.next.text
       desk.space.change(thrown, ["state": "trashed"])
-      try same(try await desk.folder.changes(since: since, words)?.gone, [], thrown)
+      let news = try await desk.folder.changes(since: since, words)!
+      try same(news.gone, [], thrown)
+      let next = news.next.text
       try same(try desk.folder.owed(), ["f0"], thrown)
       let new = try shown(try await desk.edit("f0", file: desk.live["f0"], home: "root"))
       try check(new.id != "f0", "it goes to the space as a new file")
@@ -1881,6 +1883,7 @@ private func vanishTests() {
       try same(try desk.folder.outbox.behind(), [], thrown)
       let wake = try desk.folder.board.state().wake
       try same(wake, thrown == "d" ? desk.clock.now.timeIntervalSince1970 : nil, "the folder is to be named")
+      try same(try await desk.folder.changes(since: next, words)?.gone, thrown == "d" ? ["d"] : [], "it has a new number")
     }
   }
   test("what is written into a file that came back does not go into the one made in its place") { _ in
@@ -1933,20 +1936,74 @@ private func vanishTests() {
     desk.live["f0"] = try desk.lies("f0", "last")
     let since = try await desk.folder.changes(since: try desk.folder.anchor()!.text, words)!.next.text
     desk.space.change("f0", ["state": "trashed"])
-    desk.space.lose = { _, asked in asked.path.hasPrefix("/uploads") ? .answer : nil }
+    desk.space.lose = { _, asked in asked.path == "/uploads/complete" ? .answer : nil }
     try same(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"), .trouble(.unreachable))
     desk.space.lose = { _, _ in nil }
     desk.clock.now.addTimeInterval(60)
     let next = try await desk.folder.changes(since: since, words)!.next.text
     let new = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"))
+    let last = try desk.place.content("last").id
+    try same(try desk.folder.outbox.base(of: new.id), last)
+    try same(try desk.folder.outbox.behind(), [])
+    try same(try desk.folder.outbox.stay(of: "f0")?.stay.isKept, false)
     try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, new.id)
     _ = try await desk.folder.changes(since: next, words)
-    let last = try desk.place.content("last").id
+    try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, new.id)
     let all = try desk.folder.mirror.news(after: 0, limit: 100).compactMap { row, _ -> String? in
       if case .item(let item) = row, item.contentV == last { return item.id } else { return nil }
     }
     try same(all, [new.id])
-    try same(try desk.folder.outbox.behind(), [])
+    try same(try desk.folder.owed(), [])
+  }
+  test("what is written into a file on its way to the trash does not bring it out of there") { _ in
+    let desk = try await Desk(
+      try Place(), [row("d", "folder"), row("g", "folder")] + files(2, in: "d") + files(9, prefix: "h"))
+    for id in ["f0", "f1"] { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    try desk.folder.outbox.fallsBehind("f1")
+    desk.live["f1"] = try desk.lies("f1", "refused")
+    _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, Phrases("en"))
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    try await desk.throwAway("f0")
+    // Its folder is on its way elsewhere, and it does not go along.
+    desk.space.lose = cut
+    _ = try await desk.edit("d", parent: "g", home: "g")
+    desk.space.lose = { _, _ in nil }
+    desk.clock.now.addTimeInterval(60)
+    try same(try desk.folder.outbox.taken("d"), "g")
+    try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, "f0")
+  }
+  test("what was taken out of the trash is there for the space when it lives there") { _ in
+    let desk = try await Desk(try Place(), [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+    let words = Phrases("en")
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    try await desk.throwAway("f0")
+    let since = try await desk.folder.changes(since: try desk.folder.anchor()!.text, words)!.next.text
+    desk.live["f0"] = try desk.lies("f0", "last")
+    desk.space.lose = cut
+    _ = try await desk.edit("f0", parent: "d", home: "d", isFromTrash: true)
+    desk.space.lose = { _, _ in nil }
+    // The space said yes, and somebody has thrown it away before the list showed it.
+    try desk.folder.outbox.land(taken: "f0")
+    desk.space.change("f0", ["name": "b.mp4"])
+    _ = try await desk.folder.changes(since: since, words)
+    try same(try desk.folder.outbox.taken("f0"), "d")
+  }
+  test("a new name does not say that a file is in the folder it was moved to") { _ in
+    let desk = try await Desk(
+      try Place(), [row("d", "folder"), row("g", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    try desk.folder.outbox.fallsBehind("f0")
+    desk.live["f0"] = try desk.lies("f0", "last")
+    _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, Phrases("en"))
+    desk.space.lose = cut
+    _ = try await desk.edit("f0", parent: "g", home: "g")
+    desk.space.lose = { _, _ in nil }
+    desk.clock.now.addTimeInterval(60)
+    // The disk with its content is away for the moment.
+    desk.live["f0"] = nil
+    _ = try shown(try await desk.edit("f0", name: "b.mp4", home: "g"))
+    try same(try desk.folder.outbox.taken("f0"), "g")
   }
   test("a file thrown away by somebody else is named when there is nothing left to send") { _ in
     let desk = try await Desk(try Place(), [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
@@ -1978,7 +2035,48 @@ private func vanishTests() {
       since = news.next.text
     }
     _ = try shown(try await desk.edit("d", parent: "root"))
+    try same(try desk.folder.outbox.taken("d"), nil, "it is where the space has it")
     try same(try await desk.folder.changes(since: since, words)?.gone, ["g"])
+  }
+  test("a folder is held that another was moved to last, whatever the space has said of the one before") { _ in
+    let desk = try await Desk(
+      try Place(), [row("d", "folder"), row("g", "folder"), row("k", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+    let words = Phrases("en")
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    try desk.folder.outbox.fallsBehind("f0")
+    desk.live["f0"] = try desk.lies("f0", "last")
+    let since = try await desk.folder.changes(since: try desk.folder.anchor()!.text, words)!.next.text
+    // The space says yes, and with a hole in the list nobody sees it.
+    desk.space.change("h0", ["name": "other"])
+    desk.space.instead["/changes"] = Array(repeating: .refused(503, "BUSY", [:]), count: 9)
+    _ = try await desk.edit("d", parent: "g", home: "g")
+    desk.space.instead = [:]
+    desk.space.lose = cut
+    _ = try await desk.edit("d", parent: "k", home: "k")
+    desk.space.lose = { _, _ in nil }
+    desk.clock.now.addTimeInterval(60)
+    try same(try desk.folder.outbox.taken("d"), "k")
+    desk.space.change("k", ["state": "trashed"])
+    try same(try await desk.folder.changes(since: since, words)?.gone, [])
+  }
+  test("a folder is held too while the space has the one in it only where it lay before") { _ in
+    let desk = try await Desk(
+      try Place(), [row("d", "folder"), row("g", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+    let words = Phrases("en")
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    try desk.folder.outbox.fallsBehind("f0")
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    try await desk.throwAway("d")
+    let since = try await desk.folder.changes(since: try desk.folder.anchor()!.text, words)!.next.text
+    desk.live["f0"] = try desk.lies("f0", "last")
+    // It comes out of the trash of Soty, and what is to move it gets lost.
+    desk.space.lose = { _, asked in asked.path.hasSuffix("/items/update") ? .request : nil }
+    _ = try await desk.edit("d", parent: "g", home: "g", isFromTrash: true)
+    desk.space.lose = { _, _ in nil }
+    desk.clock.now.addTimeInterval(60)
+    try same(desk.space.state("d"), "active")
+    desk.space.change("g", ["state": "trashed"])
+    try same(try await desk.folder.changes(since: since, words)?.gone, [])
   }
   test("what the space has refused is held in the folder it was moved to, by itself or with its own folder") { _ in
     for moved in ["f0", "d"] {
