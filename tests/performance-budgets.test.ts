@@ -288,7 +288,10 @@ const FEATURE_090_LAZY_ALLOWANCE = 4_800;
 //     `knowledgePlace` 147, admin table css 75; dictionaries uk 1 731 + en 1 595, keys 392
 // The boot decides whether the lazy guide is fetched, so it cannot be lazy; the dictionaries as
 // for 093 above. The same rule the orchestrator approved for 093 on 2026-12-21.
-const FEATURE_094_LAZY_ALLOWANCE = 14_400;
+// 2026-12-25, a place has a list of videos: lazy 14 400 -> 16 800, the orchestrator's decision.
+// Measured against the line 072ef87d3, gzip: KnowledgeSurface +1 556 and its css +156 (the list
+// under the player), AdminPage +603 (the owner's lists) = 2 315 B.
+const FEATURE_094_LAZY_ALLOWANCE = 16_800;
 const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 4_600;
 // 098 (the header's update button, its window and reminders), 2026-12-23. An owner-approved
 // feature; the allowance is the orchestrator's decision of the same day: what CI measured and at
