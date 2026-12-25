@@ -2575,9 +2575,11 @@ private func vanishTests() {
     for id in ids(0..<2) { other.live[id] = nil }
     try same(try await other.comesBack("d").id, "d")
     _ = try await other.folder.changes(since: start, words)
-    // It is not where it was: otherwise the deletion would be taken back.
+    // It is not where it was, and the system knows of its return: otherwise the deletion would be taken back.
     other.live["d"] = nil
+    try await other.hear()
     try await other.throwAway("d")
+    try same(other.space.state("d"), "trashed")
     for _ in 0..<30 {
       other.clock.sleep(3601)
       try same(try await other.folder.changes(since: start, words)?.gone.filter(ids(0..<2).contains), [])
