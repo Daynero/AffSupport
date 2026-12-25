@@ -174,7 +174,12 @@ function stand(frame: HTMLIFrameElement) {
   return { frame, channel, sent, say, renders, type };
 }
 
-function open(state = analysed(), onReload = vi.fn(), view = projectView(state)) {
+function open(
+  state = analysed(),
+  onReload = vi.fn(),
+  view = projectView(state),
+  wrapper?: typeof ToastProvider
+) {
   const onLeave = vi.fn();
   const { unmount } = render(
     <LandingEditor
@@ -184,7 +189,8 @@ function open(state = analysed(), onReload = vi.fn(), view = projectView(state))
       connected
       onLeave={onLeave}
       onReload={onReload}
-    />
+    />,
+    { wrapper }
   );
   const frame = screen.getByLabelText(word('landingEditorFrame')) as HTMLIFrameElement;
   const { channel, sent, say, renders, type } = stand(frame);
@@ -806,7 +812,12 @@ describe('pictures', () => {
   const exportEarly = async () => {
     mocks.startExport.mockResolvedValue({ running: false, items: [], folder: null });
     const own = analysed();
-    const { load, say, unmount } = open(own, vi.fn(), { ...projectView(own), boxes: {} });
+    const { load, say, unmount } = open(
+      own,
+      vi.fn(),
+      { ...projectView(own), boxes: {} },
+      ToastProvider
+    );
     await load();
     fireEvent.keyDown(slider(), { key: 'PageDown' });
     drawn(say, 600);
