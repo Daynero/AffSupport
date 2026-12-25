@@ -10937,9 +10937,7 @@
         "replace": "outbox.seek(in: [folder], mirror)"
       }
     ],
-    "tests": [
-      "the files of a folder that comes back twice are looked for from the beginning each time"
-    ]
+    "tests": ["a file nobody finds is not given up while its folder lies in the trash again"]
   },
   {
     "rule": "How often a file was looked for before does not count once its folder is back",
