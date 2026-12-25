@@ -1,5 +1,5 @@
 import { Check, Copy, Trash2 } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   Button,
   ConfirmDialog,
@@ -192,7 +192,14 @@ export function CopyVariantButton({
   const { t, language } = useI18n();
   const anchor = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  // Counts the copies, so that another one starts the word's time again.
+  const [copied, setCopied] = useState(0);
+  // The effect takes its timer with it when the button goes, even mid-copy.
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(0), 1_500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const choices = only
     ? [only]
     : [state.original, ...state.translations.filter(item => item.status === 'ready')];
@@ -204,8 +211,7 @@ export function CopyVariantButton({
     } catch {
       return;
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1_500);
+    setCopied(times => times + 1);
     const name = variantName(choice, language, t('textTranslationOriginal'));
     onCopied?.(choice, name);
     if (choice.kind === 'translation') {
