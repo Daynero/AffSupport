@@ -245,14 +245,27 @@ returns void language sql security definer set search_path = '' as $$
     where s.id and c.id = p_conversation and c.waiting_since is null
 $$;
 
--- The bot has nothing left to say here: no countdown, no claim, and what it queued is dropped.
+-- The bot has nothing left to say here: no countdown, no claim, and what it queued is dropped. If an
+-- answer is among that, its question is open again: nobody has heard it.
 create function private.support_silence_bot(p_conversation uuid)
-returns void language sql security definer set search_path = '' as $$
-  update private.support_outbox set state = 'dropped'
-    where conversation_id = p_conversation and by_bot and state = 'queued';
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  unheard boolean;
+begin
+  with dropped as (
+    update private.support_outbox set state = 'dropped'
+      where conversation_id = p_conversation and by_bot and state = 'queued' returning is_answer)
+  select coalesce(bool_or(is_answer), false) into unheard from dropped;
   update private.support_conversations set pending_since = null, due_at = null, tries = 0,
-      claim = null, claimed_until = null, claimed_seq = null
-    where id = p_conversation
+      claim = null, claimed_until = null, claimed_seq = null,
+      question_from = case when unheard then coalesce((
+          select min(id) from private.support_messages
+            where conversation_id = p_conversation and author = 'user'
+              and id > coalesce((select max(id) from private.support_messages
+                where conversation_id = p_conversation and author <> 'user'), 0)), question_from)
+        else question_from end
+    where id = p_conversation;
+end;
 $$;
 
 -- The bot does not know whose account it is: support must not take the chat for a proof.
@@ -460,7 +473,9 @@ begin
     -- The function dies on this one even where it only has to say «a person will answer». Without
     -- an end it would be first in the queue for ever, and paid for every time.
     perform private.support_silence_bot(c.id);
-    update private.support_conversations set needs_human = coalesce(needs_human, 'failed') where id = c.id;
+    update private.support_conversations set needs_human = coalesce(needs_human, 'failed'),
+        question_from = null
+      where id = c.id;
     perform private.support_wait(c.id, p_now);
     perform private.support_say(c.id, 'group', 'Потрібна людина: '
       || private.support_reason_uk('failed') || '. Людині про це не сказано.', 'desk', p_now, false, false,
@@ -474,6 +489,10 @@ begin
   return jsonb_build_object(
     'conversation', c.id, 'claim', c.claim, 'lang', c.lang, 'tries', c.tries,
     'opens', private.support_opens(p_now), 'needs_human', c.needs_human,
+    -- Once in this conversation: what follows is for a person too, whatever its words.
+    'about', (select sensitive from private.support_messages
+      where conversation_id = c.id and at >= c.opened_at and sensitive in ('money', 'access', 'files')
+      order by id desc limit 1),
     'ai_enabled', s.ai_enabled, 'cap_usd', s.monthly_cap_usd, 'spent_usd', private.support_spent(p_now),
     'messages', (
       select coalesce(jsonb_agg(jsonb_build_object('author', m.author, 'kind', m.kind, 'body', m.body,
@@ -535,6 +554,9 @@ begin
         case when private.support_working(p_now) then s.answer_after_seconds else s.gather_seconds end) end,
       needs_human = coalesce(needs_human, p_handover)
     where id = c.id;
+  -- What the model has read as money, access or files stays that for the rest of the conversation.
+  update private.support_messages set sensitive = p_handover
+    where id = c.question_from and p_handover in ('money', 'access', 'files') and sensitive is null;
   perform private.support_say(c.id, 'user', p_text, p_buttons, p_now, true, true);
   if p_handover is not null then
     perform private.support_wait(c.id, p_now);
@@ -620,6 +642,7 @@ begin
     if c.closed_at is not null then return 'closed'; end if;
     if c.mode = 'human' then return 'already'; end if;
     perform private.support_silence_bot(c.id);
+    select * into c from private.support_conversations where id = c.id;
     -- needs_human stays until support answers or closes: whoever took it may still leave.
     update private.support_conversations set mode = 'human', taken_by = pg_catalog.left(p_by, 100),
         waiting_since = null, remind_at = null, release_at = null, last_message_at = p_now
@@ -636,6 +659,7 @@ begin
 
   if c.closed_at is not null then return 'already'; end if;
   perform private.support_silence_bot(c.id);
+  select * into c from private.support_conversations where id = c.id;
   -- An answer of support clears question_from, so what is in it was asked after the last answer. The
   -- bot answers it now, or the person would never hear a word.
   if c.question_from is not null then
@@ -853,6 +877,9 @@ begin
       -- The person may have no answer at all: support is reminded until somebody looks.
       update private.support_conversations set needs_human = coalesce(needs_human, 'failed') where id = c.id;
       perform private.support_wait(c.id, p_now);
+    elsif o.kind = 'copy' and c.mode = 'human' and c.closed_at is null then
+      -- What support wrote may not have come: somebody still waits.
+      perform private.support_wait(c.id, p_now);
     end if;
     -- A topic is not opened only to say this.
     if c.thread_id is not null then
@@ -909,10 +936,14 @@ begin
   end loop;
 
   -- Support has answered and forgot to close: a day later the next question is the bot's again, or it
-  -- would wait for whoever once took it.
+  -- would wait for whoever once took it. Not where money, access or files were spoken of: «well?» two
+  -- days later is about them.
   for c in select * from private.support_conversations
     where closed_at is null and mode = 'human' and question_from is null and needs_human is null
       and waiting_since is null and last_message_at < p_now - interval '1 day'
+      and not exists (select 1 from private.support_messages as said
+        where said.conversation_id = support_conversations.id and said.at >= opened_at
+          and said.sensitive in ('money', 'access', 'files'))
     for update skip locked
   loop
     update private.support_conversations set closed_at = p_now, mode = 'bot', taken_by = null,

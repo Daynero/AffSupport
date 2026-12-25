@@ -241,6 +241,7 @@ async function run(): Promise<void> {
           tries: 1,
           opens: null,
           needs_human: null,
+          about: null,
           ai_enabled: true,
           cap_usd: cap,
           spent_usd: micro / 1e6,

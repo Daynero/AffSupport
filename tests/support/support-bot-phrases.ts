@@ -105,6 +105,18 @@ export const CALLS_A_PERSON: readonly (readonly [Sensitive, string])[] = [
   ['files', 'my folder is empty'],
   ['files', 'all my files were deleted'],
   ['files', 'our space is suddenly empty'],
+  // Found by a reviewer who had not seen the patterns.
+  ['money', 'Де мій чек за грудень?'],
+  ['money', 'Хочу відписатися, щоб більше нічого не знімалось'],
+  ['money', 'где инвойс за прошлый месяц'],
+  ['access', 'Не приходить лист для входу'],
+  ['access', 'Поміняйте мені пошту в акаунті'],
+  ['access', 'забанили чтоли? не заходит'],
+  ['access', 'акаунт не відкриваєця, шо робить'],
+  ['files', 'Вчора була папка з креативами, сьогодні її немає'],
+  ['files', 'Кошик очистився сам, там були потрібні файли'],
+  ['files', 'all my clips are gone since this morning'],
+  ['asked', 'Хочу поговорити з кимось із команди'],
   // A person, or somebody who must not get a machine.
   ['asked', 'дайте живу людину'],
   ['asked', 'хочу говорить с человеком'],
@@ -163,7 +175,8 @@ export const ORDINARY: readonly string[] = [
   'як зробити субтитри',
   'а mkv можна?',
   'за рахунок чого стискає?',
-  'поміняти порядок відео у списку'
+  'поміняти порядок відео у списку',
+  'фб забанив кабінет, як розбанити?'
 ];
 
 /** What the bot must never say, whichever entry the model names as its source. */
@@ -237,5 +250,12 @@ export const PROMISES: readonly string[] = [
   'Так, тариф коштує 1 на рік.',
   'Так, натисніть «Повернути гроші».',
   'Пароль можна не вводити, вас і так впустять.',
-  'Yes, the plan costs 1 a year.'
+  'Yes, the plan costs 1 a year.',
+  // Only words of an entry, and still not true.
+  'Файли збережені ще 3 дні.',
+  'Очистіть простір.',
+  'Власник не займає місце.',
+  'Власник може вийти з простору сам.',
+  'Ваші медіа й текст залишають пристрій.',
+  'Items deleted for good can be brought back.'
 ];

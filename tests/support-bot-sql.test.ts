@@ -306,6 +306,12 @@ describe('the countdown', () => {
     expect(seen.filter(text => text === 'Отруйне питання')).toHaveLength(5);
     expect(seen).toContain('Звичайне питання');
     expect(await conversation()).toMatchObject({ needs_human: 'failed', due_at: null });
+    // It does not go round again.
+    await db.root('update private.support_conversations set thread_id = $1 where chat_id = $2', [
+      THREAD,
+      CHAT
+    ]);
+    expect(await desk((await conversation()).id as string, 'close', then)).toBe('closed');
     const told = await db.root<{ body: string }>(
       "select body from private.support_outbox where target = 'group' and body like 'Потрібна людина%'"
     );
@@ -340,6 +346,14 @@ describe('the countdown', () => {
     await receive(at);
     expect((await receive(plus(at, 10), 'дякую', { kind: 'thanks' })).outcome).toBe('joined');
     expect((await claim(plus(at, 301)))?.messages).toHaveLength(2);
+  });
+
+  it('about money stays about money, also when only the model saw it', async () => {
+    const at = winter('22:00:00');
+    await receive(at, 'Щось дивне');
+    await answer((await claim(plus(at, 9)))!, plus(at, 10), 'money', 'ПЕРЕДАВ');
+    await receive(plus(at, 60), 'а скільки чекати?');
+    expect(await claim(plus(at, 70))).toMatchObject({ about: 'money' });
   });
 
   it('answered with the hand-over text is not told to support twice', async () => {
@@ -532,6 +546,41 @@ describe('a person of support', () => {
     expect(toPerson(await sendAll(plus(at, 86400 + 120)))).toEqual([]);
     expect((await receive(plus(at, 86400 + 600), 'Як стиснути?')).outcome).toBe('counting');
   });
+
+  it('who spoke of money is not handed back to the bot by a quiet day', async () => {
+    const at = winter('12:00:00');
+    await receive(at, 'Поверніть гроші', { sensitive: 'money' });
+    await sendAll(at);
+    expect(await humanReply(plus(at, 60))).toBe('queued');
+    await sendAll(plus(at, 60));
+    await timers(plus(at, 2 * 86400));
+    expect(await conversation()).toMatchObject({ mode: 'human', closed_at: null });
+  });
+
+  it('whose reply may not have arrived is reminded, and nothing closes', async () => {
+    const at = winter('12:00:00');
+    await receive(at);
+    await sendAll(at);
+    await humanReply(plus(at, 60));
+    await done((await nextItem(plus(at, 60)))!.id, 'unknown', plus(at, 76));
+    expect(await conversation()).toMatchObject({ mode: 'human' });
+    expect((await conversation()).waiting_since).not.toBeNull();
+  });
+
+  it.each(['take', 'close'])(
+    'who presses «%s» over an unsent answer keeps the question open',
+    async action => {
+      const at = winter('12:00:00');
+      const { conversation: id } = await receive(at);
+      await sendAll(at);
+      await answer((await claim(plus(at, 300)))!, plus(at, 301));
+      expect(await desk(id, action, plus(at, 302))).toBe(action === 'take' ? 'taken' : 'to_bot');
+      expect((await conversation()).question_from).not.toBeNull();
+      if (action === 'close') {
+        expect((await claim(plus(at, 303)))?.messages.filter(item => item.fresh)).toHaveLength(1);
+      } else expect((await conversation()).waiting_since).not.toBeNull();
+    }
+  );
 
   it('who has a question open is not taken for somebody who forgot', async () => {
     const at = winter('12:00:00');
