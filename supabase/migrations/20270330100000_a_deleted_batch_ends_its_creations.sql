@@ -184,12 +184,17 @@ begin
   perform pg_catalog.set_config('lock_timeout', '2s', true);
   for v_intent in
     select i.id
-      from private.quick_catalog_attempts a
-      join private.quick_catalog_rows r on r.attempt_id = a.id
-      join private.catalog_generation_intents i
-        on i.team_id = a.team_id and i.actor_id = a.actor_id
-       and i.request_key = 'product-catalog:' || r.child_key
+      -- From the open creations, a handful, by their own index: from the deleted batches it read every
+      -- row of the history each time (300 000 rows: 91 ms against 4).
+      from private.catalog_generation_intents i
+      join private.quick_catalog_rows r
+        on r.child_key = case
+             when i.request_key ~ '^product-catalog:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+             then substring(i.request_key from 17)::uuid end
+      join private.quick_catalog_attempts a
+        on a.id = r.attempt_id and a.team_id = i.team_id and a.actor_id = i.actor_id
      where (a.canceled_at is not null or r.canceled_at is not null)
+       and i.state not in ('registered', 'canceled') -- the predicate of catalog_generation_intents_open_idx
        and i.state in ('reserved', 'planning', 'planned', 'interrupted')
        and (i.lease_expires_at is null or i.lease_expires_at <= clock_timestamp())
        and (i.state <> 'interrupted'
