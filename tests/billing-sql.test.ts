@@ -2431,6 +2431,36 @@ describe('the terms change', () => {
         expect(left).toBeLessThan(18400);
       });
 
+      it.each<[string, number, number, number]>([
+        ['a month of the dearer plan', 69.01, 0, 0],
+        ['a month with many seats', 218.01, 8, 0],
+        ['a month ahead of the dearer plan', 69.01, 0, 30],
+        ['a month ahead with many seats', 218.01, 8, 30]
+      ])(
+        '%s, written down before the edit, is no year of the cheap one',
+        async (_name, dollars, seats, ahead) => {
+          const { team, id, days } = await granted('solo', 1);
+          if (ahead > 0) await record(id, 20);
+          await record(id, dollars);
+          await asAdmin(
+            `public.admin_update_space_tariff($1, 'lead', private.kyiv_today() + $2::integer, $3, null, null)`,
+            [id, days + ahead, seats]
+          );
+          await passGiven(team, days + ahead - 1);
+          await edit(id, 'solo', 31);
+          await runOut(team);
+          expect(await unusedOf(id)).toBe(0);
+        }
+      );
+
+      it('less than five months of money, paid for a month, does not wait', async () => {
+        const { team, id } = await given('solo', 1, 20);
+        await record(id, 99);
+        await extend(id, 1);
+        await runOut(team);
+        expect(await unusedOf(id)).toBe(0);
+      });
+
       it('a year given by an edit after a cut is a new one, not the days that were cut', async () => {
         const { user, team, id } = await given('solo', 12, 200);
         await edit(id, 'solo', 30);

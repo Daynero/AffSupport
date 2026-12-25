@@ -39,9 +39,10 @@ revoke all on function private.tariff_days_worth(date, numeric) from public, ano
 -- many as it buys: they wait after the named ones. A smaller one is for the month it names: $60 is three
 -- months, or one dear month, and only the first would wait. Several months ahead were told by hand, and the
 -- whole sum is for them. Any other sum that big is only a price above the list: it is worth its days. A year
--- costs ten months, and what a sum was meant for goes by the price of its own day, without the storage and the
--- helpers, which the journal does not keep. A payment said to be for more than ten years is a slip of the pen
--- and is left to the guess.
+-- costs ten months. Whether a sum is a year's goes by the price of its own day, without the storage and the
+-- helpers: a dearer plan later makes no month of a paid year. But a sum below two months of the dearest plan
+-- given for the named days was for that plan, written down before the edit. A payment said to be for more than
+-- ten years is a slip of the pen and is left to the guess.
 create function private.tariff_payment_left(p_tariff uuid)
 returns table (payment_id uuid, cents integer, unused integer, ahead date[])
 language plpgsql
@@ -64,6 +65,8 @@ declare
   seats integer;
   price integer;
   price_then integer;
+  -- The month of the dearest plan given after the payment and before its last day.
+  dearest integer;
   -- The price of what an administrator gave so far without the money recorded so far.
   unpaid numeric := 0;
   -- What the cuts took off it below zero, and the last day the plan had before them: the edit that puts those
@@ -121,6 +124,12 @@ begin
           private.billing_month_cents(tariff.plan_code, tariff.extra_seats, tariff.helper_seats, tariff.extra_storage_gb));
         price_then := least(price, private.billing_month_cents(
           coalesce(plan, tariff.plan_code), coalesce(seats, tariff.extra_seats), 0, 0));
+        select coalesce(max(private.billing_month_cents(
+                 e.after ->> 'planCode', (e.after ->> 'extraSeats')::integer, 0, 0)), 0)
+        into dearest
+        from public.space_tariff_events as e
+        where e.tariff_id = p_tariff and e.undone_at is null and e.after ? 'endsOn'
+          and e.created_at > step.happened and private.kyiv_today(e.created_at) < step.covers_until;
         months := greatest(1, round((step.covers_until - step.told_from) / 30.4375));
         cost := price * (months - months / 12 * 2);
         rest := 0;
@@ -129,7 +138,8 @@ begin
         if step.amount >= 2 * cost and ahead_of_plan and months > 1 then
           -- The window offers one month ahead: more of them were told by hand, for this very money.
           rest := step.amount - cost;
-        elsif step.amount >= 2 * cost and (ahead_of_plan or (months < 12 and step.amount >= 10 * price_then)) then
+        elsif step.amount >= 2 * greatest(cost, dearest)
+              and (ahead_of_plan or (months < 12 and step.amount >= 10 * price_then)) then
           -- Days the plan had are among those given.
           rest := greatest(0, step.amount - cost - greatest(0,
             unpaid - case when ahead_of_plan then 0 else cost end));
@@ -190,8 +200,8 @@ begin
         worth := (months - months / 12 * 2)::bigint * price_now;
         unpaid := unpaid + greatest(0, worth - cut);
         cut := greatest(0, cut - worth);
-        if step.until >= cut_from then
-          -- All is back, and the days after the old last day are new.
+        if step.until > cut_from then
+          -- The days after the old last day are new.
           months := round((step.until - cut_from) / 30.4375);
           unpaid := unpaid + (months - months / 12 * 2)::bigint * price_now;
           cut_from := null;
