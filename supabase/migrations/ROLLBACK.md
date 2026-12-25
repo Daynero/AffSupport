@@ -1,5 +1,34 @@
 # Rollback notes
 
+## 20270401100000 — чарунки for a watched video
+
+To stop paying, nothing is rolled back: `update private.ai_settings set knowledge_reward_enabled =
+false where id;`. The atlas says nothing of чарунки from the next opening on, what is watched is
+still written down, and switching it on again pays for it. `knowledge_reward_cells` is the size.
+
+To remove the feature, roll the web back first (this build reads `knowledge_atlas_open`, the one
+before it reads `knowledge_guide_list`, which stays). The cells already given stay with people: they
+are ordinary rows of `private.ai_credit_bonuses`.
+
+```sql
+begin;
+drop function if exists public.knowledge_video_played(integer, integer, integer[], boolean);
+drop function if exists public.knowledge_atlas_open();
+drop function if exists private.knowledge_reward_json(uuid, integer);
+drop function if exists private.knowledge_reward_settle(uuid);
+drop function if exists private.knowledge_reward_cells(uuid);
+drop function if exists private.knowledge_video_needs(integer);
+drop table if exists private.knowledge_video_rewards;
+drop table if exists private.knowledge_video_views;
+alter table private.ai_settings
+  drop column if exists knowledge_reward_enabled,
+  drop column if exists knowledge_reward_cells;
+commit;
+```
+
+Applied again after that, the migration forgets who was paid: everybody could earn each video once
+more. Keep a copy of `private.knowledge_video_rewards` if it is to come back.
+
 ## 20270325140000 — a place of the atlas has a list of videos
 
 Roll the web back first: a build with lists calls the new functions. The build before them works on

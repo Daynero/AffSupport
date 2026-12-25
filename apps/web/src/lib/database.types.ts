@@ -8654,8 +8654,13 @@ export type GeneratedDatabase = {
         Args: { p_event: string; p_place: string; p_version: number };
         Returns: Json;
       };
+      knowledge_atlas_open: { Args: Record<PropertyKey, never>; Returns: Json };
       knowledge_guide_list: { Args: Record<PropertyKey, never>; Returns: Json };
       knowledge_guide_state: { Args: Record<PropertyKey, never>; Returns: Json };
+      knowledge_video_played: {
+        Args: { p_ended: boolean; p_spans: number[]; p_version: number; p_video: number };
+        Returns: Json;
+      };
       knowledge_video_watched: { Args: { p_version: number; p_video: number }; Returns: Json };
       set_knowledge_guides_enabled: { Args: { p_enabled: boolean }; Returns: boolean };
       admin_list_storage_r2_pilots: {
