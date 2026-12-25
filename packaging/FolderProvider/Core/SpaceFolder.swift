@@ -212,6 +212,7 @@ final class SpaceFolder {
       edit.id, edit.home.name, lost: { [edit] in try await self.lost(edit, isBack: isBack, progress) }
     ) { [edit] in
       var edit = edit
+      if let reply = try await self.staysInTrash(edit) { return reply }
       if let parent = edit.parent { try self.take(edit.id, to: parent) }
       _ = try await self.epoch()
       if let parent = edit.parent, try self.mirror.item(edit.id) != nil { edit.parent = try await self.landing(parent) }
@@ -306,6 +307,15 @@ final class SpaceFolder {
       if try self.mirror.isLive(row.id) { try self.arrived(row.id) }
       return .item(row, fetch: fetch)
     }
+  }
+  /// From one folder in the trash of this Mac to another: that brings nothing back, and in the space it lies where it
+  /// lay. nil: it is out of there, or nobody can say so.
+  private func staysInTrash(_ edit: Edit) async throws -> Reply? {
+    guard edit.file == nil, let parent = edit.parent, try isInTrash(edit.id), try isInTrash(parent),
+      let place = await world.place(parent), !Self.isOutside(place)
+    else { return nil }
+    guard let row = try shown(edit.id) else { throw Trouble.waits }
+    return .item(row, fetch: false)
   }
   /// Nothing is wrong with the file but what is in it, and the server is there.
   private static func isAboutContent(_ error: Error) -> Bool {
@@ -1087,9 +1097,10 @@ final class SpaceFolder {
   private func restore(_ row: SpaceItem) async throws -> SpaceItem {
     let intent = try outbox.restore(row, epoch: try await epoch(), now: world.clock())
     let change = try await deliver(intent)
-    try outbox.close(intent.key)
     try await journal.absorb(change)
     if row.kind == .folder { try looksAnew(in: row.id) }
+    // Not before that: when it is cut off, the open question says that nobody has looked through the folder yet.
+    try outbox.close(intent.key)
     try outbox.unbin(row.id)
     try outbox.forget(vanished: row.id)
     guard let now = try mirror.item(row.id), now.state == .active else { throw Trouble.unreachable }

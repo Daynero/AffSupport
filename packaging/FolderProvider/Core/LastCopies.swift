@@ -201,7 +201,48 @@ extension Outbox {
     }
     return ids
   }
+  /// The row and every folder it lay in, also when a new list has come since they were erased.
+  func road(_ id: String, _ mirror: Mirror) throws -> [String] {
+    var places: [String] = []
+    var next: String? = id
+    while let start = next, places.count < Mirror.deepest {
+      next = nil
+      for place in try mirror.way(start) {
+        places.append(place)
+        // The space knows only where it lay before. Or this folder is another one there now.
+        let heir = try place == id ? nil : heir(of: place, mirror)
+        if let folder = try heir == place ? taken(place) : heir ?? taken(place) {
+          next = folder
+          break
+        }
+      }
+      if next == nil { next = try folder(of: places.last!) }
+    }
+    return places
+  }
+
+  /// A new list does not name what was erased. In the trash of this Mac it may lie still, and nobody has found it there
+  /// yet: where it lay is written down first.
+  func keepRoads(in mirror: Mirror) throws {
+    var roads: [String: String] = [:]
+    for id in try downloaded(in: Set(binned()), mirror) {
+      let way = try mirror.way(id)
+      for (place, folder) in zip(way, way.dropFirst()) { roads[place] = folder }
+    }
+    if roads.isEmpty { return }
+    try database.transaction {
+      // Where the person has taken it is written down already.
+      for (place, folder) in roads where try taken(place) == nil { try write(road: [place, folder]) }
+    }
+  }
+  /// The files on this disk that lie in these folders, or lay there when Soty erased them.
   func downloaded(in folders: Set<String>, _ mirror: Mirror) throws -> Set<String> {
+    if folders.isEmpty { return [] }
+    let roads = try database.rows("select item from bases where item in (select item from roads)") { $0.text(0) }
+    let astray = try mirror.unnamed(roads.compactMap { $0 }).filter { try !folders.isDisjoint(with: road($0, mirror)) }
+    return try named(in: folders, mirror).union(astray)
+  }
+  private func named(in folders: Set<String>, _ mirror: Mirror) throws -> Set<String> {
     let inside = try mirror.inside(folders, alsoErased: true)
     var all: Set<String> = []
     var last = ""
@@ -271,7 +312,9 @@ extension SpaceFolder {
     try await look(at: here)
     // Of a list with a hole nobody knows what was erased in it, and what seems to be in the space may be gone.
     guard try mirror.isWhole else { return }
-    for id in try outbox.sought() where try !isSought(id) { try outbox.forget(sought: id) }
+    let found = try outbox.sought().filter { try !isSought($0) }
+    // All at once: each write by itself waits for the disk, and after a hole in the list there may be thousands.
+    if !found.isEmpty { try outbox.database.transaction { for id in found { try outbox.forget(sought: id) } } }
     // The space has it where it was taken, and somebody may move it from there.
     for id in try outbox.landed() where try mirror.isLive(id) { try outbox.leave(taken: id) }
     for id in try outbox.renewed() where try mirror.isLive(id) { try outbox.forget(renewed: id) }
@@ -418,10 +461,18 @@ extension SpaceFolder {
   /// copy, so it is looked for, but not for ever. Soty may have erased the file and not the folder.
   func isSought(_ id: String) throws -> Bool {
     guard try mirror.item(id) == nil, try outbox.base(of: id) != nil, try outbox.created("lost:\(id)") == nil,
-      try (outbox.stay(of: id)?.stay ?? .over) == .over
+      try (outbox.stay(of: id)?.stay ?? .over) == .over, try !wasDeletedThere(id)
     else { return false }
     return try outbox.seeks(id)
       || road(id).dropFirst().contains { try outbox.heir(of: $0, mirror) != $0 || isNotBackYet($0) }
+  }
+  /// Soty has erased it when its folder was back already: somebody did not want this very file. Nobody has touched the
+  /// folder since, or it could have been in the trash then. With a hole in the list nobody can tell.
+  private func wasDeletedThere(_ id: String) throws -> Bool {
+    let way = try mirror.way(id)
+    guard way.count > 1, try mirror.isWhole, try mirror.isLive(way[1]) else { return false }
+    let last = try way.dropFirst().map(mirror.seq).max() ?? 0
+    return try mirror.seq(of: id) > last
   }
   /// It is out of the trash of this Mac, and the space has neither brought it back nor made it anew yet.
   private func isNotBackYet(_ folder: String) throws -> Bool {
@@ -535,25 +586,7 @@ extension SpaceFolder {
   }
   private func downloaded(in folders: Set<String>) throws -> Set<String> { try outbox.downloaded(in: folders, mirror) }
 
-  /// The row and every folder it lay in, also when a new list has come since they were erased.
-  func road(_ id: String) throws -> [String] {
-    var places: [String] = []
-    var next: String? = id
-    while let start = next, places.count < Mirror.deepest {
-      next = nil
-      for place in try mirror.way(start) {
-        places.append(place)
-        // The space knows only where it lay before. Or this folder is another one there now.
-        let heir = try place == id ? nil : outbox.heir(of: place, mirror)
-        if let folder = try heir == place ? outbox.taken(place) : heir ?? outbox.taken(place) {
-          next = folder
-          break
-        }
-      }
-      if next == nil { next = try outbox.folder(of: places.last!) }
-    }
-    return places
-  }
+  func road(_ id: String) throws -> [String] { try outbox.road(id, mirror) }
 
   /// Soty has erased it with its folder before anybody wrote its row down. What the system has to hear can be read from
   /// the disk.

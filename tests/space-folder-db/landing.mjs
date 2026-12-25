@@ -18,6 +18,8 @@ import { connect, databaseUrl, db, fact, proof, sleep, swap } from './lib.mjs';
 const JOURNAL = '20270320100000_space_folder_journal.sql';
 const ACCESS = '20270320110000_space_folder_access.sql';
 const BACK = '20270328120000_space_folder_back_out_of_a_trashed_folder.sql';
+/** A branch that has gone first. In this repository nothing may have a greater number yet. */
+const AHEAD = '20991231235959_ahead_of_all.sql';
 const versionOf = file => file.split('_', 1)[0];
 /** The limit of the migrations is 5 s; the rest is the work of the CLI around it. */
 const LIMIT_S = 5;
@@ -228,6 +230,7 @@ export async function landingProofs() {
         const others = Object.fromEntries(
           all.filter(file => file !== BACK).map(file => [file, source(file)])
         );
+        others[AHEAD] = 'select 1;\n';
         const before = push(others);
         await before.ended;
         if (before.code !== 0) return `the others did not land: ${tail(before)}`;
@@ -237,6 +240,7 @@ export async function landingProofs() {
           [versionOf(BACK)]
         );
         fact('greater numbers in the database before 20270328120000', greater);
+        if (Number(greater) === 0) return 'nothing with a greater number was there before it';
         const sql = rule(source(BACK));
         const it = push({ ...others, [BACK]: sql });
         await it.ended;
@@ -254,9 +258,10 @@ export async function landingProofs() {
           return error.message;
         } finally {
           if ((await restoring()) !== was) await db.query(undo(versionOf(BACK)));
-          await db.query('delete from supabase_migrations.schema_migrations where version = $1', [
-            versionOf(BACK)
-          ]);
+          await db.query(
+            'delete from supabase_migrations.schema_migrations where version = any($1)',
+            [[BACK, AHEAD].map(versionOf)]
+          );
         }
       }
     }

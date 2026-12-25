@@ -262,6 +262,18 @@ final class Mirror {
     ) { $0.int(0) }.first ?? 0
   }
 
+  /// Of its last change, also when that has erased it.
+  func seq(of id: String) throws -> Int {
+    try database.rows("select seq from items where id = ?", id) { $0.int(0) }.first ?? 0
+  }
+  /// Those of which the list says nothing, not even that they were erased.
+  func unnamed(_ ids: [String]) throws -> [String] {
+    try database.rows(
+      "select value from json_each(?) where value not in (select id from items)",
+      String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+    ) { $0.text(0) }.compactMap { $0 }
+  }
+
   // Catalogues -------------------------------------------------------------------------------------
 
   /// The living catalogues that stand on this video.

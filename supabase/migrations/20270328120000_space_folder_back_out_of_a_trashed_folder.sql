@@ -5,7 +5,7 @@
 -- and its files went with the outer folder a week later.
 --
 -- What was thrown away by itself before that has no root and stays in the trash, as it does when the outer folder
--- comes back.
+-- comes back. The transcript of a video goes with it wherever it lies, into the trash and out of it.
 --
 -- Only this piece goes into the function: what other migrations have changed there stays.
 do $patch$
@@ -30,7 +30,8 @@ begin
             on x.id = asked.id and x.team_id = m.team_id and x.lifecycle = 'trashed'
         union
         select x.id, coming.root from coming
-          join public.team_materials x on x.team_id = m.team_id and x.parent_folder_id = coming.id::text
+          join public.team_materials x on x.team_id = m.team_id
+           and (x.parent_folder_id = coming.id::text or x.companion_of = coming.id)
            and x.lifecycle = 'trashed' and x.folder_trash_root = coming.root
       )
       select distinct coming.id from coming);$piece$);

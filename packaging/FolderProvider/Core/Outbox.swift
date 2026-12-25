@@ -423,6 +423,9 @@ extension Outbox {
   }
   /// Nobody has heard yet how that ended.
   func restoring(_ item: String) throws -> Intent? { try intent("restore:\(item)") }
+  func restoring() throws -> [String] {
+    try intents("where route = ? and item is not null", Route.restore.rawValue).compactMap(\.item)
+  }
   /// All that went under this name.
   func restore(group: String, epoch: String, now: Date) throws -> Intent {
     try intent("restore-group:\(group)", .restore, about: "", epoch: epoch, now: now) { ["group": group] }

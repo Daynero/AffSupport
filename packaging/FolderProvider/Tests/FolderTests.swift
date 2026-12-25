@@ -2341,8 +2341,8 @@ private func vanishTests() {
       desk.seeks = { id in
         guard id == "d" else { return }
         looks += 1
-        // For the file its folder is looked for once before, and lies in its place then.
-        if looks == (first == "d" ? 1 : 2) { desk.live["d"] = trash }
+        // For the file its folder is looked for twice before, and lies in its place then.
+        if looks == (first == "d" ? 1 : 3) { desk.live["d"] = trash }
       }
       let home = first == "d" ? "root" : "d"
       let reply = try await desk.edit(
@@ -2732,10 +2732,10 @@ private func vanishTests() {
       try await desk.throwAway("d")
       let since = try desk.folder.anchor()!.text
       let seq = try desk.folder.mirror.cursor!
-      desk.space.change("d", ["state": "active"])
       desk.space.erase("f1")
+      desk.space.change("d", ["state": "active"])
       if isKilled {
-        let news = try rows(["d", "f1"].map { desk.space.rows[$0]! })
+        let news = try rows(["f1", "d"].map { desk.space.rows[$0]! })
         try same(try desk.folder.mirror.apply(epoch: epoch, prev: seq, seq: seq + 2, items: news), .applied)
         desk.space.lose = { _, _ in .request }
         try await desk.open()
@@ -2762,6 +2762,233 @@ private func vanishTests() {
     } catch SpaceFolder.Trouble.waits {}
     try same(try desk.folder.mirror.isLive("d"), true, "it has not asked the space")
     try same(try desk.folder.outbox.seeks("f1"), true)
+  }
+  test("what was erased in a folder taken out of the trash is looked for also when the answer is lost") { _ in
+    let words = Phrases("en")
+    // The answer itself, or the list that it does not join.
+    for path in ["/items/restore", "/changes"] {
+      let desk = try await Desk(
+        try Place(),
+        [row("d", "folder"), row("e", in: "d", "folder"), row("g", "folder")] + files(2, in: "e") + files(9, prefix: "h"))
+      for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+      try await desk.throwAway("d")
+      let since = try desk.folder.anchor()!.text
+      desk.space.erase("f1")
+      if path != "/changes" { _ = try await desk.folder.changes(since: since, words) }
+      try desk.putBack(["e": "g/e"], ["f0": "g/e"])
+      func comes() async throws -> SpaceFolder.Reply {
+        try await desk.edit("e", parent: "g", home: "d", isFolder: true)
+      }
+      desk.space.lose = { _, asked in asked.path == path ? .answer : nil }
+      try same(try await comes(), .trouble(.unreachable), path)
+      try same(desk.space.state("e"), "active", path)
+      // The news come before the system asks again.
+      desk.space.lose = { _, _ in nil }
+      for _ in 0..<2 {
+        try same(try await desk.folder.changes(since: since, words)?.gone, [], "\(path): the system would take it away")
+        try same(try await desk.edit("f1", name: "z", home: "e"), .trouble(.waits), path)
+        desk.clock.sleep(41)
+      }
+      try same(try desk.folder.outbox.restoring(), [], "\(path): the search would begin anew each time")
+      try same(try shown(try await comes()).parentId, "g", path)
+      desk.live["f1"] = try desk.lies("f1", "f1", in: "folder/g/e")
+      desk.clock.sleep(60)
+      _ = try await desk.folder.changes(since: since, words)
+      try same(try desk.folder.owed(), ["f1"], path)
+    }
+  }
+  test("a file that is back in the space does not wait to go there") { _ in
+    let words = Phrases("en")
+    for path in ["/items/restore", "/changes"] {
+      let desk = try await Desk(try Place(), files(2) + files(9, prefix: "h"))
+      try desk.folder.outbox.setBase(of: "f0", to: "v1")
+      try await desk.throwAway("f0")
+      let since = try desk.folder.anchor()!.text
+      desk.space.erase("f1")
+      desk.space.lose = { _, asked in asked.path == path ? .answer : nil }
+      try same(try await desk.edit("f0", parent: "root", isFromTrash: true), .trouble(.unreachable), path)
+      // With only the list lost, the answer itself has said that it is back.
+      try same(try desk.folder.outbox.count(), path == "/changes" ? 0 : 1, path)
+      desk.space.lose = { _, _ in nil }
+      _ = try await desk.folder.changes(since: since, words)
+      try same(try desk.folder.outbox.count(), 0, "\(path): Soty would not let the person sign out")
+      try same(desk.space.state("f0"), "active", path)
+    }
+  }
+  test("from one folder in the trash to another nothing comes back") { _ in
+    let words = Phrases("en")
+    for (isErased, isFound) in [(false, true), (true, true), (true, false)] {
+      let what = "\(isErased) \(isFound)"
+      let desk = try await Desk(
+        try Place(),
+        [row("d", "folder"), row("x", in: "d", "folder"), row("y", in: "d", "folder"), row("g", "folder"), row("f0", in: "x")]
+          + files(9, prefix: "h"))
+      try desk.folder.outbox.setBase(of: "f0", to: "v1")
+      if isFound { desk.live["f0"] = try desk.lies("f0", "f0", in: ".Trash") }
+      try await desk.throwAway("d")
+      if isErased { desk.space.erase("f0") }
+      _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, words)
+      desk.live["y"] = desk.place.file(".Trash/d/y")
+      let asked = desk.space.asked.count
+      let reply = try await desk.edit("f0", parent: "y", home: "y")
+      if isFound {
+        try same([try shown(reply).id, try shown(reply).parentId], ["f0", "x"], what)
+      } else {
+        try same(reply, .trouble(.waits), "the system would take the last copy away")
+      }
+      try same(desk.tree(), ["/g"], what)
+      try same(desk.space.asked.count, asked, what)
+      if !isFound { continue }
+      // Out of there with the folder. The system may name the file first.
+      try desk.putBack(["y": "g/y"], ["f0": "g/y"])
+      if !isErased {
+        if case .item = try await desk.edit("f0", parent: "y", home: "y") { try check(false, "it would go back there") }
+      }
+      _ = try shown(try await desk.edit("y", parent: "g", home: "d", isFolder: true))
+      _ = try shown(try await desk.edit("f0", parent: "y", home: "y"))
+      try same(desk.tree(), ["/g", "/g/y", "/g/y/f0"], what)
+    }
+    // What was written into it as well is nowhere else.
+    let desk = try await Desk(
+      try Place(), [row("d", "folder"), row("y", in: "d", "folder"), row("f0", in: "d")] + files(9, prefix: "h"))
+    try await desk.throwAway("d")
+    desk.live["y"] = desk.place.file(".Trash/d/y")
+    _ = try await desk.edit("f0", parent: "y", file: try desk.file("new"), base: "v1", home: "y")
+    try same(desk.space.uploads.count, 1, "the system would take it for sent")
+  }
+  test("what somebody deletes from a folder that is back is not looked for") { _ in
+    let words = Phrases("en")
+    // The folder comes back here, and this Mac does not hear the rest. Or it comes back in Soty, and all is heard at once.
+    for isHere in [true, false] {
+      let desk = try await Desk(try Place(), [row("d", "folder")] + files(3, in: "d") + files(9, prefix: "h"))
+      for id in ids(0..<3) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+      try await desk.throwAway("d")
+      let since = try desk.folder.anchor()!.text
+      desk.space.erase("f1")
+      try desk.putBack(["d": "d"], ["f0": "d", "f1": "d", "f2": "d"])
+      if isHere {
+        desk.space.lose = { _, asked in asked.path == "/changes" ? .request : nil }
+        try same(try await desk.edit("d", parent: "root", isFromTrash: true, isFolder: true), .trouble(.unreachable))
+      } else {
+        desk.space.change("d", ["state": "active"])
+      }
+      desk.space.erase("f2")
+      desk.space.lose = { _, _ in nil }
+      try same(try await desk.folder.changes(since: since, words)?.gone, ["f2"], "\(isHere)")
+      desk.clock.sleep(60)
+      _ = try await desk.folder.changes(since: since, words)
+      try same(try desk.folder.owed(), ["f1"], "\(isHere)")
+    }
+  }
+  test("with a hole in the list nobody says that a file was deleted from a folder that is back") { _ in
+    let words = Phrases("en")
+    let desk = try await Desk(try Place(), [row("d", "folder")] + files(2, in: "d") + files(9, prefix: "h"))
+    for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    try await desk.throwAway("d")
+    let since = try desk.folder.anchor()!.text
+    desk.space.erase("h0")
+    try desk.putBack(["d": "d"], [:])
+    desk.space.lose = { _, asked in asked.path == "/changes" ? .request : nil }
+    try same(try await desk.edit("d", parent: "root", isFromTrash: true, isFolder: true), .trouble(.unreachable))
+    // It went to the trash once more, and this Mac hears only of what was erased there.
+    desk.space.change("d", ["state": "trashed"])
+    desk.space.erase("f1")
+    let seq = desk.space.rows["f1"]!["seq"] as! Int
+    let news = try rows([desk.space.rows["f1"]!])
+    try same(try desk.folder.mirror.apply(epoch: epoch, prev: seq - 1, seq: seq, items: news), .gap)
+    try check(
+      try await desk.folder.changes(since: since, words)?.gone.contains("f1") != true, "the system would take it away")
+    desk.space.change("d", ["state": "active"])
+    desk.space.lose = { _, _ in nil }
+    try same(try await desk.folder.changes(since: since, words)?.gone.contains("f1"), false)
+    try same(try await desk.edit("f1", name: "z", home: "d"), .trouble(.waits))
+  }
+  test("what is not looked for any more is struck off at once") { _ in
+    let desk = try await Desk(try Place(), files(2))
+    let database = desk.folder.outbox.database
+    try database.transaction { for n in 0..<300 { _ = try desk.folder.outbox.misses("n\(n)", now: start) } }
+    func pages(_ how: String) throws -> Int {
+      try database.rows("pragma wal_checkpoint(\(how))") { $0.int(1) }.first ?? 0
+    }
+    _ = try pages("truncate")
+    try await desk.folder.keepLastCopies()
+    try same(try desk.folder.outbox.sought(), [])
+    let written = try pages("passive")
+    try check(written > 0 && written < 100, "\(written): the disk is waited for at each of them")
+  }
+  test("what was erased in a folder in the trash is held also after a new list") { _ in
+    let words = Phrases("en")
+    // The old list may say that it was erased, or may not.
+    for isHeard in [true, false] {
+      let desk = try await Desk(try Place(), [row("d", "folder")] + files(2, in: "d") + files(9, prefix: "h"))
+      for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+      try await desk.throwAway("d")
+      desk.space.erase("f1")
+      if isHeard { try await desk.hear() }
+      desk.space.instead["/changes"] = [.refused(410, "CURSOR_EXPIRED")]
+      try await desk.hear()
+      try same(try desk.folder.mirror.way("f1"), ["f1"], "the list names it no more")
+      do {
+        let face = try await desk.folder.face(of: "f1", words)
+        try check(face != nil, "\(isHeard): the system would take the last copy away")
+      } catch SpaceFolder.Trouble.waits {}
+      let since = try desk.folder.anchor()!.text
+      desk.space.change("d", ["state": "active"])
+      _ = try await desk.folder.changes(since: since, words)
+      try same(try await desk.edit("f1", name: "z", home: "d"), .trouble(.waits), "\(isHeard)")
+      desk.live["f1"] = try desk.lies("f1", "f1", in: "folder/d")
+      desk.clock.sleep(60)
+      _ = try await desk.folder.changes(since: since, words)
+      try same(try desk.folder.owed(), ["f1"], "\(isHeard)")
+    }
+  }
+  test("a file is looked for from the beginning also when a new list came while its folder lay in the trash") { _ in
+    let words = Phrases("en")
+    let desk = try await Desk(try Place(), [row("d", "folder")] + files(2, in: "d") + files(9, prefix: "h"))
+    for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    try await desk.throwAway("d")
+    desk.space.erase("f1")
+    try await desk.hear()
+    try desk.putBack(["d": "d"], ["f0": "d"])
+    try same(try await desk.comesBack("d").id, "d")
+    var since = try desk.folder.anchor()!.text
+    func look(_ times: Int) async throws {
+      for _ in 0..<times {
+        desk.clock.sleep(3601)
+        _ = try await desk.folder.changes(since: since, words)
+      }
+    }
+    try await look(12)
+    desk.live["d"] = nil
+    try await desk.hear()
+    try await desk.throwAway("d")
+    try await look(30)
+    desk.space.instead["/changes"] = [.refused(410, "CURSOR_EXPIRED")]
+    try await desk.hear()
+    since = try desk.folder.anchor()!.text
+    desk.space.change("d", ["state": "active"])
+    try await look(3)
+    try same(try await desk.edit("f1", name: "z", home: "d"), .trouble(.waits))
+    desk.live["f1"] = try desk.lies("f1", "f1", in: "folder/d")
+    try await look(1)
+    try same(try desk.folder.owed(), ["f1"])
+  }
+  test("a new list does not change where the person has taken a folder") { _ in
+    let words = Phrases("en")
+    let desk = try await Desk(
+      try Place(),
+      [row("d", "folder"), row("e", in: "d", "folder"), row("g", "folder")] + files(2, in: "e") + files(9, prefix: "h"))
+    for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    desk.live["f0"] = try desk.lies("f0", "f0", in: ".Trash")
+    try await desk.throwAway("d")
+    _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, words)
+    try desk.putBack(["e": "g/e"], ["f0": "g/e"])
+    desk.space.lose = { _, asked in asked.path == "/items/restore" ? .request : nil }
+    try same(try await desk.edit("e", parent: "g", home: "d", isFolder: true), .trouble(.unreachable))
+    try same(try desk.folder.outbox.kept(in: "g"), ["f0"])
+    desk.space.instead["/changes"] = [.refused(410, "CURSOR_EXPIRED")]
+    try await desk.hear()
+    try same(try desk.folder.outbox.kept(in: "g"), ["f0"])
   }
   test("a file nobody finds is known to lie in its folder also after a new list") { _ in
     let words = Phrases("en")

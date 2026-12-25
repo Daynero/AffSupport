@@ -76,6 +76,7 @@ final class Journal {
         guard page.after == nil, page.epoch == first.epoch, page.mayDelete == first.mayDelete,
           page.person == first.person
         else { continue }
+        try outbox?.keepRoads(in: mirror)
         _ = try write { try $0.replace(with: rows, from: first) }
         return
       } catch let refusal as Refusal where refusal.verdict.step == .rebuild {
