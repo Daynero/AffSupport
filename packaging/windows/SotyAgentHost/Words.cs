@@ -46,7 +46,7 @@ internal static class Words
   public static readonly Phrase RestartUpdatedQuestion = new("Restart the updated Agent?", "Перезапустити Soty після оновлення?");
   public static Phrase RestartToActivate(string build) => new(
     $"Restart now to activate build {build}? If compression is active, choose No to finish it first; the Agent will restart automatically afterward.",
-    $"Перезапустити зараз, щоб увімкнути збірку {build}? Якщо триває стиснення, виберіть «Ні»: Soty завершить його і потім перезапуститься сам.");
+    $"Перезапустити зараз, щоб увімкнути збірку {build}? Якщо триває стиснення, виберіть «Ні»: Soty завершить його і потім автоматично перезапуститься.");
   public static readonly Phrase UpdateInstalled = new("An Agent update was installed", "Встановлено оновлення Soty");
   public static readonly Phrase UpdateNotRestarted = new(
     "The installed update could not be restarted.",

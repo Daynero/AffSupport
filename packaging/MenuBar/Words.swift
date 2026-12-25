@@ -74,7 +74,10 @@ enum Phrase: Equatable {
   case finderSomethingFailed
   case finderNoPermission
   case finderFileGone
-  case finderNotAnImage
+  case finderNotSupported
+  case finderCannotSave
+  case finderDiskFull
+  case finderModelMissing
   case finderAnimated
   case finderTooLarge
   case finderFailedDetails
@@ -257,8 +260,16 @@ enum Phrase: Equatable {
         "Немає доступу до цього файлу або його папки."
       )
     case .finderFileGone: return ("The file is no longer there.", "Файлу вже немає на місці.")
-    case .finderNotAnImage:
-      return ("This image format is not supported.", "Такий формат зображення не підтримується.")
+    case .finderNotSupported:
+      return ("This file format is not supported.", "Такий формат файлу не підтримується.")
+    case .finderCannotSave:
+      return ("Soty cannot save to this folder.", "Немає дозволу зберігати в цю папку.")
+    case .finderDiskFull: return ("The disk is full.", "На диску немає місця.")
+    case .finderModelMissing:
+      return (
+        "The speech model is not downloaded. Open Soty to download it.",
+        "Мовну модель не завантажено. Відкрийте Soty, щоб завантажити."
+      )
     case .finderAnimated:
       return (
         "Animated images are not converted: the animation would be lost.",

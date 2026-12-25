@@ -106,10 +106,14 @@ describe('the rest of the macOS app', () => {
     const reasons = /func finderFailureReason[\s\S]+?\n {2}\}/u.exec(
       read('packaging/Launcher.swift')
     );
-    const converter = read('apps/agent/src/media-actions/image-converter.ts');
-    const codes = [...reasons![0].matchAll(/case "(\w+)"/gu)].map(match => match[1]);
-    expect(codes).toHaveLength(5);
-    for (const code of codes) expect(converter).toContain(`'${code}'`);
+    const queues = [
+      'apps/agent/src/media-actions/image-converter.ts',
+      'apps/agent/src/queue/queue.ts',
+      'apps/agent/src/queue/transcription-queue.ts'
+    ].map(read);
+    const codes = [...reasons![0].matchAll(/"([A-Z_]+)"/gu)].map(match => match[1]);
+    expect(codes).toHaveLength(10);
+    for (const code of codes) expect(queues.join()).toContain(`'${code}'`);
   });
 
   it('has its texts noticed, wherever they are shown', () => {

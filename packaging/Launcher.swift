@@ -1902,12 +1902,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }.resume()
   }
 
-  /// The codes are those of `ImageConversionError` in the agent.
+  /// The codes of the agent's three queues, as `/native/actions` gives them; the rest say nothing.
   private func finderFailureReason(_ code: String?) -> Phrase? {
     switch code {
     case "PERMISSION_DENIED": return .finderNoPermission
-    case "INPUT_UNAVAILABLE": return .finderFileGone
-    case "INPUT_UNSUPPORTED": return .finderNotAnImage
+    case "INPUT_UNAVAILABLE", "SOURCE_NOT_FOUND": return .finderFileGone
+    case "UNSUPPORTED_MEDIA", "UNSUPPORTED_CODEC": return .finderNotSupported
+    case "DESTINATION_NOT_WRITABLE": return .finderCannotSave
+    case "DISK_FULL": return .finderDiskFull
+    case "MODEL_MISSING": return .finderModelMissing
     case "ANIMATED_IMAGE_UNSUPPORTED": return .finderAnimated
     case "IMAGE_TOO_LARGE": return .finderTooLarge
     default: return nil
