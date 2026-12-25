@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSharpness } from '../apps/web/src/hive/sharpness';
 import { createTextures } from '../apps/web/src/hive/wall/textures';
@@ -65,8 +66,8 @@ describe('a machine that cannot carry the wall', () => {
   it.each([45, 60, 100, 250, 400])('is known within three seconds at %i ms a frame', length => {
     const { hopeless, seconds, steps } = watch(length);
     expect(hopeless).toBe(true);
-    expect(seconds).toBeGreaterThan(2);
-    expect(seconds).toBeLessThanOrEqual(3.3);
+    expect(seconds).toBeGreaterThanOrEqual(1.9);
+    expect(seconds).toBeLessThanOrEqual(3);
     // The least sharpness was tried first, and at once.
     expect(steps).toEqual([1]);
   });
@@ -179,4 +180,11 @@ describe('the uploads of the wall pictures', () => {
     // It still gets its new size, only a frame or two later.
     expect(sizes.has(512)).toBe(true);
   });
+});
+
+it('gives the root its name back for the transitions of the whole page', () => {
+  // HeroUI says `:root { view-transition-name: none }`: without a rule of ours nothing moves.
+  const sheet = readFileSync('apps/web/src/styles/hive-home.css', 'utf8');
+  const rule = /:root:is\(([^)]*)\) \{\s*view-transition-name: root;/u.exec(sheet)?.[1] ?? '';
+  for (const name of ['data-hive-travel', 'data-hive-melt']) expect(rule).toContain(`[${name}]`);
 });

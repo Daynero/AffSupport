@@ -21,12 +21,12 @@ const STRETCH_MS = 500;
 /** Slow for so long, the wall goes straight to its least sharpness: there is no time for steps. */
 const DROP_AFTER_MS = 900;
 /** Slow for so long all the same, the machine cannot carry the wall. */
-const GIVE_UP_MS = 2400;
+const GIVE_UP_MS = 2000;
 /** While pictures and shaders arrive, long frames are usual on a good machine too. */
 const DROP_LOADING_MS = 3000;
 const GIVE_UP_LOADING_MS = 6000;
 /** The most one frame adds: a computer may wake for a moment and sleep again. */
-const LONGEST_MS = 1000;
+const LONGEST_MS = 900;
 
 export interface Sharpness {
   /** True once the machine has proved too slow for the wall even at its least sharpness. */

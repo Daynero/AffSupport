@@ -422,6 +422,11 @@
 
 /* ---------- From a cell into its show ---------- */
 
+/* HeroUI takes the name off the root, and without it the whole page has nothing to move. */
+:root:is([data-hive-travel], [data-hive-melt]) {
+  view-transition-name: root;
+}
+
 /* hive/director.ts moves the two pictures itself. */
 [data-hive-travel]::view-transition-group(root) {
   animation-duration: var(--hive-travel);
