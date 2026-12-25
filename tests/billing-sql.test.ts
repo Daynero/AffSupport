@@ -2262,20 +2262,173 @@ describe('the terms change', () => {
         expect(await quote(user, team, 'lead', year)).toMatchObject({ creditCents: 20001 });
       });
 
-      it('a last day cut by mistake and put later than it was: only the days after it are owed', async () => {
-        const { user, team, id, days } = await given('solo', 12, 200);
+      it.each([
+        ['to thirty days', () => 30],
+        ['by one month', (days: number) => days - 31]
+      ])(
+        'a last day cut %s and put later than it was: only the days after it are owed',
+        async (_name, cut) => {
+          const { user, team, id, days } = await given('solo', 12, 200);
+          await edit(id, 'solo', cut(days));
+          await edit(id, 'solo', days + 61);
+          await passGiven(team, days + 61 - 15);
+          await record(id, 200.01);
+          await passGiven(team, 14);
+          await extend(id, 12);
+          await passGiven(team, 1);
+          const now = await quote(user, team, 'lead', year);
+          if (!now.ok) throw new Error(now.code);
+          // The two months nobody paid for come out of the sum.
+          expect(now.creditCents).toBeGreaterThan(15000);
+          expect(now.creditCents).toBeLessThanOrEqual(16001);
+        }
+      );
+
+      const unusedOf = async (tariff: string) =>
+        (
+          await harness.root<{ cents: number }>(
+            'select coalesce(sum(cents), 0)::integer as cents from private.billing_unused($1)',
+            [tariff]
+          )
+        )[0]!.cents;
+      /** The plan runs out, whatever was given. */
+      const runOut = async (team: string) =>
+        passGiven(team, ((await plan(team)) as { days: number }).days);
+
+      // What a big sum pays before anything of it waits tells how much the plan is thought to owe.
+      it.each<[string, boolean, number, (id: string, days: number) => Promise<unknown>, number]>([
+        [
+          'cut, and put back as a dearer plan',
+          true,
+          1000,
+          async (id, days) => {
+            await edit(id, 'solo', 30);
+            await edit(id, 'lead', days);
+          },
+          17117
+        ],
+        [
+          'cut, ended, and put back',
+          true,
+          440,
+          async (id, days) => {
+            await edit(id, 'solo', 30);
+            await asAdmin('public.admin_end_space_tariff($1, false)', [id]);
+            await edit(id, 'solo', days);
+          },
+          22253
+        ],
+        [
+          'cut twice, and put back',
+          true,
+          440,
+          async (id, days) => {
+            await edit(id, 'solo', 200);
+            await edit(id, 'solo', 30);
+            await edit(id, 'solo', days);
+          },
+          42277
+        ],
+        [
+          'cut, extended, and put back',
+          true,
+          440,
+          async (id, days) => {
+            await edit(id, 'solo', 30);
+            await extend(id, 1);
+            await edit(id, 'solo', days);
+          },
+          20273
+        ],
+        [
+          'not paid for, cut, and put back in two steps',
+          false,
+          440,
+          async (id, days) => {
+            await edit(id, 'solo', 30);
+            await edit(id, 'solo', 200);
+            await edit(id, 'solo', days);
+          },
+          22253
+        ]
+      ])('a year %s: what is owed for it', async (_name, paid, dollars, change, cents) => {
+        const { team, id, days } = await granted('solo', 12);
+        if (paid) await record(id, 200);
+        await change(id, days);
+        await extend(id, 1);
+        await record(id, dollars);
+        await runOut(team);
+        expect(Math.abs((await unusedOf(id)) - cents)).toBeLessThan(700);
+      });
+
+      it('days cut before a purchase by card are not credited to the plan it bought', async () => {
+        const { user, team, id } = await given('solo', 12, 200);
         await edit(id, 'solo', 30);
-        await edit(id, 'solo', days + 61);
-        await passGiven(team, days + 61 - 15);
+        const offer = await quote(user, team, 'lead', year);
+        if (!offer.ok) throw new Error(offer.code);
+        const made = await create(user, {
+          team,
+          plan: 'lead',
+          period: 'year',
+          cents: offer.amountCents
+        });
+        await event('paid', made.invoice!.id, { cents: offer.amountCents });
+        await edit(id, 'lead', ((await plan(team)) as { days: number }).days + 365);
+        await extend(id, 1);
+        await record(id, 759.01);
+        await runOut(team);
+        expect(await unusedOf(id)).toBeLessThan(100);
+      });
+
+      it.each<
+        [string, string, number, number, (id: string, days: number) => Promise<unknown>, number]
+      >([
+        ['with a discount', 'solo', 200, 190, async () => {}, 15500],
+        [
+          'and a seat added later',
+          'lead',
+          690,
+          690.01,
+          (id, days) =>
+            asAdmin(
+              `public.admin_update_space_tariff($1, 'lead', private.kyiv_today() + $2::integer, 1, null, null)`,
+              [id, days]
+            ),
+          54000
+        ],
+        [
+          'and a dearer plan later',
+          'solo',
+          200,
+          200.01,
+          (id, days) => edit(id, 'lead', days),
+          10000
+        ]
+      ])(
+        'a year paid ahead %s does not go by in a month',
+        async (_name, code, first, second, change, least) => {
+          const { team, id, days } = await given(code, 12, first);
+          await passGiven(team, days - 15);
+          await record(id, second);
+          await passGiven(team, 14);
+          await extend(id, 12);
+          await passGiven(team, 1);
+          await change(id, ((await plan(team)) as { days: number }).days);
+          await passGiven(team, 40);
+          const left = await unusedOf(id);
+          expect(left).toBeGreaterThan(least);
+          expect(left).toBeLessThan(second * 100);
+        }
+      );
+
+      it('a year paid in the month just given still waits when the plan gets dearer', async () => {
+        const { team, id, days } = await granted('solo', 1);
         await record(id, 200.01);
-        await passGiven(team, 14);
-        await extend(id, 12);
-        await passGiven(team, 1);
-        const now = await quote(user, team, 'lead', year);
-        if (!now.ok) throw new Error(now.code);
-        // The two months nobody paid for come out of the sum.
-        expect(now.creditCents).toBeGreaterThan(15000);
-        expect(now.creditCents).toBeLessThanOrEqual(16001);
+        await edit(id, 'lead', days);
+        await runOut(team);
+        const left = await unusedOf(id);
+        expect(left).toBeGreaterThan(10000);
+        expect(left).toBeLessThan(18400);
       });
 
       it('a year given by an edit after a cut is a new one, not the days that were cut', async () => {
@@ -2348,6 +2501,16 @@ describe('the terms change', () => {
           `public.admin_update_space_tariff($1, 'lead', '9999-12-31'::date, 90, null, null)`,
           [id]
         );
+        // The second time as days after a cut.
+        await edit(id, 'lead', 10);
+        await asAdmin(
+          `public.admin_update_space_tariff($1, 'lead', private.kyiv_today() + 200, 90, null, null)`,
+          [id]
+        );
+        for (const last of ['private.kyiv_today() + 60', "'9999-12-31'::date"])
+          await asAdmin(`public.admin_update_space_tariff($1, 'lead', ${last}, 90, null, null)`, [
+            id
+          ]);
         await edit(id, 'lead', days);
         expect(await quote(user, team, 'lead', year)).toMatchObject({ ok: true });
         // A longer term of the same plan needs no credit, so what is left is asked for by itself.

@@ -35,15 +35,18 @@ revoke all on function private.tariff_days_worth(date, numeric) from public, ano
 -- The window offers the days of the last press, or a month ahead, whatever the sum is. So a sum of twice its
 -- days or more, for a month ahead, or the price of a year for a shorter term, pays the days it names, then what
 -- an administrator gave before and nobody paid for (that part is not counted: a plan extended twice and paid
--- once). From the price of a year the rest is for days ahead, as many as it buys: they wait after the named
--- ones. A smaller one is for the month it names: $60 is three months, or one dear month, and only the first
--- would wait. Several months ahead were told by hand, and the whole sum is for them. Any other sum that big is
--- only a price above the list: it is worth its days. A year costs ten months. A payment said to be for more
--- than ten years is a slip of the pen and is left to the guess.
+-- once). From five months' money, a year with a discount as in `billing_unused`, the rest is for days ahead, as
+-- many as it buys: they wait after the named ones. A smaller one is for the month it names: $60 is three
+-- months, or one dear month, and only the first would wait. Several months ahead were told by hand, and the
+-- whole sum is for them. Any other sum that big is only a price above the list: it is worth its days. A year
+-- costs ten months, and what a sum was meant for goes by the price of its own day, without the storage and the
+-- helpers, which the journal does not keep. A payment said to be for more than ten years is a slip of the pen
+-- and is left to the guess.
 create function private.tariff_payment_left(p_tariff uuid)
 returns table (payment_id uuid, cents integer, unused integer, ahead date[])
 language plpgsql
 stable
+rows 20
 security definer
 set search_path = ''
 as $$
@@ -60,10 +63,12 @@ declare
   plan text;
   seats integer;
   price integer;
+  price_then integer;
   -- The price of what an administrator gave so far without the money recorded so far.
   unpaid numeric := 0;
   -- What the cuts took off it below zero, and the last day the plan had before them: the edit that puts those
-  -- days back makes no debt of them. Other terms are an exchange, and nothing cut before or by it comes back.
+  -- days back makes no debt of them. Other terms, by an edit or by a card, are an exchange, and nothing cut
+  -- before or by it comes back.
   cut numeric := 0;
   cut_from date;
   exchanged boolean;
@@ -114,6 +119,8 @@ begin
           private.billing_month_cents(coalesce(plan, tariff.plan_code), coalesce(seats, tariff.extra_seats),
             tariff.helper_seats, tariff.extra_storage_gb),
           private.billing_month_cents(tariff.plan_code, tariff.extra_seats, tariff.helper_seats, tariff.extra_storage_gb));
+        price_then := least(price, private.billing_month_cents(
+          coalesce(plan, tariff.plan_code), coalesce(seats, tariff.extra_seats), 0, 0));
         months := greatest(1, round((step.covers_until - step.told_from) / 30.4375));
         cost := price * (months - months / 12 * 2);
         rest := 0;
@@ -122,11 +129,11 @@ begin
         if step.amount >= 2 * cost and ahead_of_plan and months > 1 then
           -- The window offers one month ahead: more of them were told by hand, for this very money.
           rest := step.amount - cost;
-        elsif step.amount >= 2 * cost and (ahead_of_plan or (months < 12 and step.amount >= 10 * price)) then
+        elsif step.amount >= 2 * cost and (ahead_of_plan or (months < 12 and step.amount >= 10 * price_then)) then
           -- Days the plan had are among those given.
           rest := greatest(0, step.amount - cost - greatest(0,
             unpaid - case when ahead_of_plan then 0 else cost end));
-          if rest > 0 and step.amount >= 10 * price then
+          if rest > 0 and step.amount >= 5 * price_then then
             days_more := greatest(0, private.tariff_days_worth(step.covers_from, (cost + rest) / price)
                                      - (step.covers_until - step.covers_from));
           end if;
@@ -158,13 +165,17 @@ begin
     if step.until > first_day and first_day + 3 < private.kyiv_today(step.happened) then
       first_day := private.kyiv_today(step.happened);
     end if;
+    exchanged := coalesce(step.plan_code <> plan or step.extra_seats <> seats, false);
+    if exchanged then
+      cut_from := null;
+      cut := 0;
+    end if;
     if step.kind in ('granted', 'extended', 'updated', 'ended_now', 'ended_today') and not step.promo then
       months := round((step.until - first_day) / 30.4375);
       price_now := coalesce(private.billing_month_cents(
         coalesce(step.plan_code, plan, tariff.plan_code), coalesce(step.extra_seats, seats, tariff.extra_seats),
         tariff.helper_seats, tariff.extra_storage_gb), 0);
       worth := (months - months / 12 * 2)::bigint * price_now;
-      exchanged := coalesce(step.plan_code <> plan or step.extra_seats <> seats, false);
       -- What is taken away is owed no more, and its money does not pay for what is given later. A plan that
       -- was ended has no money ahead either.
       if step.kind in ('ended_now', 'ended_today') then
@@ -174,13 +185,13 @@ begin
         cut := cut + greatest(0, least(unpaid, 0) - unpaid - worth);
         cut_from := case when not exchanged then greatest(cut_from, first_day) end;
         unpaid := greatest(least(unpaid, 0), unpaid + worth);
-      elsif step.kind = 'updated' and not exchanged and first_day < cut_from then
+      elsif step.kind = 'updated' and first_day < cut_from then
         months := round((least(step.until, cut_from) - first_day) / 30.4375);
         worth := (months - months / 12 * 2)::bigint * price_now;
         unpaid := unpaid + greatest(0, worth - cut);
         cut := greatest(0, cut - worth);
-        if step.until > cut_from then
-          -- The days after the old last day are new.
+        if step.until >= cut_from then
+          -- All is back, and the days after the old last day are new.
           months := round((step.until - cut_from) / 30.4375);
           unpaid := unpaid + (months - months / 12 * 2)::bigint * price_now;
           cut_from := null;
