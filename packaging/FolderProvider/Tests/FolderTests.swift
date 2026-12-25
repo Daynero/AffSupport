@@ -3261,9 +3261,13 @@ private func vanishTests() {
     func layBack() async throws -> SpaceFolder.Reply {
       try await desk.edit("e", parent: "d", base: "folder", home: "d", isFolder: true)
     }
+    // At once, then without a connection, and in the end the space says what has become of it.
+    try same(try await layBack(), .trouble(.rests))
     desk.space.lose = cut
+    desk.clock.sleep(3600)
     try same(try await layBack(), .trouble(.unreachable))
     desk.space.lose = { _, _ in nil }
+    desk.clock.sleep(3600)
     try same(try await layBack(), .trouble(.waits))
     try await desk.settle()
     _ = try shown(try await layBack())
