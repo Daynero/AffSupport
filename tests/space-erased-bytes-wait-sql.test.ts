@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
@@ -334,4 +336,58 @@ it('a deleted space does not wait for the week of its files [guard]', async () =
     )
   ).toBe(true);
   expect(await one('select private.space_storage_sweeper_has_work() as v')).toBe(true);
+});
+
+/** The storage pool of a team edits the same function, and either migration may come first. */
+it.each([
+  [
+    '20270328100000_erased_bytes_wait_a_week',
+    'public.service_admit_space_upload(uuid,jsonb)',
+    '  if found and not private.space_object_revive(v_object.id) then'
+  ],
+  [
+    '20270328110000_space_folder_returning_content_needs_room',
+    'public.service_space_folder_upload(text,text,text,uuid,text,bigint,text,text,timestamp,jsonb,uuid,text,boolean)',
+    '    if not private.space_object_revive(o.id) then'
+  ]
+])('%s puts one piece in and keeps what others have changed', async (name, routine, before) => {
+  const file = readFileSync(`supabase/migrations/${name}.sql`, 'utf8');
+  const patch = file.slice(file.indexOf('do $patch$'), file.indexOf('$patch$;') + 8);
+  const piece = patch.slice(patch.indexOf('$piece$') + 7, patch.lastIndexOf('$piece$'));
+  const body = () =>
+    one<string>('select pg_get_functiondef($1::text::regprocedure) as v', [routine]);
+  const now = await body();
+  expect(now.split(piece + before)).toHaveLength(2);
+  try {
+    const theirs = now.replace(piece, '').replace(before, `  -- theirs\n${before}`);
+    await db.root(theirs);
+    await db.root(patch);
+    expect(await body()).toBe(now.replace(piece, `  -- theirs\n${piece}`));
+    await db.root(theirs.replace(before, before.replace('revive', 'wake')));
+    await expect(db.root(patch)).rejects.toThrow(/PATCH_MISSING/);
+  } finally {
+    await db.root(now);
+  }
+});
+
+it('the piece of the pool goes into the upload of a folder when the pool came first', async () => {
+  const file = readFileSync(
+    'supabase/migrations/20270328110000_space_folder_returning_content_needs_room.sql',
+    'utf8'
+  );
+  const call = file.slice(file.indexOf('do $pool$'));
+  await db.root(call);
+  await db.root('create sequence private.pool_calls');
+  await db.root(
+    "create function private.pool_patch_folder_upload() returns void language sql as $$ select nextval('private.pool_calls') $$"
+  );
+  try {
+    await db.root(call);
+    expect(await one('select last_value::int as v from private.pool_calls where is_called')).toBe(
+      1
+    );
+  } finally {
+    await db.root('drop function private.pool_patch_folder_upload()');
+    await db.root('drop sequence private.pool_calls');
+  }
 });
