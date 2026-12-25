@@ -50,9 +50,15 @@ describe('the features the home page shows', () => {
     expect(HIVE_CAPS.filter(cap => /[а-яіїєґ]/i.test(cap.en))).toEqual([]);
   });
 
-  it('says of the Finder menu that it is for a Mac only', () => {
-    const finder = HIVE_CAPS.find(cap => cap.id === 'finder')!;
-    expect([finder.uk, finder.en]).toEqual(['Меню у Finder (Mac)', 'Finder menu (Mac)']);
+  it('says in both languages what is for a Mac only, and of nothing else', () => {
+    const names = HIVE_CAPS.filter(cap => /Mac/u.test(cap.uk + cap.en)).map(cap => [
+      cap.uk,
+      cap.en
+    ]);
+    expect(names).toEqual([
+      ['Меню у Finder (Mac)', 'Finder menu (Mac)'],
+      ['Віджет прогресу (Mac)', 'Progress widget (Mac)']
+    ]);
   });
 
   it('hides behind each gate exactly what belongs to it', () => {
