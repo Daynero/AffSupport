@@ -1248,7 +1248,7 @@ async function returnProofs() {
 
   // On the Mac the person drags a part of a folder out of the trash and leaves the rest there.
   await proof('BACK-INSIDE', 'a folder taken out of one in the trash comes back with its files', {
-    old: { functions: { [BACK]: swap('and x.folder_trash_root = coming.root', 'and false') } },
+    old: { functions: { [BACK]: swap('and below.folder_trash_root = coming.root', 'and false') } },
     check: async () => {
       const s = await space();
       const f = await folder(s, 'F');
@@ -1296,7 +1296,7 @@ async function returnProofs() {
     'BACK-COMPANION',
     'a video taken out of a folder in the trash brings its transcript',
     {
-      old: { functions: { [BACK]: swap(' or x.companion_of = coming.id', '') } },
+      old: { functions: { [BACK]: swap('and x.companion_of = coming.id', 'and false') } },
       check: async () => {
         const s = await space();
         const f = await folder(s, 'F');
@@ -1788,6 +1788,70 @@ async function recordProofs() {
           what => times[what] > limits[what.startsWith('back') ? 'back' : 'thrown']
         );
         return late.length ? `over the limit of a request: ${late.join(', ')}` : null;
+      }
+    }
+  );
+
+  await proof(
+    'PRICE-BACK-INSIDE',
+    'a folder with 5 000 files comes out of one in the trash for little more than the web takes for it',
+    {
+      // As it was first: the files and the transcripts under one condition.
+      old: {
+        functions: {
+          [BACK]: body => {
+            const from = body.indexOf('          cross join lateral (');
+            const end = ') below\n';
+            const to = body.indexOf(end, from);
+            if (from < 0 || to < 0) throw new Error('the folder is not looked through as it was');
+            return `${body.slice(0, from)}          join public.team_materials below on below.team_id = m.team_id
+           and (below.parent_folder_id = coming.id::text or below.companion_of = coming.id)
+${body.slice(to + end.length)}`;
+          }
+        }
+      },
+      check: async ({ old }) => {
+        const web = await bigFolder();
+        const { s, f } = await bigFolder();
+        const outer = await folder(s, 'Outer');
+        await into(outer, [f]);
+        const client = await connect('postgres', { statementMs: 0 });
+        const rounds = { web: [], folder: [] };
+        const time = async (what, running) => {
+          const started = performance.now();
+          const answer = await running();
+          rounds[what].push(Math.round(performance.now() - started));
+          return answer;
+        };
+        try {
+          const computer = await on(s, { client });
+          await db.query('vacuum analyze');
+          for (let round = 0; round < (old ? 1 : 3); round += 1) {
+            const went = await throwAway(computer, [outer], { group: uuid(), confirmed: 5000 });
+            if (went.status !== 200) return `the trash: ${word(went, computer)}`;
+            await inTheWeb(client, web, 'trash');
+            await time('web', () => inTheWeb(client, web, 'restore'));
+            const back = await time('folder', () => bringBack(computer, { ids: [f] }));
+            if (back.status !== 200) return `back: ${word(back, computer)}`;
+            const left = await db.one(
+              `select count(*)::int from public.team_materials where team_id = $1 and lifecycle = 'trashed'`,
+              [s.team]
+            );
+            if (left !== 1) return `${left} rows are left in the trash`;
+            const rest = await bringBack(computer, { ids: [outer] });
+            if (rest.status !== 200) return `the outer one back: ${word(rest, computer)}`;
+            await into(outer, [f]);
+          }
+        } finally {
+          await client.close();
+        }
+        const [there, here] = [Math.min(...rounds.web), Math.min(...rounds.folder)];
+        fact(`5 000 files out of a folder in the trash, ms${old ? ', under one condition' : ''}`, {
+          'in the web': there,
+          'through the folder': here
+        });
+        if (here > (await limitOf(BACK))) return 'over the limit of a request';
+        return here > 1.5 * there ? `${(here / there).toFixed(2)} of the web, not 1.5` : null;
       }
     }
   );

@@ -29,10 +29,16 @@ begin
           left join public.team_materials x
             on x.id = asked.id and x.team_id = m.team_id and x.lifecycle = 'trashed'
         union
-        select x.id, coming.root from coming
-          join public.team_materials x on x.team_id = m.team_id
-           and (x.parent_folder_id = coming.id::text or x.companion_of = coming.id)
-           and x.lifecycle = 'trashed' and x.folder_trash_root = coming.root
+        -- Each by its own index. No index leads to both at once, and then every file is compared with every other.
+        select below.id, coming.root from coming
+          cross join lateral (
+            select x.id, x.lifecycle, x.folder_trash_root from public.team_materials x
+             where x.team_id = m.team_id and x.connection_id is null and x.parent_folder_id = coming.id::text
+            union all
+            select x.id, x.lifecycle, x.folder_trash_root from public.team_materials x
+             where x.team_id = m.team_id and x.companion_of = coming.id
+          ) below
+         where below.lifecycle = 'trashed' and below.folder_trash_root = coming.root
       )
       select distinct coming.id from coming);$piece$);
 end;
