@@ -5,7 +5,9 @@
 --
 -- 1) Deleting a batch, or one row of it, ends every creation of it that has made nothing yet, the
 --    interrupted ones too. One that has made its sheet or its feed is left to finish: it is
---    registered, and the clean-up puts it in the trash (20270221120000), as before.
+--    registered, and the clean-up puts it in the trash (20270221120000). The delete used to cancel
+--    such a one while it was still `planning` or `planned`: its file stayed with nobody to clean it.
+--    It becomes `interrupted` instead, the one state the guard of a deleted batch lets be resumed.
 -- 2) A step a worker holds at that moment cannot make the catalog afterwards. Its next checkpoint
 --    is refused (the creation is canceled), and its upload operation, if it has one, is canceled
 --    under the lock the commit of the feed takes: either the catalog was there first and is kept
@@ -44,28 +46,37 @@ begin
   if i.operation_id is not null then
     select * into v_operation from public.team_operations where id = i.operation_id for update;
   end if;
-  if i.state = 'interrupted' then
-    -- A sheet may exist, or the catalog does: it finishes on its own lane.
-    if v_operation.state = 'succeeded' or i.checkpoint ->> 'createStarted' = 'true'
-       or i.checkpoint ? 'providerFileId' or i.checkpoint ? 'materialId' then
-      return false;
+  -- A sheet may exist, or the catalog does: it finishes on its own lane. A worker that holds it
+  -- keeps its lease and goes on; otherwise the lane takes it when the lease is over.
+  if v_operation.state = 'succeeded' or i.checkpoint ->> 'createStarted' = 'true'
+     or i.checkpoint ? 'providerFileId' or i.checkpoint ? 'materialId' then
+    if i.state <> 'interrupted' then
+      update private.catalog_generation_intents
+         set state = 'interrupted', next_attempt_at = clock_timestamp() + interval '30 seconds',
+             updated_at = clock_timestamp()
+       where id = i.id;
     end if;
-    -- The first videos of a Drive space are closed by their own rule (20261226890000).
-    if exists (select 1 from private.catalog_video_sets s
-                where s.catalog_intent_id = i.id and s.team_id = i.team_id) then
-      return false;
-    end if;
+    return false;
+  end if;
+  -- The first videos of a Drive space are closed by their own rule (20261226890000).
+  if i.state = 'interrupted' and exists (
+       select 1 from private.catalog_video_sets s
+        where s.catalog_intent_id = i.id and s.team_id = i.team_id) then
+    return false;
   end if;
   if v_operation.state in ('pending', 'running') then
     perform public.service_transition_team_operation(
       v_operation.id, 'canceled', 'canceled', v_operation.progress, null, null, false);
   end if;
 
-  -- Its videos, as the person's own Stop ends them (service_cancel_space_catalog_variants).
+  -- Its videos, as the person's own Stop ends them (service_cancel_space_catalog_variants): the set
+  -- first, then the operations, the order in which the agent's claim and failure take their locks.
   for v_set in
     select s.id from private.space_catalog_variant_sets s
      where s.catalog_intent_id = i.id and s.state = 'preparing' order by s.id for update
   loop
+    update private.space_catalog_variant_sets set state = 'canceled', updated_at = clock_timestamp()
+     where id = v_set;
     for v_variant in
       select o.id, o.progress from private.space_catalog_variants v
         join public.team_operations o on o.id = v.operation_id
@@ -75,8 +86,6 @@ begin
       perform public.service_transition_team_operation(
         v_variant.id, 'canceled', 'canceled', v_variant.progress, null, null, false);
     end loop;
-    update private.space_catalog_variant_sets set state = 'canceled', updated_at = clock_timestamp()
-     where id = v_set;
   end loop;
 
   update private.catalog_generation_intents
@@ -93,7 +102,8 @@ end;
 $function$;
 revoke all on function private.end_deleted_quick_creation(uuid) from public, anon, authenticated, service_role;
 
--- The creations of a deleted batch (or of one deleted row), in one order.
+-- The creations of a deleted batch (or of one deleted row), in one order. One that cannot be ended
+-- now does not bring the delete back: the recovery's next pass ends it.
 create or replace function private.end_deleted_quick_creations(p_attempt uuid, p_ordinal integer)
 returns integer
 language plpgsql
@@ -115,7 +125,11 @@ begin
        and i.state in ('reserved', 'planning', 'planned', 'interrupted')
      order by i.id
   loop
-    if private.end_deleted_quick_creation(v_intent) then v_done := v_done + 1; end if;
+    begin
+      if private.end_deleted_quick_creation(v_intent) then v_done := v_done + 1; end if;
+    exception when others then
+      raise warning 'end_deleted_quick_creation %: % %', v_intent, sqlstate, sqlerrm;
+    end;
   end loop;
   return v_done;
 end;

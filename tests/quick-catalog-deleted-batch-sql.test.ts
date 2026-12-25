@@ -232,6 +232,63 @@ it('a catalog made before the delete is kept for the clean-up', async () => {
   expect(await states(b.made)).toEqual(['interrupted', 'finalized']);
 });
 
+it('a catalog made and not yet written down is finished, not left without an owner', async () => {
+  const b = await batch([
+    { state: 'planned', op: 'succeeded', leased: true, rowState: 'running' },
+    { state: 'planning', op: 'succeeded', rowState: 'running' },
+    { state: 'planning', checkpoint: { createStarted: true }, op: 'running', rowState: 'running' }
+  ]);
+  await remove(b.key);
+  expect(await states(b.made)).toEqual(['interrupted', 'interrupted', 'interrupted']);
+  expect(await opState(b.made[2]!.op)).toBe('running');
+  // The worker that holds it writes its next step.
+  const checkpoint = (state: string) =>
+    db.root(
+      "select public.service_checkpoint_catalog_intent($1,$2,$3,$4,(select fence::text from private.catalog_generation_intents where id=$2),$5,'{}')",
+      [team, b.made[0]!.id, OWNER, b.made[0]!.owner, state]
+    );
+  await checkpoint('planned');
+  expect((await states(b.made))[0]).toBe('planned');
+  // It died there: the guard of a deleted batch refuses a new pass, and the recovery reopens it.
+  await db.root(
+    "update private.catalog_generation_intents set lease_expires_at=now()-interval '1 second' where id=$1",
+    [b.made[0]!.id]
+  );
+  const open = (one: { key: string }) =>
+    db.root(
+      'update private.catalog_generation_intents set fence=fence+1 where request_key=$1 returning id',
+      [one.key]
+    );
+  await expect(open(b.made[0]!)).rejects.toThrow('PROCESS_CANCELED');
+  await db.root(
+    "select public.service_defer_initial_catalog_recovery($1,$2,$3,'PROCESS_CANCELED')",
+    [team, OWNER, b.made[0]!.key]
+  );
+  expect((await states(b.made))[0]).toBe('interrupted');
+  expect(await open(b.made[0]!)).toHaveLength(1);
+});
+
+it('one creation that cannot be ended does not keep the batch in the list', async () => {
+  const b = await batch([{}, {}]);
+  await db.root(`create function private.refuse_one() returns trigger language plpgsql as $f$
+    begin if new.id='${b.made[0]!.id}' and new.state='canceled' then raise exception 'BUSY'; end if; return new; end $f$`);
+  await db.root(
+    'create trigger refuse_one before update on private.catalog_generation_intents for each row execute function private.refuse_one()'
+  );
+  try {
+    await remove(b.key);
+    expect(await states(b.made)).toEqual(['interrupted', 'canceled']);
+  } finally {
+    await db.root('drop function private.refuse_one() cascade');
+  }
+  await db.root("select public.service_defer_initial_catalog_recovery($1,$2,$3,'UNKNOWN')", [
+    team,
+    OWNER,
+    b.made[0]!.key
+  ]);
+  expect(await states(b.made)).toEqual(['canceled', 'canceled']);
+});
+
 it('the recovery ends a deleted creation that comes back empty, and only that one', async () => {
   const b = await batch([{ checkpoint: { createStarted: true } }]);
   const live = await batch([{}]);
