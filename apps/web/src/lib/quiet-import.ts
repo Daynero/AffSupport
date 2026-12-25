@@ -4,9 +4,14 @@ let pending = 0;
 /** What failed while such fetches were under way, theirs and not. */
 const failures = new Set<unknown>();
 const hold = (event: Event) => {
+  if (pending === 0) return;
   event.stopImmediatePropagation();
   failures.add((event as Event & { payload?: unknown }).payload);
 };
+// Once, as this module loads, which is before `main.tsx` listens: an event sent to the window itself
+// reaches Chromium's listeners in the order they came, capturing or not. Added with the import, this
+// one ran second, after the page had begun to reload.
+if (typeof window !== 'undefined') window.addEventListener(FAILED, hold, true);
 
 /**
  * Imports a chunk nobody has asked for. The recovery in `main.tsx` reloads the page over any chunk
@@ -16,8 +21,7 @@ const hold = (event: Event) => {
 export async function quietImport<T>(load: () => Promise<T>): Promise<T> {
   // Outside a browser no page recovers from anything.
   if (typeof window === 'undefined') return load();
-  // Captured: at the window itself the capturing listeners run before the page's recovery.
-  if (pending++ === 0) window.addEventListener(FAILED, hold, true);
+  pending++;
   try {
     return await load();
   } catch (error) {
@@ -26,7 +30,6 @@ export async function quietImport<T>(load: () => Promise<T>): Promise<T> {
   } finally {
     // Only the last of them can tell whose the rest is.
     if (--pending === 0) {
-      window.removeEventListener(FAILED, hold, true);
       const others = [...failures];
       failures.clear();
       // Someone else's chunk failed meanwhile: that one still gets its recovery.
