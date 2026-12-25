@@ -13,7 +13,7 @@ let db: TeamTestDb, team: string;
 /**
  * The keys that go without an index on purpose. On prod, 2026-12-25, each of these tables was under
  * 2 MB (the largest: `space_catalog_variant_sets`, 1.7 MB), and an index on all of them together
- * saved 1 ms of the 9 ms a file costs. A new key belongs here only if its table stays small.
+ * saved 1 ms of the 8 ms a file costs. A new key belongs here only if its table stays small.
  */
 const SMALL = [
   'private.catalog_name_aliases.material_id',
@@ -73,22 +73,28 @@ afterAll(async () => {
   await db?.close();
 });
 
+/** Rows this session has read by whole-table scans and not yet reported. */
+async function scanned(): Promise<number> {
+  const read = await db.root<{ n: number }>(
+    `select coalesce(sum(seq_tup_read), 0)::int as n from pg_catalog.pg_stat_xact_all_tables
+      where schemaname in ('public', 'private')`
+  );
+  return read[0]!.n;
+}
+
 /** Rows read by whole-table scans while one file is deleted; the deletion is rolled back. */
 async function rowsScannedByOneDeletion(): Promise<number> {
   await db.root('begin');
   try {
     // The plans of the checks are kept for the session: each measurement makes its own.
     await db.root('discard plans');
+    const before = await scanned();
     const gone = await db.root<{ id: string }>(
       "delete from public.team_materials where team_id = $1 and drive_file_id = 'f7' returning id",
       [team]
     );
     expect(gone).toHaveLength(1);
-    const read = await db.root<{ n: number }>(
-      `select coalesce(sum(seq_tup_read), 0)::int as n from pg_catalog.pg_stat_xact_all_tables
-        where schemaname in ('public', 'private')`
-    );
-    return read[0]!.n;
+    return (await scanned()) - before;
   } finally {
     await db.root('rollback');
   }
@@ -118,6 +124,6 @@ it('deleting one file does not read the other files of the database', async () =
   expect(await rowsScannedByOneDeletion()).toBeLessThan(ROWS / 10);
 
   // The same count sees the fault it is here for.
-  await db.root('drop index public.team_materials_companion_of_ix');
+  await db.root('drop index public.team_materials_folder_trash_root_ix');
   expect(await rowsScannedByOneDeletion()).toBeGreaterThanOrEqual(ROWS - 1);
 });
