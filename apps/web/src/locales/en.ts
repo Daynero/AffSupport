@@ -2247,7 +2247,7 @@ export const en = {
   privacyTitle: 'Privacy Policy',
   termsTitle: 'Terms of Use',
   dataDeletionTitle: 'Delete your data',
-  lastUpdated: 'Last updated: December 18, 2026',
+  lastUpdated: 'Last updated: December 25, 2026',
   landingOptimizer: 'Landing Optimizer',
   landingGallery: 'Landing Preview',
   landingGalleryOpenFolder: 'Choose folder',

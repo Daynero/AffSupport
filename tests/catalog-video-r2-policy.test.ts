@@ -24,10 +24,21 @@ describe('catalog video R2 policy and terms', () => {
       'зберігається лише активна версія'
     ])
       expect(legal, phrase).toContain(phrase);
-    // The blanket wording stays: the exception is scoped, not a loophole.
-    expect(legal).toContain('Private media files and thumbnails are not stored on Soty servers');
+    // The blanket wording holds outside a space only: a space in Soty storage keeps its files in R2.
+    expect(legal).toContain('Files you process outside a space are not stored on Soty servers');
+    expect(legal).not.toContain('Private media files and thumbnails are not stored');
     expect(legal).toContain('A catalog video is a second, per-catalog exception');
     expect(legal).toContain('Другий виняток, окремо для кожного каталогу');
+  });
+
+  it('says where the files of a space in Soty storage are and when they are erased', () => {
+    for (const phrase of [
+      'Spaces in Soty storage',
+      'erased from storage 7 days later',
+      'Простори у сховищі Soty',
+      'зі сховища стирається через 7 днів'
+    ])
+      expect(legal, phrase).toContain(phrase);
   });
 
   it('keeps the checkbox explanation in step with the policy', () => {
