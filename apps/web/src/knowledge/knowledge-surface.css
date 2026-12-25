@@ -53,11 +53,28 @@
   font-weight: var(--weight-body);
   color: var(--color-neutral-text-muted);
 }
+/* The contents and the article scroll apart: a place low in the contents opens at its top. */
+.kg-atlas {
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.kg-atlas .ui-modal-body {
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
 .kg-atlas-body {
   display: grid;
   grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--space-5);
   min-height: 0;
+}
+.kg-atlas-contents,
+.kg-atlas-article {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for the focus ring the scrolling edge would cut. */
+  padding: var(--space-1);
 }
 .kg-atlas-contents {
   display: grid;
@@ -156,7 +173,10 @@
   font-size: var(--text-caption);
   color: var(--color-neutral-text-muted);
 }
-/* The videos of an article: one action, one row. */
+/* The videos of an article: one action, one row; the rows standing in keep the same step. */
+.kg-lessons-coming {
+  gap: var(--space-0);
+}
 .kg-lessons {
   display: grid;
   gap: var(--space-0);
@@ -223,11 +243,23 @@
   border-radius: var(--radius-full);
 }
 @media (max-width: 768px) {
+  .kg-atlas {
+    grid-template-rows: none;
+    overflow: auto;
+  }
+  .kg-atlas .ui-modal-body {
+    grid-template-rows: none;
+  }
   .kg-atlas-body {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .kg-atlas-contents,
+  .kg-atlas-article {
+    overflow: visible;
   }
   .kg-atlas-contents {
-    padding-right: 0;
+    padding-right: var(--space-1);
     border-right: 0;
   }
 }

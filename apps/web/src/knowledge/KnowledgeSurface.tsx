@@ -298,10 +298,11 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
     [needle, t, videoTitles]
   );
 
-  const show = (place: KnowledgePlaceId) => {
-    showAtlasPlace(place);
-    article.current?.scrollTo?.({ top: 0 });
-  };
+  // One column on a narrow screen: the article stands under the whole contents, so the place
+  // asked for is brought to the eye. Side by side both are at their top already.
+  useEffect(() => {
+    if (request.place) article.current?.scrollIntoView?.({ block: 'start' });
+  }, [request.place]);
 
   const entry = (place: KnowledgePlaceId, prefix: string) => {
     const current = place === selected;
@@ -314,7 +315,7 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
           block
           className="kg-atlas-entry"
           aria-current={current ? 'page' : undefined}
-          onClick={() => show(place)}
+          onClick={() => showAtlasPlace(place)}
         >
           <span className="kg-atlas-entry-title">{t(titleKey(place))}</span>
           {isNewVideo(snapshot, place) ? (
@@ -388,7 +389,7 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
           userId={userId}
           spaceId={request.spaceId}
           articleRef={article}
-          onShow={show}
+          onShow={showAtlasPlace}
         />
       </div>
     </Modal>
@@ -506,6 +507,8 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
   const placeTitle = t(titleKey(place));
   const own = lessonTitle(current, language);
   const title = own ?? placeTitle;
+  // The list is on its way: its rows stand in, and nothing is said that they will take back.
+  const coming = list.status === 'loading' && offered && offered.total > 1 ? offered.total : 0;
   const length = formatVideoLength(current.durationSeconds);
   const index = lessons.indexOf(current);
   const position = listed ? index + 1 : undefined;
@@ -584,11 +587,11 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
           })}
         </ol>
       )}
-      {list.status === 'loading' && offered && offered.total > 1 && (
-        <LoadingState count={offered.total} label={t('knowledgeLessons')} />
+      {coming > 0 && (
+        <LoadingState className="kg-lessons-coming" count={coming} label={t('knowledgeLessons')} />
       )}
       <div className="kg-atlas-video-foot">
-        {lessons.length === 1 && length && (
+        {lessons.length === 1 && !coming && length && (
           <span className="kg-atlas-length">
             {own ? `${own} · ${length}` : t('knowledgeVideoMeta', { length })}
           </span>

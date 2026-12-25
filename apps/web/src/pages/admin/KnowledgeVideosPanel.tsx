@@ -10,6 +10,7 @@ import {
   ConfirmDialog,
   IconButton,
   Input,
+  LoadingState,
   Table,
   TableCell,
   TableHeader,
@@ -305,6 +306,7 @@ export function KnowledgeVideosPanel() {
               : t('adminKnowledgeSaveFailed')}
         </Alert>
       )}
+      {!videos && !problem && <LoadingState count={6} label={t('loading')} />}
       {videos &&
         KNOWLEDGE_PLACES.map(({ id: place, labelKey }) => {
           const placeTitle = placeName(placeNameKey(labelKey));

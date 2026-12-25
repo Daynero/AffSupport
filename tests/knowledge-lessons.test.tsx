@@ -123,6 +123,36 @@ describe('an article with several videos', () => {
     expect(screen.getByRole('button', { name: 'Відтворити: Змінити роль' })).toBeTruthy();
   });
 
+  it('says nothing under the player that the coming list would take back', async () => {
+    let arrive = (_rows: unknown) => {};
+    answers.knowledge_guide_list = () =>
+      new Promise(resolve => {
+        arrive = data => resolve({ data, error: null });
+      });
+    openAtlas();
+    expect(await screen.findByRole('button', { name: 'Відтворити: Змінити роль' })).toBeTruthy();
+    expect(document.querySelectorAll('.kg-lessons-coming .ui-skeleton')).toHaveLength(3);
+    expect(screen.queryByText(/0:32/u)).toBeNull();
+    await act(async () => arrive(LIST));
+    expect(rows()).toHaveLength(3);
+    expect(document.querySelector('.kg-lessons-coming')).toBeNull();
+  });
+
+  it('brings the asked article into view, on opening and on every other place', () => {
+    const shown: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.querySelector('h3')?.textContent ?? '');
+    };
+    try {
+      const { rerender } = openAtlas();
+      rerender(<KnowledgeAtlas request={{ open: true, place: 'space-history', spaceId: 's1' }} />);
+      expect(shown).toEqual(['Учасники', 'Історія простору']);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('plays a pressed row at once, and the same playing row is not started over', async () => {
     const user = userEvent.setup();
     openAtlas();
