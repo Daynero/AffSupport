@@ -75,6 +75,22 @@ describe('064 credits in edge functions', () => {
     await expect(debitCredits(rpc, input)).rejects.toBeInstanceOf(CreditsUnavailable);
   });
 
+  it('asks again, with the same key, only for a debit the database undid', async () => {
+    const answers = (code: string) =>
+      vi
+        .fn()
+        .mockResolvedValueOnce({ data: null, error: { code, message: 'x' } })
+        .mockResolvedValue({ data: { credits: { available: 98 } }, error: null });
+    const undone = answers('57014');
+    await expect(debitCredits(undone, input)).resolves.toMatchObject({ replayed: false });
+    expect(undone).toHaveBeenCalledTimes(2);
+    expect(undone.mock.calls[1]).toEqual(undone.mock.calls[0]);
+    // A lost connection may have charged: no second try here.
+    const lost = answers('08006');
+    await expect(debitCredits(lost, input)).rejects.toBeInstanceOf(CreditsUnavailable);
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
   it('refunds without throwing when the ledger is down', async () => {
     const rpc = vi.fn(async () => ({ data: null, error: { code: '08006', message: 'down' } }));
     await expect(refundCredits(rpc, input.userId, input.opKey)).resolves.toBeNull();

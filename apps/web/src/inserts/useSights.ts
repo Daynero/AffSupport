@@ -202,6 +202,33 @@ export function useSights(options: {
     };
   }, [teamId, asked, withMoves]);
 
+  // Another tab may have turned the switch or had clips looked at: coming back here asks again.
+  useEffect(() => {
+    if (!asked) return;
+    let gone = false;
+    const look = () => {
+      if (document.visibilityState === 'hidden' || running.current) return;
+      const turn = turns.current;
+      void readClipSights(
+        teamId,
+        asked.map(({ id }) => id)
+      )
+        .catch(() => null)
+        .then(found => {
+          // An answer older than what was done here meanwhile says nothing.
+          if (gone || !found || running.current || turns.current !== turn) return;
+          setKnown(new Map(found.map(folder => [folder.id, withMoves(folder)])));
+        });
+    };
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      gone = true;
+      window.removeEventListener('focus', look);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [teamId, asked, withMoves]);
+
   useEffect(
     () => () => {
       queued.current = null;
