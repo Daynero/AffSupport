@@ -118,6 +118,37 @@ describe('R2 durable version and publication authority', () => {
     expect(f.create).not.toHaveBeenCalled();
     expect(f.deps.finalizeImageUses).toHaveBeenCalledWith(TEAM, 'intent', false);
   });
+  it('draws again when the kept choice was made before the space had any picture', async () => {
+    const f = fixture(false);
+    f.state.checkpoint.contentPolicyVersion = 1;
+    f.deps.readSettings = vi.fn(async () => null);
+    // Beta 2026-12-25: twelve creations kept an empty choice and failed every five minutes.
+    f.store.resources = vi.fn(async intent => {
+      if (!('images' in intent.checkpoint))
+        Object.assign(intent.checkpoint, { texts: [], images: [], poolResourcesReady: true });
+      return {};
+    });
+    const run = () =>
+      createDurableProductCatalog(
+        f.deps,
+        f.store,
+        async () => f.drive,
+        { ...body, catalogImageContractVersion: 3 },
+        ACTOR
+      );
+    await expect(run()).rejects.toMatchObject({ details: { reason: 'settings_missing' } });
+    expect(f.create).not.toHaveBeenCalled();
+    f.deps.drawImages = vi.fn(async (_team: string, count: number) =>
+      Array.from({ length: count }, (_, n) => ({
+        driveFileId: `picture-${n}`,
+        resourceKey: null,
+        name: `t-shirt_red_${n}.png`
+      }))
+    );
+    await expect(run()).resolves.toMatchObject({ outcome: 'created' });
+    expect(f.deps.drawImages).toHaveBeenCalledTimes(1);
+    expect(f.state.checkpoint.images).toHaveLength(2);
+  });
   it('does not report registered success when publication revocation races external delivery', async () => {
     const f = fixture(false);
     f.deps.finalizeImageUses = vi.fn(async (_team, _attempt, delivered) => {

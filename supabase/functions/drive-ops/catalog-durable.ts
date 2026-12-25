@@ -1005,7 +1005,15 @@ export async function createDurableProductCatalog(
             if (!parsed) throw new TeamFunctionError('INVALID_RESPONSE');
             values.push(parsed);
           }
-          return values;
+          // Nothing was drawn when the space had no picture yet. That is no choice to keep: with
+          // it every later try ends the same, though the space has pictures by now.
+          const settings = intent.checkpoint.settings;
+          if (
+            values.length > 0 ||
+            request.idempotencyKey.startsWith('launch:') ||
+            (isRecord(settings) && settings.imageLink)
+          )
+            return values;
         }
         await check();
         const images = await deps.drawImages(team, count, {

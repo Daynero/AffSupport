@@ -176,7 +176,7 @@ function userRpc(jwt: string) {
   });
   return async (name: string, args: Record<string, unknown>) => {
     const { data, error } = await (asUser as unknown as RpcCapable).rpc(name, args);
-    if (error) throw spaceRpcError(error);
+    if (error) throw spaceRpcError(error, name);
     return data;
   };
 }
@@ -227,7 +227,7 @@ async function serveAgentTail(request: Request, cors: Record<string, string>): P
   const service = serviceClient();
   const rpc = async (name: string, args: Record<string, unknown>) => {
     const { data, error } = await (service as unknown as RpcCapable).rpc(name, args);
-    if (error) throw spaceRpcError(error);
+    if (error) throw spaceRpcError(error, name);
     return data;
   };
   if (request.method === 'GET') {
@@ -292,7 +292,7 @@ Deno.serve(async request => {
     const service = serviceClient();
     const rpc = async (name: string, args: Record<string, unknown>) => {
       const { data, error } = await (service as unknown as RpcCapable).rpc(name, args);
-      if (error) throw spaceRpcError(error);
+      if (error) throw spaceRpcError(error, name);
       return data;
     };
     const client = spaceStorageClient(request.headers, BUILD_ID);
@@ -467,7 +467,7 @@ Deno.serve(async request => {
       });
       const userRpc = async (name: string, args: Record<string, unknown>) => {
         const { data, error } = await (asUser as unknown as RpcCapable).rpc(name, args);
-        if (error) throw spaceRpcError(error);
+        if (error) throw spaceRpcError(error, name);
         return data;
       };
       return successResponse(

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 import {
   emptyTrash,
@@ -10,6 +10,7 @@ import {
   SPACE_MUTATION_PERMISSION,
   type MutateDeps
 } from '../supabase/functions/space-storage/mutate';
+import { spaceRpcError } from '../supabase/functions/space-storage/handler';
 
 /**
  * 057 T024 — `/materials/mutate` and `/trash/empty` (T025) against a fake database. The
@@ -369,6 +370,62 @@ describe('emptying the trash', () => {
       )
     ).toEqual({ deleted: 0, purgesQueued: 0, contentRevision: '6', untoldCatalogs: 1 });
     allowDelete = false;
+  });
+});
+
+describe('emptying the trash when the database is slow', () => {
+  const TIMEOUT = { message: 'canceling statement due to statement timeout', code: '57014' };
+  const empty = (failures: unknown[]) => {
+    const asked = vi.fn();
+    const rpc = async (name: string, args: Record<string, unknown>) => {
+      if (name === 'service_space_storage_context')
+        return {
+          member: true,
+          storageBackend: 'r2',
+          storagePilot: true,
+          actorPilot: true,
+          workspaceAllowed: true,
+          archived: false,
+          allowed: true,
+          accessEpoch: '0',
+          contentRevision: '4',
+          rootMaterialId: ROOT
+        };
+      asked(args);
+      const failure = failures.shift();
+      // As the function's own client does: the raw error is a coded one before it gets here.
+      if (failure) throw spaceRpcError(failure as { message?: unknown; code?: unknown }, name);
+      return { deleted: 1, purgesQueued: 0, contentRevision: '6' };
+    };
+    const done = emptyTrash({ teamId: TEAM, materialIds: null, withCatalogs: [] }, deps(rpc));
+    return { done, asked };
+  };
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => logged.mockRestore());
+
+  it('asks once more for a portion the database undid, and says why in the log', async () => {
+    const once = empty([TIMEOUT]);
+    await expect(once.done).resolves.toMatchObject({ deleted: 1 });
+    expect(once.asked).toHaveBeenCalledTimes(2);
+    expect(logged).toHaveBeenCalledWith(
+      '[space-storage] database call failed',
+      'service_empty_space_trash',
+      '57014',
+      TIMEOUT.message
+    );
+    const twice = empty([TIMEOUT, TIMEOUT]);
+    await expect(twice.done).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
+    expect(twice.asked).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not repeat what may have been done, nor log what an error quotes', async () => {
+    const lost = empty([{ message: 'invalid "holiday.mp4" (private.mp4)', code: '08006' }]);
+    await expect(lost.done).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
+    expect(lost.asked).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(/holiday|private/u);
   });
 });
 

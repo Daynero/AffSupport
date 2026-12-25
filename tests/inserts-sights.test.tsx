@@ -287,6 +287,41 @@ describe('the clips looked at', () => {
     expect(view.result.current.auto).toBe(false);
   });
 
+  it('show what another tab turned the switch to, when this one is looked at again', async () => {
+    folder.auto = true;
+    folder.autoNew = false;
+    const view = await open();
+    await quiet(view);
+    expect(view.result.current.auto).toBe(true);
+    // Turned off in the other tab.
+    folder.auto = chosen = false;
+    act(() => void window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(view.result.current.auto).toBe(false));
+
+    // An answer from before a turn made here does not undo it.
+    let letGo = () => {};
+    const held = new Promise<void>(resolve => (letGo = resolve));
+    const before = [structuredClone(folder)];
+    mocks.read.mockImplementationOnce(async () => {
+      await held;
+      return before;
+    });
+    // The turn is on its way when the person comes back, and kept before the answer arrives.
+    let keepIt = () => {};
+    const kept = new Promise<void>(resolve => (keepIt = resolve));
+    mocks.auto.mockImplementationOnce(() => kept);
+    mocks.read.mockClear();
+    act(() => view.result.current.setAuto(true));
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(mocks.read).toHaveBeenCalledTimes(1);
+    await act(async () => keepIt());
+    await act(async () => letGo());
+    expect(view.result.current.auto).toBe(true);
+  });
+
   it('say that there are no чарунки even when nobody pressed', async () => {
     folder.auto = true;
     folder.clips = [clip(1)];

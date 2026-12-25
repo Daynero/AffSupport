@@ -75,12 +75,17 @@ export async function runInitialCatalogRecovery(
       // spend a paced attempt so a failure before the claim cannot relist the
       // same intent on every pass forever.
       const code = launchFailure(error).code;
-      console.error(
-        '[catalog] initial recovery pass failed',
-        item.idempotencyKey,
-        code,
-        launchFailureFrames(error)
-      );
+      const reason = error instanceof TeamFunctionError ? error.details?.reason : undefined;
+      // What only a person can mend is one line that says what it waits for, not a failure.
+      if (reason === 'settings_missing' || reason === 'not_a_video')
+        console.warn('[catalog] initial recovery waits', item.idempotencyKey, code, reason);
+      else
+        console.error(
+          '[catalog] initial recovery pass failed',
+          item.idempotencyKey,
+          code,
+          launchFailureFrames(error)
+        );
       try {
         await service.rpc('service_defer_initial_catalog_recovery', {
           p_team: item.teamId,

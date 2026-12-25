@@ -23,7 +23,13 @@ import {
 import { TeamFunctionError } from '../_shared/errors.ts';
 import type { SpaceStorageJournalEntry } from '../_shared/space-storage-journal.ts';
 import { isRecord } from '../_shared/validation.ts';
-import { requireSpaceRequest, spaceRpcError, type Rpc, type SpacePermission } from './handler.ts';
+import {
+  isUndoneSpaceCall,
+  requireSpaceRequest,
+  spaceRpcError,
+  type Rpc,
+  type SpacePermission
+} from './handler.ts';
 import { normalizeSpaceName } from './uploads.ts';
 
 export interface MutateDeps {
@@ -175,7 +181,7 @@ async function call(rpc: Rpc, name: string, args: Record<string, unknown>): Prom
     return await rpc(name, args);
   } catch (cause) {
     if (cause instanceof TeamFunctionError) throw cause;
-    throw spaceRpcError(cause as { message?: unknown; code?: unknown });
+    throw spaceRpcError(cause as { message?: unknown; code?: unknown }, name);
   }
 }
 
@@ -272,12 +278,19 @@ export async function emptyTrash(
       actorId: deps.actorId,
       permission: 'delete'
     });
-    const parsed = parseSpaceTrashEmptied(
-      await call(deps.rpc, 'service_empty_space_trash', {
+    // The database stops a portion between two files; one file that takes long (a busy disk) runs
+    // into the statement's own limit, and the portion is undone. It is asked for once more.
+    const portion = () =>
+      call(deps.rpc, 'service_empty_space_trash', {
         p_actor: deps.actorId,
         p_team: command.teamId,
         p_ids: command.materialIds,
         p_with_catalogs: command.withCatalogs
+      });
+    const parsed = parseSpaceTrashEmptied(
+      await portion().catch(cause => {
+        if (isUndoneSpaceCall(cause)) return portion();
+        throw cause;
       })
     );
     if (!parsed.ok) return refuse('INVALID_RESPONSE');
