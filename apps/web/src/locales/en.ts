@@ -6617,7 +6617,7 @@ export const en = {
   knowledgePlacePower: 'Power',
   knowledgePlacePowerPath: 'Top bar → Soty power limit',
   knowledgePlacePowerSummary:
-    'How much of the computer Soty uses. Less leaves the computer free, more finishes work sooner.',
+    'How much of the computer Soty uses. Less keeps the computer responsive, more finishes work sooner.',
   knowledgePlaceSpaceStorage: 'Space storage',
   knowledgePlaceSpaceStoragePath: 'Space → space status → Space storage',
   knowledgePlaceSpaceStorageSummary:
