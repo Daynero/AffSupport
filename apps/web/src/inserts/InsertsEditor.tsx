@@ -327,6 +327,7 @@ export function InsertsEditor({
         onRetry={model.retry}
         shown={shown}
         place={place}
+        asks={{ teamId, flow }}
         covered={picking !== null}
         montage={montage}
         media={media}

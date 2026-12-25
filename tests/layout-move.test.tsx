@@ -8,6 +8,7 @@ import { holdEdge, moveEdgeFrom, seenWidth } from '../apps/web/src/studio/montag
 
 type Move = { node: Element; from: string; to: string };
 const moves: Move[] = [];
+const timings: KeyframeAnimationOptions[] = [];
 /** Where each thing stands; jsdom lays nothing out, so the test says. */
 const places = new Map<Element, { left: number; top: number }>();
 
@@ -19,7 +20,8 @@ const rectOf = (node: Element) => {
 beforeAll(() => {
   Object.defineProperty(Element.prototype, 'animate', {
     configurable: true,
-    value(this: Element, frames: Array<{ translate: string }>) {
+    value(this: Element, frames: Array<{ translate: string }>, timing: KeyframeAnimationOptions) {
+      timings.push(timing);
       moves.push({ node: this, from: frames[0]!.translate, to: frames[1]!.translate });
       return { finished: new Promise<void>(() => {}), cancel: () => {} };
     }
@@ -31,6 +33,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   moves.length = 0;
+  timings.length = 0;
   places.clear();
 });
 
@@ -87,6 +90,16 @@ describe('things moved by a change of layout (058)', () => {
       { node: screen.getByTestId('block'), from: '0px -24px', to: '0px 0px' },
       { node: screen.getByTestId('second'), from: '80px 0px', to: '0px 0px' }
     ]);
+  });
+
+  it('holds a thing where it stood while what is in its way goes', () => {
+    render(<List />);
+    put('first', 300, 100);
+    rememberPlaces(screen.getByTestId('list'), '.mover');
+    put('first', 0, 100);
+    expect(moveFromPlaces(screen.getByTestId('list'), 150)).toBe(1);
+    // Without the fill it would stand at its new place first and jump back.
+    expect(timings).toEqual([expect.objectContaining({ delay: 150, fill: 'backwards' })]);
   });
 
   it('moves nothing that did not move, and nothing twice', () => {

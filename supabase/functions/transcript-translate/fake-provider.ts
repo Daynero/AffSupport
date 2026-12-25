@@ -16,16 +16,17 @@ export function isFakeMode(value: string | undefined): value is FakeMode {
 }
 
 function requestedLines(user: string): string[] {
-  const range = /Translate lines (\d+)–(\d+)/u.exec(user);
-  if (!range) return [];
-  const from = Number(range[1]);
-  const to = Number(range[2]);
+  const asked = /Translate (?:only )?lines ([\d–, ]+) \(/u.exec(user)?.[1];
+  if (!asked) return [];
   const lines = new Map<number, string>();
   for (const match of user.matchAll(/^(\d+)\. (.*)$/gmu))
     lines.set(Number(match[1]), match[2] ?? '');
-  const out: string[] = [];
-  for (let index = from; index <= to; index += 1) out.push(lines.get(index) ?? '');
-  return out;
+  const [from, to] = asked.split('–').map(Number);
+  const wanted =
+    to === undefined
+      ? asked.split(', ').map(Number)
+      : Array.from({ length: to - from! + 1 }, (_, index) => from! + index);
+  return wanted.map(index => lines.get(index) ?? '');
 }
 
 function targetOf(system: string): string {

@@ -425,7 +425,7 @@
       "required": [],
       "secret": true,
       "format": "non-empty",
-      "note": "Claude API key from the Claude Console (never a Claude subscription login), read by transcript-translate, assistant and the paid steps (inserts-plan, reinsert-find, clip-looks, landing-text). Absent, transcript-translate answers TRANSLATION_UNAVAILABLE and reserves nothing, the launch assistant cannot answer, and a paid step answers MODEL_UNAVAILABLE before charging anything."
+      "note": "Claude API key from the Claude Console (never a Claude subscription login), read by transcript-translate, assistant and the paid steps (inserts-plan, reinsert-find, clip-looks, landing-text, studio-translate). Absent, transcript-translate answers TRANSLATION_UNAVAILABLE and reserves nothing, the launch assistant cannot answer, and a paid step answers MODEL_UNAVAILABLE before charging anything."
     },
     {
       "name": "SOTY_TRANSLATION_PROVIDER",
@@ -433,7 +433,7 @@
       "required": [],
       "secret": false,
       "format": "enum:fake|fake-refuse|fake-down",
-      "note": "Beta only: a deterministic stand-in for Claude so the translation UI can be checked without a key. Ignored unless SOTY_ENVIRONMENT=beta and ANTHROPIC_API_KEY is absent."
+      "note": "Beta only: a deterministic stand-in for Claude so the translation UI (transcript-translate, studio-translate) can be checked without a key. Ignored unless SOTY_ENVIRONMENT=beta and ANTHROPIC_API_KEY is absent."
     },
     {
       "name": "SOTY_ASSISTANT_PROVIDER",

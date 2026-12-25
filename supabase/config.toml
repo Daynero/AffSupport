@@ -80,6 +80,10 @@ verify_jwt = false
 [functions.landing-text]
 verify_jwt = false
 
+# Shadow subtitles of the Studio: the speech in another language; verifies the caller's JWT itself.
+[functions.studio-translate]
+verify_jwt = false
+
 [functions.preview-warm]
 verify_jwt = false
 
