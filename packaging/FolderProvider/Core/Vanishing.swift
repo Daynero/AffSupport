@@ -241,7 +241,10 @@ extension Outbox {
     }
   }
   /// How often something was chosen.
-  func pins() throws -> Int { try database.rows("select max(at) from pins") { $0.int(0) }.first ?? 0 }
+  func pins() throws -> Int {
+    try database.rows("select max(at) from (select at from pins union all select at from stays)") { $0.int(0) }.first
+      ?? 0
+  }
   func pin(of item: String) throws -> (keep: Bool, at: Int)? {
     try database.rows("select keep, at from pins where item = ?", item) { ($0.int(0) == 1, $0.int(1)) }.first
   }

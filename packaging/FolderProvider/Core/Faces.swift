@@ -30,6 +30,15 @@ struct Face: Equatable {
   /// Whether its content is to stay on this computer, by its own choice or by that of a folder it lies in; nil:
   /// nobody has chosen.
   let keep: Bool?
+  /// The space may not have its content any more: see `keepLastCopies`.
+  var isLastCopy = false
+
+  /// Whether the system may empty the file when it wants room.
+  enum Hold { case asFolder, mayGo, stays }
+  var hold: Hold {
+    if isLastCopy || keep == true { return .stays }
+    return keep == nil ? .asFolder : .mayGo
+  }
 
   /// Of the content. A folder has none, and the address of a catalogue never changes.
   var contentVersion: String { item.contentV ?? item.kind.rawValue }
@@ -85,12 +94,14 @@ extension SpaceFolder {
   func face(_ row: SpaceItem, _ phrases: Phrases) throws -> Face {
     let bin = try row.state == .trashed ? outbox.nameInBin(row.id) ?? row.name : nil
     let pin = try nearestPin(above(row.id))
-    let version = "\(try mirror.mark(of: row.id)).\(pin?.at ?? 0)\(bin == nil ? "" : "t")"
+    let stay = try outbox.stay(of: row.id)
+    let version = "\(try mirror.mark(of: row.id)).\(max(pin?.at ?? 0, stay?.at ?? 0))\(bin == nil ? "" : "t")"
     let mayGo = try mirror.mayDelete || mirror.mayTakeAway([row.id], now: now)
     func made(isHeld: Bool, catalogs: Int, warning: String?) -> Face {
       Face(
         item: row, version: mayGo ? version : "r\(version)", isHeld: isHeld, mayGo: mayGo, catalogs: catalogs,
-        warning: warning, nameInBin: bin, keep: pin?.keep)
+        warning: warning, nameInBin: bin, keep: pin?.keep,
+        isLastCopy: stay?.stay == .kept)
     }
     switch row.kind {
     case .catalog: return made(isHeld: true, catalogs: 0, warning: phrases.catalog)
@@ -106,9 +117,11 @@ extension SpaceFolder {
 
   /// nil: the space has no such file. Asked from the journal when the mirror does not know it.
   func face(of id: String, _ phrases: Phrases) async throws -> Face? {
+    // Nobody but this Mac knows of it, and so it can be told without a connection.
+    if try isInBin(id), let row = try outbox.inBin(id) ?? outbox.kept(id) { return try face(row, phrases) }
     if try mirror.cursor == nil || mirror.item(id) == nil { _ = try await refresh() }
     if try isInBin(id) {
-      guard let row = try outbox.inBin(id) else { throw Trouble.waits }
+      guard let row = try outbox.inBin(id) ?? outbox.kept(id) else { throw Trouble.waits }
       return try face(row, phrases)
     }
     guard let row = try mirror.item(id), try isShown(row) else { return nil }
@@ -189,7 +202,8 @@ extension SpaceFolder {
   /// here still, in the trash of this Mac or in a folder that was taken out of it, and this copy is the last one. So is
   /// what the space has refused.
   func mayLetGo(_ id: String) throws -> Bool {
-    try mirror.isLive(id) && !outbox.isBehind(id) && nearestPin(above(id))?.keep != true
+    guard try mirror.isLive(id), try !outbox.isBehind(id), let version = try outbox.base(of: id) else { return false }
+    return try mirror.item(id)?.contentV == version && nearestPin(above(id))?.keep != true
   }
   /// After a «not»: the files among these, and in the folders among these, that are to go from this disk.
   func toLetGo(in ids: [String]) async throws -> [String] {
@@ -229,6 +243,7 @@ extension SpaceFolder {
     if let since = Anchor(text), let epoch = try mirror.epoch, since.epoch != epoch {
       throw Journal.OtherHistory(epoch: epoch)
     }
+    try await keepLastCopies()
     return try news(since: text, phrases)
   }
 
@@ -265,6 +280,10 @@ extension SpaceFolder {
       // What lies in such a folder and on this disk wears the badge too.
       for id in try Set(chosen + (chosen.isEmpty ? [] : onDisk(in: chosen))).sorted() where !known.contains(id) {
         if let item = try mirror.item(id), try isShown(item) { news.changed.append(try face(item, phrases)) }
+      }
+      for id in try outbox.stayed(after: since.pins) where !known.contains(id) && !chosen.contains(id) {
+        let item = try isInBin(id) ? outbox.inBin(id) ?? outbox.kept(id) : mirror.item(id).flatMap { try isShown($0) ? $0 : nil }
+        if let item { news.changed.append(try face(item, phrases)) }
       }
     }
     return news

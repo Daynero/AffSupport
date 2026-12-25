@@ -1087,7 +1087,7 @@ private func roomTests() {
     for (action, limit) in ways {
       let home = Home(try Place(), [row("d", "folder"), row("a", in: "d"), row("b"), row("c")])
       try await home.turnOn()
-      home.mac.here[domain] = ["a", "b", "c", "nobody"].map { .init(id: $0, name: $0, size: 12_000_000_000) }
+      try home.lie(["a", "b", "c", "nobody"].map { .init(id: $0, name: $0, size: 12_000_000_000) })
       // One was erased for good, another lies in the trash of Soty, and the files are on this Mac still.
       home.space.erase("a")
       home.space.change("b", ["state": "trashed"])
@@ -1101,7 +1101,7 @@ private func roomTests() {
     for (action, limit) in ways {
       let home = Home(try Place(), [row("a")])
       try await home.turnOn()
-      home.mac.here[domain] = [.init(id: "a", name: "a", size: 12_000_000_000)]
+      try home.lie([.init(id: "a", name: "a", size: 12_000_000_000)])
       home.space.lose = { _, _ in .request }
       try same(await home.ask(action) { $0.limit = limit }, FolderReply())
       await home.settle()
@@ -1115,7 +1115,7 @@ private func roomTests() {
   test("how much room the folder takes is known when the system names no sizes") { place in
     let home = Home(place, ["a", "b"].map { row($0).merging(["size": 6_000_000_000]) { $1 } })
     try await home.turnOn()
-    home.mac.here[domain] = ["a", "b"].map { .init(id: $0, name: $0) }
+    try home.lie(["a", "b"].map { .init(id: $0, name: $0) })
     home.mac.dates = ["a": start, "b": start.addingTimeInterval(-day)]
     try same(await home.ask(.limit) { $0.limit = "10" }, FolderReply())
     await home.settle()
@@ -1126,7 +1126,7 @@ private func roomTests() {
     let home = Home(place, ["a", "b", "c", "d"].map { row($0).merging(["size": 1]) { $1 } })
     try await home.turnOn()
     let size: Int64 = 4_000_000_000
-    home.mac.here[domain] = ["a", "b", "c", "d"].map { .init(id: $0, name: $0, size: size) }
+    try home.lie(["a", "b", "c", "d"].map { .init(id: $0, name: $0, size: size) })
     home.mac.dates = ["a": start, "b": start.addingTimeInterval(-day), "d": start.addingTimeInterval(-9 * day)]
     try home.outbox().pin(["c"], keep: true)
     try same(await home.ask(.limit) { $0.limit = "10" }, FolderReply())

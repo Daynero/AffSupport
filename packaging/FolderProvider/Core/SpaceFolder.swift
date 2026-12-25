@@ -377,17 +377,23 @@ final class SpaceFolder {
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
         // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that.
-        if how == .trash, let thrown = try self.outbox.inBin(id) { return .item(thrown, fetch: false) }
+        if how == .trash, let thrown = try self.outbox.inBin(id) {
+          try await self.keepLastCopies()
+          return .item(thrown, fetch: false)
+        }
         return .removed
       }
       if try row.state == .trashed || !self.mirror.isLive(id) {
         try self.outbox.forget(vanished: id)
         // It went by itself, and its folder after it: the space knows only of the folder.
         if how == .trash, row.state == .active, let thrown = try self.outbox.inBin(id) {
+          try await self.keepLastCopies()
           return .item(thrown, fetch: false)
         }
         if how == .erase || row.state == .active { return .removed }
         try self.outbox.bin(row, as: name)
+        // The system hears it with this answer. A moment later it could have emptied the file.
+        try await self.keepLastCopies()
         return .item(row, fetch: false)
       }
       if row.kind == .catalog {
@@ -429,6 +435,7 @@ final class SpaceFolder {
       // cannot be read names nobody. So a new process always says it once.
       var settled = Settled(isNews: !self.hasSettled)
       self.hasSettled = true
+      if try await self.keepLastCopies() { settled.isNews = true }
       try await self.takeBackWhatIsInPlace()
       let now = self.world.clock()
       func later(_ date: Date) {
@@ -770,7 +777,7 @@ final class SpaceFolder {
     return false
   }
   /// So many files are looked for at once.
-  private static let looks = 16
+  static let looks = 16
 
   private func isInPlace(_ id: String) async -> Bool {
     guard let place = await world.place(id), !place.pathComponents.contains(".Trash"), Stillness.Look(place) != nil
@@ -813,9 +820,13 @@ final class SpaceFolder {
           return try await self.client.download(id, contentV: version).url
         }, progress: progress)
       try outbox.setBase(of: id, to: version)
+      try outbox.look(again: id)
+      if try !mirror.isLive(id) { try await keepLastCopies() }
       return (file, first.item)
     } catch let refusal as Refusal where refusal.verdict.step == .noSuchItem {
       try await journal.catchUp()
+      // It stays in the trash of this Mac, though nobody can bring its content.
+      if try isInBin(id) { throw Trouble.waits }
       throw Ending.gone
     }
   }

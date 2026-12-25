@@ -8089,5 +8089,170 @@
       }
     ],
     "tests": ["what somebody brought back in Soty is on its way though the question stands"]
+  },
+  {
+    "rule": "the last copy is never for the system to empty",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "if isLastCopy || keep == true { return .stays }",
+        "replace": "if keep == true { return .stays }"
+      }
+    ],
+    "tests": [
+      "the last copy is not for the system to empty, from the trash until the space has it again",
+      "a file that is in the space again is like all the others, and the system hears it",
+      "in a folder that was thrown away only what lies on this disk is kept, also by an older Soty",
+      "a file is let go only in the version the space has"
+    ]
+  },
+  {
+    "rule": "the answer that takes a file into the trash says that it stays",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        // The system hears it with this answer. A moment later it could have emptied the file.\n        try await self.keepLastCopies()\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "the last copy is not for the system to empty, from the trash until the space has it again"
+    ]
+  },
+  {
+    "rule": "what is to be kept is looked for before the system hears the news",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    try await keepLastCopies()\n    return try news",
+        "replace": "    return try news"
+      }
+    ],
+    "tests": ["a file that is in the space again is like all the others, and the system hears it"]
+  },
+  {
+    "rule": "what an older Soty left is found at the start",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if try await self.keepLastCopies() { settled.isNews = true }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "in a folder that was thrown away only what lies on this disk is kept, also by an older Soty"
+    ]
+  },
+  {
+    "rule": "the system hears of a file whose keeping has changed",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "for id in try outbox.stayed(after: since.pins) where",
+        "replace": "for id in try outbox.stayed(after: Int(Int32.max)) where"
+      }
+    ],
+    "tests": [
+      "in a folder that was thrown away only what lies on this disk is kept, also by an older Soty"
+    ]
+  },
+  {
+    "rule": "a kept file has a version of its own",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "max(pin?.at ?? 0, stay?.at ?? 0)",
+        "replace": "pin?.at ?? 0"
+      }
+    ],
+    "tests": ["a file that is in the space again is like all the others, and the system hears it"]
+  },
+  {
+    "rule": "what lies in the trash without its content is not loaded for it",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "if let place, look != nil, !world.isHere(place) {",
+        "replace": "if let place, look != nil, !world.isHere(place), false {"
+      }
+    ],
+    "tests": [
+      "in a folder that was thrown away only what lies on this disk is kept, also by an older Soty"
+    ]
+  },
+  {
+    "rule": "the files of a folder that was thrown away are kept",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "where try mirror.way(id).contains(where: thrown.contains) { all.insert(id) }",
+        "replace": "where thrown.contains(id) { all.insert(id) }"
+      }
+    ],
+    "tests": [
+      "in a folder that was thrown away only what lies on this disk is kept, also by an older Soty"
+    ]
+  },
+  {
+    "rule": "a file of an erased folder is described from the disk",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "outbox.inBin(id) ?? erased(id, place, look) {",
+        "replace": "outbox.inBin(id) {"
+      }
+    ],
+    "tests": [
+      "in a folder that was thrown away only what lies on this disk is kept, also by an older Soty"
+    ]
+  },
+  {
+    "rule": "what the space refused is kept",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "var all = Set(try outbox.behind())",
+        "replace": "var all: Set<String> = []"
+      }
+    ],
+    "tests": ["a file is let go only in the version the space has"]
+  },
+  {
+    "rule": "a file that is in the space again is not kept",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "known.filter { $0.value != .over && !here.contains($0.key) }.map(\\.key)",
+        "replace": "known.filter { _ in false }.map(\\.key)"
+      }
+    ],
+    "tests": [
+      "a file that is in the space again is like all the others, and the system hears it",
+      "a file is let go only in the version the space has"
+    ]
+  },
+  {
+    "rule": "only the version the space has may be let go",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "return try mirror.item(id)?.contentV == version && nearestPin",
+        "replace": "return try nearestPin"
+      }
+    ],
+    "tests": ["a file is let go only in the version the space has"]
+  },
+  {
+    "rule": "the trash of this Mac can be told without a connection",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    if try isInBin(id), let row = try outbox.inBin(id) ?? outbox.kept(id) { return try face(row, phrases) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "the last copy is not for the system to empty, from the trash until the space has it again"
+    ]
   }
 ]

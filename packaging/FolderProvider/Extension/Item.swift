@@ -55,10 +55,10 @@ final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
   var creationDate: Date? { contentModificationDate }
 
   var contentPolicy: NSFileProviderContentPolicy {
-    switch face.keep {
-    case true?: return .downloadEagerlyAndKeepDownloaded
-    case false?: return .downloadLazily
-    case nil: return .inherited
+    switch face.hold {
+    case .stays: return .downloadEagerlyAndKeepDownloaded
+    case .mayGo: return .downloadLazily
+    case .asFolder: return .inherited
     }
   }
 

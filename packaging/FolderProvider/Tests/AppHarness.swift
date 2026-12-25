@@ -186,6 +186,11 @@ final class Home {
     try Board(folder: shelf(domain).appendingPathComponent("board"))
   }
   func outbox(_ domain: String = Home.domain()) throws -> Outbox { try Outbox(folder: shelf(domain)) }
+  /// Their content came from the space and lies on this disk.
+  func lie(_ files: [MacFile], _ version: String = "v1") throws {
+    mac.here[Self.domain()] = files
+    for file in files { try outbox().setBase(of: file.id, to: version) }
+  }
 
   @discardableResult
   func ask(

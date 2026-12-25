@@ -83,6 +83,7 @@ final class Outbox {
       try database.run("create table if not exists bin(item text primary key, name text, body blob) without rowid")
       try database.run(
         "create table if not exists pins(item text primary key, keep integer not null, at integer not null) without rowid")
+      try database.run(Self.staysTable)
       try database.setVersion(Self.version)
     }
   }
