@@ -384,7 +384,12 @@ private func leavingTests() {
         home.space.lose = { _, _ in .request }
         _ = await home.ask(.signedIn, boris, nil)
       }),
-      ("the folders are switched off", true, { home in
+      // The door is shut with this very answer, or it was before. Neither says what was erased since the last list.
+      ("shown the door on the way out", false, { home in
+        home.space.instead["/changes"] = [.refused(403, "RIGHT_LOST")]
+        _ = await home.ask(.signedIn, boris, nil)
+      }),
+      ("the folders are switched off", false, { home in
         try home.board().change { $0.connection = .removed }
       })
     ]

@@ -63,6 +63,20 @@ extension Outbox {
       try row.data(0).map { try JSONDecoder().decode(SpaceItem.self, from: $0) }
     }.first ?? nil
   }
+  /// The kept files that lie in this folder. What was laid into the trash by itself is not in it any more.
+  func kept(in folder: String) throws -> [String] {
+    try database.rows(
+      """
+      with recursive inside(item) as (
+        select item from roads where folder = ?1 and item not in (select item from bin)
+        union
+        select roads.item from roads join inside on roads.folder = inside.item
+          where roads.item not in (select item from bin)
+      )
+      select item from stays where state in (?2, ?3) and item in (select item from inside) order by item
+      """, folder, Stay.kept.rawValue, Stay.unseen.rawValue
+    ) { $0.text(0) }.compactMap { $0 }
+  }
   func folder(of item: String) throws -> String? {
     try database.rows("select folder from roads where item = ?", item) { $0.text(0) }.first ?? nil
   }
@@ -221,9 +235,24 @@ extension SpaceFolder {
   func isLeftBehind(_ id: String) throws -> Bool {
     guard try mirror.item(id) == nil, try outbox.stay(of: id)?.stay.isKept == true, try !outbox.isBehind(id),
       // What was thrown away by itself has come back by itself, and then the news name it.
-      try outbox.kept(id)?.state == .active, let folder = try road(id).dropFirst().first
+      try outbox.kept(id)?.state == .active, try !isInBin(id),
+      // The nearest that the space still has: those between may have been erased with it.
+      let folder = try road(id).dropFirst().first(where: { try mirror.item($0) != nil })
     else { return false }
-    return try mirror.isLive(folder) && !isInBin(id)
+    return try mirror.isLive(folder)
+  }
+  /// Such files, and the erased folders above them. Until the files have gone to the space, the system must not hear that
+  /// there is none of these: it would take the last copies away, with their folder too.
+  func notGone() throws -> Set<String> {
+    var all: Set<String> = []
+    for id in try leftBehind() { all.formUnion(try road(id).prefix { try mirror.item($0) == nil }) }
+    return all
+  }
+  /// The person has emptied the trash of this folder, and what Soty had erased in it is nowhere now.
+  func forgetCopies(in folder: String) throws {
+    for id in try outbox.kept(in: folder) where try mirror.item(id) == nil && !outbox.isBehind(id) {
+      try outbox.forget(copy: id)
+    }
   }
   /// All of them that the list of the space can lead to.
   private func lastCopies() throws -> Set<String> {

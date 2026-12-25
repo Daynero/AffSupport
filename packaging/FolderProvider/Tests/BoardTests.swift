@@ -387,7 +387,7 @@ private func faceTests() {
     try same(try await desk.folder.face(of: "f0", english), nil)
   }
   test("what was brought back in Soty and erased later does not stay in the trash of this Mac") { place in
-    let desk = try await Desk(place, [row("d", "folder"), row("g", in: "d")] + files(2))
+    let desk = try await Desk(place, [row("d", "folder"), row("g", in: "d"), row("k", "folder"), row("f0", in: "k"), row("f1")])
     for id in ["d", "f0", "f1"] { try await desk.throwAway(id) }
     try await desk.hear()
     // In the browser, and not on this Mac.

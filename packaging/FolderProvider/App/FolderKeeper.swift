@@ -668,11 +668,10 @@ actor FolderKeeper {
       // Nobody will answer these any more, and nothing is deleted without an answer.
       try? core?.deletions.folderLeaves()
       // The space may have been brought back from a copy since it was last asked, and then the list here calls files
-      // sent that it no longer has. Without a connection the list is all there is, and whom the server has shown the
-      // door it has told so with the same answer.
+      // sent that it no longer has. Without a connection the list is all there is, and a server that shows somebody the
+      // door does not say what it has erased since.
       var isListNew = false
       if state(domain).connection != .removed { isListNew = (try? await core?.refresh()) != nil }
-      if state(domain).connection == .removed { isListNew = true }
       if isSetBack(record), leaving.hasOtherHistory != true {
         try edit(domain) { $0.leaving?.hasOtherHistory = true }
         record = live[domain]?.record ?? record

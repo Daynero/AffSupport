@@ -123,7 +123,7 @@ extension SpaceFolder {
     if try mirror.item(id) == nil, let row = try shown(id) { return try face(row, phrases) }
     if try mirror.cursor == nil || mirror.item(id) == nil { _ = try await refresh() }
     if let row = try shown(id) { return try face(row, phrases) }
-    if try isInBin(id) { throw Trouble.waits }
+    if try isInBin(id) || notGone().contains(id) { throw Trouble.waits }
     return nil
   }
   /// The row as the system is to hear it; nil: it is not here, or nobody knows more of it than that.
@@ -301,10 +301,11 @@ extension SpaceFolder {
     }
     let next = isMore ? now.at(rows.last?.mark ?? now.seq, pins: since.pins) : now
     var news = News(next: next, isMore: isMore)
+    let left = try notGone()
     for (row, _) in rows {
       if case .item = row, let item = try shown(row.id) {
         news.changed.append(try face(item, phrases))
-      } else if try !isInBin(row.id) {
+      } else if try !isInBin(row.id) && !left.contains(row.id) {
         news.gone.append(row.id)
       }
     }

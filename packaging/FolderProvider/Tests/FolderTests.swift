@@ -712,6 +712,24 @@ private func erasedDesk() async throws -> (Desk, String) {
 
 // What changes -----------------------------------------------------------------------------------------
 
+/// A file that Soty has erased while its folder lay in the trash of this Mac, and the folder is back. `in`: it lay in one
+/// that was erased with it. With the last news.
+private func leftDesk(in between: String? = nil, isAtOnce: Bool = false) async throws -> (Desk, News) {
+  let above = between.map { [row($0, in: "d", "folder")] } ?? []
+  let desk = try await Desk(
+    try Place(), [row("d", "folder"), row("g", "folder")] + above + files(1, in: between ?? "d") + files(9, prefix: "h"))
+  let words = Phrases("en")
+  try desk.folder.outbox.setBase(of: "f0", to: "v1")
+  desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+  try await desk.throwAway("d")
+  var since = try desk.folder.anchor()!.text
+  for id in [between, "f0"].compactMap({ $0 }) { desk.space.erase(id) }
+  if !isAtOnce { since = try await desk.folder.changes(since: since, words)!.next.text }
+  desk.live["f0"] = try desk.lies("f0", "last")
+  desk.space.change("d", ["state": "active"])
+  return (desk, try await desk.folder.changes(since: since, words)!)
+}
+
 private func changeTests() {
   test("a change made from an old version comes beside the new one") { place in
     let rows = [row("f", name: "a.mp4"), row("c", "catalog", name: "Catalogue")]
@@ -1505,6 +1523,55 @@ private func vanishTests() {
     let new = try shown(try await desk.edit("f0", file: desk.file("last"), base: "v1", home: "d"))
     try same(new.contentV, try place.content("last").id)
     try same(new.parentId, "d")
+    try same(try desk.folder.owed(), [])
+  }
+  test("what was left behind goes to the space under another name and in another folder too") { _ in
+    for (name, parent) in [("x", nil), (nil, "g"), (nil, nil)] as [(String?, String?)] {
+      let (desk, _) = try await leftDesk()
+      let new = try shown(try await desk.edit("f0", name: name, parent: parent, home: "d"))
+      try same([new.name, new.parentId], [name ?? "f0", parent ?? "d"])
+      try same(new.contentV, try desk.place.content("last").id)
+      try same(try desk.folder.owed(), [])
+    }
+  }
+  test("a file whose own folder was erased with it goes to the nearest one that is back") { _ in
+    for isAtOnce in [false, true] {
+      let (desk, news) = try await leftDesk(in: "e", isAtOnce: isAtOnce)
+      let words = Phrases("en")
+      try same(news.gone, [], "at once: \(isAtOnce)")
+      try same(try desk.folder.owed(), ["f0"])
+      try same(try await desk.folder.face(of: "f0", words)?.hold, .stays)
+      // The system would take the folder away with the file.
+      do {
+        _ = try await desk.folder.face(of: "e", words)
+        try check(false, "the system would hear that there is no such folder")
+      } catch SpaceFolder.Trouble.waits {}
+      try same(try await desk.edit("e", name: "e 2", home: "d"), .trouble(.waits))
+      let new = try shown(try await desk.edit("f0", home: "e"))
+      try same([new.parentId, new.contentV], ["d", try desk.place.content("last").id])
+      try same(try desk.folder.owed(), [])
+      try same(try await desk.folder.face(of: "e", words)?.item.id, nil)
+      try same(try await desk.edit("e", name: "e 2", home: "d"), .noSuchItem)
+    }
+  }
+  test("what Soty erased and what it brought back may come with one list") { _ in
+    let (desk, news) = try await leftDesk(isAtOnce: true)
+    try same(news.gone, [], "the system would take the last copy away")
+    try same(try desk.folder.owed(), ["f0"])
+    try same(try shown(try await desk.edit("f0", home: "d")).contentV, try desk.place.content("last").id)
+  }
+  test("nothing is left behind of a folder that went from the trash of this Mac") { place in
+    let desk = try await Desk(place, [row("d", "folder"), row("e", in: "d", "folder")] + files(1, in: "e"))
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    try await desk.throwAway("e")
+    for id in ["e", "f0"] { desk.space.erase(id) }
+    try await desk.hear()
+    try await desk.folder.keepLastCopies()
+    try check(try desk.folder.outbox.stay(of: "f0")?.stay.isKept == true)
+    try same(try desk.folder.owed(), [], "it lies in the trash still")
+    try await desk.remove(["e"], .erase)
+    try check(try desk.folder.outbox.stay(of: "f0")?.stay.isKept == false, "it would be looked for for ever")
     try same(try desk.folder.owed(), [])
   }
   test("what goes to the trash here just after others threw it away is known there") { place in

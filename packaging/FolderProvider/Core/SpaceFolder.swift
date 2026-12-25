@@ -279,7 +279,10 @@ final class SpaceFolder {
       return .item(row, fetch: false)
     }
     let isBegun = try outbox.created(template) != nil || outbox.intent(Outbox.creation(template)) != nil
-    guard edit.file != nil || isLeft || isBack || isBegun else { return .noSuchItem }
+    guard try edit.file != nil || isLeft || isBack || isBegun || isLeftBehind(edit.id) else {
+      if try notGone().contains(edit.id) { throw Trouble.waits }
+      return .noSuchItem
+    }
     let there = await edit.file == nil ? world.place(edit.id) : nil
     let isOpened = there?.startAccessingSecurityScopedResource() ?? false
     defer { if isOpened { there?.stopAccessingSecurityScopedResource() } }
@@ -416,15 +419,17 @@ final class SpaceFolder {
   ) async throws -> Reply {
     try await answer(id, name) {
       // With all that was written into it.
-      if fromTrash || how == .erase { try self.outbox.catchesUp(id) }
+      if fromTrash || how == .erase {
+        try self.outbox.catchesUp(id)
+        // Out of the trash of this Mac too, should it have been there.
+        try self.outbox.unbin(id)
+        try self.forgetCopies(in: id)
+      }
       if fromTrash {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
-        try self.outbox.unbin(id)
         try self.outbox.forget(copy: id)
         return .removed
       }
-      // Out of the trash of this Mac too, should it have been there.
-      if how == .erase { try self.outbox.unbin(id) }
       _ = try await self.epoch()
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
