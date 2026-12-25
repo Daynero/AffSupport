@@ -11573,11 +11573,37 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "(outbox.base(of: id) != nil || !downloaded(in: [id]).isEmpty)",
-        "replace": "mirror.item(id)?.kind == .folder && !downloaded(in: [id]).isEmpty"
+        "find": "if try outbox.base(of: id) != nil { return try isOpen(id) }",
+        "replace": "if try outbox.base(of: id) != nil { return false }"
       }
     ],
     "tests": ["what the person takes out of the trash is kept also when nobody has found it yet"]
+  },
+  {
+    "rule": "An emptied file that comes out of the trash is held as one that lies there",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "if try outbox.base(of: id) != nil { return try isOpen(id) }",
+        "replace": "if try outbox.base(of: id) != nil { return true }"
+      }
+    ],
+    "tests": [
+      "what the person takes out of the trash is held also when its content is not on this disk"
+    ]
+  },
+  {
+    "rule": "A folder of emptied files that comes out of the trash is held as one that lies there",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "return try downloaded(in: [id]).contains(where: isOpen)",
+        "replace": "return try !downloaded(in: [id]).isEmpty"
+      }
+    ],
+    "tests": [
+      "what the person takes out of the trash is held also when its content is not on this disk"
+    ]
   },
   {
     "rule": "What comes out of the trash is written down also when nobody has found it",

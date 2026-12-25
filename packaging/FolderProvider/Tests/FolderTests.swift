@@ -2478,8 +2478,9 @@ private func vanishTests() {
   }
   test("a file is not given up by the first look after a long sleep, nor after few of them") { _ in
     let words = Phrases("en")
-    // The lid was closed for days, and the process may have slept along. Or for an hour, just before the day was over.
-    for (looks, isKilled, sleep) in [(1, true, 200_000.0), (12, true, 200_000), (12, false, 200_000), (24, false, 6_900)] {
+    // The lid was closed for days, and the process may have slept along. Or for an hour, just before the day was over: it
+    // begins when the folder goes to the space anew.
+    for (looks, isKilled, sleep) in [(1, true, 200_000.0), (12, true, 200_000), (12, false, 200_000), (23, false, 6_900)] {
       let what = "\(looks) \(isKilled) \(sleep)"
       let desk = try await awayDesk(isLost: true)
       let since = try desk.folder.anchor()!.text
@@ -3160,6 +3161,30 @@ private func vanishTests() {
         _ = try await desk.folder.changes(since: since, words)
         try same(try desk.folder.owed(), Set(ids(0..<2)), what)
       }
+    }
+  }
+  test("what the person takes out of the trash is held also when its content is not on this disk") { _ in
+    let words = Phrases("en")
+    // By itself, or with its folder. The space hears of it only after the news that Soty has erased it.
+    for id in ["f0", "e"] {
+      let desk = try await Desk(
+        try Place(), [row("e", "folder"), row("g", "folder")] + files(2, in: "e") + files(9, prefix: "h"))
+      for id in ids(0..<2) {
+        try desk.folder.outbox.setBase(of: id, to: "v1")
+        desk.live[id] = try desk.lies(id, "", in: ".Trash")
+      }
+      desk.distant = ["f0", "f1"]
+      try await desk.throwAway(id)
+      try await desk.folder.keepLastCopies()
+      try same(try desk.folder.outbox.stay(of: "f0")?.stay, .empty, id)
+      let since = try desk.folder.anchor()!.text
+      desk.space.lose = { _, asked in asked.path == "/items/restore" ? .request : nil }
+      let isFolder = id == "e"
+      try same(try await desk.edit(id, parent: "g", home: isFolder ? "root" : "e", isFolder: isFolder), .trouble(.unreachable), id)
+      desk.space.lose = { _, _ in nil }
+      for one in isFolder ? ["e", "f0", "f1"] : ["f0"] { desk.space.erase(one) }
+      let gone = try await desk.folder.changes(since: since, words)?.gone ?? []
+      try same(gone.contains(id), false, "\(id): the system would take away what the person has just taken out")
     }
   }
   test("what is laid into the trash again before the space has answered stays there") { _ in

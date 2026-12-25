@@ -513,9 +513,13 @@ extension SpaceFolder {
     if try held.contains(where: isLeftBehind) { try letGo(above: id) }
     try outbox.take(id, along: road(folder))
   }
-  /// It lies in the trash of this Mac with what was on this disk, and nobody has found that there yet.
+  /// It lies in the trash of this Mac with what was on this disk, and nobody has found that there yet. Of what the system
+  /// has emptied nothing is left to look for: that is held as a thing in the trash until the space gives it back.
   private func isUnseen(_ id: String) throws -> Bool {
-    try isInTrash(id) && (outbox.base(of: id) != nil || !downloaded(in: [id]).isEmpty)
+    guard try isInTrash(id) else { return false }
+    func isOpen(_ file: String) throws -> Bool { try (outbox.stay(of: file)?.stay ?? .over).isOpen }
+    if try outbox.base(of: id) != nil { return try isOpen(id) }
+    return try downloaded(in: [id]).contains(where: isOpen)
   }
   /// The space has it in a folder that lives.
   func arrived(_ id: String) throws {
