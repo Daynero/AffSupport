@@ -15,8 +15,16 @@ import type {
   StorageBackend
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
-import { Collapse, Input, RadioGroup, Skeleton, Switch } from '../../../components/ui/index';
+import {
+  Collapse,
+  Input,
+  RadioGroup,
+  SegmentedControl,
+  Skeleton,
+  Switch
+} from '../../../components/ui/index';
 import { parseMillisecondsInput } from '../../../components/ImageEmbeddingSection';
+import type { RestitchPoolVideos } from '../../../api/team';
 import { useI18n } from '../../../i18n';
 import { RestitchSourcePool, type RestitchSourcePoolClient } from '../RestitchSourcePool';
 import { BUILTIN_PICTURES, builtinSlot, type RestitchForm } from './restitch-form';
@@ -35,6 +43,7 @@ export function RestitchSlotPanel({
   folderCoverFor,
   storage,
   allRefused = false,
+  videos = null,
   loading = false
 }: {
   teamId: string;
@@ -53,6 +62,8 @@ export function RestitchSlotPanel({
   storage?: StorageBackend;
   /** Every picture of the pool is one Soty on this computer could not read. */
   allRefused?: boolean;
+  /** The videos the end's pool holds (086); null while unread, or when the backend has no count. */
+  videos?: RestitchPoolVideos | null;
   /**
    * The settings are still being read (owner 2026-12-07): the card keeps its name and its place,
    * and shimmers where its switch, its pictures and its length will be — no guess in between.
@@ -61,7 +72,9 @@ export function RestitchSlotPanel({
 }) {
   const { t } = useI18n();
   const enabled = slot === 'start' ? form.startEnabled : form.endEnabled;
-  const builtin = builtinSlot(enabled, pool);
+  const videoEnd = slot === 'end' && form.endKind === 'video';
+  // A video end with no video of its own in the pool falls back to Soty's shared one.
+  const builtin = videoEnd ? enabled && videos?.count === 0 : builtinSlot(enabled, pool);
 
   if (loading)
     return (
@@ -87,26 +100,37 @@ export function RestitchSlotPanel({
     >
       {/* The name the strip uses, and the same switch it carries. */}
       <div className="team-restitch-slot-head">
-        <h3 id={`team-restitch-slot-${slot}`}>
+        <h3
+          id={`team-restitch-slot-${slot}`}
+          // A fact about the result, on the name of the part it is about.
+          title={slot === 'end' ? t('teamRestitchEndHint') : undefined}
+        >
           {t(slot === 'start' ? 'teamRestitchPartStart' : 'teamRestitchPartEnd')}
         </h3>
-        <Switch
-          className="feature-switch"
-          checked={enabled}
-          disabled={!formEditable}
-          onChange={next =>
-            onForm(
-              slot === 'start' ? { ...form, startEnabled: next } : { ...form, endEnabled: next }
-            )
-          }
-          label={t(slot === 'start' ? 'teamRestitchStartSwitch' : 'teamRestitchEndSwitch')}
-        />
+        {slot === 'start' ? (
+          <Switch
+            className="feature-switch"
+            checked={enabled}
+            disabled={!formEditable}
+            onChange={next => onForm({ ...form, startEnabled: next })}
+            label={t('teamRestitchStartSwitch')}
+          />
+        ) : (
+          // The end's on/off stays on the strip; here only what follows the video is chosen,
+          // and choosing never turns the end on by itself.
+          <SegmentedControl
+            label={t('teamRestitchEndKind')}
+            size="sm"
+            value={form.endKind}
+            disabled={!formEditable}
+            onChange={endKind => onForm({ ...form, endKind })}
+            options={[
+              { value: 'image', label: t('teamRestitchEndKindImage') },
+              { value: 'video', label: t('teamRestitchEndKindVideo') }
+            ]}
+          />
+        )}
       </div>
-      <span className="team-restitch-hint">
-        {enabled
-          ? t(slot === 'start' ? 'teamRestitchStartHint' : 'teamRestitchEndHint')
-          : t(slot === 'start' ? 'teamRestitchStartOffHint' : 'teamRestitchEndOffHint')}
-      </span>
       <Collapse open={enabled}>
         <div className="team-restitch-slot-body">
           {pool && (
@@ -120,10 +144,15 @@ export function RestitchSlotPanel({
               thumbnailFor={thumbnailFor}
               folderCoverFor={folderCoverFor}
               storage={storage}
+              videos={videos}
+              videoMode={videoEnd}
               allRefused={allRefused}
               builtin={
                 builtin
-                  ? { picture: BUILTIN_PICTURES[slot], label: t('teamRestitchBuiltinName') }
+                  ? videoEnd
+                    ? // Beside the pool's pictures: they are not videos, so Soty's video still stands in.
+                      { picture: null, label: t('teamRestitchBuiltinVideoName'), alongside: true }
+                    : { picture: BUILTIN_PICTURES[slot], label: t('teamRestitchBuiltinName') }
                   : null
               }
             />

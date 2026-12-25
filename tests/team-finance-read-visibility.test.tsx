@@ -56,7 +56,8 @@ it.each([false, true])(
 );
 it('bounds a stalled prepared-period read and lets explicit navigation retry while hidden', async () => {
   vi.useFakeTimers();
-  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  let visibility: DocumentVisibilityState = 'hidden';
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   const read = vi
     .mocked(teamFinanceApi.snapshot)
     .mockImplementationOnce(() => new Promise(() => {}))
@@ -65,16 +66,31 @@ it('bounds a stalled prepared-period read and lets explicit navigation retry whi
     useAgentFinance('team', '2026-11-03', '2026-11-03', 'UTC', 0, true, true)
   );
   const pending = view.result.current.preparePeriod('2026-11-04', '2026-11-04');
-  const rejected = expect(pending).rejects.toMatchObject({ code: 'WORKSPACE_READ_TIMEOUT' });
+  let outcome: unknown = 'pending';
+  void pending.then(
+    value => (outcome = value),
+    cause => (outcome = cause)
+  );
+  // 092: the term runs only while the tab is on screen — out of sight the read just waits.
   await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(outcome).toBe('pending');
+  expect(read.mock.calls[0]![5]?.signal?.aborted).toBe(false);
+  // Shown again, the term runs out and the stalled request is ended; the tab's own catch-up
+  // read has superseded the prepared period meanwhile.
+  visibility = 'visible';
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
     await vi.advanceTimersByTimeAsync(15_000);
   });
-  await rejected;
+  expect(outcome).not.toBe('pending');
   expect(read.mock.calls[0]![5]?.signal?.aborted).toBe(true);
+  visibility = 'hidden';
   await act(async () => {
     expect(await view.result.current.preparePeriod('2026-11-04', '2026-11-04')).toEqual(
       result('2026-11-04')
     );
   });
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls.filter(call => call[1] === '2026-11-04')).toHaveLength(2);
 });

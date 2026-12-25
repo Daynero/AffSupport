@@ -12,8 +12,6 @@ import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { CatalogVideoR2Toggle } from '../apps/web/src/team/product-catalog/CatalogVideoR2Toggle';
 import {
   CatalogIconControls,
-  CatalogIconLegend,
-  catalogVideoR2Sentence,
   catalogVideoR2Status
 } from '../apps/web/src/team/catalog-updater/CatalogIconControls';
 import type { CatalogVideoR2Row } from '../apps/web/src/team/product-catalog/useCatalogVideoR2Team';
@@ -370,9 +368,6 @@ describe('R2 icon in the catalog toolbar', () => {
     expect(screen.getAllByRole('button')[5]!.getAttribute('aria-label')).toMatch(
       / · Copy ready, sheet still on Drive: Catalog$/u
     );
-    expect(catalogVideoR2Sentence(row({ enabled: true, copyState: 'ready' }), key => key)).toBe(
-      'catalogVideoR2PanelCopied'
-    );
     view.rerender(
       <CatalogIconControls
         profile={profile}
@@ -390,25 +385,6 @@ describe('R2 icon in the catalog toolbar', () => {
     fireEvent.click(locked);
     expect(onToggle).not.toHaveBeenCalled();
   });
-  it('appears in the icon legend only where R2 is offered', () => {
-    const view = render(<CatalogIconLegend teamId={TEAM} onOpenSettings={vi.fn()} />);
-    expect(screen.queryByText('Copy the video to R2')).toBeNull();
-    view.rerender(<CatalogIconLegend teamId={TEAM} onOpenSettings={vi.fn()} videoR2 />);
-    expect(screen.getByText('Copy the video to R2')).toBeTruthy();
-  });
-  it('opens settings inside the retained manager only for an ordinary settings-link click', () => {
-    const open = vi.fn();
-    render(<CatalogIconLegend teamId={TEAM} onOpenSettings={open} />);
-    const link = screen.getAllByRole('link', { name: 'space settings' })[0]!;
-    // Keep jsdom from executing the browser's native new-tab action.
-    link.addEventListener('click', event => {
-      if (event.ctrlKey) event.preventDefault();
-    });
-    fireEvent.click(link, { ctrlKey: true });
-    expect(open).not.toHaveBeenCalled();
-    fireEvent.click(link);
-    expect(open).toHaveBeenCalledWith(link.getAttribute('href'));
-  });
   it('keeps a pending video save locked while global image controls change', () => {
     const onToggle = vi.fn();
     render(
@@ -424,31 +400,9 @@ describe('R2 icon in the catalog toolbar', () => {
     expect(toggle.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(toggle);
     expect(onToggle).not.toHaveBeenCalled();
-    expect(catalogVideoR2Sentence(row({ enabled: true }), key => key)).toBe(
-      'catalogVideoR2PanelPending'
-    );
     expect(catalogVideoR2Status(row({ link: 'r2' }), key => key)).toBe(
       'catalogVideoR2StatusReturning'
     );
-  });
-  it('opens ordinary settings links in the panel and preserves modified browser navigation', () => {
-    const open = vi.fn();
-    render(<CatalogIconLegend teamId={TEAM} onOpenSettings={open} />);
-    const links = screen.getAllByRole('link');
-    for (const link of links) fireEvent.click(link);
-    expect(open.mock.calls.map(([href]) => href)).toEqual(
-      links.map(link => link.getAttribute('href'))
-    );
-    open.mockClear();
-    const preventNavigation = (event: MouseEvent) => event.preventDefault();
-    document.addEventListener('click', preventNavigation);
-    try {
-      for (const modifier of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'])
-        fireEvent.click(links[0]!, { [modifier]: true });
-    } finally {
-      document.removeEventListener('click', preventNavigation);
-    }
-    expect(open).not.toHaveBeenCalled();
   });
 });
 

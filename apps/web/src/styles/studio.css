@@ -1,0 +1,212 @@
+/*
+ * The Studio's home (087): the person's projects as a grid of frames, the way a folder of work is
+ * drawn in Drive. An open project is the montage editor: montage.css.
+ */
+
+.studio-home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.studio-home-heading {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.studio-home-lead,
+.studio-home-tools {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.studio-home-tools {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+/* Gives way to the button when the row is narrow, so the two stay on one line. */
+.studio-home-search {
+  flex: 0 1 var(--montage-home-search-width);
+  min-width: 0;
+}
+
+.studio-home-none {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.studio-projects {
+  display: grid;
+  /* Never fewer than two in a row: one card as wide as a phone is a poster, not a list. */
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(var(--montage-home-tile-min), calc(50% - var(--space-1-5))), 1fr)
+  );
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-project {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.studio-project:hover {
+  border-color: var(--purple-300);
+  box-shadow: var(--shadow-md);
+}
+
+.studio-project:focus-within {
+  border-color: var(--color-accent);
+}
+
+.studio-project-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.studio-project[data-kind='landing'] .studio-project-frame img {
+  object-position: top;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-project[data-arrived] {
+    animation: studio-arrive var(--motion-base) var(--ease-soft-out) both;
+  }
+}
+
+@keyframes studio-arrive {
+  from {
+    opacity: 0;
+    translate: 0 var(--space-2);
+  }
+}
+
+.studio-project-frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.studio-project-caption {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  font-size: var(--text-label);
+}
+
+/* The link is the card: its box is stretched over it, under the menu. */
+.studio-project .studio-project-link {
+  display: block;
+  min-width: 0;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/*
+ * The name takes up to two lines and its end is always in view (components/ui/FileName). Before
+ * the cut is measured, and where it cannot be, two lines are all it gets.
+ */
+.studio-name {
+  display: block;
+  max-height: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.studio-project-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+}
+
+.studio-project-link:focus-visible {
+  outline: none;
+}
+
+.studio-project:has(.studio-project-link:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.studio-project-meta {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.montage-export-leave {
+  display: block;
+  margin-top: var(--space-2);
+}
+
+.studio-project-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.studio-project-progress .ui-progress {
+  flex: 1;
+  min-width: 0;
+}
+
+.studio-project-actions {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 1;
+  opacity: 0;
+  transition: opacity var(--dur-control) var(--ease-standard);
+}
+
+/* Over any picture, like the length in the other corner. */
+.studio-project-actions .ui-icon-button,
+.studio-project-actions .ui-icon-button:hover {
+  background: color-mix(in srgb, var(--color-black) 60%, transparent);
+  color: var(--color-white);
+}
+
+@media (hover: none) {
+  .studio-project-actions {
+    opacity: 1;
+  }
+}
+
+.studio-project:hover .studio-project-actions,
+.studio-project:focus-within .studio-project-actions,
+.studio-project-actions:has([aria-expanded='true']) {
+  opacity: 1;
+}
+
+/* The square picture and, under it, the caption: a project's whole card. */
+.studio-projects-loading > .ui-skeleton {
+  box-sizing: content-box;
+  aspect-ratio: 1;
+  height: auto;
+  padding-bottom: calc(var(--space-5) * 4);
+}

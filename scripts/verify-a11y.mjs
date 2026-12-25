@@ -41,12 +41,15 @@ const ROUTES = [
   '/login',
   '/privacy',
   '/terms',
+  '/data-deletion',
+  '/pricing',
+  '/install',
   '/compressor',
   '/transcription',
   '/landing-optimizer',
   '/landing-preview',
-  '/stitcher',
-  '/2fa'
+  '/landing-editor',
+  '/stitcher'
 ];
 const THEMES = ['light', 'dark'];
 

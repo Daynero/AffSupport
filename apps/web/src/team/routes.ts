@@ -8,13 +8,26 @@ import {
 } from '@video-compressor/shared';
 
 /**
- * The destinations a space has (011, FR-029): the explorer, tasks, accounts
- * (017) and members. Everything the old Files, Landings, Creatives, Settings
+ * The destinations a space has (011, FR-029): the explorer, tasks, launches, the video
+ * studio, the landing editor (097), accounts (017) and members. Everything the old Files, Landings, Creatives, Settings
  * and Trash screens did is a view or a dialog of the explorer now; their old
  * addresses still resolve, as aliases, so a pasted link keeps meaning what it
  * meant.
  */
-export const TEAM_SECTIONS = ['explorer', 'tasks', 'launches', 'accounts', 'members'] as const;
+export const TEAM_SECTIONS = [
+  'explorer',
+  'tasks',
+  'launches',
+  'studio',
+  'uploads',
+  'accounts',
+  'members'
+] as const;
+
+/** The landing editor's place among the Studio's tools: `/team/<id>/studio/landing` (097). */
+export const LANDING_TOOL = 'landing';
+/** Its address before it moved into the Studio: a segment of a space, and `?to=`. */
+const OLD_LANDING_SECTION = 'landing-editor';
 
 /** The settings dialog's tabs, named in the address as they are in the dialog. */
 export const TEAM_SETTINGS_TABS = ['general', 'tags', 'restitch', 'product-catalog'] as const;
@@ -23,6 +36,9 @@ export type TeamSection = (typeof TEAM_SECTIONS)[number];
 
 /** The explorer is canonical and carries no path suffix: `/team/<id>` *is* it. */
 export const DEFAULT_SECTION: TeamSection = 'explorer';
+
+/** A person's id as the address carries it; anything else is not a person and is dropped. */
+const UUID_PARAM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type ExplorerView = 'grid' | 'list';
 
@@ -42,8 +58,25 @@ export interface TeamRouteQuery {
   launchMaterialName?: string | null;
   /** Explorer's selection, kept in this tab for the launch it opens (launches/launchSeed.ts). */
   launchSeed?: string | null;
+  /** The «Швидкий запуск» window is open over the launches (096): in the address, so «Назад»
+   * closes it instead of leaving the space, and ⌘K can open it. */
+  quick?: boolean;
+  /** Tasks only: a person whose tasks the board is asked to show once (from Members), then it leaves the address. */
+  assignee?: string;
   launchTab?: 'result' | 'settings' | null;
   revisionId?: string | null;
+  /**
+   * The studio's open tool, the path segment after `studio` (`/team/<id>/studio/inserts`);
+   * absent or null is the studio's home, the list of its projects. Which ids exist is the
+   * studio's business (studio/tools.ts): an unknown one opens the home.
+   */
+  studioTool?: string | null;
+  /** The open project, the segment after the tool (`/team/<id>/studio/inserts/<project>`). */
+  studioProject?: string | null;
+  /** The home's shelf (`?shelf=ready`): the finished videos. Absent is the montages. */
+  studioShelf?: 'ready' | null;
+  /** A video waiting for the open tool, kept in this tab (studio/seed.ts); the Studio reads it once. */
+  studioSeed?: string | null;
   /** Tasks tagged with one agent (017) — how the Accounts tab links into the list. */
   agentId: string | null;
   /** Tasks tagged with any agent of one account (017). */
@@ -106,6 +139,12 @@ export interface TeamRouteQuery {
    * drops it, because by then Files is where you are working.
    */
   back: string | null;
+  /**
+   * The atlas is open over the space (094): `'1'` on its first page, or the id of the place
+   * whose article it shows. A surface like ⌘K: opening it is an entry, moving between
+   * articles inside it replaces the address, closing it steps back.
+   */
+  knowledge?: string | null;
 }
 
 export type TeamRoute =
@@ -126,6 +165,11 @@ export type TeamRoute =
        * Present only when asked, so every other resolver route reads as before.
        */
       create?: true;
+      /**
+       * `?to=landing-editor` (097, the editor's old address): the editor is opened in whichever
+       * space is entered. The resolver still picks the space as it always does.
+       */
+      landing?: true;
     }
   | { kind: 'space'; spaceId: string; section: TeamSection; query: TeamRouteQuery };
 
@@ -288,6 +332,9 @@ export function parseTeamRoute(route: string): TeamRoute | null {
   const params = new URLSearchParams(search);
   if (segments.length === 1) {
     return {
+      ...(params.get('to') === OLD_LANDING_SECTION && import.meta.env.VITE_LANDING_EDITOR === 'on'
+        ? { landing: true as const }
+        : {}),
       kind: 'resolver',
       driveReturn: trimmedParam(params, 'drive'),
       showAll: params.get('all') === '1',
@@ -296,7 +343,18 @@ export function parseTeamRoute(route: string): TeamRoute | null {
   }
 
   const spaceId = decodeURIComponent(segments[1] ?? '');
-  const rawSection = decodeURIComponent(segments[2] ?? '');
+  const segment = decodeURIComponent(segments[2] ?? '');
+  // A build without the editor has no such address: it shows the files, as any unknown one does.
+  const oldLanding =
+    segment === OLD_LANDING_SECTION && import.meta.env.VITE_LANDING_EDITOR === 'on';
+  const rawSection = oldLanding ? 'studio' : segment;
+  const rawTool =
+    rawSection === 'studio'
+      ? oldLanding
+        ? LANDING_TOOL
+        : decodeURIComponent(segments[3] ?? '')
+      : '';
+  const rawProject = rawTool ? decodeURIComponent(segments[4] ?? '') : '';
   const rawView = params.get('view');
   const base: TeamRouteQuery = {
     q: params.get('q')?.trim() ?? '',
@@ -310,12 +368,24 @@ export function parseTeamRoute(route: string): TeamRoute | null {
       : {}),
     ...(params.has('launchSeed') ? { launchSeed: trimmedParam(params, 'launchSeed') } : {}),
     ...(params.has('launch') ? { launchId: trimmedParam(params, 'launch') } : {}),
+    ...(params.get('quick') === '1' ? { quick: true } : {}),
+    ...(rawSection === 'tasks' && UUID_PARAM.test(params.get('assignee') ?? '')
+      ? { assignee: (params.get('assignee') as string).toLowerCase() }
+      : {}),
     ...(params.get('launchTab') === 'result'
       ? { launchTab: 'result' as const }
       : params.get('launchTab') === 'settings'
         ? { launchTab: 'settings' as const }
         : {}),
     ...(params.has('revision') ? { revisionId: trimmedParam(params, 'revision') } : {}),
+    ...(rawTool ? { studioTool: rawTool } : {}),
+    ...(rawProject ? { studioProject: rawProject } : {}),
+    ...(rawSection === 'studio' && rawTool && !rawProject && params.has('seed')
+      ? { studioSeed: trimmedParam(params, 'seed') }
+      : {}),
+    ...(rawSection === 'studio' && !rawTool && params.get('shelf') === 'ready'
+      ? { studioShelf: 'ready' as const }
+      : {}),
     agentId: trimmedParam(params, 'agent'),
     accountId: trimmedParam(params, 'account'),
     folderId: trimmedParam(params, 'folder'),
@@ -340,7 +410,8 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     open: params.get('open') === '1' && Boolean(trimmedParam(params, 'item')),
     process: params.get('process') === '1',
     storage: params.get('storage') === '1',
-    back: trimmedParam(params, 'back')
+    back: trimmedParam(params, 'back'),
+    ...readKnowledge(params)
   };
   const { section, query } = aliasSection(rawSection, base);
   /*
@@ -366,6 +437,16 @@ export function parseTeamRoute(route: string): TeamRoute | null {
     };
   }
   return { kind: 'space', spaceId, section, query };
+}
+
+/** `?knowledge=1` or `?knowledge=<place id>` (094); anything else opens nothing. */
+function readKnowledge(params: URLSearchParams): Pick<TeamRouteQuery, 'knowledge'> {
+  const raw = params.get('knowledge')?.trim();
+  if (!raw) return {};
+  // The shape of a place id, not the list: the list of places (and its texts) stays in the
+  // guide's lazy code, which checks the id itself (atlas-state.ts).
+  if (raw === '1' || /^[a-z][a-z0-9-]{1,47}$/u.test(raw)) return { knowledge: raw };
+  return {};
 }
 
 function readSettingsTab(params: URLSearchParams): TeamSettingsTab | null {
@@ -395,10 +476,18 @@ export interface TeamRouteInput {
  */
 export function buildTeamRoute(input: TeamRouteInput): string {
   const section = input.section ?? DEFAULT_SECTION;
-  const path =
-    section === DEFAULT_SECTION ? `/team/${input.spaceId}` : `/team/${input.spaceId}/${section}`;
-  const params = new URLSearchParams();
   const query = input.query ?? {};
+  const tool =
+    section === 'studio' && query.studioTool
+      ? `/${encodeURIComponent(query.studioTool)}${
+          query.studioProject ? `/${encodeURIComponent(query.studioProject)}` : ''
+        }`
+      : '';
+  const path =
+    section === DEFAULT_SECTION
+      ? `/team/${input.spaceId}`
+      : `/team/${input.spaceId}/${section}${tool}`;
+  const params = new URLSearchParams();
 
   if (section === 'explorer') {
     const q = query.q?.trim();
@@ -426,6 +515,10 @@ export function buildTeamRoute(input: TeamRouteInput): string {
    * they survive whatever section you were reading when you opened them, and
    * closing one puts you back where you were.
    */
+  if (section === 'studio' && query.studioTool && !query.studioProject && query.studioSeed)
+    params.set('seed', query.studioSeed);
+  if (section === 'studio' && !query.studioTool && query.studioShelf === 'ready')
+    params.set('shelf', 'ready');
   if (query.trash) params.set('trash', '1');
   if (query.settings) params.set('settings', '1');
   if (query.settings && query.settingsTab) params.set('tab', query.settingsTab);
@@ -434,6 +527,7 @@ export function buildTeamRoute(input: TeamRouteInput): string {
   if (query.palette) params.set('palette', '1');
   if (query.process) params.set('process', '1');
   if (query.storage) params.set('storage', '1');
+  if (query.knowledge) params.set('knowledge', query.knowledge);
   if (section === 'launches') {
     if (query.launchId) params.set('launch', query.launchId);
     if (query.launchId === 'new' && query.launchMaterialId) {
@@ -443,6 +537,8 @@ export function buildTeamRoute(input: TeamRouteInput): string {
     // A new full launch, or the quick form (no launch open), takes the selection it came with.
     if (query.launchSeed && (!query.launchId || query.launchId === 'new'))
       params.set('launchSeed', query.launchSeed);
+    // One window at a time: a launch open over the list is the window.
+    if (query.quick && !query.launchId) params.set('quick', '1');
     if (query.launchTab) params.set('launchTab', query.launchTab);
     if (query.revisionId) params.set('revision', query.revisionId);
   }
@@ -450,6 +546,7 @@ export function buildTeamRoute(input: TeamRouteInput): string {
   if (section === 'accounts' && query.agentId) params.set('agent', query.agentId);
   if (section === 'tasks') {
     if (query.taskId) params.set('task', query.taskId);
+    if (query.assignee && UUID_PARAM.test(query.assignee)) params.set('assignee', query.assignee);
     // One scope at a time: an agent is narrower than its account, so it wins.
     if (query.agentId) params.set('agent', query.agentId);
     else if (query.accountId) params.set('account', query.accountId);
@@ -457,6 +554,16 @@ export function buildTeamRoute(input: TeamRouteInput): string {
 
   const search = params.toString();
   return search ? `${path}?${search}` : path;
+}
+
+/**
+ * The address of one catalog in the catalog manager (091): the manager opens, the list shows
+ * every catalog and the row of this one is scrolled to and focused. A catalog nobody knows leaves
+ * the manager simply open. The manager takes `catalog` out of the address once it has shown it.
+ */
+export function catalogManagerRoute(spaceId: string, catalogId: string): string {
+  const base = buildTeamRoute({ spaceId, query: { updater: true } });
+  return `${base}${base.includes('?') ? '&' : '?'}catalog=${encodeURIComponent(catalogId)}`;
 }
 
 /**

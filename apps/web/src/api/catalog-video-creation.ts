@@ -11,6 +11,11 @@ import {
 export interface CatalogVideoCreationPreferences {
   catalogVideoProtocolVersion: 1;
   restitchEnabled: boolean;
+  /**
+   * 086: what closes the re-stitched video, sent beside `restitchEnabled` for an R2 space. Always
+   * said: the server reads an absent one as the space's own end, which may be the other kind.
+   */
+  restitchTail?: 'image' | 'video';
   expectedExecutorId?: string;
   foregroundExecutor?: CatalogForegroundExecutor;
   videoVariationCount: number;

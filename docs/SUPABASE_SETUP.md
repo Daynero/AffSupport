@@ -230,6 +230,18 @@ npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-... --project-ref YOUR_PROJECT
 На беті без ключа `SOTY_TRANSLATION_PROVIDER=fake` (`fake-refuse`, `fake-down`) у локальному
 оточенні функцій підставляє детермінований переклад.
 
+### Оплата тарифів (099, вимкнена)
+
+Дві функції: `billing` (людина починає оплату) і `billing-webhook/<провайдер>` (провайдер каже про
+гроші; перевірка — підпис над сирим тілом). Обидві нічого не продають, доки в базі
+`private.billing_settings.enabled = false`. Ту саму відповідь дає вебу `billing_open()` — і без входу,
+тому право на неї має `anon`; поки оплату закрито, вона каже лише `enabled: false`.
+
+Адаптери: `paddle` (картка) і `nowpayments` (крипта) — без ключів вимкнені; підставні `sandbox` і
+`sandbox_crypto` працюють лише при `SOTY_ENVIRONMENT=beta` і `BILLING_SANDBOX_SECRET` від 32 знаків.
+Хто з них продає — рядок у `private.billing_providers`. Міграції — `20270225050000`–`20270225300000`.
+Порядок увімкнення й перевірки — `specs/099-payments/quickstart.md`.
+
 ### Каталог-синк (рекурсивний аналіз Drive)
 
 Рекурсивний обхід підключеної папки виконує обмежений воркер, який **кожні 10 секунд** запускає

@@ -6,6 +6,7 @@ import { rememberRecoveryInstallation } from './recovery-installation';
 import { requireSupabaseClient } from '../lib/supabase';
 import { agentIdentityRevision } from './entitlement-retirement';
 import { withReadDeadline } from '../team/readCoordinator';
+import { withRecoveryLock } from './recovery-lock';
 
 export const RECOVERY_CHANGED = 'soty.recovery.changed';
 /** Notify this page and other same-origin tabs without sharing credentials or team data. */
@@ -17,16 +18,13 @@ function notifyRecoveryChanged() {
     // Storage can be disabled; returning tabs also re-read ownership on focus.
   }
 }
-interface Enrollment {
-  enrollmentId: string;
-  installationId: string;
-  ticketDigest: string;
-}
 export interface BackgroundRecoveryStatus {
   enabled: boolean;
   installationId: string;
   state: string;
   reason: string | null;
+  /** The native worker’s current refusal or server-imposed wait, when known. */
+  errorCode?: string;
   /** Missing on older native apps, which cannot safely coalesce automatic setup. */
   automaticSetup?: 'eligible' | 'pending' | 'ready' | 'blocked' | 'retiring';
 }
@@ -57,6 +55,9 @@ function status(value: unknown): BackgroundRecoveryStatus {
     installationId: value.installationId,
     state: value.state,
     reason: value.reason,
+    ...(typeof value.errorCode === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/u.test(value.errorCode)
+      ? { errorCode: value.errorCode }
+      : {}),
     ...(value.automaticSetup !== undefined
       ? { automaticSetup: value.automaticSetup as BackgroundRecoveryStatus['automaticSetup'] }
       : {})
@@ -74,27 +75,70 @@ export async function backgroundRecoveryStatus(teamId: string, signal?: AbortSig
   return status(await (signal ? request<unknown>(url, 'GET', signal) : request<unknown>(url)));
 }
 
+/** A lost reply to `confirm` is asked again with the same ticket: the server answers the same. */
+export const CONFIRM_RETRIES = 3;
+export const CONFIRM_RETRY_MS = 2_000;
+const DEFINITE_REFUSALS = new Set(['AUTH_REQUIRED', 'PERMISSION_DENIED', 'EXPIRED']);
+/** Codes that say nothing about what the server did; everything else is an answer. */
+const NO_ANSWER = new Set([
+  'CONNECTION_FAILED',
+  'TIMEOUT',
+  'WORKSPACE_READ_TIMEOUT',
+  'DRIVE_UNAVAILABLE',
+  'AGENT_ERROR',
+  'INTERNAL_ERROR'
+]);
+function replyLost(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  // Not a code at all: the transport or an unreadable 5xx body.
+  if (!/^[A-Z][A-Z0-9_]{1,63}$/u.test(error.message)) return true;
+  const status = (error as Error & { status?: number }).status;
+  return NO_ANSWER.has(error.message) || (typeof status === 'number' && status >= 500);
+}
+
+interface RecoveryScope {
+  actorId: string;
+  isCurrent: () => boolean;
+  signal?: AbortSignal;
+  /**
+   * A space nobody is looking at is set up without the change pulse: the pulse makes every open
+   * page read its own space again, and would cut that space's own setup short. Nor does it sign
+   * this person in to Soty: another one may be working there from another browser, and signing in
+   * over them ends their work. Soty itself refuses a person it does not hold.
+   */
+  quiet?: boolean;
+  onSetupStage?: (event: RecoverySetupObservation) => void;
+  /** Only an explicit new-work action may waive a prior local retry cooldown. */
+  resumeBlockedWork?: boolean;
+  /** Diagnostics of that waived cooldown; the flow ID also reaches the native journal. */
+  onRetry?: (flowId: string, outcome: 'started' | 'succeeded' | 'failed', code?: string) => void;
+}
+
 /**
  * One native-owned setup, shared by tabs. The actor and native identity fence
  * are rechecked across every asynchronous boundary; an old page never enrolls
  * whichever account happens to be signed in by the time its reply arrives.
  */
-export async function ensureBackgroundRecovery(
+export function ensureBackgroundRecovery(
   teamId: string,
-  scope: {
-    actorId: string;
-    isCurrent: () => boolean;
-    signal?: AbortSignal;
-    onSetupStage?: (event: RecoverySetupObservation) => void;
-    /** Only an explicit new-work action may waive a prior local retry cooldown. */
-    resumeBlockedWork?: boolean;
-  }
+  scope: RecoveryScope
+): Promise<BackgroundRecoveryStatus> {
+  // Taken before the wait: an identity change while another tab works still cancels this one.
+  const identityRevision = agentIdentityRevision();
+  return withRecoveryLock(teamId, scope.signal, () =>
+    setUpRecovery(teamId, scope, identityRevision)
+  );
+}
+
+async function setUpRecovery(
+  teamId: string,
+  scope: RecoveryScope,
+  identityRevision: ReturnType<typeof agentIdentityRevision>
 ): Promise<BackgroundRecoveryStatus> {
   const flowId = crypto.randomUUID();
   const scopeSignal = scope.signal ?? new AbortController().signal;
   const bounded = <T>(run: (signal: AbortSignal) => Promise<T>) =>
     withReadDeadline(run, scopeSignal, 10_000);
-  const identityRevision = agentIdentityRevision();
   let stage: RecoverySetupObservation['stage'] = 'ownership';
   const observe = (outcome: RecoverySetupObservation['outcome'], errorCode?: string) => {
     try {
@@ -120,8 +164,10 @@ export async function ensureBackgroundRecovery(
   try {
     if (!publicConfig.ok) throw new Error('INVALID_RESPONSE');
     await current();
-    await bounded(signal => ensureAgentEntitlement(signal));
-    await current();
+    if (!scope.quiet) {
+      await bounded(signal => ensureAgentEntitlement(signal));
+      await current();
+    }
     let ownership = await bounded(signal => backgroundRecoveryStatus(teamId, signal));
     await current();
     if (!ownership.automaticSetup) throw new Error('AGENT_UPDATE_REQUIRED');
@@ -137,13 +183,29 @@ export async function ensureBackgroundRecovery(
         // The existing native retry retains the request/held grant and server
         // Retry-After. It settles uncertain work instead of executing it again.
         let retryRefused = false;
+        const retryFlow = scope.onRetry ? crypto.randomUUID() : null;
+        const retried = (outcome: 'started' | 'succeeded' | 'failed', code?: string) => {
+          try {
+            if (retryFlow) scope.onRetry?.(retryFlow, outcome, code);
+          } catch {
+            // Diagnostics cannot change the retry.
+          }
+        };
+        retried('started');
         try {
           const resumed: unknown = await bounded(signal =>
-            requestBody('/api/team/recovery/retry', { teamId }, 'POST', signal)
+            requestBody(
+              '/api/team/recovery/retry',
+              { teamId, ...(retryFlow ? { flowId: retryFlow } : {}) },
+              'POST',
+              signal
+            )
           );
           await current();
           if (!record(resumed) || resumed.retrying !== true) throw new Error('INVALID_RESPONSE');
+          retried('succeeded');
         } catch (error) {
+          retried('failed', error instanceof Error ? error.message : undefined);
           if (!(error instanceof Error) || error.message !== 'WRONG_STATE') throw error;
           // Another tab or the worker's own timer may already have resumed it.
           // Adopt only a fresh authoritative state, never the stale blocked read.
@@ -230,19 +292,33 @@ export async function ensureBackgroundRecovery(
       observe('succeeded');
       stage = 'confirm';
       observe('started');
-      const confirmed: unknown = await bounded(signal =>
-        requestBody(
-          '/api/team/recovery/confirm',
-          {
-            enrollmentId: value.enrollmentId,
-            challengeId: granted.challengeId
-          },
-          'POST',
-          signal
-        )
-      );
-      await current();
-      if (!record(confirmed) || confirmed.enabled !== true) throw new Error('INVALID_RESPONSE');
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const confirmed: unknown = await bounded(signal =>
+            requestBody(
+              '/api/team/recovery/confirm',
+              { enrollmentId: value.enrollmentId, challengeId: granted.challengeId },
+              'POST',
+              signal
+            )
+          );
+          await current();
+          if (!record(confirmed) || confirmed.enabled !== true) throw new Error('INVALID_RESPONSE');
+          break;
+        } catch (error) {
+          if (error instanceof Error && DEFINITE_REFUSALS.has(error.message)) {
+            // A refusal of a repeated confirm can follow one that already took.
+            await current();
+            const now = await bounded(signal => backgroundRecoveryStatus(teamId, signal));
+            await current();
+            if (now.enabled && now.automaticSetup === 'ready') break;
+            throw error;
+          }
+          if (!replyLost(error) || attempt >= CONFIRM_RETRIES) throw error;
+          await new Promise(resolve => window.setTimeout(resolve, CONFIRM_RETRY_MS));
+          await current();
+        }
+      }
     }
     observe('succeeded');
     ownership = await bounded(signal => backgroundRecoveryStatus(teamId, signal));
@@ -251,7 +327,7 @@ export async function ensureBackgroundRecovery(
       throw new Error('INVALID_RESPONSE');
     stage = 'ready';
     observe('succeeded');
-    notifyRecoveryChanged();
+    if (!scope.quiet) notifyRecoveryChanged();
     return ownership;
   } catch (error) {
     const code =
@@ -262,70 +338,33 @@ export async function ensureBackgroundRecovery(
     throw error;
   }
 }
-export async function enableBackgroundRecovery(teamId: string) {
-  if (!publicConfig.ok) throw new Error('INVALID_RESPONSE');
-  const health: unknown = await request('/api/health');
-  if (
-    !record(health) ||
-    !Array.isArray(health.capabilities) ||
-    !health.capabilities.includes('team-background-recovery') ||
-    !health.capabilities.includes('team-background-recovery-actor-bound') ||
-    typeof health.entitlementRevision !== 'string' ||
-    !/^[0-9a-f-]{36}$/iu.test(health.entitlementRevision)
-  )
-    throw new Error('AGENT_UPDATE_REQUIRED');
-  await ensureAgentEntitlement();
-  const endpoint =
-    publicConfig.value.supabaseUrl.replace(/\/$/u, '') + '/functions/v1/team-recovery';
-  const value: unknown = await requestBody('/api/team/recovery/enroll', { teamId, endpoint });
-  if (
-    !record(value) ||
-    typeof value.enrollmentId !== 'string' ||
-    typeof value.installationId !== 'string' ||
-    typeof value.ticketDigest !== 'string'
-  )
-    throw new Error('INVALID_RESPONSE');
-  rememberRecoveryInstallation(value.installationId);
-  const enrollment: Enrollment = {
-    enrollmentId: value.enrollmentId,
-    installationId: value.installationId,
-    ticketDigest: value.ticketDigest
-  };
-  const granted = await invokeTeamFunction(
-    'team-recovery',
-    {
-      action: 'delegate',
-      teamId,
-      installationId: enrollment.installationId,
-      ticketDigest: enrollment.ticketDigest
-    },
-    challenge
-  );
-  const confirmed: unknown = await requestBody('/api/team/recovery/confirm', {
-    enrollmentId: enrollment.enrollmentId,
-    challengeId: granted.challengeId
-  });
-  if (!record(confirmed) || confirmed.enabled !== true) throw new Error('INVALID_RESPONSE');
-  notifyRecoveryChanged();
-  return backgroundRecoveryStatus(teamId);
-}
-export async function disableBackgroundRecovery(teamId: string) {
-  const current = await backgroundRecoveryStatus(teamId);
-  try {
-    await invokeTeamFunction(
+/**
+ * The quiet repair for a Soty that keeps a refused credential and reports «blocked» instead of
+ * «eligible» (CORE.md, #27): the old record is dropped, and the page's own setup makes a new one.
+ * The server first: a record dropped here while its delegation stayed live there left a delegation
+ * nobody holds, and the next setup was refused for it.
+ */
+export async function resetRefusedBackgroundCredential(
+  teamId: string,
+  quiet = false
+): Promise<void> {
+  const signal = new AbortController().signal;
+  const bounded = <T>(run: (signal: AbortSignal) => Promise<T>) =>
+    withReadDeadline(run, signal, 10_000);
+  const current = await bounded(signal => backgroundRecoveryStatus(teamId, signal));
+  await bounded(signal =>
+    invokeTeamFunction(
       'team-recovery',
       { action: 'revoke', teamId, installationId: current.installationId },
-      (value): value is { revoked: boolean } => record(value) && value.revoked === true
+      (value): value is { revoked: boolean } => record(value) && value.revoked === true,
+      { signal }
+    )
+  );
+  try {
+    await bounded(signal =>
+      request(`/api/team/recovery/${encodeURIComponent(teamId)}`, 'DELETE', signal)
     );
   } finally {
-    await request(`/api/team/recovery/${encodeURIComponent(teamId)}`, 'DELETE');
-    notifyRecoveryChanged();
+    if (!quiet) notifyRecoveryChanged();
   }
-  return backgroundRecoveryStatus(teamId);
-}
-
-export async function retryBackgroundRecovery(teamId: string) {
-  await requestBody('/api/team/recovery/retry', { teamId });
-  notifyRecoveryChanged();
-  return backgroundRecoveryStatus(teamId);
 }

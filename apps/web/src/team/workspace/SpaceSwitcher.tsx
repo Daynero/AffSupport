@@ -52,9 +52,11 @@ export function SpaceSwitcher({
         <Button
           variant="ghost"
           className="team-space-switcher-trigger"
+          aria-haspopup="dialog"
           aria-expanded={menuOpen}
           aria-controls={menuId}
           disabled={settingsOpen}
+          title={activeTeam?.name}
           trailing={<ChevronDown className="team-space-switcher-caret" />}
           onClick={() => setOpen(value => !value)}
         >

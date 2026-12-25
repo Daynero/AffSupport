@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -33,14 +33,20 @@ import {
   SearchField,
   SegmentedControl
 } from '../../components/ui/index';
+import { compareNames } from '../explorer/sort';
 import { retryTileOnce } from '../explorer/tileRetry';
 import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { r2ResultPicture, useR2ResultFacts } from '../explorer/r2ResultPictures';
 import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
+import { crossfadePart, leaveCopy } from '../../lib/auto-crossfade';
+import { BeforeChange } from '../../lib/before-change';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
+import { useSustained } from '../../lib/useSustained';
+import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
 import { useOptionalTeam } from '../TeamContext';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
+import { AttachmentGridMotion } from './AttachmentGridMotion';
 
 export interface TaskAttachmentCandidate {
   id: string;
@@ -48,6 +54,8 @@ export interface TaskAttachmentCandidate {
   category: MaterialCategory | null;
   previewState?: string;
   sizeBytes?: number | null;
+  /** The folder it was picked in: its path is known before the server is asked for it. */
+  parentFolderId?: string | null;
   /** Tag ids, shown wherever a file is picked (081): the one made for something else says so. */
   labels?: readonly string[];
 }
@@ -79,6 +87,55 @@ const thumbnailClientOf = (client: object): ThumbnailSessionClient | null =>
     ? (client as ThumbnailSessionClient)
     : null;
 const VIEWS = ['list', 'grid'] as const;
+
+/* The server's largest page, and how many of them one search reads: a thousand rows. */
+const SEARCH_PAGE_SIZE = 100;
+const SEARCH_PAGE_LIMIT = 10;
+const SEARCH_PAGES_AT_ONCE = 3;
+
+/** An answer sooner than this replaces the list in one step; a later one is waited for in view. */
+const LISTING_PATIENCE_MS = 200;
+
+/**
+ * Every match, not the first page of them: the list is sorted by name and has no pages, so a
+ * file beyond the first answer was simply not there (owner, 13.12: «TR_24» missing from «tr»).
+ */
+async function searchEveryPage(
+  searchCatalog: NonNullable<TaskAttachmentPickerClient['searchCatalog']>,
+  teamId: string,
+  term: string,
+  wanted: () => boolean
+): Promise<{ items: CatalogMaterialItem[]; total: number }> {
+  const ask = async (query: string, page: number) => ({
+    query,
+    ...(await searchCatalog(teamId, { query, page, pageSize: SEARCH_PAGE_SIZE }))
+  });
+  const first = await searchWithLayoutFallback(term, query => ask(query, 1));
+  const pages = Math.min(Math.ceil((first.total ?? 0) / SEARCH_PAGE_SIZE), SEARCH_PAGE_LIMIT);
+  const items = [...first.items];
+  for (let page = 2; page <= pages && wanted(); page += SEARCH_PAGES_AT_ONCE) {
+    const batch = await Promise.all(
+      Array.from({ length: Math.min(SEARCH_PAGES_AT_ONCE, pages - page + 1) }, (_, offset) =>
+        ask(first.query, page + offset)
+      )
+    );
+    items.push(...batch.flatMap(answer => answer.items));
+  }
+  // A file saved between two reads can come twice.
+  return { items: [...new Map(items.map(item => [item.id, item])).values()], total: first.total };
+}
+
+/** Folders first, then by name as people count: TR_2 before TR_10. */
+const byName = (a: TeamMaterialSummary, b: TeamMaterialSummary): number =>
+  Number(b.kind === 'folder') - Number(a.kind === 'folder') || compareNames(a.name, b.name);
+
+/**
+ * A file that never has a picture: a line on the tiles, not an empty frame (owner, 2026-12-22).
+ * Told by its kind and not by the picture itself, so a video whose picture is on its way or did
+ * not come keeps its place.
+ */
+const isPlainFile = (material: TeamMaterialSummary): boolean =>
+  material.kind !== 'folder' && material.category !== 'image' && material.category !== 'video';
 
 export async function attachTaskMaterialsInChunks(input: {
   client: Pick<TaskAttachmentPickerClient, 'attachTaskMaterials'>;
@@ -140,6 +197,7 @@ function toCandidate(material: TeamMaterialSummary): TaskAttachmentCandidate {
     category: material.category,
     previewState: material.previewState,
     sizeBytes: material.sizeBytes,
+    parentFolderId: material.parentFolderId,
     labels: material.labels
   };
 }
@@ -148,14 +206,17 @@ export function TaskAttachmentPicker({
   teamId,
   client = defaultClient,
   attachedMaterialIds,
+  uploads,
   onAdd,
   startTrail,
   pathOf,
   trailTo,
   accept,
   trigger,
+  nested = true,
   title,
   confirmLabel,
+  showVideoDetails = false,
   single = false,
   unavailableWith,
   hideRestitchOutputs = false
@@ -163,6 +224,8 @@ export function TaskAttachmentPicker({
   teamId: string;
   client?: TaskAttachmentPickerClient;
   attachedMaterialIds: ReadonlySet<string>;
+  /** What is on its way up beside the cell, for the grid's motion. */
+  uploads?: string;
   onAdd: (materials: TaskAttachmentCandidate[]) => void;
   /** The folder to open in — the one the task's files are already in (024). */
   startTrail?: { id: string; name: string }[];
@@ -174,10 +237,13 @@ export function TaskAttachmentPicker({
   accept?: (material: TeamMaterialSummary) => boolean;
   /** Draws the control that opens the picker, instead of the attachment tile. */
   trigger?: (open: () => void) => ReactNode;
+  /** Opened from a dialog, whose veil is already there; false when a page opens it. */
+  nested?: boolean;
   /** The dialog's title and its confirm button's words, when not attaching to a task. */
   title?: string;
   confirmLabel?: (count: number) => string;
   /** Reuse the same media browser for a single Creative selection. */
+  showVideoDetails?: boolean;
   single?: boolean;
   /**
    * Why a file cannot join what is already ticked, or null. Such a file is shown unavailable
@@ -193,13 +259,28 @@ export function TaskAttachmentPicker({
    */
   hideRestitchOutputs?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const addTile = useRef<HTMLButtonElement>(null);
+  const details = (m: TeamMaterialSummary) => showVideoDetails && m.category === 'video';
+  const displayName = (m: TeamMaterialSummary) => {
+    const chars = Array.from(m.name);
+    return details(m) && chars.length > 32
+      ? chars.slice(0, 8).join('') + '…' + chars.slice(-21).join('')
+      : m.name;
+  };
+  const sizeOf = (m: TeamMaterialSummary) =>
+    details(m) && m.sizeBytes != null ? ' · ' + formatSize(m.sizeBytes, language) : '';
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState<{ id: string; name: string }[]>([]);
-  const [materials, setMaterials] = useState<TeamMaterialSummary[]>([]);
+  /** Every folder read since the picker appeared: gone back into, it is there at once. */
+  const [listings, setListings] = useState<ReadonlyMap<string, TeamMaterialSummary[]>>(
+    () => new Map()
+  );
+  /** What stood on screen when another folder was opened: it stays until that one answers. */
+  const [left, setLeft] = useState<TeamMaterialSummary[] | null>(null);
   const [selected, setSelected] = useState<Map<string, TaskAttachmentCandidate>>(new Map());
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  /** The folder whose read failed, so that another folder never shows its error. */
+  const [failed, setFailed] = useState<string | null>(null);
   /**
    * Looking for one file by name, instead of opening folders until it turns up.
    * A space's media sits several folders deep and the picker opened at the
@@ -208,9 +289,28 @@ export function TaskAttachmentPicker({
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<TeamMaterialSummary[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  /** Pressing "Try again" asks the same question again: a busy server answers the second time. */
+  const [attempt, setAttempt] = useState(0);
+  /** How many matched, when that is more than the search read. */
+  const [cut, setCut] = useState<{ count: number; total: number } | null>(null);
   const term = search.normalize('NFC').trim();
   const searchable = typeof client.searchCatalog === 'function';
   const parentId = path.at(-1)?.id ?? null;
+  const place = `${teamId}:${parentId ?? ''}`;
+  const listed = listings.get(place) ?? null;
+  const searchOn = searchable && term.length >= 2;
+  /*
+   * «Not read yet» is told from the folder itself, not from a flag an effect raises a frame later:
+   * the window opened as «empty», then the placeholder, then the list — three pictures in a row
+   * (owner, 2026-12-22). Until the answer comes, what stood here stays; the placeholder is for
+   * an answer that is really late.
+   */
+  const waiting = open && (searchOn ? searching : listed === null && failed !== place);
+  const late = useSustained(waiting, LISTING_PATIENCE_MS);
+  const error = searchOn ? searchFailed : listed === null && failed === place;
+  const source = found ?? listed ?? left;
+  const placeholder = waiting && late && found === null;
   const pickerTitleId = 'team-task-attachment-picker-title';
   /** What the list shows: search answers while a term is typed, the folder otherwise. */
   /*
@@ -242,14 +342,24 @@ export function TaskAttachmentPicker({
   }, [client, hideRestitchOutputs, open, teamId]);
   const shown = useMemo(
     () =>
-      (found ? found : materials).filter(material => {
-        if (hideRestitchOutputs) {
-          if (material.kind === 'folder' && material.name === 'Restitched') return false;
-          if (restitchOutputs.has(material.id)) return false;
-        }
-        return material.kind === 'folder' || !accept || accept(material);
-      }),
-    [accept, found, hideRestitchOutputs, materials, restitchOutputs]
+      (source ?? [])
+        .filter(material => {
+          if (hideRestitchOutputs) {
+            if (material.kind === 'folder' && material.name === 'Restitched') return false;
+            if (restitchOutputs.has(material.id)) return false;
+          }
+          return material.kind === 'folder' || !accept || accept(material);
+        })
+        .sort(byName),
+    [accept, hideRestitchOutputs, restitchOutputs, source]
+  );
+  /** The tiles in three runs: folders, pictures, then the files that are a line each. */
+  const tiles = useMemo(
+    () => [
+      ...shown.filter(material => !isPlainFile(material)),
+      ...shown.filter(material => isPlainFile(material))
+    ],
+    [shown]
   );
   /*
    * List or tiles, as in the explorer (owner, 2026-12-04): a creative is looked for by its
@@ -264,12 +374,12 @@ export function TaskAttachmentPicker({
   const session = useThumbnailSession({
     teamId,
     client: thumbnailClient ?? teamApi,
-    enabled: open && view === 'grid' && thumbnailClient !== null
+    enabled: open && (view === 'grid' || showVideoDetails) && thumbnailClient !== null
   });
   // An R2 space's search answer does not say which content a file is: read once, as the
   // explorer's results do.
   useR2ResultFacts(
-    open && view === 'grid' ? teamId : null,
+    open && (view === 'grid' || showVideoDetails) ? teamId : null,
     shown as unknown as CatalogMaterialItem[]
   );
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
@@ -281,30 +391,49 @@ export function TaskAttachmentPicker({
   useEffect(() => {
     setPath([]);
     setSelected(new Map());
-    setMaterials([]);
+    setListings(new Map());
+    setLeft(null);
   }, [teamId]);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
-    setLoading(true);
-    setError(false);
+    setFailed(null);
     void client
       .listMaterials(teamId, parentId)
       .then(value => {
         if (!active) return;
-        setMaterials(value.filter(material => material.teamId === teamId));
+        const own = value.filter(material => material.teamId === teamId);
+        setListings(current => new Map(current).set(place, own));
+        setLeft(null);
       })
       .catch(() => {
-        if (active) setError(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        if (!active) return;
+        setFailed(place);
+        setLeft(null);
       });
     return () => {
       active = false;
     };
-  }, [client, open, parentId, teamId]);
+  }, [attempt, client, open, parentId, place, teamId]);
+
+  // Another list starts from its top: the one before it no longer leaves the screen in between,
+  // so its scroll would stay.
+  const results = useRef<HTMLDivElement>(null);
+  const arrived = found ?? (listed === null ? null : place);
+  useLayoutEffect(() => {
+    if (arrived !== null && results.current) results.current.scrollTop = 0;
+  }, [arrived]);
+  // One list gives way to another by dissolving into it: a search's answer used to take the place
+  // of the open folder in one frame, and of its path above it. So did the placeholder of a late one.
+  const trail = useRef<HTMLDivElement>(null);
+  const answer = placeholder ? 'late' : error ? 'error' : arrived;
+  const dissolve = () => {
+    if (answer === null || !results.current?.firstElementChild) return;
+    crossfadePart(results.current, { brief: true });
+    if (found !== null && trail.current?.dataset.searchActive === 'false')
+      leaveCopy(trail.current, 'is-leaving');
+  };
 
   // Typing settles before the space is asked: one request per pause, not per
   // keystroke. Under two characters there is nothing worth searching for.
@@ -313,27 +442,34 @@ export function TaskAttachmentPicker({
     if (!open || !searchCatalog) return;
     if (term.length < 2) {
       setFound(null);
+      setCut(null);
       setSearching(false);
+      setSearchFailed(false);
       return;
     }
     let active = true;
-    setSearching(true);
+    setSearchFailed(false);
     const timer = window.setTimeout(() => {
-      void searchWithLayoutFallback(term, query =>
-        searchCatalog(teamId, { query, page: 1, pageSize: 50 })
-      )
+      // From here, not from the key: the pause alone outlasted the list's patience, and every
+      // search showed the placeholder between the folder and the answer.
+      setSearching(true);
+      void searchEveryPage(searchCatalog, teamId, term, () => active)
         .then(response => {
           if (!active) return;
+          setCut(
+            response.total > SEARCH_PAGE_SIZE * SEARCH_PAGE_LIMIT
+              ? { count: response.items.length, total: response.total }
+              : null
+          );
           setFound(
             response.items.map(item => ({
               ...(item as unknown as TeamMaterialSummary),
               teamId
             }))
           );
-          setError(false);
         })
         .catch(() => {
-          if (active) setError(true);
+          if (active) setSearchFailed(true);
         })
         .finally(() => {
           if (active) setSearching(false);
@@ -343,7 +479,7 @@ export function TaskAttachmentPicker({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [client, open, teamId, term]);
+  }, [attempt, client, open, teamId, term]);
 
   const stage = (candidates: readonly TaskAttachmentCandidate[]) => {
     const unique = new Map<string, TaskAttachmentCandidate>();
@@ -367,6 +503,12 @@ export function TaskAttachmentPicker({
     });
   };
 
+  const goTo = (next: { id: string; name: string }[]) => {
+    if (next.at(-1)?.id === path.at(-1)?.id) return;
+    setLeft(source);
+    setPath(next);
+  };
+
   /** A folder is gone into, a file is ticked or unticked: the same in a row and on a tile. */
   const press = (material: TeamMaterialSummary) => {
     const isFolder = material.kind === 'folder';
@@ -375,17 +517,20 @@ export function TaskAttachmentPicker({
         id: material.providerId ?? material.id,
         name: material.name
       };
-      if (found) {
+      if (found || (searchOn && trailTo)) {
         /* A folder found by name opens at its own place and leaves the
              search (owner, 25.11): the search kept answering over it, so
              each press stacked the same folder onto the trail again —
-             «Туреччина / Туреччина / Туреччина…» — and nothing opened. */
-        setPath([...(trailTo?.(material.parentFolderId) ?? []), entry]);
-        setSearch('');
-        setFound(null);
+             «Туреччина / Туреччина / Туреччина…» — and nothing opened. The
+             folder's own list stays up until the search answers, so a press
+             on it then is the same press. */
+        goTo([...(trailTo?.(material.parentFolderId) ?? []), entry]);
       } else {
-        setPath(current => (current.at(-1)?.id === entry.id ? current : [...current, entry]));
+        goTo([...path, entry]);
       }
+      // Also for a word just typed whose answer is not in yet: it would land over the folder.
+      setSearch('');
+      setFound(null);
     } else {
       toggle(material);
     }
@@ -396,6 +541,7 @@ export function TaskAttachmentPicker({
     // The next opening starts where it should (the task's folder, or the root), not inside
     // whatever was walked into this time.
     setPath([]);
+    setLeft(null);
     setSelected(new Map());
     setSearch('');
     setFound(null);
@@ -403,6 +549,9 @@ export function TaskAttachmentPicker({
 
   return (
     <>
+      {!trigger && (
+        <AttachmentGridMotion ids={attachedMaterialIds} uploads={uploads} add={addTile} />
+      )}
       {trigger ? (
         trigger(() => {
           if (startTrail && startTrail.length > 0) setPath(startTrail);
@@ -410,6 +559,7 @@ export function TaskAttachmentPicker({
         })
       ) : (
         <Button
+          ref={addTile}
           // No drop handling: the only thing that ever produced this payload was
           // the browser's dead drag plumbing, so advertising a drop target here
           // promised something nothing could deliver.
@@ -431,7 +581,7 @@ export function TaskAttachmentPicker({
       {open && (
         <Modal
           layout="search"
-          nested
+          nested={nested}
           labelledBy={pickerTitleId}
           onClose={close}
           closeLabel={t('teamCancel')}
@@ -475,8 +625,10 @@ export function TaskAttachmentPicker({
                 onChange={setSearch}
               />
             )}
+            <BeforeChange of={answer} run={dissolve} />
             {/* The trail is about the open folder, and a search is not in one. */}
             <div
+              ref={trail}
               className="team-task-picker-path"
               data-search-active={found !== null}
               aria-hidden={found !== null || undefined}
@@ -493,7 +645,7 @@ export function TaskAttachmentPicker({
                   type="button"
                   variant="ghost"
                   className="team-task-picker-path-action"
-                  onClick={() => setPath(current => current.slice(0, -1))}
+                  onClick={() => goTo(path.slice(0, -1))}
                 >
                   <ChevronLeft size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   {t('teamTaskFolderBack')}
@@ -505,7 +657,7 @@ export function TaskAttachmentPicker({
                   size="sm"
                   variant="ghost"
                   className="team-task-picker-crumb"
-                  onClick={() => setPath([])}
+                  onClick={() => goTo([])}
                 >
                   {t('teamTaskFolderRoot')}
                 </Button>
@@ -516,7 +668,7 @@ export function TaskAttachmentPicker({
                       size="sm"
                       variant="ghost"
                       className="team-task-picker-crumb"
-                      onClick={() => setPath(current => current.slice(0, index + 1))}
+                      onClick={() => goTo(path.slice(0, index + 1))}
                     >
                       {folder.name}
                     </Button>
@@ -524,12 +676,24 @@ export function TaskAttachmentPicker({
                 ))}
               </nav>
             </div>
-            <div className="modal-search-results">
-              {(loading || searching) && (
+            <div
+              ref={results}
+              className="modal-search-results"
+              aria-busy={waiting || undefined}
+              // The folder left behind is only a picture of itself until the next one answers.
+              inert={waiting && found === null && listed === null}
+            >
+              {placeholder && (
                 <LoadingState shape="row" count={5} label={t('teamTaskLoadingPickable')} />
               )}
-              {error && <ErrorState message={t('teamTaskSearchFailed')} />}
-              {!loading && !searching && !error && shown.length === 0 && (
+              {error && (
+                <ErrorState
+                  message={t('teamTaskSearchFailed')}
+                  retryLabel={t('tryAgain')}
+                  onRetry={() => setAttempt(value => value + 1)}
+                />
+              )}
+              {!placeholder && !error && source !== null && shown.length === 0 && (
                 <EmptyState
                   size="sm"
                   title={
@@ -542,10 +706,16 @@ export function TaskAttachmentPicker({
                   description={storageGone ? t(storageGone.body) : undefined}
                 />
               )}
-              {!loading && !searching && !error && shown.length > 0 && view === 'grid' && (
+              {!error && found !== null && cut && (
+                <p className="m-0 px-3 py-2 text-caption text-ink-muted" role="status">
+                  {t('teamTaskSearchCut', cut)}
+                </p>
+              )}
+              {!placeholder && !error && shown.length > 0 && view === 'grid' && (
                 <ul className="team-explorer-grid team-task-picker-grid" role="list">
-                  {shown.map(material => {
+                  {tiles.map(material => {
                     const isFolder = material.kind === 'folder';
+                    const isPlain = isPlainFile(material);
                     const isAttached = attachedMaterialIds.has(material.id);
                     const isChecked = selected.has(material.id);
                     const unavailable =
@@ -558,15 +728,17 @@ export function TaskAttachmentPicker({
                       : unavailable
                         ? unavailable
                         : isFolder
-                          ? t('teamTaskFolderOpen')
+                          ? null
                           : found && pathOf
                             ? pathOf(material.parentFolderId)
-                            : t(CATEGORY_LABEL[material.category ?? 'other']);
+                            : isPlain
+                              ? null
+                              : t(CATEGORY_LABEL[material.category ?? 'other']);
                     return (
                       <li
                         key={material.id}
                         className={`team-explorer-tile team-task-picker-tile${
-                          isFolder ? ' is-folder' : ''
+                          isFolder ? ' is-folder' : isPlain ? ' is-plain' : ''
                         }${isChecked ? ' is-checked is-selected' : ''}${
                           isAttached || unavailable ? ' is-unavailable' : ''
                         }`}
@@ -637,30 +809,45 @@ export function TaskAttachmentPicker({
                         )}
                         <div className="team-explorer-tile-caption">
                           <span className="team-explorer-tile-name" title={material.name}>
-                            {material.name}
+                            {displayName(material)}
                           </span>
                           <MaterialTagChips
                             teamId={teamId}
                             materialId={material.id}
                             labels={material.labels}
                           />
-                          <span className="team-explorer-tile-facts">{note}</span>
+                          {note !== null && (
+                            <span className="team-explorer-tile-facts">
+                              {note}
+                              {sizeOf(material)}
+                            </span>
+                          )}
                         </div>
                       </li>
                     );
                   })}
                 </ul>
               )}
-              {!loading && !searching && !error && shown.length > 0 && view === 'list' && (
+              {!placeholder && !error && shown.length > 0 && view === 'list' && (
                 <ul className="team-task-picker-results team-task-picker-folder-results">
                   {shown.map(material => {
                     const isFolder = material.kind === 'folder';
                     const isAttached = attachedMaterialIds.has(material.id);
                     const selectedMaterial = selected.has(material.id);
+                    const thumbnail = details(material) ? pictureOf(material) : null;
                     const unavailable =
                       !isFolder && !selectedMaterial && unavailableWith
                         ? unavailableWith(material, [...selected.values()])
                         : null;
+                    const note = isAttached
+                      ? t('teamTaskAttachmentAlreadyAdded')
+                      : unavailable
+                        ? unavailable
+                        : isFolder
+                          ? null
+                          : found && pathOf
+                            ? `${pathOf(material.parentFolderId)} · ${t(CATEGORY_LABEL[material.category ?? 'other'])}`
+                            : t(CATEGORY_LABEL[material.category ?? 'other']);
                     return (
                       <li key={material.id}>
                         <Button
@@ -669,6 +856,10 @@ export function TaskAttachmentPicker({
                           className={`team-task-picker-row ${selectedMaterial ? 'is-selected' : ''} ${
                             isAttached ? 'is-attached' : ''
                           } ${isFolder ? 'is-folder' : ''}`.trim()}
+                          aria-label={
+                            details(material) ? material.name + sizeOf(material) : undefined
+                          }
+                          title={details(material) ? material.name : undefined}
                           aria-pressed={isFolder ? undefined : selectedMaterial}
                           disabled={isAttached || unavailable !== null}
                           onClick={() => press(material)}
@@ -676,23 +867,28 @@ export function TaskAttachmentPicker({
                           <span className="team-task-picker-item-type" aria-hidden="true">
                             {isFolder ? (
                               <Folder size={18} strokeWidth={ICON_STROKE} />
+                            ) : thumbnail ? (
+                              <FadeImage
+                                src={thumbnail}
+                                alt=""
+                                className="size-8 object-cover"
+                                loading="lazy"
+                                onError={() =>
+                                  setBroken(current => new Set(current).add(material.id))
+                                }
+                              />
                             ) : (
                               <MediaIcon category={material.category} />
                             )}
                           </span>
                           <span className="team-task-picker-item-copy">
-                            <strong>{material.name}</strong>
-                            <small>
-                              {isAttached
-                                ? t('teamTaskAttachmentAlreadyAdded')
-                                : unavailable
-                                  ? unavailable
-                                  : isFolder
-                                    ? t('teamTaskFolderOpen')
-                                    : found && pathOf
-                                      ? `${pathOf(material.parentFolderId)} · ${t(CATEGORY_LABEL[material.category ?? 'other'])}`
-                                      : t(CATEGORY_LABEL[material.category ?? 'other'])}
-                            </small>
+                            <strong>{displayName(material)}</strong>
+                            {note !== null && (
+                              <small>
+                                {note}
+                                {sizeOf(material)}
+                              </small>
+                            )}
                           </span>
                           <MaterialTagChips
                             teamId={teamId}

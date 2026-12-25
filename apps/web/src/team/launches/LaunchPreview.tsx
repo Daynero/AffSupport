@@ -1,8 +1,8 @@
+import { campaignCountLabel } from './launchPresentation';
 import type { LaunchPreview as Preview, LaunchCampaign } from '@video-compressor/shared';
 import { useState } from 'react';
 import { Accordion } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { campaignCountLabel } from './campaignCountLabel';
 export function LaunchPreview({
   value,
   rows = []

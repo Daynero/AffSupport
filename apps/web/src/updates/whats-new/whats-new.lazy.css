@@ -1,0 +1,282 @@
+/*
+ * «What's new»: a whole screen, one scene at a time. The scene's own canvas is stage.lazy.css.
+ */
+
+@layer soty {
+  .ui-overlay:has(> .wn-screen) {
+    padding: 0;
+  }
+  .ui-modal.wn-screen {
+    display: block;
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-bg);
+    animation: wn-screen-in var(--motion-slow) var(--ease-out-curve);
+  }
+  .wn-screen > .ui-modal-body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    height: 100%;
+  }
+  .wn-top {
+    z-index: var(--layer-raised);
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 68px;
+    padding: 0 calc(var(--space-6) + var(--space-1));
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg);
+  }
+  .wn-top h2 {
+    margin: 0 auto 0 0;
+    font-size: var(--text-section);
+  }
+  .wn-top h2 span {
+    margin-left: var(--space-1-5);
+    color: var(--color-text-muted);
+    font-size: var(--text-body);
+    font-weight: var(--weight-label);
+  }
+  .wn-list {
+    --wn-w: min(1120px, 100vw - 150px, (100dvh - 230px) * 16 / 9);
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    outline: 0;
+    scroll-snap-type: y proximity;
+  }
+  .wn-list:focus-visible:not(.is-fresh) .is-active .wn-stage,
+  .wn-item:focus-visible .wn-stage {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+  .wn-item {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: var(--space-5);
+    padding: calc(var(--space-6) + var(--space-1)) 0 var(--space-6);
+    scroll-snap-align: start;
+    outline: 0;
+  }
+  .wn-item:last-child {
+    grid-template-rows: auto auto 1fr;
+    min-height: 100%;
+  }
+  .wn-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    width: var(--wn-w);
+    min-height: 52px;
+  }
+  .wn-head h3 {
+    margin: 0;
+    font-size: clamp(var(--text-display), 3.2vw, calc(var(--text-title) * 1.8));
+    font-weight: var(--weight-heading);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  .wn-head .ui-button {
+    margin-left: auto;
+  }
+  .wn-chip,
+  .wn-also span {
+    border-radius: var(--radius-full);
+    white-space: nowrap;
+  }
+  .wn-chip {
+    padding: var(--space-1) var(--space-3);
+    background: var(--color-accent-soft);
+    color: var(--color-accent-text);
+    font-size: var(--text-label);
+    font-weight: var(--weight-label);
+  }
+
+  /* The scene the person stands at is lit; the next one waits a step back. */
+  .wn-item > .wn-stage {
+    width: var(--wn-w);
+  }
+  .wn-item > * {
+    opacity: 0.4;
+    transition:
+      opacity var(--motion-slow) var(--ease-soft-out),
+      transform var(--motion-slow) var(--ease-out-curve);
+  }
+  .wn-item > .wn-stage {
+    transform: scale(0.965);
+  }
+  .wn-item.is-active > * {
+    opacity: 1;
+    transform: none;
+  }
+  .wn-stage > :is(.sc, .wn-hive) {
+    animation: wn-fade-in var(--motion-slow) var(--ease-soft-out);
+  }
+
+  .wn-also {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-self: end;
+    justify-content: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-6);
+    font-size: var(--text-body);
+  }
+  .wn-also span {
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+  }
+
+  .wn-dots {
+    position: absolute;
+    top: 50%;
+    right: var(--space-5);
+    z-index: var(--layer-raised);
+    display: grid;
+    transform: translateY(-50%);
+  }
+  .wn-dots button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: none;
+    cursor: pointer;
+  }
+  .wn-dots button::before {
+    content: '';
+    width: 9px;
+    height: 9px;
+    border-radius: var(--radius-full);
+    background: var(--color-border-strong);
+    transition:
+      transform var(--motion-base) var(--ease-out-curve),
+      background-color var(--motion-base) var(--ease-soft-out);
+  }
+  .wn-dots button:hover::before {
+    background: var(--color-text-muted);
+  }
+  .wn-dots button[aria-current]::before {
+    background: var(--color-action);
+    transform: scale(1.35);
+  }
+  .wn-dots button:focus-visible {
+    outline: 2px solid var(--color-focus);
+  }
+
+  .wn-hive {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--color-on-action);
+  }
+  .wn-hive > svg {
+    grid-area: 1 / 1;
+    width: 24%;
+    height: auto;
+    fill: var(--color-action);
+    stroke: var(--color-action);
+  }
+  .wn-hive > .lucide {
+    width: 9%;
+    fill: none;
+    stroke: currentColor;
+  }
+
+  @keyframes wn-screen-in {
+    from {
+      opacity: 0;
+      transform: translateY(28px);
+    }
+  }
+  @keyframes wn-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .wn-dots {
+      display: none;
+    }
+    .wn-list {
+      --wn-w: min(100vw - 24px, (100dvh - 230px) * 16 / 9);
+    }
+  }
+  @media (max-width: 480px) {
+    .wn-top {
+      min-height: 60px;
+      padding: 0 var(--space-3) 0 var(--space-4);
+    }
+    .wn-top h2 span {
+      display: block;
+      margin: 0;
+      font-size: var(--text-caption);
+    }
+    .wn-list {
+      --wn-w: min(100vw - 24px, (100dvh - 200px) * 358 / 448);
+    }
+    .wn-item {
+      gap: var(--space-3);
+      padding: var(--space-5) 0 var(--space-4);
+    }
+    .wn-head {
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      min-height: 0;
+    }
+    .wn-head h3 {
+      flex-basis: 100%;
+      font-size: var(--text-title);
+    }
+    .wn-head .ui-button {
+      margin-left: 0;
+    }
+    .wn-item > .wn-stage {
+      aspect-ratio: 358 / 448;
+    }
+    .wn-also {
+      justify-content: flex-start;
+      width: var(--wn-w);
+      padding: var(--space-3) 0 var(--space-6);
+      font-size: var(--text-label);
+    }
+    .wn-also b {
+      width: 100%;
+    }
+    .wn-also span {
+      white-space: normal;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ui-modal.wn-screen,
+    .wn-stage > :is(.sc, .wn-hive) {
+      animation: none;
+    }
+    .wn-item > *,
+    .wn-item > .wn-stage {
+      transform: none;
+      transition: none;
+    }
+  }
+}

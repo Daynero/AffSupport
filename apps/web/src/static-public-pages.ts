@@ -1,12 +1,16 @@
-import { privacy, terms, type LegalSection } from './pages/legal-content';
+import { publicTariffPlans } from './lib/tariff-plans';
+import { en } from './locales/en';
+import { uk } from './locales/uk';
+import { dataDeletion, privacy, terms, type LegalSection } from './pages/legal-content';
 
 /**
  * The public pages as HTML a crawler can read without running the app.
  *
- * Google's OAuth verification checks that the homepage links to the Privacy
- * Policy and that the policy is available as HTML. The app renders both only
+ * The sign-in provider's verification checks that the homepage links to the
+ * Privacy Policy and that the policy is available as HTML. The app renders both only
  * after its script runs, so the build also writes `privacy.html` and
- * `terms.html` (Cloudflare Pages serves them at `/privacy` and `/terms`) and
+ * `terms.html` and `data-deletion.html` (Cloudflare Pages serves them at `/privacy`, `/terms`
+ * and `/data-deletion`) and
  * gives every copy a `<noscript>` body. A browser with scripts never shows it;
  * the app mounts into `#root` exactly as before.
  */
@@ -23,6 +27,9 @@ function escapeHtml(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
+const PUBLIC_LINKS =
+  '<nav aria-label="Pages"><a href="/pricing">Pricing</a> · <a href="/install">Install</a></nav>';
+
 const LEGAL_LINKS =
   '<nav aria-label="Legal"><a href="/">Soty</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a></nav>';
 
@@ -37,12 +44,24 @@ function legalBody(title: string, sections: readonly LegalSection[], supportEmai
   return `<noscript><main><h1>${escapeHtml(title)} — Soty</h1>${content}<p>Contact: <a href="mailto:${escapeHtml(supportEmail)}">${escapeHtml(supportEmail)}</a></p>${LEGAL_LINKS}</main></noscript>`;
 }
 
-function withBody(indexHtml: string, noscript: string, title?: string): string {
+/** What a page is called in its tab and in the card of a shared link. */
+type Head = { title: string; description: string };
+
+function withBody(indexHtml: string, noscript: string, head?: Head): string {
   const root = '<div id="root"></div>';
   if (!indexHtml.includes(root))
     throw new Error('static-public-pages: #root not found in index.html');
   let html = indexHtml.replace(root, `${root}\n    ${noscript}`);
-  if (title) html = html.replace(/<title>[^<]*<\/title>/u, `<title>${escapeHtml(title)}</title>`);
+  if (!head) return html;
+  html = html.replace(/<title>[^<]*<\/title>/u, `<title>${escapeHtml(head.title)}</title>`);
+  // The home page's promise is not this page's: a link to it is shared under its own words.
+  for (const part of ['title', 'description'] as const) {
+    const tag = new RegExp(
+      `(<meta (?:name|property)="(?:og:|twitter:)?${part}" content=")[^"]*`,
+      'gu'
+    );
+    html = html.replace(tag, (_, start: string) => start + escapeHtml(head[part]));
+  }
   return html;
 }
 
@@ -50,24 +69,57 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   if (!SUPPORT_EMAIL_PATTERN.test(supportEmail)) {
     throw new Error('static-public-pages: the support email is not configured');
   }
-  const homepage = `<noscript><main><h1>Soty</h1><p>Free local tools for media buyers, and spaces that keep your work in a Google Drive folder you pick, alone or with people you invite.</p>${LEGAL_LINKS}</main></noscript>`;
+  // The page's own first screen, from its dictionaries: a copy kept here would drift from it.
+  const firstScreen = (words: Record<'publicHomeTitle' | 'publicHomeDescription', string>) =>
+    `${escapeHtml(words.publicHomeTitle)} ${escapeHtml(words.publicHomeDescription)}`;
+  const homepage = `<noscript><main><h1>Soty</h1><p>${firstScreen(en)} A plan is only for the space: storage, tasks and members.</p><p lang="uk">${firstScreen(uk)} Тариф потрібен лише для простору: сховища, завдань, учасників.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  const plans = publicTariffPlans()
+    .map(plan => {
+      const each =
+        plan.seatsIncluded > 1
+          ? ` for ${plan.seatsIncluded}, then $${plan.extraSeatUsd} per extra person`
+          : '';
+      return `<li>${plan.code}: $${plan.priceMonthUsd} per month${each}; ${plan.storageGbPerSeat} GB of storage and ${plan.cellsPerSeat} credits per ${plan.cellsPeriod} per person</li>`;
+    })
+    .join('');
+  const pricing = `<noscript><main><h1>Soty pricing</h1><p>Tools on your computer are available right after you sign in. A plan is for the space: storage, team, Studio and AI actions.</p><p lang="uk">Інструменти на комп’ютері доступні одразу після входу. Тариф потрібен для простору: сховища, команди, Студії та дій зі штучним інтелектом.</p><ul>${plans}</ul>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  const install = `<noscript><main><h1>Installing the Soty app</h1><p>The app processes video on your own computer. You install it once. Soty runs on Mac and on 64-bit Windows 10 and 11.</p><p lang="uk">Застосунок обробляє відео на вашому комп’ютері. Встановити потрібно один раз. Soty працює на Mac і на 64-бітній Windows 10 і 11.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
   return [
     { fileName: 'index.html', html: withBody(indexHtml, homepage) },
     {
       fileName: 'privacy.html',
-      html: withBody(
-        indexHtml,
-        legalBody('Privacy Policy', privacy.en, supportEmail),
-        'Privacy Policy — Soty'
-      )
+      html: withBody(indexHtml, legalBody('Privacy Policy', privacy.en, supportEmail), {
+        title: 'Privacy Policy — Soty',
+        description: 'What data Soty uses and how it is kept.'
+      })
     },
     {
       fileName: 'terms.html',
-      html: withBody(
-        indexHtml,
-        legalBody('Terms of Use', terms.en, supportEmail),
-        'Terms of Use — Soty'
-      )
+      html: withBody(indexHtml, legalBody('Terms of Use', terms.en, supportEmail), {
+        title: 'Terms of Use — Soty',
+        description: 'The rules of using Soty.'
+      })
+    },
+    {
+      fileName: 'data-deletion.html',
+      html: withBody(indexHtml, legalBody('Delete your data', dataDeletion.en, supportEmail), {
+        title: 'Delete your data — Soty',
+        description: 'How to delete the data Soty keeps about you.'
+      })
+    },
+    {
+      fileName: 'pricing.html',
+      html: withBody(indexHtml, pricing, {
+        title: 'Pricing — Soty',
+        description: 'Plans for a Soty space: storage, team, Studio and AI actions.'
+      })
+    },
+    {
+      fileName: 'install.html',
+      html: withBody(indexHtml, install, {
+        title: 'Install — Soty',
+        description: 'The Soty app for Mac and Windows: it processes video on your own computer.'
+      })
     }
   ];
 }

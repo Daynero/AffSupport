@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
@@ -14,6 +14,12 @@ import { useI18n } from '../../i18n';
 import { CatalogPublicationSchedule } from './CatalogPublicationSchedule';
 import { CatalogTimeZoneSelect } from './CatalogTimeZoneSelect';
 import { CatalogTimeInput } from './CatalogTimeInput';
+import {
+  publicationDayAfterTimeChange,
+  publicationStart,
+  publicationTimeHasPassed
+} from './publicationTime';
+import { usePublicationTime } from './publicationTimeStore';
 import {
   catalogPublicationFirstDay,
   catalogPublicationTimeRepeats
@@ -55,6 +61,16 @@ export function CatalogPublicationFields({
     zoneId = useId();
   const change = (patch: Partial<CatalogPublicationFieldsValue>) =>
     onChange({ ...value, ...patch });
+  const { preference, rememberTime } = usePublicationTime();
+  // Opened over a day that has passed (a reopened launch, a catalog whose time went by): the
+  // fields start where switching «later» on would, once, never on a past day (owner, 2026-12-20).
+  const corrected = useRef(false);
+  useEffect(() => {
+    if (corrected.current || disabled || !value.delayed) return;
+    corrected.current = true;
+    if (!publicationTimeHasPassed(value.date, value.time, value.zone)) return;
+    change({ ...publicationStart(preference, value.zone), occurrence: undefined });
+  }, [disabled, value.delayed]);
   return (
     <CatalogPublicationSchedule
       media={media}
@@ -110,7 +126,15 @@ export function CatalogPublicationFields({
           id={timeId}
           disabled={disabled}
           value={value.time}
-          onChange={time => change({ time, occurrence: undefined })}
+          onChange={time => {
+            // Today at that time, or tomorrow once it has passed; a later day picked stays.
+            change({
+              time,
+              date: publicationDayAfterTimeChange(value.date, time, value.zone),
+              occurrence: undefined
+            });
+            rememberTime(time);
+          }}
         />
       </FormField>
       <FormField label={t('catalogPublicationZone')} htmlFor={zoneId}>

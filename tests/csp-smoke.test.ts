@@ -112,7 +112,7 @@ describeRequiring(
       // wrong the browser would refuse it and this attribute would be missing —
       // which is the cheapest possible proof that the hashes are right.
       const theme = await page.getAttribute('html', 'data-theme');
-      expect(theme === 'light' || theme === 'dark').toBe(true);
+      expect(theme).toBe('dark');
 
       // The application mounted: the policy did not block the module bundle.
       await page.waitForSelector('#root *', { timeout: 15_000 });

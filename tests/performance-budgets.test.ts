@@ -82,6 +82,487 @@ const RELEASE_182_SHARED_ALLOWANCE = 11_151;
 // settings block and the contract's decoders. Launch graph +72 B, inside its margin. Margin
 // 256 B, for the sha built into the web. To be cut at the next re-baseline.
 const MATERIAL_TAGS_SHARED_ALLOWANCE = 2_790;
+// 1.8.6 (2026-12-13), owner approved raising the shared limit: the candidate measures 285 261 B
+// over the 053 base against 273 895. Most of it shipped before: release/1.8.5 already measured
+// 282 225–282 301 B (this check needs a built site, so only CI on main and pull requests ran it).
+// The rest is 1.8.6 itself, mainly the automatic page reload (+1 816 B). No new dependency.
+// The measured excess (11 366 B) plus 384 B for the sha built into the web. To be cut at the
+// next re-baseline.
+const RELEASE_186_SHARED_ALLOWANCE = 11_750;
+// 2026-12-12, owner approved («Підняти»): auto-inserts (PR #23), +29 000 B shared. Measured
+// 299 516-299 718 B against the 271 105 B ceiling: the /inserts page with its timeline editor
+// and caption drawing (a lazy chunk, loaded only when the page is opened), the planner from
+// packages/shared, the new locale strings and the home tile. No new dependency.
+// 2026-12-12, owner approved again («Підняти»): the polish pass on the same page (undo per
+// drag, redo and shortcuts, timeline zoom, cover hook on the timeline, confirm before a paid
+// plan is discarded, stage progress, agent states), +6 000 B. Measured 305 237 B against the
+// 300 105 B ceiling; still no new dependency.
+// 2026-12-13, owner approved a third time («Підняти»): inserts move into the space's «Студія»
+// tab (tool registry, studio list) and the voiceover's transcript is reused from and saved to
+// the space, +1 400 B. Measured 307 154-307 284 B against the 306 105 B ceiling; no new dependency.
+// 2026-12-13, owner approved a fourth time («Так, обидва»: merge 1.8.5 and raise to 38,5 КБ):
+// one root folder walked recursively into path-named groups, the plan answering folders by
+// number, accurate refund messages, the always-visible «Студія» tab with its lock question and
+// the studio's redesign (one settings card, one transport bar, the tool cards). Measured
+// 314 188 B against future/after-1.8's own 281 545 B: +32 643 B; no new dependency.
+const FEATURE_INSERTS_SHARED_ALLOWANCE = 38_500;
+// 2026-12-17, the Studio rebuilt (087): raised on its coordinator's word to what the branch
+// measures. Shared code is 387 955-389 303 B over the 053 base against a 324 145 B ceiling. Of the
+// 65 158 B excess, 12 562 B was there before 087 (at e513bee1: the timeline of 085, end videos,
+// public links, the load meter); the rest is 087 itself: the library, montages kept on the server,
+// export without a window, subtitles split by meaning. Nearly all of it is the Studio's own chunk,
+// loaded only when the Studio opens; the sheet every page loads grew by 2.9 kB. No new dependency.
+// Launch graph 96 915-97 106 B: up to 42 815 B over the 053 base against 42 459, the tighter of its
+// two checks. +278 B of it came with the end videos, +58 B with 087.
+// Both are the worst of 32 builds of one source, counted by two Node versions: the commit name
+// alone moves shared code by 600 B and the Launch graph by 110 B, and Homebrew's Node (another
+// zlib) counts the Launch graph about 80 B smaller than the official one CI runs. Margins over
+// the worst: shared 392 B, Launch 124 B. To be cut at the next re-baseline.
+const FEATURE_087_SHARED_ALLOWANCE = 65_550;
+const FEATURE_087_LAUNCH_ALLOWANCE = 480;
+// 089 (tasks polish): a launch knows its task. The Launch graph grew by about 0.9 kB with it — a
+// pack of quick catalogs is named after its task, the pack's menu opens that task, a quick launch
+// from a task's file links its catalogs back (`linkTaskWork`), and a launch creates a task. All of
+// it runs in Launches, so neither a lazy chunk (the graph counts its lazy children) nor a shared
+// module (only Launches would import it) takes it out. The hidden assignee filter went first
+// (d851930bb, about -150 B); the graph then measured 97 708 B against 97 439, 269 B over. The
+// rest of the 700 B is the noise between builds of one source named above (110 B by the commit
+// name, 80 B by the Node version) and no more. To be cut at the next re-baseline.
+const FEATURE_089_LAUNCH_ALLOWANCE = 700;
+// 091 (catalog polish, US6), 2026-12-21: the quick-catalogs window chooses what a new catalog
+// updates and when — the «Оновлення» row (toggles and the schedule), its rules, the hook that
+// reads the space's defaults once, and the `updateProfile` key in the creation request. It is
+// code of the window that already is the Launch graph's first screen, so it cannot be lazy (the
+// graph counts its lazy children anyway), and nothing but Launches imports it; the toggles and
+// the schedule picker it reuses from the catalog manager sit in shared chunks already. Measured:
+// the graph 97 708 -> 99 672 B, +1 964 B, after the row was cut once (99 842 -> 99 674). The
+// rest is build noise, under 200 B. The owner of the budget allowed a separate allowance with
+// the number once holding the line failed (orchestrator, 2026-12-20; budget owner, 2026-12-21).
+// To be cut at the next re-baseline.
+const FEATURE_091_LAUNCH_ALLOWANCE = 2_150;
+// 096 (launch polish, wave 4), 2026-12-21: the launch card names the task the launch was made
+// from and gives two ways out of it, «Відкрити завдання» and «Показати в теці» for the creative,
+// shown only when the link exists. It is the card of the Launch section's own list, so it is in
+// the Launch graph by construction and nothing else imports it; Launches is not the space's
+// first screen. Measured in CI on f043cbb1c: the graph over the 053 base 45 532 -> 45 992 B on
+// macOS (45 983 on Windows) against 45 789, 194-203 B over; the exclusive graph 99 823 ->
+// 100 283 B against 100 289, 6 B under. The same wave had already cut 1.9 kB from the graph and
+// 6.6 kB from the section's root chunk, so what is left to cut is the function itself. 350 B is
+// the 203 B measured plus the 80 B spread between Node versions and the build's own noise.
+// To be cut at the next re-baseline.
+const FEATURE_096_LAUNCH_ALLOWANCE = 350;
+// 086 (end videos), 2026-12-21: the tail pool's encoder, mediabunny, in a chunk of its own
+// (`tail-media`, 123 104 B). Lazy and off every first screen: ProtectedSoty -> AdminPage ->
+// admin/TailVideoPanel -> api/tail-pool.ts `prepareTailVideo` -> `await import('./tail-media')`,
+// which runs only when an administrator picks a video to upload to the pool; neither the space's
+// direct entry nor its section warm-up reaches it. The budget counts every chunk, so laziness
+// cannot buy it back; this allows that chunk and nothing else — the tail pool's admin panels in
+// ProtectedSoty (about 4.5 kB, loaded with every signed-in page) stay charged. Margin 396 B: the
+// chunk carries no commit name, but this machine's Node (Homebrew zlib) counts gzip a little
+// smaller than CI's. To be cut at the next re-baseline.
+const FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE = 123_500;
+// 088 (replace inserts), 2026-12-21: its lazy part, 22 363 B measured on eaa32b27d against the
+// 087 allowance's base (3bd7ae521) — each module's share of its chunk's gzip; the window's
+// stylesheet counted whole. The «Replace inserts» window (catalog-updater/CatalogUpdaterDialog
+// renders LazyCatalogReinsertWindow, a `lazy()` import, only once the window is opened: 4.5 kB
+// and its 938 B sheet), the version maker (reinsertQueue.ts imports inserts/reinsertVersion,
+// which imports reinsert/version, only while a version is being made: 2.9 kB), and the Studio's
+// inserts tool (InsertsPage, clips, job, foundMemory, project, usePaidStep, ReinsertPage: about
+// 12 kB, loaded by studio/tools.ts when the tool is opened). None of it is on a first screen or
+// in the section warm-up; 088's 6.2 kB on the space's first screen (the reinsert queue in
+// catalogRowState, the Studio seed) and 1.2 kB in the warm-up stay charged. Margin 437 B for
+// the split by share and the Node/zlib difference. To be cut at the next re-baseline.
+// 088, 2026-12-21, after 0b9e81119: the reinsert queue left the first screen too. Its chunk
+// `reinsertQueue` (3 975 B gzip, the queue and useCatalogReinsert) is reached only through
+// `import()` in catalog-updater/reinsert/useCatalogReinsert.ts:30 (loaded when a replacement
+// starts) — and the Studio's seed chunk (`studio/seed`, 457 B) through `import()` in
+// materials/MaterialActionHost.tsx:323; neither is in the
+// static closure of index + ProtectedSoty + TeamSpace + WorkspaceShell + ExplorerShell (checked
+// in the build manifest: both are dynamic entries). 4 432 B measured as whole chunks, all of it
+// 088's own code; margin 468 B. To be cut at the next re-baseline.
+const FEATURE_088_LAZY_SHARED_ALLOWANCE = 27_700;
+// 086 (tail-video admin panels), 2026-12-21: 5 500 B measured against 087's base — tail-pool.ts
+// (api), TailVideoPanel and TailCopiesPanel, plus shared/tail-copies, each module's share of its
+// chunk's gzip. Since ProtectedSoty renders AdminPage through a `lazy()` import
+// (ProtectedSoty.tsx: `recoverableLazy(() => import('./pages/AdminPage'))`, shown only at /admin),
+// these modules are imported by nothing but AdminPage and load only when an admin opens /admin;
+// no first screen and no warm-up reaches them. Margin 500 B for the split by share and the
+// Node/zlib difference. To be cut at the next re-baseline.
+const FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE = 6_000;
+// Idle warm-up chunks (089 tasks, 088 inserts), 2026-12-21: about 7 600 B (089: TaskSpace,
+// TaskFilterField, TaskDateFilter 6.4 kB; 088: StudioSection and the inserts it pulls 1.2 kB —
+// each module's share of its chunk's gzip, measured against 087's base). They are the
+// section chunks WorkspaceShell fetches once the explorer is up: SECTION_PRELOAD (the
+// `recoverableLazy(...).preload` of taskSection and studioSection, WorkspaceShell.tsx:139) is
+// called from the 600 ms idle timer (:583) and from the hidden section warm-up that waits for
+// requestIdleCallback (:620-:639). The first screen does not wait for them: the explorer renders
+// without them and a press on the tab finds the code already loaded. Idle warm-up counts as
+// lazy — orchestrator's decision 21.12. Margin 400 B for the split by share and the Node/zlib
+// difference. To be cut at the next re-baseline.
+const FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE = 8_000;
+// 091 (catalog polish), 2026-12-21: the part of 091 that sits in the catalog manager's lazy chunks —
+// `CatalogUpdaterDialog` (41.6 kB gzip, 20 files with its private chunks) and `CatalogImageImport`
+// (18.6 kB): dynamic entries behind LazyCatalogUpdaterDialog / a lazy() import, outside the static
+// closure of index + ProtectedSoty + TeamSpace + WorkspaceShell + ExplorerShell and outside
+// SECTION_PRELOAD (checked in the build manifest). Only 091's growth is allowed, not the chunks:
+// the manager and the image import existed before. ESTIMATE from git, not a measurement: since
+// 3bd7ae521 the manager's files outside reinsert/ gained a net 784 lines of about 13 400 (about
+// 5.8 % of the chunk set's 82.6 kB = 4.8 kB); CatalogImageImport.tsx is unchanged since then.
+// Set below the estimate on purpose. To be cut at the next re-baseline.
+// Wave 5 («Change content», f118e006d…5a3c95ab1, in the line at 7a08a826b), MEASURED: two builds
+// on one machine, chunks paired by their manifest names, gzip -6. New lazy chunks: the window
+// `CatalogContentWindow` 4 513 (a dynamic entry, imported only by the manager), the store, history
+// and summary the manager and the window share (`catalogContentSummary` 4 825 + css 458), the row
+// state split out of the manager (`catalogRowState` 2 436), `CatalogWindow` 511 + css 691 = 13 434.
+// The chunks that gave code up: the manager −2 220 and its css −711 (the cell editor is gone),
+// `useCatalogReinsert` −2 258, `ProductCatalogMenuDialog` −179 and its css −691 = −6 059. Net
+// +7 375, every one of them outside the static closure of index + ProtectedSoty + TeamSpace +
+// WorkspaceShell + ExplorerShell (checked in the manifest). The first screen got 206 B of it
+// (`copyCatalogAddress`) and the dictionaries lost 117 B. Allowed: 7 400.
+const FEATURE_091_LAZY_SHARED_ALLOWANCE = 10_900;
+// 087 (Meta uploads), 2026-12-21: the «Заливи» section, 3 832 B gzip measured on 4d0618641 —
+// UploadSpace (1 825), MetaConnectPage (1 163), uploads/client (844). All three are dynamic
+// entries (WorkspaceShell.tsx: `uploadSection = recoverableLazy(import('../uploads/UploadSpace'))`),
+// and the section is left out of both warm-ups (the SECTION_PRELOAD idle loop skips 'uploads', and
+// so does the hidden-section queue): an owner's pilot, loaded when its tab is pressed. All of it is
+// 087's own code, so the whole chunk set is counted; margin 168 B. To be cut at the next re-baseline.
+const FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE = 4_000;
+// 092 wave 3 (command palette), 2026-12-21: 9 252 B gzip measured on 4d0618641 — PaletteHost
+// (6 912, palette, shortcut sheet) with its private chunk (2 128) and sheet. A dynamic entry,
+// `paletteChunk = recoverableLazy(import('../palette/PaletteHost'))` (WorkspaceShell.tsx:138), fetched
+// by `paletteChunk.preload()` in the 600 ms idle timer (:632); the first screen does not wait for it
+// (the key registry and the listener stay in the shell, as shared chunks used once). Idle warm-up
+// counts as lazy — orchestrator's decision 21.12. Margin 348 B. To be cut at the next re-baseline.
+const FEATURE_092_PALETTE_WARMUP_ALLOWANCE = 9_600;
+// 088–092 first screen of a space, 2026-12-21. NOT a re-baseline: the 053 base stays. Decided by
+// the budget owner 21.12, mechanism approved by the orchestrator (one allowance, exact number, own
+// commit). The first screen of a space is 84.9 kB smaller than before this work (1 022 364 -> 937 434
+// gzip): the sum grows with new code, the screen does not wait for it. The reference is CI; this
+// machine's Homebrew Node reads about 2.5 kB more, so a local «red by about 1 kB» is not a regression.
+// Make-up (kB gzip, «estimate» = from line counts / BUDGET.md shares, not a module-level measurement):
+//   090 Explorer           ~14.0  estimate: 6.7 wave 1 (menu with submenu, selection panel) + ~12 wave 2
+//                                 (a click selects, keyboard, honest endings), minus 4.7 moved to
+//                                 FEATURE_090_LAZY_ALLOWANCE on 2026-12-21
+//   092 shell               ~6.0  estimate: read cache, history, «not found», key listener
+//   089 Tasks                2.0  estimate: filters and links in the list
+//   088 reinsert             ~1.8 estimate: what stays on the first screen
+//   091 catalogs             ~0.5 estimate: chip state and address
+//   auth 1.8.6               1.2  estimate
+//   dictionaries uk/en      ~4.0  estimate: every key grows them
+//   CSS                     ~3.4  estimate
+//   not attributed          ~7.0  estimate: shared chunks without module maps
+// Shrinks when 090 moves the selection panel and the background menu behind lazy(): move the bytes
+// to a lazy allowance then, do not keep both. To be cut at the next re-baseline.
+// Cut 2026-12-21 (202a18673, 023357330, 98edb8c86, 9bcea28d6): lucide icons into two chunks (64 -> 2
+// files); the `space-core` group (44 small modules of the space's first screen into one chunk); 63
+// dictionary keys nothing referenced; the viewer's header actions back in the static import. Measured
+// at head 023357330 with this allowance at 0, headroom over the old 39 200 of the four soft sums:
+// shared/existing over 053 base 9 597 B; growth from clean 045 base 11 271 B; shared/existing vs
+// recalculated ratchet 11 425 B; total vs ratchet 10 972 B. New number = 39 200 - 9 597 (smallest)
+// + 3 000 (local Node reads 1.3-2.5 kB more than CI; builds of one commit differ by up to 600 B),
+// rounded up to 100 = 32 700.
+// Cut again 2026-12-21 (afternoon), after 9ef75149f (app-entry and space-small groups), bb1e412af
+// (the «Process» window lazy) and the commit that adds team/explorer/compressPlan and
+// team/library/LibraryProcessingProvider to space-small. Measured with this allowance at 0 (the
+// other allowances unchanged): the tightest sum, shared/existing over the 053 base, is over its
+// ceiling by 10 688 B at f981f3d4c and by 11 618 B at 9e8c31577, the head this is pushed on (the
+// 16:00 pushes of 21.12 — the doors between the two settings, the referral row, the guides' row —
+// added 930 B; the other three sums there: 9 944, 9 790, 9 967). New number = 11 618 + 3 000
+// (local Node reads 1.3-2.5 kB more than CI; builds of one commit differ by up to 600 B), rounded
+// up to 100 = 14 700; the local headroom of the tightest sum is 3 082 B. To be cut at the next
+// re-baseline.
+const FEATURE_088_092_FIRST_SCREEN_ALLOWANCE = 14_700;
+// 090 wave 3 (ff463f8ec), 2026-12-21: the Explorer's selection panel and the menu of the empty
+// place left the first screen — ExplorerSelection 3 924 B (fetched at the first pointerdown or
+// keydown in the Explorer) and ExplorerBackgroundMenu 842 B (at the first contextmenu or hover),
+// measured by their author, gzip. The same bytes, moved here from the first-screen allowance
+// above (43 900 -> 39 200), as its note asked: lazy bytes under a lazy name, not kept twice.
+const FEATURE_090_LAZY_ALLOWANCE = 4_800;
+// 094 (the knowledge guide: pins, popover, the atlas), 2026-12-21. Measured by its author with a
+// sourcemap attribution, gzip (d30fe32ec, +18.9 kB in all):
+//   lazy, ~14.3 kB — fetched after the idle read of the person's guide state and only when
+//     there is something to show, or by an action: core 4 561, KnowledgeLayer 2 699 + css 852,
+//     KnowledgeSurface (popover, atlas, player) 3 407 + css 1 077, mark css 464, AdminPage
+//     +1 248 (the video panel, admins only)
+//   not lazy, ~4.6 kB — KnowledgeBoot in ProtectedSoty 267 + knowledge-read 355, Modal's
+//     `knowledgePlace` 147, admin table css 75; dictionaries uk 1 731 + en 1 595, keys 392
+// The boot decides whether the lazy guide is fetched, so it cannot be lazy; the dictionaries as
+// for 093 above. The same rule the orchestrator approved for 093 on 2026-12-21.
+const FEATURE_094_LAZY_ALLOWANCE = 14_400;
+const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 4_600;
+// 098 (the header's update button, its window and reminders), 2026-12-23. An owner-approved
+// feature; the allowance is the orchestrator's decision of the same day: what CI measured and at
+// most 300 B over. Two builds of one job on GitHub's Linux runner, gzip, the line with the catalogs'
+// and the recovery's work of the same day, without this branch and with it, measured twice: +13 632 B
+// and +13 933 B in all (a build's own hashes move it), all of it lazy — UpdateEngine 7 075 + css 702, fetched only with the `updateButton` flag on; the
+// words of the button, the window and the administrator's card in a chunk of their own; AdminPage
+// +385; and ReleaseUpdateNotice 3 326 + css 276, the old notices, which left the first screen. The
+// first screen itself (the static closure of a space's route) is 2 903 B smaller, 705 756 ->
+// 702 853. When the old notices are removed, their weight (3 602 B) is subtracted here. Margin 167 B
+// over the worse of the two.
+const FEATURE_098_LAZY_ALLOWANCE = 14_100;
+// 093 (marketing polish: the open pages, tariffs, install, referral), 2026-12-21. Measured by its
+// author, two builds in a row in one tree, gzip (line 41d1d4533 -> b3f43a341, +21 732 B in all;
+// the table is fleur/marketing-polish/briefs/BUDGET-093.md):
+//   lazy, 12 679 B — fetched by a guest on /, /pricing, /install, by an admin, or on /account:
+//     PublicShell.css 2 028, PublicHomePage 1 313, InstallPage 1 036, PricingPage 351, tariff
+//     cards ~2 060, AdminPage +2 477, ReferralSection 1 178, WindowsInstallSteps 347, unnamed
+//     shared chunks outside the space's closure ~1 890
+//   not lazy, 9 053 B — the static closure of a space's route (entry + ProtectedSoty + TeamSpace
+//     + WorkspaceShell, JS and CSS) +4 314: the «I have a code» row, Google hints only in Drive
+//     spaces, the install window; dictionaries locale-uk +2 147, locale-en +1 703, keys +889
+//     (texts were cut once: four duplicates folded into shared keys; about two thirds of the
+//     dictionaries' growth is text only a guest reads)
+// The dictionaries cannot be lazy by page in this wave (fleur/space-polish/NEXT.md, «lazy
+// dictionaries by page»); the orchestrator approved a first-screen allowance of at most 10 kB for
+// the exact number after the cut (2026-12-21). To be cut when the dictionaries are split.
+const FEATURE_093_LAZY_ALLOWANCE = 12_800;
+const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
+
+// 099 «payments in the product» (2026-12-23), behind a switch on the server that is off. Two builds
+// of one job on GitHub's Linux runner, gzip, the line 4a45eb2c1 without this branch and with it:
+// 1 886 311 -> 1 909 215, +22 904 B in all.
+//   lazy, 18 346 B: BillingPage 6 557 and the plan chooser 3 827 + css 1 378, fetched at /billing and,
+//     while paying is open, on the public price page; the parsers of the server's replies 2 050;
+//     dictionaries locale-uk +1 148, locale-en +940, keys +592; the public pages +1 299; the helpers'
+//     seats in the invitation window +554
+//   not lazy, 4 558 B (the static closure of a space's route, 721 478 -> 726 036): the «I have a code»
+//     row in a chunk of its own 1 133, the price list and its arithmetic 1 126, the address of a
+//     payment screen 781, the switch itself 619, the rest is chunks cut anew. The parsers left the first
+//     screen (it was +5 909 with them).
+// Measured again after three reviews (2026-12-24, the line 8acde6c73 -> a273b8cd4): lazy 19 199 B,
+// first screen 4 696 B. The orchestrator took both as the new allowances.
+const FEATURE_099_LAZY_ALLOWANCE = 19_200;
+const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
+// «Landings in the Studio», 2026-12-24: weighed with 099 as one line, two release builds of one job on
+// GitHub's Linux runner, gzip: 964201df6 -> 23f1c5b35, total 2 004 366 -> 2 030 415 B. Payments fit
+// what they were allowed; the landings' own 2.8 KB, fetched with the Studio and the editor, had no
+// allowance and is 2 090 B over the total and 1 858 B over the shared code. The orchestrator allowed
+// it on 2026-12-24 for the lazy part only: what is over and up to 384 B for a build's own spread.
+// The first screen got no new room: 734 174 B, inside what it had.
+const FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE = 2_470;
+// Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
+// line (8b3dd626e -> 7808e6035), gzip:
+//   lazy, fetched only when the theme is on and the date is inside its window:
+//     HolidayLayer 587 + holiday-winter.css 2 008 = 2 595 B (the hat and the snow, SVG masks inline)
+//   not lazy, about 0.85 kB:
+//     ProtectedSoty ~370 (the calendar check and the lazy wrapper; moved out of the entry chunk,
+//     which stays at 7 760), index.css +152 (theme tokens), AccountPage and dictionaries ~300
+//     (the switch and its two words)
+// The check cannot be lazy: it decides whether the lazy layer is fetched at all. Approved by the
+// orchestrator on 2026-12-21 ("a small allowance for what is left once it is out of the entry").
+// Second round the same day (812276a1a, asked by the owner through the orchestrator): caps of
+// three shapes, icicles and a garland on the space header, holly on the banner (removed 2026-12-23), snow in two
+// layers. All of it is in the lazy stylesheet: holiday-winter.css 2 008 -> 4 053 B, so the lazy
+// part is 587 + 4 053 = 4 640 B (was 2 595). Not lazy: only the new --holiday-* tokens, which
+// must live in tokens.css — index.css 14 338 -> 14 566 B, +228 B. The entry chunk is unchanged.
+const FEATURE_HOLIDAY_LAZY_ALLOWANCE = 4_800;
+const FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE = 1_150;
+// ui-stability (the owner's thirteen notes on jumps and flicker), 2026-12-23. MEASURED in CI, two
+// builds side by side, gzip: line 83f598bef against 82903cf15, which holds it, shared/existing
+// 1 740 130 -> 1 742 851 = +2 721 B. Make-up:
+//   first screen, +1 601 B: the dissolve of a language or holiday change and the rules of what may
+//     be copied (`repaint`, `auto-crossfade`) with the files they left (+900), the quick launch
+//     over a task in the shell and the picker's compact rows (+363), the raised layer of a window
+//     opened from a window and the tick of a select (+215), index.css (+186), the rest -63
+//   not on the first screen, +1 120 B: not attributed file by file; the windows changed there are
+//     «Replace inserts» with its pair of players and the task editor
+// Cut before asking, from +83 946: the quick launch goes through LaunchSpace, so launch code has
+// one way in again and stays in the launch graph; who opens it is a module apart; the small files
+// this work had split off are back in `app-entry` and `space-small`. Allowed by the orchestrator on
+// 2026-12-23: the measured number and at most 300 B. To be cut at the next re-baseline.
+const FEATURE_UI_STABILITY_SHARED_ALLOWANCE = 3_000;
+// link-drops (a dropped link between the page, Soty and the server no longer fails live work in
+// the queues, the tools and the export), 2026-12-23. MEASURED in CI, two builds side by side, gzip:
+// line 473dbccc6 against the merge bb76ec480, shared/existing 1 744 979 -> 1 749 676 = +4 697 B
+// (+4 689 B on the line before it). Make-up:
+//   first screen, +3 511 B: space-small +3 039 (`over-link`, `link-loss`, `agent-run`,
+//     `queueFailure` and the space's queues that wait a drop out), App +224, the entry +187
+//   not on the first screen, +1 186 B: the tools' pages, the inserts and the export; not
+//     attributed file by file
+// Cut before asking, from +5 980: the four small modules went into `space-small`, which also ended
+// two import circles between chunks. The rest is the recovery itself: the queues live on the first
+// screen, so what keeps them alive does too. Allowed by the orchestrator on 2026-12-23: the
+// measured number and 303 B for a build's own spread. The line's own 274 B over the 053 base at
+// 473dbccc6 are not covered here. To be cut at the next re-baseline.
+//
+// The second part, the same day. MEASURED in CI, two builds side by side, gzip: line 7261a0450
+// against the merge 4a8a0fff0, shared/existing 1 760 150 -> 1 762 740 = +2 590 B, of it
+// space-small +1 789 and space-reads +305: a file Soty dropped is made once more and exactly once,
+// the queue says what it waits for and waits an update of Soty out, a task or a launch whose answer
+// was lost is not made twice, and files the computer would not give are named. The texts were cut
+// first. Both parts: 4 697 + 2 590 = 7 287 B. Allowed by the orchestrator on 2026-12-23: that and
+// 384 B for a build's own spread.
+const FEATURE_LINK_DROPS_SHARED_ALLOWANCE = 7_671;
+// «Close links» (a file, a folder with all in it, a selection) and public links without metadata,
+// 2026-12-24. MEASURED on one Mac, two builds side by side, gzip: base 6e5c05905 against acf68f013,
+// all assets 1 887 880 -> 1 894 406 = +6 526 B. Make-up:
+//   lazy, fetched by an action: the window with its own words 2 779
+//   with a space (the static closure of space-small, 542 751 -> 545 370 = +2 619): the marks of
+//     open links 990, the cleaner of files +830 (it was there before; memory and time no longer
+//     grow with the samples of a file, a safety fix), `space-share-clean` 246 (which files have no
+//     link), the action, its reasons and its request about 550
+//   the rest is spread over lazy pages; `link-analytics` 630 became a chunk of its own, 243 of it
+//     left AddToTask
+//   the site's entry +248
+// Allowed by the orchestrator on 2026-12-24: 6 900. Cut the same day, over the line 6d38d915d, to
+// what is over the limit without it, 6 208 B, and 392 B for a build's own spread. To be cut at the
+// next re-baseline.
+// Measured again on the merge with space-delete and catalogs-tail (8df208ff2): total 2 000 466 B,
+// 38 B over the ratchet. Raised by 100: space-delete's own allowance grew by 247 beneath it.
+const FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE = 6_700;
+// 097, the landing editor, which only a build with VITE_LANDING_EDITOR=on carries. A build without
+// it has no chunk of the editor (about 33 KB, lazy), but every page still downloads its tool entry
+// and its words in the dictionaries. Measured in CI, two builds side by side, gzip: line
+// dbd553de6 against e3be83a4c, shared/existing 1 748 644 -> 1 751 437 = +2 793 B. Turning the
+// editor on in production will need the page's own allowance.
+// +400 B on 2026-12-24 for the editor's own scrolling, allowed by the orchestrator (t10k).
+const FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE = 3_400;
+// The side panel beside a list (files first), 2026-12-23: a build switch, on in the beta only.
+// MEASURED in CI, two builds side by side, gzip, without the switch: 373db0935 against 8aedc82d5,
+// shared/existing 1 751 135 -> 1 752 033 = +898 B: what the explorer's one pane and the splitter's
+// double click cost where the panel itself is not carried. Cut before asking, from +2 451: the
+// sheet, the width and the room hooks and three strings leave a build without the panel. The
+// orchestrator allowed up to 2 500 on 2026-12-23; this takes the measured number and 302 B for a
+// build's own spread. Turning the panel on in production will need its own number.
+// The same day launches, tasks and the quiet space ground joined it. MEASURED in CI the same way:
+// c5ac1d2fb on line 8e46b19de read 686 398 B over the 053 base against 686 305 B allowed = +93 B
+// past the 1 200, after cuts from +1 056 B: styles and branches of the panel left this build. What
+// stays keeps words typed in a task, a note or a launch, which a build without the panel lost too.
+// So 1 293 B and the 384 B the orchestrator set for a build's spread, within the same 2 500; the
+// total ratchet is not raised.
+const FEATURE_SIDE_PANEL_SHARED_ALLOWANCE = 1_677;
+// side-panel-important, 2026-12-24: words not yet saved outlive a reload, a teammate's text is never
+// written over unasked, two open editors of one note show one text, and a launch that was not read
+// or copied can be closed. No new dependency.
+// MEASURED in CI, gzip: 2870e3c47 against line 6e825a394, total 1 987 023 -> 1 987 976 = +953 B,
+// shared/existing +775 B, first screen -13 B; 293 B over the 053 ratchet for shared code and 586 B
+// over the total. The orchestrator (t10k) allowed up to 350 B and 800 B on 2026-12-24, a build's
+// own spread included: 350 B here and 750 B in the total. To be cut at the next re-baseline.
+const FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE = 350;
+const FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE = 400;
+// inserts-undo, 2026-12-24: «Back as it was» for replaced inserts, «Cancel» for a swapped video, a
+// price before every paid press, and a stop that is a stop. No new dependency.
+// MEASURED in CI, gzip: 20e911ddc against line 5da160189, two builds side by side, total
+// 1 987 870 -> 1 991 058 = +3 188 B, first screen +82 B. The tightest of the four sums, shared code
+// over the 053 base, is over by 3 045 B; this is that and the 384 B of a build's own spread. The
+// orchestrator (t10k) allowed 3 450 B on 2026-12-24.
+// MEASURED again with the line in it, after the button's reason and its steady place: 92c54cbf0
+// against line 9739f14ca, total 1 992 060 -> 1 995 774 = +3 714 B, first screen +131 B; only the
+// total was over, by 49 B. t10k allowed that and up to 150 B for a build's own spread: 3 650 B. To
+// be cut at the next re-baseline.
+const FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE = 3_650;
+// The free tools as one bench (tabs, one batch bar, files dropped anywhere on the window, the 2FA
+// line on the home page), 2026-12-23. MEASURED in CI, two builds side by side, gzip: line 9d3b81583
+// against 2397ec419, which holds that line and stage A of the side panel. The tightest of the four
+// sums, over the 053 base: 685 752 B against 672 045 B = 13 707 B over. The same web code built
+// again (9f542dcc8, only tests differ) read 13 874 B: the commit's SHA is in 223 files, so a build
+// is not repeatable to the byte. The number here is the larger reading and 384 B for that spread.
+//   shared/existing 1 751 220 -> 1 767 617 = +16 397 B, stage A of the side panel included
+//   first screen 709 214 -> 722 955 = +13 741 B: ProtectedSoty +3 914 (the 2FA line and the deck of
+//     tabs), PageDrop +3 719 and its sheet +2 293, tool-bench +3 450, two-factor-code +2 558,
+//     first-leaves +1 407, space-small +1 247; index.css gives back 5 146
+//   not on the first screen: the reader of a QR picture, 4.6 kB, lazy
+// Cut before asking, from 14 828 over: the styles and words of the old file cards, small chunks
+// joined. Allowed by the orchestrator on 2026-12-23. To be cut at the next re-baseline.
+const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
+// The start page (the accepted page a guest sees), 2026-12-23. Two builds of one job on GitHub's
+// Linux runner, gzip, the line b8f56b69d without this branch and with it: +37 589 B in all.
+//   lazy, ~36.9 kB — fetched only when its block comes on screen: SpaceScenes 10 341 + css 4 953,
+//     Showcase 8 517 + css 2 947, what the two share 2 662; and the public pages' own files, which
+//     a signed-in person does not open: PublicHomePage +5 547 + css 2 737, PricingPage +2 188,
+//     PublicFaq -1 866, the shell's css -544; the rest is code moving between shared files
+//   first screen, +675 B
+// The orchestrator's rule for this page: the worst measure plus 384 B, and never over 38 400.
+// With the review's fixes, the product's words and two more buttons the same job measured +37 989 B
+// (bac877f7b against line 4a8a0fff0, first screen +736 B). The number was not raised with it: the
+// 16 B over are held by the line's own room under the ceiling.
+const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
+// "What's new" (whats-new/): six live scenes after an update, off until a build turns them on.
+// Measured in Linux CI (run 51458418780), two builds on each side, on the line with the start page:
+// shared 1,810,407 -> 1,838,387 = +27,980. The first screen pays 462 B of it:
+// the lazy seam, the menu's row, the press that waits and the watcher's "does the page hold work".
+// The other 27,518 B come only when the news open, a scene at a time, none over 5 KB.
+// 384 B over the measure is the room for a compiler's or a neighbour's shift.
+const FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE = 462 + 384;
+const FEATURE_WHATS_NEW_LAZY_ALLOWANCE = 27_518;
+// Studio limits (a long video is exported, one variation more is not a new montage), 2026-12-24.
+// MEASURED in CI (run 51470196545), five builds on each side, gzip: the candidate 596210500 without
+// this branch and with it, shared/existing 1 839 082 -> 1 842 705 = +3 623 B, launches unchanged.
+// Nearly all of it is lazy, in the studio; the frame's move (frame-move.ts) was then taken off the
+// first screen. Allowed by the orchestrator (t10k) on 2026-12-24: the measure and up to 384 B for
+// a build's own spread, 5 000 at most, 300 B of it on the first screen.
+const FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE = 4_000;
+// The header's right side as one pill that flows between its states (StatusPill, pill-morph).
+// MEASURED in CI, two builds side by side, gzip: d047a089b against line 4a45eb2c1, total
+// 1 886 311 -> 1 887 627 = +1 316 B, shared/existing 1 768 615 -> 1 769 976 = +1 361 B. Cut before
+// asking: the update's code no longer pulls the pill's shell with it, and the space's mid-size
+// chunk stays off the screen before sign-in. The orchestrator allowed 1 700 B on 2026-12-23, the
+// measured total and 384 B for a build's own spread.
+const FEATURE_HEADER_STATUS_SHARED_ALLOWANCE = 1_700;
+// launches-fix, 2026-12-24: edits made by hand are shown and carried over an update of the Launch, a
+// restore says what it will change, creatives outlive the window they were dropped into and are
+// written once the server answers, and the end of a re-stitched video is the one that was chosen.
+// MEASURED in CI, gzip: 345c0e7a9 against line 596210500, the exclusive Launch graph
+// 99 464 -> 103 596 = +4 132 B, shared/existing 1 839 119 -> 1 840 294 = +1 175 B (its words, the
+// API it calls, the toast that stays), total 1 956 835 -> 1 962 142 = +5 307 B. Allowed by the
+// orchestrator on 2026-12-24: what is measured and up to 384 B for a build's own spread, no more
+// than 4 200 B in the Launch graph and 1 700 B outside it. To be cut at the next re-baseline.
+// Its second part (both people's notes stay) MEASURED in CI, gzip, on the side panel's 5da160189: two
+// builds of 9ba603a53 gave shared/existing 1 861 206 and 1 861 259 B against 1 861 240 B, total
+// 1 988 093 and 1 988 161 B against 1 988 140 B, 19 and 21 B over. The orchestrator (t10k) allowed on
+// 2026-12-24 what is over and up to 150 B for a build's own spread: 165 B, in both sums at once.
+const FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE = 4_200;
+const FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE = 1_550 + 165;
+// The space's pictures screen and its upload window (images-ui): the shared drop zone, the chosen
+// pictures shown before they are sent, progress and a partial result, and a chosen set that waits
+// while the window is closed. No new dependency.
+// MEASURED in CI, gzip: 6faca0565 against line 0a8a53e04, total 1 890 546 -> 1 894 698 = +4 152 B;
+// first screen +284 B (PageDrop, icons), the rest in the lazy pictures window. The orchestrator
+// allowed 4 300 B on 2026-12-24, the measured total and a build's own spread.
+const FEATURE_IMAGES_UI = 4_300;
+// One delete window for every way a catalog can be deleted: it names the catalogs that go along,
+// and the trash keeps them for seven days. No new dependency.
+// MEASURED in CI, two builds side by side, gzip. The feature: b3329d7a1 against line ce523af87,
+// total 1 964 526 -> 1 969 690 = +5 164 B, first screen +2 162 B. Then the window, the names, the
+// trash's styles and the storage list became lazy: aa79f4973 against line 01e688d9e, first screen
+// 732 315 -> 730 982 = -1 333 B, total 1 984 627 -> 1 987 136 = +2 509 B (small files compress
+// worse). 4 946 B of the two is over the ratchet; this is that and a build's own spread. The
+// orchestrator (t10k) allowed up to 5 450 B on 2026-12-24: the first screen before the sum. To be
+// cut at the next re-baseline.
+const FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE = 5_200;
+// catalogs-bulk, 2026-12-24: the quick launch's table and a bulk change of the catalogs outlive a
+// closed window, a reload, a lost answer and a space that was not paid for. No new dependency.
+// MEASURED in CI, gzip: 47773445d against f2554847e, total 1 974 865 -> 1 984 577 = +9 712 B, the
+// exclusive Launch graph 104 185 -> 108 005 = +3 820 B, the rest +5 892 B: nearly all of it lazy,
+// in the catalogs window; first screen +255 B. Allowed by the orchestrator (t10k) on 2026-12-24:
+// the measure and up to 384 B for a build's own spread, 10 100 B at most.
+const FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE = 4_000;
+const FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE = 6_090;
+// small-gaps, 2026-12-24: invitations on the paused screen, typed input kept through a change of
+// rights, one state per catalog row, the news at once or not at all. No new dependency.
+// MEASURED in CI, gzip: 14ca89d77 against 01e688d9e, total 1 984 627 -> 1 986 402 = +1 775 B,
+// first screen +404 B. Measured again after the merge with the line (79819f13c against 6d38d915d):
+// total 1 988 194 -> 1 989 847 = +1 653 B, shared +1 621 B, first screen +451 B; the line had 111 B
+// left, so this needs 1 542 B and a build's own spread of up to 384 B (the orchestrator's rule).
+const FEATURE_SMALL_GAPS = 1_900;
+// catalogs-tail, 2026-12-24: a canceled quick table remembers the rows already sent, an unkept
+// draft is said, and what waits for payment goes on by itself. No new dependency.
+// MEASURED in CI, gzip: 7609eaad1 against small-gaps (4b14f2ede): exclusive Launch graph
+// 108 310 -> 110 229 = +1 919 B, shared +462 B, total +2 381 B. Against the ratchets: the Launch
+// graph is 1 599 B over at the tighter of its two, the total 1 873 B; margins within the
+// orchestrator's rule (150 B, 384 B where shared code is).
+const FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE = 1_740;
+const FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE = 330;
+// space-delete, 2026-12-24: the spaces deleted within the last seven days and "bring back" under the
+// lobby, the showcase and the wizard; a space that came back with no plan says so. No new dependency.
+// MEASURED in CI, gzip: de74ef500 against 6d38d915d, total 1 988 194 -> 1 989 694 = +1 500 B, first
+// screen +1 258 B; over the ratchets by 1 403 B of shared code and 1 389 B of the total. The
+// orchestrator (t10k) allowed up to 1 850 B on 2026-12-24: here what is over and 150 B for a build's
+// own spread. The window fetched on demand was weighed too: -184 B on the first screen, +1 486 B in all.
+// Merged after catalogs-tail: total 1 993 891 B on 5ce5c26ef, 63 B over, where the same web read
+// 1 993 813 on 689538a4b: a build's own spread. Raised to 1 800, under the 1 850 allowed.
+const FEATURE_SPACE_DELETE = 1_800;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -283,7 +764,58 @@ describeRequiring(
 
     it('preserves ratchets with the explicit bounded 045 allocation and complete route graphs', () => {
       const measured = measure();
-      const ceiling = Math.round(baseline.total_gzip_bytes * (1 + TOLERANCE_PERCENT / 100));
+      const ceiling =
+        Math.round(baseline.total_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
+        FEATURE_087_SHARED_ALLOWANCE +
+        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+        FEATURE_088_LAZY_SHARED_ALLOWANCE +
+        FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+        FEATURE_091_LAZY_SHARED_ALLOWANCE +
+        FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+        FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+        FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+        FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+        FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
+        FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+        FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
+        FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+        FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
+        FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+        FEATURE_IMAGES_UI +
+        FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
+        FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
+        FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+        FEATURE_SPACE_DELETE +
+        FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_094_LAZY_ALLOWANCE +
+        FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_098_LAZY_ALLOWANCE +
+        FEATURE_093_LAZY_ALLOWANCE +
+        FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_099_LAZY_ALLOWANCE +
+        FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+        FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
+        // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
+        // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
+        // 1 815 085 B (Windows) against 1 813 555 B on 692660575, 1 410-1 530 B over.
+        FEATURE_091_LAUNCH_ALLOWANCE +
+        // And what 096 was allowed in the Launch graph, for the same reason.
+        FEATURE_096_LAUNCH_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
+        FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+        FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_TOTAL_ALLOWANCE;
       const manifest: unknown = JSON.parse(readFileSync(MANIFEST, 'utf8'));
       const accounts = exclusiveLazyRouteAssets(manifest, ACCOUNT_ROUTE);
       const launches = exclusiveLazyRouteAssets(manifest, LAUNCH_ROUTE);
@@ -328,17 +860,32 @@ describeRequiring(
       expect(accounts.files.filter(file => launches.files.includes(file))).toEqual([]);
       expect(measured.lazyLaunchChunks).toBe(1);
       expect(measured.lazyLaunch).toBe(sizeOf(launches.rootFile));
-      expect(measured.lazyLaunch).toBeLessThanOrEqual(LAUNCH_ROOT_CEILING);
-      expect(launchBytes).toBeLessThanOrEqual(
-        LAUNCH_EXCLUSIVE_CEILING +
-          FEATURE_053_LAUNCH_ALLOWANCE +
-          RELEASE_159_LAUNCH_ALLOWANCE +
-          RELEASE_162_LAUNCH_ALLOWANCE +
-          RELEASE_181_LAUNCH_ALLOWANCE +
-          PERF_LAUNCH_UX_ALLOWANCE +
-          BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
-          RELEASE_182_LAUNCH_ALLOWANCE
-      );
+      // Soft from here on: one run names every sum that is over, not only the first one.
+      expect
+        .soft(
+          measured.lazyLaunch,
+          `Launch root chunk ${measured.lazyLaunch}B over ${LAUNCH_ROOT_CEILING}B`
+        )
+        .toBeLessThanOrEqual(LAUNCH_ROOT_CEILING);
+      expect
+        .soft(launchBytes, `Launch exclusive graph ${launchBytes}B`)
+        .toBeLessThanOrEqual(
+          LAUNCH_EXCLUSIVE_CEILING +
+            FEATURE_053_LAUNCH_ALLOWANCE +
+            RELEASE_159_LAUNCH_ALLOWANCE +
+            RELEASE_162_LAUNCH_ALLOWANCE +
+            RELEASE_181_LAUNCH_ALLOWANCE +
+            PERF_LAUNCH_UX_ALLOWANCE +
+            BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
+            RELEASE_182_LAUNCH_ALLOWANCE +
+            FEATURE_087_LAUNCH_ALLOWANCE +
+            FEATURE_089_LAUNCH_ALLOWANCE +
+            FEATURE_091_LAUNCH_ALLOWANCE +
+            FEATURE_096_LAUNCH_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
+        );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
         baseline: {
@@ -352,32 +899,87 @@ describeRequiring(
       expect(feature053.baseline.launch_exclusive_gzip).toBe(54_291);
       expect(feature053.baseline.shared_existing_gzip).toBe(1_081_860);
       expect(feature053.baseline.lockfile_sha256).toBe(feature053.feature.lockfile_sha256);
-      expect(
-        Math.max(0, launchBytes - feature053.baseline.launch_exclusive_gzip)
-      ).toBeLessThanOrEqual(
-        FEATURE_053_LAUNCH_INCREMENT_CEILING +
-          RELEASE_159_LAUNCH_ALLOWANCE +
-          RELEASE_162_LAUNCH_ALLOWANCE +
-          RELEASE_181_LAUNCH_ALLOWANCE +
-          PERF_LAUNCH_UX_ALLOWANCE +
-          BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
-          RELEASE_182_LAUNCH_ALLOWANCE
-      );
-      expect(
-        Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip)
-      ).toBeLessThanOrEqual(
-        FEATURE_053_SHARED_ALLOWANCE +
-          RELEASE_159_SHARED_ALLOWANCE +
-          RELEASE_162_SHARED_ALLOWANCE +
-          RELEASE_070_SHARED_ALLOWANCE +
-          RELEASE_163_SHARED_ALLOWANCE +
-          RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
-          RELEASE_181_SHARED_ALLOWANCE +
-          BASE_A4CDEAF8_SHARED_ALLOWANCE +
-          PERF_LAUNCH_UX_SHARED_ALLOWANCE +
-          RELEASE_182_SHARED_ALLOWANCE +
-          MATERIAL_TAGS_SHARED_ALLOWANCE
-      );
+      expect
+        .soft(
+          Math.max(0, launchBytes - feature053.baseline.launch_exclusive_gzip),
+          `Launch graph ${launchBytes}B over the 053 base ${feature053.baseline.launch_exclusive_gzip}B`
+        )
+        .toBeLessThanOrEqual(
+          FEATURE_053_LAUNCH_INCREMENT_CEILING +
+            RELEASE_159_LAUNCH_ALLOWANCE +
+            RELEASE_162_LAUNCH_ALLOWANCE +
+            RELEASE_181_LAUNCH_ALLOWANCE +
+            PERF_LAUNCH_UX_ALLOWANCE +
+            BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
+            RELEASE_182_LAUNCH_ALLOWANCE +
+            FEATURE_087_LAUNCH_ALLOWANCE +
+            FEATURE_089_LAUNCH_ALLOWANCE +
+            FEATURE_091_LAUNCH_ALLOWANCE +
+            FEATURE_096_LAUNCH_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_BULK_LAUNCH_ALLOWANCE +
+            FEATURE_CATALOGS_TAIL_LAUNCH_ALLOWANCE
+        );
+      expect
+        .soft(
+          Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip),
+          `shared/existing ${existingBytes}B over the 053 base ${feature053.baseline.shared_existing_gzip}B`
+        )
+        .toBeLessThanOrEqual(
+          FEATURE_053_SHARED_ALLOWANCE +
+            RELEASE_159_SHARED_ALLOWANCE +
+            RELEASE_162_SHARED_ALLOWANCE +
+            RELEASE_070_SHARED_ALLOWANCE +
+            RELEASE_163_SHARED_ALLOWANCE +
+            RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
+            RELEASE_181_SHARED_ALLOWANCE +
+            BASE_A4CDEAF8_SHARED_ALLOWANCE +
+            PERF_LAUNCH_UX_SHARED_ALLOWANCE +
+            RELEASE_182_SHARED_ALLOWANCE +
+            MATERIAL_TAGS_SHARED_ALLOWANCE +
+            RELEASE_186_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_SHARED_ALLOWANCE +
+            FEATURE_087_SHARED_ALLOWANCE +
+            FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+            FEATURE_088_LAZY_SHARED_ALLOWANCE +
+            FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+            FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+            FEATURE_091_LAZY_SHARED_ALLOWANCE +
+            FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+            FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+            FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+            FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+            FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
+            FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
+            FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+            FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
+            FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+            FEATURE_IMAGES_UI +
+            FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
+            FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
+            FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+            FEATURE_SPACE_DELETE +
+            FEATURE_090_LAZY_ALLOWANCE +
+            FEATURE_094_LAZY_ALLOWANCE +
+            FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_098_LAZY_ALLOWANCE +
+            FEATURE_093_LAZY_ALLOWANCE +
+            FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_099_LAZY_ALLOWANCE +
+            FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+            FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
+        );
       if (
         typeof manifest !== 'object' ||
         !manifest ||
@@ -389,43 +991,133 @@ describeRequiring(
       expect(manifest[LAUNCH_ROUTE]).toMatchObject({
         dynamicImports: expect.arrayContaining([BATCH_ROUTE])
       });
-      expect(accountBytes).toBeLessThanOrEqual(ACCOUNTS_EXCLUSIVE_CEILING);
-      expect(accountsIncrement).toBeLessThanOrEqual(ACCOUNTS_INCREMENTAL_ALLOWANCE);
+      expect
+        .soft(accountBytes, `Accounts exclusive graph ${accountBytes}B`)
+        .toBeLessThanOrEqual(ACCOUNTS_EXCLUSIVE_CEILING);
+      expect
+        .soft(accountsIncrement, `Accounts increment ${accountsIncrement}B`)
+        .toBeLessThanOrEqual(ACCOUNTS_INCREMENTAL_ALLOWANCE);
       const feature045Increment = Math.max(
         0,
         existingBytes - feature045.base_oxc.shared_existing_gzip
       );
-      expect(
-        feature045Increment,
-        `shared/existing growth from clean 045 base: ${feature045Increment}B; 1.3.0 relative cap ${RELEASE_130_SHARED_GROWTH_CEILING}B plus 053 ${FEATURE_053_SHARED_ALLOWANCE}B`
-      ).toBeLessThanOrEqual(
-        RELEASE_130_SHARED_GROWTH_CEILING +
-          FEATURE_053_SHARED_ALLOWANCE +
-          RELEASE_159_SHARED_ALLOWANCE +
-          RELEASE_162_SHARED_ALLOWANCE +
-          RELEASE_070_SHARED_ALLOWANCE +
-          RELEASE_163_SHARED_ALLOWANCE +
-          RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
-          RELEASE_181_SHARED_ALLOWANCE +
-          BASE_A4CDEAF8_SHARED_ALLOWANCE +
-          PERF_LAUNCH_UX_SHARED_ALLOWANCE +
-          RELEASE_182_SHARED_ALLOWANCE +
-          MATERIAL_TAGS_SHARED_ALLOWANCE
-      );
+      expect
+        .soft(
+          feature045Increment,
+          `shared/existing growth from clean 045 base: ${feature045Increment}B; 1.3.0 relative cap ${RELEASE_130_SHARED_GROWTH_CEILING}B plus 053 ${FEATURE_053_SHARED_ALLOWANCE}B`
+        )
+        .toBeLessThanOrEqual(
+          RELEASE_130_SHARED_GROWTH_CEILING +
+            FEATURE_053_SHARED_ALLOWANCE +
+            RELEASE_159_SHARED_ALLOWANCE +
+            RELEASE_162_SHARED_ALLOWANCE +
+            RELEASE_070_SHARED_ALLOWANCE +
+            RELEASE_163_SHARED_ALLOWANCE +
+            RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
+            RELEASE_181_SHARED_ALLOWANCE +
+            BASE_A4CDEAF8_SHARED_ALLOWANCE +
+            PERF_LAUNCH_UX_SHARED_ALLOWANCE +
+            RELEASE_182_SHARED_ALLOWANCE +
+            MATERIAL_TAGS_SHARED_ALLOWANCE +
+            RELEASE_186_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_SHARED_ALLOWANCE +
+            FEATURE_087_SHARED_ALLOWANCE +
+            FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+            FEATURE_088_LAZY_SHARED_ALLOWANCE +
+            FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+            FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+            FEATURE_091_LAZY_SHARED_ALLOWANCE +
+            FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+            FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+            FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+            FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+            FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+            FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
+            FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+            FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+            FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
+            FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+            FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+            FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
+            FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+            FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+            FEATURE_IMAGES_UI +
+            FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
+            FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+            FEATURE_SMALL_GAPS +
+            FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+            FEATURE_SPACE_DELETE +
+            FEATURE_090_LAZY_ALLOWANCE +
+            FEATURE_094_LAZY_ALLOWANCE +
+            FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_098_LAZY_ALLOWANCE +
+            FEATURE_093_LAZY_ALLOWANCE +
+            FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_099_LAZY_ALLOWANCE +
+            FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+            FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
+        );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
       // 045- and 053-relative checks above, and this ratchet on what was measured then.
-      const existingCeiling = Math.round(
-        baseline.existing_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)
-      );
-      expect(
-        existingBytes,
-        `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
-      ).toBeLessThanOrEqual(existingCeiling);
-      expect(
-        measured.total,
-        `total ${measured.total}B over the ratchet ${ceiling}B`
-      ).toBeLessThanOrEqual(ceiling);
+      // 087 adds its allowance here as well: a baseline recorded anew would loosen both
+      // ratchets by 143 kB, twice what the Studio needs.
+      const existingCeiling =
+        Math.round(baseline.existing_gzip_bytes * (1 + TOLERANCE_PERCENT / 100)) +
+        FEATURE_087_SHARED_ALLOWANCE +
+        FEATURE_086_TAIL_MEDIA_SHARED_ALLOWANCE +
+        FEATURE_088_LAZY_SHARED_ALLOWANCE +
+        FEATURE_086_ADMIN_LAZY_SHARED_ALLOWANCE +
+        FEATURE_WARMUP_LAZY_SHARED_ALLOWANCE +
+        FEATURE_091_LAZY_SHARED_ALLOWANCE +
+        FEATURE_087_UPLOADS_LAZY_SHARED_ALLOWANCE +
+        FEATURE_092_PALETTE_WARMUP_ALLOWANCE +
+        FEATURE_HOLIDAY_LAZY_ALLOWANCE +
+        FEATURE_HOLIDAY_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_UI_STABILITY_SHARED_ALLOWANCE +
+        FEATURE_LINK_DROPS_SHARED_ALLOWANCE +
+        FEATURE_LINKS_CLOSE_SHARED_ALLOWANCE +
+        FEATURE_097_LANDING_EDITOR_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_SHARED_ALLOWANCE +
+        FEATURE_SIDE_PANEL_WORDS_SHARED_ALLOWANCE +
+        FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
+        FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
+        FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
+        FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
+        FEATURE_HEADER_STATUS_SHARED_ALLOWANCE +
+        FEATURE_LAUNCHES_FIX_SHARED_ALLOWANCE +
+        FEATURE_IMAGES_UI +
+        FEATURE_CATALOG_TRASH_SHARED_ALLOWANCE +
+        FEATURE_CATALOGS_BULK_SHARED_ALLOWANCE +
+        FEATURE_SMALL_GAPS +
+        FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
+        FEATURE_SPACE_DELETE +
+        FEATURE_090_LAZY_ALLOWANCE +
+        FEATURE_094_LAZY_ALLOWANCE +
+        FEATURE_094_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_098_LAZY_ALLOWANCE +
+        FEATURE_093_LAZY_ALLOWANCE +
+        FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_099_LAZY_ALLOWANCE +
+        FEATURE_099_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+        FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
+      expect
+        .soft(
+          existingBytes,
+          `shared/existing assets: ${existingBytes}B; total ${measured.total}B minus Launch graph ${launchBytes}B and explicit038increment ${accountsIncrement}B; recalculated ratchet ${existingCeiling}B (total ${ceiling}B)`
+        )
+        .toBeLessThanOrEqual(existingCeiling);
+      expect
+        .soft(measured.total, `total ${measured.total}B over the ratchet ${ceiling}B`)
+        .toBeLessThanOrEqual(ceiling);
     });
 
     it('has not grown the entry chunk beyond tolerance', () => {
@@ -437,6 +1129,65 @@ describeRequiring(
         measured.entry,
         `entry chunk grew from ${baseline.entry_gzip_bytes} to ${measured.entry} bytes`
       ).toBeLessThanOrEqual(ceiling);
+    });
+
+    it('keeps the demos of the start page out of reach of a person who is signed in', () => {
+      // Nothing but the guests' page leads to them: their files are exclusive to that lazy route.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; css?: string[]; imports?: string[]; dynamicImports?: string[] }
+      >;
+      const guests = exclusiveLazyRouteAssets(manifest, 'src/PublicHomePage.tsx').files;
+      for (const demo of ['src/start/Showcase.tsx', 'src/start/SpaceScenes.tsx']) {
+        const chunk = manifest[demo];
+        expect(chunk, `${demo} is a chunk of its own`).toBeDefined();
+        expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));
+        expect(manifest['src/PublicHomePage.tsx']?.imports ?? []).not.toContain(demo);
+      }
+    });
+
+    it('keeps the delete window off the space’s first screen', () => {
+      // A static import of it from the explorer would fold it back into the first screen's files.
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; name?: string; isEntry?: boolean; imports?: string[] }
+      >;
+      const own = Object.keys(manifest).find(key => manifest[key]!.name === 'delete-window');
+      expect(own, 'the window has a chunk of its own').toBeDefined();
+      const loaded = new Set<string>();
+      const visit = (key: string) => {
+        if (!loaded.has(key)) {
+          loaded.add(key);
+          manifest[key]?.imports?.forEach(visit);
+        }
+      };
+      for (const key of Object.keys(manifest)) if (manifest[key]!.isEntry) visit(key);
+      for (const root of [
+        'src/ProtectedSoty.tsx',
+        'src/team/TeamSpace.tsx',
+        'src/team/workspace/WorkspaceShell.tsx',
+        'src/team/explorer/ExplorerShell.tsx'
+      ]) {
+        expect(manifest[root], `${root} is a chunk`).toBeDefined();
+        visit(root);
+      }
+      expect([...loaded]).not.toContain(own);
+    });
+
+    it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {
+      // The preload plugin may shorten the lists inside chunks, never the page's own tags: without
+      // them the browser finds each level only after parsing the one above (a waterfall).
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { isEntry?: boolean; file: string; imports?: string[] }
+      >;
+      const entry = Object.values(manifest).find(item => item.isEntry);
+      const html = readFileSync(path.join(DIST, 'index.html'), 'utf8');
+      const tags = (html.match(/<link rel="modulepreload"/g) ?? []).length;
+      expect(
+        tags,
+        `index.html has ${tags} modulepreload tags for ${entry?.imports?.length ?? 0} static imports`
+      ).toBeGreaterThanOrEqual(Math.floor((entry?.imports?.length ?? 0) * 0.8));
     });
 
     it('has not grown the largest single chunk beyond tolerance', () => {

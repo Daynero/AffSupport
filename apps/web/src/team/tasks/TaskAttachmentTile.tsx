@@ -25,6 +25,7 @@ import { cachedPreview } from '../preview-url-cache';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { getThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { MaterialPreview } from '../preview/MaterialPreview';
+import { useFreshAddress } from '../preview/useFreshAddress';
 import { VideoStage } from '../preview/VideoStage';
 import { TileHoverFrames } from '../explorer/TileHoverFrames';
 import { useCreativePictures } from '../launches/creativePictures';
@@ -158,6 +159,16 @@ export function TaskAttachmentTile({
   const { t } = useI18n();
   const video = useRef<HTMLVideoElement | null>(null);
   const [rangeUrl, setRangeUrl] = useState<string | null>(null);
+  /** When that address ends; null for one that does not. */
+  const [rangeEnds, setRangeEnds] = useState<string | null>(null);
+  const renewRange = useFreshAddress(
+    rangeUrl && rangeEnds ? { expiresAt: rangeEnds } : null,
+    () => client.previewMaterial(teamId, attachment.materialId, 'media'),
+    next => {
+      setRangeUrl(now => (now === rangeUrl ? next.rangeUrl : now));
+      setRangeEnds(next.expiresAt);
+    }
+  );
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const [unavailable, setUnavailable] = useState(attachment.availability !== 'ready');
@@ -280,13 +291,20 @@ export function TaskAttachmentTile({
       // raise the preview dialog, which had nothing to show and said so in a
       // generic sentence about an attachment that could not be loaded (024,
       // FR-070).
-      open: isFolder ? onReveal : () => setPreviewOpen(true),
+      open: isFolder
+        ? onReveal
+        : () => {
+            // The task may stand open longer than the address of its file lives.
+            void renewRange();
+            setPreviewOpen(true);
+          },
       detail: isDraft ? undefined : () => setDetailOpen(true),
       showInFolder: onReveal,
       note: host.handlers.note,
       tags: host.handlers.tags,
       // Drive's link, which an R2 space does not have; Soty links arrive with T069 (057).
       copyLink: onR2 ? undefined : () => void copyLink(),
+      closeLink: host.handlers.closeLink,
       download: () => void download(),
       downloadRestitched: onDownloadRestitched,
       // «Швидкий запуск» on the card and «Детальний запуск» in its menu, the explorer's own
@@ -294,6 +312,7 @@ export function TaskAttachmentTile({
       // registry dropped them and a task's videos could not be launched at all).
       launchQuick: host.handlers.launchQuick,
       launchFull: host.handlers.launchFull,
+      reinsert: host.handlers.reinsert,
       transcribe: onTranscribe,
       process: onProcess,
       // The viewer is where a transcript is read, and it carries the editor.
@@ -394,6 +413,7 @@ export function TaskAttachmentTile({
           return;
         }
         setRangeUrl(result.rangeUrl);
+        setRangeEnds(result.expiresAt);
         if (rangeWanted === 'relay') setThumbnailUrl(thumbnailRelayUrl(result.rangeUrl));
       })
       .catch(() => {
@@ -500,6 +520,7 @@ export function TaskAttachmentTile({
     <article
       className={`team-task-attachment ${isDraft ? 'is-draft' : ''}`.trim()}
       data-availability={attachment.availability}
+      data-attached={attachment.materialId}
     >
       <div className="team-task-attachment-preview">
         {thumbnailUrl && (
@@ -565,19 +586,22 @@ export function TaskAttachmentTile({
           <div>
             <strong title={attachment.name}>{attachment.name}</strong>
             {!isDraft && <MaterialTagChips teamId={teamId} materialId={attachment.materialId} />}
-            <small>
-              {attachment.kind === 'folder'
-                ? t('teamTaskAttachmentFolder')
-                : t(CATEGORY_LABEL[attachment.category ?? 'other'])}
-            </small>
+            {/* In the kind's own line, not one more: the tile grew by it and shrank a second
+                later, when the file was on the task. */}
+            {isDraft ? (
+              <small className="team-task-attachment-draft">
+                {t('teamTaskAttachmentAttaching')}
+              </small>
+            ) : (
+              <small>
+                {attachment.kind === 'folder'
+                  ? t('teamTaskAttachmentFolder')
+                  : t(CATEGORY_LABEL[attachment.category ?? 'other'])}
+              </small>
+            )}
             {folderPath && (
               <small className="team-task-attachment-path" title={folderPath}>
                 {folderPath}
-              </small>
-            )}
-            {isDraft && (
-              <small className="team-task-attachment-draft">
-                {t('teamTaskAttachmentAttaching')}
               </small>
             )}
             {/* Why this tile is not like the others, in words. It used to say
@@ -685,7 +709,8 @@ export function TaskAttachmentTile({
                 poster={null}
                 waiting={false}
                 onReady={() => undefined}
-                onFailed={() => undefined}
+                onWaits={() => void renewRange()}
+                onFailed={() => void renewRange()}
               />
             ) : (
               <img

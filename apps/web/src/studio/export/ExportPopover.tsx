@@ -1,0 +1,314 @@
+/**
+ * The export button and what opens from it (087): where the finished video goes, the one being
+ * made, the ones waiting, and the ones made. One place for all of it, for every tool.
+ *
+ * The form stays open while a video is being made: another can be put in the queue, and the
+ * editor under it is never blocked.
+ */
+
+import { ChevronDown, FileVideo, Folder, X } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import {
+  Button,
+  Checkbox,
+  FileName,
+  IconButton,
+  Link,
+  Popover,
+  Progress,
+  SegmentedControl
+} from '../../components/ui/index';
+import { formatMoment } from '../../format';
+import { useI18n } from '../../i18n';
+import { internalLink } from '../../lib/navigation';
+import { useTile } from '../media/hooks';
+import type { MediaLibrary } from '../montage/types';
+import { nameOfFolder } from './thisComputer';
+import type { ExportModel, ExportResult, ExportRun } from './types';
+import { useExportNotice } from './useExportNotice';
+
+/** The finished videos shown before «show more». */
+const RESULTS_SHOWN = 5;
+
+export interface ExportPopoverProps {
+  model: ExportModel;
+  variations: number;
+  /** The variation on screen: the one that is exported unless others are ticked. */
+  current: number;
+  library: MediaLibrary;
+  disabled: boolean;
+  /** Making the montage comes first yet, so another button is the one to press. */
+  quiet?: boolean;
+  /** Stands in place of the button while a video cannot be made here; null when it can. */
+  agent?: ReactNode;
+  onPickFolder(): void;
+  /** The montage is on screen; a window left open behind it does not count as looking. */
+  shown?: boolean;
+  /** The file whose picture stands for a video the space does not have: the montage's source. */
+  cover?: string | null;
+}
+
+export function ExportPopover({
+  model,
+  variations,
+  current,
+  library,
+  disabled,
+  quiet = false,
+  agent = null,
+  onPickFolder,
+  shown = true,
+  cover = null
+}: ExportPopoverProps) {
+  const { t, language } = useI18n();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<readonly number[] | null>(null);
+  const [all, setAll] = useState(false);
+  const { running, waiting, results } = model;
+  useExportNotice(model, open && shown);
+
+  const onSpace = model.target === 'space';
+  const selected = (chosen ?? [current]).filter(at => at < variations);
+  const percent = running ? Math.round(running.percent ?? 0) : 0;
+  const longest = t('montageExporting', { percent: 100 });
+
+  const toggle = (at: number, on: boolean) =>
+    setChosen(
+      [...new Set(on ? [...selected, at] : selected.filter(value => value !== at))].sort(
+        (a, b) => a - b
+      )
+    );
+
+  return (
+    <>
+      <Button
+        ref={trigger}
+        color={quiet ? 'neutral' : 'primary'}
+        variant={quiet ? 'soft' : 'solid'}
+        size="md"
+        // What is being made is stopped from here, whatever became of the montage since.
+        disabled={disabled && !running && waiting.length === 0}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(value => !value)}
+      >
+        {/* The longest text sets the width, so the button does not move as the number grows. */}
+        <span className="montage-stable">
+          <span className="montage-stable-ghost" aria-hidden="true">
+            {longest}
+          </span>
+          <span className="montage-stable-text">
+            {running ? t('montageExporting', { percent }) : t('insertsExport')}
+          </span>
+        </span>
+      </Button>
+      <Popover
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={trigger}
+        placement="bottom-end"
+        label={t('insertsExport')}
+        className="montage-export"
+      >
+        <div className="montage-export-form">
+          <SegmentedControl
+            size="sm"
+            label={t('insertsExport')}
+            value={model.target}
+            onChange={model.setTarget}
+            options={[
+              { value: 'space', label: t('studioSpace') },
+              { value: 'local', label: t('studioLocal') }
+            ]}
+          />
+          <ul className="montage-rows">
+            {variations > 1 && (
+              <li className="montage-row">
+                <span className="montage-row-label">{t('insertsVariations')}</span>
+                <div className="montage-checks">
+                  {Array.from({ length: variations }, (_, at) => (
+                    <Checkbox
+                      key={at}
+                      size="sm"
+                      label={String(at + 1)}
+                      aria-label={t('insertsVariationTab', { number: at + 1 })}
+                      checked={selected.includes(at)}
+                      onChange={on => toggle(at, on)}
+                    />
+                  ))}
+                </div>
+              </li>
+            )}
+            <li className="montage-row">
+              <span className="montage-row-label">{t('montageFolder')}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="montage-row-value"
+                trailing={<ChevronDown size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                title={onSpace ? undefined : (model.folder ?? undefined)}
+                disabled={!onSpace && !model.chooseFolder}
+                onClick={onSpace ? onPickFolder : (model.chooseFolder ?? undefined)}
+              >
+                {onSpace
+                  ? (model.destination?.name ?? t('studioRoot'))
+                  : model.folder
+                    ? nameOfFolder(model.folder)
+                    : t('studioDownloads')}
+              </Button>
+            </li>
+          </ul>
+          {agent ?? (
+            <Button
+              block
+              color="primary"
+              disabled={selected.length === 0}
+              onClick={() => {
+                model.start(selected);
+                setChosen(null);
+              }}
+            >
+              {selected.length > 1
+                ? t('montageExportMany', { count: selected.length })
+                : t('insertsExport')}
+            </Button>
+          )}
+        </div>
+        {(running || waiting.length > 0 || results.length > 0) && (
+          <ul className="montage-export-list">
+            {running && (
+              <li>
+                <RunningRow run={running} library={library} cover={cover} />
+                <span className="montage-muted montage-export-leave">
+                  {t('montageExportLeave')}
+                </span>
+              </li>
+            )}
+            {waiting.map(at => (
+              <li key={at} className="montage-export-row">
+                <Thumb library={library} file={cover} />
+                <span className="montage-source-copy">
+                  <strong>{t('insertsVariationTab', { number: at + 1 })}</strong>
+                  <span className="montage-muted">{t('montageExportWaiting')}</span>
+                </span>
+                <IconButton size="sm" label={t('cancel')} onClick={() => model.drop(at)}>
+                  <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
+              </li>
+            ))}
+            {(all ? results : results.slice(0, RESULTS_SHOWN)).map(result => (
+              <li key={result.id}>
+                <ResultRow result={result} library={library} cover={cover} language={language} />
+              </li>
+            ))}
+            {!all && results.length > RESULTS_SHOWN && (
+              <li>
+                <Button size="sm" variant="ghost" block onClick={() => setAll(true)}>
+                  {t('catalogImagesShowMore')}
+                </Button>
+              </li>
+            )}
+          </ul>
+        )}
+      </Popover>
+    </>
+  );
+}
+
+function RunningRow({
+  run,
+  library,
+  cover
+}: {
+  run: ExportRun;
+  library: MediaLibrary;
+  cover: string | null;
+}) {
+  const { t } = useI18n();
+  const text = [
+    run.stopping ? t('studioStopping') : run.label,
+    run.percent !== null && `${Math.round(run.percent)}%`,
+    run.leftSeconds !== null && t('studioLeft', { count: Math.max(1, Math.round(run.leftSeconds)) })
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div className="montage-export-row is-running">
+      <Thumb library={library} file={cover} />
+      <span className="montage-source-copy">
+        <strong>{t('insertsVariationTab', { number: run.variation + 1 })}</strong>
+        <span className="montage-muted">{text}</span>
+        <Progress
+          value={run.percent === null ? undefined : run.percent}
+          size="xs"
+          color="primary"
+          decorative
+        />
+      </span>
+      {run.cancel && (
+        <IconButton size="sm" label={t('cancel')} onClick={run.cancel}>
+          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+function ResultRow({
+  result,
+  library,
+  cover,
+  language
+}: {
+  result: ExportResult;
+  library: MediaLibrary;
+  cover: string | null;
+  language: string;
+}) {
+  const { t } = useI18n();
+  const failed = result.state === 'failed';
+  const title = result.text || t(result.state === 'canceled' ? 'studioCanceled' : 'studioFailed');
+  return (
+    <div className={`montage-export-row${failed ? ' is-failed' : ''}`}>
+      <Thumb library={library} file={result.materialId ?? cover} />
+      <span className="montage-source-copy">
+        <strong>{result.state === 'done' ? <FileName name={title} /> : title}</strong>
+        <span className="montage-muted">
+          {t('insertsVariationTab', { number: result.variation + 1 })} ·{' '}
+          {formatMoment(result.at, language)}
+        </span>
+      </span>
+      {result.href && (
+        <Link
+          // The same press as «Show in folder» of a file on this computer, and the same look.
+          className="ui-icon-button ui-icon-button--sm ui-color-neutral"
+          href={result.href}
+          aria-label={t('studioFolder')}
+          title={t('studioFolder')}
+          onClick={event => internalLink(event, result.href ?? '')}
+        >
+          <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </Link>
+      )}
+      {!result.href && result.show && (
+        <IconButton size="sm" label={t('studioFolder')} onClick={result.show}>
+          <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+/** The frame of a file of the space: of the video itself, or of the one it is made from. */
+function Thumb({ library, file }: { library: MediaLibrary; file: string | null }) {
+  const picture = useTile(library, file);
+  return picture ? (
+    <span className="montage-thumb" style={{ backgroundImage: `url("${picture}")` }} />
+  ) : (
+    <span className="montage-thumb is-empty">
+      <FileVideo size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+    </span>
+  );
+}

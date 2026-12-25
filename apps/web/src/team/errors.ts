@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
+import { cellsCopy } from '../credits/access';
 import type { StorageBackend, TeamErrorCode } from '@video-compressor/shared';
-import { TEAM_ERROR_CODES } from '@video-compressor/shared';
+import { PROCESS_INTERRUPTED, TEAM_ERROR_CODES } from '@video-compressor/shared';
 import type { TranslationKey } from '../i18n';
 import type { UnavailableReason } from './materials/actions';
 
@@ -201,6 +203,7 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   // 034 — space tariffs.
   SEATS_FULL: 'tariffErrorSeatsFull',
   SEATS_IN_USE: 'tariffErrorSeatsInUse',
+  HELPER_NOT_ADMIN: 'teamSeatHelperNotAdmin',
   SPACE_BLOCKED: 'tariffErrorSpaceBlocked',
   TARIFF_BOUND: 'tariffErrorBound',
   LEGACY_SPACES_REMAIN: 'tariffErrorLegacyRemain',
@@ -259,6 +262,11 @@ const SYNC_COPY: Record<string, TranslationKey> = {
   STORAGE_UNREACHABLE: 'spaceStorageErrorUnreachable'
 };
 
+/** Every code the mapper knows, for the guard that keeps Drive out of a Soty-storage space. */
+export function mappedErrorCodes(): readonly string[] {
+  return [...new Set([...TEAM_ERROR_CODES, ...Object.keys(SYNC_COPY)])];
+}
+
 function syncErrorCopy(code: string): TranslationKey | undefined {
   return Object.entries(SYNC_COPY).find(([candidate]) => candidate === code)?.[1];
 }
@@ -271,10 +279,41 @@ function isTeamErrorCode(value: string): value is TeamErrorCode {
  * The codes whose sentence names Google Drive, and what a space on Soty storage (R2) is told
  * instead: such a space never mentions Drive, it has none (owner, 2026-12-04).
  */
-const R2_COPY: Partial<Record<TeamErrorCode, TranslationKey>> = {
+const R2_COPY: Partial<Record<string, TranslationKey>> = {
   RESTITCH_SOURCES_INVALID: 'teamRestitchSourcesInvalidR2',
-  VIDEO_R2_UNSUPPORTED_FORMAT: 'catalogVideoR2ErrorFormatR2'
+  VIDEO_R2_UNSUPPORTED_FORMAT: 'catalogVideoR2ErrorFormatR2',
+  DRIVE_UNAVAILABLE: 'teamErrorStorageUnavailable',
+  RETRY_EXHAUSTED: 'teamErrorStorageUnavailable',
+  CURSOR_PROVENANCE_RESET: 'teamErrorStorageUnavailable',
+  SYNC_UNAVAILABLE: 'teamErrorStorageUnavailable',
+  // The catalog video copy also runs inside a space on Soty storage (its source is the space's own
+  // bucket), so its failures are told without Drive. A full space is STORAGE_QUOTA_EXCEEDED there.
+  VIDEO_R2_SOURCE_UNAVAILABLE: 'catalogVideoR2ErrorSourceR2',
+  VIDEO_R2_PROVIDER_UNAVAILABLE: 'catalogVideoR2ErrorUnavailableR2',
+  VIDEO_R2_PROVIDER_RATE_LIMITED: 'catalogVideoR2ErrorUnavailableR2',
+  VIDEO_R2_TIMEOUT: 'catalogVideoR2ErrorUnavailableR2',
+  VIDEO_R2_CHECKSUM_MISMATCH: 'catalogVideoR2ErrorVerificationR2',
+  VIDEO_R2_PUBLIC_UNREACHABLE: 'catalogVideoR2ErrorVerificationR2',
+  // No producer in the space paths; a missing file there is "no longer here", not a Drive file.
+  DRIVE_FILE_MISSING: 'teamErrorNotFound'
 };
+
+/**
+ * The space on screen, so the many callers that never pass `storage` still speak of the right
+ * storage. The workspace shell sets it while a space is open and clears it when it leaves.
+ */
+let ambientStorage: StorageBackend | undefined;
+export function setAmbientStorage(storage: StorageBackend | undefined): void {
+  ambientStorage = storage;
+}
+
+/** Holds the ambient storage while a space is open; leaving or changing the space clears it. */
+export function useAmbientStorage(onSoty: boolean): void {
+  useEffect(() => {
+    setAmbientStorage(onSoty ? 'r2' : undefined);
+    return () => setAmbientStorage(undefined);
+  }, [onSoty]);
+}
 
 /**
  * Turn whatever came back from the boundary into a sentence.
@@ -290,10 +329,13 @@ export function teamErrorMessage(
   /** Where the space keeps its files, when the caller knows it (see R2_COPY). */
   storage?: StorageBackend
 ): string {
+  const r2Copy = code && (storage ?? ambientStorage) === 'r2' ? R2_COPY[code] : undefined;
+  if (r2Copy && (syncErrorCopy(code!) || isTeamErrorCode(code!))) return t(r2Copy);
   const syncCopy = code ? syncErrorCopy(code) : undefined;
   if (syncCopy) return t(syncCopy);
+  if (code === PROCESS_INTERRUPTED) return t('teamErrorProcessInterrupted');
   if (!code || !isTeamErrorCode(code)) return t('teamErrorUnknown');
-  return t((storage === 'r2' ? R2_COPY[code] : undefined) ?? COPY[code]);
+  return t(cellsCopy(COPY[code]));
 }
 
 /**
@@ -335,6 +377,10 @@ export function teamErrorMessageFor(
 const LOCAL_RUN: Record<string, TranslationKey> = {
   PROCESS_FAILED: 'teamErrorProcessFailed',
   PROCESS_CANCELED: 'teamErrorProcessCanceled',
+  // Soty ended with the file in its hands, and a repeat (where there is one) ended the same way.
+  [PROCESS_INTERRUPTED]: 'teamErrorProcessInterrupted',
+  // The app took the download and then said nothing (a folder picker unseen, an app that hung).
+  DOWNLOAD_STALLED: 'teamErrorDownloadStalled',
   // The local app refuses new work while an installed update waits for its restart
   // (production 2026-11-12, Windows): «something went wrong» told nobody to restart it.
   UPDATE_PENDING: 'teamErrorAgentUpdatePending',
@@ -364,6 +410,8 @@ const UNAVAILABLE: Record<UnavailableReason, TranslationKey> = {
   STORAGE_DISCONNECTED: 'materialReasonStorageDisconnected',
   CATALOG_SETTINGS_MISSING: 'materialReasonCatalogSettings',
   RESTITCH_UNCONFIGURED: 'materialReasonRestitchUnconfigured',
+  NO_LINK_FOR_FORMAT: 'materialReasonNoLinkForFormat',
+  NO_LINK_FOR_SIZE: 'materialReasonNoLinkForSize',
   NOT_READY: 'materialReasonNotReady',
   TRASHED: 'materialReasonTrashed',
   MISSING: 'materialReasonMissing'

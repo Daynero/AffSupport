@@ -166,11 +166,12 @@ export function useFolderPage(input: {
   const scopeKey = JSON.stringify([
     actor,
     teamId,
-    access?.accessRevision,
-    access?.activeTeam?.permissions,
+    access?.activeTeam?.permissions?.view,
     parentFolderId,
     kindsKey
   ]);
+  // Rights are not part of whose rows these are: a change reads the folder again under them.
+  const rights = JSON.stringify([access?.accessRevision, access?.activeTeam?.permissions]);
   const activeScope = useRef(scopeKey);
   activeScope.current = scopeKey;
   /* 057: only an R2 space is cached between visits and follows storage signals; a Drive
@@ -489,6 +490,13 @@ export function useFolderPage(input: {
     void refreshWindow();
   }, [refreshWindow, revision]);
 
+  const readRights = useRef(rights);
+  useEffect(() => {
+    if (readRights.current === rights) return;
+    readRights.current = rights;
+    if (document.visibilityState !== 'hidden') void refreshWindow();
+  }, [refreshWindow, rights]);
+
   const patchRow = useCallback(
     (id: string, patch: Partial<TeamMaterialRow>) => {
       if (activeScope.current !== scopeKey) return;
@@ -509,7 +517,7 @@ export function useFolderPage(input: {
     total: dataScope === scopeKey ? total : (seen?.total ?? null),
     loading: loading || (dataScope !== scopeKey && !seen && !failedHere),
     error: failedHere,
-    hasMore: dataScope === scopeKey && next !== null,
+    hasMore: dataScope === scopeKey ? next !== null : Boolean(seen?.next),
     loadMore: () => {
       if (appendRead.current) return appendRead.current;
       if (dataScope !== scopeKey || !next || loading || coordinator.current?.isRunning())

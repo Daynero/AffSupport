@@ -23,6 +23,8 @@ export async function readRestitchRow(teamId: string): Promise<TeamRestitchDefau
   // 20261224271000 adds the range; the generated row type predates it.
   const range = (data as typeof data & { final_duration_range_seconds?: number[] | null })
     .final_duration_range_seconds;
+  // The column arrives with the 086 migration; the generated row type predates it.
+  const endKind = (data as typeof data & { end_kind?: string | null }).end_kind;
   const parsed = parseTeamRestitchDefaults({
     operation: data.operation,
     startImageIds: data.start_image_ids,
@@ -31,6 +33,7 @@ export async function readRestitchRow(teamId: string): Promise<TeamRestitchDefau
     finalDurationMode: data.final_duration_mode,
     customFinalDurationSeconds: data.custom_final_duration_seconds,
     finalDurationRangeSeconds: range ?? undefined,
+    endKind: endKind ?? undefined,
     startEnabled: data.start_enabled,
     endEnabled: data.end_enabled,
     startDurationMode: data.start_duration_mode,

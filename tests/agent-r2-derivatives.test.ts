@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  derivativeFrameArgs,
+  derivativeSpriteArgs,
+  derivativeThreads,
   parseFfprobeMedia,
+  PREVIEW_RUN_GAP_MS,
   spaceDerivativeRequest,
   SpaceDerivativeBridge,
   variantsToMake,
@@ -132,8 +136,9 @@ function harness(probe: unknown = probeVideo) {
       value: { state: body.outcome === 'ready' ? 'ready' : body.outcome, accepted: [] }
     });
   }) as unknown as typeof fetch;
-  const bridge = new SpaceDerivativeBridge({ transfer, tools, fetchImpl });
-  return { bridge, transfer, tools, posts, puts, cleanup };
+  const clock = { now: 1_000 };
+  const bridge = new SpaceDerivativeBridge({ transfer, tools, fetchImpl, now: () => clock.now });
+  return { bridge, transfer, tools, posts, puts, cleanup, clock };
 }
 
 describe('ffprobe is read as unknown', () => {
@@ -217,7 +222,14 @@ describe('the backfill', () => {
     const finish = run.posts.find(post => post.route === '/agent/derivatives/finish')!;
     expect(finish.body).toMatchObject({
       outcome: 'ready',
-      media: { codec: 'hevc', fps: 29.97, width: 1080, height: 1920, durationMs: 12_500 }
+      media: {
+        codec: 'hevc',
+        fps: 29.97,
+        width: 1080,
+        height: 1920,
+        durationMs: 12_500,
+        spriteSpanMs: 12_500
+      }
     });
     // Each declared size is the encoded picture's own.
     expect(
@@ -296,5 +308,96 @@ describe('the backfill', () => {
     expect(spaceDerivativeRequest({ ...body, job: { ...body.job, leaseToken: 'x' } })).toBeNull();
     expect(spaceDerivativeRequest({ ...body, job: { ...body.job, made: ['banner'] } })).toBeNull();
     expect(spaceDerivativeRequest({ ...body, cloudBaseUrl: 'file:///etc' })).toBeNull();
+  });
+});
+
+describe('the run of preview jobs is counted for the person', () => {
+  it('counts down what the space holds, and ends when nothing is left', async () => {
+    const { bridge, tools } = harness();
+    expect(bridge.progress()).toBeNull();
+    const probe = vi.mocked(tools.probe);
+    let during: unknown = null;
+    probe.mockImplementationOnce(async () => {
+      during = bridge.progress();
+      return probeVideo;
+    });
+    await bridge.run(request({ remaining: 2 }));
+    expect(during).toEqual({ done: 0, total: 3 });
+    expect(bridge.progress()).toEqual({ done: 1, total: 3 });
+    await bridge.run(request({ remaining: 1 }));
+    expect(bridge.progress()).toEqual({ done: 2, total: 3 });
+    await bridge.run(request({ remaining: 0 }));
+    expect(bridge.progress()).toBeNull();
+  });
+
+  it('forgets a run that stopped, and starts the next one from nothing', async () => {
+    const { bridge, clock } = harness();
+    await bridge.run(request({ remaining: 5 }));
+    clock.now += PREVIEW_RUN_GAP_MS + 1;
+    expect(bridge.progress()).toBeNull();
+    await bridge.run(request({ remaining: 4 }));
+    expect(bridge.progress()).toEqual({ done: 1, total: 5 });
+  });
+
+  it('adds up spaces, and gives no total when the server did not count', async () => {
+    const counted = harness();
+    await counted.bridge.run(request({ remaining: 3 }));
+    await counted.bridge.run(
+      request({ teamId: '05746200-0000-4000-8000-000000000009', remaining: 4 })
+    );
+    expect(counted.bridge.progress()).toEqual({ done: 2, total: 9 });
+    const old = harness();
+    await old.bridge.run(request());
+    expect(old.bridge.progress()).toEqual({ done: 1, total: null });
+  });
+
+  it('reads the count from the page as a whole non-negative number or not at all', () => {
+    const base = request();
+    const body = (remaining: unknown) => ({
+      ...base,
+      job: { ...base.job, bytes: '100', remaining }
+    });
+    expect(spaceDerivativeRequest(body(7))?.job.remaining).toBe(7);
+    for (const bad of [-1, 1.5, '7', null])
+      expect(spaceDerivativeRequest(body(bad))?.job.remaining).toBeUndefined();
+  });
+});
+
+describe('the previews leave the computer to the person', () => {
+  it('takes two threads at most, and never more than the limit allows', () => {
+    expect(derivativeThreads(8, null)).toBe(2);
+    expect(derivativeThreads(16, null)).toBe(2);
+    expect(derivativeThreads(4, null)).toBe(1);
+    expect(derivativeThreads(8, 1)).toBe(1);
+  });
+
+  it('limits decoder, filter and encoder of a single frame', () => {
+    const args = derivativeFrameArgs({
+      file: 'in.mov',
+      seconds: 1,
+      maxEdge: 320,
+      target: 'out.png',
+      threads: 2
+    });
+    const input = args.indexOf('-i');
+    expect(args.slice(0, input)).toEqual(expect.arrayContaining(['-threads', '-filter_threads']));
+    expect(args.slice(input).join(' ')).toContain('-c:v png -threads 2 -y out.png');
+  });
+
+  it('seeks to ten moments of a long video instead of decoding all of it', () => {
+    const args = derivativeSpriteArgs({
+      file: 'in.mov',
+      durationSeconds: 3600,
+      target: 'out.png',
+      threads: 2
+    });
+    const seeks = args.flatMap((value, index) => (value === '-ss' ? [args[index + 1]] : []));
+    expect(seeks).toHaveLength(10);
+    expect(seeks.slice(0, 3)).toEqual(['180.000', '540.000', '900.000']);
+    expect(seeks.at(-1)).toBe('3420.000');
+    expect(args.filter(value => value === '-i')).toHaveLength(10);
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    expect(graph).not.toContain('fps=');
+    expect(graph).toContain('concat=n=10:v=1:a=0,tile=5x2[sprite]');
   });
 });

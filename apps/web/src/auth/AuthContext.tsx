@@ -12,7 +12,6 @@ import type { Session, User } from '@supabase/supabase-js';
 import { analytics } from '../analytics/service';
 import { retireAgentActor } from '../api/entitlement-retirement';
 import { retireServerRecovery } from '../api/recovery-server-retirement';
-import { getInitialTheme, trackThemePreference } from '../lib/theme';
 import { configuredSiteUrl, publicConfig } from '../lib/config';
 import type { Database, Profile } from '../lib/database.types';
 import { getSupabaseClient } from '../lib/supabase';
@@ -25,10 +24,13 @@ import {
   releaseHandoffAttempts,
   sessionHandoffOrigin
 } from './session-handoff';
+import { takeAccountChoice, withAccountChoice } from './account-choice';
 import { beginGoogleSignIn, finishGoogleSignIn, isDirectGoogleCallback } from './google-sign-in';
 import { observeSessionLogout } from './session-mutation-analytics';
 import { confirmSessionAlive, SESSION_LIVENESS_ACTIVATION_MS } from './session-liveness';
-import { observeProfileSync } from './profile-sync-analytics';
+import { trustRefreshToken } from './refresh-guard';
+import { beginReadProbe, readProbeClock } from '../lib/read-probe';
+import { observeProfileSync, seeProfileRead, type ProfileReadSeen } from './profile-sync-analytics';
 import { subscribeProfileInvalidation, type ProfileRefreshSource } from './profile-invalidation';
 import { syncProfileLanguage } from '../i18n';
 import {
@@ -87,7 +89,8 @@ export type AuthContextValue = AuthSnapshot & {
   adoptHandoffTicket: (ticket: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (patch: EditableProfilePatch) => Promise<Profile>;
-  refreshProfile: () => Promise<void>;
+  /** `quiet` keeps what is on screen while it asks, for a retry nobody pressed. */
+  refreshProfile: (options?: { quiet?: boolean }) => Promise<void>;
 };
 
 const initialSnapshot: AuthSnapshot = {
@@ -129,7 +132,8 @@ const localDevProfile: Profile = {
   created_at: new Date(0).toISOString(),
   updated_at: new Date(0).toISOString(),
   last_seen_at: null,
-  onboarding_completed: true
+  onboarding_completed: true,
+  knowledge_guides_enabled: true
 };
 const localDevSnapshot: AuthSnapshot = {
   status: 'authenticated',
@@ -254,7 +258,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error: null
       });
       analytics.setUser(session.user.id);
-      trackThemePreference(getInitialTheme());
       analytics.setLocale(profile.language);
       if (profile.onboarding_completed) syncProfileLanguage(profile.language);
 
@@ -405,7 +408,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         revision === profileRevision.current;
       const request = new AbortController();
       controller = request;
-      const timeout = window.setTimeout(() => request.abort(), 10_000);
+      // What the read was waiting for at its deadline (Vady a5cc743b), taken before the abort.
+      const began = readProbeClock();
+      const probe = beginReadProbe();
+      probe.step('request');
+      let seen: ProfileReadSeen | null = null;
+      // The computer slept, or the tab is out of sight and its requests stand still: the
+      // deadline passed, and nothing about the server is known from it.
+      let slept = false;
+      const startedAt = Date.now();
+      const timeout = window.setTimeout(() => {
+        slept = Date.now() - startedAt > 15_000 || document.visibilityState === 'hidden';
+        seen = seeProfileRead(began);
+        request.abort();
+      }, 10_000);
       const observation = observeProfileSync(actor, 'refresh', source);
       try {
         const profile = await fetchProfile(actor, request.signal);
@@ -421,13 +437,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!owns()) observation.superseded();
         else {
           failed = true;
-          observation.failed(
-            request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED'
-          );
+          if (slept) observation.superseded();
+          else
+            observation.failed(
+              request.signal.aborted ? 'PROFILE_REFRESH_TIMEOUT' : 'PROFILE_REFRESH_FAILED',
+              request.signal.aborted ? seen : null
+            );
         }
         // Keep the last known profile usable. A later activation retries the read.
       } finally {
         window.clearTimeout(timeout);
+        probe.end();
         controller = null;
         const next = pending;
         pending = null;
@@ -487,6 +507,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const config = publicConfig.value;
     rememberReturnPath(returnPath);
+    const chooseAccount = takeAccountChoice();
     setSnapshot(current => ({ ...current, status: 'authenticating', error: null }));
     try {
       // Returning through the site keeps supabase.co out of the Google client
@@ -497,7 +518,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         publishableKey: config.supabasePublishableKey
       });
       if (direct) {
-        location.assign(direct);
+        location.assign(chooseAccount ? withAccountChoice(direct) : direct);
         return;
       }
       const { error } = await mutateSession(() =>
@@ -505,7 +526,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           provider: 'google',
           options: {
             redirectTo: `${configuredSiteUrl()}/auth/callback`,
-            scopes: 'openid email profile'
+            scopes: 'openid email profile',
+            ...(chooseAccount ? { queryParams: { prompt: 'select_account' } } : {})
           }
         })
       );
@@ -566,6 +588,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabaseClient();
     if (!supabase) throw new Error('SUPABASE_CONFIGURATION_MISSING');
     setSnapshot(current => ({ ...current, status: 'initializing', error: null }));
+    // Handed over on purpose: it may differ from whatever this origin stores.
+    trustRefreshToken(refreshToken);
     const { error } = await mutateSession(() =>
       supabase.auth.setSession({
         access_token: accessToken,
@@ -803,16 +827,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data;
   }, []);
 
-  const refreshProfile = useCallback(async () => {
-    if (LOCAL_DEV_AUTH) return;
-    const current = snapshotRef.current;
-    if (!current.session) {
-      setSnapshot({ ...initialSnapshot, status: 'unauthenticated' });
-      return;
-    }
-    setSnapshot(value => ({ ...value, status: 'initializing', error: null }));
-    await establishIdentity(current.session);
-  }, [establishIdentity]);
+  const refreshProfile = useCallback(
+    async (options?: { quiet?: boolean }) => {
+      if (LOCAL_DEV_AUTH) return;
+      const current = snapshotRef.current;
+      if (!current.session) {
+        setSnapshot({ ...initialSnapshot, status: 'unauthenticated' });
+        return;
+      }
+      if (!options?.quiet)
+        setSnapshot(value => ({ ...value, status: 'initializing', error: null }));
+      await establishIdentity(current.session);
+    },
+    [establishIdentity]
+  );
 
   const loading = ['initializing', 'authenticating', 'signing-out'].includes(snapshot.status);
 

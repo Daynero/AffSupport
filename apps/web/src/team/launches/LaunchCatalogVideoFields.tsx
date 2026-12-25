@@ -13,6 +13,7 @@ import {
   rememberedPublicationDraft,
   type RememberedPublication
 } from '../product-catalog/catalogPreferences';
+import { usePublicationTime } from '../product-catalog/publicationTimeStore';
 export function LaunchCatalogVideoFields({
   value,
   onChange,
@@ -44,7 +45,10 @@ export function LaunchCatalogVideoFields({
   const scheduled = publication?.mode === 'scheduled' ? publication : null;
   const local = scheduled?.localDateTime ?? '';
   const [date = '', time = '12:00'] = local.split('T');
-  const fallback = scheduled ? null : rememberedPublicationDraft(remembered);
+  const { preference } = usePublicationTime();
+  const fallback = scheduled
+    ? null
+    : rememberedPublicationDraft(remembered, Date.now(), preference);
   const draft: CatalogCreationVideoDraft = {
     variationCount: emptyCount ? '' : String(value.videoVariationCount ?? 1),
     delayed: Boolean(scheduled),

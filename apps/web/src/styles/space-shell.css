@@ -20,7 +20,7 @@
 
 /* The header rides the same axis as what is under it (024): the workspace takes a wide screen,
    and a bar still pinned to the narrower page axis left the logo adrift from the panel below. */
-.app-shell:has(.team-space-page) .topbar {
+.app-shell.is-space .topbar {
   --shell-gutter: max(var(--app-header-padding-inline), calc((100% - var(--shell-width-team)) / 2));
 }
 
@@ -181,8 +181,23 @@
    so the name wraps to two lines and the caret floats away from it the moment a
    second space makes the title a switcher. */
 .team-space-shell-identity {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-1);
   min-width: 0;
+}
+.team-space-shell-identity .team-space-switcher {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.team-space-shell-settings {
+  flex: none;
+}
+/* The trigger's negative margin shortens its box by one --space-2; in a flex row its
+   max-width of 100% then cut the name's last letter. */
+.team-space-shell-identity .team-space-switcher-trigger {
+  max-width: calc(100% + var(--space-2));
 }
 .team-space-shell-utilities {
   display: flex;
@@ -196,9 +211,11 @@
   align-items: center;
   min-width: 0;
 }
-/* Its own height, not its tooltip anchor's: the touch floor makes the anchor 44 px. */
+/* Its own height, not its tooltip anchor's: the touch floor makes the anchor 44 px, which made
+   the header 8 px taller the moment the manager's link became its chip (092, W4). */
 .team-space-shell-updater .ui-tooltip-anchor {
   align-items: center;
+  min-height: var(--control-height-sm);
 }
 /* Everything on the right of the header is one set of equal pills (owner, 25.11): the health
    indicator, the catalog manager's door, «Перейти до…» and «Простір» — one height, one frame,
@@ -275,9 +292,12 @@
 
 /* ---- The space's health (070, US5) ---------------------------------------- */
 
+/* The name gives way, the chips do not: a long name used to squeeze the status chip under the
+   next one (092, W4). The row wraps before a chip is cut, and on a phone the chips that need a
+   person take their own row (below). */
 .team-space-health {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -288,12 +308,13 @@
 .team-space-health-chip,
 .team-space-health-anchor {
   display: flex;
+  flex: 0 0 auto;
   min-width: 0;
 }
 .team-space-health-anchor:empty {
   display: none;
 }
-/* A chip is what gives way, and says the rest in its name. */
+/* A chip gives way only when its own row is narrower than it (a phone), and says the rest in its name. */
 .team-space-health .ui-chip {
   min-width: 0;
   max-width: 100%;
@@ -388,7 +409,57 @@
   }
 }
 
+/* The row is one row down to a phone, and what it gives up it gives up in this order (W56): the
+   schedule's «next in …» goes first, then the schedule chip itself to its icon, the word of
+   «Перейти до…» (its key stays), the word of the quiet indicator. The name keeps min(14rem, 40%)
+   throughout; every control that loses its word keeps its accessible name (aria-label / title). */
+@media (640px < width <= 1100px) {
+  .team-space-shell-updater .catalog-chip-status {
+    display: none;
+  }
+}
+@media (640px < width <= 900px) {
+  .team-space-shell-updater .team-updater-chip {
+    padding: var(--space-1) var(--space-2);
+  }
+  .team-space-shell-updater .team-updater-entry-label,
+  .team-space-shell-updater .catalog-chip-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (640px < width <= 800px) {
+  .team-space-shell-find .ui-button-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (640px < width <= 700px) {
+  .team-space-health-indicator .ui-button-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 640px) {
+  /* The name takes what the controls leave instead of asking for its whole length, which wrapped
+     the controls under it (W56). */
+  .team-space-shell-header > .team-space-shell-identity {
+    flex: 1 1 0;
+    min-width: min(9rem, 40%);
+  }
   /* Chips that need a person take their own row under the name; the quiet indicator stays in
      the first row as its icon (its word stays in its name). */
   .team-space-health[data-state='chips'] {
@@ -525,6 +596,53 @@
 .team-space-shell-body {
   --topbar-h: calc(var(--app-header-height) + var(--team-space-tabs-bar, 0px));
 }
+/* A section that is not ready after --delay-skeleton (092, W4): the tab it is heading for shows a
+   spinning mark and the section still on screen dims; a section that answers sooner shows
+   neither. With reduced motion only the mark stays, still. */
+@keyframes team-space-pending-dim {
+  to {
+    opacity: 0.6;
+  }
+}
+@keyframes team-space-pending-mark {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.team-space-shell-body[data-pending] {
+  animation: team-space-pending-dim var(--motion-fast) var(--ease-out-curve) var(--delay-skeleton)
+    forwards;
+}
+.team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected {
+  position: relative;
+}
+.team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  top: var(--space-1);
+  width: var(--space-2);
+  height: var(--space-2);
+  border: 2px solid color-mix(in srgb, currentcolor 25%, transparent);
+  border-top-color: currentcolor;
+  border-radius: var(--radius-full);
+  opacity: 0;
+  animation:
+    team-space-pending-mark var(--motion-fast) var(--ease-out-curve) var(--delay-skeleton) forwards,
+    ui-spin var(--motion-spin) var(--ease-linear) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .team-space-shell-body[data-pending] {
+    animation: none;
+  }
+  .team-space-tabs-frame[data-pending] .team-space-tabs .ui-tab.is-selected::after {
+    opacity: 1;
+    animation: none;
+  }
+}
 /* The panel's own edge closes the strip; a second rule under it doubled it. */
 .team-space-shell-chrome > .team-space-tabs-frame .team-space-tabs {
   border-bottom: 0;
@@ -620,9 +738,14 @@
   font-weight: inherit;
 }
 
+/* A block, not the label's own inline-flex: text-overflow draws its ellipsis only in a block
+   container, and a flex one cut the name mid-letter (092, W5). */
 .team-space-switcher-trigger > .ui-button-label {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .team-space-switcher-caret {
@@ -755,6 +878,55 @@
 }
 .space-removal-start.ui-button {
   justify-self: start;
+}
+
+/* The deleted spaces that can still come back: quieter than the ones that are open. */
+.removed-spaces {
+  display: grid;
+  gap: var(--space-2);
+  width: min(100%, 44rem);
+  margin-inline: auto;
+  text-align: start;
+}
+/* Under a whole screen of its own: the plans, or the wizard. */
+.page-container > .removed-spaces {
+  margin-top: var(--space-6);
+}
+.removed-spaces h2 {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+.removed-spaces ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.removed-spaces li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.removed-space-identity {
+  display: grid;
+  min-width: 0;
+}
+.removed-space-identity strong {
+  overflow: hidden;
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.removed-space-identity span {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
 }
 
 /* The space picker (024): a centred panel, spaces as rows in one column. */

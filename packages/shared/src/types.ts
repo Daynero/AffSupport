@@ -1,6 +1,12 @@
 export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
 export * from './native-app-updates.js';
-export { STITCH_ERROR_CODES, type StitchErrorCode } from './stitch-errors.js';
+export * from './login-item.js';
+export {
+  STITCH_ERROR_CODES,
+  STITCH_FINAL_ERROR_CODES,
+  type StitchErrorCode,
+  type StitchFinalErrorCode
+} from './stitch-errors.js';
 export {
   SPACE_LIMIT_ERROR_CODES,
   SPACE_STORAGE_ERROR_CODES,
@@ -69,6 +75,8 @@ export {
 
 export {
   imageSelectionSupported,
+  insertsExportSupported,
+  reinsertSupported,
   cleanDeliverySupported,
   compareProductVersions,
   isPinnedReleaseArtifact,
@@ -116,9 +124,19 @@ export * from './environment.js';
 export * from './lifecycle.js';
 export * from './media-metadata.js';
 export * from './native-activity.js';
-export * from './machine-load.js';
+export * from './soty-load.js';
+export * from './inserts.js';
+export * from './inserts-ask.js';
+export * from './inserts-captions.js';
+export * from './inserts-plan.js';
+export * from './inserts-run.js';
+export * from './inserts-zoom.js';
+export * from './reinsert-ask.js';
+export * from './reinsert/index.js';
+export * from './landing-editor/index.js';
 export * from './stitcher.js';
 export * from './totp.js';
+export * from './knowledge.js';
 
 export const FRAME_RATE_MIN = 1;
 export const FRAME_RATE_MAX = 240;
@@ -158,6 +176,18 @@ export interface ImageAsset {
   extension: '.png' | '.jpg' | '.webp';
 }
 
+/** A video the compressor may cut its tail from (086). Kept by the agent, like an image. */
+export interface VideoAsset {
+  id: string;
+  fileName: string;
+  size: number;
+  /** Measured when the file was added; null when the agent could not read it then. */
+  durationSeconds: number | null;
+  width: number;
+  height: number;
+  extension: '.mp4' | '.mov' | '.m4v' | '.webm' | '.mkv';
+}
+
 export interface ImageEmbeddingSettings {
   enabled: boolean;
   /** Per-slot switches: the start/final image can be disabled separately. */
@@ -173,9 +203,21 @@ export interface ImageEmbeddingSettings {
   replaceExisting: boolean;
   finalDurationMode: FinalImageDurationMode;
   customFinalDurationSeconds: number;
+  /**
+   * The person's own "from–to" (whole minutes, in seconds). Only with `random-centered`, which
+   * without it stays the ±5 minute window; so an older app still draws something close.
+   */
+  finalDurationRangeSeconds?: readonly [number, number] | null;
   startDurationMode: StartImageDurationMode;
   customStartDurationMs: number;
   fitMode: ImageFitMode;
+  /**
+   * 086: what follows the video — the final picture (absent, the default) or a video. Its
+   * length is the final picture's length; `disabledImageIds` switches videos off too.
+   */
+  endKind?: 'image' | 'video';
+  /** 086: the videos `endKind: 'video'` draws from; absent is none. */
+  endVideos?: VideoAsset[];
 }
 
 export interface JobImageEmbedding {
@@ -191,11 +233,19 @@ export interface JobImageEmbedding {
   finalDurationSeconds: number | null;
   /** Center point used by the launch screen's moving 10-minute random window. */
   finalDurationCenterSeconds?: number | null;
+  /** The custom range frozen with the job; absent unless `random-centered` has one. */
+  finalDurationRangeSeconds?: readonly [number, number] | null;
   fitMode: ImageFitMode;
   replaceExisting: boolean;
   /** Seconds removed from the source edges before the new images are embedded. */
   sourceTrimStartSeconds: number;
   sourceTrimEndSeconds: number;
+  /**
+   * 086: the tail is a video. `endVideo` is the drawn own video, or null when the job takes
+   * Soty's shared pool (no own video was usable). Absent on every job frozen before 086.
+   */
+  endKind?: 'video';
+  endVideo?: VideoAsset | null;
 }
 
 export interface EstimateBreakdown {
@@ -235,7 +285,7 @@ export interface AgentSettings {
  * they can only be changed through the managed image upload/delete endpoints.
  */
 export type ImageEmbeddingSettingsPatch = Partial<
-  Omit<ImageEmbeddingSettings, 'startImages' | 'endImages'>
+  Omit<ImageEmbeddingSettings, 'startImages' | 'endImages' | 'endVideos'>
 >;
 export type AgentSettingsPatch = Omit<Partial<AgentSettings>, 'imageEmbedding'> & {
   imageEmbedding?: ImageEmbeddingSettingsPatch;
@@ -359,7 +409,11 @@ export function imageEmbeddingKey(settings: JobImageEmbedding | null): string {
     settings.fitMode,
     settings.replaceExisting,
     settings.sourceTrimStartSeconds,
-    settings.sourceTrimEndSeconds
+    settings.sourceTrimEndSeconds,
+    // Added only when set, so existing keys do not move.
+    ...(settings.finalDurationRangeSeconds ? [settings.finalDurationRangeSeconds] : []),
+    // Only a video tail adds a member, so the key of every picture job is the one it always was.
+    ...(settings.endKind === 'video' ? ['video'] : [])
   ]);
 }
 
@@ -398,7 +452,10 @@ export function imageEmbeddingSelectionError(
 export function draftImageEmbedding(settings: ImageEmbeddingSettings): JobImageEmbedding | null {
   const startImage = activeEmbeddingImages(settings, 'start')[0] ?? null;
   const endImage = activeEmbeddingImages(settings, 'end')[0] ?? null;
-  if (!settings.enabled || (!startImage && !endImage)) return null;
+  // 086: a video tail needs no picture at all; the pictures, if any, are what it falls back to.
+  const videoTail = settings.endKind === 'video' && settings.endEnabled !== false;
+  if (!settings.enabled || (!startImage && !endImage && !videoTail)) return null;
+  const hasEnd = Boolean(endImage) || videoTail;
   return {
     startImageSelection: settings.selectedStartImageId ? 'explicit' : 'random',
     endImageSelection: settings.selectedEndImageId ? 'explicit' : 'random',
@@ -408,25 +465,33 @@ export function draftImageEmbedding(settings: ImageEmbeddingSettings): JobImageE
     customStartDurationMs: settings.customStartDurationMs,
     finalDurationMode: settings.finalDurationMode,
     finalDurationSeconds:
-      endImage && settings.finalDurationMode === 'custom'
+      hasEnd && settings.finalDurationMode === 'custom'
         ? settings.customFinalDurationSeconds
         : null,
     finalDurationCenterSeconds:
-      endImage && settings.finalDurationMode === 'random-centered'
+      hasEnd && settings.finalDurationMode === 'random-centered'
         ? settings.customFinalDurationSeconds
         : null,
+    ...(hasEnd &&
+    settings.finalDurationMode === 'random-centered' &&
+    settings.finalDurationRangeSeconds
+      ? { finalDurationRangeSeconds: settings.finalDurationRangeSeconds }
+      : {}),
     fitMode: settings.fitMode,
     replaceExisting: settings.replaceExisting,
     sourceTrimStartSeconds: 0,
-    sourceTrimEndSeconds: 0
+    sourceTrimEndSeconds: 0,
+    ...(videoTail ? { endKind: 'video' as const } : {})
   };
 }
 
 export function finalImageDurationRange(
   mode: Exclude<FinalImageDurationMode, 'custom'>,
-  centerSeconds = DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
+  centerSeconds = DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+  range?: readonly [number, number] | null
 ): readonly [number, number] {
   if (mode === 'random-centered') {
+    if (range) return range;
     const minimum = 60;
     const maximum = 60 * 60;
     const center = Math.min(maximum, Math.max(minimum, Math.round(centerSeconds / 60) * 60));
@@ -440,21 +505,24 @@ export function finalImageDurationRange(
 export function randomFinalImageDurationSeconds(
   mode: Exclude<FinalImageDurationMode, 'custom'>,
   random = Math.random,
-  centerSeconds = DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
+  centerSeconds = DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+  range?: readonly [number, number] | null
 ): number {
-  const [minimum, maximum] = finalImageDurationRange(mode, centerSeconds);
+  const [minimum, maximum] = finalImageDurationRange(mode, centerSeconds, range);
   return (
     minimum + Math.floor(Math.min(0.999999999, Math.max(0, random())) * (maximum - minimum + 1))
   );
 }
 
 export function estimatedFinalImageDurationSeconds(settings: JobImageEmbedding | null): number {
-  if (!settings?.endImage) return 0;
+  if (!settings) return 0;
+  if (!settings.endImage && settings.endKind !== 'video') return 0;
   if (settings.finalDurationSeconds !== null) return settings.finalDurationSeconds;
   if (settings.finalDurationMode === 'custom') return 0;
   const [minimum, maximum] = finalImageDurationRange(
     settings.finalDurationMode,
-    settings.finalDurationCenterSeconds ?? DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
+    settings.finalDurationCenterSeconds ?? DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+    settings.finalDurationRangeSeconds
   );
   return Math.round((minimum + maximum) / 2);
 }
@@ -496,6 +564,8 @@ export function expectedFrameRate(
  */
 export const COMPRESSION_ERROR_CODES = [
   'UNSUPPORTED_MEDIA',
+  /** The source opened, but FFmpeg has no decoder it can use for its video (AV1 without dav1d). */
+  'UNSUPPORTED_CODEC',
   'SOURCE_NOT_FOUND',
   'MEDIA_TOOL_UNAVAILABLE',
   'DISK_FULL',
@@ -537,7 +607,9 @@ export const ESTIMATE_ERROR_CODES = [
   /** The samples did not add up to an estimate. */
   'ESTIMATE_INSUFFICIENT_DATA',
   /** The temporary sample directory could not be written: the disk is full. */
-  'DISK_FULL'
+  'DISK_FULL',
+  /** FFmpeg has no decoder it can use for the source's video; the codec is `sourceCodec`. */
+  'UNSUPPORTED_CODEC'
 ] as const;
 export type EstimateErrorCode = (typeof ESTIMATE_ERROR_CODES)[number];
 
@@ -584,6 +656,9 @@ export const LANDING_ERROR_CODES = [
   'LANDING_PACKAGE_FAILED'
 ] as const;
 export type LandingErrorCode = (typeof LANDING_ERROR_CODES)[number];
+
+/** Why a step of the landing editor failed (097): the same closed list its API answers with. */
+export { LANDING_EDITOR_ERRORS as LANDING_EDITOR_ERROR_CODES } from './landing-editor/project.js';
 
 /** `value` when it is one of `codes`, otherwise null: how a store restores a persisted code. */
 export function knownErrorCode<Code extends string>(
@@ -669,6 +744,12 @@ export interface CompressionJob {
    */
   errorCode?: CompressionErrorCode | null;
   errorDetails: string | null;
+  /**
+   * 086: a finished job that is not what was asked for. `TAIL_VIDEO_UNAVAILABLE`: the tail was
+   * to be a video, none could be read and there was no picture to fall back to, so the file ends
+   * with the video. Absent otherwise.
+   */
+  warningCode?: 'TAIL_VIDEO_UNAVAILABLE' | null;
   encoding: EncodingSettings;
   imageEmbedding: JobImageEmbedding | null;
   batchId: string | null;
@@ -836,6 +917,12 @@ export const AGENT_CAPABILITIES = [
    * offers that button on a stalled round only where this is advertised (2026-11-24).
    */
   'team-background-recovery-lost-handle',
+  /**
+   * This computer keeps background work for 50 spaces, not six (0905983d7). An older one that is
+   * full refuses the next space for good, so the page sets up only the space in front of the
+   * person there and leaves the others their places.
+   */
+  'team-background-recovery-many-spaces',
   'catalog-video-foreground-v1',
   /**
    * One connection carries every channel, instead of one connection per tool.
@@ -856,6 +943,8 @@ export const AGENT_CAPABILITIES = [
   'finder-compression',
   'landing',
   'landing-preview',
+  /** The landing editor (097): `/api/landing-editor/`. An older agent asks to update Soty. */
+  'landing-editor-v1',
   'local-file-paths',
   'native-file-picker',
   'directory-intake',
@@ -867,9 +956,36 @@ export const AGENT_CAPABILITIES = [
    * costs nothing but the switch (2026-12-07).
    */
   'space-part-relay',
-  'transcription'
+  /**
+   * `GET`/`POST /api/login-item`: whether Soty starts when the person signs in, read from and
+   * changed through the native host (packages/shared/src/login-item.ts). Advertised only where
+   * the host passed the exchange files, so an older host is never offered a switch it ignores.
+   */
+  'login-item-v1',
+  'transcription',
+  /**
+   * The compressor's final frame can be a video (086): the agent takes `/api/end-videos` and the
+   * pool session the page hands it. The page shows the picture/video switch only where this is
+   * advertised.
+   */
+  'compressor-end-video-v1',
+  /**
+   * A re-stitched video may end with a clip cut from a video (086): the agent takes
+   * `options.tailVideos` on `/api/team/process` and in its background claims. The page sends
+   * `tailVideo` with a variation request only where this is advertised.
+   */
+  'restitch-tail-video-v1',
+  /**
+   * The local stitcher takes a final part of its own (`StitchFinalChoice`): a video instead of the
+   * picture, and a length of whole minutes, exact or drawn from a range. An older agent ignores the
+   * fields and holds a picture, so the page offers both only where this is advertised.
+   * The compressor's `finalDurationRangeSeconds` ships in the same app build and has no
+   * capability of its own: the page gates it on this one too.
+   */
+  'stitcher-end-video-v1'
 ] as const;
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];
+export const STITCHER_END_VIDEO_CAPABILITY = 'stitcher-end-video-v1' satisfies AgentCapability;
 
 /**
  * The closed set of things the agent's local diagnostics journal may speak about (031 FR-054).
@@ -2153,6 +2269,10 @@ export const PROFILE_SYNC_CODES = [
   'PROFILE_UPDATE_FAILED'
 ] as const;
 export type ProfileSyncCode = (typeof PROFILE_SYNC_CODES)[number];
+
+/** A renewal withheld because another page of the origin already spent its token. */
+export const AUTH_REFRESH_GUARD_CODES = ['AUTH_REFRESH_TOKEN_SUPERSEDED'] as const;
+export type AuthRefreshGuardCode = (typeof AUTH_REFRESH_GUARD_CODES)[number];
 
 /** Historical diagnostics only; never produced by the original-only runtime. */
 export const HISTORICAL_TRANSCRIPTION_ERROR_CODES = [

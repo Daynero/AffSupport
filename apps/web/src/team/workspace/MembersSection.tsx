@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { crossfadePart } from '../../lib/auto-crossfade';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { InvitationPanel, type InvitationPanelClient } from '../members/InvitationPanel';
 import { MemberList, type MemberManagementClient } from '../members/MemberList';
 import { LeaveSpacePanel, type LeaveSpaceClient } from '../members/LeaveSpacePanel';
+import { useSeats } from '../members/seats';
 import { PermissionState } from '../../components/ui/index';
 
 export type MembersSectionClient = MemberManagementClient &
@@ -37,11 +39,26 @@ export function MembersSection({
   const revision = membersRevision ?? generalRevision;
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const isOwner = activeTeam?.role === 'owner';
+  const manage = can('manage_members');
+  const seats = useSeats(teamId, revision, manage);
+  /* A right lost while the page is open leaves the invitation form where it stands, with what was
+     typed into it. */
+  const [managedTeam, setManagedTeam] = useState<string | null>(null);
+  if (manage && managedTeam !== teamId) setManagedTeam(teamId);
+  // The list gives way to a sentence, or back: the two trade places through a fade. Taken while
+  // the page still shows the old one.
+  const section = useRef<HTMLElement>(null);
+  const couldManage = useRef(manage);
+  if (couldManage.current !== manage) {
+    couldManage.current = manage;
+    crossfadePart(section.current);
+  }
   const changed = () => {
     notifyStateChanged();
   };
   return (
     <section
+      ref={section}
       className="team-space-settings team-members-section"
       aria-labelledby="team-members-title"
     >
@@ -54,34 +71,43 @@ export function MembersSection({
           invitation card on the right. 070 stacked them full width, which turned a
           short list into a wide table with air between its columns and the form
           into a band under it. They stack again only where two do not fit. */}
-      {can('manage_members') ? (
+      {manage || managedTeam === teamId ? (
         <div className="team-space-settings-grid team-members-grid">
-          <MemberList
-            teamId={teamId}
-            client={client}
-            revision={revision}
-            onLoaded={members => setMemberCount(members.length)}
-            onChanged={() => {
-              changed();
-              void refreshTeams();
-            }}
-            footer={({ candidates, transferOwnership }) => (
-              <LeaveSpacePanel
-                teamId={teamId}
-                client={client}
-                isOwner={isOwner}
-                alone={memberCount === 1}
-                onTransferOwnership={candidates.length > 0 ? transferOwnership : undefined}
-              />
-            )}
-          />
+          {manage ? (
+            <MemberList
+              teamId={teamId}
+              client={client}
+              revision={revision}
+              seats={seats}
+              onLoaded={members => setMemberCount(members.length)}
+              onChanged={() => {
+                changed();
+                void refreshTeams();
+              }}
+              footer={({ candidates, transferOwnership }) => (
+                <LeaveSpacePanel
+                  teamId={teamId}
+                  client={client}
+                  isOwner={isOwner}
+                  alone={memberCount === 1}
+                  onTransferOwnership={candidates.length > 0 ? transferOwnership : undefined}
+                />
+              )}
+            />
+          ) : (
+            <div className="team-members-stack">
+              <PermissionState message={t('teamMembersRestricted')} />
+              <LeaveSpacePanel teamId={teamId} client={client} isOwner={isOwner} alone={false} />
+            </div>
+          )}
           <InvitationPanel
             key={`invitations:${teamId}`}
             teamId={teamId}
             client={client}
-            canManage={can('manage_members')}
+            canManage={manage}
             directAddMode={directAddMode}
             revision={revision}
+            seats={seats}
             onChanged={changed}
           />
         </div>

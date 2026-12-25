@@ -2,7 +2,10 @@
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AssistantCard } from '@video-compressor/shared';
+import { DEFAULT_ROLE_PERMISSIONS, type AssistantCard } from '@video-compressor/shared';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
+import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
+import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TableCard, ToolReviewCard } from '../apps/web/src/team/assistant/ToolCards';
 
 /**
@@ -201,5 +204,60 @@ describe('the space tools’ cards', () => {
     );
     expect(container.querySelector('.assistant-card.is-danger')).not.toBeNull();
     expect(screen.getByText(/Google Drive/u)).toBeTruthy();
+  });
+});
+
+describe('the assistant’s delete card in an R2 space (20270221110000)', () => {
+  const TEAM = '64000000-0000-4000-8000-000000000001';
+  const VIDEO = '64000000-0000-4000-8000-000000000002';
+
+  it('names the catalog that goes along with a video, before the red button', async () => {
+    localStorage.setItem('language', 'en');
+    localStorage.setItem('wishly.active-team.v1', TEAM);
+    rememberSpaceBackend(TEAM, 'r2');
+    const effect = vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
+      leaving: [{ id: '64000000-0000-4000-8000-000000000003', name: 'TR 1' }],
+      standing: []
+    });
+    const onRun = vi.fn();
+    try {
+      render(
+        <AuthContextOverride value={{ user: { id: 'u' } } as never}>
+          <TeamProvider
+            initialTeams={[
+              {
+                id: TEAM,
+                name: 'Creatives',
+                role: 'owner',
+                permissions: DEFAULT_ROLE_PERMISSIONS.owner,
+                connectionState: 'connected'
+              }
+            ]}
+            realtime={false}
+          >
+            <ToolReviewCard
+              // The shape the server's `trash_materials` prepares: the files are `items`.
+              card={card('review', {
+                purpose: 'tool',
+                tool: 'trash_materials',
+                danger: true,
+                items: [{ id: VIDEO, label: 'clip.mp4', category: 'video', kind: 'file' }],
+                folderCount: 0,
+                missing: []
+              })}
+              pending={false}
+              disabled={false}
+              onRun={onRun}
+            />
+          </TeamProvider>
+        </AuthContextOverride>
+      );
+      expect(await screen.findByText('The catalog “TR 1” goes too.')).toBeTruthy();
+      expect(effect).toHaveBeenCalledWith(TEAM, [VIDEO]);
+      expect(onRun).not.toHaveBeenCalled();
+    } finally {
+      rememberSpaceBackend(TEAM, 'drive');
+      localStorage.clear();
+    }
   });
 });

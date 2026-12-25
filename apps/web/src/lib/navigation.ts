@@ -3,7 +3,13 @@ import { flushSync } from 'react-dom';
 import { dropAutoGhost } from './auto-crossfade';
 import { fetchPendingSince } from './fetch-activity';
 import { isLiteMotion, reportAnimatedTransition } from './motion-quality';
-import { motionBetween, screenOf, type MotionKind, type ScreenKind } from './motion-registry';
+import {
+  motionBetween,
+  screenOf,
+  toolTabIndex,
+  type MotionKind,
+  type ScreenKind
+} from './motion-registry';
 import {
   beginNavigationAttempt,
   type NavHistory,
@@ -110,6 +116,8 @@ let routeTransitionActive = false;
 let activeTransition: ViewTransition | null = null;
 let transitionSeq = 0;
 let navigationSeq = 0;
+/** The move that still waits for its screen's code, while it can be called off. */
+let waiting: { attempt: NavigationAttempt | null } | null = null;
 let lastCommitAt = Number.NEGATIVE_INFINITY;
 let fallbackEnterTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -139,6 +147,66 @@ function now(): number {
  * frame is painted and before a view transition takes its snapshot.
  * ------------------------------------------------------------------------- */
 
+/**
+ * Scroll memory by place (092, US5). An entry's own position serves Back and Forward; a tab
+ * pressed to come back is a new entry, so what it returns to is the place — a section of a
+ * space, and for the files its open folder. The workspace says which place a route stands in;
+ * a route that names a thing (`?item=`) stands in none, and the thing's own reveal decides.
+ */
+export type ScrollPlaceOf = (route: string) => string | null;
+let scrollPlaceOf: ScrollPlaceOf | null = null;
+const placeScrolls = new Map<string, number>();
+
+/** Between the tools' tabs each tool is a place of its own: it comes back where it was left. */
+function toolPlace(route: string): string | null {
+  const index = toolTabIndex(route);
+  return index === -1 ? null : `tool:${index}`;
+}
+
+/** Tools kept mounted by the tabs are gone once the strip is left, and so is where they stood. */
+function forgetToolPlaces() {
+  for (const place of [...placeScrolls.keys()])
+    if (place.startsWith('tool:')) placeScrolls.delete(place);
+}
+
+/** How long a swipe between tools is counted as moving; mirrors `--motion-tab`. */
+const SWIPE_MS = 380;
+/** The analytics vocabulary knows two moves; a swipe changes the body under a still shell. */
+const reportedMotion = (motion: Exclude<MotionKind, 'none'>) =>
+  motion === 'swipe' ? ('section' as const) : motion;
+
+export function registerScrollPlaces(placeOf: ScrollPlaceOf): () => void {
+  scrollPlaceOf = placeOf;
+  return () => {
+    if (scrollPlaceOf === placeOf) scrollPlaceOf = null;
+  };
+}
+
+/** The top of the page, now — or, when motion is welcome, over `--motion-base`. */
+export function scrollPageToTop() {
+  if (typeof window === 'undefined') return;
+  const start = window.scrollY;
+  if (start <= 0) return;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--motion-base').trim();
+  const duration = raw.endsWith('ms')
+    ? Number.parseFloat(raw)
+    : raw.endsWith('s')
+      ? Number.parseFloat(raw) * 1000
+      : Number.NaN;
+  if (prefersReducedMotion() || !Number.isFinite(duration) || duration <= 0) {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    return;
+  }
+  const began = now();
+  const step = () => {
+    const progress = Math.min(1, (now() - began) / duration);
+    const eased = 1 - (1 - progress) ** 3;
+    window.scrollTo({ top: start * (1 - eased), left: 0, behavior: 'instant' as ScrollBehavior });
+    if (progress < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 const ENTRY_KEY_FIELD = 'wishlyEntry';
 const scrollPositions = new Map<string, number>();
 let entryCounter = 0;
@@ -159,18 +227,207 @@ function stateKey(state: unknown): string | null {
 /** The current entry's key, minted on first use for entries made elsewhere. */
 function currentEntryKey(): string {
   const existing = stateKey(history.state);
-  if (existing) return existing;
+  if (existing) {
+    if (stateIndex(history.state) === null) adoptEntry();
+    return existing;
+  }
   const key = newEntryKey();
   const base =
     history.state && typeof history.state === 'object'
       ? (history.state as Record<string, unknown>)
       : {};
   try {
-    history.replaceState({ ...base, [ENTRY_KEY_FIELD]: key }, '');
+    history.replaceState({ ...base, [ENTRY_KEY_FIELD]: key, ...adoptedFields() }, '');
   } catch {
     // A state that cannot be cloned keeps no scroll memory; nothing else breaks.
   }
   return key;
+}
+
+/* ---------------------------------------------------------------------------
+ * Where an entry stands in this tab's history (092, FR-005).
+ *
+ * `history.length` cannot say which entry is the current one, nor what lies
+ * either side of it. So every entry this app writes carries its position
+ * (`sotyIndex`) and, when it was pushed, the address it was pushed from
+ * (`sotyFrom`); a per-tab ledger in sessionStorage keeps which address each
+ * position holds and whether it was reached from the one before. That is what
+ * lets a closing surface step back instead of writing a new entry, and lets
+ * the explorer's arrows know whether Back stays in the space.
+ * ------------------------------------------------------------------------- */
+
+const INDEX_FIELD = 'sotyIndex';
+const FROM_FIELD = 'sotyFrom';
+const LEDGER_KEY = 'soty.history.v1';
+/** Positions further back than this are forgotten; nothing reads that far. */
+const LEDGER_SPAN = 200;
+
+/** One position: the address it holds, and whether it was pushed from the one before. */
+type LedgerEntry = { route: string; linked: boolean };
+type Ledger = Record<number, LedgerEntry>;
+
+function stateField(state: unknown, field: string): unknown {
+  return state && typeof state === 'object' ? (state as Record<string, unknown>)[field] : undefined;
+}
+
+function stateIndex(state: unknown): number | null {
+  const value = stateField(state, INDEX_FIELD);
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+/** The address this entry was pushed from, when this tab pushed it. */
+export function entryPushedFrom(state: unknown = history.state): string | null {
+  const value = stateField(state, FROM_FIELD);
+  return typeof value === 'string' ? value : null;
+}
+
+function readLedger(): Ledger {
+  try {
+    const raw = sessionStorage.getItem(LEDGER_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? (parsed as Ledger) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLedger(ledger: Ledger) {
+  try {
+    sessionStorage.setItem(LEDGER_KEY, JSON.stringify(ledger));
+  } catch {
+    // No storage (private mode, quota): the arrows then only know the current entry.
+  }
+}
+
+function ledgerTop(ledger: Ledger): number {
+  return Object.keys(ledger).reduce((top, key) => Math.max(top, Number(key)), -1);
+}
+
+/** Records `route` at `index`; a pushed entry ends the history after it, as the browser does. */
+function recordEntry(index: number, route: string, linked: boolean, truncate: boolean) {
+  const ledger = readLedger();
+  for (const key of Object.keys(ledger)) {
+    const at = Number(key);
+    if ((truncate && at > index) || at < index - LEDGER_SPAN) delete ledger[at];
+  }
+  ledger[index] = { route, linked };
+  writeLedger(ledger);
+}
+
+/**
+ * Position fields for an entry this tab did not write (the first page, a typed
+ * address): placed after everything known, and linked to nothing — what came
+ * before it is not ours to claim.
+ */
+function adoptedFields(): Record<string, unknown> {
+  const index = ledgerTop(readLedger()) + 1;
+  recordEntry(index, currentRoute(), false, true);
+  return { [INDEX_FIELD]: index };
+}
+
+function adoptEntry() {
+  const base =
+    history.state && typeof history.state === 'object'
+      ? (history.state as Record<string, unknown>)
+      : {};
+  try {
+    history.replaceState({ ...base, ...adoptedFields() }, '');
+  } catch {
+    // Not clonable: the entry stays without a position.
+  }
+}
+
+/** The state for an entry about to hold `path`, pushed after or replacing the current one. */
+function entryStateFor(path: string, replace: boolean): Record<string, unknown> {
+  currentEntryKey();
+  const current = history.state as unknown;
+  const index = stateIndex(current) ?? 0;
+  const key = newEntryKey();
+  if (replace) {
+    const from = entryPushedFrom(current);
+    const linked = readLedger()[index]?.linked ?? false;
+    recordEntry(index, path, linked, false);
+    return {
+      [ENTRY_KEY_FIELD]: key,
+      [INDEX_FIELD]: index,
+      ...(from !== null ? { [FROM_FIELD]: from } : {})
+    };
+  }
+  recordEntry(index + 1, path, true, true);
+  return { [ENTRY_KEY_FIELD]: key, [INDEX_FIELD]: index + 1, [FROM_FIELD]: currentRoute() };
+}
+
+function spaceOf(route: string): string | null {
+  const match = /^\/team\/([^/?#]+)/u.exec(route);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+/** Where the current entry stands among the entries this tab wrote. */
+export function spaceHistoryPosition(teamId: string): {
+  canGoBack: boolean;
+  canGoForward: boolean;
+} {
+  if (typeof window === 'undefined') return { canGoBack: false, canGoForward: false };
+  const index = stateIndex(history.state);
+  if (index === null) return { canGoBack: false, canGoForward: false };
+  const ledger = readLedger();
+  const here = ledger[index];
+  const before = ledger[index - 1];
+  const after = ledger[index + 1];
+  return {
+    canGoBack: Boolean(here?.linked && before && spaceOf(before.route) === teamId),
+    canGoForward: Boolean(after?.linked && spaceOf(after.route) === teamId)
+  };
+}
+
+/**
+ * The browser's Back and Forward, offered only while they stay in one space
+ * (092, FR-005). Position of the current entry among the entries this tab
+ * wrote inside one space; the explorer's arrows read it.
+ */
+export function useSpaceHistory(teamId: string): {
+  canGoBack: boolean;
+  canGoForward: boolean;
+  goBack(): void;
+  goForward(): void;
+} {
+  // Re-read on every route change, Back and Forward included.
+  useBrowserRoute();
+  const { canGoBack, canGoForward } = spaceHistoryPosition(teamId);
+  return {
+    canGoBack,
+    canGoForward,
+    goBack: () => {
+      if (spaceHistoryPosition(teamId).canGoBack) history.back();
+    },
+    goForward: () => {
+      if (spaceHistoryPosition(teamId).canGoForward) history.forward();
+    }
+  };
+}
+
+/**
+ * Leaves a surface for `path` (092, FR-005): one step back when the current
+ * entry was pushed in this tab over an address `cameFrom` accepts — so closing
+ * never writes an entry that Back would reopen — and otherwise (a deep link in
+ * a new tab) `path` replaces the current entry.
+ */
+export function leaveTo(
+  path: string,
+  options: { motion?: MotionKind; cameFrom?: (previous: string) => boolean } = {}
+) {
+  const from = entryPushedFrom();
+  const accepts = options.cameFrom ?? ((previous: string) => previous === path);
+  if (from !== null && accepts(from)) {
+    history.back();
+    return;
+  }
+  navigateTo(path, { replace: true, ...(options.motion ? { motion: options.motion } : {}) });
 }
 
 function rememberScroll() {
@@ -211,7 +468,7 @@ function settleFocus(motion: Exclude<MotionKind, 'none'>) {
   if (!lost) return;
   const target =
     (motion === 'section' ? document.querySelector('.team-space-shell-body') : null) ??
-    document.querySelector('.page-viewport > main') ??
+    pageSurface() ??
     document.querySelector('.page-viewport');
   if (!(target instanceof HTMLElement)) return;
   if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
@@ -325,19 +582,39 @@ function screenSettled(
 function commitRouteChange(
   apply: () => void,
   motion: MotionKind,
-  scrollTop: number,
+  entryScroll: number | null,
   attempt: NavigationAttempt | null,
   history: NavHistory = 'push'
 ) {
   const from = committedRoute ?? currentRoute();
   const to = currentRoute();
   lastCommitAt = now();
+  // Where the page stood is kept for its place before the screen changes under it; where it
+  // arrives is the entry's own record, else what the place last had, else the top.
+  if (motion === 'page') forgetToolPlaces();
+  const placeOf = motion === 'swipe' ? toolPlace : scrollPlaceOf;
+  const placeFrom = placeOf?.(from) ?? null;
+  const placeTo = placeOf?.(to) ?? null;
+  if (placeFrom && typeof window !== 'undefined') placeScrolls.set(placeFrom, window.scrollY);
+  const scrollTop =
+    entryScroll ?? (placeTo && placeTo !== placeFrom ? (placeScrolls.get(placeTo) ?? 0) : 0);
   if (motion === 'none' || typeof document === 'undefined') {
     apply();
     return;
   }
   pendingArrival = { motion, scrollTop };
   markNavigationRecent();
+  if (motion === 'swipe') {
+    // The deck moves its own panes (tools/ToolDeck.tsx), so a press in the middle of a move
+    // can take it over from where it stands — which a snapshot transition cannot do.
+    activeTransition?.skipTransition();
+    const still = prefersReducedMotion();
+    attempt?.committed(still ? 'instant_reduced' : 'animated', 'none');
+    if (!still) attempt?.animationStarted();
+    apply();
+    if (!still) setTimeout(() => reportAnimatedTransition(attempt?.animationDone() ?? 0), SWIPE_MS);
+    return;
+  }
   const instant = instantMode(motion);
   if (instant) {
     activeTransition?.skipTransition();
@@ -415,6 +692,8 @@ const SECTION_ORDER: readonly ScreenKind[] = [
   'team_explorer',
   'team_tasks',
   'team_launches',
+  'team_studio',
+  'team_uploads',
   'team_accounts',
   'team_members',
   'team_trash'
@@ -472,7 +751,9 @@ function onScreen(node: HTMLElement): boolean {
 }
 
 function pageSurface(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('.page-viewport > main');
+  return document.querySelector<HTMLElement>(
+    '.page-viewport > main, .tool-pane:not([inert]) > main'
+  );
 }
 
 function heroCard(key: string): HTMLElement | null {
@@ -668,8 +949,16 @@ export function navigateTo(
       ? replaceOrOptions
       : { replace: replaceOrOptions, ...(animate ? {} : { motion: 'none' as const }) };
   const from = currentRoute();
-  if (path === from) return;
   const replace = options.replace ?? false;
+  if (path === from) {
+    // The tab one stands on, pressed while the next one loads: stay here.
+    if (waiting && !replace) {
+      navigationSeq += 1;
+      waiting.attempt?.finish('cancelled');
+      waiting = null;
+    }
+    return;
+  }
   // A replace right after a navigation is a redirect finishing it, not a move of its own —
   // unless the caller said how it moves (a folder opened soon after arriving).
   const redirect =
@@ -681,7 +970,12 @@ export function navigateTo(
   const start =
     motion === 'none'
       ? null
-      : { from: screenOf(from), to: screenOf(path), motion, history: historyKind };
+      : {
+          from: screenOf(from),
+          to: screenOf(path),
+          motion: reportedMotion(motion),
+          history: historyKind
+        };
 
   if (!navigationAllowed(path, replace, motion !== 'none')) {
     if (start) beginNavigationAttempt(start, { standalone: true }).finish('cancelled');
@@ -689,14 +983,16 @@ export function navigateTo(
   }
 
   const seq = ++navigationSeq;
+  waiting = null;
   const attempt = start ? beginNavigationAttempt(start) : null;
   const go = () => {
     // A newer navigation was asked for while this one waited; it owns the
     // screen now, and this one never happens.
     if (seq !== navigationSeq) return;
+    waiting = null;
     attempt?.prepared();
     rememberScroll();
-    const state = { [ENTRY_KEY_FIELD]: newEntryKey() };
+    const state = entryStateFor(path, replace);
     if (replace) history.replaceState(state, '', path);
     else history.pushState(state, '', path);
     const detail: NavigationDetail = {
@@ -724,6 +1020,7 @@ export function navigateTo(
     go();
     return;
   }
+  waiting = { attempt };
   const settled = pending.then(
     () => true,
     () => true
@@ -799,7 +1096,7 @@ function onNavigationEvent(event: Event) {
   commitRouteChange(
     applyRouteToListeners,
     motion,
-    0,
+    null,
     detail.attempt ?? null,
     detail.history ?? 'push'
   );
@@ -812,7 +1109,7 @@ function onPopStateEvent() {
   if (!navigationAllowed(next, false, true)) {
     // popstate arrives after the URL moves. Restore the visible route without
     // applying it, so a dirty editor remains mounted after a canceled Back.
-    history.pushState({ [ENTRY_KEY_FIELD]: newEntryKey() }, '', from);
+    history.pushState(entryStateFor(from, false), '', from);
     return;
   }
   // A navigation still waiting for its chunk loses to Back.
@@ -824,11 +1121,11 @@ function onPopStateEvent() {
       : beginNavigationAttempt({
           from: screenOf(from),
           to: screenOf(next),
-          motion,
+          motion: reportedMotion(motion),
           history: 'pop'
         });
   attempt?.prepared();
-  const scrollTop = scrollPositions.get(currentEntryKey()) ?? 0;
+  const scrollTop = scrollPositions.get(currentEntryKey()) ?? null;
   commitRouteChange(applyRouteToListeners, motion, scrollTop, attempt, 'pop');
 }
 
@@ -868,20 +1165,21 @@ export function useBrowserRoute() {
   return route;
 }
 
+/** A press that means the link itself, and not a new tab or window. */
+export const plainClick = (event: MouseEvent<HTMLAnchorElement>) =>
+  !event.defaultPrevented &&
+  event.button === 0 &&
+  !event.metaKey &&
+  !event.ctrlKey &&
+  !event.shiftKey &&
+  !event.altKey;
+
 export function internalLink(
   event: MouseEvent<HTMLAnchorElement>,
   path: string,
   animateOrOptions: boolean | Omit<NavigateOptions, 'replace'> = true
 ) {
-  if (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  )
-    return;
+  if (!plainClick(event)) return;
   event.preventDefault();
   if (typeof animateOrOptions === 'object') navigateTo(path, animateOrOptions);
   else navigateTo(path, false, animateOrOptions);
@@ -896,6 +1194,8 @@ export function resetNavigationForTests() {
   lastCommitAt = Number.NEGATIVE_INFINITY;
   pendingArrival = null;
   scrollPositions.clear();
+  placeScrolls.clear();
+  scrollPlaceOf = null;
   if (fallbackEnterTimer) clearTimeout(fallbackEnterTimer);
   fallbackEnterTimer = null;
   if (navWaitedTimer) clearTimeout(navWaitedTimer);
@@ -905,6 +1205,11 @@ export function resetNavigationForTests() {
   if (staggerTimer) clearTimeout(staggerTimer);
   staggerTimer = null;
   routePreparers.clear();
+  try {
+    sessionStorage.removeItem(LEDGER_KEY);
+  } catch {
+    // No storage in this environment.
+  }
   if (typeof document !== 'undefined') {
     delete document.documentElement.dataset.navEnter;
     delete document.documentElement.dataset.navWaited;

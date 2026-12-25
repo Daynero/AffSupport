@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
+import { ToastProvider } from '../apps/web/src/components/toast';
+import { TrashView, type TrashViewClient } from '../apps/web/src/team/catalog/TrashView';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
+import {
+  TRASH_DAYS,
+  trashDaysLeft,
+  trashLeftKey,
+  trashRange
+} from '../apps/web/src/team/explorer/trashRows';
+import { translate } from '../apps/web/src/i18n';
+
+/**
+ * 090, FR-040: the trash says where a file was, when it was deleted and how long it has left,
+ * and several rows can be restored or deleted for good at once.
+ */
+const R2 = '90000000-0000-4000-8000-0000000000a1';
+const DRIVE = '90000000-0000-4000-8000-0000000000a2';
+const DAY = 24 * 60 * 60 * 1000;
+const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+  translate('en', key, params);
+
+function row(n: number, ageDays: number, parent: string | null = 'Videos') {
+  return {
+    id: `90000000-0000-4000-8000-0000000000b${n}`,
+    name: `clip-${n}.mp4`,
+    kind: 'file' as const,
+    trashedAt: new Date(Date.now() - ageDays * DAY).toISOString(),
+    parentPathHint: parent
+  };
+}
+
+function client(rows = [row(1, 0), row(2, 1), row(3, TRASH_DAYS - 0.5)]): TrashViewClient & {
+  restoreMaterial: ReturnType<typeof vi.fn>;
+  emptyTrash: ReturnType<typeof vi.fn>;
+} {
+  return {
+    listTrashedMaterials: vi.fn().mockResolvedValueOnce(rows).mockResolvedValue([]),
+    restoreMaterial: vi.fn(async (input: { materialId: string }) => ({
+      operationId: `op-${input.materialId}`,
+      state: 'succeeded',
+      materialId: input.materialId,
+      reused: false
+    })),
+    emptyTrash: vi.fn().mockResolvedValue({ deleted: 2 })
+  };
+}
+
+function open(api: TrashViewClient, teamId = R2) {
+  render(
+    <ToastProvider>
+      <TrashView teamId={teamId} client={api} />
+    </ToastProvider>
+  );
+}
+
+const choose = (name: string) =>
+  userEvent.click(screen.getByRole('checkbox', { name: t('teamExplorerSelectNamed', { name }) }));
+
+beforeEach(() => {
+  vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
+  rememberSpaceBackend(R2, 'r2');
+  rememberSpaceBackend(DRIVE, 'drive');
+  setPrivateCacheScope('90000000-0000-4000-8000-0000000000a9', 'trash-owner');
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  setPrivateCacheScope(null, 'trash-ended');
+});
+
+describe('the days a deleted file has left', () => {
+  it('counts whole days up, and calls the last one the last day', () => {
+    const now = Date.parse('2026-12-21T12:00:00Z');
+    const ago = (days: number) => new Date(now - days * DAY).toISOString();
+    expect(trashDaysLeft(ago(0), now)).toBe(TRASH_DAYS);
+    expect(trashDaysLeft(ago(5.5), now)).toBe(2);
+    expect(trashDaysLeft(ago(6.5), now)).toBe(1);
+    expect(trashDaysLeft(ago(9), now)).toBe(0);
+    expect(trashLeftKey('en', 1)).toBe('teamTrashLastDay');
+    expect(trashLeftKey('en', 0)).toBe('teamTrashLastDay');
+    expect(trashLeftKey('uk', 2)).toBe('teamTrashDaysFew');
+    expect(trashLeftKey('uk', 5)).toBe('teamTrashDaysMany');
+  });
+
+  it('says the days in Ukrainian in all three forms', () => {
+    const words = (days: number) => translate('uk', trashLeftKey('uk', days), { count: days });
+    expect(words(21)).toBe('21 день');
+    expect(words(2)).toBe('2 дні');
+    expect(words(7)).toBe('7 днів');
+    expect(words(11)).toBe('11 днів');
+  });
+
+  it('takes the run between the anchor and the pressed row, either way round', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    expect(trashRange(ids, 'b', 'd')).toEqual(['b', 'c', 'd']);
+    expect(trashRange(ids, 'd', 'b')).toEqual(['b', 'c', 'd']);
+    expect(trashRange(ids, null, 'c')).toEqual(['c']);
+  });
+});
+
+describe('the trash rows', () => {
+  it('say where from, when and how long is left — the last day as a warning', async () => {
+    open(client());
+    expect(await screen.findByText('clip-1.mp4')).toBeTruthy();
+    expect(screen.getAllByText('Videos').length).toBe(3);
+    expect(screen.getByText(t('teamTrashDaysMany', { count: TRASH_DAYS }))).toBeTruthy();
+    expect(screen.getByText(t('teamTrashDaysMany', { count: 6 }))).toBeTruthy();
+    expect(screen.getByText(t('teamTrashLastDay'))).toBeTruthy();
+  });
+
+  it('promise no days in a Drive space, where Drive keeps its own bin', async () => {
+    open(client(), DRIVE);
+    expect(await screen.findByText('clip-1.mp4')).toBeTruthy();
+    expect(screen.queryByText(t('teamTrashLastDay'))).toBeNull();
+    expect(screen.queryByText(t('teamTrashDaysMany', { count: TRASH_DAYS }))).toBeNull();
+  });
+});
+
+describe('several rows in the trash', () => {
+  it('are restored one after another, with one sentence saying how many', async () => {
+    const api = client();
+    open(api);
+    await screen.findByText('clip-1.mp4');
+    await choose('clip-1.mp4');
+    await choose('clip-2.mp4');
+    const bar = await screen.findByRole('toolbar', { name: t('teamExplorerSelectionRegion') });
+    await userEvent.click(within(bar).getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(api.restoreMaterial).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(t('teamTrashRestoredMany', { count: 2 }))).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('clip-1.mp4')).toBeNull());
+    expect(screen.getByText('clip-3.mp4')).toBeTruthy();
+  });
+
+  it('say how many came back and how many did not', async () => {
+    const api = client();
+    api.restoreMaterial.mockImplementation(async (input: { materialId: string }) => ({
+      operationId: `op-${input.materialId}`,
+      state: input.materialId.endsWith('2') ? 'failed' : 'succeeded',
+      materialId: input.materialId,
+      reused: false
+    }));
+    open(api);
+    await screen.findByText('clip-1.mp4');
+    await choose('clip-1.mp4');
+    await choose('clip-2.mp4');
+    await userEvent.click(
+      within(
+        await screen.findByRole('toolbar', { name: t('teamExplorerSelectionRegion') })
+      ).getByRole('button', { name: 'Restore' })
+    );
+    expect(
+      await screen.findByText(t('teamTrashRestoredPartial', { done: 1, failed: 1 }))
+    ).toBeTruthy();
+    // The one that did not come back is still there, and still chosen.
+    expect(screen.getByText('clip-2.mp4')).toBeTruthy();
+    expect(screen.queryByText('clip-1.mp4')).toBeNull();
+  });
+
+  it('are deleted for good only after a question whose focus is on Cancel', async () => {
+    const api = client();
+    open(api);
+    await screen.findByText('clip-1.mp4');
+    await choose('clip-1.mp4');
+    await choose('clip-2.mp4');
+    await userEvent.click(
+      within(
+        await screen.findByRole('toolbar', { name: t('teamExplorerSelectionRegion') })
+      ).getByRole('button', { name: 'Delete forever' })
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(t('teamTrashDeleteForeverManyTitle', { count: 2 }))
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
+    );
+    expect(api.emptyTrash).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete forever' }));
+    await waitFor(() =>
+      expect(api.emptyTrash).toHaveBeenCalledWith(
+        R2,
+        ['90000000-0000-4000-8000-0000000000b1', '90000000-0000-4000-8000-0000000000b2'],
+        ['90000000-0000-4000-8000-0000000000b1', '90000000-0000-4000-8000-0000000000b2']
+      )
+    );
+    expect(await screen.findByText(t('teamTrashDeletedMany', { count: 2 }))).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('clip-2.mp4')).toBeNull());
+  });
+
+  it('offer the same two acts on a right-click, headed by the count', async () => {
+    const api = client();
+    open(api);
+    await screen.findByText('clip-1.mp4');
+    await choose('clip-1.mp4');
+    await choose('clip-2.mp4');
+    const target = screen.getByText('clip-2.mp4').closest<HTMLElement>('[data-material-id]')!;
+    fireEvent.contextMenu(target);
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Restore (2)' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Delete forever (2)' })).toBeTruthy();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Restore (2)' }));
+    await waitFor(() => expect(api.restoreMaterial).toHaveBeenCalledTimes(2));
+  });
+});

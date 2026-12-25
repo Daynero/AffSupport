@@ -17,8 +17,13 @@ import {
 import {
   isSpaceFilesBase,
   SPACE_STORAGE_LIMITS,
-  type SpaceReadGrantResult
+  type SpaceReadGrantResult,
+  type SpaceShareLinkResult
 } from '../../../packages/shared/dist/team/space-storage.js';
+// @deno-types="../../../packages/shared/dist/team/space-share-read.d.ts"
+import { parseSpaceShareRows } from '../../../packages/shared/dist/team/space-share-read.js';
+// @deno-types="../../../packages/shared/dist/team/space-share-clean.d.ts"
+import { isShareRefused } from '../../../packages/shared/dist/team/space-share-clean.js';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import type { SpaceStorageJournalEntry } from '../_shared/space-storage-journal.ts';
 import { requireSpaceRequest, type Rpc } from './handler.ts';
@@ -123,6 +128,91 @@ export async function issueReadGrant(
       expiresAt: new Date(expiresAt * 1000).toISOString(),
       filesOrigin: deps.config.filesOrigin
     };
+  } catch (cause) {
+    const error =
+      cause instanceof TeamFunctionError ? cause : new TeamFunctionError('STORAGE_UNAVAILABLE');
+    await record(error.retryable ? 'failed' : 'rejected', error.code);
+    throw error;
+  }
+}
+
+export interface ShareLinkDeps {
+  actorId: string;
+  /** The service RPC: the space's context for the actor. */
+  rpc: Rpc;
+  /** `space_share_link_get_or_create` AS THE CALLER (their JWT), so the database decides. */
+  userRpc: Rpc;
+  config: SpaceReadGrantConfig | null;
+  journal: (entry: SpaceStorageJournalEntry) => Promise<unknown>;
+  operationId: string;
+  client: SpaceStorageJournalEntry['client'];
+  pause?: (ms: number) => Promise<unknown>;
+}
+
+/** How long one request waits for a file that is being prepared, and how often it looks. */
+const SHARE_WAIT_MS = 8_000;
+const SHARE_LOOK_MS = 1_000;
+
+/**
+ * The public address of one file: `<files origin>/s/<token>`. Nothing here logs the token.
+ *
+ * The address is given only once the file behind it is ready: a person pastes it into an ad at
+ * once, and Facebook must never be the first to find «we are preparing it».
+ */
+export async function issueShareLink(
+  command: { teamId: string; materialId: string },
+  deps: ShareLinkDeps
+): Promise<SpaceShareLinkResult> {
+  const record = (outcome: SpaceStorageJournalEntry['outcome'], code: string | null) =>
+    deps
+      .journal({
+        operationId: deps.operationId,
+        attempt: 1,
+        stage: 'read_grant',
+        outcome,
+        code,
+        bytes: null,
+        teamId: command.teamId,
+        ingress: null,
+        client: deps.client
+      })
+      .catch(() => undefined);
+  try {
+    await requireSpaceRequest(deps.rpc, {
+      teamId: command.teamId,
+      actorId: deps.actorId,
+      permission: 'download'
+    });
+    if (!deps.config) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+    const token = await deps.userRpc('space_share_link_get_or_create', {
+      p_team: command.teamId,
+      p_material: command.materialId
+    });
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(token))
+      throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+    const pause = deps.pause ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    for (let waited = 0; ; waited += SHARE_LOOK_MS) {
+      const rows = await deps.rpc('service_space_share_open', { p_token: token });
+      const target = parseSpaceShareRows(JSON.stringify(rows));
+      // Closed or deleted this very moment.
+      if (!target) throw new TeamFunctionError('NOT_FOUND');
+      if (target.state === 'later') throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+      // What the file held before opens meanwhile, but says nothing about what it holds now.
+      const former = (rows as { former?: boolean }[])[0]?.former === true;
+      if (target.state === 'ready' && !former) {
+        // Its bytes are not what its name says: the address would answer 415 to everybody.
+        if (isShareRefused(target.verdict, target.fileName, target.contentType ?? ''))
+          throw new TeamFunctionError('UNSUPPORTED_MEDIA', { retryable: false });
+        break;
+      }
+      if (waited >= SHARE_WAIT_MS) {
+        await record('ok', 'PREPARING');
+        return { preparing: true };
+      }
+      await pause(SHARE_LOOK_MS);
+    }
+    await record('ok', null);
+    return { url: `${deps.config.filesOrigin}/s/${token}` };
   } catch (cause) {
     const error =
       cause instanceof TeamFunctionError ? cause : new TeamFunctionError('STORAGE_UNAVAILABLE');

@@ -16,6 +16,7 @@ import {
 import { runLaunchRestitch } from './restitch-runner';
 import { agentCanRunSpaceVariants, cancelTeamAgentProcess } from '../../api/client';
 import type {
+  LaunchCarriedOverrides,
   LaunchDetail,
   LaunchDraft,
   LaunchSourceSnapshot,
@@ -272,6 +273,7 @@ export function useLaunchGeneration(
     spaceRestitch?: boolean;
     spaceForeground?: boolean;
   } | null>(null);
+  const carried = useRef<LaunchCarriedOverrides | undefined>(undefined);
   const requireRequestOwner = () => {
     const owner = requestOwner.current;
     if (
@@ -286,7 +288,8 @@ export function useLaunchGeneration(
     detail: LaunchDetail | null,
     config: LaunchDraft,
     sources: LaunchSourceSnapshot | null,
-    expectedVersion: string | null
+    expectedVersion: string | null,
+    carryOverrides?: LaunchCarriedOverrides
   ) => {
     if (submitting.current) return;
     if (request.current || saveIntent.current) requireRequestOwner();
@@ -297,6 +300,8 @@ export function useLaunchGeneration(
     activeReceipt.current = null;
     if (!request.current && !saveIntent.current) {
       cancelRequested.current = false;
+      // Frozen with the request: a repeat of it carries what the first press did.
+      carried.current = carryOverrides;
       requestOwner.current = {
         teamId,
         actor: privateCacheActor(),
@@ -399,28 +404,23 @@ export function useLaunchGeneration(
         return withLaunchTransientRetry(
           () =>
             launchReply(
-              pending.spaceForeground
-                ? launchApi.generate(
-                    teamId,
-                    pending.id,
-                    pending.version,
-                    pending.key,
-                    undefined,
-                    undefined,
-                    {
-                      spaceForeground: true
+              launchApi.generate(
+                teamId,
+                pending.id,
+                pending.version,
+                pending.key,
+                pending.spaceForeground || foregroundExecutor
+                  ? undefined
+                  : pending.expectedExecutorId,
+                pending.spaceForeground ? undefined : foregroundExecutor,
+                pending.spaceForeground || carried.current
+                  ? {
+                      ...(pending.spaceForeground ? { spaceForeground: true } : {}),
+                      ...(carried.current ? { carryOverrides: carried.current } : {})
                     }
-                  )
-                : pending.expectedExecutorId || foregroundExecutor
-                  ? launchApi.generate(
-                      teamId,
-                      pending.id,
-                      pending.version,
-                      pending.key,
-                      foregroundExecutor ? undefined : pending.expectedExecutorId,
-                      foregroundExecutor
-                    )
-                  : launchApi.generate(teamId, pending.id, pending.version, pending.key)
+                  : undefined,
+                controller.signal
+              )
             ),
           {
             signal: controller.signal,
@@ -514,6 +514,7 @@ export function useLaunchGeneration(
         !error.retryable &&
         [
           'INVALID_INPUT',
+          'LAUNCH_URL_INVALID',
           'RESTITCH_INVALID',
           'RESTITCH_SOURCES_INVALID',
           'SOURCE_CHANGED',
@@ -613,7 +614,18 @@ export function useLaunchGeneration(
           retryIntent.current = null;
         }
         await active(
-          launchReply(launchApi.generate(teamId, detail.id, gen.inputVersion, gen.requestKey))
+          launchReply(
+            launchApi.generate(
+              teamId,
+              detail.id,
+              gen.inputVersion,
+              gen.requestKey,
+              undefined,
+              undefined,
+              undefined,
+              controller.signal
+            )
+          )
         );
       }
       if (attempt !== execution.current) return;

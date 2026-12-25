@@ -209,7 +209,7 @@ describe('the space health in the header', () => {
       { storage: { kind: 'indexing', indexedFolders: 1, totalFolders: 4, files: 10 } },
       { batch: runningBatch }
     );
-    expect(screen.getByText('Background work · 2')).toBeTruthy();
+    expect(screen.getByText('In progress · 2')).toBeTruthy();
     expect(screen.queryByText(/Indexing/u)).toBeNull();
   });
 
@@ -218,16 +218,16 @@ describe('the space health in the header', () => {
       storage: { kind: 'indexing', indexedFolders: 1, totalFolders: 4, files: 10 },
       updater: updater({ activeCount: 2, failingCount: 1 })
     });
-    // One job, the storage's: the updater's run is not folded into «Background work».
+    // One job, the storage's: the updater's run is not folded into «In progress».
     expect(screen.getByText(/Indexing/u)).toBeTruthy();
-    expect(screen.queryByText(/Background work/u)).toBeNull();
+    expect(screen.queryByText(/In progress/u)).toBeNull();
     expect(view.container.querySelector('.team-updater-chip')).toBeNull();
   });
 
   it('lets one job speak for itself', () => {
     renderHealth({ storage: { kind: 'indexing', indexedFolders: 1, totalFolders: 4, files: 10 } });
     expect(screen.getByText(/Indexing/u)).toBeTruthy();
-    expect(screen.queryByText(/Background work/u)).toBeNull();
+    expect(screen.queryByText(/In progress/u)).toBeNull();
   });
 
   it('opens the storage detail from the panel row, through its address', () => {
@@ -302,7 +302,10 @@ describe('the header’s analytics after the move (T031)', () => {
 });
 
 describe('the catalog manager in the header (070, phase 9д)', () => {
-  function renderHeader(overrides: Partial<SpaceHealthProps> = {}) {
+  function renderHeader(
+    overrides: Partial<SpaceHealthProps> = {},
+    onSettings: () => void = vi.fn()
+  ) {
     return render(
       <ToastProvider>
         <AgentContextOverride value={fakeAgentValue()}>
@@ -313,7 +316,7 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
               health={props(overrides)}
               onFind={vi.fn()}
               menu={{
-                onSettings: vi.fn(),
+                onSettings,
                 onUpdater: vi.fn(),
                 onTrash: vi.fn(),
                 onShortcuts: vi.fn()
@@ -325,20 +328,41 @@ describe('the catalog manager in the header (070, phase 9д)', () => {
     );
   }
 
+  it('puts the space settings one press away, at the name (092, W4)', () => {
+    const onSettings = vi.fn();
+    renderHeader({}, onSettings);
+    fireEvent.click(screen.getByRole('button', { name: 'Space settings' }));
+    expect(onSettings).toHaveBeenCalledTimes(1);
+  });
+
   it('is a door on screen while nothing is scheduled', () => {
     renderHeader({ updater: null });
-    const door = screen.getByRole('link', { name: 'Catalog Manager' });
+    const door = screen.getByRole('link', { name: 'Catalogs' });
     expect(door.getAttribute('href')).toBe('/updater');
   });
 
   it('says what is scheduled while something is, and is still the door', () => {
     const onUpdaterNavigate = vi.fn((event: React.MouseEvent) => event.preventDefault());
     renderHeader({ onUpdaterNavigate });
-    const chip = screen.getByRole('link', { name: /^Open the catalog manager: /u });
+    const chip = screen.getByRole('link', { name: /^Catalogs: /u });
     expect(chip.textContent).toContain('Scheduled');
     fireEvent.click(chip);
     expect(onUpdaterNavigate).toHaveBeenCalledTimes(1);
     // Said once: the health indicator does not repeat it.
     expect(document.querySelectorAll('.team-updater-chip')).toHaveLength(1);
+  });
+
+  it('keeps every control named while the narrow widths hide its words (W56)', () => {
+    renderHeader();
+    // The words are hidden by CSS alone, so each control is named without them.
+    const find = document.querySelector('.team-space-shell-find');
+    expect(find?.getAttribute('aria-label')).toMatch(/\(.+\)$/u);
+    expect(find?.querySelector('.ui-button-label')).not.toBeNull();
+    const chip = screen.getByRole('link', { name: /^Catalogs: /u });
+    expect(chip.querySelector('.catalog-chip-status')).not.toBeNull();
+    expect(chip.querySelector('.catalog-chip-copy')).not.toBeNull();
+    const indicator = document.querySelector('.team-space-health-indicator');
+    expect(indicator?.getAttribute('aria-label')).toBeTruthy();
+    expect(indicator?.querySelector('.ui-button-label')).not.toBeNull();
   });
 });

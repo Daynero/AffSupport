@@ -63,11 +63,9 @@ vi.mock('../apps/web/src/api/stream-client.js', () => ({
   streamClient: { subscribe: vi.fn(() => () => {}), watchConnection: vi.fn(() => () => {}) }
 }));
 
-import { ConnectionBadge } from '../apps/web/src/App';
-import {
-  ReconnectAction,
-  useSpaceOffersReconnect
-} from '../apps/web/src/components/ReconnectAction';
+import { SotyPill } from '../apps/web/src/components/SotyPill';
+import { AgentLockProvider } from '../apps/web/src/agent-lock/AgentLockProvider';
+import { ReconnectAction } from '../apps/web/src/components/ReconnectAction';
 import LocalAppDialog from '../apps/web/src/components/LocalAppDialog';
 import { PowerReadout } from '../apps/web/src/components/PowerReadout';
 import { PowerContextOverride, type PowerContextValue } from '../apps/web/src/lib/power';
@@ -188,74 +186,107 @@ describe('the reconnect action', () => {
     view.rerender(<ReconnectAction surface="power" />);
     expect(screen.getByRole('status').textContent).toBe(t('linkReasonPairingRejected'));
   });
+});
 
-  // 070: the header on a phone keeps the word as the arrow's name, and the arrow does what the word did.
-  it('as a bare arrow keeps the word as its name, shows the attempt and answers it', () => {
-    const view = render(<ReconnectAction surface="header_badge" iconOnly />);
-    const arrow = screen.getByRole('button', { name: RECONNECT });
-    expect(arrow.textContent).toBe('');
-    fireEvent.click(arrow);
+describe('the header pill', () => {
+  const LOST = `${t('agentDisconnected')}. ${RECONNECT}`;
+
+  it('reconnects on its press, and says so while it tries', () => {
+    const view = render(<SotyPill connection="disconnected" />);
+    fireEvent.click(screen.getByRole('button', { name: LOST }));
     expect(current.value.reconnect).toHaveBeenCalledWith('header_badge');
 
     current.value = lost({
       attempt: { id: 'a4', startedAt: 1, trigger: 'manual', stage: 'probe', joined: false }
     });
-    view.rerender(<ReconnectAction surface="header_badge" iconOnly />);
-    expect(screen.getByRole('button', { name: RECONNECTING })).toBeTruthy();
-
-    // Nothing better known than "it did not come back": the not-running sentence.
-    current.value = lost({ reason: null });
-    view.rerender(<ReconnectAction surface="header_badge" iconOnly />);
-    expect(screen.getByRole('status').textContent).toBe(t('linkReasonNotRunning'));
-  });
-});
-
-describe('the header badge', () => {
-  it('carries the action when the link is lost, and not while it is there', () => {
-    const view = render(<ConnectionBadge state="disconnected" t={t} />);
-    expect(screen.getByRole('button', { name: RECONNECT })).toBeTruthy();
-    view.rerender(<ConnectionBadge state="connected" t={t} />);
-    expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
+    view.rerender(<SotyPill connection="disconnected" />);
+    expect(screen.getByRole('button', { name: RECONNECTING }).textContent).toBe(RECONNECTING);
   });
 
-  // 070 T069: in a space the header's agent chip carries the reconnect; the bar keeps the fact.
-  it('leaves the reconnect to the page when the page already offers it', () => {
-    render(<ConnectionBadge state="disconnected" t={t} reconnect={false} />);
-    expect(screen.getByText(t('agentDisconnected'))).toBeTruthy();
-    expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
+  it('is one and the same element, a plain fact once the link is there', () => {
+    const view = render(<SotyPill connection="disconnected" />);
+    const pill = screen.getByRole('button');
+    view.rerender(<SotyPill connection="connected" />);
+    expect(screen.getByRole('button')).toBe(pill);
+    expect(pill.textContent).toBe(t('sotyPillVersion', { version: '1.0.3' }));
+    expect(pill.getAttribute('aria-label')).toBe(t('sotyPillConnected', { version: '1.0.3' }));
+    expect(pill.getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('knows a space reconnect is on screen only while one is mounted', () => {
-    function Probe() {
-      return <output>{useSpaceOffersReconnect() ? 'space' : 'bar'}</output>;
-    }
-    const view = render(
-      <>
-        <Probe />
-        <ReconnectAction surface="header_badge" />
-      </>
+  describe('and the window that says what to do next', () => {
+    const attempt = (trigger: 'manual' | 'retry', joined = false) => ({
+      id: 'w1',
+      startedAt: 1,
+      trigger,
+      stage: 'probe' as const,
+      joined
+    });
+    const draw = () => (
+      <AgentLockProvider>
+        <SotyPill connection="disconnected" />
+      </AgentLockProvider>
     );
-    expect(screen.getByRole('status').textContent).toBe('bar');
-    view.rerender(
-      <>
-        <Probe />
-        <ReconnectAction surface="team_shell" />
-      </>
-    );
-    expect(screen.getByRole('status').textContent).toBe('space');
-    view.unmount();
-    render(<Probe />);
-    expect(screen.getByRole('status').textContent).toBe('bar');
+    const show = () => {
+      const view = render(draw());
+      return (next: AgentContextValue) => {
+        current.value = next;
+        view.rerender(draw());
+      };
+    };
+    const pill = () => document.querySelector<HTMLElement>('.soty-pill')!;
+
+    it('opens after a press that did not help, also one that joined a silent attempt', () => {
+      const say = show();
+      say(lost({ attempt: attempt('retry') }));
+      fireEvent.click(pill());
+      say(lost({ attempt: attempt('retry', true) }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      say(lost());
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    it('never opens for an attempt nobody asked for, and the words stay', () => {
+      const say = show();
+      say(lost({ attempt: attempt('retry') }));
+      expect(pill().textContent).toBe(t('agentDisconnected'));
+      say(lost());
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('waits while the key is exchanged, and forgets the press once the link is back', () => {
+      const say = show();
+      fireEvent.click(pill());
+      say(lost({ attempt: attempt('manual') }));
+      say(lost({ connection: 'connecting' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(pill().textContent).toBe(RECONNECTING);
+      say(lost({ connection: 'connected' }));
+      say(lost({ attempt: attempt('retry') }));
+      say(lost());
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('does not send anyone to open an app whose account was not confirmed', () => {
+      const say = show();
+      fireEvent.click(pill());
+      say(lost({ attempt: attempt('manual') }));
+      say(lost({ connection: 'entitlement_blocked' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('offers no reconnect while Soty is updating itself', () => {
+    current.value = lost({ reason: 'update_in_progress' });
+    render(<SotyPill connection="disconnected" />);
+    expect(screen.getByRole('button').textContent).toBe(t('sotyPillUpdating'));
+    expect(screen.getByRole('button').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('offers the Agent copy of this page, not a retry, when the browser blocks loopback', () => {
-    history.replaceState(null, '', '/transcription');
-    render(<ConnectionBadge state="connection_blocked" t={t} />);
-    expect(screen.getByText('Браузер блокує з’єднання з Soty')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Відкрити в Soty' }).getAttribute('href')).toBe(
-      'http://127.0.0.1:43120/local?to=%2Ftranscription'
-    );
+    render(<SotyPill connection="connection_blocked" />);
+    const name = `${t('linkBrowserBlocked')}. ${t('linkOpenInSoty')}`;
+    expect(screen.getByRole('button', { name }).textContent).toBe(t('linkOpenInSoty'));
+    expect(screen.queryByRole('button', { name: new RegExp(RECONNECT) })).toBeNull();
   });
 });
 
@@ -282,7 +313,8 @@ describe('the account page', () => {
     created_at: '2026-07-18T00:00:00.000Z',
     updated_at: '2026-07-18T00:00:00.000Z',
     last_seen_at: '2026-07-18T00:00:00.000Z',
-    onboarding_completed: true
+    onboarding_completed: true,
+    knowledge_guides_enabled: true
   };
   const auth = (): AuthContextValue => adminAuthStub({ user, session, profile, isAdmin: false });
 

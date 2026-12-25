@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { CatalogMaterialItem } from '@video-compressor/shared';
 import { SegmentedControl } from '../../components/ui/index';
@@ -8,7 +8,8 @@ import { SearchResultActions } from '../catalog/SearchResultActions';
 import { TeamCatalog, type EmbeddedCatalogView } from '../catalog/TeamCatalog';
 import type { TeamRouteQuery } from '../routes';
 import type { ExplorerShellClient } from './ExplorerShell';
-import { ExplorerSelection, type SelectionActs } from './ExplorerSelection';
+import type { SelectionActs } from './ExplorerSelection';
+import { LazySelection } from './lazySelection';
 import { ResultList } from './ResultList';
 import { ResultPane } from './ResultPane';
 import { useResultSelection } from './useResultSelection';
@@ -20,6 +21,8 @@ import type { ExplorerSearch } from './useExplorerSearch';
 export interface ExplorerResultHosts {
   strip: HTMLElement | null;
   pane: HTMLElement | null;
+  /** Set here: lets go of the chosen result, for the pane's own close button. */
+  letGo?: RefObject<(() => void) | null>;
 }
 
 /**
@@ -189,6 +192,15 @@ function InlineResults({
       : null;
   const focused = selection.focused;
   const paneShown = focused !== null;
+  const { letGo } = hosts;
+  const { focus } = selection;
+  useEffect(() => {
+    if (!letGo) return;
+    letGo.current = () => focus(null);
+    return () => {
+      letGo.current = null;
+    };
+  }, [focus, letGo]);
   useEffect(() => {
     onPaneShown(paneShown);
   }, [onPaneShown, paneShown]);
@@ -212,7 +224,7 @@ function InlineResults({
 
   const strip =
     selection.checkedItems.length > 0 ? (
-      <ExplorerSelection
+      <LazySelection
         items={selection.checkedItems}
         shownIds={shownIds}
         selectable={items}
@@ -269,6 +281,7 @@ function InlineResults({
         onOpen={open}
         onRetry={view.refetch}
         pathFor={pathFor}
+        onShowFolder={onReveal}
         thumbnailFor={thumbnailFor}
         canTag={canTag}
         view={layout}
@@ -276,6 +289,7 @@ function InlineResults({
           <SearchResultActions
             className="team-explorer-result-actions"
             maxInline={0}
+            contextTarget=".team-explorer-row, .team-explorer-tile"
             material={material}
             permissions={permissions!}
             storageKind={view.storageKind}

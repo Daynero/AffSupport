@@ -398,3 +398,69 @@ it.each([
     expect(call.mock.calls.filter(c => c[0] === 'variant_heartbeat')).toHaveLength(1);
   }
 );
+
+it('asks for a video tail on the process request and hands the options on untouched', async () => {
+  const { RESTITCH_TAIL_VIDEO_CAPABILITY } = await import('@video-compressor/shared');
+  const grant = {
+    ticket: 't'.repeat(43),
+    expiresAt: '2030-01-01T00:00:00Z',
+    maxRangeBytes: 33554432,
+    maxUses: 9
+  };
+  const tailVideos = [{ source: 'space', id: id(9) }];
+  let snapshot: CatalogVariantSnapshot = {
+    setId: id(1),
+    revision: 0,
+    children: [{ index: 0, requestId: id(2), operationId: null, state: 'queued', outputId: null }]
+  };
+  const call = vi.fn(
+    async (action: string, body: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      if (action === 'variant_claim') return { setId: id(1) };
+      if (action === 'variant_load') return snapshot as unknown as Record<string, unknown>;
+      if (action === 'variant_save') {
+        snapshot = structuredClone(body.snapshot) as CatalogVariantSnapshot;
+        return { saved: true };
+      }
+      if (action === 'variant_reconcile') return { kind: 'absent' };
+      if (action === 'variant_admit') return { operationId: id(3) };
+      if (action === 'variant_dispatch') return { executionAllowed: true };
+      if (action === 'variant_authorize') return { authorized: true };
+      if (action === 'variant_process')
+        return {
+          operationId: id(3),
+          state: 'running',
+          agentContractVersion: 1,
+          sourceGrant: { ...grant, purpose: 'process_input' },
+          finalizeGrant: { ...grant, purpose: 'finalize' },
+          transferUrl: 'http://127.0.0.1:54321/functions/v1/drive-transfer/range',
+          cloudBaseUrl: 'http://127.0.0.1:54321/functions/v1/drive-ops',
+          options: { restitchSelectionRootId: null, tailVideos }
+        };
+      throw new Error('unexpected action');
+    }
+  );
+  const protectedProcess = vi.fn<
+    NonNullable<Parameters<typeof runCatalogVariantRecovery>[0]['protectedProcess']>
+  >(async (request, _enroll, _signal, authorize) => {
+    await authorize();
+    return {
+      operationId: request.operationId,
+      state: 'succeeded' as const,
+      materialId: id(4),
+      reused: false
+    };
+  });
+  await runCatalogVariantRecovery({
+    nativeInstanceId: id(5),
+    call,
+    process: { process: vi.fn(), cancel: vi.fn() },
+    protectedProcess,
+    signal: new AbortController().signal
+  });
+  const processCall = call.mock.calls.find(c => c[0] === 'variant_process')!;
+  expect(processCall[1]).toMatchObject({ tailVideo: RESTITCH_TAIL_VIDEO_CAPABILITY });
+  expect(
+    call.mock.calls.filter(c => c[0] !== 'variant_process').every(c => !('tailVideo' in c[1]))
+  ).toBe(true);
+  expect(protectedProcess.mock.calls[0]![0].options).toMatchObject({ tailVideos });
+});

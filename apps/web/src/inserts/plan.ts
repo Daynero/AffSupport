@@ -1,0 +1,239 @@
+/**
+ * The arithmetic of composing a montage, apart from React: which folders are read and how
+ * they are named, what the paid call asks, and how its answer becomes documents. Where the
+ * inserts stand is the shared `inserts-plan`. The hooks (usePlan, useFreeChanges, useReading)
+ * only decide when to call these.
+ */
+
+import {
+  clipLabels,
+  cutInserts,
+  DEFAULT_INSERT_CAPTION_LAYOUT,
+  DEFAULT_INSERT_CAPTIONS,
+  DEFAULT_MUSIC_VOLUME,
+  DEFAULT_VOICE_VOLUME,
+  insertHookPool,
+  pickOpenings,
+  type InsertFolder,
+  type InsertPlacement,
+  type InsertsAnswer,
+  type InsertsPlanRequest,
+  type InsertWord,
+  type SpokenPhrase
+} from '@video-compressor/shared';
+import { teamErrorMessageFor } from '../team/errors';
+import type { TranslationKey } from '../i18n';
+import { insertClipOf } from '../studio/montage/document';
+import type { ClipFacts, MontageDoc, MontageTracks } from '../studio/montage/types';
+import {
+  activeGroups,
+  distinctFolderNames,
+  exportUses,
+  groupName,
+  groupsOf,
+  readJournal,
+  type InsertsSetup
+} from './job';
+
+// ---------------------------------------------------------------- words for what went wrong
+
+export const RUN_ERROR_KEYS: Record<string, TranslationKey> = {
+  INSERTS_OPTIONS_INVALID: 'insertsErrorOptions',
+  INSERTS_CAPTIONS_EXPIRED: 'insertsErrorCaptions',
+  INSERTS_CAPTIONS_SIZE: 'insertsErrorCaptions',
+  INSERTS_CAPTIONS_FAILED: 'insertsErrorCaptions',
+  INSERTS_CAPTIONS_TOO_BIG: 'insertsErrorCaptionsBig',
+  INSERTS_TOO_MANY_CLIPS: 'insertsErrorManyClips',
+  INSERTS_TOO_MANY_INSERTS: 'insertsErrorManyInserts',
+  INSERTS_CLIPS_EXPIRED: 'insertsErrorClipsExpired',
+  INSERTS_SOURCE_NOT_VIDEO: 'insertsErrorSource',
+  INSERTS_CLIP_UNAVAILABLE: 'insertsErrorClip',
+  INSERTS_HOOK_TOO_SHORT: 'insertsErrorHookShort',
+  INSERTS_PLACEMENT_PAST_END: 'insertsErrorPastEnd',
+  INSERTS_RENDER_FAILED: 'insertsErrorRender',
+  INSERTS_DISK_FULL: 'insertsErrorDiskFull',
+  INSERTS_DESTINATION_MISSING: 'insertsDestinationMissing',
+  AGENT_UPDATE_REQUIRED: 'insertsAgentUpdate'
+};
+
+/** What went wrong with the reading, in the person's words. */
+export function readingFailure(caught: unknown, t: (key: TranslationKey) => string): string {
+  const code = caught instanceof Error ? caught.message : '';
+  if (code === 'INSERTS_NO_CLIPS') return t('insertsNoClips');
+  if (RUN_ERROR_KEYS[code]) return t(RUN_ERROR_KEYS[code]);
+  if (/^[A-Z_]+$/u.test(code) && code.startsWith('INSERTS_')) return t('insertsErrorAnalyze');
+  return teamErrorMessageFor(caught, t);
+}
+
+/** What went wrong with an export, in the person's words. */
+export function exportFailure(caught: unknown, t: (key: TranslationKey) => string): string {
+  const code = caught instanceof Error ? caught.message : '';
+  return RUN_ERROR_KEYS[code] ? t(RUN_ERROR_KEYS[code]) : teamErrorMessageFor(caught, t);
+}
+
+// ---------------------------------------------------------------- the blank document
+
+/** The lanes as a new montage has them: the inserts are silent unless the person turns them on. */
+export const DEFAULT_TRACKS: MontageTracks = {
+  voiceMuted: false,
+  insertsMuted: true,
+  musicMuted: false,
+  insertsHidden: false
+};
+
+/** The montage before any inserts were made: the captions and the volumes only. */
+export function blankDoc(captions: MontageDoc['captions'] = DEFAULT_INSERT_CAPTIONS): MontageDoc {
+  return {
+    placements: [],
+    hook: null,
+    hookText: '',
+    music: null,
+    voiceVolume: DEFAULT_VOICE_VOLUME,
+    musicVolume: DEFAULT_MUSIC_VOLUME,
+    captions,
+    captionLayout: DEFAULT_INSERT_CAPTION_LAYOUT,
+    tracks: DEFAULT_TRACKS
+  };
+}
+
+// ---------------------------------------------------------------- what is read and planned
+
+/** The folders a job reads: the groups that are on, each under the name the plan knows it by. */
+export function readFolders(
+  setup: Pick<InsertsSetup, 'folders'>
+): { id: string; name: string; clips: number; path: string[] }[] {
+  const groups = activeGroups(setup.folders);
+  const names = distinctFolderNames(groups.map(group => groupName(group.path)));
+  return groups.map((group, index) => ({
+    id: group.id,
+    name: names[index],
+    clips: group.clips,
+    path: group.path
+  }));
+}
+
+/**
+ * What the paid call asks: the video's phrases, the folders with what their clips are called, and
+ * the wish. The descriptions are read now: editing one asks for a new montage, not a new reading.
+ */
+export function planRequest(input: {
+  setup: InsertsSetup;
+  folders: readonly { id: string; name: string }[];
+  clips: readonly Pick<ClipFacts, 'folder' | 'name'>[];
+  phrases: readonly SpokenPhrase[];
+  language: string | null;
+}): InsertsPlanRequest {
+  const described = new Map(
+    groupsOf(input.setup.folders).map(group => [group.id, group.description.trim()])
+  );
+  return {
+    folders: input.folders.map(({ name, id }): InsertFolder => {
+      const description = described.get(id);
+      const clips = clipLabels(
+        input.clips.filter(clip => clip.folder === name).map(clip => clip.name)
+      );
+      return {
+        name,
+        ...(description ? { description } : {}),
+        ...(clips.length ? { clips } : {})
+      };
+    }),
+    phrases: input.phrases.map(({ text, startMs }) => ({
+      text,
+      atSeconds: Math.round(startMs / 100) / 10
+    })),
+    wish: input.setup.wish.trim(),
+    ...(input.language ? { language: input.language } : {})
+  };
+}
+
+// ---------------------------------------------------------------- what is laid
+
+/** What the inserts of a montage are laid from: the answer that was paid for, and what is free. */
+export interface MontageSource {
+  /** Where the journal («do not repeat») is kept. */
+  scope: string;
+  setup: Pick<InsertsSetup, 'timing' | 'zoom' | 'rememberAcrossJobs'>;
+  answer: InsertsAnswer;
+  /** When the montage was composed. */
+  at: number;
+  words: readonly InsertWord[];
+  durationMs: number;
+  clips: readonly ClipFacts[];
+  /**
+   * Replace-inserts mode: where the inserts stand, given. Each one is as long as its place, and
+   * the rhythm is not asked.
+   */
+  fixed?: readonly { startMs: number; endMs: number }[];
+  /** The first variations, which stand: the ones laid come after them and keep off their clips. */
+  standing?: readonly MontageDoc[];
+}
+
+/** What was exported before the montage was composed. Its own exports do not change it. */
+const historyOf = ({ scope, setup, at }: Pick<MontageSource, 'scope' | 'setup' | 'at'>) =>
+  setup.rememberAcrossJobs ? readJournal(scope).filter(use => use.usedAt < at) : [];
+
+/** The inserts of every document, around the hook it has. */
+export function insertsOf(
+  source: MontageSource,
+  docs: readonly Pick<MontageDoc, 'hook'>[]
+): InsertPlacement[][] {
+  const { setup, answer, at, words, durationMs, standing = [] } = source;
+  return cutInserts(
+    {
+      answer,
+      words,
+      durationMs,
+      clips: source.clips.map(insertClipOf),
+      timing: setup.timing,
+      zoom: setup.zoom,
+      at,
+      history: [
+        ...historyOf(source),
+        ...standing.flatMap((doc, index) => exportUses({ ...doc, now: at + index }))
+      ],
+      from: standing.length,
+      ...(source.fixed ? { fixed: source.fixed } : {})
+    },
+    docs.map(doc => doc.hook)
+  );
+}
+
+/**
+ * The answer turned into a document for every variation. The captions, where they stand, the
+ * volumes and the lanes come from the documents there are: variation N from the N-th, a new one
+ * from the first. The hook and the music that stand stay where the recipe still names them; the
+ * inserts are new. The variations in `standing` are left as they are, and the others added.
+ */
+export function composedDocs(
+  source: MontageSource & {
+    setup: Pick<InsertsSetup, 'hook' | 'variations'>;
+    hooks: readonly ClipFacts[];
+    music: readonly ClipFacts[];
+    /** The montage on screen. */
+    current: readonly MontageDoc[];
+  }
+): MontageDoc[] {
+  const { setup, durationMs, at, current, standing = [] } = source;
+  const openings = pickOpenings({
+    hooks:
+      setup.hook.source === 'folder'
+        ? insertHookPool(source.hooks.map(insertClipOf), source.clips.map(insertClipOf))
+        : [],
+    hookSeconds: setup.hook.durationSeconds,
+    music: source.music.map(insertClipOf),
+    durationMs,
+    variations: setup.variations,
+    at,
+    history: historyOf(source),
+    standing: current
+  });
+  const docs = openings
+    .map(({ hook, music }, index): MontageDoc => {
+      const base = current[index] ?? current[0] ?? blankDoc();
+      return { ...base, hook, hookText: hook ? setup.hook.text : '', music };
+    })
+    .slice(standing.length);
+  const inserts = insertsOf(source, docs);
+  return [...standing, ...docs.map((doc, index) => ({ ...doc, placements: inserts[index] }))];
+}

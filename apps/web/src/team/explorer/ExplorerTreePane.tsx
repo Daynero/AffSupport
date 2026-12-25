@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Drawer, Splitter } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { NARROW_LG_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { boundedNumber, persistedViewKey, usePersistedState } from '../persistedView';
 import { FolderTree } from './FolderTree';
+import type { ExplorerRoom } from './useExplorerSidePanel';
 
 /** The folder tree's width (070, FR-006): what it was (280, the old column's widest), and the
  *  bounds the edge moves between. */
@@ -21,15 +22,23 @@ export const TREE_WIDTH = { initial: 280, min: 200, max: 480 } as const;
  * column's width for the surface, and the tree itself, to render first in the surface.
  */
 export function useExplorerTreePane({
+  crowdedBy,
   teamId,
   currentFolderId,
   elsewhere,
+  inTrash,
+  onOpenTrash,
   onDropMaterials,
   onReset
 }: {
+  /** The room the side panel leaves, while it is out: with too little for two columns of files
+   *  beside the tree, the tree waits in its drawer until the panel is closed. */
+  crowdedBy: ExplorerRoom | null;
   teamId: string;
   currentFolderId: string | null;
   elsewhere: boolean;
+  inTrash: boolean;
+  onOpenTrash: () => void;
   onDropMaterials?: (folderDriveId: string, materialIds: string[]) => void;
   onReset?: () => void;
 }): {
@@ -37,10 +46,14 @@ export function useExplorerTreePane({
   open: boolean;
   toggle: () => void;
   surfaceStyle: CSSProperties | undefined;
+  /** The column's width in pixels; null in a window where the tree is never a column. */
+  column: number | null;
   tree: ReactNode;
+  /** What a drop on a place outside the tree (the crumbs) is handed to: the tree's own. */
+  onDropMaterials: ((target: string, materialIds: string[]) => void) | undefined;
 } {
   const { t } = useI18n();
-  const asDrawer = useMediaQuery(NARROW_LG_QUERY);
+  const narrow = useMediaQuery(NARROW_LG_QUERY);
   const [open, setOpen] = useState(false);
   const [stored, setStored] = usePersistedState(
     persistedViewKey(teamId, 'explorer.treeWidth'),
@@ -50,6 +63,7 @@ export function useExplorerTreePane({
   /* While the edge is held the width follows the pointer; it is stored when it is let go. */
   const [dragged, setDragged] = useState<number | null>(null);
   const width = dragged ?? stored;
+  const asDrawer = narrow || Boolean(crowdedBy?.crowded(width));
 
   /* A folder chosen in the drawer is where the reader wanted to go: the drawer has done its
      job. And a window that grows past the drawer's width leaves nothing open. */
@@ -64,7 +78,16 @@ export function useExplorerTreePane({
   }, [asDrawer]);
 
   const folders = (
-    <FolderTree elsewhere={elsewhere} onDropMaterials={onDropMaterials} onReset={onReset} />
+    <FolderTree
+      elsewhere={elsewhere}
+      inTrash={inTrash}
+      onOpenTrash={() => {
+        setOpen(false);
+        onOpenTrash();
+      }}
+      onDropMaterials={onDropMaterials}
+      onReset={onReset}
+    />
   );
   const tree = asDrawer ? (
     <Drawer
@@ -94,13 +117,17 @@ export function useExplorerTreePane({
       />
     </>
   );
+  const surfaceStyle = useMemo(
+    () => (asDrawer ? undefined : ({ '--explorer-tree-width': `${width}px` } as CSSProperties)),
+    [asDrawer, width]
+  );
   return {
     asDrawer,
     open,
     toggle: () => setOpen(value => !value),
-    surfaceStyle: asDrawer
-      ? undefined
-      : ({ '--explorer-tree-width': `${width}px` } as CSSProperties),
-    tree
+    surfaceStyle,
+    column: narrow ? null : width,
+    tree,
+    onDropMaterials
   };
 }

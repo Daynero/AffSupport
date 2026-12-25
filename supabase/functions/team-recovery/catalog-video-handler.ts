@@ -150,6 +150,13 @@ export function parseCatalogVariantRecoveryInput(
       operationId:
         body.operationId === null || body.operationId === undefined ? null : uuid(body.operationId)
     },
-    ...(action === 'variant_heartbeat' && body.probe === true ? { probe: true } : {})
+    ...(action === 'variant_heartbeat' && body.probe === true ? { probe: true } : {}),
+    // 086: the video-tail capability of the agent's process request (a number, nothing else).
+    ...(action === 'variant_process' &&
+    typeof body.tailVideo === 'number' &&
+    Number.isSafeInteger(body.tailVideo) &&
+    body.tailVideo > 0
+      ? { tailVideo: body.tailVideo }
+      : {})
   };
 }

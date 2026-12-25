@@ -113,6 +113,9 @@ export function parseLaunchDraft(value: unknown): LaunchDraft | null {
         ...parseLaunchCatalogVideoConfig(v, false)!,
         productCount: v.productCount,
         restitchEnabled: v.restitchEnabled,
+        ...(v.restitchEnabled && (v.restitchTail === 'image' || v.restitchTail === 'video')
+          ? { restitchTail: v.restitchTail }
+          : {}),
         // 050: the draft keeps the R2 choice; dropping it here unticked the box after every autosave.
         ...(typeof v.copyVideoToR2 === 'boolean' ? { copyVideoToR2: v.copyVideoToR2 } : {}),
         finalDurationMode: v.finalDurationMode,

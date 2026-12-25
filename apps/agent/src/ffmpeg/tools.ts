@@ -63,6 +63,13 @@ export interface MediaInfo {
    * measuredBodyFrameRate takes precedence when it is available.
    */
   nominalFrameRate: number | null;
+  /**
+   * The declared rate to the last digit (`60000/1001` is 59.94005994..., not 59.94). The two above
+   * are rounded to three places; a frame grid that is counted on over minutes must not be.
+   */
+  exactFrameRate?: number | null;
+  /** When the video's first picture is shown, in seconds: a cut or a phone file may not start at 0. */
+  videoStartTime?: number | null;
   bitrate: number | null;
   codec: string | null;
   formatName: string | null;
@@ -100,7 +107,7 @@ export async function probeMedia(inputPath: string, command = ffprobePath): Prom
       '-v',
       'error',
       '-show_entries',
-      'stream=codec_type,width,height,avg_frame_rate,r_frame_rate,bit_rate,codec_name,duration,sample_rate,channels,channel_layout:stream_tags=rotate:stream_side_data=rotation:format=duration,bit_rate,format_name',
+      'stream=codec_type,width,height,start_time,avg_frame_rate,r_frame_rate,bit_rate,codec_name,duration,sample_rate,channels,channel_layout:stream_tags=rotate:stream_side_data=rotation:format=duration,bit_rate,format_name',
       '-of',
       'json',
       inputPath
@@ -142,6 +149,9 @@ export async function probeMedia(inputPath: string, command = ffprobePath): Prom
     frameRate: bodyRate ?? average ?? nominal,
     ...(bodyRate !== null ? { measuredBodyFrameRate: bodyRate } : {}),
     nominalFrameRate: parseFrameRate(video.r_frame_rate) ?? parseFrameRate(video.avg_frame_rate),
+    exactFrameRate:
+      parseFrameRate(video.r_frame_rate, false) ?? parseFrameRate(video.avg_frame_rate, false),
+    videoStartTime: finiteNumber(video.start_time),
     bitrate: streamBitrate ?? formatBitrate,
     codec: nonEmptyString(video.codec_name),
     formatName: nonEmptyString(data.format?.format_name),
@@ -432,6 +442,8 @@ export function probeText(args: string[], command = ffprobePath): Promise<string
     child.stdout.on('data', data => {
       output += data;
     });
+    // Never read, never left to fill: a full stderr pipe stops the tool mid-write.
+    child.stderr.resume();
     child.on('error', error => {
       if (settled) return;
       settled = true;
@@ -457,7 +469,7 @@ function runProbeJson(command: string, args: string[]): Promise<Record<string, a
   });
 }
 
-function parseFrameRate(value: unknown): number | null {
+function parseFrameRate(value: unknown, round = true): number | null {
   const [numerator, denominator] = String(value ?? '')
     .split('/')
     .map(Number);
@@ -469,7 +481,34 @@ function parseFrameRate(value: unknown): number | null {
   ) {
     return null;
   }
-  return Math.round((numerator / denominator) * 1000) / 1000;
+  return round ? Math.round((numerator / denominator) * 1000) / 1000 : numerator / denominator;
+}
+
+function finiteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** How far the rounded rate of a measured cadence may be from a divisor of the declared one, as a share. */
+const EXACT_RATE_SNAP = 1e-4;
+
+/**
+ * The frame rate a finished video is counted on (088): what its moving part runs at, not the
+ * average a held tail drags down, and to the last digit when the file declares it so
+ * (30000/1001 stays 29.97002997, not 29.97). The scan, the page and the render all read this.
+ */
+export function gridFrameRate(media: MediaInfo): number | null {
+  const rate = media.measuredBodyFrameRate ?? media.nominalFrameRate ?? media.frameRate;
+  if (!rate || !Number.isFinite(rate) || rate <= 0) return null;
+  const declared = media.exactFrameRate;
+  if (declared && Number.isFinite(declared) && declared > 0) {
+    // The measured or rounded rate is the declared one or a whole share of it (a 120 header over a 30 body).
+    const divisor = Math.max(1, Math.round(declared / rate));
+    const snapped = declared / divisor;
+    if (Math.abs(snapped - rate) / rate <= EXACT_RATE_SNAP) return snapped;
+  }
+  return rate;
 }
 
 function positiveNumber(value: unknown): number | null {

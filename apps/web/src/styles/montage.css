@@ -1,0 +1,1606 @@
+/*
+ * The montage editor (087): the Studio with a project open.
+ *
+ * It fills the window the way an editor does — a bar, a panel of tools on the left, the
+ * picture in the middle, what is selected on the right, the timeline under all of it — and
+ * nothing in it moves the rest: a selection changes the right column's contents, an export
+ * changes a button, and the picture stays where it is.
+ *
+ * The timeline's geometry is in milliseconds: a block says when it starts and how long it is
+ * (`--montage-start`, `--montage-length`), the strip says how many pixels a millisecond is
+ * worth (`--montage-scale`), and the playhead carries its own place (`--montage-now`), written
+ * by the clock without a render. That number stays off the strip: everything inside would take
+ * it, and each frame would work out the style of every block and phrase again. Nothing on the
+ * strip is animated: it moves under the pointer.
+ */
+
+.montage {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-overlay);
+  display: grid;
+  grid-template:
+    'bar bar bar' var(--montage-bar-height) 'panel stage inspector' minmax(0, 1fr)
+    'timeline timeline timeline' var(--montage-timeline, var(--montage-timeline-height))
+    / var(--montage-panel-width) minmax(0, 1fr) var(--montage-inspector-width);
+  gap: var(--space-1-5);
+  padding: 0 var(--space-1-5) var(--space-1-5);
+  background: var(--color-neutral-bg);
+  color: var(--color-neutral-text);
+  font-size: var(--text-label);
+}
+
+.montage[hidden] {
+  display: none;
+}
+
+/* The product's floor for a bare button, a finger's height, is taller than a lane or a row. */
+.montage :is(.montage-phrase, .montage-tile, .montage-clip-body) {
+  min-height: 0;
+}
+
+/* Focus rests on the window itself when it opens: a ring on its first button would say that
+   something was pressed. */
+.montage:focus {
+  outline: none;
+}
+
+.montage-panel,
+.montage-stage,
+.montage-inspector,
+.montage-timeline {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface);
+}
+
+/* A window too narrow for the usual columns: the two side columns narrow first, and in a window
+   narrower still what is selected goes under the picture, in a row of its own that scrolls, so
+   every control stays reachable. */
+@media (max-width: 1024px) {
+  .montage {
+    --montage-panel-width: var(--montage-panel-narrow);
+    --montage-inspector-width: var(--montage-inspector-narrow);
+  }
+}
+
+@media (max-width: 768px) {
+  .montage {
+    grid-template:
+      'bar bar' var(--montage-bar-height)
+      'panel stage' minmax(0, 1fr)
+      'panel inspector' minmax(0, auto)
+      'timeline timeline' var(--montage-timeline, var(--montage-timeline-height))
+      / var(--montage-panel-width) minmax(0, 1fr);
+  }
+
+  .montage-inspector {
+    max-height: var(--montage-inspector-max);
+  }
+}
+
+/* ---- The bar ------------------------------------------------------------------ */
+
+.montage-bar {
+  grid-area: bar;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-inline: var(--space-1-5);
+}
+
+.montage-bar-side {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.montage-bar-side.is-end {
+  justify-content: flex-end;
+}
+
+.montage-bar-variations {
+  display: grid;
+}
+
+.montage-bar-tabs {
+  position: relative;
+  display: grid;
+}
+
+/* The tabs' frame, drawn behind them so that its end can travel (`moveEdgeFrom`): the edge is the
+   box's ground and the surface lies on it a line smaller, as a border would be cut off. */
+.montage-bar-frame {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-border);
+}
+
+.montage-bar-frame::before {
+  position: absolute;
+  inset: 1px;
+  border-radius: calc(var(--radius-md) - 1px);
+  background: var(--color-neutral-surface-subtle);
+  content: '';
+}
+
+/* A tab that goes leaves its copy in here, and is carried with the rest. */
+.montage-bar-tabs > .ui-segmented {
+  position: relative;
+  border-color: transparent;
+  background: none;
+}
+
+.montage-name {
+  overflow: hidden;
+  min-width: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The name's own box: it shrinks with the name, and keeps the room at its end where a tool's
+   guide pin stands (094), so a long name never pushes the pin onto the variations. */
+.montage-bar-name {
+  display: flex;
+  min-width: 0;
+  margin-inline-end: calc(var(--control-height-md) + var(--space-2));
+}
+
+/* The name is a field when pressed; it stands as plain text until then. */
+.montage-name-button {
+  min-width: 0;
+  padding-inline: var(--space-2);
+}
+
+.montage-name-field {
+  width: var(--montage-name-width);
+}
+
+/* A label that is always as wide as its longest text, so a changing number moves nothing. */
+.montage-stable {
+  display: inline-grid;
+}
+
+.montage-stable > * {
+  grid-area: 1 / 1;
+}
+
+.montage-stable-ghost {
+  visibility: hidden;
+}
+
+.montage-stable-text {
+  text-align: center;
+}
+
+/* ---- The panel on the left ----------------------------------------------------- */
+
+/* The foot's room is kept while it has nothing to say: what scrolls over it never jumps. */
+.montage-panel {
+  grid-area: panel;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) minmax(var(--montage-foot-height), auto);
+}
+
+/* As tall as the head of the right column, so the two columns start on one line. */
+.montage-panel-tabs,
+.montage-inspector-head {
+  height: var(--montage-head-height);
+  border-bottom: 1px solid var(--color-neutral-border);
+}
+
+.montage-panel-tabs {
+  padding-inline: var(--space-1);
+}
+
+.montage-panel-tabs > .ui-tabs {
+  height: 100%;
+}
+
+.montage-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  padding: var(--space-2) var(--space-3);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.montage-panel-foot {
+  display: grid;
+  align-content: center;
+  gap: var(--space-2);
+  min-height: var(--montage-foot-height);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-neutral-border);
+  /* On its way to a lower edge it passes over what scrolls. */
+  background: var(--color-neutral-surface);
+}
+
+/* What the foot says, and the variations' tabs, come in where they stay. An animation and not a
+   transition: the parts keep the transitions they have of their own. */
+.montage-panel-foot,
+.montage-panel-foot > *,
+.montage-bar-tabs,
+.montage-bar-tabs > .ui-segmented > button {
+  animation: montage-part-arrive var(--motion-base) var(--ease-fade) backwards;
+}
+/* What goes is a copy (`leaveCopy`), out sooner than the next thing is in. */
+.montage-panel-foot.is-leaving,
+.montage-bar-tabs.is-leaving,
+.montage-bar-tabs > .ui-segmented > button.is-leaving {
+  margin: 0;
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
+}
+@keyframes montage-part-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+.montage-foot-run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The sentence, then the way out under it: beside it, the button and what it answered took the
+   whole row and left the sentence one letter wide. */
+.montage-foot-note {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.montage-foot-note .reconnect-action,
+.montage-foot-note .reconnect-action-result {
+  max-width: 100%;
+}
+
+.montage-foot-run .ui-progress {
+  margin-top: var(--space-1);
+}
+
+.montage-foot-error {
+  margin: 0;
+  color: var(--color-error-text);
+  font-size: var(--text-caption);
+}
+
+.montage-foot-short {
+  margin: 0;
+  text-align: center;
+}
+
+.montage-source > svg {
+  color: var(--color-neutral-text-muted);
+}
+
+/* A setting of the recipe: its name, then its value as the thing to press. */
+.montage-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.montage-row {
+  display: grid;
+  grid-template-columns: var(--montage-row-label) minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--montage-row-height);
+}
+
+.montage-row-label {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+/* The words stand on the column's edge, with the fields of the other rows; the plate that shows
+   under the pointer reaches past it by the button's own padding. */
+.montage-row-value {
+  justify-self: stretch;
+  justify-content: flex-start;
+  min-width: 0;
+  margin-inline-start: calc(-1 * (var(--space-1) + var(--space-1-5) + var(--space-px)));
+}
+
+/* A slider and the button that undoes it, side by side in the row's value column. */
+.montage-row-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.montage-row-slider > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.montage-row > .ui-input-number {
+  width: var(--montage-stepper-width);
+}
+
+/* The library's field is wider than the column; narrowed, minus, number and plus fit it. */
+.montage-row > .ui-input-number.is-steppers .ui-input-number-group input {
+  width: var(--montage-number-width);
+}
+
+/* A number with a unit after it ("30,9 с") keeps the unit beside the field. */
+.montage-row > .ui-input-with-suffix {
+  justify-self: start;
+}
+
+/* Two lines of what to show and what to avoid; it grows with what is written. */
+.montage-wish {
+  min-height: 0;
+  field-sizing: content;
+  resize: none;
+}
+
+/* The video the montage is made on: its picture, its name, its length. The button's plate is
+   wider than the column by its own padding, so the picture stands on the column's edge. */
+.montage-source {
+  width: auto;
+  margin-inline: calc(var(--space-1) * -1);
+  padding: var(--space-1);
+  text-align: start;
+}
+
+.montage-source > .ui-button-label {
+  flex: 1;
+  gap: var(--space-3);
+}
+
+.montage-thumb {
+  flex: none;
+  width: var(--montage-thumb);
+  height: var(--montage-thumb);
+  border-radius: var(--radius-sm);
+  background: var(--color-black) center / cover no-repeat;
+}
+
+/* As wide as the row leaves it: a name cut in its middle is measured by this width. */
+.montage-source-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.montage-source-copy > strong,
+.montage-folder-name {
+  overflow: hidden;
+  font-weight: var(--weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.montage-muted {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.montage-section {
+  display: grid;
+  padding-block: var(--space-1-5);
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.montage-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.montage-section:last-child {
+  padding-bottom: 0;
+}
+
+.montage-folders,
+.montage-groups {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.montage-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--montage-row-height);
+}
+
+/* A row's last button keeps its own room for the pointer, and its sign on the column's edge. */
+.montage-folder > .ui-icon-button:last-child {
+  margin-inline-end: calc(var(--space-1) * -1);
+}
+
+/* Adding one more stands where the next one will, its sign under the others'. */
+.montage-add {
+  justify-self: start;
+  margin-inline-start: calc(var(--space-2) * -1);
+}
+
+/* The folder's icon and name; a button when there are folders under it to show. */
+.montage-folder-main {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* One edge for every row, a button or not: the sign itself starts on it, not the box it is in. */
+.montage-folder-main svg {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  margin: 0;
+}
+
+.montage-folder-main svg:first-child {
+  margin-inline-start: calc(-2 * var(--space-px));
+}
+
+.montage-folder-main .montage-chevron {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+.montage-chevron {
+  color: var(--color-neutral-text-muted);
+}
+
+.montage-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.montage-groups {
+  padding-inline-start: var(--space-4);
+}
+
+.montage-group-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--montage-row-height);
+}
+
+/* A long path gives way inside its column (the whole of it is the title), never over the count. */
+.montage-group-row > .ui-checkbox,
+.montage-group-row .ui-checkbox-content,
+.montage-group-row .ui-checkbox-label {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.montage-group-row .ui-checkbox-mark {
+  flex: none;
+}
+
+.montage-group-row .montage-folder-name {
+  display: block;
+}
+
+/* A side matter: the pencil is there for the pointer and the keyboard, not the eye. */
+.montage-reveal {
+  opacity: 0;
+}
+
+.montage-folder:hover .montage-reveal,
+.montage-group-row:hover .montage-reveal,
+.montage-reveal:focus-visible {
+  opacity: 1;
+}
+
+.montage-description,
+.montage-limit {
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.montage-description {
+  padding-inline-start: var(--space-6);
+}
+
+.montage-describe {
+  margin-block: var(--space-1);
+}
+
+/* The fields a value opens: «name → value» again, the names in one column. The popover's own
+   limits are set inline by its anchor, so the width is asked for from inside. */
+.montage-popfields {
+  width: max-content;
+}
+
+.montage-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-width: var(--montage-popfields-width);
+  padding: var(--space-1);
+}
+
+.montage-fields > .ui-segmented {
+  grid-column: 1 / -1;
+  margin-block-end: var(--space-1);
+}
+
+.montage-field {
+  display: contents;
+}
+
+.montage-pick {
+  justify-content: flex-start;
+}
+
+/* ---- The picture ---------------------------------------------------------------- */
+
+.montage-stage {
+  grid-area: stage;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) var(--montage-transport-height);
+  background: var(--color-neutral-surface-subtle);
+}
+
+.montage-canvas {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  margin: var(--space-3) var(--space-3) 0;
+}
+
+.montage-picture {
+  grid-area: 1 / 1;
+  container-type: size;
+  position: relative;
+  overflow: hidden;
+  width: min(100cqw, calc(100cqh * var(--montage-ratio)));
+  aspect-ratio: var(--montage-ratio);
+  border-radius: var(--radius-sm);
+  background: var(--color-black) center / cover no-repeat;
+}
+
+/* What the player puts into the picture: every layer is the picture's box, the sprite frame
+   under its video. The frame covers the box the way the video does. */
+.montage-layers {
+  position: absolute;
+  inset: 0;
+}
+
+.montage-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  will-change: transform;
+}
+
+.montage-layer-inside {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.montage-layer-inside > video,
+.montage-layer-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.montage-layer-frame {
+  --montage-frame-aspect: 1;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  width: max(100cqw, calc(100cqh * var(--montage-frame-aspect)));
+  aspect-ratio: var(--montage-frame-aspect);
+  transform: translate(-50%, -50%);
+  background-repeat: no-repeat;
+  visibility: hidden;
+}
+
+/* The box of the chosen clip stands over the picture, not in it: the picture cuts what passes
+   its edge, and the corners of a box bigger than it must still be reachable. */
+.montage-frame-layer {
+  grid-area: 1 / 1;
+  position: relative;
+  width: min(100cqw, calc(100cqh * var(--montage-ratio)));
+  aspect-ratio: var(--montage-ratio);
+}
+
+.montage-frame-box {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.montage-frame-outline {
+  position: absolute;
+  cursor: move;
+  pointer-events: auto;
+  box-shadow:
+    0 0 0 2px var(--color-neutral-solid),
+    0 0 0 3px var(--color-white);
+}
+
+.montage-frame-guide {
+  position: absolute;
+  background: var(--color-warning-solid);
+}
+
+.montage-frame-guide.is-vertical {
+  inset-block: 0;
+  inset-inline-start: 50%;
+  width: var(--space-px);
+}
+
+.montage-frame-guide.is-horizontal {
+  inset-inline: 0;
+  inset-block-start: 50%;
+  height: var(--space-px);
+}
+
+.montage-frame-handle {
+  position: absolute;
+  width: var(--montage-handle);
+  height: var(--montage-handle);
+  border: 2px solid var(--color-neutral-solid);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+.montage-frame-handle[data-corner='nw'],
+.montage-frame-handle[data-corner='se'] {
+  cursor: nwse-resize;
+}
+
+.montage-frame-handle[data-corner='ne'],
+.montage-frame-handle[data-corner='sw'] {
+  cursor: nesw-resize;
+}
+
+.montage-layer-burned {
+  position: absolute;
+  inset-inline: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
+.montage-layer-captions {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.montage-transport {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  padding-inline: var(--space-3);
+}
+
+.montage-transport > :last-child {
+  justify-self: end;
+}
+
+.montage-time {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.montage-time > strong {
+  color: var(--color-neutral-text);
+  font-weight: var(--weight-label);
+}
+
+/* ---- What is selected, on the right ---------------------------------------------- */
+
+.montage-inspector {
+  grid-area: inspector;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+/* A finished video has no captions to list: with nothing selected the column has nothing to show,
+   so the picture takes its room. What is selected then stands over the picture's right edge, as
+   tall as it needs, where the column would be — the picture does not move for a selection. */
+.montage[data-inspector='on-demand'] > .montage-stage {
+  grid-column: stage-start / inspector-end;
+}
+
+.montage[data-inspector='on-demand'] > .montage-inspector {
+  position: relative;
+  z-index: var(--layer-sticky);
+  align-self: start;
+  max-height: 100%;
+  box-shadow: var(--shadow-menu);
+}
+
+.montage-inspector-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  font-weight: var(--weight-label);
+}
+
+/* A choice drawn as what it gives: a caption style as a line in that style. */
+.montage-styles {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Each choice is the style itself: the radio's own dot would only cover it. */
+.montage-styles > .ui-radio {
+  position: relative;
+  height: var(--control-height-xl);
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-surface-subtle);
+}
+
+.montage-styles > .ui-radio.is-selected {
+  box-shadow: 0 0 0 1px var(--color-secondary-solid);
+}
+
+.montage-styles > .ui-radio:has(> input:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.montage-styles > .ui-radio > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.montage-styles .ui-radio-copy,
+.montage-styles .ui-radio-label {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  height: 100%;
+}
+
+/* Taken out of the flow: in it a wide tile would make the picture taller than the tile. */
+.montage-style-sample {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The media the montage draws from: a tile is the clip's own picture, a press puts it in. */
+.montage-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--montage-tile-min), 1fr));
+  gap: var(--space-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.montage-tile {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  background: var(--color-black) center / cover no-repeat;
+}
+
+.montage-tile-length {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-black) 60%, transparent);
+  color: var(--color-white);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Already on the timeline. */
+.montage-tile.is-used::after {
+  content: '';
+  position: absolute;
+  top: var(--space-1-5);
+  right: var(--space-1-5);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-secondary-solid);
+  box-shadow: 0 0 0 2px var(--color-black);
+}
+
+.montage-tile.is-chosen {
+  outline: 2px solid var(--color-neutral-solid);
+  outline-offset: -2px;
+}
+
+/* The clips' tab: a search, then the grid; its sections are the folders the clips are from. */
+.montage-clips {
+  gap: var(--space-3);
+}
+
+.montage-clips-grid {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.montage-clips-section {
+  display: grid;
+  gap: var(--space-1-5);
+}
+
+.montage-tiles-title {
+  overflow: hidden;
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.montage-clips-loading,
+.montage-empty {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding-block: var(--space-4);
+}
+
+/* The frame under the pointer, over the poster: the sprite's frame filling the tile. */
+.montage-tile-frames {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.montage-tile-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.montage-tile-frame.is-wide {
+  height: 100%;
+}
+
+.montage-tile-frame.is-tall {
+  width: 100%;
+}
+
+.montage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Fields one under another: a hair of room, so their edges do not meet. */
+.montage-inspector .montage-rows {
+  gap: var(--space-1);
+  margin-top: var(--space-1-5);
+}
+
+/* ---- Export: what goes out, what is being made, what was made ----------------------- */
+
+.montage-export {
+  width: var(--montage-export-width);
+  max-height: calc(100dvh - var(--montage-bar-height) - var(--space-3));
+  padding: var(--space-3);
+}
+
+.montage-export-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.montage-export-row {
+  display: grid;
+  grid-template-columns: var(--montage-thumb) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.montage-export-row.is-failed .montage-source-copy > strong {
+  color: var(--color-error-text);
+  /* What went wrong, and what to do about it, is read to its end. */
+  white-space: normal;
+}
+
+.montage-thumb.is-empty {
+  display: grid;
+  place-items: center;
+  background: var(--color-neutral-surface-subtle);
+  color: var(--color-neutral-text-muted);
+}
+
+.montage-export-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) 0 0;
+  border-top: 1px solid var(--color-neutral-border);
+  list-style: none;
+}
+
+/* A link that stands where an icon button would. */
+.montage-checks {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* ---- The timeline ---------------------------------------------------------------- */
+
+/* Isolated: the playhead and the grips are above the strip, never above the bar. */
+.montage-timeline {
+  grid-area: timeline;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: var(--montage-toolbar-height) minmax(0, 1fr);
+  user-select: none;
+}
+
+.montage-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-inline: var(--space-2);
+  border-bottom: 1px solid var(--color-neutral-border);
+}
+
+.montage-tools-gap {
+  width: 1px;
+  height: var(--space-5);
+  margin-inline: var(--space-1);
+  background: var(--color-neutral-border);
+}
+
+.montage-tools-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+
+.montage-tools-end > .ui-slider {
+  width: var(--montage-zoom-width);
+}
+
+.montage-tracks {
+  display: grid;
+  grid-template-columns: var(--montage-heads-width) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+
+.montage-heads,
+.montage-strip {
+  display: grid;
+  grid-template-rows:
+    var(--montage-ruler-height) var(--montage-lane-captions) var(--montage-lane-inserts)
+    var(--montage-lane-main) var(--montage-lane-music);
+  row-gap: var(--space-1);
+  align-content: start;
+  padding-bottom: var(--space-2);
+}
+
+.montage-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: var(--space-2);
+}
+
+/* A finished video's captions are in its picture: no lane for them, so the rest move up. */
+.montage-timeline.is-finished :is(.montage-heads, .montage-strip) {
+  grid-template-rows:
+    var(--montage-ruler-height) var(--montage-lane-inserts) var(--montage-lane-main)
+    var(--montage-lane-music);
+}
+
+/* A tool with no music has no lane for it, and no row left empty under the main video. */
+.montage-timeline.is-musicless :is(.montage-heads, .montage-strip) {
+  grid-template-rows:
+    var(--montage-ruler-height) var(--montage-lane-captions) var(--montage-lane-inserts)
+    var(--montage-lane-main);
+}
+
+.montage-timeline.is-finished.is-musicless :is(.montage-heads, .montage-strip) {
+  grid-template-rows: var(--montage-ruler-height) var(--montage-lane-inserts) var(
+      --montage-lane-main
+    );
+}
+
+.montage-head:nth-child(1) {
+  grid-row: 2;
+}
+
+.montage-head:nth-child(2) {
+  grid-row: 3;
+}
+
+.montage-head:nth-child(3) {
+  grid-row: 4;
+}
+
+.montage-head:nth-child(4) {
+  grid-row: 5;
+}
+
+.montage-scroller {
+  overflow: auto hidden;
+  min-width: 0;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+/* A little room after the end, so the last block's edge can be taken hold of. */
+.montage-strip {
+  position: relative;
+  width: calc(var(--montage-total) * var(--montage-scale) * 1px);
+  margin-inline: var(--space-1) var(--space-6);
+  touch-action: pan-y;
+}
+
+.montage-ruler {
+  position: relative;
+  background: repeating-linear-gradient(
+      to right,
+      var(--color-neutral-border-strong) 0 1px,
+      transparent 1px calc(var(--montage-step) * var(--montage-scale) * 1px)
+    )
+    left bottom / 100% var(--space-1) no-repeat;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.montage-tick {
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--montage-start) * var(--montage-scale) * 1px);
+  height: 70%;
+  padding-inline-start: var(--space-1-5);
+  border-inline-start: 1px solid var(--color-neutral-border-strong);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.montage-lane {
+  position: relative;
+  border-radius: var(--radius-sm);
+}
+
+.montage-lane.is-inserts {
+  background: var(--color-neutral-surface-subtle);
+}
+
+.montage-clip {
+  --montage-track: var(--montage-track-insert);
+
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--montage-start) * var(--montage-scale) * 1px);
+  width: calc(var(--montage-length) * var(--montage-scale) * 1px);
+  min-width: var(--space-1);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--montage-track) 34%, var(--color-neutral-surface));
+}
+
+.montage-clip.is-main {
+  --montage-track: var(--montage-track-main);
+}
+
+.montage-clip.is-hook {
+  --montage-track: var(--montage-track-hook);
+}
+
+.montage-clip.is-music {
+  --montage-track: var(--montage-track-music);
+}
+
+/* Where an insert will stand, before the montage is made. */
+.montage-clip.is-place {
+  border: 1px dashed color-mix(in srgb, var(--montage-track) 70%, transparent);
+  background: color-mix(in srgb, var(--montage-track) 10%, transparent);
+}
+
+.montage-clip-body {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.montage-clip.is-main .montage-clip-body {
+  cursor: pointer;
+}
+
+/* The pointer is on the volume line: the one place a press sets a level, not a time. */
+.montage-clip-body[data-line='true'] {
+  cursor: ns-resize;
+}
+
+.montage-clip-body:focus-visible {
+  outline: 2px solid var(--color-secondary-solid);
+  outline-offset: calc(var(--space-px) * -2);
+}
+
+.montage-timeline.is-dragging,
+.montage-timeline.is-dragging * {
+  cursor: grabbing;
+}
+
+/* The file is gone from the space: the block stays, dim and outlined, and says so. */
+.montage-clip.is-gone .montage-frames,
+.montage-clip.is-gone .montage-wave {
+  opacity: 0.4;
+}
+
+.montage-clip.is-gone::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 2px solid var(--color-warning-solid);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.montage-frames {
+  position: absolute;
+  inset: 0 0 var(--montage-wave);
+  display: flex;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* A clip with no sound is frames from top to bottom. */
+.montage-frames.is-full {
+  bottom: 0;
+}
+
+.montage-frame,
+.montage-frame-gap {
+  flex: none;
+  height: 100%;
+  background-repeat: no-repeat;
+}
+
+.montage-wave {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--montage-wave);
+  color: color-mix(in srgb, var(--montage-track) 78%, var(--color-neutral-text));
+}
+
+.montage-wave.is-muted {
+  opacity: 0.4;
+}
+
+/* The bars are drawn at full height for the part in sight; the volume only scales them. */
+.montage-wave > canvas {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  transform: scaleY(var(--montage-volume));
+  transform-origin: bottom;
+}
+
+.montage-clip.is-music .montage-wave {
+  height: 100%;
+}
+
+.montage-volume {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--montage-volume) * 100%);
+  height: 1px;
+  background: color-mix(in srgb, var(--color-neutral-text) 70%, transparent);
+}
+
+.montage-volume-value {
+  position: absolute;
+  left: var(--space-1);
+  bottom: calc(var(--montage-volume) * 100%);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-solid);
+  color: var(--color-neutral-on-solid);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--space-4);
+  transform: translateY(50%);
+}
+
+/* Where a clip dragged in from the clips' tab will land. */
+.montage-ghost {
+  --montage-track: var(--montage-track-insert);
+
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--montage-start, 0) * var(--montage-scale) * 1px);
+  /* Over the selected insert, which it may be about to replace. */
+  z-index: 2;
+  display: none;
+  width: calc(var(--montage-length, 0) * var(--montage-scale) * 1px);
+  min-width: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--montage-track) left center / auto 100% repeat-x;
+  box-shadow: 0 0 0 2px var(--color-neutral-solid);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.montage-ghost[data-shown] {
+  display: block;
+}
+
+/* No room for it: the lane says so with the pointer. */
+.montage-timeline[data-drop='blocked'] :is(.montage-strip, .montage-clip, .montage-clip-body) {
+  cursor: not-allowed;
+}
+
+/* The tile's picture, following the pointer: only its transform changes. */
+.montage-drag-image {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--layer-toast);
+  display: none;
+  width: var(--montage-drag-image);
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  background: var(--color-black) center / cover no-repeat;
+  opacity: 0.85;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.montage-drag-image[data-shown] {
+  display: block;
+}
+
+/* The captions under this insert may not carry over whole: a band of the warning colour on top. */
+.montage-clip[data-doubt='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: var(--space-1);
+  background: var(--color-warning-solid);
+  pointer-events: none;
+}
+
+/* Selected: an outline of the page's own ink and two grips, over the frames. */
+.montage-clip.is-selected {
+  z-index: 1;
+  box-shadow: 0 0 0 2px var(--color-neutral-solid);
+}
+
+.montage-grip {
+  position: absolute;
+  inset-block: 0;
+  width: min(var(--montage-grip), 30%);
+  background: var(--color-neutral-solid);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.montage-grip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 2px;
+  height: 35%;
+  margin: auto;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-on-solid);
+  opacity: 0.6;
+}
+
+.montage-grip.is-start {
+  left: 0;
+}
+
+.montage-grip.is-end {
+  right: 0;
+}
+
+.montage-phrase {
+  --montage-phrase-width: calc(var(--montage-length) * var(--montage-scale) * 1px - 1px);
+
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--montage-start) * var(--montage-scale) * 1px);
+  width: var(--montage-phrase-width);
+  overflow: hidden;
+  /* A word said in a blink is narrower than the padding, and must not lie over the next one. */
+  padding: 0 min(var(--space-1-5), calc(var(--montage-phrase-width) / 2));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--montage-track-text) 20%, var(--color-neutral-surface));
+  color: var(--color-neutral-text-muted);
+  font-family: inherit;
+  font-size: var(--text-micro);
+  line-height: var(--montage-lane-captions);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.montage-phrase.is-now {
+  color: var(--color-neutral-text);
+}
+
+/* Captions are off: what is said is still shown, but the lane steps back. */
+.montage-lane.is-off .montage-phrase {
+  opacity: 0.45;
+}
+
+.montage-lane-action {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.montage-ruler:focus-visible {
+  outline: 2px solid var(--color-secondary-solid);
+  outline-offset: calc(var(--space-px) * -2);
+}
+
+/* No video yet: there is no time to show, so there are no lanes and nothing to press. */
+.montage-timeline.is-empty .montage-tracks {
+  visibility: hidden;
+}
+
+/* Where a dragged edge stuck: a hairline across every lane. */
+.montage-snap {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  z-index: 2;
+  display: none;
+  width: 1px;
+  background: var(--color-warning-solid);
+  transform: translateX(calc(var(--montage-snap, 0) * var(--montage-scale) * 1px));
+  pointer-events: none;
+}
+
+.montage-snap[data-shown] {
+  display: block;
+}
+
+.montage-playhead {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  z-index: 2;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: var(--color-neutral-solid);
+  transform: translateX(calc(var(--montage-now, 0) * var(--montage-scale) * 1px));
+  pointer-events: none;
+}
+
+.montage-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--space-3);
+  height: var(--space-4);
+  border-radius: var(--radius-sm) var(--radius-sm) var(--radius-full) var(--radius-full);
+  background: var(--color-neutral-solid);
+  transform: translateX(-50%);
+}
+
+/* ---- A phone -------------------------------------------------------------------- */
+
+/* One column that scrolls as a page does, the picture and its strip first. */
+@media (max-width: 640px) {
+  .montage {
+    grid-template:
+      'bar' max-content
+      'stage' var(--montage-stage-narrow)
+      'timeline' var(--montage-timeline, var(--montage-timeline-height))
+      'inspector' max-content
+      'panel' max-content
+      / minmax(0, 1fr);
+    align-content: start;
+    overflow-y: auto;
+  }
+
+  .montage-panel,
+  .montage-inspector {
+    grid-template-rows: auto;
+    max-height: none;
+  }
+
+  .montage-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+    padding-block: var(--space-1-5);
+    background: var(--color-neutral-bg);
+  }
+
+  /* The variations take a line of their own: beside the name there is room for neither. */
+  .montage-bar > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    /* The whole line and not the tabs' width: it scrolls, so it would cut their frame on its way. */
+    justify-content: safe center;
+    overflow-x: auto;
+  }
+
+  .montage-bar-tabs {
+    margin-top: var(--space-1-5);
+  }
+
+  /* The two buttons beside it do the same in steps. */
+  .montage-tools-end > .ui-slider {
+    display: none;
+  }
+}
+
+/* ---- The captions as a list of lines ----------------------------------------------- */
+
+/* The settings keep their height; the list takes the rest of the column and scrolls on its own. */
+.montage-scroll.is-captions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.montage-scroll.is-captions > .montage-section {
+  flex: none;
+}
+
+.montage-captions {
+  /* The rows' offsets are measured from here when the list keeps a line in sight. */
+  position: relative;
+  flex: 1;
+  min-height: var(--montage-caption-list-min);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.montage-caption-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  border-radius: var(--radius-sm);
+}
+
+.montage-caption-row.is-editing {
+  grid-template-columns: var(--montage-caption-time-width) minmax(0, 1fr);
+  gap: var(--space-1-5);
+  padding-inline: var(--space-1-5);
+}
+
+/* A field has no baseline of its first line to stand on: this is where the line's is. */
+.montage-caption-row.is-editing .montage-caption-time {
+  padding-top: var(--space-1-5);
+}
+
+.montage-caption-line {
+  display: grid;
+  grid-template-columns: var(--montage-caption-time-width) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-1-5);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-1) var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-neutral-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.montage-caption-row.is-picked .montage-caption-line {
+  background: var(--color-neutral-surface-subtle);
+}
+
+.montage-caption-row.is-now .montage-caption-line {
+  background: var(--color-secondary-softer);
+}
+
+.montage-caption-time {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.montage-caption-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A line taken off the screen stays in the list, quietly struck out, so it can come back. */
+.montage-caption-row.is-off .montage-caption-text {
+  color: var(--color-neutral-text-muted);
+  text-decoration: line-through;
+}
+
+/* Written over where it stands: the box appears around the words, and the words do not move. */
+.montage-caption-field.ui-textarea {
+  width: calc(100% + 2 * var(--space-1-5));
+  min-height: 0;
+  margin-inline: calc(-1 * var(--space-1-5));
+  padding: calc(var(--space-1) - 1px) calc(var(--space-1-5) - 1px);
+  font-size: inherit;
+  resize: none;
+  overflow: hidden;
+}
+
+/* The way back is shown to whoever points at the line or reaches it with the keyboard. */
+.montage-caption-revert {
+  opacity: 0;
+}
+
+.montage-caption-row:hover .montage-caption-revert,
+.montage-caption-row:focus-within .montage-caption-revert {
+  opacity: 1;
+}

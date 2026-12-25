@@ -1108,6 +1108,68 @@ it('updates a published catalog manually and on schedule, reuses it, and preserv
       [team, generated.id, ACTOR, owner]
     )
   )[0].v;
+  // 091 FR-011 (wave 5): once «Change content» rewrote the catalog's link, the published revision
+  // still names its catalog (by id), but a new revision of the same launch no longer takes that
+  // catalog: the reuse refuses SOURCE_CHANGED (20261206145000) — it neither returns false nor
+  // makes another catalog. Known and accepted (spec 091, FR-011); nothing in launches is patched.
+  // That dead end is only a generation without the catalog video protocol (an older client): the
+  // current web always sends catalogVideoProtocolVersion 1 (catalogGenerationDefaults.ts), an R2
+  // space accepts nothing else (launch-space-source.ts), and such a generation has its video
+  // context — the reuse then answers false and the launch makes a new catalog, no error.
+  await db.root('begin');
+  try {
+    await db.root(
+      "update public.team_product_catalogs set source_link='https://changed.example.invalid/?content=1' where material_id=$1",
+      [cat]
+    );
+    const intent = (
+      await db.root<{ id: string }>(
+        'select id from private.catalog_generation_intents where team_id=$1 order by created_at limit 1',
+        [team]
+      )
+    )[0]!.id;
+    await db.root(
+      "insert into private.launch_catalog_video_contexts(generation_id,team_id,actor_id,request_payload,initial_video_plan,catalog_intent_id) values($1,$2,$3,'{}','{}',$4)",
+      [generated.id, team, ACTOR, intent]
+    );
+    expect(
+      (
+        await db.root<{ v: boolean }>(
+          'select public.service_reuse_launch_catalog($1,$2,$3,$4,$5) v',
+          [team, generated.id, ACTOR, owner, newClaim.fence]
+        )
+      )[0]!.v
+    ).toBe(false);
+  } finally {
+    await db.root('rollback');
+  }
+  await db.root('begin');
+  try {
+    await db.root(
+      "update public.team_product_catalogs set source_link='https://changed.example.invalid/?content=1' where material_id=$1",
+      [cat]
+    );
+    expect(
+      (
+        await db.asUser<{ v: { activeRevision: { catalog: { materialId: string } } } }>(
+          ACTOR,
+          'select public.get_launch($1,$2,null) v',
+          [team, p.id]
+        )
+      )[0].v.activeRevision.catalog.materialId
+    ).toBe(cat);
+    await expect(
+      db.root('select public.service_reuse_launch_catalog($1,$2,$3,$4,$5) v', [
+        team,
+        generated.id,
+        ACTOR,
+        owner,
+        newClaim.fence
+      ])
+    ).rejects.toThrow('SOURCE_CHANGED');
+  } finally {
+    await db.root('rollback');
+  }
   const reused = (
     await db.root<{ v: boolean }>('select public.service_reuse_launch_catalog($1,$2,$3,$4,$5) v', [
       team,

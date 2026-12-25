@@ -28,6 +28,7 @@ const HOSTS: ActionHost[] = [
   'explorer-row',
   'explorer-tile',
   'explorer-detail',
+  'preview',
   'search-result',
   'task-attachment',
   'updater-row'
@@ -158,10 +159,35 @@ describe('the owner’s example', () => {
     expect(ids).not.toContain('launchFull');
   });
 
-  it('leaves the preview pane to its own «Запустити» menu', () => {
-    const list = resolveMaterialActions(video, context('explorer-detail'), everyHandler());
+  it('puts the quick launch in the preview pane and the viewer header, and the detailed one in «…»', () => {
+    for (const host of ['explorer-detail', 'preview'] as const) {
+      const list = resolveMaterialActions(video, context(host), everyHandler());
+      const ids = list.groups.flatMap(group => group.actions.map(entry => entry.action.id));
+      expect(ids, host).toContain('launchQuick');
+      expect(ids, host).toContain('launchFull');
+      expect(
+        list.inline.map(entry => entry.action.id),
+        host
+      ).toContain('launchQuick');
+      expect(
+        list.inline.map(entry => entry.action.id),
+        host
+      ).toContain('download');
+    }
+  });
+
+  it('does not offer «Open» or «Details» in the viewer: the file is open', () => {
+    const list = resolveMaterialActions(video, context('preview'), everyHandler());
     const ids = list.groups.flatMap(group => group.actions.map(entry => entry.action.id));
-    expect(ids).not.toContain('launchQuick');
+    expect(ids).not.toContain('open');
+    expect(ids).not.toContain('detail');
+    expect(ids).not.toContain('showInFolder');
+  });
+
+  it('offers the pane the three the owner named inline, with the link behind «…»', () => {
+    const list = resolveMaterialActions(video, context('explorer-detail'), everyHandler());
+    const inline = list.inline.map(entry => entry.action.id);
+    expect(inline).toEqual(expect.arrayContaining(['open', 'launchQuick', 'download']));
   });
 });
 

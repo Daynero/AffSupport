@@ -62,6 +62,7 @@ npm run analytics -- sync <team-id|owner-email> [--limit N] [--json]
 npm run analytics -- global-images [--image <uuid>] [--at-least 5000] [--sort id|uses] [--cleanup] [--json]
 npm run analytics -- catalog-trends [user-email|user-id] [--period ...] [--as-of <iso>] [--limit N] [--html <path>] [--json]
 npm run analytics -- ai-usage   [--period ...] [--as-of <iso>] [--json]
+npm run analytics -- actions    [--period ...] [--as-of <iso>] [--json]
 npm run analytics -- connection [--period ...] [--json]
 npm run analytics -- navigation [--period ...] [--limit N] [--json]
 npm run analytics -- audit      [--period ...] [--as-of <iso>] [--write] [--json]
@@ -81,32 +82,36 @@ means no client emits that event today — treat it as unknown, never as zero.
 
 ### Which command answers which question
 
-| User asks (any language)                                  | Command                                                                                             |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| How many videos compressed today / 7d / all time?         | `compressor --period today` / `--days 7` / `--period all` → `data.total_videos_compressed`          |
-| How many `compression_completed`?                         | `compressor` → `data.compression_completed` (or `events`)                                           |
-| How many unique users used the compressor?                | `compressor` → `data.unique_users`                                                                  |
-| How many `compression_started` never completed?           | `compressor` → `data.started_without_completion`                                                    |
-| Who is the most active user? / top 10 users?              | `top-users --by activity` or `--by compressions`                                                    |
-| What did user@example.com do? / their compression count?  | `user user@example.com`                                                                             |
-| New users this week? Active users day/7d/30d?             | `overview --period 7d` / `users --period 30d`                                                       |
-| Most popular locale / platform / app_version?             | `overview` → `data.top_locales` / `top_platforms` / `top_app_versions`                              |
-| Which tools are used most?                                | `tools`                                                                                             |
-| Event breakdown / counts by event_name?                   | `events`                                                                                            |
-| Conversion funnel of the compressor?                      | `funnel`                                                                                            |
-| General product health for a period?                      | `overview`                                                                                          |
-| Why could a user not complete a task?                     | `journey <email>`, then `inspect <id>`, `run <uuid>` or `diagnose <fingerprint>`                    |
-| Що сталося з цією операцією? / What happened to this run? | `inspect <flow_id\|run_id\|attempt_id>` → `data.stages`, `data.terminal`, `data.last_proven_stage`  |
-| Де сліпі зони аналітики? / Where are the blind spots?     | `audit --period 30d --json` → `data.capabilities[].status`, `data.findings`, `data.delivery`        |
-| Are users stuck installing, pairing, or updating?         | `onboarding`, `updates`, and `friction`                                                             |
-| Is one build or platform less reliable?                   | `cohorts --cohort-by local-app-version                                                              | platform | web-build`and`errors` |
-| Which features are seen but not learned?                  | `features`                                                                                          |
-| Team pilot onboarding/find/weekly activation health?      | `team-workspace` → `data.sc001` / `data.sc005` / four separate `data.sc009.windows`                 |
-| Team storage: connections, index completions, attention?  | `team-workspace` → `data.storage` (011 storage events, aggregate only)                              |
-| Why does a user's Soty link drop / not reconnect?         | `connection` (losses, recovery p50/p95, reasons, coverage), then `journey <email>`                  |
-| Що не так у user@x? / What is wrong for this user?        | `investigate <email> --json` → `data.findings` (fact / hypothesis / insufficient, `code_locations`) |
-| Що записав агент на комп'ютері користувача?               | `journal <email\|installation_id\|agent_instance_id> --json` → `data.records`                       |
-| Які вади знайшов детектор? Що сказано фіксити?            | `vady --json` → `data.findings`, `data.detector`; `vady --approved --json`; `vady --id <uuid>`      |
+| User asks (any language)                                              | Command                                                                                              |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| How many videos compressed today / 7d / all time?                     | `compressor --period today` / `--days 7` / `--period all` → `data.total_videos_compressed`           |
+| How many `compression_completed`?                                     | `compressor` → `data.compression_completed` (or `events`)                                            |
+| How many unique users used the compressor?                            | `compressor` → `data.unique_users`                                                                   |
+| How many `compression_started` never completed?                       | `compressor` → `data.started_without_completion`                                                     |
+| Who is the most active user? / top 10 users?                          | `top-users --by activity` or `--by compressions`                                                     |
+| What did user@example.com do? / their compression count?              | `user user@example.com`                                                                              |
+| New users this week? Active users day/7d/30d?                         | `overview --period 7d` / `users --period 30d`                                                        |
+| Most popular locale / platform / app_version?                         | `overview` → `data.top_locales` / `top_platforms` / `top_app_versions`                               |
+| Which tools are used most?                                            | `tools`                                                                                              |
+| Event breakdown / counts by event_name?                               | `events`                                                                                             |
+| Conversion funnel of the compressor?                                  | `funnel`                                                                                             |
+| General product health for a period?                                  | `overview`                                                                                           |
+| Why could a user not complete a task?                                 | `journey <email>`, then `inspect <id>`, `run <uuid>` or `diagnose <fingerprint>`                     |
+| Що сталося з цією операцією? / What happened to this run?             | `inspect <flow_id\|run_id\|attempt_id>` → `data.stages`, `data.terminal`, `data.last_proven_stage`   |
+| Де сліпі зони аналітики? / Where are the blind spots?                 | `audit --period 30d --json` → `data.capabilities[].status`, `data.findings`, `data.delivery`         |
+| Are users stuck installing, pairing, or updating?                     | `onboarding`, `updates`, and `friction`                                                              |
+| Is one build or platform less reliable?                               | `cohorts --cohort-by local-app-version                                                               | platform | web-build`and`errors` |
+| Which features are seen but not learned?                              | `features`                                                                                           |
+| Team pilot onboarding/find/weekly activation health?                  | `team-workspace` → `data.sc001` / `data.sc005` / four separate `data.sc009.windows`                  |
+| Team storage: connections, index completions, attention?              | `team-workspace` → `data.storage` (011 storage events, aggregate only)                               |
+| Why does a user's Soty link drop / not reconnect?                     | `connection` (losses, recovery p50/p95, reasons, coverage), then `journey <email>`                   |
+| Що не так у user@x? / What is wrong for this user?                    | `investigate <email> --json` → `data.findings` (fact / hypothesis / insufficient, `code_locations`)  |
+| Що записав агент на комп'ютері користувача?                           | `journal <email\|installation_id\|agent_instance_id> --json` → `data.records`                        |
+| Які вади знайшов детектор? Що сказано фіксити?                        | `vady --json` → `data.findings`, `data.detector`; `vady --approved --json`; `vady --id <uuid>`       |
+| Пул відео для хвоста перескладання і чим зроблено хвіст               | `tail-videos --json` → `data.pool.summary`, `data.runs.summary`, `data.blind_spots`                  |
+| Що з оплатами: скільки, що зависло, історія одного рахунку            | `billing --json` → `data.summary`, `data.attention`; `billing <invoice-id> --json` → `data.journal`  |
+| Звідки прийшли акаунти (код, ref, src, напряму) і скільки мають тариф | `acquisition --json` → `data.by_source`, `data.total_with_plan`, `data.blind_spots`                  |
+| Які дії над файлами й папками обирають і звідки?                      | `actions --json` → `data.by_action`, `data.by_surface`, `data.by_action_surface`, `data.blind_spots` |
 
 ### Vady — the detector of silent failures
 
@@ -237,6 +242,12 @@ user, without the product owner opening an analytics dashboard.
   verified diagnostic coverage. Document genuinely unobservable stages and the
   safe fallback evidence needed rather than claiming complete coverage.
 
+## Adding to the Studio
+
+[`docs/STUDIO.md`](docs/STUDIO.md) says how the Studio is layered, how a tool or a paid AI
+step is added to it, and what costs frames there. A tool stands on `apps/web/src/studio/`,
+never the other way round (`tests/studio-layers.test.ts`).
+
 ## Changing what the product looks like
 
 Two documents, in this order. [`docs/DESIGN.md`](docs/DESIGN.md) is the
@@ -288,6 +299,25 @@ how the CI jobs split the work.
 
 A gate that hangs fails rather than holding the command open, and each carries
 its own timeout.
+
+### Checking a branch in the cloud
+
+```bash
+npm run check:cloud                       # or: -- --base origin/<line>
+```
+
+Commit, then run this instead of tests and types on the owner's Mac. It checks
+the commit on GitHub's Linux runners: the tests related to what the branch
+changed, all types, and the format and lint of the changed files. It waits,
+prints the failures and exits with the verdict; `-- --no-wait` prints only the
+link. The base is the branch's upstream; when that is the branch itself, name
+the line with `--base`. It pushes to a temporary `cloud-check/…` branch and
+deletes it after the run, so your own branch does not move.
+
+Related means: tests that import a changed file through any chain, name its path,
+or list its folder. A change to `package.json` or the test setup runs the whole
+suite. It is a quick answer, not the verdict: macOS and Windows run only in
+`verify.yml`, on the pull request of the line.
 
 ## Creating a worktree
 

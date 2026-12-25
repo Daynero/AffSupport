@@ -124,7 +124,8 @@ select pg_temp.run(3, 0, 1, 'running');
 -- A variation that was handed out and never begun still counts as taken.
 select pg_temp.standalone(4);  select pg_temp.aged(4, interval '2 hours');
 update private.space_catalog_variants set unstarted_handouts = 1 where set_id = pg_temp.id(7,4) and ordinal = 0;
--- Its catalog is already made (its link was scheduled): the catalog stays as it is.
+-- Its catalog is already made: nothing makes its variations any more, so its open set was closed as it
+-- registered (20270323100000), and this sweep has nothing to do there.
 select pg_temp.standalone(5);  select pg_temp.aged(5, interval '2 hours');
 update private.catalog_generation_intents set state = 'registered', result = '{"outcome":"created"}' where id = pg_temp.id(6,5);
 -- An update round's set is the round's.
@@ -140,7 +141,7 @@ select is(pg_temp.read(1)->>'state'||':'||(pg_temp.read(1)->>'cancelCode'), 'can
 select is(pg_temp.state(2), 'interrupted:preparing', 'within the hour it still waits');
 select is(pg_temp.state(3), 'interrupted:preparing', 'a creation a page is making is left to it');
 select is(pg_temp.state(4), 'interrupted:preparing', 'so is one that was handed out');
-select is(pg_temp.state(5), 'registered:preparing', 'a creation that has its catalog is not touched');
+select is(pg_temp.state(5), 'registered:canceled', 'a creation that has its catalog stays registered, its open set closed with it');
 select is(pg_temp.set_state(6), 'preparing', 'an update round''s set is not this sweep''s');
 select is(pg_temp.sweep(), 0, 'a closed creation is not closed twice');
 

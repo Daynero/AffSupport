@@ -76,8 +76,15 @@ describe('windows build input manifest', () => {
   it('compiles FFmpeg from pinned sources instead of trusting a third-party build', () => {
     const ffmpeg = parsed().inputs.find((entry: { id: string }) => entry.id === 'ffmpeg');
     expect(ffmpeg.status).toBe('built');
-    expect(ffmpeg.builtFrom).toEqual(['ffmpeg-source', 'x264-source']);
+    expect(ffmpeg.builtFrom).toEqual(['ffmpeg-source', 'x264-source', 'dav1d-source']);
     expect(ffmpeg.sha256).toBeNull();
+  });
+
+  it('pins the dav1d source by the checksum VideoLAN publishes', () => {
+    const dav1d = parsed().inputs.find((entry: { id: string }) => entry.id === 'dav1d-source');
+    expect(dav1d.version ?? dav1d.upstreamUrl).toContain('1.5.5');
+    expect(dav1d.sha256).toBe('ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e');
+    expect(dav1d.sourceArchiveFor).toBe('ffmpeg');
   });
 
   it('pins a git source by commit hash rather than a regenerated tarball', () => {

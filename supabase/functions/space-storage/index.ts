@@ -9,10 +9,16 @@ import {
   successResponse,
   TeamFunctionError
 } from '../_shared/errors.ts';
-import { readSpaceR2Config, SpaceR2 } from '../_shared/r2-space.ts';
+import { readSpaceR2Config, SpaceR2, TailPoolR2 } from '../_shared/r2-space.ts';
 import { writeSpaceStorageJournal } from '../_shared/space-storage-journal.ts';
 import { parseJsonBody } from '../_shared/validation.ts';
 import { parseCatalogVariantRunCommand, runCatalogVariant } from './catalog-variants.ts';
+import {
+  catalogReinsertRoute,
+  CATALOG_REINSERT_ROUTES,
+  type CatalogReinsertRoute
+} from './catalog-reinsert.ts';
+import { tailPoolRoute, TAIL_POOL_ROUTES, type TailPoolRoute } from './tail-pool.ts';
 import {
   claimSpriteRebuild,
   finishSpriteRebuild,
@@ -34,6 +40,7 @@ import {
 import { createSpace } from './create.ts';
 import {
   localEpochReader,
+  localShareResolver,
   localSpaceReadPrefix,
   parseEpoch,
   readLocalSpaceReadConfig,
@@ -70,7 +77,20 @@ import {
   startSpaceProcess,
   type ProcessDeps
 } from './process.ts';
-import { issueReadGrant, readSpaceReadGrantConfig, type SpaceReadGrantConfig } from './read.ts';
+import {
+  agentTail,
+  agentTailDemand,
+  drawGlobalTailVideo,
+  issueTailTicket,
+  readTailRange,
+  tailRangeResponse
+} from './tail.ts';
+import {
+  issueReadGrant,
+  issueShareLink,
+  readSpaceReadGrantConfig,
+  type SpaceReadGrantConfig
+} from './read.ts';
 import {
   abortUpload,
   admitUpload,
@@ -79,6 +99,7 @@ import {
   parseAdmitCommand,
   parseCompleteCommand,
   parsePartsCommand,
+  parseShareLinkCommand,
   parseTeamCommand,
   signUploadParts
 } from './uploads.ts';
@@ -128,8 +149,41 @@ function spaceBucket(): SpaceR2 | null {
   );
 }
 
+/** The same bucket for the shared tail pool's uploads: only `tail/v1/<id>` keys. */
+function tailPoolBucket(): TailPoolR2 | null {
+  const config = readSpaceR2Config(key => Deno.env.get(key));
+  if (!config) return null;
+  return new TailPoolR2(
+    config,
+    new AwsClient({
+      accessKeyId: config.accessKeyId,
+      secretAccessKey: config.secretAccessKey,
+      service: 's3',
+      region: 'auto'
+    }),
+    (input, init) => fetch(input, init)
+  );
+}
+
+/** A client that calls the database as the signed-in person, so it decides what they may do. */
+function userRpc(jwt: string) {
+  const url = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  if (!url || !anonKey) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+  const asUser = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { authorization: `Bearer ${jwt}` } }
+  });
+  return async (name: string, args: Record<string, unknown>) => {
+    const { data, error } = await (asUser as unknown as RpcCapable).rpc(name, args);
+    if (error) throw spaceRpcError(error);
+    return data;
+  };
+}
+
 let grantConfig: Promise<SpaceReadGrantConfig | null> | null = null;
 let localReadConfig: Promise<LocalSpaceReadConfig | null> | null = null;
+let localShare: ReturnType<typeof localShareResolver> | null = null;
 let localEpoch: ((teamId: string) => Promise<bigint | null>) | null = null;
 
 /** The beta read route (`files.ts`). Its answers are the Worker's, CORS included. */
@@ -145,13 +199,73 @@ async function localSpaceRead(request: Request, prefix: string): Promise<Respons
     if (error) throw new Error('Epoch lookup failed');
     return parseEpoch(data);
   });
+  localShare ??= localShareResolver(async token => {
+    const { data, error } = await (serviceClient() as unknown as RpcCapable).rpc(
+      'service_space_share_open',
+      { p_token: token }
+    );
+    if (error) throw new Error('Share lookup failed');
+    return data;
+  });
   return serveLocalSpaceRead(request, prefix, {
+    shareResolve: localShare,
     config,
     bucket: r2 ? spaceReadBucket(r2, request.signal) : null,
     epoch: localEpoch,
     allowedOrigins: [...allowedBrowserOrigins()],
     nowSeconds: () => Math.floor(Date.now() / 1000)
   });
+}
+
+/**
+ * `/agent/tail` (086): the shared tail pool's `/agent/source`. `POST` trades the ticket for the
+ * address (this route); `GET ?ticket=` with a `Range` reads the bytes for the agent, because no
+ * member's read grant opens a `tail/v1/` key. A ticket that ran out is a 401 on the read, which
+ * is what sends the agent back to trade (as the files host's 401 does for a space's file).
+ */
+async function serveAgentTail(request: Request, cors: Record<string, string>): Promise<Response> {
+  const service = serviceClient();
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    const { data, error } = await (service as unknown as RpcCapable).rpc(name, args);
+    if (error) throw spaceRpcError(error);
+    return data;
+  };
+  if (request.method === 'GET') {
+    try {
+      const bucket = spaceBucket();
+      if (!bucket) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+      const read = await readTailRange(
+        {
+          ticket: new URL(request.url).searchParams.get('ticket'),
+          range: request.headers.get('range'),
+          copy: new URL(request.url).searchParams.get('copy')
+        },
+        { rpc, bucket, signal: request.signal }
+      );
+      return tailRangeResponse(read, cors);
+    } catch (error) {
+      if (error instanceof TeamFunctionError && error.code === 'EXPIRED') {
+        const answer = errorResponse(error, cors);
+        return new Response(answer.body, { status: 401, headers: answer.headers });
+      }
+      throw error;
+    }
+  }
+  if (request.method !== 'POST') throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
+  requireSpaceStorageClient(request.headers);
+  const body = await parseJsonBody(request);
+  if (!body.ok) throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
+  // 19.12: the same ticket reports a shape the agent had to encode because no copy existed.
+  if (spaceStorageRoutePath(new URL(request.url)) === '/agent/tail-demand')
+    return successResponse(await agentTailDemand(body.value, { rpc }), cors);
+  return successResponse(
+    await agentTail(
+      body.value,
+      { rpc },
+      publicFunctionEndpoint(request, 'space-storage/agent/tail')
+    ),
+    cors
+  );
 }
 
 Deno.serve(async request => {
@@ -166,6 +280,9 @@ Deno.serve(async request => {
   const cors = browserCors ?? {};
 
   try {
+    const ticketPath = spaceStorageRoutePath(new URL(request.url));
+    if (ticketPath === '/agent/tail' || ticketPath === '/agent/tail-demand')
+      return await serveAgentTail(request, cors);
     if (request.method !== 'POST')
       throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
     const { route, uploadId } = spaceStorageRouteMatch(spaceStorageRoutePath(new URL(request.url)));
@@ -232,7 +349,7 @@ Deno.serve(async request => {
       return successResponse(await acknowledgeProcessQuiesced(body.value, agent), cors);
     }
 
-    const { userId } = await authorizeCaller(request, service);
+    const { jwt, userId } = await authorizeCaller(request, service);
 
     if (route === '/spaces/create') {
       const created = await createSpace(parseCreateSpaceCommand(body.value), {
@@ -268,8 +385,15 @@ Deno.serve(async request => {
         await runCatalogVariant(parseCatalogVariantRunCommand(body.value), {
           ...base,
           bucket: null,
-          readGrant: null
+          readGrant: null,
+          sourceUrl: publicFunctionEndpoint(request, 'space-storage/agent/source'),
+          tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
         }),
+        cors
+      );
+    if ((CATALOG_REINSERT_ROUTES as readonly string[]).includes(route))
+      return successResponse(
+        await catalogReinsertRoute(route as CatalogReinsertRoute, body.value, base),
         cors
       );
     if (
@@ -299,11 +423,62 @@ Deno.serve(async request => {
         cors
       );
     }
+    if (route === '/agent/tail-global')
+      return successResponse(
+        await drawGlobalTailVideo({
+          rpc,
+          actorId: userId,
+          tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
+        }),
+        cors
+      );
     if (route === '/materials/agent-grant')
       return successResponse(
         await issueAgentDownloadGrant(body.value, { ...base, bucket: null, readGrant: null }),
         cors
       );
+    if ((TAIL_POOL_ROUTES as readonly string[]).includes(route)) {
+      const asUser = userRpc(jwt);
+      return successResponse(
+        await tailPoolRoute(route as TailPoolRoute, body.value, {
+          authorize: async () => {
+            await asUser('admin_tail_pool', { p_action: 'authorize', p_payload: {} });
+          },
+          rpc,
+          bucket: tailPoolBucket(),
+          signal: request.signal,
+          actorId: userId,
+          // The administrator's agent reads the pool video it makes copies of like any agent.
+          sourceGrant: (videoId: string) =>
+            issueTailTicket({ rpc, actorId: userId }, null, videoId),
+          tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
+        }),
+        cors
+      );
+    }
+    if (route === '/share-link') {
+      // Called AS THE USER: the database decides who may share which file.
+      const url = Deno.env.get('SUPABASE_URL');
+      const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+      if (!url || !anonKey) throw new TeamFunctionError('STORAGE_UNAVAILABLE');
+      const asUser = createClient(url, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { authorization: `Bearer ${jwt}` } }
+      });
+      const userRpc = async (name: string, args: Record<string, unknown>) => {
+        const { data, error } = await (asUser as unknown as RpcCapable).rpc(name, args);
+        if (error) throw spaceRpcError(error);
+        return data;
+      };
+      return successResponse(
+        await issueShareLink(parseShareLinkCommand(body.value), {
+          ...base,
+          userRpc,
+          config: await readGrantConfig()
+        }),
+        cors
+      );
+    }
     if (route === '/read-grant') {
       const config = await readGrantConfig();
       return successResponse(

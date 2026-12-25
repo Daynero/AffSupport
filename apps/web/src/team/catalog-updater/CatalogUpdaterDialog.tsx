@@ -1,13 +1,24 @@
+import { catalogRowWord } from './catalogRowWord';
 import { isR2Space } from '../../api/space-storage';
+import { preloadDeleteWindow } from '../LazyDeleteItemsDialog';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { useCatalogCommands, type CatalogCommandClient } from './useCatalogCommands';
-import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
+import { privateClientId, usePrivateCacheSpaceEpoch } from '../private-cache-scope';
 import { withReadDeadline } from '../readCoordinator';
 import type { TeamAnalyticsStorage } from '@video-compressor/shared';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { createPortal } from 'react-dom';
 import { TeamApiError } from '../../api/team';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react';
 import type {
   CatalogMutationOptions,
   CatalogRegistryRow,
@@ -22,9 +33,9 @@ import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { catalogErrorMessageFor } from '../catalogFixActions';
 import { useTeam } from '../TeamContext';
-import { navigateTo, BEFORE_NAVIGATION_EVENT } from '../../lib/navigation';
+import { navigateTo, BEFORE_NAVIGATION_EVENT, useBrowserRoute } from '../../lib/navigation';
 import { spaceRouteFor } from '../SpaceSettingsLink';
-import { beginCatalogUiFlow } from './analytics';
+import { beginCatalogUiFlow, catalogSearchLength, noteCatalogUi } from './analytics';
 import { useCatalogVideoR2Team } from '../product-catalog/useCatalogVideoR2Team';
 import { useCatalogInlineChanges, type CatalogField } from './useCatalogInlineChanges';
 import {
@@ -32,22 +43,41 @@ import {
   useCatalogUpdater,
   type CatalogUpdaterClient
 } from './useCatalogUpdater';
+import type { CatalogBulkUndoReceipt } from './CatalogBulkUndo';
+import { CatalogBulkUndoStrip } from './CatalogBulkUndoStrip';
+import { catalogSwitchLine } from './catalogSwitchLine';
 import { CatalogCommandNotices } from './CatalogCommandNotices';
+import { readCatalogSnapshot } from './readCatalogSnapshot';
 import type { CatalogRowContext } from './CatalogUpdaterRow';
 import { CatalogUpdaterList } from './CatalogUpdaterList';
-import {
-  CatalogUpdaterBulkBar,
-  CatalogUpdaterFilters,
-  CatalogUpdaterHeader,
-  CatalogUpdaterToolbar
-} from './CatalogUpdaterToolbar';
+import { CatalogUpdaterFooter, CatalogUpdaterHeader } from './CatalogUpdaterToolbar';
 import { CatalogUpdaterWindows } from './CatalogUpdaterWindows';
 import { CatalogUpdaterSideDialogs } from './CatalogUpdaterSideDialogs';
-import { shownCatalogRows, useCatalogDates } from './catalogRowState';
+import { LazyCatalogReinsertWindow } from './reinsert/LazyCatalogReinsertWindow';
+import type { CatalogReinsertTarget } from './reinsert/CatalogReinsertWindow';
+import { reinsertTargetsOf, useCatalogReinsert } from './reinsert/useCatalogReinsert';
+import { LazyCatalogContentWindow } from './content/LazyCatalogContentWindow';
+import { catalogContentStoreFor, useCatalogContentStore } from './content/catalogContentStore';
+import {
+  catalogContentGoesBack,
+  catalogContentProgressLine,
+  catalogContentSummary,
+  catalogContentSummaryLine
+} from './content/catalogContentSummary';
+import {
+  asCatalogSort,
+  asCatalogStatusFilter,
+  catalogChipCounts,
+  shownCatalogRows,
+  useCatalogDates
+} from './catalogRowState';
+import { consumeCatalogAddress } from './catalogAddress';
+import { takeManagerEntry } from './managerEntry';
 import { useCatalogManagerTrash } from './useCatalogManagerTrash';
 import { useCatalogStop } from './useCatalogStop';
+import { useCatalogQueuedRows } from './useCatalogQueuedRows';
 import { useCatalogListFocus } from './useCatalogListFocus';
-import { catalogSettingsLock } from './catalogRowActivity';
+import { catalogRowActivity, catalogSettingsLock } from './catalogRowActivity';
 import {
   restitchSettingsFailed,
   useRestitchSettingsReady,
@@ -102,9 +132,11 @@ export interface CatalogUpdaterDialogClient extends CatalogUpdaterClient, Catalo
 }
 
 const defaultClient: CatalogUpdaterDialogClient = teamApi;
+/** How long the typing rests before a search counts. */
+const SEARCH_PAUSE_MS = 800;
 
 export function CatalogUpdaterDialog(props: Parameters<typeof CatalogUpdaterDialogScope>[0]) {
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(props.teamId);
   return (
     <CatalogUpdaterDialogScope
       key={`${props.teamId}:${privateClientId(props.client ?? defaultClient)}:${epoch}`}
@@ -119,9 +151,12 @@ function CatalogUpdaterDialogScope({
   onClose,
   onChanged,
   onReveal,
-  notice
+  notice,
+  returnFocus
 }: {
   teamId: string;
+  /** Where focus goes on close, when the opener was gone before this window mounted. */
+  returnFocus?: HTMLElement | null;
   /** 034 — a line above the list: the updater the pause left off, with its switch. */
   notice?: ReactNode;
   client?: CatalogUpdaterDialogClient;
@@ -136,6 +171,8 @@ function CatalogUpdaterDialogScope({
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    // The window's code is here with the manager; this lets its first press draw it at once.
+    preloadDeleteWindow();
     return () => {
       mounted.current = false;
     };
@@ -145,7 +182,10 @@ function CatalogUpdaterDialogScope({
     sourceScope.current = { teamId, client };
   const owner = useMemo(() => {
     const scope = sourceScope.current;
-    return captureCatalogMutationOwner(() => mounted.current && sourceScope.current === scope);
+    return captureCatalogMutationOwner(
+      () => mounted.current && sourceScope.current === scope,
+      teamId
+    );
   }, [teamId, client]);
   const [storageContext, setStorageContext] = useState<{
     teamId: string;
@@ -195,15 +235,15 @@ function CatalogUpdaterDialogScope({
     onChanged,
     clockOffsetMs: updater.offsetMs
   });
-  const [legendOpen, setLegendOpen] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
   const recentReturnTarget = useRef<{ catalogId?: string; field?: CatalogField } | null>(null);
   const [excludedRuns, setExcludedRuns] = useState<string[] | null>(null);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [recencyFilter, setRecencyFilter] = useState('all');
+  const [statusFilter, setStatusFilterRaw] = useState('all');
+  const setStatusFilter = (value: string) => setStatusFilterRaw(asCatalogStatusFilter(value));
   const [createdRange, setCreatedRange] = useState({ from: '', to: '' });
-  const [sortBy, setSortBy] = useState('created');
+  const [sortBy, setSortByRaw] = useState('created');
+  const setSortBy = (value: string) => setSortByRaw(asCatalogSort(value));
   const [visibleCount, setVisibleCount] = useState(60);
   const [confirmDelete, setConfirmDelete] = useState<string[]>([]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -230,6 +270,13 @@ function CatalogUpdaterDialogScope({
                   ? t('catalogUpdaterNoWorkAccepted')
                   : t('catalogUpdaterNowStarted', { count: receipt.acceptedCount })
       });
+      if (mode === 'request' && receipt.status === 'accepted') {
+        const took = receipt.items.filter(item => item.accepted).map(item => item.catalogId);
+        const left = receipt.items.filter(item => !item.accepted).map(item => item.catalogId);
+        // Rows the server left out stop saying «У черзі» now; the rest, with its next snapshot.
+        queuedRows.clear(left);
+        queuedRows.confirm(took);
+      }
       updater.reload();
       onChanged?.();
     }
@@ -239,15 +286,24 @@ function CatalogUpdaterDialogScope({
     ...commands.refreshing,
     ...commands.states.flatMap(state => state.intent.catalogIds)
   ]);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkMode, setBulkMode] = useState<'all' | 'restitch' | 'schedule'>('all');
+  const [bulkMode, setBulkMode] = useState<'all' | 'schedule'>('all');
+  const [undoHeld, setUndoHeld] = useState(false);
   const [undoToast, setUndoToast] = useState<
     import('./useCatalogInlineChanges').CatalogUndo | null
   >(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const [editorPending, setEditorPending] = useState(false);
   const [editorUncertain, setEditorUncertain] = useState(false);
+  /** The catalogs the settings window is open for, and what its last save can still give back. */
+  const [bulkIds, setBulkIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkReceipts, setBulkReceipts] = useState<CatalogBulkUndoReceipt[]>([]);
+  const bulkRestored = useRef(new Set<CatalogBulkUndoReceipt>());
+  useEffect(() => setBulkReceipts([]), [teamId]);
+  const noteBulkUndo = useCallback((activity: { pending: boolean; uncertain: boolean }) => {
+    setEditorPending(activity.pending);
+    setEditorUncertain(activity.uncertain);
+  }, []);
   const [discardAction, setDiscardAction] = useState<(() => void) | null>(null);
   const inlinePending = Object.values(inline.states).some(state => state.phase === 'pending');
   const closeUncertain =
@@ -277,7 +333,7 @@ function CatalogUpdaterDialogScope({
   }, [editorDirty, editorPending, closeUncertain, inlinePending, t, owner]);
   const listFlow = useRef<ReturnType<typeof beginCatalogUiFlow> | null>(null);
   useEffect(() => {
-    const flow = beginCatalogUiFlow('list');
+    const flow = beginCatalogUiFlow('list', { source: takeManagerEntry() });
     listFlow.current = flow;
     return () => flow.cancel();
   }, []);
@@ -285,7 +341,7 @@ function CatalogUpdaterDialogScope({
     if (registry.rows !== null) {
       listFlow.current?.stage('result_visible');
       if (registry.invalidRowCount > 0) listFlow.current?.fail('INVALID_RESPONSE');
-      else listFlow.current?.complete();
+      else listFlow.current?.complete(registry.rows.length);
     } else if (registry.error) listFlow.current?.fail('READ_FAILED');
   }, [registry.rows, registry.error, registry.invalidRowCount]);
   const [renameRow, setRenameRow] = useState<CatalogRegistryRow | null>(null);
@@ -312,8 +368,93 @@ function CatalogUpdaterDialogScope({
       : row;
   });
   const rowsById = new Map(rows.map(row => [row.catalogId, row]));
+  // 088: «Replace inserts» — a new version of a catalog's video, decided on in its own window.
+  const reinsert = useCatalogReinsert(teamId, rows, permissions);
+  const [reinsertWindow, setReinsertWindow] = useState<{
+    targets: CatalogReinsertTarget[];
+    focus: string | null;
+  } | null>(null);
+  const openReinsert = (chosen: readonly CatalogRegistryRow[], focus: string | null = null) => {
+    const targets = reinsertTargetsOf(chosen, reinsert.offers);
+    if (targets.length) setReinsertWindow({ targets, focus: focus ?? targets[0]!.videoId });
+  };
+  // «Swap video» (088 / 091): these catalogs take another video of the space. One line a catalog.
+  const openSwap = (
+    chosen: readonly CatalogRegistryRow[],
+    replacement: { materialId: string; name: string }
+  ) => {
+    const targets = chosen
+      .filter(row => reinsert.swapOffers(row) && row.videoId !== replacement.materialId)
+      .map(row => ({
+        videoId: row.videoId,
+        videoName: row.videoName,
+        catalogId: row.catalogId,
+        replacement
+      }));
+    if (targets.length) setReinsertWindow({ targets, focus: targets[0]!.catalogId });
+  };
+  // «Change content» (091, wave 5): in an R2 space, for a person who may edit and run.
+  const contentStore = catalogContentStoreFor(teamId);
+  const content = useCatalogContentStore(contentStore);
+  const [contentWindow, setContentWindow] = useState<{
+    ids: string[];
+    source: 'menu' | 'selection' | 'card';
+  } | null>(null);
+  const contentAllowed = isR2Space(teamId) && Boolean(permissions?.edit) && mayRun;
+  const openContent = (
+    chosen: readonly CatalogRegistryRow[],
+    source: 'menu' | 'selection' | 'card'
+  ) => {
+    if (chosen.length) setContentWindow({ ids: chosen.map(row => row.catalogId), source });
+  };
+  // A queue that ended wrote to the records: the list reads them again.
+  const contentStage = content.batch?.stage;
+  useEffect(() => {
+    if (contentStage === 'done' || contentStage === 'undone') registry.reload();
+    // The reload is the registry's own; the stage is what is being waited for.
+  }, [contentStage]);
+  const contentWorking = contentStage === 'applying' || contentStage === 'undoing';
+  const contentPaused = contentStage === 'paused';
+  const contentSummary = content.batch ? catalogContentSummary(content.batch) : null;
+  const contentStrip =
+    content.batch && contentSummary
+      ? {
+          line:
+            contentWorking || contentPaused
+              ? catalogContentProgressLine(content.batch, contentSummary, t)
+              : catalogContentSummaryLine(
+                  contentSummary,
+                  content.batch.stage,
+                  t,
+                  language,
+                  content.batch.action.kind
+                ),
+          working: contentWorking,
+          // The page was closed in the middle: what is done stays done, the rest waits for a word.
+          onResume: contentPaused ? () => contentStore.resume() : undefined,
+          onRevert:
+            !contentWorking &&
+            !(contentPaused && catalogContentGoesBack(content.batch)) &&
+            contentSummary.undoable > 0
+              ? () => contentStore.undo()
+              : undefined,
+          onRetry:
+            contentStage === 'done' && contentSummary.skipped > 0
+              ? () => contentStore.retrySkipped()
+              : undefined,
+          onDismiss: () => contentStore.dismiss()
+        }
+      : null;
   const isRunning = (row: CatalogRegistryRow | undefined) =>
     Boolean(row && catalogSettingsLock(row, Date.now() + updater.offsetMs));
+  // 091: a press on «Оновити» is answered at once with «У черзі», before the server says a word.
+  const queuedRows = useCatalogQueuedRows({
+    version: registry.rows,
+    isActive: id => {
+      const row = rowsById.get(id);
+      return Boolean(row && catalogRowActivity(row, Date.now() + updater.offsetMs).active);
+    }
+  });
   // Re-stitching works out of the box; the one case it cannot is a space with both the start and
   // the end turned off. Such a run is refused where it was pressed, with the way to the setting,
   // instead of a round that waits «Готуємо відео…» for ever (production 2026-11-25).
@@ -359,6 +500,13 @@ function CatalogUpdaterDialogScope({
     setChangeNotice,
     t
   });
+  // One clock for the chips and the list: both count «working» and «needs attention» from it.
+  const [minute, setMinute] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setMinute(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const now = minute + updater.offsetMs;
   const shown = useMemo(
     () =>
       // A held row keeps its place in the filters and the order while its change is saved; what
@@ -366,30 +514,56 @@ function CatalogUpdaterDialogScope({
       // had started meanwhile).
       shownCatalogRows(
         rows.map(row => heldRows.current.get(row.catalogId) ?? row),
-        { query, status: statusFilter, recency: recencyFilter, sortBy, createdRange }
+        { query, status: statusFilter, sortBy, createdRange },
+        now
       ).map(row => rowsById.get(row.catalogId) ?? row),
-    [rows, rowsById, query, statusFilter, recencyFilter, sortBy, heldRevision, createdRange]
+    [rows, rowsById, query, statusFilter, sortBy, heldRevision, createdRange, now]
   );
-  const filterMounted = useRef(false);
-  const previousCreatedRange = useRef(createdRange);
+  const previousView = useRef({ statusFilter, sortBy, createdRange });
+  /** An address took the chips off to show its catalog: nobody chose a filter. */
+  const viewResetByAddress = useRef(false);
   useEffect(() => {
-    if (!filterMounted.current) {
-      filterMounted.current = true;
-      return;
-    }
-    if (registry.rows === null) return;
-    const dateChanged = previousCreatedRange.current !== createdRange;
-    previousCreatedRange.current = createdRange;
-    const flow = beginCatalogUiFlow('filter', {
-      count: shown.length,
-      ...(dateChanged ? { field: 'createdAt' as const } : {})
-    });
+    const before = previousView.current;
+    previousView.current = { statusFilter, sortBy, createdRange };
+    const byAddress = viewResetByAddress.current;
+    viewResetByAddress.current = false;
+    if (registry.rows === null || byAddress) return;
+    const changed =
+      before.createdRange.from !== createdRange.from || before.createdRange.to !== createdRange.to
+        ? { field: 'createdAt' as const }
+        : before.statusFilter !== statusFilter
+          ? { detail: `status_${statusFilter}` }
+          : before.sortBy !== sortBy
+            ? { detail: `sort_${sortBy}` }
+            : null;
+    if (!changed) return;
+    const flow = beginCatalogUiFlow('filter', { count: shown.length, ...changed });
     flow.stage('result_visible');
     flow.complete();
-  }, [query, statusFilter, recencyFilter, sortBy, createdRange, shown.length]);
+  }, [statusFilter, sortBy, createdRange]);
+  // A search counts once, when the typing pauses; its text stays here.
+  const shownCount = useRef(shown.length);
+  shownCount.current = shown.length;
+  const searched = useRef('');
+  const listRead = registry.rows !== null;
+  useEffect(() => {
+    const typed = query.trim();
+    if (!typed) {
+      searched.current = '';
+      return;
+    }
+    if (typed === searched.current || !listRead) return;
+    const timer = setTimeout(() => {
+      searched.current = typed;
+      noteCatalogUi('search', { count: shownCount.current, detail: catalogSearchLength(typed) });
+    }, SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [query, listRead]);
   const liveSelected = rows.filter(row => selected.has(row.catalogId));
-  const shownChosen = shown.filter(row => selected.has(row.catalogId)).length;
-  useEffect(() => setVisibleCount(60), [query, statusFilter, recencyFilter, sortBy, createdRange]);
+  // What the panel counts and acts on: a ticked catalog behind a filter is not touched unseen.
+  const shownSelected = shown.filter(row => selected.has(row.catalogId));
+  const shownChosen = shownSelected.length;
+  useEffect(() => setVisibleCount(60), [query, statusFilter, sortBy, createdRange]);
   const allShownChosen = shown.length > 0 && shownChosen === shown.length;
 
   useEffect(() => {
@@ -399,9 +573,12 @@ function CatalogUpdaterDialogScope({
       return;
     }
     setUndoToast(latest);
+    // One change stands for ten seconds; with several, the strip stays so «Ще N» stays reachable.
+    // It waits while the pointer or the focus is on it.
+    if (inline.undo.length > 1 || undoHeld) return;
     const timer = window.setTimeout(() => setUndoToast(null), 10_000);
     return () => window.clearTimeout(timer);
-  }, [inline.undo]);
+  }, [inline.undo, undoHeld]);
 
   const toggle = (catalogId: string) =>
     setSelected(current => {
@@ -463,24 +640,37 @@ function CatalogUpdaterDialogScope({
 
   const executeNow = (ids: string[]) => {
     if (!owner.current()) return;
-    if (ids.some(id => inline.blocked(id) || commands.blocked(id) || busyRef.current.has(id)))
+    if (ids.some(id => inline.blocked(id) || commands.blocked(id) || busyRef.current.has(id))) {
+      queuedRows.clear(ids);
       return;
+    }
     if (ids.some(id => rowsById.get(id)?.profile?.reconciliationRequired)) {
+      queuedRows.clear(ids);
       push({ tone: 'error', text: t('catalogUpdaterReconciliationHold') });
       return;
     }
     return commands.submit(ids).then(outcome => {
+      // The server's answer replaces the guess: a refusal or a failure takes «У черзі» back (and
+      // says why); an accepted run stands until the row itself shows it running.
+      if (
+        outcome.kind !== 'confirmed' ||
+        outcome.receipt.status !== 'accepted' ||
+        outcome.receipt.acceptedCount === 0
+      )
+        queuedRows.clear(ids);
       if (owner.current() && outcome.kind === 'rejected')
         push({ tone: 'error', text: catalogErrorMessageFor(outcome.error, t) });
     });
   };
 
   const updateNow = async (requested: string[]) => {
+    queuedRows.mark(requested);
     const refused = await refuseWithoutRestitch(requested);
     if (!owner.current()) return;
     // A row says it in place; a selection may hide some rows, so it is also said once here.
     if (refused.length && requested.length > 1)
       push({ tone: 'error', text: t('catalogRestitchOff') });
+    queuedRows.clear(refused);
     const ids = requested.filter(id => !refused.includes(id));
     if (!ids.length) return;
     const excluded = ids.filter(
@@ -491,27 +681,32 @@ function CatalogUpdaterDialogScope({
         isRunning(rowsById.get(id))
     );
     if (excluded.length) {
+      queuedRows.clear(requested);
       setExcludedRuns(ids);
       return;
     }
     return executeNow(ids);
   };
 
+  /** Whether a catalog's settings can be asked to change; a save on its way only puts it behind. */
+  const takesChange = (row: CatalogRegistryRow) =>
+    owner.current() &&
+    mayRun &&
+    !inline.uncertain(row.catalogId) &&
+    !commands.blocked(row.catalogId) &&
+    !busyRef.current.has(row.catalogId) &&
+    // 072 П5: a running catalog's settings wait for the round (the server refuses them too).
+    !isRunning(row);
+  /** The row keeps its place in the list until the change is on the server. */
+  const hold = (row: CatalogRegistryRow) => {
+    if (!heldRows.current.has(row.catalogId)) heldRows.current.set(row.catalogId, row);
+  };
   const changeField = (
     row: CatalogRegistryRow,
     field: import('./useCatalogInlineChanges').CatalogField,
     value: import('./useCatalogInlineChanges').Value
   ) => {
-    if (
-      !owner.current() ||
-      !mayRun ||
-      inline.blocked(row.catalogId) ||
-      commands.blocked(row.catalogId) ||
-      busyRef.current.has(row.catalogId) ||
-      // 072 П5: a running catalog's settings wait for the round (the server refuses them too).
-      isRunning(row)
-    )
-      return;
+    if (!takesChange(row)) return;
     // A schedule that would re-stitch in a space with both screens off is not saved.
     const schedulesRestitch =
       (field === 'updateInterval' && value !== null && wantsRestitch(row)) ||
@@ -520,8 +715,19 @@ function CatalogUpdaterDialogScope({
       markRestitchRefused([row.catalogId]);
       return;
     }
-    heldRows.current.set(row.catalogId, row);
+    hold(row);
     void inline.change(row.catalogId, field, value);
+  };
+  const retryField = (row: CatalogRegistryRow) => {
+    if (!takesChange(row)) return;
+    const state = inline.states[row.catalogId];
+    const restitchOn = state?.field === 'restitch' && state.intended === true;
+    if (restitchOn && row.updateInterval !== null && restitchSettings.state === 'missing') {
+      markRestitchRefused([row.catalogId]);
+      return;
+    }
+    hold(row);
+    void inline.retry(row.catalogId);
   };
   useEffect(() => {
     for (const row of shown.slice(0, visibleCount)) inline.delivered(row.catalogId);
@@ -564,11 +770,15 @@ function CatalogUpdaterDialogScope({
     clockOffsetMs: updater.offsetMs,
     editorPending,
     busyIds,
+    queuedIds: queuedRows.queued,
+    changingIds: content.changing,
+    content: contentAllowed ? { offers: () => true, open: openContent } : undefined,
     inline,
     when,
     shortWhen,
     createdDate: createdDateFormat,
     changeField,
+    retryField,
     saveSchedule: async (row, interval, schedule) => {
       if (!mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
       if (busyRef.current.has(row.catalogId) || isRunning(row))
@@ -579,10 +789,14 @@ function CatalogUpdaterDialogScope({
     },
     videoR2For,
     onReveal,
-    open: (what, row) => {
-      if (what === 'configure') setExpandedCatalogId(row.catalogId);
-      else if (what === 'history') setHistoryCatalogId(row.catalogId);
-      else if (what === 'rename') openRename(row);
+    open: (what, row, from = 'row', word) => {
+      if (what === 'configure') {
+        noteCatalogUi('card', { source: from });
+        setExpandedCatalogId(row.catalogId);
+      } else if (what === 'history') {
+        noteCatalogUi('history', { source: from, ...(word ? { detail: word } : {}) });
+        setHistoryCatalogId(row.catalogId);
+      } else if (what === 'rename') openRename(row);
       else if (what === 'publication') setPublicationCatalogId(row.catalogId);
       else setVideoCatalogsRow(row);
     },
@@ -593,43 +807,164 @@ function CatalogUpdaterDialogScope({
       guard(() => navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'restitch' }))),
     run: row => void updateNow([row.catalogId]),
     stop: row => void cancelNow(row),
-    reload: registry.reload
+    reload: registry.reload,
+    reinsert:
+      reinsert.available || reinsert.swapAvailable
+        ? {
+            offers: reinsert.offers,
+            blockerOf: reinsert.blockerOf,
+            stateOf: reinsert.stateOf,
+            // A catalog whose video is being swapped opens the window on that swap.
+            open: row => {
+              const swap = reinsert.swapTargetOf(row);
+              if (swap) setReinsertWindow({ targets: [swap], focus: swap.catalogId });
+              else openReinsert([row], row.videoId);
+            },
+            swapAvailable: reinsert.swapAvailable,
+            swapOffers: reinsert.swapOffers,
+            previousVideoOf: reinsert.previousVideoOf,
+            insertsChangeOf: reinsert.insertsChangeOf,
+            // Not `openReinsert`: going back needs no app on this computer.
+            openInserts: ({ videoId, videoName, catalogId }) =>
+              setReinsertWindow({ targets: [{ videoId, videoName, catalogId }], focus: videoId }),
+            openSwap
+          }
+        : undefined
   };
-  const clearFilters = () => {
+  const resetView = () => {
+    setQuery('');
     setStatusFilter('all');
-    setRecencyFilter('all');
     setCreatedRange({ from: '', to: '' });
-    setSortBy('created');
+  };
+  // 091: an address with `catalog=<id>` opens on that catalog — every chip off, the search empty,
+  // the row scrolled to and focused. An id nobody knows leaves the manager as it opens.
+  const [addressId, setAddressId] = useState<string | null>(null);
+  // Read as the manager opens, and again whenever the address changes under the open manager
+  // («Open in manager» from the video's window): the parameter is taken out each time it is read.
+  const browserRoute = useBrowserRoute();
+  useEffect(() => {
+    const id = consumeCatalogAddress();
+    if (id) setAddressId(id);
+  }, [browserRoute]);
+  useEffect(() => {
+    if (!addressId || registry.rows === null) return;
+    if (!registry.rows.some(row => row.catalogId === addressId)) {
+      // A cached list may predate the catalog: wait for the fresh read before giving up.
+      if (registry.lastLoadedAt !== null) setAddressId(null);
+      return;
+    }
+    setAddressId(null);
+    viewResetByAddress.current = true;
+    resetView();
+    // The address names a catalog: its card opens over the manager (091).
+    noteCatalogUi('card', { source: 'address' });
+    setExpandedCatalogId(addressId);
+    // Where the row stands with every chip off, in the order the list is in now: a row past the
+    // first page is drawn only once the page reaches it.
+    const place = shownCatalogRows(
+      rows,
+      { query: '', status: 'all', sortBy, createdRange: { from: '', to: '' } },
+      now
+    ).findIndex(row => row.catalogId === addressId);
+    // Frame one: the reset has drawn (and set the page back to 60). Frame two: the page that
+    // holds the row has drawn. Not cancelled by the renders these cause.
+    requestAnimationFrame(() => {
+      if (!owner.current()) return;
+      setVisibleCount(count => Math.max(60, count, place + 1));
+      requestAnimationFrame(() => {
+        if (!owner.current()) return;
+        // The card the address opens takes the focus; the list only moves under it.
+        const target = Array.from(
+          listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+        ).find(element => element.dataset.catalogId === addressId);
+        if (!target) return;
+        // Only the list moves: scrolling the row into view would carry the window with it.
+        const list = target.closest<HTMLElement>('.team-updater-list');
+        if (list)
+          list.scrollTop +=
+            target.getBoundingClientRect().top -
+            list.getBoundingClientRect().top -
+            list.clientHeight / 2;
+      });
+    });
+  }, [registry.rows, registry.lastLoadedAt, addressId]);
+  // A row that left the registry (deleted) takes its card and its history with it, so they do not
+  // open again when the row comes back; the focus goes to the list, not to nothing.
+  useEffect(() => {
+    if (registry.rows === null) return;
+    const present = (id: string | null) => !id || registry.rows!.some(row => row.catalogId === id);
+    const gone = !present(expandedCatalogId) || !present(historyCatalogId);
+    if (!gone) return;
+    if (!present(expandedCatalogId)) setExpandedCatalogId(null);
+    if (!present(historyCatalogId)) setHistoryCatalogId(null);
+    requestAnimationFrame(() => {
+      if (!owner.current()) return;
+      listRef.current
+        ?.querySelector<HTMLElement>('[data-catalog-id]')
+        ?.focus({ preventScroll: true });
+    });
+  }, [registry.rows, expandedCatalogId, historyCatalogId]);
+  const chipCounts = useMemo(() => catalogChipCounts(rows, now), [rows, now]);
+
+  /*
+   * The layers of Escape, innermost first: a menu, a popover or a window over this one, a search
+   * with words in it, the selection, and last the manager. The first three answer before the key
+   * gets here; this is the fourth. A key from outside the window's own elements (a menu in a
+   * portal) is not ours to take.
+   */
+  const releaseSelectionOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || shownChosen === 0) return;
+    const target = event.target as HTMLElement;
+    if (!event.currentTarget.contains(target)) return;
+    if (target.id === searchId && query !== '') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const chosen = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+    ).filter(element => selected.has(element.dataset.catalogId ?? ''));
+    const inList = target.closest('[data-catalog-id]') !== null || target.id === searchId;
+    setSelected(new Set());
+    // The bulk bar goes with the selection; a focus that was in it would fall to the page.
+    if (!inList)
+      requestAnimationFrame(() =>
+        (
+          chosen.at(-1)?.querySelector<HTMLElement>('button, input, a[href]') ??
+          document.getElementById(searchId)
+        )?.focus()
+      );
   };
 
   return (
     <Modal
       bare
+      knowledgePlace="catalogs"
       labelledBy={titleId}
       onClose={() => guard(onClose)}
       backdropClassName="team-updater-backdrop"
       className="team-updater-dialog catalog-manager-dialog"
       initialFocus={`[id="${searchId}"]`}
+      returnFocus={returnFocus}
+      onKeyDown={releaseSelectionOnEscape}
     >
       <CatalogUpdaterHeader
         titleId={titleId}
-        rows={rows}
+        searchId={searchId}
         loading={registry.rows === null}
-        unavailable={Boolean(registry.error)}
-        onAttention={() => setStatusFilter('failed')}
+        query={query}
+        onQuery={setQuery}
+        status={asCatalogStatusFilter(statusFilter)}
+        onStatus={setStatusFilter}
+        counts={chipCounts}
+        sortBy={sortBy}
+        onSortBy={setSortBy}
+        createdRange={createdRange}
+        onCreatedRange={setCreatedRange}
+        onSettings={() =>
+          guard(() =>
+            navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'product-catalog' }))
+          )
+        }
         onClose={() => guard(onClose)}
-        menuItems={[
-          {
-            id: 'settings',
-            label: t('catalogUpdaterSpaceSettings'),
-            onSelect: () =>
-              guard(() =>
-                navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'product-catalog' }))
-              )
-          }
-          // «Видалити вибрані» lives in the selection bar at the bottom right, beside the other
-          // actions on the selection (owner, 2026-12-05), not in the window's menu.
-        ]}
       />
 
       {notice}
@@ -648,45 +983,9 @@ function CatalogUpdaterDialogScope({
         </Alert>
       )}
 
-      <CatalogUpdaterToolbar
-        searchId={searchId}
-        query={query}
-        onQuery={setQuery}
-        filtersOpen={filtersOpen}
-        onToggleFilters={() => setFiltersOpen(value => !value)}
-        activeFilters={[statusFilter, recencyFilter].filter(value => value !== 'all').length}
-        createdRange={createdRange}
-        onCreatedRange={setCreatedRange}
-        legendOpen={legendOpen}
-        onLegend={() => {
-          setLegendOpen(value => !value);
-          localStorage.setItem('catalog-icon-legend-seen', '1');
-        }}
-        recentCount={inline.undo.length}
-        onRecent={() => setRecentOpen(true)}
-        selectAll={
-          mayRun
-            ? {
-                checked: allShownChosen,
-                indeterminate: shownChosen > 0 && !allShownChosen,
-                disabled: shown.length === 0,
-                onToggle: toggleShown
-              }
-            : undefined
-        }
-      />
       <span className="sr-only" role="status">
         {changeNotice}
       </span>
-      <CatalogUpdaterFilters
-        open={filtersOpen}
-        status={statusFilter}
-        recency={recencyFilter}
-        sortBy={sortBy}
-        onRecency={setRecencyFilter}
-        onSortBy={setSortBy}
-        onClear={clearFilters}
-      />
       <CatalogCommandNotices
         titleId={titleId}
         commands={commands}
@@ -717,12 +1016,19 @@ function CatalogUpdaterDialogScope({
         onShowMore={() => setVisibleCount(count => count + 60)}
         onReload={registry.reload}
         onBrowseFiles={() => guard(onClose)}
-        onClearFilters={() => {
-          setQuery('');
-          setStatusFilter('all');
-          setRecencyFilter('all');
-          setCreatedRange({ from: '', to: '' });
-        }}
+        hasQuery={query.trim() !== ''}
+        onClearSearch={() => setQuery('')}
+        onClearFilters={resetView}
+        selectAll={
+          mayRun
+            ? {
+                checked: allShownChosen,
+                indeterminate: shownChosen > 0 && !allShownChosen,
+                disabled: shown.length === 0,
+                onToggle: toggleShown
+              }
+            : undefined
+        }
       />
 
       <CatalogUpdaterSideDialogs
@@ -757,48 +1063,146 @@ function CatalogUpdaterDialogScope({
         videoCatalogsRow={videoCatalogsRow}
         videoR2={videoR2}
       />
-      <CatalogUpdaterBulkBar
-        selected={liveSelected.length}
+      {reinsertWindow && (
+        <LazyCatalogReinsertWindow
+          teamId={teamId}
+          targets={reinsertWindow.targets}
+          focus={reinsertWindow.focus}
+          catalogName={catalogId => rowsById.get(catalogId)?.name}
+          // A swapped catalog is another video's row from now on.
+          onChanged={() => registry.reload()}
+          onClose={() => {
+            setReinsertWindow(null);
+            registry.reload();
+          }}
+        />
+      )}
+      {contentWindow && (
+        <ContentWindowHost
+          teamId={teamId}
+          ids={contentWindow.ids}
+          source={contentWindow.source}
+          rowsById={rowsById}
+          store={contentStore}
+          reinsert={ctx.reinsert}
+          busyOf={row => {
+            const word = catalogRowWord(row, Date.now() + updater.offsetMs, {
+              queued: ctx.queuedIds.has(row.catalogId)
+            }).word;
+            return word === 'updating' || word === 'queued' ? word : null;
+          }}
+          onClose={() => setContentWindow(null)}
+        />
+      )}
+      <CatalogUpdaterFooter
+        selected={shownChosen}
         hidden={liveSelected.length - shownChosen}
         mayRun={mayRun}
         canConfigure={
-          Boolean(client.patchCatalogUpdateProfile) && liveSelected.every(row => row.profile)
+          Boolean(client.patchCatalogUpdateProfile) && shownSelected.every(row => row.profile)
         }
-        pending={inline.hasPending}
+        pending={inline.hasPending || editorPending || editorUncertain}
         onConfigure={mode => {
+          setBulkIds(new Set(shownSelected.map(row => row.catalogId)));
+          setBulkReceipts(left => left.filter(receipt => !bulkRestored.current.has(receipt)));
           setBulkMode(mode);
           setBulkOpen(true);
         }}
-        onRunNow={() => void updateNow(liveSelected.map(row => row.catalogId))}
+        onRunNow={() => void updateNow(shownSelected.map(row => row.catalogId))}
+        onContent={
+          contentAllowed && shownChosen > 0
+            ? () => openContent(shownSelected, 'selection')
+            : undefined
+        }
+        content={contentStrip}
+        onReinsert={
+          shownSelected.some(reinsert.offers) ? () => openReinsert(shownSelected) : undefined
+        }
         onDelete={
-          can('delete') ? () => setConfirmDelete(liveSelected.map(row => row.catalogId)) : undefined
+          can('delete')
+            ? () => setConfirmDelete(shownSelected.map(row => row.catalogId))
+            : undefined
         }
         onClear={() => setSelected(new Set())}
+        bulkUndo={
+          bulkReceipts.length > 0 && !bulkOpen && mayRun && client.patchCatalogUpdateProfile ? (
+            <CatalogBulkUndoStrip
+              receipts={bulkReceipts}
+              allowedIds={rows.map(row => row.catalogId)}
+              read={(id, options) => readCatalogSnapshot(client, teamId, id, options?.signal)}
+              save={(id, version, patch) =>
+                client.patchCatalogUpdateProfile!(teamId, id, version, patch, owner.options())
+              }
+              disabled={false}
+              onSaved={() => {
+                if (!owner.current()) return;
+                registry.reload();
+                onChanged?.();
+              }}
+              onConfirmed={receipt => bulkRestored.current.add(receipt)}
+              onActivityChange={noteBulkUndo}
+              onDismiss={() => setBulkReceipts([])}
+            />
+          ) : null
+        }
+        undo={
+          undoToast
+            ? {
+                name: rowsById.get(undoToast.catalogId)?.name ?? '',
+                detail:
+                  undoToast.along && typeof undoToast.after === 'boolean'
+                    ? catalogSwitchLine(
+                        [{ field: undoToast.field, after: undoToast.after }, ...undoToast.along],
+                        t
+                      )
+                    : undefined,
+                disabled:
+                  !mayRun ||
+                  inline.blocked(undoToast.catalogId) ||
+                  inline.snapshotFor(undoToast.catalogId)?.profile.version !== undoToast.version,
+                saving: inline.states[undoToast.catalogId]?.phase === 'pending',
+                more: inline.undo.length - 1,
+                onUndo: () => {
+                  const entry = undoToast;
+                  // The strip goes with the change: focus goes back to where it was made.
+                  void inline.undoChange(entry).then(() =>
+                    requestAnimationFrame(() => {
+                      if (!owner.current()) return;
+                      const field = entry.field === 'updateInterval' ? 'schedule' : entry.field;
+                      const control = Array.from(
+                        listRef.current?.querySelectorAll<HTMLElement>('[data-catalog-id]') ?? []
+                      )
+                        .find(element => element.dataset.catalogId === entry.catalogId)
+                        ?.querySelector<HTMLElement>(`[data-catalog-field="${field}"]`);
+                      (control ?? document.getElementById(searchId))?.focus();
+                    })
+                  );
+                },
+                onHold: setUndoHeld,
+                onMore: () => setRecentOpen(true)
+              }
+            : null
+        }
       />
       <CatalogUpdaterWindows
-        titleId={titleId}
         teamId={teamId}
         client={client}
+        ctx={ctx}
         rows={rows}
         rowsById={rowsById}
-        liveSelected={liveSelected}
+        bulkRows={rows.filter(row => bulkIds.has(row.catalogId))}
+        onBulkReceipts={setBulkReceipts}
         mayRun={mayRun}
         permissions={permissions}
-        editorPending={editorPending}
         clockOffsetMs={updater.offsetMs}
         busyIds={busyIds}
         busyRef={busyRef}
         inline={inline}
         commands={commands}
         owner={owner}
-        videoR2={videoR2}
-        videoR2For={videoR2For}
-        changeField={changeField}
         when={when}
         shortWhen={shortWhen}
         guard={guard}
-        legendOpen={legendOpen}
-        setLegendOpen={setLegendOpen}
         expandedCatalogId={expandedCatalogId}
         setExpandedCatalogId={setExpandedCatalogId}
         historyCatalogId={historyCatalogId}
@@ -819,30 +1223,6 @@ function CatalogUpdaterDialogScope({
         refuseWithoutRestitch={refuseWithoutRestitch}
         stopRow={row => void cancelNow(row)}
       />
-      <div className="catalog-undo-notice" role="status">
-        {undoToast && (
-          <>
-            <span>
-              {rowsById.get(undoToast.catalogId)?.name} · {t('catalogIconsSaved')}
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={
-                !mayRun ||
-                inline.blocked(undoToast.catalogId) ||
-                inline.snapshotFor(undoToast.catalogId)?.profile.version !== undoToast.version
-              }
-              data-setting-save={
-                inline.states[undoToast.catalogId]?.phase === 'pending' ? 'true' : undefined
-              }
-              onClick={() => void inline.undoChange(undoToast)}
-            >
-              {t('catalogIconsUndo')}
-            </Button>
-          </>
-        )}
-      </div>
       {/* In the space's corner stack, which sits above dialogs: inside the
           dialog it was a second copy of the same panel, in the wrong corner. */}
       {managerTrash &&
@@ -852,5 +1232,40 @@ function CatalogUpdaterDialogScope({
           space?.stack ?? document.body
         )}
     </Modal>
+  );
+}
+
+/** The rows the window is for, as the manager lists them now; it goes when none of them is left. */
+function ContentWindowHost({
+  teamId,
+  ids,
+  source,
+  rowsById,
+  store,
+  reinsert,
+  busyOf,
+  onClose
+}: {
+  teamId: string;
+  ids: readonly string[];
+  source: 'menu' | 'selection' | 'card';
+  rowsById: ReadonlyMap<string, CatalogRegistryRow>;
+  store: ReturnType<typeof catalogContentStoreFor>;
+  reinsert: CatalogRowContext['reinsert'];
+  busyOf: (row: CatalogRegistryRow) => 'updating' | 'queued' | null;
+  onClose: () => void;
+}) {
+  const rows = ids.flatMap(id => rowsById.get(id) ?? []);
+  if (rows.length === 0) return null;
+  return (
+    <LazyCatalogContentWindow
+      teamId={teamId}
+      rows={rows}
+      store={store}
+      reinsert={reinsert}
+      busyOf={busyOf}
+      source={source}
+      onClose={onClose}
+    />
   );
 }

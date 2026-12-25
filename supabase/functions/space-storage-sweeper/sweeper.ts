@@ -2,7 +2,8 @@
  * The sweeper of R2 spaces (057 T059, US10, FR-048, FR-049, SC-014, SC-016; research.md R10).
  *
  * Woken every minute by pg_cron (`route: 'sweep'`), once a day for reconciliation
- * (`route: 'reconcile'`), and at once by a removal (20261226380000). Every queue it works is
+ * (`route: 'reconcile'`), and at once by a removal (20261226380000). `route: 'share'` makes the
+ * clean copies of public links and is a module of its own (`share.ts`). Every queue it works is
  * leased and fenced in the database, so two invocations never delete the same key twice and a
  * lost reply is claimed again later. Order matters: the catalogs first (their public addresses
  * owe a 404 within a minute), then the space's own queues.
@@ -13,6 +14,7 @@
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { catalogFeedKey, CATALOG_FEED_ID } from '../_shared/catalog-feed.ts';
 import type { SpaceListedObject } from '../_shared/r2-space.ts';
+import type { ShareCopySummary } from './share.ts';
 
 export type SweeperRoute = 'sweep' | 'reconcile';
 
@@ -504,6 +506,7 @@ export async function handleSpaceStorageSweeperRequest(
   deps: {
     authorize(request: Request): Promise<void>;
     run(route: SweeperRoute): Promise<SpaceStorageSweepSummary>;
+    share(): Promise<ShareCopySummary>;
   }
 ): Promise<Response> {
   const respond = (status: number, body: unknown) =>
@@ -516,6 +519,7 @@ export async function handleSpaceStorageSweeperRequest(
     await deps.authorize(request);
     const body: unknown = await request.json().catch(() => null);
     const route = isRecord(body) ? body.route : null;
+    if (route === 'share') return respond(200, { ok: true, value: await deps.share() });
     if (route !== 'sweep' && route !== 'reconcile') throw new TeamFunctionError('INVALID_INPUT');
     return respond(200, { ok: true, value: await deps.run(route) });
   } catch (error) {

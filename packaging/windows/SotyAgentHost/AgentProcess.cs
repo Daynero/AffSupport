@@ -27,15 +27,17 @@ internal sealed class AgentProcess
   private readonly StringBuilder tail = new();
   private readonly string resourceRoot;
   private readonly string nativeToken;
+  private readonly string startReason;
   private Process? process;
 
   /// <summary>Raised on a thread-pool thread; the tray marshals to the UI thread.</summary>
   public event Action<int>? Exited;
 
-  public AgentProcess(string resourceRoot, string nativeToken)
+  public AgentProcess(string resourceRoot, string nativeToken, string startReason)
   {
     this.resourceRoot = resourceRoot;
     this.nativeToken = nativeToken;
+    this.startReason = startReason;
   }
 
   public string OutputTail
@@ -90,6 +92,11 @@ internal sealed class AgentProcess
     startInfo.Environment["AGENT_INSTALLED_RELEASE_PATH"] = Path.Combine(resourceRoot, "release.json");
     startInfo.Environment["AGENT_NATIVE_TOKEN"] = nativeToken;
     startInfo.Environment["AGENT_ENTITLEMENT_PUBLIC_KEY"] = HostConfig.EntitlementPublicKey;
+    // This host serves «Start Soty when I sign in» (LoginItem.cs) and says how it was started:
+    // login, manual, update or install, and restart for an agent that replaces one that
+    // stopped by itself (packages/shared/src/login-item.ts).
+    startInfo.Environment["AGENT_LOGIN_ITEM"] = "1";
+    startInfo.Environment["AGENT_START_REASON"] = startReason;
 
     var child = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
     child.OutputDataReceived += (_, arguments) => AppendOutput(arguments.Data);

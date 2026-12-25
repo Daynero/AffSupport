@@ -51,6 +51,7 @@ import { MonthlyFinanceSummary, type MonthlyFinanceContext } from './MonthlyFina
 import { FinanceActions, FinanceCopyMenu } from './FinanceActions';
 import { accountFlowId, emitAccountSignal, type AccountSignal } from '../analytics';
 import { retainedFinanceFailure } from './useRetainedFinanceDiagnostics';
+import { persistedViewKey } from '../../persistedView';
 
 export function previousFinanceDay(date: string) {
   const day = new Date(`${date}T00:00:00Z`);
@@ -177,7 +178,11 @@ function useFinanceController({
     offset: number;
     flowId: string;
   } | null>(null);
-  const period = useFinancePeriod(dirty || saving);
+  const period = useFinancePeriod(
+    dirty || saving,
+    undefined,
+    persistedViewKey(teamId, 'accounts.day')
+  );
   const yesterday = previousFinanceDay(period.date);
   const finance = useAgentFinance(
     teamId,

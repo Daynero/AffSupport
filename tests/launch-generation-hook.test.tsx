@@ -256,6 +256,33 @@ it('uses its own saved version after a refused generation of an existing Launch'
   expect(saved.mock.calls[0][0]).toMatchObject({ id: detail.id, version: '2', config });
 });
 
+it('sends the hand edits the person kept, and none with the next generation', async () => {
+  const config = launchConfig();
+  const detail = {
+    id: 'existing-launch',
+    version: '1',
+    draft: config,
+    expectedSourceSnapshot: null,
+    assigneeId: null,
+    workStatus: 'todo',
+    activeRevision: null,
+    generation: null
+  } satisfies LaunchDetail;
+  api.save.mockResolvedValue({ id: detail.id, version: '2' });
+  api.generate.mockResolvedValue({});
+  api.detail.mockResolvedValue({ ...detail, version: '3', generation: { state: 'succeeded' } });
+  const carry = { advertisingUrl: 'https://example.invalid/by-hand' };
+  const hook = renderHook(() => useLaunchGeneration('team', vi.fn(), vi.fn()));
+  await act(async () => {
+    await hook.result.current.generate(detail, { ...config, age: 50 }, null, '1', carry);
+  });
+  expect(JSON.stringify(api.generate.mock.calls[0])).toContain(JSON.stringify(carry));
+  await act(async () => {
+    await hook.result.current.generate(detail, { ...config, age: 51 }, null, '1');
+  });
+  expect(JSON.stringify(api.generate.mock.calls[1])).not.toContain('by-hand');
+});
+
 it('starts the accepted restitch after publishing its progress and cancels only the current child', async () => {
   const config = launchConfig({
     method: 'catalog',
@@ -568,7 +595,16 @@ it('turns Repeat after a lost acceptance reply into retry of the failed generati
     await result.current.retry(null, config, null, null);
   });
   expect(api.retryGeneration).toHaveBeenCalledOnce();
-  expect(api.generate).toHaveBeenLastCalledWith('team', 'launch', '1', key);
+  expect(api.generate).toHaveBeenLastCalledWith(
+    'team',
+    'launch',
+    '1',
+    key,
+    undefined,
+    undefined,
+    undefined,
+    expect.any(AbortSignal)
+  );
   expect(api.save).toHaveBeenCalledOnce();
   expect(result.current.hasUnresolvedRequest).toBe(false);
 });
@@ -620,7 +656,7 @@ it('keeps the original request when Repeat cannot reconcile, and fences duplicat
   await act(async () => {
     await result.current.retry(null, config, null, null);
   });
-  expect(api.generate.mock.calls[1]).toEqual(original);
+  expect(api.generate.mock.calls[1].slice(0, 6)).toEqual(original.slice(0, 6));
   expect(api.save).toHaveBeenCalledOnce();
 });
 
@@ -698,7 +734,16 @@ it('resumes interrupted catalog work with the same reservation rather than a new
   });
   expect(api.retryGeneration.mock.calls[1]).toEqual(api.retryGeneration.mock.calls[0]);
   expect(api.save).not.toHaveBeenCalled();
-  expect(api.generate).toHaveBeenCalledWith('team', 'launch', '1', 'original-generation-key');
+  expect(api.generate).toHaveBeenCalledWith(
+    'team',
+    'launch',
+    '1',
+    'original-generation-key',
+    undefined,
+    undefined,
+    undefined,
+    expect.any(AbortSignal)
+  );
 });
 
 it('fences cancellation requested while the initial save reply is in flight without starting generation', async () => {
@@ -761,41 +806,44 @@ it('replays the same preaccept cancellation after a lost reply without retrying 
   expect(api.generate).toHaveBeenCalledOnce();
 });
 
-it('releases a refused request when re-stitch settings are missing, preserving the editable saved draft', async () => {
-  api.save
-    .mockResolvedValueOnce({ id: 'settings-launch', version: '1' })
-    .mockResolvedValueOnce({ id: 'settings-launch', version: '2' });
-  api.generate
-    .mockRejectedValueOnce(new TeamApiError('RESTITCH_INVALID', false))
-    .mockResolvedValueOnce({});
-  api.detail.mockResolvedValueOnce({
-    id: 'settings-launch',
-    generation: { id: 'generation', state: 'succeeded' }
-  });
-  const { result } = renderHook(() => useLaunchGeneration('team', vi.fn()));
-  await act(async () => {
-    await expect(result.current.generate(null, launchConfig(), null, null)).rejects.toMatchObject({
-      code: 'RESTITCH_INVALID'
+it.each(['RESTITCH_INVALID', 'LAUNCH_URL_INVALID'] as const)(
+  'releases a request refused with %s, preserving the editable saved draft',
+  async code => {
+    api.save
+      .mockResolvedValueOnce({ id: 'settings-launch', version: '1' })
+      .mockResolvedValueOnce({ id: 'settings-launch', version: '2' });
+    api.generate.mockRejectedValueOnce(new TeamApiError(code, false)).mockResolvedValueOnce({});
+    api.detail.mockResolvedValueOnce({
+      id: 'settings-launch',
+      generation: { id: 'generation', state: 'succeeded' }
     });
-  });
-  expect(result.current.busy).toBe(false);
-  expect(result.current.hasUnresolvedRequest).toBe(false);
-  expect(launchAction).toHaveBeenCalledWith(
-    expect.objectContaining({ launchId: 'settings-launch' }),
-    'generate',
-    'failure',
-    'RESTITCH_INVALID'
-  );
-  await act(async () => {
-    await result.current.generate(null, launchConfig({ creativeAlias: 'corrected' }), null, null);
-  });
-  expect(api.save.mock.calls.at(-1)?.[0]).toMatchObject({
-    id: 'settings-launch',
-    version: '1',
-    config: { creativeAlias: 'corrected' }
-  });
-  expect(api.generate.mock.calls[0][3]).not.toBe(api.generate.mock.calls[1][3]);
-});
+    const { result } = renderHook(() => useLaunchGeneration('team', vi.fn()));
+    await act(async () => {
+      await expect(result.current.generate(null, launchConfig(), null, null)).rejects.toMatchObject(
+        {
+          code
+        }
+      );
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.hasUnresolvedRequest).toBe(false);
+    expect(launchAction).toHaveBeenCalledWith(
+      expect.objectContaining({ launchId: 'settings-launch' }),
+      'generate',
+      'failure',
+      code
+    );
+    await act(async () => {
+      await result.current.generate(null, launchConfig({ creativeAlias: 'corrected' }), null, null);
+    });
+    expect(api.save.mock.calls.at(-1)?.[0]).toMatchObject({
+      id: 'settings-launch',
+      version: '1',
+      config: { creativeAlias: 'corrected' }
+    });
+    expect(api.generate.mock.calls[0][3]).not.toBe(api.generate.mock.calls[1][3]);
+  }
+);
 
 it.each(['SOURCE_CHANGED', 'RESTITCH_INVALID'] as const)(
   'does not forget acceptance when restitch preparation subsequently rejects with %s',
@@ -1372,7 +1420,16 @@ it('freezes paired-session enrollment with the original Launch request across lo
     );
   });
   const original = api.generate.mock.calls.at(-1)!;
-  expect(original).toEqual(['team', 'paired-launch', '7', expect.any(String), undefined, proof]);
+  expect(original).toEqual([
+    'team',
+    'paired-launch',
+    '7',
+    expect.any(String),
+    undefined,
+    proof,
+    undefined,
+    expect.any(AbortSignal)
+  ]);
   expect(foreground.prepare).toHaveBeenLastCalledWith(
     {
       kind: 'launch',
@@ -1532,7 +1589,7 @@ it('replays an unknown canonical POST with the same omitted proof after optional
   await act(async () => {
     await expect(result.current.retry(null, config, null, null)).rejects.toThrow('lost POST again');
   });
-  expect(api.generate.mock.calls.at(-1)).toEqual(first);
+  expect(api.generate.mock.calls.at(-1)?.slice(0, 6)).toEqual(first?.slice(0, 6));
   expect(foreground.prepare).toHaveBeenCalledOnce();
   expect(result.current.hasUnresolvedRequest).toBe(true);
 });
@@ -1610,7 +1667,11 @@ it.each([
     expect(foreground.prepare).not.toHaveBeenCalled();
     const call = api.generate.mock.calls[0]!;
     expect(call.slice(0, 2)).toEqual(['r2-team', 'r2-launch']);
-    if (handsOver) expect(call.slice(4)).toEqual([undefined, undefined, { spaceForeground: true }]);
-    else expect(call).toHaveLength(4);
+    expect(call.slice(4)).toEqual([
+      undefined,
+      undefined,
+      handsOver ? { spaceForeground: true } : undefined,
+      expect.any(AbortSignal)
+    ]);
   }
 );

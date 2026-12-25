@@ -193,6 +193,23 @@ describe('agent compression codes (T011)', () => {
     expect(friendlyErrorCode('something else')).toBe('FFMPEG_FAILED');
   });
 
+  it('names a source FFmpeg has no decoder for, whichever way FFmpeg says so', () => {
+    // FFmpeg 7.1's own lines, as the bundled build writes them for an AV1 source on an M1.
+    for (const line of [
+      "[av1 @ 0x7c3ac54700] Your platform doesn't support hardware accelerated AV1 decoding.",
+      '[vist#0:0/av1 @ 0x7c3ac1c180] [dec:av1 @ 0x7c3b0703c0] Error submitting packet to decoder: Function not implemented',
+      'Decoding requested, but no decoder found for: av1'
+    ]) {
+      expect(friendlyErrorCode(`frame=    0 fps=0.0\n${line}\nConversion failed!`)).toBe(
+        'UNSUPPORTED_CODEC'
+      );
+    }
+    // A damaged file of a codec FFmpeg can decode stays what it was.
+    expect(friendlyErrorCode('[h264 @ 0x1] Invalid data found when processing input')).toBe(
+      'UNSUPPORTED_MEDIA'
+    );
+  });
+
   it('names each processing failure from its typed error, never from free text', () => {
     expect(processingErrorCode(new ImageAssetError('IMAGE_DAMAGED'))).toBe('IMAGE_DAMAGED');
     expect(processingErrorCode(new ImageAssetError('IMAGE_UNAVAILABLE'))).toBe('IMAGE_UNAVAILABLE');

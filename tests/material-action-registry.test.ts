@@ -23,11 +23,11 @@ const HOSTS: ActionHost[] = [
   'explorer-row',
   'explorer-tile',
   'explorer-detail',
+  'preview',
   'search-result',
   'task-attachment',
   'updater-row',
-  'selection',
-  'palette'
+  'selection'
 ];
 
 const permissions = {
@@ -104,12 +104,48 @@ describe('the material action registry', () => {
     }
   });
 
-  it('keeps no group longer than seven items', () => {
-    // Seven is where a list stops being scannable. Past it the answer is
-    // another group, not a longer one.
-    for (const group of MATERIAL_ACTION_GROUPS) {
-      const size = MATERIAL_ACTIONS.filter(a => a.group === group).length;
-      expect(size, group).toBeLessThanOrEqual(7);
+  it('draws the six blocks in the order of a person’s day with a file', () => {
+    // 090, FR-002. The rule that no block shows more than seven rows is about the menu, so it is
+    // checked on the menus themselves, in `material-action-menu.test.tsx`.
+    expect([...MATERIAL_ACTION_GROUPS]).toEqual([
+      'open',
+      'make',
+      'get',
+      'organise',
+      'place',
+      'remove'
+    ]);
+  });
+
+  it('gives the folded actions a short name and a place to fold into', () => {
+    const folded = MATERIAL_ACTIONS.filter(action => action.fold);
+    expect(folded.map(action => [action.id, action.fold?.into])).toEqual([
+      ['studioInserts', 'studio'],
+      ['reinsert', 'studio'],
+      ['download', 'download'],
+      ['downloadWithMetadata', 'download'],
+      ['downloadRestitched', 'download'],
+      ['createTask', 'task'],
+      ['addToTask', 'task']
+    ]);
+    const known = new Set(translationKeys);
+    // The Studio's two tools keep their full names inside «Студія ▸»: nothing to shorten.
+    for (const action of folded.filter(action => action.fold?.into !== 'studio')) {
+      expect(action.shortLabelKey, action.id).toBeDefined();
+      expect(known.has(action.shortLabelKey as never), action.id).toBe(true);
+    }
+  });
+
+  it('offers a folder rename and move in a Soty-storage space, never in Drive', () => {
+    for (const id of ['rename', 'move'] as const) {
+      const action = MATERIAL_ACTIONS.find(candidate => candidate.id === id);
+      expect(action?.applies(folder, context('explorer-row', { storageBackend: 'r2' })), id).toBe(
+        true
+      );
+      expect(
+        action?.applies(folder, context('explorer-row', { storageBackend: 'drive' })),
+        id
+      ).toBe(false);
     }
   });
 
@@ -148,6 +184,48 @@ describe('the material action registry', () => {
     const trash = MATERIAL_ACTIONS.find(action => action.id === 'trash');
     expect(trash?.applies(video, where)).toBe(true);
     expect(trash?.available(video, where)).toEqual({ ok: false, reason: 'NO_PERMISSION' });
+  });
+
+  it('takes the permission to download for a link that hands over the file', () => {
+    const permitted = { ...permissions, download: false };
+    const answer = (
+      id: 'copyLink' | 'share',
+      item: MaterialRef,
+      storageBackend: 'r2' | 'drive',
+      more: Partial<ActionContext> = {}
+    ) =>
+      MATERIAL_ACTIONS.find(action => action.id === id)?.available(
+        item,
+        context('explorer-row', { permissions: permitted, storageBackend, ...more })
+      );
+    const refused = { ok: false, reason: 'NO_PERMISSION' };
+    expect(answer('copyLink', video, 'r2')).toEqual(refused);
+    expect(answer('copyLink', video, 'drive')).toEqual(refused);
+    expect(answer('share', video, 'drive')).toEqual(refused);
+    // A folder's address opens for the space's members only, and a catalog's is its public feed.
+    expect(answer('copyLink', folder, 'r2')).toEqual({ ok: true });
+    expect(answer('copyLink', video, 'r2', { copiesCatalogAddress: true })).toEqual({ ok: true });
+    // A catalog made from a video opens nothing on the video itself.
+    const productCatalog = { link: 'https://feed.test/x', productCount: 1 };
+    expect(answer('copyLink', { ...video, companions: { productCatalog } }, 'r2')).toEqual(refused);
+  });
+
+  it('says which files have no public link before one is copied', () => {
+    const answer = (item: Partial<MaterialRef>, more: Partial<ActionContext> = {}) =>
+      MATERIAL_ACTIONS.find(action => action.id === 'copyLink')?.available(
+        { ...video, ...item },
+        context('explorer-row', { storageBackend: 'r2', ...more })
+      );
+    const noFormat = { ok: false, reason: 'NO_LINK_FOR_FORMAT' };
+    expect(answer({ name: 'clip.webm' })).toEqual(noFormat);
+    expect(answer({ name: 'photo.jpg', sizeBytes: 40e6 })).toEqual({
+      ok: false,
+      reason: 'NO_LINK_FOR_SIZE'
+    });
+    expect(answer({ name: 'clip.mp4', sizeBytes: 5e9 })).toEqual({ ok: true });
+    // Drive's own address, and a catalog's feed, are not served by the files host.
+    expect(answer({ name: 'clip.webm' }, { storageBackend: 'drive' })).toEqual({ ok: true });
+    expect(answer({ name: 'clip.webm' }, { copiesCatalogAddress: true })).toEqual({ ok: true });
   });
 
   it('says a trashed file is trashed rather than refusing silently', () => {

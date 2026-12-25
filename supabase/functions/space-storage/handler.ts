@@ -47,13 +47,41 @@ export const SPACE_STORAGE_ROUTES = [
   '/materials/read',
   '/trash/empty',
   '/read-grant',
+  '/share-link',
   '/process/start',
   '/catalog-variants/run',
+  // 088: a catalog's video takes a new version made in the Studio (catalog-reinsert.ts).
+  '/catalog-reinsert/register',
+  '/catalog-reinsert/read',
+  '/catalog-reinsert/accept',
+  '/catalog-reinsert/decline',
+  '/catalog-reinsert/undo',
+  '/catalog-reinsert/swap-cancel',
+  '/catalog-reinsert/swap',
   '/updater/claim',
   '/updater/heartbeat',
   '/updater/complete',
   '/materials/agent-grant',
   '/agent/source',
+  // 086: the shared tail pool. `/agent/tail` is `/agent/source`'s protocol for a video outside
+  // every space (ticket trade by POST, ranges by GET); `/agent/tail-global` draws one for the
+  // compressor, which has no space and no claim.
+  '/agent/tail',
+  // 19.12: an agent that had to encode a shape no copy exists for says so, with its ticket.
+  '/agent/tail-demand',
+  '/agent/tail-global',
+  // 086 follow-up: the admin page adds a video to that pool (tail-pool.ts).
+  '/tail-pool/begin',
+  '/tail-pool/parts',
+  '/tail-pool/complete',
+  '/tail-pool/abort',
+  // 19.12: the administrator's agent uploads the pool's ready copies (tail-pool.ts).
+  '/tail-pool/copy-list',
+  '/tail-pool/copy-source',
+  '/tail-pool/copy-begin',
+  '/tail-pool/copy-parts',
+  '/tail-pool/copy-complete',
+  '/tail-pool/copy-abort',
   '/process/output/start',
   '/process/output/parts',
   '/process/output/copy',

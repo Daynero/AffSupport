@@ -19,7 +19,20 @@ import {
 } from '../workspace/operationAnalytics';
 import { parseTeamFileOperationResult } from '@video-compressor/shared';
 import { teamApi, TeamApiError } from '../../api/team';
-import { trashMaterialWithTail, type TrashTailClient } from '../materials/tail';
+import {
+  trashMaterialWithTail,
+  trashMaterialsWithTails,
+  type TrashTailClient
+} from '../materials/tail';
+import { isR2Space } from '../../api/space-storage';
+
+/** Files per request; each catalog also retires its videos in that transaction. */
+const R2_TRASH_BATCH = 20;
+const EMPTY_GROUPS: BulkTrashGroup[] = [];
+const EMPTY_RECEIPTS: ReadonlyMap<
+  string,
+  ReadonlyMap<string, TeamHistoricalFileReceipt>
+> = new Map();
 
 export interface BulkTrashClient {
   prepareBulkTrashItem: typeof teamApi.prepareBulkTrashItem;
@@ -28,6 +41,8 @@ export interface BulkTrashClient {
   markBulkTrashRequest: typeof teamApi.markBulkTrashRequest;
   /** Optional so an older client keeps hiding in memory only. */
   dismissBulkTrash?: typeof teamApi.dismissBulkTrash;
+  /** R2 spaces: many files in one request. Without it every file goes on its own. */
+  trashMaterials?: typeof teamApi.trashMaterials;
 }
 /** All successes come from hosted receipts, never from local intent or HTTP acceptance. */
 export function useBulkTrash(
@@ -278,11 +293,69 @@ export function useBulkTrash(
           reportStage(group.id, 'unknown', 'PROCESS_RESULT_UNCERTAIN');
           throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', false);
         }
-        const pending = authoritative.items.filter(
+        let pending = authoritative.items.filter(
           item =>
             ['queued', 'failed', 'unknown'].includes(item.state) &&
             !historicalRef.current.get(group.id)?.has(item.materialId)
         );
+        // An R2 trash is rows in the database, so many go in one request. File by file a
+        // background tab that stops after ten seconds left most of them unsent for good.
+        if (client.trashMaterials && isR2Space(teamId)) {
+          const left = new Set<string>();
+          for (let at = 0; at < pending.length; at += R2_TRASH_BATCH) {
+            if (!scopeCurrent() || current !== generation.current) return;
+            const batch = pending.slice(at, at + R2_TRASH_BATCH);
+            try {
+              // The hosted receipt confirms only what was marked as requested.
+              await Promise.all(
+                batch.map(item =>
+                  waitMutation(() => client.markBulkTrashRequest(teamId, group.id, item.materialId))
+                )
+              );
+              await trashMaterialsWithTails({
+                teamId,
+                materials: batch.map(item => {
+                  const row = rows.find(candidate => candidate.id === item.materialId);
+                  return {
+                    id: item.materialId,
+                    name: row?.name ?? '',
+                    category: row?.category ?? null
+                  };
+                }),
+                client: tailClient,
+                trashAll: async materialIds => {
+                  if (!scopeCurrent() || current !== generation.current)
+                    throw new DOMException('Bulk trash scope ended', 'AbortError');
+                  await waitMutation(() => client.trashMaterials!(teamId, materialIds));
+                }
+              });
+            } catch (cause) {
+              if (!scopeCurrent() || current !== generation.current) return;
+              observed.current.get(group.id)?.diagnostic('trash_request', cause);
+              for (const item of batch) left.add(item.materialId);
+            }
+          }
+          if (!scopeCurrent() || current !== generation.current) return;
+          // Read once, after the last request: a slow read in a background tab must not hold
+          // the next batch back. Progress in between arrives with the space's own changes.
+          const receipt = (
+            await refresh().catch(cause => {
+              if (scopeCurrent() && current === generation.current)
+                observed.current.get(group.id)?.diagnostic('trash_reconcile', cause);
+              return undefined;
+            })
+          )?.find(found => found.id === group.id);
+          // A refused request goes again file by file, which says which file refused. What the
+          // receipt already shows as done (a lost answer) is not sent twice.
+          pending = pending.filter(
+            item =>
+              left.has(item.materialId) &&
+              (!receipt ||
+                receipt.items.some(
+                  found => found.materialId === item.materialId && found.state !== 'confirmed'
+                ))
+          );
+        }
         let index = 0;
         await Promise.all(
           Array.from({ length: Math.min(3, pending.length) }, async () => {
@@ -546,23 +619,53 @@ export function useBulkTrash(
     return () => change(-1);
   }, []);
   const claimed = useMemo(() => new Set(claims.keys()), [claims]);
-  return {
-    dismiss,
-    historicalReceipts: scopeCurrent() ? historicalReceipts : new Map(),
-    groups: scopeCurrent()
-      ? groups.filter(
-          group => group.teamId === teamId && !group.dismissed && !dismissed.has(group.id)
-        )
-      : [],
-    executing,
-    names,
-    claim,
-    claimed,
-    uncertain: scopeCurrent() && uncertain,
-    start,
-    retry: execute,
-    refresh,
-    acknowledgeVisible,
-    owns: (group: BulkTrashGroup) => actorId === undefined || group.actorId === actorId
-  };
+  const current = scopeCurrent();
+  const visibleGroups = useMemo(
+    () =>
+      current
+        ? groups.filter(
+            group => group.teamId === teamId && !group.dismissed && !dismissed.has(group.id)
+          )
+        : EMPTY_GROUPS,
+    [current, groups, teamId, dismissed]
+  );
+  const owns = useCallback(
+    (group: BulkTrashGroup) => actorId === undefined || group.actorId === actorId,
+    [actorId]
+  );
+  // Same state, same object: a hidden Explorer reads this on every render and must not repaint
+  // for a value that did not change (092).
+  return useMemo(
+    () => ({
+      dismiss,
+      historicalReceipts: current ? historicalReceipts : EMPTY_RECEIPTS,
+      groups: visibleGroups,
+      executing,
+      names,
+      claim,
+      claimed,
+      uncertain: current && uncertain,
+      start,
+      retry: execute,
+      refresh,
+      acknowledgeVisible,
+      owns
+    }),
+    [
+      dismiss,
+      current,
+      historicalReceipts,
+      visibleGroups,
+      executing,
+      names,
+      claim,
+      claimed,
+      uncertain,
+      start,
+      execute,
+      refresh,
+      acknowledgeVisible,
+      owns
+    ]
+  );
 }

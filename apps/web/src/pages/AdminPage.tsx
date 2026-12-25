@@ -20,11 +20,15 @@ import {
   fillRatio
 } from '../components/ui/index';
 import { ToastProvider } from '../components/toast';
+import { PromoCodesPanel } from './admin/PromoCodesPanel';
 import { TariffsPanel } from './admin/TariffsPanel';
 import { ReleaseTestersCard } from './admin/ReleaseTestersCard';
+import { UpdatePolicyCard } from './admin/UpdatePolicyCard';
 import { StorageR2PilotsCard } from './admin/StorageR2PilotsCard';
 import { AiBudgetPanel } from './admin/AiBudgetPanel';
 import { ImagePoolPanel } from './admin/ImagePoolPanel';
+import { TailVideoPanel } from './admin/TailVideoPanel';
+import { KnowledgeVideosPanel } from './admin/KnowledgeVideosPanel';
 import { VadyPanel } from './admin/VadyPanel';
 import { TariffsSkeleton } from './admin/TariffsSkeleton';
 import { formatSize } from '../format';
@@ -352,7 +356,10 @@ export default function AdminPage() {
         panelId={id => `admin-panel-${id}`}
         items={[
           { id: 'tariffs', label: t('adminTabTariffs') },
+          { id: 'codes', label: t('adminTabCodes') },
           { id: 'imagePool', label: t('adminTabImagePool') },
+          { id: 'tailPool', label: t('adminTabTailPool') },
+          { id: 'knowledge', label: t('adminKnowledgeTitle') },
           { id: 'aiBudget', label: t('aiBudgetTitle') },
           { id: 'access', label: t('adminTabAccess') },
           { id: 'vady', label: t('adminTabVady') },
@@ -366,9 +373,21 @@ export default function AdminPage() {
             <TariffsPanel />
           </ToastProvider>
         </div>
+      ) : tab === 'codes' ? (
+        <div role="tabpanel" id="admin-panel-codes" aria-labelledby="tab-codes">
+          <PromoCodesPanel />
+        </div>
       ) : tab === 'imagePool' ? (
         <div role="tabpanel" id="admin-panel-imagePool" aria-labelledby="tab-imagePool">
           <ImagePoolPanel />
+        </div>
+      ) : tab === 'tailPool' ? (
+        <div role="tabpanel" id="admin-panel-tailPool" aria-labelledby="tab-tailPool">
+          <TailVideoPanel />
+        </div>
+      ) : tab === 'knowledge' ? (
+        <div role="tabpanel" id="admin-panel-knowledge" aria-labelledby="tab-knowledge">
+          <KnowledgeVideosPanel />
         </div>
       ) : tab === 'aiBudget' ? (
         <div role="tabpanel" id="admin-panel-aiBudget" aria-labelledby="tab-aiBudget">
@@ -384,6 +403,7 @@ export default function AdminPage() {
         // below a slow analytics load and the owner could not find it).
         <div role="tabpanel" id="admin-panel-access" aria-labelledby="tab-access">
           <ReleaseTestersCard />
+          <UpdatePolicyCard />
           <StorageR2PilotsCard />
         </div>
       ) : (
@@ -715,7 +735,16 @@ export default function AdminPage() {
   );
 }
 
-type AdminTab = 'tariffs' | 'imagePool' | 'aiBudget' | 'access' | 'vady' | 'analytics';
+type AdminTab =
+  | 'tariffs'
+  | 'codes'
+  | 'imagePool'
+  | 'tailPool'
+  | 'knowledge'
+  | 'aiBudget'
+  | 'access'
+  | 'vady'
+  | 'analytics';
 
 /** Loading placeholders that mirror the loaded dashboard geometry — the
  * metric grid, activity chart card, the two breakdown lists and the users

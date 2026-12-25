@@ -105,10 +105,19 @@ const budget = vi.hoisted(() => ({
 }));
 vi.mock('../apps/web/src/api/ai-budget', () => ({ aiBudgetApi: budget }));
 
+// The assistant is off in the product (no videos yet).
+const assistantUi = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/assistant-flag', () => ({
+  get ASSISTANT_UI_ENABLED() {
+    return assistantUi.on;
+  }
+}));
+
 import { AssistantWidget } from '../apps/web/src/team/assistant/AssistantWidget';
 import { CreditsButton } from '../apps/web/src/credits/CreditsButton';
 import { AiBudgetPanel } from '../apps/web/src/pages/admin/AiBudgetPanel';
 import { refreshCredits } from '../apps/web/src/credits/store';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 const dialog = {
   conversationId: 'd1',
@@ -133,12 +142,18 @@ beforeEach(async () => {
   }));
   await refreshCredits();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  assistantUi.on = false;
+});
 
 function assistant() {
   render(<AssistantWidget teamId="team" canEdit />);
   return bridge.launchRows;
 }
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true, 'u'));
 
 describe('the space assistant', () => {
   it('folds into a corner button and opens again from it', async () => {
@@ -150,6 +165,19 @@ describe('the space assistant', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
     expect(await screen.findByRole('textbox')).toBeTruthy();
+  });
+
+  it('starts open when the ask to open came before its code had loaded', async () => {
+    sessionStorage.clear();
+    render(<AssistantWidget teamId="team" canEdit openOnMount />);
+    expect(await screen.findByRole('textbox')).toBeTruthy();
+  });
+
+  it('starts folded without that ask', async () => {
+    sessionStorage.clear();
+    render(<AssistantWidget teamId="team" canEdit />);
+    expect(await screen.findByRole('button', { name: 'Assistant' })).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('starts a new dialog and sends in the open one', async () => {
@@ -646,6 +674,20 @@ describe('the space assistant', () => {
 });
 
 describe('the credits button', () => {
+  it('offers to open the assistant only while the assistant is on', async () => {
+    const user = userEvent.setup();
+    render(<CreditsButton />);
+    await user.click(await screen.findByRole('button', { name: /credits/u }));
+    const card = await screen.findByRole('dialog');
+    expect(within(card).queryByText(/assistant/iu)).toBeNull();
+    cleanup();
+
+    assistantUi.on = true;
+    render(<CreditsButton />);
+    await user.click(await screen.findByRole('button', { name: /credits/u }));
+    expect(within(await screen.findByRole('dialog')).getByText(/assistant/iu)).toBeTruthy();
+  });
+
   it('shows the whole balance and splits it into daily and bonus, without a price list', async () => {
     const user = userEvent.setup();
     available = 97;

@@ -30,13 +30,17 @@ import {
   type ImageEmbeddingSettings,
   type MaterialRestitchPrep,
   type RestitchScreen,
+  type RestitchTailVideo,
+  parseRestitchTailVideos,
+  restitchEndKind,
   type SourceProfile,
   type StitchScreens,
   type StitchUnsupportedReason,
   type TeamRestitchDefaults,
   RESTITCH_DETECTOR_VERSION,
   SPACE_STORAGE_LIMITS,
-  STITCH_ERROR_CODES
+  STITCH_ERROR_CODES,
+  drawFinalDurationSeconds
 } from '@video-compressor/shared';
 import { hevcRestitchSource } from '@video-compressor/shared';
 import { HevcCompatibility } from '../stitcher/hevc-normalize.js';
@@ -50,6 +54,10 @@ import type { TeamProcessDelegate, TeamProcessDelegateInput } from './process.js
 import { ffmpegPath } from '../ffmpeg/tools.js';
 import { runTool, toolSucceeded } from '../stitcher/run.js';
 import { diagnostics } from '../server/diagnostics-log.js';
+import { selectTailVideo, type RestitchTailSummary } from './restitch-tail.js';
+import { TailVideoReader } from './tail-video-reader.js';
+import { createTailCopyDemandReporter, type TailCopyDemandReporter } from './tail-copy.js';
+import { TailVideoRefusals } from './tail-video-refusals.js';
 import {
   builtinScreenId,
   builtinSlotsFor,
@@ -69,6 +77,8 @@ export interface RestitchDelegateOptions {
   screens: RestitchScreen[] | null;
   /** Whose pictures the screens are; the cache keeps each space's apart. */
   teamId: string | null;
+  /** 086: videos the tail may be cut from, in the order to try them; empty for a picture tail. */
+  tailVideos: RestitchTailVideo[];
 }
 
 export interface RestitchDelegateDeps {
@@ -105,6 +115,23 @@ export interface RestitchDelegateDeps {
    * so the file is laid out the way release 1.8.1 laid it out.
    */
   groupSamples?: () => boolean;
+  /** 086: how a tail video is read and which ones are known to be broken. */
+  tailVideos?: {
+    reader: Pick<TailVideoReader, 'register' | 'download'>;
+    refusals: Pick<TailVideoRefusals, 'isRefused' | 'refuse'>;
+    demand?: TailCopyDemandReporter;
+  };
+}
+
+let sharedTailVideos: NonNullable<RestitchDelegateDeps['tailVideos']> | null = null;
+/** One reader and one list for the whole agent: the caches they keep are the agent's. */
+export function defaultTailVideos(): NonNullable<RestitchDelegateDeps['tailVideos']> {
+  sharedTailVideos ??= {
+    reader: new TailVideoReader(),
+    refusals: new TailVideoRefusals(),
+    demand: createTailCopyDemandReporter()
+  };
+  return sharedTailVideos;
 }
 
 /** An R2 space names a file by its content id; Drive names a version some other way. */
@@ -149,7 +176,11 @@ export function parseRestitchOptions(value: unknown): RestitchDelegateOptions | 
         ? prepared.value
         : null,
     screens: defaults.value.operation === 'unstitch' ? null : screens.value,
-    teamId: typeof record.teamId === 'string' && record.teamId ? record.teamId : null
+    teamId: typeof record.teamId === 'string' && record.teamId ? record.teamId : null,
+    tailVideos:
+      restitchEndKind(defaults.value) === 'video' && defaults.value.operation !== 'unstitch'
+        ? parseRestitchTailVideos(record.tailVideos)
+        : []
   };
 }
 
@@ -167,10 +198,7 @@ export function drawnFinalDurationSeconds(
 ): number | null {
   const range = defaults.finalDurationRangeSeconds;
   if (defaults.finalDurationMode !== 'random-centered' || !range) return null;
-  const [minimum, maximum] = range[0] <= range[1] ? range : [range[1], range[0]];
-  return (
-    minimum + Math.floor(Math.min(0.999999999, Math.max(0, random())) * (maximum - minimum + 1))
-  );
+  return drawFinalDurationSeconds(range, random);
 }
 
 /**
@@ -197,6 +225,10 @@ export function spaceScreens(
       // The space's lists are already the enabled set; a second exclusion list here would
       // silently subtract one member's local preferences from everyone else's space.
       disabledImageIds: [],
+      selectedStartImageId: null,
+      selectedEndImageId: null,
+      // The space's own range is drawn just below.
+      finalDurationRangeSeconds: null,
       startEnabled: wantsScreens && defaults.startEnabled !== false,
       endEnabled: wantsScreens && defaults.endEnabled !== false,
       fitMode: defaults.fitMode,
@@ -464,11 +496,35 @@ export function createRestitchDelegate(
         throw new Error('RESTITCH_SCREEN_UNAVAILABLE', { cause: error });
       }
     }
+    /*
+     * 086: a video tail still needs a picture underneath it. The plan is made from the end
+     * screen, and if every candidate fails that screen is what the video gets. A space that chose
+     * a video has no pictures drawn for its end, so Soty's standard one stands in.
+     */
+    const wantsTailVideo =
+      options.tailVideos.length > 0 &&
+      defaults.endEnabled !== false &&
+      defaults.operation !== 'unstitch';
+    const tailPicture = wantsTailVideo && !drawn.endImageId && !builtin.end;
+    if (tailPicture) {
+      input.signal.throwIfAborted();
+      try {
+        builtinPaths.set(builtinScreenId('end'), await writeBuiltinScreen(input.workspace, 'end'));
+      } catch (error) {
+        throw new Error('RESTITCH_SCREEN_UNAVAILABLE', { cause: error });
+      }
+    }
     const screens = {
       ...drawn,
       ...(builtin.start ? { startImageId: builtinScreenId('start') } : {}),
-      ...(builtin.end ? { endImageId: builtinScreenId('end') } : {})
+      ...(builtin.end || tailPicture ? { endImageId: builtinScreenId('end') } : {})
     };
+    const tailSelection = wantsTailVideo
+      ? selectTailVideo({
+          candidates: options.tailVideos,
+          ...(deps.tailVideos ?? defaultTailVideos())
+        })
+      : null;
     const planned = planStitch(looked.profile, looked.detected, screens, defaults.operation);
     if (!planned.ok) {
       // Each refusal keeps its own name, so the row can say the true sentence rather than a
@@ -536,6 +592,7 @@ export function createRestitchDelegate(
           ? { minSharedBytes: SHARED_REPEATS_MIN_BYTES }
           : null,
       groupSamples: deps.groupSamples?.() ?? false,
+      ...(tailSelection ? { tailVideo: tailSelection.provider } : {}),
       imagePathFor: async id =>
         id === automaticFrameId && automaticFramePath
           ? automaticFramePath
@@ -549,7 +606,9 @@ export function createRestitchDelegate(
       const code =
         produced.error === 'STITCH_CANCELLED'
           ? 'PROCESS_CANCELED'
-          : (STITCH_ERROR_CODES.find(code => code === produced.error) ?? 'PROCESS_FAILED');
+          : produced.error === 'DISK_FULL'
+            ? 'DISK_FULL'
+            : (STITCH_ERROR_CODES.find(code => code === produced.error) ?? 'PROCESS_FAILED');
       diagnostics.record('stitcher', 'pipeline_failed', {
         runId: input.operationId,
         errorCode: code
@@ -569,7 +628,20 @@ export function createRestitchDelegate(
         .catch(() => undefined);
     }
     input.onProgress(100);
+    const tail: RestitchTailSummary | null = tailSelection ? tailSelection.summary() : null;
+    if (tail) {
+      diagnostics.record('stitcher', 'restitch_tail', {
+        runId: input.operationId,
+        tailKind: tail.kind,
+        ...(tail.source ? { tailSource: tail.source } : {}),
+        ...(tail.failures.length > 0 ? { tailFailures: tail.failures.join('+') } : {}),
+        ...(tail.prepareMs !== null ? { tailPrepareMs: tail.prepareMs } : {}),
+        ...(tail.fitCacheHit !== null ? { tailFitCacheHit: tail.fitCacheHit } : {}),
+        ...(tail.fitSource ? { tailFitSource: tail.fitSource } : {})
+      });
+    }
     return {
+      ...(tail ? { tail } : {}),
       file: produced.stagedPath,
       mimeType: 'video/mp4',
       sizeBytes: output.size,

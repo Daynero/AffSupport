@@ -11,6 +11,7 @@ import {
   parseCatalogVariantRecoveryInput,
   isCatalogVariantRecoveryAction
 } from '../team-recovery/catalog-video-handler.ts';
+import { publicFunctionEndpoint } from '../_shared/function-endpoints.ts';
 import { executeCatalogForegroundAction } from './catalog-video-foreground-actions.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const uuid = (value: unknown) => {
@@ -124,5 +125,8 @@ export async function handleCatalogVideoForeground(
   if (mapped === 'variant_claim' || !isCatalogVariantRecoveryAction(mapped))
     throw new TeamFunctionError('INVALID_INPUT');
   const input = parseCatalogVariantRecoveryInput(mapped, { ...body, variantProtocolVersion: 1 });
-  return executeCatalogForegroundAction(service, secret, mapped, claimHash, input, admit);
+  return executeCatalogForegroundAction(service, secret, mapped, claimHash, input, admit, {
+    sourceUrl: publicFunctionEndpoint(request, 'space-storage/agent/source'),
+    tailUrl: publicFunctionEndpoint(request, 'space-storage/agent/tail')
+  });
 }

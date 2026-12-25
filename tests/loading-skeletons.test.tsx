@@ -43,7 +43,8 @@ const profile: Profile = {
   created_at: '2026-07-18T00:00:00.000Z',
   updated_at: '2026-07-18T00:00:00.000Z',
   last_seen_at: '2026-07-18T00:00:00.000Z',
-  onboarding_completed: true
+  onboarding_completed: true,
+  knowledge_guides_enabled: true
 };
 
 function authValue(patch: Partial<AuthContextValue> = {}): AuthContextValue {
@@ -71,7 +72,7 @@ describe('account page loading skeleton', () => {
     );
     // The static heading stays real; one placeholder stands in for each card
     // that is always there — profile, spaces, local app, session.
-    expect(screen.getByRole('heading', { name: 'Account' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'My settings' })).toBeTruthy();
     const status = screen.getByRole('status');
     expect(status.classList.contains('account-skeleton')).toBe(true);
     // The placeholder says what it is, for a reader who cannot see the shimmer.
@@ -177,7 +178,7 @@ describe('estimate → result morph', () => {
       startedAt: 1000
     });
     const { container, rerender } = render(<JobRow job={processing} {...rowProps} />);
-    expect(container.querySelector('.job-progress-panel')).toBeTruthy();
+    expect(container.querySelector('.file-row-run')).toBeTruthy();
     expect(screen.getByRole('progressbar')).toBeTruthy();
     expect(screen.getByText('42%')).toBeTruthy();
     // The estimate still informs the panel — as the "→ ~size" hint, not as a
@@ -204,7 +205,7 @@ describe('estimate → result morph', () => {
 
     // The outcome slot mounts fresh on completion, so it goes straight to the
     // result: no estimate phase lingers and nothing morphs.
-    expect(container.querySelector('.job-progress-panel')).toBeNull();
+    expect(container.querySelector('.file-row-run')).toBeNull();
     expect(screen.getByText('Ready file')).toBeTruthy();
     expect(screen.queryByText('Expected result')).toBeNull();
     expect(container.querySelector('.outcome-slot.is-morphing')).toBeNull();

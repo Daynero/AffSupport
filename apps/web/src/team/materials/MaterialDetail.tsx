@@ -34,6 +34,7 @@ export interface MaterialDetailFacts {
 export function MaterialDetail({
   name,
   facts,
+  openLink,
   preview,
   notes,
   note,
@@ -47,6 +48,8 @@ export function MaterialDetail({
 }: {
   name: string;
   facts: MaterialDetailFacts;
+  /** The mark of a file whose public link is open; on the kind's line, so nothing moves for it. */
+  openLink?: ReactNode;
   /** The thumbnail, the kind glyph, or whatever the host can render. */
   preview: ReactNode;
   /** Why the preview is not what it should be, in the host's own words. */
@@ -68,9 +71,19 @@ export function MaterialDetail({
 }) {
   const { t, language } = useI18n();
   const rows: Array<[TranslationKey, ReactNode]> = [];
-  rows.push(['teamExplorerPaneKind', facts.kindLabel]);
+  rows.push([
+    'teamExplorerPaneKind',
+    openLink ? (
+      <>
+        {facts.kindLabel}
+        {openLink}
+      </>
+    ) : (
+      facts.kindLabel
+    )
+  ]);
   if (typeof facts.sizeBytes === 'number') {
-    rows.push(['teamExplorerPaneSize', formatSize(facts.sizeBytes)]);
+    rows.push(['teamExplorerPaneSize', formatSize(facts.sizeBytes, language)]);
   }
   if (facts.modifiedAt) {
     rows.push([

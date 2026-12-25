@@ -133,7 +133,6 @@
 /* The invitation form in one row once the card is wide enough for it: the
    address, the role, the press. What the role allows and the beta's note go
    under the whole row. */
-.team-space-settings.team-members-section .team-invite-form p.team-member-scope,
 .team-members-section .team-invite-form .team-invite-role-hint {
   color: var(--color-text-muted);
   font-size: var(--text-caption);
@@ -202,13 +201,34 @@
     flex-basis: 100%;
     order: 3;
   }
+  /* Only «…» in the row (the owner's, or anyone's for a reader): it stays beside the name —
+     a line of its own for one small button reads as an empty row. */
+  .team-member-list li:has(> .team-member-actions > :only-child) > .team-member-identity {
+    flex-basis: 0;
+  }
+  .team-member-list li:has(> .team-member-actions > :only-child) > .team-member-actions {
+    align-self: flex-start;
+  }
   .team-leave-row {
     flex-wrap: wrap;
   }
   .team-leave-row > .ui-button {
     margin-left: calc(20px + var(--space-3));
   }
+  /* A row that wraps, not a column: in a column the address's width became its height. */
   .team-members-section .team-invitation-list li {
-    flex-wrap: wrap;
+    flex-flow: row wrap;
+    align-items: center;
+    row-gap: var(--space-1);
+  }
+  .team-members-section .team-invitation-list li > .team-invitation-email {
+    flex-basis: 75%;
+  }
+  /* «…» keeps the address company; its state and its link stand under them. */
+  .team-members-section
+    .team-invitation-list
+    li:has(> button + button:last-child)
+    > :not(.team-invitation-email, :last-child) {
+    order: 1;
   }
 }

@@ -34,6 +34,20 @@ export const KIND_LABEL: Record<TeamMaterialRowKind, TranslationKey> = {
   other: 'teamExplorerKindOther'
 };
 
+/**
+ * The word for one row. "Transcript" is what Soty's transcription made: the server links it to
+ * its video (`companionKind`). Any other text file someone uploaded is just "Text" (FR-043).
+ * A server that predates the field sends nothing, and the file reads as plain text.
+ */
+export function kindLabelKey(row: {
+  kind: TeamMaterialRowKind;
+  companionKind?: string | null;
+}): TranslationKey {
+  if (row.kind === 'transcript' && row.companionKind !== 'transcript')
+    return 'teamExplorerKindText';
+  return KIND_LABEL[row.kind];
+}
+
 /** A classifier category by the same word the explorer uses for its kind. */
 export const CATEGORY_LABEL: Record<MaterialCategory, TranslationKey> = {
   image: 'teamExplorerKindImage',
@@ -73,6 +87,7 @@ export function previewSummary(row: TeamMaterialRow): TeamMaterialSummary {
     sizeBytes: row.sizeBytes,
     modifiedAt: row.modifiedAt,
     previewState: row.previewState,
+    companionKind: row.companionKind,
     landingRender: row.landingRender
   };
 }

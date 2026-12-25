@@ -198,7 +198,6 @@
     "apps/web/src/api/team-finance.ts": 31.29,
     "apps/web/src/api/team-launch-assignments.ts": 97.5,
     "apps/web/src/api/team.ts": 37.26,
-    "apps/web/src/api/two-factor.ts": 27.71,
     "apps/web/src/api/useAgentEventStream.ts": 94.05,
     "apps/web/src/api/useSubresourceUrl.ts": 100,
     "apps/web/src/auth/AuthContext.tsx": 75.59,
@@ -226,13 +225,11 @@
     "apps/web/src/components/PowerLever.tsx": 82.4,
     "apps/web/src/components/PowerReadout.tsx": 100,
     "apps/web/src/components/PowerThrottle.tsx": 100,
-    "apps/web/src/components/PublicAmbientLabels.tsx": 30.2,
     "apps/web/src/components/ReconnectAction.tsx": 100,
     "apps/web/src/components/ReleaseUpdateNotice.tsx": 100,
     "apps/web/src/components/SettingsPanel.tsx": 85.5,
     "apps/web/src/components/SotyLogo.tsx": 100,
     "apps/web/src/components/SupportDialog.tsx": 83.51,
-    "apps/web/src/components/ThemeToggle.tsx": 100,
     "apps/web/src/components/UserAvatar.tsx": 96.15,
     "apps/web/src/components/UserMenu.tsx": 92.96,
     "apps/web/src/components/honeycomb-data.ts": 100,
@@ -296,7 +293,6 @@
     "apps/web/src/lib/redirects.ts": 94.59,
     "apps/web/src/lib/supabase.ts": 91.86,
     "apps/web/src/lib/support.ts": 100,
-    "apps/web/src/lib/theme.ts": 96.2,
     "apps/web/src/lib/tool-registry.ts": 96.32,
     "apps/web/src/lib/use-tool-state-read.ts": 93.58,
     "apps/web/src/locales/en.ts": 100,
@@ -402,14 +398,12 @@
     "apps/web/src/team/catalog-updater/CatalogDefaultsEditor.tsx": 99.43,
     "apps/web/src/team/catalog-updater/CatalogIconControls.tsx": 94.41,
     "apps/web/src/team/catalog-updater/CatalogIdentity.tsx": 100,
-    "apps/web/src/team/catalog-updater/CatalogProfileEditor.tsx": 60.21,
     "apps/web/src/team/catalog-updater/CatalogProfileVideoCount.tsx": 94.73,
     "apps/web/src/team/catalog-updater/CatalogProgressRow.tsx": 99.29,
     "apps/web/src/team/catalog-updater/CatalogStatusDetails.tsx": 83.78,
     "apps/web/src/team/catalog-updater/CatalogUpdateProgress.tsx": 100,
     "apps/web/src/team/catalog-updater/CatalogUpdaterChip.tsx": 100,
     "apps/web/src/team/catalog-updater/CatalogUpdaterDialog.tsx": 90.34,
-    "apps/web/src/team/catalog-updater/UpdaterCountdown.tsx": 100,
     "apps/web/src/team/catalog-updater/UpdaterIntervalPicker.tsx": 99.45,
     "apps/web/src/team/catalog-updater/UpdaterRowActions.tsx": 99.07,
     "apps/web/src/team/catalog-updater/analytics.ts": 98.05,
@@ -514,7 +508,6 @@
     "apps/web/src/team/launches/LaunchSpace.tsx": 92.62,
     "apps/web/src/team/launches/SubBuilder.tsx": 98.34,
     "apps/web/src/team/launches/analytics.ts": 92.91,
-    "apps/web/src/team/launches/campaignCountLabel.ts": 100,
     "apps/web/src/team/launches/launchCatalogDefaults.ts": 100,
     "apps/web/src/team/launches/launchDraftDefaults.ts": 100,
     "apps/web/src/team/launches/launchPublicationTiming.ts": 100,
@@ -620,7 +613,6 @@
     "apps/web/src/team/storage/StorageChip.tsx": 95.49,
     "apps/web/src/team/storage/loadPicker.ts": 64.95,
     "apps/web/src/team/storage/useStorageHealth.ts": 100,
-    "apps/web/src/team/tariffs/BackgroundRecoverySettings.tsx": 78.76,
     "apps/web/src/team/tariffs/ContactAdminButton.tsx": 88.77,
     "apps/web/src/team/tariffs/SpaceBlocked.tsx": 10.2,
     "apps/web/src/team/tariffs/SpaceShowcase.tsx": 80.68,
@@ -684,7 +676,6 @@
     "apps/web/src/transcription/ModelGate.tsx": 7.4,
     "apps/web/src/transcription/TranscriptPlayer.tsx": 86.82,
     "apps/web/src/transcription/TranscriptTextModal.tsx": 86.33,
-    "apps/web/src/transcription/TranscriptionCopyMenu.tsx": 96.42,
     "apps/web/src/transcription/TranscriptionPage.tsx": 77.87,
     "apps/web/src/transcription/TranscriptionRow.tsx": 89.08,
     "apps/web/src/transcription/TranscriptionSettingsPanel.tsx": 97.05,
@@ -701,12 +692,6 @@
     "apps/web/src/transcription/useMediaPreview.ts": 95.38,
     "apps/web/src/transcription/useTranscriptScroll.ts": 95.74,
     "apps/web/src/transcription/useTranscriptSelection.ts": 95.87,
-    "apps/web/src/two-factor/CodeCell.tsx": 93.87,
-    "apps/web/src/two-factor/Countdown.tsx": 100,
-    "apps/web/src/two-factor/QuickCode.tsx": 100,
-    "apps/web/src/two-factor/TwoFactorContext.tsx": 89.61,
-    "apps/web/src/two-factor/TwoFactorPage.tsx": 87.71,
-    "apps/web/src/two-factor/TwoFactorRow.tsx": 95.58,
     "apps/web/src/two-factor/clipboard.ts": 83.33,
     "apps/web/src/two-factor/clock-skew.ts": 66.66,
     "apps/web/src/two-factor/totp-clock.ts": 100,
@@ -883,6 +868,76 @@
       "coverage": 89.83,
       "removed_in": "b0db1782039a0ba7fcf826bd29280416bd858c2d",
       "reason": "The colour dot of the old material marks was replaced by the tag chips of material tags (feat/material-tags). Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/components/PublicAmbientLabels.tsx": {
+      "coverage": 30.2,
+      "removed_in": "4a07c4dc2a6f379c508e49d17aedabd8b3de2031",
+      "reason": "The floating labels of the old public home page went with that page when the open pages were rebuilt (093, marketing polish). Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/team/launches/campaignCountLabel.ts": {
+      "coverage": 100,
+      "removed_in": "48f00af35097f8dcb6fedea2910334b58b74ec16",
+      "reason": "The campaign count's word moved into launchPresentation with the rest of the card's words, dropping a 186 B chunk (096, launch polish). Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/components/ThemeToggle.tsx": {
+      "coverage": 100,
+      "removed_in": "816e9a8f9e4c205ad07068b4d12e877f58cde647",
+      "reason": "The light theme and the theme choice were removed by the owner's decision (dark only, 092): the header toggle and the theme module went with them. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/lib/theme.ts": {
+      "coverage": 96.2,
+      "removed_in": "816e9a8f9e4c205ad07068b4d12e877f58cde647",
+      "reason": "The light theme and the theme choice were removed by the owner's decision (dark only, 092): the header toggle and the theme module went with them. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/team/catalog-updater/CatalogProfileEditor.tsx": {
+      "coverage": 60.21,
+      "removed_in": "3f07e6921a06459b06b740b1da6dcfef38928fdc",
+      "reason": "091: the per-catalog profile editor had no caller left; the catalog card and «Змінити вміст» do its work and carry their own floors. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/team/catalog-updater/UpdaterCountdown.tsx": {
+      "coverage": 100,
+      "removed_in": "3f07e6921a06459b06b740b1da6dcfef38928fdc",
+      "reason": "091: the countdown component had no caller left and was removed without a successor. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/transcription/TranscriptionCopyMenu.tsx": {
+      "coverage": 96.42,
+      "removed_in": "c55f586f932caf99c2ba3d185cc7430f0d7238c9",
+      "reason": "The copy menu gave way to the one copy button of the row (TranscriptionRow), which carries its own floor. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/two-factor/QuickCode.tsx": {
+      "coverage": 100,
+      "removed_in": "4fedab2e920b5df4f8b455d314cba36cbe1e5905",
+      "reason": "The old quick-code page was replaced by the code row on the home page (QuickCodeStrip), which carries its own tests. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/api/two-factor.ts": {
+      "coverage": 27.71,
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
+      "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
+    },
+    "apps/web/src/two-factor/CodeCell.tsx": {
+      "coverage": 93.87,
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
+      "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
+    },
+    "apps/web/src/two-factor/Countdown.tsx": {
+      "coverage": 100,
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
+      "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
+    },
+    "apps/web/src/two-factor/TwoFactorContext.tsx": {
+      "coverage": 89.61,
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
+      "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
+    },
+    "apps/web/src/two-factor/TwoFactorPage.tsx": {
+      "coverage": 87.71,
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
+      "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
+    },
+    "apps/web/src/two-factor/TwoFactorRow.tsx": {
+      "coverage": 95.58,
+      "removed_in": "3658c1ef4a52bdd5acb50ff368b1fff9474bb452",
+      "reason": "The page of saved 2FA keys was removed by the owner's word: nobody but test accounts had any. The code for a key lives on the home page (QuickCodeStrip), which keeps its own floor. Global and all remaining numeric coverage floors are unchanged."
     }
   }
 }

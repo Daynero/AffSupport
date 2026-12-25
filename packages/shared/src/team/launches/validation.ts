@@ -201,6 +201,10 @@ function catalogConfig(value: unknown, required: boolean): LaunchCatalogConfig |
     ...(typeof value.copyVideoToR2 === 'boolean' ? { copyVideoToR2: value.copyVideoToR2 } : {}),
     productCount: value.productCount,
     restitchEnabled: value.restitchEnabled,
+    // 086: the end chosen; anything else is dropped and reads as the picture.
+    ...(value.restitchEnabled && (value.restitchTail === 'image' || value.restitchTail === 'video')
+      ? { restitchTail: value.restitchTail }
+      : {}),
     finalDurationMode: mode,
     customFinalDurationSeconds: seconds,
     ...(Array.isArray(range) ? { finalDurationRangeSeconds: [range[0], range[1]] as const } : {})

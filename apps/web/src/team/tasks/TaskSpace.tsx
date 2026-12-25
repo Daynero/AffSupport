@@ -1,21 +1,28 @@
 import { withReadDeadline } from '../readCoordinator';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
-import type { TeamAccountSummary, TeamTaskSummary } from '@video-compressor/shared';
-import { teamApi, type TeamMemberSummary, type TeamAssigneeSummary } from '../../api/team';
+import type { TeamAccountSummary, TeamTaskPatch, TeamTaskSummary } from '@video-compressor/shared';
+import {
+  teamApi,
+  TeamApiError,
+  type TeamMemberSummary,
+  type TeamAssigneeSummary
+} from '../../api/team';
 import { taskDeleteTitleKey, useI18n } from '../../i18n';
 import { crossfadeLayout } from '../../lib/navigation';
-import { Empty, Input, Reveal, Switch } from '../../components/ui/index';
+import { Collapse, Empty, Input, PermissionState, Reveal, Switch } from '../../components/ui/index';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { useVisibleSerialRead } from '../catalog/useVisibleSerialRead';
 import { useTeam } from '../TeamContext';
 import { attachTaskMaterialsInChunks } from './TaskAttachmentPicker';
 import { TaskCard } from './TaskCard';
-import { TaskFilterBar } from './TaskFilterBar';
+import { TaskRow } from './TaskRow';
+import { TaskFilterBar, type TaskBoardView } from './TaskFilterBar';
 import { rememberRecent } from '../palette/recent';
+import { currentRoute, navigateTo } from '../../lib/navigation';
 import { TaskEditor, type TaskEditorClient } from './TaskEditor';
 import { useTasks, type TaskAccountScope, type TasksClient } from './useTasks';
-import { persistedViewKey, usePersistedState } from '../persistedView';
+import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
 import { useTaskLabels, type TaskLabelsClient } from '../labels/useTaskLabels';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -26,13 +33,15 @@ import {
   ErrorState,
   SelectionBar
 } from '../../components/ui/index';
-import { buildTeamRoute } from '../routes';
+import { buildTeamRoute, parseTeamRoute } from '../routes';
+import { ListBesidePanel } from '../workspace/ListBesidePanel';
 import { useTaskActions, type TaskActionHandlers } from './useTaskActions';
 import { useTaskClipboard, type TaskCopyClient } from './useTaskClipboard';
 import { useTaskListSelection } from './useTaskListSelection';
 import { useCardMarqueeSelection } from '../useCardMarqueeSelection';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { trackTaskPersonFilter, trackTaskViewChanged } from './taskAnalytics';
 
 export type TaskSpaceClient = TaskCopyClient &
   TasksClient &
@@ -76,6 +85,20 @@ function parseTaskAccountScope(value: unknown): TaskAccountScope | null {
   return null;
 }
 
+/** The board's smallest card and its gap, as `.team-task-grid` draws them (styles.css). */
+const TASK_TILE = { min: 280, gap: 12 };
+
+/** What a person can give a task besides files, tags and accounts, which are counted. */
+const DRAFT_FIELDS = [
+  'title',
+  'note',
+  'status',
+  'assigneeId',
+  'dateOn',
+  'progressMax',
+  'progressValue'
+] as const;
+
 export function TaskSpace({
   teamId,
   client = defaultClient,
@@ -83,8 +106,11 @@ export function TaskSpace({
   onConsumedCreateFromAsset,
   openTaskId = null,
   onOpenTaskChange,
+  onOpenMissing,
   scope: scopeProp,
-  onScopeChange
+  onScopeChange,
+  assignee: assigneeAsked = null,
+  onAssigneeApplied
 }: {
   teamId: string;
   client?: TaskSpaceClient;
@@ -94,9 +120,15 @@ export function TaskSpace({
   openTaskId?: string | null;
   /** Reports which task is open so the address can follow it. */
   onOpenTaskChange?: (taskId: string | null) => void;
+  /** The address names a task that is gone: told once, and the address is cleaned by the owner. */
+  onOpenMissing?: () => void;
   /** Which account's or agent's tasks the address asks for (017). */
   scope?: TaskAccountScope;
   onScopeChange?: (scope: TaskAccountScope) => void;
+  /** A person the address asks the board to show once (from Members). */
+  assignee?: string | null;
+  /** Told when the request has been answered, so the address can drop it. */
+  onAssigneeApplied?: () => void;
 }) {
   const { t, language } = useI18n();
   const { push } = useToasts();
@@ -161,7 +193,58 @@ export function TaskSpace({
     true,
     value => (typeof value === 'boolean' ? value : null)
   );
+  /**
+   * Cards or one line a task (089). Kept per space and per person, like the filters: a person who
+   * runs a day of fifteen briefs from the list keeps it on the next visit.
+   */
+  const [view, setView] = usePersistedState<TaskBoardView>(
+    persistedViewKey(teamId, `tasks.view:${tasks.myId ?? ''}`),
+    'cards',
+    oneOf<TaskBoardView>(['cards', 'list'])
+  );
   const [members, setMembers] = useState<TeamAssigneeSummary[]>([]);
+  const [membersRead, setMembersRead] = useState(false);
+  /*
+   * A person picked on the board who has left the space is not a filter anyone can still see in
+   * the list, so it quietly goes back to everyone. Only once the directory has been read: an
+   * empty list while it loads is not a reason to drop the choice.
+   */
+  const setAssignee = tasks.setAssignee;
+  const assigneeFilter = tasks.assignee;
+  useEffect(() => {
+    if (
+      assigneeFilter.kind === 'member' &&
+      members.length > 0 &&
+      !members.some(member => member.userId === assigneeFilter.userId)
+    ) {
+      setAssignee({ kind: 'all' });
+    }
+  }, [assigneeFilter, members, setAssignee]);
+  /*
+   * «Tasks» from a person's row in Members: the board shows that person's tasks, once. Me is
+   * known at once; anyone else once the directory is read — a person who is not in it leaves
+   * the filter as it was. The request is always handed back, so the address is cleaned.
+   */
+  const myId = tasks.myId;
+  const answeredAsk = useRef<string | null>(null);
+  useEffect(() => {
+    if (!assigneeAsked) {
+      answeredAsk.current = null;
+      return;
+    }
+    if (answeredAsk.current === assigneeAsked) return;
+    if (assigneeAsked === myId) {
+      setAssignee({ kind: 'mine' });
+      trackTaskPersonFilter('mine');
+    } else if (membersRead) {
+      if (members.some(member => member.userId === assigneeAsked)) {
+        setAssignee({ kind: 'member', userId: assigneeAsked });
+        trackTaskPersonFilter('member');
+      }
+    } else return;
+    answeredAsk.current = assigneeAsked;
+    onAssigneeApplied?.();
+  }, [assigneeAsked, members, membersRead, myId, onAssigneeApplied, setAssignee]);
   const [accounts, setAccounts] = useState<TeamAccountSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -182,7 +265,10 @@ export function TaskSpace({
    * same tick, so a `closeEditor` holding a render-time copy of this would see
    * the draft as untouched and delete the task the person had just saved.
    */
-  const draft = useRef<{ id: string; touched: boolean } | null>(null);
+  const draft = useRef<{ id: string; touched: boolean; made: TeamTaskSummary } | null>(null);
+  const touched = useCallback((id: string) => {
+    if (draft.current?.id === id) draft.current.touched = true;
+  }, []);
 
   /**
    * Which task the editor is showing.
@@ -228,6 +314,8 @@ export function TaskSpace({
       ? effectiveOpenId
       : null;
   const refetchTasks = tasks.refetch;
+  const openMissing = useRef(onOpenMissing);
+  openMissing.current = onOpenMissing;
   useEffect(() => {
     if (!missingOpenId) return;
     let live = true;
@@ -236,8 +324,11 @@ export function TaskSpace({
       .then(({ task }) => {
         if (live && task.id === missingOpenId) setUnlistedOpen(task);
       })
-      // Gone or not this person's: the board stays as it is, as before.
-      .catch(() => {});
+      // Gone or not this person's: told, and the board stays as it is.
+      .catch(cause => {
+        if (live && cause instanceof TeamApiError && cause.code === 'NOT_FOUND')
+          openMissing.current?.();
+      });
     void refetchTasks();
     return () => {
       live = false;
@@ -266,9 +357,15 @@ export function TaskSpace({
               : client.listMembers(teamId, { signal: readSignal }),
           signal
         );
-        if (!signal.aborted) setMembers(value);
+        if (!signal.aborted) {
+          setMembers(value);
+          setMembersRead(true);
+        }
       } catch {
-        if (!signal.aborted) setMembers([]);
+        if (!signal.aborted) {
+          setMembers([]);
+          setMembersRead(true);
+        }
       }
     }
   });
@@ -299,7 +396,45 @@ export function TaskSpace({
     tasks.statusFilter !== 'all' ||
     tasks.filter.kind !== 'all' ||
     scope.kind !== 'all' ||
+    tasks.assignee.kind !== 'all' ||
     tasks.labelIds.length > 0;
+
+  /** Everything the board changes about a task, so that a draft changed from its card is not empty. */
+  const updateFromBoard = useCallback(
+    (task: TeamTaskSummary, patch: TeamTaskPatch) => {
+      touched(task.id);
+      return tasks.update(task, patch, { checkVersion: false });
+    },
+    [tasks, touched]
+  );
+
+  /**
+   * A draft that was left empty goes; one that would not go stays visible. Empty is what its row
+   * says too, not only what was given to it here, and then what the server holds: somebody may
+   * have filled it since the board was read.
+   */
+  const dropDraft = useCallback(
+    async ({ id, touched: given, made }: NonNullable<typeof draft.current>) => {
+      if (given) return;
+      try {
+        const empty = (row: TeamTaskSummary) =>
+          row.attachmentCount === made.attachmentCount &&
+          row.agents.length === 0 &&
+          row.labels.length === 0 &&
+          DRAFT_FIELDS.every(field => row[field] === made[field]);
+        const shown = tasks.allTasks.find(task => task.id === id);
+        if (shown && !empty(shown)) return;
+        const held = (await client.getTask({ teamId, taskId: id }))?.task;
+        if (!held || !empty(held)) return;
+        await client.deleteTask({ teamId, taskId: id });
+      } catch {
+        // Leaving the empty draft visible is better than a message about a
+        // task the person never meant to make.
+      }
+      await tasks.refetch();
+    },
+    [client, tasks, teamId]
+  );
 
   /**
    * Makes the task and opens it. The intermediate "name it first" dialog asked
@@ -326,23 +461,30 @@ export function TaskSpace({
           });
           await tasks.refetch();
         }
-        draft.current = { id: created.id, touched: input.touched === true };
+        const left = draft.current;
+        draft.current = { id: created.id, touched: input.touched === true, made: created };
         setOpenTask(created);
+        if (left) void dropDraft(left);
       } catch {
         setError(true);
       } finally {
         setBusy(false);
       }
     },
-    [client, setOpenTask, t, tasks, teamId]
+    [client, dropDraft, setOpenTask, t, tasks, teamId]
   );
 
   /** The board's quick-add: a title in, a task out, focus kept for the next. */
   const [quickTitle, setQuickTitle] = useState('');
   const quickAddInput = useRef<HTMLInputElement>(null);
+  const canAdd = can('edit');
+  /* Lost while the line is on screen: it stays, with what was typed, and only cannot add. */
+  const couldAdd = useRef(false);
+  if (canAdd) couldAdd.current = true;
+  const addLost = couldAdd.current && !canAdd;
   const quickAdd = useCallback(async () => {
     const title = quickTitle.trim();
-    if (!title) return;
+    if (!title || !canAdd) return;
     setBusy(true);
     setError(false);
     try {
@@ -354,7 +496,7 @@ export function TaskSpace({
     } finally {
       setBusy(false);
     }
-  }, [quickTitle, tasks]);
+  }, [canAdd, quickTitle, tasks]);
 
   /**
    * Closing the editor. A draft nobody gave anything to is removed rather than
@@ -365,18 +507,39 @@ export function TaskSpace({
       setOpenTask(null);
       const pending = draft.current;
       draft.current = null;
-      if (!pending || pending.id !== task.id || pending.touched) return;
-      try {
-        await client.deleteTask({ teamId, taskId: task.id });
-        await tasks.refetch();
-      } catch {
-        // Leaving the empty draft visible is better than a message about a
-        // task the person never meant to make.
-        await tasks.refetch();
-      }
+      if (pending?.id === task.id) await dropDraft(pending);
     },
-    [client, setOpenTask, tasks, teamId]
+    [dropDraft, setOpenTask]
   );
+
+  /**
+   * Beside the board another task is opened over the one that is open, which then closes the same
+   * way: what was typed is written as it leaves, and a draft with nothing in it goes.
+   */
+  const openFromBoard = (task: TeamTaskSummary) => {
+    const left = draft.current;
+    // A window over the board closes first, and takes its draft with it.
+    if (!import.meta.env.VITE_SIDE_PANEL || !left || left.id === task.id) {
+      setOpenTask(task);
+      return;
+    }
+    draft.current = null;
+    setOpenTask(task);
+    void dropDraft(left);
+  };
+
+  /** Pressed long after the editor that offers it is gone, so it asks for the board as it is then. */
+  const reopen = useRef(openFromBoard);
+  const [opening, setOpening] = useState(0);
+  reopen.current = task => {
+    openFromBoard(task);
+    // Open again already, it is opened anew: what was held for it is read as it opens.
+    setOpening(count => count + 1);
+    // From another section the board cannot move the address itself: this is a trip back to it.
+    const route = buildTeamRoute({ spaceId: teamId, section: 'tasks', query: { taskId: task.id } });
+    const at = parseTeamRoute(currentRoute());
+    if (controlled && !(at?.kind === 'space' && at.section === 'tasks')) navigateTo(route);
+  };
 
   /**
    * A selection sent here from Files, Creatives or a landing: the task is made
@@ -432,8 +595,9 @@ export function TaskSpace({
   /** One task's menu, from the same list the bar uses. */
   const cardActions = useCallback(
     (task: TeamTaskSummary): TaskActionHandlers => ({
-      patch: patch => void tasks.update(task, patch, { checkVersion: false }),
+      patch: patch => void updateFromBoard(task, patch),
       tag: label => {
+        touched(task.id);
         const input = { teamId, taskId: task.id, labelId: label.id };
         void (
           task.labels.some(item => item.id === label.id)
@@ -461,7 +625,7 @@ export function TaskSpace({
       // does not come back, so the question names what goes with it.
       remove: () => setConfirmingDelete([task])
     }),
-    [client, push, t, tasks, teamId]
+    [client, push, t, tasks, teamId, touched, updateFromBoard]
   );
 
   const bulk: TaskActionHandlers = useMemo(
@@ -469,7 +633,7 @@ export function TaskSpace({
       patch: patch => {
         void (async () => {
           try {
-            for (const task of selected) await tasks.update(task, patch, { checkVersion: false });
+            for (const task of selected) await updateFromBoard(task, patch);
             push({ tone: 'success', text: t('teamTaskBulkDone', { count: selected.length }) });
           } catch (cause) {
             push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
@@ -481,6 +645,7 @@ export function TaskSpace({
           try {
             for (const task of selected) {
               if (task.labels.some(item => item.id === label.id)) continue;
+              touched(task.id);
               const next = await client.attachTaskLabel({
                 teamId,
                 taskId: task.id,
@@ -506,13 +671,20 @@ export function TaskSpace({
        */
       remove: () => setConfirmingDelete(selected)
     }),
-    [client, push, selected, t, tasks, teamId]
+    [client, push, selected, t, tasks, teamId, touched, updateFromBoard]
   );
 
+  const openId = openTask?.id;
   const removeConfirmed = useCallback(async () => {
     const removed = [...confirmingDelete];
     try {
-      for (const task of removed) await client.deleteTask({ teamId, taskId: task.id });
+      for (const task of removed) {
+        await client.deleteTask({ teamId, taskId: task.id });
+        // Beside its board the open task can be deleted from its own card.
+        if (task.id !== openId) continue;
+        draft.current = null;
+        setOpenTask(null);
+      }
       setSelectedIds(current => {
         const ids = new Set(current);
         for (const task of removed) ids.delete(task.id);
@@ -525,7 +697,7 @@ export function TaskSpace({
     } finally {
       setConfirmingDelete([]);
     }
-  }, [client, confirmingDelete, push, t, tasks, teamId]);
+  }, [client, confirmingDelete, openId, push, setOpenTask, t, tasks, teamId]);
 
   const bulkItems = useTaskActions({
     tasks: selected,
@@ -557,6 +729,125 @@ export function TaskSpace({
   const toggleAll = () =>
     setExpandedIds(allExpanded ? new Set() : new Set(tasks.tasks.map(task => task.id)));
 
+  const board = (
+    <>
+      {/* The shape of the board that is coming — cards, not rows — so the cards
+          do not push the filters when they land, with the sentence still there,
+          because a shimmer alone is indistinguishable from a stuck screen. */}
+      <Reveal
+        busy={tasks.loading && tasks.tasks.length === 0}
+        placeholder={
+          <LabeledSkeleton
+            label="teamTasksLoadingList"
+            rows={6}
+            shape={view === 'list' ? 'row' : 'tile'}
+            className={view === 'list' ? 'team-task-list' : 'team-task-grid'}
+          />
+        }
+      >
+        <div
+          className={view === 'list' ? 'team-task-list' : 'team-task-grid'}
+          data-status-filter={tasks.statusFilter}
+        >
+          {tasks.tasks.map(task => {
+            const shared = {
+              task,
+              canEdit: can('edit'),
+              onDuplicate:
+                can('edit') && client.copyTasks
+                  ? () => taskClipboard.duplicate([task.id])
+                  : undefined,
+              duplicating: taskClipboard.copying,
+              onOpen: () => openFromBoard(task),
+              onUpdate: (patch: TeamTaskPatch) => updateFromBoard(task, patch),
+              members,
+              labels: labels.labels,
+              actions: can('edit') ? cardActions(task) : undefined,
+              selected: can('edit') ? selectedIds.has(task.id) : undefined,
+              onSelectedChange: can('edit')
+                ? (next: boolean, modifiers?: { shiftKey: boolean }) =>
+                    listSelection.select(task.id, next, modifiers?.shiftKey)
+                : undefined
+            };
+            return view === 'list' ? (
+              <TaskRow key={task.id} {...shared} />
+            ) : (
+              <TaskCard
+                key={task.id}
+                {...shared}
+                showProgress={progressShown}
+                expanded={expandedIds.has(task.id)}
+                onExpandedChange={next =>
+                  setExpandedIds(current => {
+                    const ids = new Set(current);
+                    if (next) ids.add(task.id);
+                    else ids.delete(task.id);
+                    return ids;
+                  })
+                }
+              />
+            );
+          })}
+        </div>
+      </Reveal>
+      {tasks.hasMore && (
+        <Button
+          type="button"
+          variant="secondary"
+          loading={tasks.loadingMore}
+          onClick={() => void tasks.loadMore()}
+        >
+          {t('teamTasksLoadMore')}
+        </Button>
+      )}
+    </>
+  );
+  const editor = openTask && (
+    <TaskEditor
+      key={`${openTask.id}:${opening}`}
+      teamId={teamId}
+      task={openTask}
+      members={members}
+      canEdit={can('edit')}
+      client={client}
+      labels={labels.labels}
+      onClose={() => void closeEditor(openTask)}
+      onEdit={() => touched(openTask.id)}
+      onReopen={() => reopen.current(openTask)}
+      onChanged={() => {
+        touched(openTask.id);
+        void tasks.refetch();
+      }}
+      onTagsChange={agents => {
+        touched(openTask.id);
+        tasks.setTaskAgents(openTask.id, agents);
+        setAccountsVersion(version => version + 1);
+      }}
+      onLabelsChange={next => {
+        touched(openTask.id);
+        tasks.setTaskLabels(openTask.id, next);
+        // The counts in settings follow the same tag write.
+        void labels.refetch();
+      }}
+      onLabelCreated={() => void labels.refetch()}
+      onDelete={
+        can('edit')
+          ? async task => {
+              try {
+                await client.deleteTask({ teamId, taskId: task.id });
+                draft.current = null;
+                setOpenTask(null);
+                await tasks.refetch();
+                push({ tone: 'success', text: t('teamToastTaskDeleted') });
+              } catch (cause) {
+                push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+              }
+            }
+          : undefined
+      }
+    />
+  );
+
   return (
     <section
       className="team-panel team-task-space"
@@ -570,7 +861,7 @@ export function TaskSpace({
             can be typed straight away. The button opens the editor for a task
             with more to say. Hidden while the empty state below carries the
             same invitation — two primaries for one act is one too many. */}
-        {can('edit') && !boardEmpty && (
+        {((canAdd && !boardEmpty) || (addLost && (!boardEmpty || quickTitle !== ''))) && (
           <form
             className="team-task-quick-add"
             onSubmit={event => {
@@ -590,6 +881,7 @@ export function TaskSpace({
               type={quickTitle.trim() ? 'submit' : 'button'}
               variant="primary"
               loading={busy}
+              disabled={!canAdd}
               onClick={quickTitle.trim() ? undefined : () => void startTask()}
             >
               {/* One short word either way: with a name it adds, without one it
@@ -599,6 +891,9 @@ export function TaskSpace({
           </form>
         )}
       </div>
+      <Collapse open={addLost}>
+        <PermissionState message={t('teamTaskQuickAddNoRight')} />
+      </Collapse>
       <TaskFilterBar
         query={tasks.query}
         onQueryChange={tasks.setQuery}
@@ -613,6 +908,18 @@ export function TaskSpace({
         accounts={accounts}
         scope={scope}
         onScopeChange={next => crossfadeLayout(() => setScope(next), true)}
+        assignee={tasks.assignee}
+        onAssigneeChange={next => {
+          trackTaskPersonFilter(next.kind);
+          crossfadeLayout(() => tasks.setAssignee(next), true);
+        }}
+        members={members}
+        myId={tasks.myId}
+        view={view}
+        onViewChange={next => {
+          if (next !== view) trackTaskViewChanged(next);
+          setView(next);
+        }}
         labels={labels.labels}
         labelIds={tasks.labelIds}
         onLabelIdsChange={next => crossfadeLayout(() => tasks.setLabelIds(next), true)}
@@ -704,7 +1011,6 @@ export function TaskSpace({
       {!tasks.loading && !tasks.error && tasks.tasks.length === 0 && (
         <Empty
           title={t(filtered ? 'teamTasksEmptyFiltered' : 'teamTasksEmpty')}
-          description={filtered ? undefined : t('teamTasksEmptyBody')}
           action={
             !filtered &&
             can('edit') && (
@@ -727,109 +1033,35 @@ export function TaskSpace({
           onConfirm={() => void removeConfirmed()}
         />
       )}
-      {/* The shape of the board that is coming — cards, not rows — so the cards
-          do not push the filters when they land, with the sentence still there,
-          because a shimmer alone is indistinguishable from a stuck screen. */}
-      <Reveal
-        busy={tasks.loading && tasks.tasks.length === 0}
-        placeholder={
-          <LabeledSkeleton
-            label="teamTasksLoadingList"
-            rows={6}
-            shape="tile"
-            className="team-task-grid"
-          />
-        }
-      >
-        <div className="team-task-grid">
-          {tasks.tasks.map(task => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              canEdit={can('edit')}
-              showProgress={progressShown}
-              expanded={expandedIds.has(task.id)}
-              onExpandedChange={next =>
-                setExpandedIds(current => {
-                  const ids = new Set(current);
-                  if (next) ids.add(task.id);
-                  else ids.delete(task.id);
-                  return ids;
-                })
-              }
-              onDuplicate={
-                can('edit') && client.copyTasks
-                  ? () => taskClipboard.duplicate([task.id])
-                  : undefined
-              }
-              duplicating={taskClipboard.copying}
-              onOpen={() => setOpenTask(task)}
-              onUpdate={patch => tasks.update(task, patch, { checkVersion: false })}
-              members={members}
-              labels={labels.labels}
-              actions={can('edit') ? cardActions(task) : undefined}
-              selected={can('edit') ? selectedIds.has(task.id) : undefined}
-              onSelectedChange={
-                can('edit')
-                  ? (next, modifiers) => listSelection.select(task.id, next, modifiers?.shiftKey)
-                  : undefined
-              }
-            />
-          ))}
-        </div>
-      </Reveal>
-      {tasks.hasMore && (
-        <Button
-          type="button"
-          variant="secondary"
-          loading={tasks.loadingMore}
-          onClick={() => void tasks.loadMore()}
-        >
-          {t('teamTasksLoadMore')}
-        </Button>
-      )}
-
-      {openTask && (
-        <TaskEditor
-          teamId={teamId}
-          task={openTask}
-          members={members}
-          canEdit={can('edit')}
-          client={client}
-          labels={labels.labels}
-          onClose={() => void closeEditor(openTask)}
-          onChanged={() => {
-            if (draft.current) draft.current = { ...draft.current, touched: true };
-            void tasks.refetch();
-          }}
-          onTagsChange={agents => {
-            if (draft.current) draft.current = { ...draft.current, touched: true };
-            tasks.setTaskAgents(openTask.id, agents);
-            setAccountsVersion(version => version + 1);
-          }}
-          onLabelsChange={next => {
-            if (draft.current) draft.current = { ...draft.current, touched: true };
-            tasks.setTaskLabels(openTask.id, next);
-            // The counts in settings follow the same tag write.
-            void labels.refetch();
-          }}
-          onLabelCreated={() => void labels.refetch()}
-          onDelete={
-            can('edit')
-              ? async task => {
-                  try {
-                    await client.deleteTask({ teamId, taskId: task.id });
-                    draft.current = null;
-                    setOpenTask(null);
-                    await tasks.refetch();
-                    push({ tone: 'success', text: t('teamToastTaskDeleted') });
-                  } catch (cause) {
-                    push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-                  }
+      {import.meta.env.VITE_SIDE_PANEL ? (
+        <ListBesidePanel
+          section="tasks"
+          item="data-task-id"
+          tile={view === 'list' ? null : TASK_TILE}
+          usual={520}
+          panel={
+            openTask && editor
+              ? {
+                  id: openTask.id,
+                  label: t('teamTaskEditTitle'),
+                  title: t('teamTaskEditTitle'),
+                  onClose: () => void closeEditor(openTask),
+                  content: editor
                 }
-              : undefined
+              : null
           }
-        />
+          onStep={id => {
+            const next = tasks.tasks.find(task => task.id === id);
+            if (next) openFromBoard(next);
+          }}
+        >
+          {board}
+        </ListBesidePanel>
+      ) : (
+        <>
+          {board}
+          {editor}
+        </>
       )}
     </section>
   );

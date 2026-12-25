@@ -81,16 +81,36 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * 086: an explicit end kind of a request or a Launch over the settings a set freezes. `video` puts
+ * `endKind` in; `image` takes it out, over a space whose own settings say video; absent leaves the
+ * space's setting. The key exists only for `video`, so a picture end freezes (and digests) exactly
+ * as it always did.
+ */
+export function withRestitchTail<T extends TeamRestitchDefaults>(
+  settings: T,
+  tail: 'image' | 'video' | undefined
+): T {
+  if (tail === 'video') return { ...settings, endKind: 'video' };
+  if (tail === 'image' && settings.endKind !== undefined) {
+    const { endKind: _picture, ...rest } = settings;
+    void _picture;
+    return rest as T;
+  }
+  return settings;
+}
+
 /** The settings a new set freezes, or null when the member's cannot make a file. */
 export function spaceVariantSettings(
   raw: unknown,
-  duration: CatalogInitialVideoPlan['preferences']['restitchDuration']
+  duration: CatalogInitialVideoPlan['preferences']['restitchDuration'],
+  tail?: 'image' | 'video'
 ): TeamRestitchDefaults | null {
   const parsed = parseTeamRestitchDefaults(raw);
   if (!parsed.ok || !parsed.value.configured) return null;
   const merged = parseTeamRestitchDefaults({ ...(raw as object), ...(duration ?? {}) });
   if (!merged.ok || !merged.value.configured) return null;
-  return merged.value;
+  return withRestitchTail(merged.value, tail);
 }
 
 interface Progress {
@@ -175,8 +195,18 @@ export function spaceCatalogVideoAuthority(input: {
       const settings =
         input.frozenSettings ??
         spaceVariantSettings(
-          await rpc('service_space_catalog_variant_defaults', { p_team: teamId, p_actor: actorId }),
-          plan.preferences.restitchDuration
+          plan.preferences.restitchTail
+            ? await rpc('service_restitch_settings_for_end', {
+                p_team: teamId,
+                p_actor: actorId,
+                p_end: plan.preferences.restitchTail
+              })
+            : await rpc('service_space_catalog_variant_defaults', {
+                p_team: teamId,
+                p_actor: actorId
+              }),
+          plan.preferences.restitchDuration,
+          plan.preferences.restitchTail
         );
       const digest = settings ? await sha256Hex(JSON.stringify(settings)) : null;
       // A set admitted before keeps what it froze; a new one needs settings that make a file.

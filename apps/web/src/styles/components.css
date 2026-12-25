@@ -217,6 +217,17 @@
   gap: var(--space-3);
   text-align: start;
 }
+/* A phone has no room for both beside each other: the state goes under the name and the date. */
+@media (max-width: 640px) {
+  .quick-catalog-batch .ui-button-label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+  }
+  .quick-catalog-batch .quick-catalog-batch-state {
+    align-items: flex-start;
+  }
+}
 
 /* Launches use their own container-driven grid and reserve expansion space.
    Progress/status updates consume this space without moving neighbouring rows. */
@@ -224,6 +235,16 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--launch-card-min-width)), 1fr));
   grid-auto-rows: minmax(var(--launch-card-min-height), auto);
   align-items: stretch;
+}
+/* The body of «Replace inserts» is a picture of half the screen (--reinsert-frame-height, whose
+   stylesheet comes with the window), the name over it and the timeline under it. While its code is
+   on the way, the window already has that size and does not grow under the hand. */
+.catalog-reinsert-loading {
+  min-height: calc(50vh + var(--space-6) * 4 + var(--space-4));
+}
+/* A card on its way is a card's height: the row's, not a picture's. */
+.launch-grid > .ui-skeleton--tile {
+  aspect-ratio: auto;
 }
 /* The launch has one opening surface; only selection and actions stand apart. */
 .team-task-card.launch-card {
@@ -244,9 +265,12 @@
 .launch-card .team-task-card-menu {
   flex-shrink: 0;
 }
+/* The social–ad account chip is read whole and the offer's name gives way (owner, 2026-12-17):
+   the heading wraps to two lines and then clips, its title holding the rest. The cap is only for
+   an account that has no suffix and is named by a long name. */
 .launch-card .team-task-agent-chip {
-  min-width: 0;
-  max-width: 35%;
+  flex: none;
+  max-width: 60%;
 }
 .launch-card-account-label {
   overflow: hidden;
@@ -873,6 +897,20 @@
   flex: none;
   color: var(--color-text-muted);
 }
+.launch-change-review-edits {
+  display: grid;
+  gap: var(--space-3);
+}
+.launch-change-review-edits h4 {
+  margin: 0;
+  font-size: var(--text-label);
+}
+.launch-change-review-edits p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
 .launch-change-review-footer {
   display: flex;
   flex-wrap: wrap;
@@ -892,11 +930,33 @@
   gap: var(--space-2);
 }
 .launch-detail {
+  /* How narrow it is, is its own matter: a window on a phone and the side panel on a desk. */
+  container: launch / inline-size;
   box-sizing: border-box;
   min-width: 0;
 }
+/* The veil is its own layer (096): the window grows out of its card and folds back into it,
+   and the veil fades apart from the plate, which is seen from the first frame to the last. */
 .ui-overlay:has(> .team-launch-modal) {
+  background: none;
+}
+.ui-overlay:has(> .team-launch-modal)::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
   background: color-mix(in srgb, var(--color-overlay-backdrop), var(--color-neutral-bg) 55%);
+}
+/* The card whose window was closed last: where the eye comes back to (096). Inside the card's
+   edge — a card clips what it paints. */
+.launch-card[data-recent]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 var(--ring-offset-width) var(--color-accent);
+  pointer-events: none;
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
 }
 .launch-detail .ui-button {
   white-space: normal;
@@ -910,7 +970,7 @@
   background: transparent;
   outline: none;
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-result-warning {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -1053,7 +1113,12 @@
 .launch-editor-budget-currency {
   color: var(--color-text-muted);
 }
+/* The two kinds of a length stand beside the scale, and above it where the row is short. */
 .restitch-duration-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
   width: 100%;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
@@ -1063,6 +1128,8 @@
 }
 .duration-slider {
   position: relative;
+  flex: 1 1 16rem;
+  min-width: 0;
   padding-top: calc(var(--space-6) * 2);
 }
 .duration-slider-value {
@@ -1153,13 +1220,6 @@
   height: var(--space-2);
   background: var(--color-text-muted);
   content: '';
-}
-.duration-slider-mode {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: max-content;
-  /* Initial collision positioning must settle before paint, without a slide on every open. */
 }
 .launch-editor-fields-row {
   display: flex;
@@ -1329,7 +1389,7 @@
   padding-inline-start: var(--space-1);
   border-inline-start: 1px solid var(--color-neutral-border);
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-editor-source-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1867,6 +1927,10 @@
   gap: var(--space-1);
   min-width: 0;
 }
+/* One line of words beside a button stands level with it, not at its top edge. */
+.ui-alert-body:first-child {
+  align-self: center;
+}
 .ui-alert-title {
   font-weight: var(--weight-label);
 }
@@ -2159,7 +2223,9 @@
 .ui-select-popover {
   display: flex;
   flex-direction: column;
-  max-width: calc(100vw - var(--space-4));
+  /* The list is the control opened: its left edge, and never narrower than it. */
+  min-width: var(--trigger-width);
+  max-width: min(max(340px, var(--trigger-width)), calc(100vw - var(--space-4)));
   overflow: hidden;
   z-index: var(--layer-anchored);
   padding: var(--space-1);
@@ -2179,9 +2245,11 @@
 .ui-select-option {
   display: flex;
   align-items: center;
-  min-height: var(--control-height-md);
+  gap: var(--space-2);
+  /* A menu's row: the same height, sides and hover (owner, 2026-12-22). */
+  min-height: calc(var(--control-height-sm) + var(--space-1));
   line-height: var(--leading-body);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--color-neutral-text);
   font-size: var(--text-label);
@@ -2190,11 +2258,20 @@
 }
 .ui-select-option[data-focused='true'],
 .ui-select-option[data-hovered='true'] {
-  background: var(--color-neutral-surface-subtle);
+  background: var(--color-neutral-surface-muted);
 }
-.ui-select-option[data-selected='true'] {
-  background: var(--color-secondary-softer);
-  color: var(--color-secondary-text);
+.ui-select-option-label {
+  flex: 1;
+  min-width: 0;
+}
+/* Its place is kept in every row, so choosing another moves no words. */
+.ui-select-option-check {
+  flex: none;
+  color: var(--color-primary-text);
+  visibility: hidden;
+}
+.ui-select-option[data-selected='true'] .ui-select-option-check {
+  visibility: visible;
 }
 
 /* Search field. One box, one magnifier, one clear — the product had five. */
@@ -2207,16 +2284,22 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  padding: 0 0 0 var(--space-3);
   border: 1px solid var(--color-neutral-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-neutral-surface);
   color: var(--color-neutral-text-muted);
 }
+/* The library spaces the magnifier and the words on top of the box's own padding and gap,
+   which put them twice as far in as the box's edge asks for. */
+.ui-search-field-group > svg {
+  margin-inline-start: 0;
+}
 .ui-search-field-group input {
   flex: 1;
   min-width: 0;
   min-height: var(--control-height-md);
+  padding-inline: 0;
   border: 0;
   background: none;
   color: var(--color-neutral-text);
@@ -2243,6 +2326,16 @@
 .ui-search-field-group:focus-within,
 .ui-search-field-group[data-focus-within='true'] {
   background: var(--color-neutral-surface);
+}
+/* The × is a square the height of the box. Without `min-height: 0` the global 44px floor for
+   buttons stood it past the top and bottom edges. */
+.ui-search-field-group button {
+  width: auto;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
 }
 .ui-search-field[data-empty='true'] .ui-search-field-group button {
   visibility: hidden;
@@ -2342,6 +2435,10 @@
    means "the one action this surface exists for". */
 .ui-checkbox .ui-checkbox-mark::before {
   background: var(--color-secondary-solid);
+}
+/* Its tick is in the ink of that same accent: dark, on the light theme's dark violet. */
+.ui-checkbox .ui-checkbox-mark svg {
+  color: inherit;
 }
 .ui-checkbox[data-focus-visible='true'] .ui-checkbox-mark {
   outline: 2px solid var(--color-focus-ring);
@@ -2596,6 +2693,11 @@
 .ui-slider {
   width: 100%;
 }
+/* The library keeps a row and a gap for a label over the track. With no label they only push the
+   track under the middle of whatever row the slider stands in. */
+.ui-slider:has(> .ui-slider-track:first-child) {
+  display: block;
+}
 .ui-slider-track {
   height: 6px;
   border-radius: var(--radius-full);
@@ -2639,12 +2741,17 @@
 .ui-slider--gradient .ui-slider-fill {
   background: var(--gradient-progress);
 }
+/* The library draws its own knob inside the thumb, in the ink of its accent — a brown pill over
+   this product's round white one. The thumb here is the knob. */
+.ui-slider-thumb::after {
+  content: none;
+}
 .ui-slider-thumb {
   top: 50%;
   width: 16px;
   height: 16px;
   border-radius: var(--radius-full);
-  background: var(--color-neutral-surface);
+  background: var(--color-white);
   border: 1px solid var(--color-secondary-solid);
   box-shadow: var(--shadow-sm);
 }
@@ -2711,6 +2818,8 @@
 }
 .ui-skeleton {
   display: block;
+  /* Never wider than the place it holds, whatever its shape or its row asks for. */
+  max-width: 100%;
   border-radius: var(--radius-sm);
   /* One soft highlight on a still ground, travelling slowly across: the
      ground holds most of the width, so the bar never flashes as a whole. */
@@ -2735,6 +2844,10 @@
   height: 96px;
 }
 .ui-skeleton--tile {
+  /* The width comes from the column. Left to itself in a grid whose rows have a height of their
+     own, the tile took the row's height and made its width from it: wider than the column, over
+     its neighbour and out of the card (the launches, owner 2026-12-23). */
+  width: 100%;
   aspect-ratio: 16 / 10;
 }
 .ui-skeleton--circle {
@@ -2891,6 +3004,35 @@
   }
 }
 
+/* The ring: the part that is done as an arc, as tall as the line of text it stands in. */
+.ui-progress-ring {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: conic-gradient(
+    var(--ui-solid) calc(var(--ui-progress-ratio, 0) * 1turn),
+    color-mix(in srgb, currentcolor 25%, transparent) 0
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), var(--color-black) 0);
+}
+.ui-progress-ring--xs {
+  width: 12px;
+  height: 12px;
+}
+.ui-progress-ring--md {
+  width: 18px;
+  height: 18px;
+}
+.ui-progress-ring > .ui-progress-fill {
+  display: none;
+}
+.ui-progress-ring.is-indeterminate {
+  --ui-progress-ratio: 0.3;
+  animation: ui-spin var(--motion-spin) var(--ease-linear) infinite;
+}
+
 .ui-spinner {
   display: inline-block;
   width: 14px;
@@ -2962,6 +3104,8 @@
 .ui-tooltip.ui-hint {
   position: fixed;
   z-index: var(--layer-toast);
+  /* Its own width wherever it stands; a box this far right would be squeezed. */
+  width: max-content;
   max-width: min(var(--tooltip-width), calc(100vw - 32px));
   transform: translateX(-50%);
   text-align: center;
@@ -3008,6 +3152,20 @@
 .ui-overlay.is-closing > .ui-modal,
 .modal-backdrop.is-closing > .modal {
   animation: ui-surface-out var(--motion-base) var(--ease-fade) both;
+}
+/* A loading frame giving way to its window: that window already stands there, solid, so only the
+   frame's content fades, without a second veil and without shrinking away from the same title. A
+   skeleton in it is already on screen, and does not wait out its delay again. */
+.is-closing.is-handover {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+  animation: ui-fade-out var(--motion-base) var(--ease-fade) both;
+}
+.ui-overlay.is-handover > .ui-modal,
+.modal-backdrop.is-handover > .modal,
+.is-handover .ui-route-skeleton {
+  animation: none;
 }
 .ui-popover.is-closing {
   pointer-events: none;
@@ -3195,6 +3353,17 @@
 }
 
 .ui-menu {
+  /* Edge shadows that appear only where there is more to scroll to (090): the two `local`
+     layers cover the `scroll` ones at the ends, so a menu that fits shows no shadow at all. */
+  background:
+    linear-gradient(var(--color-neutral-surface-raised) 30%, transparent) top / 100% var(--space-4)
+      no-repeat local,
+    linear-gradient(transparent, var(--color-neutral-surface-raised) 70%) bottom / 100%
+      var(--space-4) no-repeat local,
+    linear-gradient(var(--color-neutral-border-strong), transparent) top / 100% var(--space-2)
+      no-repeat scroll,
+    linear-gradient(transparent, var(--color-neutral-border-strong)) bottom / 100% var(--space-2)
+      no-repeat scroll;
   padding: var(--space-1);
   /* A menu is read down, not across: past this the eye has to travel to
      find the next item, and an explanatory line becomes a paragraph. */
@@ -3262,6 +3431,24 @@
 .ui-menu-trailing {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
+}
+/* The key that does the row's action without the menu (090): quiet, and pushed right. */
+.ui-menu-shortcut {
+  margin-inline-start: var(--space-3);
+  white-space: nowrap;
+}
+.ui-menu-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-neutral-text-muted);
+}
+.ui-menu-chevron svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+/* An open submenu keeps its row marked, so the eye can follow where it came from. */
+.ui-menu-item[data-open] {
+  background: var(--color-neutral-surface-muted);
 }
 /* Locked (077): waiting on something the reader can supply. Quieter than a command, not
    dimmed like a disabled one — it still answers a press, and its reason is not a warning. */
@@ -3412,6 +3599,12 @@
   background: var(--color-neutral-surface-muted);
   font-size: var(--text-micro);
 }
+/* Work that is going on is a sign of its own, not a number on a plate. */
+.ui-tab-badge:has(> :is(.ui-progress-ring, .ui-spinner)) {
+  display: inline-flex;
+  padding: 0;
+  background: none;
+}
 
 .ui-breadcrumb {
   display: flex;
@@ -3451,6 +3644,11 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--color-secondary-text);
+}
+/* A link that is only an icon is pressed, and looks, like the icon buttons beside it. */
+.ui-link.ui-icon-button {
+  display: inline-grid;
+  color: var(--ui-text);
 }
 .ui-link--standalone {
   min-height: var(--control-height-md);
@@ -4200,6 +4398,8 @@
 }
 .ui-toast .ui-toast-text {
   color: inherit;
+  /* A file's name has no place to break at, and pushed the toast past the screen's edge. */
+  overflow-wrap: anywhere;
 }
 /* Two lines of work in one toast (owner, 2026-12-04): cutting the stitching and sending the
    files. Each keeps its role's colour while it moves — the product's honey flow would turn
@@ -4640,41 +4840,6 @@
   font-weight: var(--weight-label);
   border-top: var(--space-px) solid var(--color-neutral-border);
 }
-.team-accounts-table.finance-daily-table {
-  --team-agent-columns: var(--team-agent-rail) var(--team-agent-id-width)
-    repeat(3, minmax(var(--finance-date-column-width), 1fr)) var(--finance-row-actions-width);
-}
-.finance-daily-header {
-  position: sticky;
-  top: calc(var(--topbar-h, 62px) + var(--team-accounts-sticky-height, 0px));
-  z-index: var(--layer-sticky);
-  background: var(--color-surface);
-}
-.finance-daily-header .finance-daily-columns {
-  position: static;
-}
-.finance-daily-table .team-agent-row.finance-daily-row {
-  display: grid;
-  grid-template-columns: var(--team-agent-columns);
-  grid-template-areas: none;
-  background: none;
-}
-.finance-daily-table .finance-daily-actions,
-.finance-daily-table .team-agent-copy {
-  opacity: 0;
-}
-.finance-daily-table .team-agent-row:hover .finance-daily-actions,
-.finance-daily-table .team-agent-row:focus-within .finance-daily-actions,
-.finance-daily-table .team-agent-row:hover .team-agent-copy,
-.finance-daily-table .team-agent-row:focus-within .team-agent-copy {
-  opacity: 1;
-}
-@media (hover: none) {
-  .finance-daily-table .finance-daily-actions,
-  .finance-daily-table .team-agent-copy {
-    opacity: 1;
-  }
-}
 .finance-daily-fields {
   display: contents;
 }
@@ -4698,27 +4863,7 @@
   background: var(--color-success-soft);
   border-color: var(--color-success-border);
 }
-.finance-daily-table .ui-field-label {
-  display: none;
-}
-.finance-daily-table .team-agent-id,
-.finance-daily-table .finance-daily-actions {
-  grid-area: auto;
-}
 @media (max-width: 1024px) {
-  .finance-daily-table .finance-daily-columns {
-    display: none;
-  }
-  .finance-daily-table .team-agent-row.finance-daily-row {
-    grid-template-columns: var(--team-agent-rail) minmax(0, 1fr) auto;
-    grid-template-areas: 'rail id actions' 'rail fields fields';
-  }
-  .finance-daily-table .team-agent-id {
-    grid-area: id;
-  }
-  .finance-daily-table .finance-daily-actions {
-    grid-area: actions;
-  }
   .finance-daily-fields {
     grid-area: fields;
     display: flex;
@@ -4728,9 +4873,6 @@
   }
   .finance-cell {
     flex: 1 1 var(--finance-date-column-width);
-  }
-  .finance-daily-table .ui-field-label {
-    display: flex;
   }
 }
 
@@ -5217,21 +5359,27 @@
 .catalog-manager-dialog .ui-button[data-setting-save='true'] {
   opacity: 1;
 }
-.catalog-recent-count {
-  display: inline-block;
-  min-width: 4ch;
-  text-align: start;
+/* The undo strip lies over the foot of the list instead of reserving a band under it (091): the
+   list does not jump when an undo appears, and with nothing to undo there is no empty bar — it
+   had taken the list its tenth row. */
+.catalog-manager-dialog {
+  position: relative;
 }
 .catalog-manager-dialog > .catalog-undo-notice {
-  flex: 0 0 var(--control-height-xl);
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 2;
   height: var(--control-height-xl);
   min-height: var(--control-height-xl);
   overflow: hidden;
+  background: var(--color-surface);
 }
-/* Nothing to undo: the slot keeps its place (the list does not jump when an undo appears) but
-   draws no rule — an empty bar with a border read as a footer with nothing in it (070, T056). */
-.catalog-manager-dialog > .catalog-undo-notice:empty {
-  border-top-color: transparent;
+/* While the strip is up it covers the foot of the list: the list scrolls past it, so the last row
+   and its buttons can still be reached. */
+.catalog-manager-dialog:has(> .catalog-undo-notice) > .team-updater-list {
+  padding-block-end: var(--control-height-xl);
+  scroll-padding-block-end: var(--control-height-xl);
 }
 /* Re-stitching off in the space (2026-11-25): the warning over the list keeps the toolbar's
    inset instead of running into the dialog's edges; the row's own note sits under the name. */
@@ -5335,7 +5483,7 @@
 .launch-account-browser .team-task-picker-item-copy small.text-warning-text {
   color: var(--color-warning-text);
 }
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-editor-budget-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, max-content));
@@ -5487,6 +5635,11 @@
 .modal-search .team-task-picker-path[data-search-active='true'] {
   display: none;
 }
+/* The list that is giving way covers the one under it until it has faded (lib/auto-crossfade.ts),
+   and the path leaves with it (styles.css, `.is-leaving`). */
+.modal-search-results[data-auto-ghost] {
+  background: var(--color-surface);
+}
 @media (max-height: 480px) {
   .modal.modal-search {
     padding: var(--space-3);
@@ -5531,7 +5684,7 @@
 }
 
 /* On narrow screens, show the name instead of making a copy target a tiny scroll strip. */
-@media (max-width: 640px) {
+@container launch (max-width: 582px) {
   .launch-result-row .ui-button.launch-result-value {
     height: auto;
   }
@@ -5963,6 +6116,55 @@ a.task-launch-chip:hover {
   color: var(--color-neutral-text-muted);
 }
 
+/* A long address as a chip: domain and the start of the path, a mark to copy it (089). It is the
+   launch chip's own shape; only the glyphs differ. */
+.task-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 0;
+  font: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+/* A chip is a word in a line of text: as tall as the line, like the Soty chips beside it —
+   not the height every control with the role of a button is given. */
+.task-launch-chip.task-link-chip {
+  min-height: 0;
+}
+.task-link-chip:hover {
+  background-color: var(--color-secondary-soft);
+}
+.task-link-chip-icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+.task-link-chip-icon.is-done,
+.task-link-chip[data-copied] .task-link-chip-icon.is-copy {
+  display: none;
+}
+.task-link-chip[data-copied] .task-link-chip-icon.is-done {
+  display: block;
+}
+.task-link-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The editor's frame: it holds the copy button of the paragraph under the pointer, on top of
+   the field and out of its text flow. */
+.task-note-wrap {
+  position: relative;
+}
+.task-note-copy {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  z-index: 1;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+}
+
 /* «1–5» or «+N» beside the products toggle; its choice opens under it. */
 .catalog-grow-count-button {
   font-variant-numeric: tabular-nums;
@@ -5972,4 +6174,34 @@ a.task-launch-chip:hover {
   gap: var(--space-2);
   width: min(22rem, calc(100vw - var(--space-6)));
   padding: var(--space-3);
+}
+
+/* A file name cut in the middle, on one line (FileName). */
+.file-name {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* FileName builds these two names itself, so a search for them finds no use. `pre` keeps the space
+   on which a name was cut. */
+.file-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.file-name-tail {
+  flex: none;
+  white-space: pre;
+}
+/* A file, folder or project of this space as a chip (089): the launch chip's shape with the
+   kind's mark before the name. A thing that is gone keeps the mark and loses the name. */
+.task-thing-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  vertical-align: baseline;
+}
+.task-thing-chip .task-link-chip-label:empty {
+  display: none;
 }

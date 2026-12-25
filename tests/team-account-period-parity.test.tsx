@@ -30,6 +30,8 @@ vi.mock('../apps/web/src/team/accounts/analytics', () => ({
 }));
 afterEach(() => {
   cleanup();
+  // Each test is a fresh browser: the chosen day is remembered per space (092) and would leak.
+  window.localStorage.clear();
   vi.resetAllMocks();
 });
 const today = financeToday();

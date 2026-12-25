@@ -42,18 +42,22 @@ export function durableItemPending(item: DurableLaunchBatchItem): boolean {
 export const durableBatchPending = (batch: DurableLaunchBatch) =>
   batch.items.some(durableItemPending);
 
+/** The card has moved past what the batch knows of it: another run, or a later state or edit. */
+export function durableItemBehind(value: LaunchSummary, item: DurableLaunchBatchItem): boolean {
+  return Boolean(
+    (value.generation && value.generation.id !== item.generationId) ||
+    (!value.generation && value.version !== item.expectedVersion) ||
+    (value.generation &&
+      item.generation &&
+      BigInt(value.generation.stateVersion) > BigInt(item.generation.stateVersion))
+  );
+}
+
 export function durableCardValue<Summary extends LaunchSummary>(
   value: Summary,
   item?: DurableLaunchBatchItem
 ): Summary {
-  if (
-    !item?.generation ||
-    (value.generation && value.generation.id !== item.generationId) ||
-    (!value.generation && value.version !== item.expectedVersion) ||
-    (value.generation &&
-      BigInt(value.generation.stateVersion) > BigInt(item.generation.stateVersion))
-  )
-    return value;
+  if (!item?.generation || durableItemBehind(value, item)) return value;
   return { ...value, generation: item.generation, generationState: item.generation.state };
 }
 

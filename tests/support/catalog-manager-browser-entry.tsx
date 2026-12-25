@@ -124,7 +124,9 @@ function stateMatches(action: string, expected: unknown) {
     return Boolean(clear) === Boolean(query) && !document.querySelector('.team-updater-detail');
   }
   if (action === 'selection') {
-    const box = document.querySelector<HTMLElement>('.team-updater-select-all');
+    const box = document.querySelector<HTMLElement>(
+      '.catalog-compact-table thead .catalog-selection-check'
+    );
     const input = box?.querySelector<HTMLInputElement>('input[type=checkbox]');
     const checked = input
       ? input.checked

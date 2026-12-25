@@ -9,6 +9,7 @@ import {
   AUTH_SESSION_MUTATION_CODES,
   MACOS_STARTUP_CODES,
   PROFILE_SYNC_CODES,
+  AUTH_REFRESH_GUARD_CODES,
   WORKSPACE_READ_CODES
 } from '../../packages/shared/src/types.js';
 import { RECOVERY_REASONS } from '../../packages/shared/src/team/recovery.js';
@@ -110,6 +111,12 @@ export const COMPRESSOR_CODES: Readonly<Record<string, CodeSpec>> = {
     check:
       'Which container or codec the probe refused and whether the input filter should accept it.'
   },
+  UNSUPPORTED_CODEC: {
+    stage: 'input',
+    agent: [AGENT_QUEUE, 'apps/agent/src/ffmpeg/decoder-support.ts'],
+    check:
+      'Which codec the source has (sourceCodec) and whether the bundled FFmpeg carries a software decoder for it (AV1 needs libdav1d).'
+  },
   SOURCE_NOT_FOUND: {
     stage: 'input',
     agent: [AGENT_QUEUE],
@@ -194,6 +201,12 @@ export const ESTIMATE_CODES: Readonly<Record<string, CodeSpec>> = {
     stage: 'estimate',
     agent: [AGENT_ESTIMATE],
     check: 'Why fewer than half of the sample encodes produced output.'
+  },
+  UNSUPPORTED_CODEC: {
+    stage: 'estimate',
+    agent: [AGENT_ESTIMATE, 'apps/agent/src/ffmpeg/decoder-support.ts'],
+    check:
+      'Which codec the source has (sourceCodec) and whether the bundled FFmpeg carries a software decoder for it (AV1 needs libdav1d).'
   },
   ESTIMATE_IMAGE_DIMENSIONS_UNAVAILABLE: {
     stage: 'estimate',
@@ -513,6 +526,21 @@ export const STITCH_CODES: Readonly<Record<string, CodeSpec>> = {
     stage: 'stitch',
     agent: [AGENT_STITCH_BODY],
     check: 'The concat of the body head, middle and tail.'
+  },
+  STITCH_VIDEO_UNKNOWN: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_ROUTES],
+    check: 'Whether the chosen end video is still in the video library of this computer.'
+  },
+  STITCH_DURATION_INVALID: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_ROUTES, 'packages/shared/src/stitcher.ts'],
+    check: 'The range the page sent: two whole minutes from 1 to 60, in order.'
+  },
+  STITCH_VIDEO_UNAVAILABLE: {
+    stage: 'stitch',
+    agent: [AGENT_STITCH_PIPELINE],
+    check: 'Why neither an own video nor the shared pool could be used and no picture was left.'
   }
 };
 
@@ -556,6 +584,91 @@ export const LANDING_CODES: Readonly<Record<string, CodeSpec>> = {
   }
 };
 
+/** The landing editor (097): its page, and the local app that opens, saves and exports. */
+const LANDING_EDITOR_WEB = [
+  'apps/web/src/landing-editor/LandingEditor.tsx',
+  'apps/web/src/landing-editor/diagnostics.ts'
+];
+const AGENT_LANDING_EDITOR = 'apps/agent/src/landing-editor/landing.ts';
+const AGENT_LANDING_UNPACK = 'apps/agent/src/landing-editor/unpack.ts';
+const AGENT_LANDING_PROJECT = 'apps/agent/src/landing-editor/project.ts';
+const AGENT_LANDING_EXPORT = 'apps/agent/src/landing-editor/export.ts';
+const AGENT_LANDING_MEDIA = 'apps/agent/src/landing-editor/media.ts';
+const SHARED_LANDING_EDITOR = 'packages/shared/src/landing-editor/project.ts';
+
+export const LANDING_EDITOR_CODES: Readonly<Record<string, CodeSpec>> = {
+  LANDING_NOT_FOUND: {
+    stage: 'open',
+    agent: [AGENT_LANDING_PROJECT],
+    check: 'Whether the project or its source moved, or the local app restarted and lost it.'
+  },
+  LANDING_NO_HTML: {
+    stage: 'open',
+    agent: [AGENT_LANDING_EDITOR, 'apps/agent/src/landing-editor/parse.ts'],
+    check: 'Which page the search for an entry document expected and did not find.'
+  },
+  LANDING_UNSAFE_ARCHIVE: {
+    stage: 'open',
+    agent: [AGENT_LANDING_UNPACK],
+    check: 'Which entry of the archive the unpacking refused: outside the folder, or a link.'
+  },
+  LANDING_TOO_LARGE: {
+    stage: 'open',
+    agent: [AGENT_LANDING_UNPACK],
+    check: 'Which limit of size or number of files the landing passed.'
+  },
+  LANDING_UNREADABLE: {
+    stage: 'open',
+    agent: [AGENT_LANDING_UNPACK],
+    check: 'Whether the archive is damaged or the folder cannot be read.'
+  },
+  LANDING_PROJECT_VERSION: {
+    stage: 'open',
+    agent: [AGENT_LANDING_PROJECT, SHARED_LANDING_EDITOR],
+    check: 'Whether a newer version of the local app wrote the project.'
+  },
+  REVISION_CONFLICT: {
+    stage: 'save',
+    agent: [AGENT_LANDING_PROJECT, SHARED_LANDING_EDITOR, 'apps/web/src/landing-editor/saver.ts'],
+    check: 'Whether the same landing is open in two tabs; writes of one page go one by one.'
+  },
+  LANDING_STATE_INVALID: {
+    stage: 'save',
+    agent: [AGENT_LANDING_PROJECT, SHARED_LANDING_EDITOR, 'apps/web/src/landing-editor/saver.ts'],
+    check: 'Which field of the edits the shared validation refused.'
+  },
+  LANDING_MEDIA_TYPE: {
+    stage: 'upload',
+    agent: [AGENT_LANDING_MEDIA],
+    check: 'Whether a picture was put in the place of a video or the file is of an unknown kind.'
+  },
+  LANDING_MEDIA_FAILED: {
+    stage: 'upload',
+    agent: [AGENT_LANDING_MEDIA],
+    check: 'Whether FFmpeg could read the new file and write its preview.'
+  },
+  LANDING_EXPORT_FAILED: {
+    stage: 'package',
+    agent: [AGENT_LANDING_EXPORT],
+    check: 'Which language failed and on which step: writing pages, media or the archive.'
+  },
+  LANDING_EXPORT_RUNNING: {
+    stage: 'package',
+    agent: [AGENT_LANDING_EXPORT],
+    check: 'Whether an export of this project was still under way when another was asked for.'
+  },
+  LANDING_NO_SPACE: {
+    stage: 'package',
+    agent: [AGENT_LANDING_EXPORT],
+    check: 'How much room the disk had for the copy or the exported landing.'
+  },
+  LANDING_SAVE_FAILED: {
+    stage: 'save',
+    agent: [AGENT_LANDING_PROJECT],
+    check: 'Whether the project folder could be written to: its rights, its disk, another program.'
+  }
+};
+
 /* ---------------------------------------------------------------------------
  * journal:<category>:<code> — every record the agent writes
  * ------------------------------------------------------------------------- */
@@ -585,7 +698,18 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
   },
   'boot:started': {
     files: [AGENT_INDEX],
-    check: 'A boot record: compare with the failure time to see whether the local app restarted.'
+    check:
+      'A boot record: compare with the failure time to see whether the local app restarted. startReason=restart: the previous agent stopped by itself (crash, kill, exit 75) and the host brought it back; several in a row are a crash loop, paced by AgentRestart in the Windows host and the macOS launcher.'
+  },
+  'boot:login_item_changed': {
+    files: ['apps/agent/src/login-item/service.ts', AGENT_INDEX],
+    check:
+      'The person flipped «Запускати Soty під час входу» on the page: enabled is the choice, confirmed whether the host applied it within 6 s, status what the system says (blocked + task-manager = Task Manager → Startup apps; requires-approval = System Settings → Login Items). boot:started carries startReason (login, manual, update, install, restart or unknown) and loginItem for every run; the native side is LoginItem in the Windows host and the macOS launcher.'
+  },
+  'boot:work_resumed': {
+    files: ['apps/agent/src/queue/crash-resume.ts', AGENT_INDEX],
+    check:
+      'After a crash the queues went on by themselves: how many files of each tool, and how many refused to start (their rows wait for a manual start). A file that was running when the agent died twice is left interrupted on purpose.'
   },
   'boot:tools_probed': {
     files: [AGENT_INDEX, AGENT_FFMPEG_TOOLS],
@@ -664,6 +788,15 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     files: [AGENT_STITCH_PIPELINE, 'apps/agent/src/stitcher/audio-normalize.ts'],
     check:
       'The screens and the body disagreed about their sound before the join; disagreed names the fields (presence, codec, profile, rate, channels). applied=true: they were given one shape (sampleRate, channels) — body kept means only the screens had their silence cut again (screens counts them), encoded that the body sound was rebuilt as AAC-LC, silence that a body with no sound was given silence. applied=false with reason is the run that ends in STITCH_AUDIO_MISMATCH. Absent on a run whose parts agreed.'
+  },
+  'stitcher:restitch_tail': {
+    files: [
+      'apps/agent/src/team-bridge/restitch.ts',
+      'apps/agent/src/team-bridge/restitch-tail.ts',
+      'apps/agent/src/stitcher/tail-video.ts'
+    ],
+    check:
+      'Only for a space or catalog that chose a video tail. tailKind video: the tail is cut from a video (tailSource space or global; tailPrepareMs the time to fit it, tailFitCacheHit true when an earlier variation had already fitted it; tailFitSource cache, copy (19.12: a ready copy of the shared video for the body shape was downloaded instead of encoding) or encoded). tailKind image with tailSource fallback: no candidate worked and the picture was made; tailFailures lists the closed codes in order (TAIL_VIDEO_UNDECODABLE is remembered on this computer and skipped afterwards, TAIL_VIDEO_REFUSED is a skip of such a file, the rest are network or grant failures).'
   },
   'stitcher:result_body_first': {
     files: [AGENT_STITCH_PIPELINE],
@@ -1279,6 +1412,14 @@ function build(): Record<string, CodeLocation> {
     check:
       'A confirmed file-specific image failure was persisted for the next random draw. Correlate the operation and material; network and disk failures do not blacklist candidates. Repaired versions and changed settings can be checked again.'
   };
+  map['journal:team:space_derivative'] = {
+    files: [
+      'apps/agent/src/team-bridge/r2-derivatives.ts',
+      'apps/web/src/widget/ActivityWidget.tsx'
+    ],
+    check:
+      'One background preview or sprite of a space finished; outcome is ready, unsupported, failed or error, remaining is what the space still has to make. A long run of failed with the same remaining is a preview that never gets made.'
+  };
   map['journal:team:screen_fetch_failed'] = {
     files: [
       'apps/agent/src/team-bridge/screen-cache.ts',
@@ -1286,6 +1427,16 @@ function build(): Record<string, CodeLocation> {
     ],
     check:
       'Read the closed transfer, checksum or cache-write reason. Historical missing reasons remain unknown; verify the native failure receipt and catalog retry before claiming recovery.'
+  };
+  map['journal:team:inserts_encode'] = {
+    files: ['apps/agent/src/inserts/render.ts', 'apps/agent/src/inserts/delegate.ts'],
+    check:
+      'One started and one terminal record per encoder attempt, correlated by operationId and attempt. Stage fallback means the VideoToolbox pass failed with encoder_unavailable or ffmpeg_exit and libx264 ran next as attempt 2; failed carries the closed reason (spawn_failed, stalled, interrupted, file_error, encoder_unavailable, ffmpeg_exit). A started record with no terminal after it is an unknown outcome, not a failure.'
+  };
+  map['journal:team:reinsert_scan'] = {
+    files: ['apps/agent/src/reinsert/scan.ts', 'apps/web/src/inserts/useFinding.ts'],
+    check:
+      'One started record and one terminal record per search for inserts in a finished video. Stage asking means the page was handed frames to label and carries how many; done carries how many places were found, how many of them are doubtful and how long it took; failed carries the closed code (REINSERT_ASK_TIMEOUT is a page that never answered, not a broken video). A started record with no terminal after it is an unknown outcome, not a failure.'
   };
   map['team:process:LEASE_EXPIRED'] = {
     files: [
@@ -1300,6 +1451,7 @@ function build(): Record<string, CodeLocation> {
   fromCodes('transcription', TRANSCRIPTION_CODES, TRANSCRIPTION_WEB, map);
   fromCodes('stitcher', STITCH_CODES, STITCH_WEB, map);
   fromCodes('landing-optimizer', LANDING_CODES, LANDING_WEB, map);
+  fromCodes('landing-editor', LANDING_EDITOR_CODES, LANDING_EDITOR_WEB, map);
 
   // Tool and stage fallbacks: an `unknown` code, or a web-side code outside the lists.
   const toolFallback: Array<[string, string[], string]> = [
@@ -1342,6 +1494,11 @@ function build(): Record<string, CodeLocation> {
       'landing-optimizer',
       [AGENT_LANDING, ...LANDING_WEB],
       'The landing optimizer failure branch: which error left it without a code.'
+    ],
+    [
+      'landing-editor',
+      [AGENT_LANDING_EDITOR, ...LANDING_EDITOR_WEB],
+      'The step of the landing editor named by the stage: which error left it without a code.'
     ],
     [
       'landing-preview',
@@ -1435,9 +1592,26 @@ function build(): Record<string, CodeLocation> {
       'Whether loading the launch detail session failed, was cancelled, or reached the committed detail session; correlate the detail-session attempt before retrying.'
   };
 
+  map['launches:generate:AUTH_REQUIRED'] = {
+    files: [
+      'apps/web/src/api/launches.ts',
+      'apps/web/src/api/team.ts',
+      'apps/web/src/lib/supabase.ts',
+      'supabase/functions/drive-ops/index.ts',
+      'supabase/functions/_shared/auth.ts'
+    ],
+    check:
+      'Correlate the generate flow with its admission receipt. The browser can refresh once after an explicit 401 and replay its original request only within the same session. A final auth refusal does not identify the upstream auth cause.'
+  };
+
   // `investigate`'s stale-agent hypothesis: the user runs an older local app than others do.
   map['agent:stale_version'] = {
-    files: ['apps/web/src/components/ReleaseUpdateNotice.tsx', WEB_AGENT_CONTEXT, AGENT_QUEUE],
+    files: [
+      'apps/web/src/components/ReleaseUpdateNotice.tsx',
+      'apps/web/src/updates/UpdateEngine.tsx',
+      WEB_AGENT_CONTEXT,
+      AGENT_QUEUE
+    ],
     check: 'Whether the update prompt was shown and why the local app was not updated.'
   };
 
@@ -1448,6 +1622,8 @@ function build(): Record<string, CodeLocation> {
         'apps/agent/src/update/coordinator.ts',
         'packaging/NativeUpdates/Coordinator.swift',
         'apps/web/src/components/NativeAppUpdateNotice.tsx',
+        'apps/web/src/updates/native-update-reason.ts',
+        'apps/web/src/updates/UpdateEngine.tsx',
         WEB_FORWARDER
       ],
       check:
@@ -1989,6 +2165,15 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
       }
     ])
   ),
+  // 094: the knowledge guide's own error boundary; the page under it stays.
+  'knowledge:render:render_failed': {
+    files: [
+      'apps/web/src/knowledge/KnowledgeBoundary.tsx',
+      'apps/web/src/knowledge/KnowledgeRoot.tsx'
+    ],
+    check:
+      'The pins, the popover or the atlas threw while rendering; the boundary drew nothing. Reproduce with the same place and address; the console holds the stack.'
+  },
   // 063: transcript translation through Claude. The server row and the ledger are authoritative.
   ...Object.fromEntries(
     (
@@ -2154,6 +2339,20 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
     ])
   ),
   ...Object.fromEntries(
+    AUTH_REFRESH_GUARD_CODES.map(code => [
+      `auth:library:${code}`,
+      {
+        files: [
+          'apps/web/src/auth/refresh-guard.ts',
+          'apps/web/src/lib/supabase.ts',
+          'packages/shared/src/types.ts'
+        ],
+        check:
+          'A page woke and tried to renew the session with a credential another page of the origin had already replaced; the renewal was withheld and the stored session handed back. The session survives. Frequent repeats mean pages wake with stale storage; without the guard the server would revoke the session for every page.'
+      }
+    ])
+  ),
+  ...Object.fromEntries(
     PROFILE_SYNC_CODES.map(code => [
       `auth:library:${code}`,
       {
@@ -2246,7 +2445,7 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
       'supabase/functions/team-recovery/handler.ts'
     ],
     check:
-      'Inspect the correlated request, installed restitch_contract_version and closed error_code alongside the persisted checkpoint. A proven pre-lease executor refusal closes only its no-job receipt; lost bookkeeping or unknown Drive outcomes remain fenced. Older producers may omit the cause, which remains unknown.'
+      'Inspect the correlated request, installed restitch_contract_version and closed error_code alongside the persisted checkpoint. A proven pre-lease executor refusal closes only its no-job receipt; lost bookkeeping or unknown Drive outcomes remain fenced. Older producers may omit the cause, which remains unknown. Rate-limited waiting and resumed stages name the refused action in reason; a probe report itself can succeed after a different request failed. Explicit retry acceptance is scheduling evidence, not delivery.'
   },
   'tariff:recovery:execution_reserved': {
     files: [

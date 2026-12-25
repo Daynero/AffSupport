@@ -31,10 +31,16 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'catalog-sync.test.ts': 'a staggered delay that is the ordering assertion',
   'catalog-video-r2-permit.test.ts':
     'readbacks that hold the lane for a while — one at a time, in arrival order, is the assertion',
+  'entitlement.test.ts':
+    'the first re-read has to pass before asserting that nobody was signed back in',
+  'explorer-companion-paging.test.tsx':
+    'the assertion is that no further page is asked for: there is nothing to wait for, only time to give',
   'launch-recovery.test.ts':
     'an execution that takes time, so that the peak of generations run at once is the assertion',
   'quick-catalog-admission.test.ts':
     'a claim that takes time, so that two lanes overlapping within the product budget is the assertion',
+  'recovery-many-spaces.test.ts':
+    'a credential store and a server that take time, on the fake clock, are the scenario',
   'restitch-multi-variation-reuse.test.ts':
     'a stub tool that holds two variations in the body build at once to prove they share one',
   'restitch-outage-converge.test.ts': 'fake-clock outage windows that are the scenario under test',
@@ -65,6 +71,22 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'team-task-accounts.test.tsx':
     'a delay before asserting a late server copy did not overwrite typing',
   'team-indexing-refresh.test.tsx': 'a delay before asserting a listing did not poll on its own',
+  'studio.test.tsx':
+    'two saves a few milliseconds apart for the newest-first order, and a delay before asserting that opening the studio asked the app for nothing',
+  'inserts-state.test.tsx':
+    'the save waits for the last change, so the delay is the assertion: nothing written before it, or by a drag, or by a tab left behind',
+  'montage-player.test.ts': 'a zero-delay macrotask yield for the players’ own promises',
+  'reinsert-render.test.ts':
+    'an encoder that has not taken the last picture: the settle proves the reader is left unread meanwhile',
+  'compressor-over-link.test.tsx':
+    'a zero-delay macrotask yield: the refused request settles before Soty is said to be back',
+  'over-link.test.ts': 'fake-clock work that outlasts the wait before it fails, every time',
+  'reinsert-finding.test.tsx':
+    'a zero-delay macrotask yield before asserting that a break did not end the search',
+  'stitcher-page.test.tsx':
+    'a zero-delay macrotask yield: the refused drop settles before Soty is said to be back',
+  'transcription-page.test.tsx':
+    'a zero-delay macrotask yield: the refused upload settles before Soty is said to be back',
   'team-explorer-search.test.tsx':
     'a delay before asserting one letter started no search, and typing at a person’s pace',
   'transcription-media.manual.test.ts': 'a manual test that drives a real recording',
@@ -84,13 +106,19 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
     'a delay before asserting a notice left to another tab, or to an update, repaired nothing',
   'drive-space-moved-banner.test.tsx':
     'a zero-delay yield before asserting a failed read drew no banner — absence cannot be polled for',
+  'delete-window-failed.test.tsx':
+    'a delay before asserting the page did not reload over a closed window — absence cannot be polled for',
   'poster-frames-r2-drain.test.tsx':
     'a delay before asserting a hidden tab claimed no further poster frame',
   'storage-meter-panel.test.tsx': 'a delay before asserting a Drive space read no storage summary',
   'release-runner-flow-early.test.ts':
     'a fake early lane and a fake step that take time — their overlap, and the stop at a step boundary, are the assertions',
   'release-runner-windows-early.test.ts':
-    'a stub packaging tool that takes time between the sub-steps it announces'
+    'a stub packaging tool that takes time between the sub-steps it announces',
+  'workspace-shell.test.tsx':
+    'a wait past the 1.2 s a section gets to fill, before asserting the wait mark is still on the pressed tab — staying cannot be polled for',
+  'whats-new.test.tsx':
+    'two looks of the news before asserting the screen did not open by itself — absence cannot be polled for'
 };
 
 /**

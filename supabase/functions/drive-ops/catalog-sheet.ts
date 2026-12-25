@@ -61,7 +61,7 @@ export interface CatalogSheetIoDeps {
   driveFor(credentialId: string): Promise<SheetDrive>;
 }
 
-type Location =
+export type Location =
   | { backend: 'r2'; feedId: string; productCount: number; kind: 'video' | 'image' }
   | {
       backend: 'drive';
@@ -87,7 +87,7 @@ async function rpc(service: ServiceRpcClient, name: string, args: Record<string,
   return data;
 }
 
-function locationOf(value: unknown): Location {
+export function locationOf(value: unknown): Location {
   if (!isRecord(value)) throw new TeamFunctionError('INVALID_RESPONSE');
   const productCount = value.productCount;
   const kind = value.kind === 'image' ? 'image' : 'video';
@@ -129,7 +129,7 @@ async function takeSheetsRead(service: ServiceRpcClient, credentialId: string) {
 // ---------------------------------------------------------------------------------------------
 // R2 feed
 
-async function readFeed(
+export async function readFeed(
   store: CatalogFeedStore,
   feedId: string,
   count: number,
@@ -144,7 +144,7 @@ async function readFeed(
     PRODUCT_CATALOG_TEMPLATE.some((column, index) => rows[1]![index] !== column.key)
   )
     throw uncertain();
-  return { rows, marker: held.marker };
+  return { rows, marker: held.marker, etag: held.etag };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -251,7 +251,9 @@ export async function writeCatalogSheetCells(
       {
         feedId: location.feedId,
         rows: patched.map(row => row.map(value => ({ t: 'string' as const, v: value }))),
-        marker: current.marker
+        marker: current.marker,
+        // A publication written since the read above keeps its links: the retry reads them.
+        ...(current.etag ? { ifMatch: current.etag } : {})
       },
       signal
     );
@@ -287,6 +289,64 @@ export async function writeCatalogSheetCells(
   const { rows } = await readSheet(deps, drive, location, [...new Set(columns)]);
   if (!sheetCellsHold(rows, writes))
     throw new TeamFunctionError('DELIVERY_UNAVAILABLE', { retryable: true });
+}
+
+/** One cell of the feed, named by its template column key (`PRODUCT_CATALOG_TEMPLATE[].key`). */
+export interface FeedCell {
+  /** The product's position, from 0. */
+  row: number;
+  key: string;
+  value: string;
+}
+
+/**
+ * 091 wave 5: writes cells of an R2 feed addressed by template column key — any column, where
+ * `SheetCell` names only the editor's seven — the way the editor writes its own: read, the marker
+ * kept (the video publication's chain of markers), written, read back. A feed already holding
+ * every value is left alone. `onIssued` as in `writeCatalogSheetCells`.
+ */
+export async function writeCatalogFeedCells(
+  store: CatalogFeedStore,
+  location: { feedId: string; productCount: number },
+  cells: readonly FeedCell[],
+  signal: AbortSignal,
+  onIssued: () => void
+): Promise<{ written: boolean }> {
+  const columns = new Map(PRODUCT_CATALOG_TEMPLATE.map((column, index) => [column.key, index]));
+  if (
+    cells.some(
+      cell =>
+        !columns.has(cell.key) ||
+        !Number.isSafeInteger(cell.row) ||
+        cell.row < 0 ||
+        cell.row >= location.productCount
+    )
+  )
+    throw new TeamFunctionError('INVALID_INPUT');
+  const current = await readFeed(store, location.feedId, location.productCount, signal);
+  if (!current.marker) throw uncertain();
+  const hold = (rows: readonly (readonly string[])[]) =>
+    cells.every(cell => rows[cell.row + 2]![columns.get(cell.key)!] === cell.value);
+  if (hold(current.rows)) return { written: false };
+  const patched = current.rows.map(row => [...row]);
+  for (const cell of cells) patched[cell.row + 2]![columns.get(cell.key)!] = cell.value;
+  onIssued();
+  await writeCatalogFeed(
+    store,
+    {
+      feedId: location.feedId,
+      rows: patched.map(row => row.map(value => ({ t: 'string' as const, v: value }))),
+      marker: current.marker,
+      // Only over the feed just read: a round (or anyone) writing in between is 412 →
+      // DELIVERY_UNAVAILABLE, a retry that reads the new feed. No etag: as before, unconditional.
+      ...(current.etag ? { ifMatch: current.etag } : {})
+    },
+    signal
+  );
+  const after = await readFeed(store, location.feedId, location.productCount, signal);
+  if (after.marker !== current.marker || !hold(after.rows))
+    throw new TeamFunctionError('DELIVERY_UNAVAILABLE', { retryable: true });
+  return { written: true };
 }
 
 interface EditPlan {

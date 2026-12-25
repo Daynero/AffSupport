@@ -42,6 +42,8 @@ export const analyticsEventNames = [
   'feature_disabled',
   'feature_help_opened',
   'tooltip_opened',
+  // `screen_identifier` = space (a space's settings, any way in, once per opening) or me
+  // (/account). 092: sent from SettingsDialog and AccountPage.
   'settings_section_opened',
   'setting_changed',
   'preset_selected',
@@ -56,6 +58,8 @@ export const analyticsEventNames = [
   'local_app_check_completed',
   'setup_prompt_shown',
   'install_download_clicked',
+  'install_platform_chosen',
+  'windows_notice_shown',
   'install_detected',
   'local_app_launch_clicked',
   'pairing_started',
@@ -136,6 +140,15 @@ export const analyticsEventNames = [
   'space_showcase_viewed',
   'space_contact_clicked',
   'space_tariff_granted',
+  // 093 — a promo code typed on the showcase: `feature_identifier` = the plan it switched on
+  // (never the code), or `action_identifier` = why it was refused (not-found, expired, ...).
+  'promo_code_redeemed',
+  'promo_code_rejected',
+  // 099 — a screen of paying on view: `screen_identifier` = home | plans | order | invoice, once
+  // per arrival. Carries no price, plan, invoice or space; the money itself is the database's.
+  'billing_screen_viewed',
+  // 093 W6 — a friend's code bound on the showcase; carries neither the code nor any person.
+  'referral_code_bound',
   // 059 — creative ranks. Demotion is a two-step act of the space owner: `started` when the
   // reason is chosen, `finished` with the server's answer (`outcome` + `error_code`), both
   // sharing `flow_id`. `feature_identifier` = creative-rank (tokens never carry `_`), `action_identifier` = reason,
@@ -151,6 +164,46 @@ export const analyticsEventNames = [
   // 058 — one event per route change: how it moved, how long the content took,
   // whether a skeleton or a blank stood in, and how steady the result was.
   'navigation_attempt_finished',
+  // 089 — how tasks are used. Each carries one closed word in `source_kind`
+  // (team/tasks/taskAnalytics.ts) and nothing a person wrote. `team_task_completed` moved here
+  // from the team list, whose sanitizer has no slot for who closed the task.
+  'team_task_created',
+  'team_task_assigned',
+  'team_task_completed',
+  'team_task_brief_copied',
+  'team_task_view_changed',
+  'team_task_filter_person',
+  // 090 — which action over a file or a folder was chosen, and where from. One event per choice;
+  // four closed words in keys the database guard already admits (team/materials/
+  // materialActionAnalytics.ts), no name, path or id.
+  'team_material_action',
+  // 092 — a link to something that is gone (team/notFoundNotice.ts). One closed word in
+  // `source_kind`: file, folder, task, launch, studio_project or account. No id, name or address.
+  'team_not_found',
+  // 092 — ⌘K and the section keys (team/palette/). `team_palette_opened`: `source_kind` = key,
+  // button or address (Back, a reload). `team_palette_chosen`: `source_kind` = the kind of row
+  // (section, surface, action, folder, file, task, launch, montage, account, member),
+  // `result_position` = its place in the list from 1, `input_method` = typed or empty. Never the
+  // words typed. `team_section_shortcut`: `source_kind` = the section `G` then a letter opened.
+  'team_palette_opened',
+  'team_palette_chosen',
+  'team_section_shortcut',
+  // 094 — video hints and the atlas, on the guard's existing properties: the place in
+  // `feature_identifier` (only a KnowledgePlaceId from the code's own list), where it came from in `source_kind` (section | window for a pin shown; mark for a
+  // popover; popover | atlas for a video; menu | popover | palette | help | link for the atlas),
+  // the watched time in `duration_ms`, the switch's new state in `success`.
+  'knowledge_guide_shown',
+  'knowledge_guide_opened',
+  'knowledge_video_started',
+  'knowledge_video_completed',
+  'knowledge_almanac_opened',
+  'knowledge_guides_toggled',
+  // «What's new»: `source_kind` = update (opened by itself), menu or window; the item a person
+  // went to try in `feature_identifier` (an id of updates/whats-new/news.ts); the time the
+  // screen stood in `duration_ms`.
+  'whats_new_shown',
+  'whats_new_tried',
+  'whats_new_closed',
   ...TEAM_ANALYTICS_EVENT_NAMES
 ] as const;
 
@@ -165,7 +218,8 @@ export type AnalyticsTool =
   | 'landing-preview'
   | 'transcription'
   | 'stitcher'
-  | 'two-factor';
+  | 'two-factor'
+  | 'landing-editor';
 export type CompressionMode = 'optimal' | 'custom';
 export type RateControl = 'crf' | 'bitrate';
 
@@ -208,6 +262,8 @@ export const NAV_SCREENS = [
   'team_explorer',
   'team_tasks',
   'team_launches',
+  'team_studio',
+  'team_uploads',
   'team_accounts',
   'team_members',
   'team_trash',
@@ -292,7 +348,8 @@ export const ANALYTICS_TOOLS = [
   'landing-preview',
   'transcription',
   'stitcher',
-  'two-factor'
+  'two-factor',
+  'landing-editor'
 ] as const satisfies readonly AnalyticsTool[];
 
 /* ---------------------------------------------------------------------------
@@ -312,6 +369,8 @@ export const ERROR_STAGES_BY_TOOL = {
   'landing-preview': ['open', 'render', 'refresh'],
   team: ['transfer', 'process', 'download', 'library'],
   stitcher: ['picker', 'drop_resolve', 'input_probe', 'settings_read', 'stitch', 'output'],
+  // Every stage here is one the database guard already knows.
+  'landing-editor': ['open', 'process', 'translate', 'upload', 'save', 'package'],
   readiness: READINESS_STAGES,
   link: LINK_STAGES
 } as const;
@@ -349,6 +408,8 @@ export type AnalyticsProperties = {
   flow_step?: string;
   outcome?: TeamAnalyticsOutcome;
   source_kind?: string;
+  /** 092: where a chosen ⌘K row stood in the list, from 1. */
+  result_position?: number;
   input_method?: string;
   format?: string;
   video_codec?: string;
@@ -531,10 +592,7 @@ type TeamEventProperties<Event extends TeamAnalyticsEventName> =
         ? TeamWorkflowStartedProperties
         : Event extends 'team_workflow_completed'
           ? TeamWorkflowCompletedProperties
-          : Event extends
-                | 'team_library_batch_completed'
-                | 'team_library_processing_completed'
-                | 'team_task_completed'
+          : Event extends 'team_library_batch_completed' | 'team_library_processing_completed'
             ? CreativeLibraryContributionEventProperties
             : Event extends 'team_storage_connected'
               ? TeamStorageConnectedProperties
@@ -619,6 +677,8 @@ export const ANALYTICS_PROPERTY_RULES: Readonly<
   variation_count: { kind: 'number', range: [0, 400] },
   custom_distribution: { kind: 'boolean' },
   creative_ordinal: { kind: 'number', range: [0, 399] },
+  // 092: the guard holds the same bound (20270128700000).
+  result_position: { kind: 'number', range: [1, 100] },
   failed_ordinal: { kind: 'number', range: [0, 399] },
   tool_identifier: { kind: 'enum', values: ANALYTICS_TOOLS },
   feature_identifier: { kind: 'token' },

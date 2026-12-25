@@ -1,5 +1,6 @@
 import { requireCompletedFileOperation } from './file-operation-outcome';
 import { teamApi } from '../../api/team';
+import { isR2Space, type SpaceDeletionCounts } from '../../api/space-storage';
 import type { TeamFileOperationResult } from '@video-compressor/shared';
 
 /**
@@ -53,6 +54,7 @@ export interface TailClient {
     expectedActorId?: string;
     receiptProtocol?: 2;
     permanent?: boolean;
+    withCatalogs?: readonly string[];
   }) => Promise<unknown>;
 }
 
@@ -73,6 +75,8 @@ export interface MaterialTail {
 }
 
 const key = () => crypto.randomUUID();
+
+const NO_TAIL: MaterialTail = { transcript: null, catalogs: [] };
 
 /**
  * The tail as it stands, or an empty one.
@@ -390,6 +394,10 @@ export async function renameMaterialWithTail(input: {
  * No question asked, because there is nothing to weigh: a video owns its
  * transcript, copies get their own, and text without the video it describes is
  * not something anyone keeps on purpose. Both are recoverable from the trash.
+ *
+ * An R2 space takes them along itself (20270221110000), so nothing is sent for
+ * them there: with `permanent` that would erase a catalog nobody was shown.
+ * Answers the counts of a delete for good, when the server gave them.
  */
 export async function trashMaterialWithTail(input: {
   teamId: string;
@@ -399,19 +407,21 @@ export async function trashMaterialWithTail(input: {
   owner?: { options(): { expectedActorId: string } };
   /** R2 spaces: deleted for good at once, the companions with it. */
   permanent?: boolean;
-}): Promise<void> {
+  /** With `permanent`: the catalogs the person was shown before confirming. */
+  withCatalogs?: readonly string[];
+}): Promise<SpaceDeletionCounts | undefined> {
   const { teamId, material, client } = input;
   const permanent = input.permanent ? { permanent: true } : {};
-  const tail = await tailOf(teamId, material);
-  requireCompletedFileOperation(
-    await client.trashMaterial({
-      teamId,
-      materialId: material.id,
-      idempotencyKey: input.idempotencyKey ?? key(),
-      ...input.owner?.options(),
-      ...permanent
-    })
-  );
+  const tail = isR2Space(teamId) ? NO_TAIL : await tailOf(teamId, material);
+  const answer = await client.trashMaterial({
+    teamId,
+    materialId: material.id,
+    idempotencyKey: input.idempotencyKey ?? key(),
+    ...input.owner?.options(),
+    ...permanent,
+    ...(input.permanent && input.withCatalogs ? { withCatalogs: input.withCatalogs } : {})
+  });
+  requireCompletedFileOperation(answer);
   for (const companion of [tail.transcript, ...tail.catalogs]) {
     if (!companion) continue;
     const options = input.owner?.options();
@@ -424,5 +434,38 @@ export async function trashMaterialWithTail(input: {
         ...permanent
       })
       .catch(() => undefined);
+  }
+  return (answer as { deletion?: SpaceDeletionCounts }).deletion;
+}
+
+/**
+ * The same for several materials at once, for a space that trashes many in one request (R2). The
+ * companions go after their materials, together; if that request is refused (one of them is
+ * already gone), one by one.
+ */
+export async function trashMaterialsWithTails(input: {
+  teamId: string;
+  materials: TailMaterial[];
+  trashAll: (materialIds: string[]) => Promise<void>;
+  client: TrashTailClient;
+}): Promise<void> {
+  const { teamId, materials, trashAll, client } = input;
+  // An R2 space moves what belongs to a video by itself.
+  const tails = isR2Space(teamId)
+    ? []
+    : await Promise.all(materials.map(material => tailOf(teamId, material)));
+  const chosen = materials.map(material => material.id);
+  await trashAll(chosen);
+  const companions = tails
+    .flatMap(tail => [tail.transcript, ...tail.catalogs])
+    .flatMap(companion => (companion && !chosen.includes(companion.id) ? [companion.id] : []));
+  for (let at = 0; at < companions.length; at += materials.length) {
+    const ids = companions.slice(at, at + materials.length);
+    await trashAll(ids).catch(async () => {
+      for (const materialId of ids)
+        await client
+          .trashMaterial({ teamId, materialId, idempotencyKey: key() })
+          .catch(() => undefined);
+    });
   }
 }

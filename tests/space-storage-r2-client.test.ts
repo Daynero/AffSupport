@@ -262,6 +262,47 @@ describe('multipart', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('writes bytes of its own only at the key of a clean copy', async () => {
+    const signal = new AbortController().signal;
+    const clean = `t/${TEAM}/d/${'b'.repeat(64)}/9001/clean`;
+    const bytes = new Uint8Array([1, 2, 3]);
+    const ok = () => new Response(null, { status: 200, headers: { etag: `"${MD5}"` } });
+    const { r2, signed, sent } = client([ok, ok]);
+    expect(await r2.putPart(clean, 'up 1/x', 2, bytes, signal)).toEqual({ etag: MD5 });
+    expect(await r2.put(clean, bytes, 'video/mp4', signal)).toEqual({ etag: MD5 });
+    const part = new URL(signed[0]!.url);
+    expect(part.pathname).toBe(`/soty-spaces-beta/${clean}`);
+    expect(part.searchParams.get('partNumber')).toBe('2');
+    expect(part.searchParams.get('uploadId')).toBe('up 1/x');
+    expect(new URL(signed[1]!.url).search).toBe('');
+    expect(signed[1]!.headers['content-type']).toBe('video/mp4');
+    for (const request of sent) {
+      expect(request.method).toBe('PUT');
+      expect(request.headers.get('authorization')).toContain('AWS4-HMAC-SHA256');
+      expect(new Uint8Array(await request.arrayBuffer())).toEqual(bytes);
+    }
+
+    const none = client([]);
+    for (const key of [OBJECT, STAGING, `t/${TEAM}/d/${'b'.repeat(64)}/1/tile`]) {
+      expect(await code(none.r2.put(key, bytes, 'video/mp4', signal))).toBe('INVALID_INPUT');
+      expect(await code(none.r2.putPart(key, 'up', 1, bytes, signal))).toBe('INVALID_INPUT');
+    }
+    expect(await code(none.r2.put(clean, bytes, 'video/mp4\r\nx: y', signal))).toBe(
+      'INVALID_INPUT'
+    );
+    expect(await code(none.r2.put(clean, new Uint8Array(), 'video/mp4', signal))).toBe(
+      'INVALID_INPUT'
+    );
+    expect(none.sent).toHaveLength(0);
+    // The upload is gone: the caller starts again. Anything else is tried again.
+    expect(await code(client([xml('', 404)]).r2.putPart(clean, 'up', 1, bytes, signal))).toBe(
+      'NOT_FOUND'
+    );
+    expect(await code(client([xml('', 503)]).r2.put(clean, bytes, 'video/mp4', signal))).toBe(
+      'STORAGE_UNAVAILABLE'
+    );
+  });
+
   it('reads the part ETags R2 computed, across ListParts pages', async () => {
     const page = (parts: Array<[number, string, number]>, truncated: boolean, next?: number) =>
       xml(

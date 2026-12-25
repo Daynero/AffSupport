@@ -85,6 +85,48 @@ describe('the stylesheets', () => {
     }
   });
 
+  it('never asks :has() of the page itself, or of every element there is', () => {
+    /*
+     * A selector is matched from its right end, so a part that is `:has()` alone is tried on
+     * every element, the root included; `body:has(…)` is asked of the root outright. Either way
+     * the browser walks up to `<html>` for each node that comes or goes and works out the whole
+     * page again: 20 ms, ten times a second, while a montage played (087). A component says the
+     * fact itself instead: a class on the frame, or `useRootMark` (`lib/root-mark.ts`).
+     */
+    const anchorOf = (selector: string, at: number): string => {
+      let anchor = '';
+      let depth = 0;
+      for (let index = at - 1; index >= 0; index -= 1) {
+        const char = selector[index];
+        if (char === ')') depth += 1;
+        else if (char === '(' && depth > 0) depth -= 1;
+        else if (char === '(') {
+          // Out of the `:not(` or `:is(` that holds it: the anchor is what that is said of.
+          const name = /:[a-z-]+$/.exec(selector.slice(0, index))?.[0] ?? '';
+          index -= name.length;
+          anchor = '';
+        } else if (depth === 0 && /[\s>+~,]/.test(char)) {
+          if (
+            !selector
+              .slice(0, index + 1)
+              .trimEnd()
+              .endsWith('(')
+          )
+            break;
+        } else if (depth === 0) anchor = char + anchor;
+      }
+      return anchor;
+    };
+    const wide = [...withoutComments.matchAll(/([^{}]*:has\([^{}]*)\{/g)].flatMap(([, selector]) =>
+      [...selector.matchAll(/:has\(/g)]
+        .filter(match =>
+          /^(?:\*|html|body|:root|\.app-shell)?$/.test(anchorOf(selector, match.index))
+        )
+        .map(() => selector.trim())
+    );
+    expect(wide).toEqual([]);
+  });
+
   it('opens an anchored surface from 0.95, not from nothing', () => {
     // docs/DESIGN-PRINCIPLES.md: animating from `scale(0)` looks like a glitch.
     for (const name of ['pop-in', 'ui-surface-in']) {

@@ -1,8 +1,9 @@
 import './space-settings.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link2 } from 'lucide-react';
-import { ICON_STROKE } from '../../components/icons';
-import { Button } from '../../components/ui/index';
+import { CircleUserRound, Link2 } from 'lucide-react';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { initials } from '../../components/UserAvatar';
+import { Button, Link, Separator } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import type { MemberManagementClient } from '../members/MemberList';
@@ -135,7 +136,8 @@ export function SpaceSettings({
   initialTab,
   onTabChange,
   onBeforeCloseChange,
-  onBack
+  onBack,
+  onOpenAccount
 }: {
   teamId: string;
   client: SpaceSettingsClient;
@@ -147,6 +149,8 @@ export function SpaceSettings({
   /** Hands the dialog the question "may this close now?", asked before it does. */
   onBeforeCloseChange?: (guard: () => boolean) => void;
   onBack: () => void;
+  /** The way to «My settings» (092): leaves this window as closing does, then opens /account. */
+  onOpenAccount?: () => void;
 }) {
   const { t } = useI18n();
   const { activeTeam, notifyStateChanged, refreshTeams, replaceTeams, teams } = useTeam();
@@ -207,6 +211,14 @@ export function SpaceSettings({
             {t('teamSpaceSettingsBack')}
           </Button>
         </header>
+        {activeTeam && (
+          <div className="team-space-settings-owner">
+            <span className="team-space-settings-tile" aria-hidden="true">
+              {initials(activeTeam.name, null)}
+            </span>
+            <span className="team-space-settings-owner-name">{activeTeam.name}</span>
+          </div>
+        )}
 
         {/*
          * Four focused rooms rather than one wall.
@@ -218,20 +230,45 @@ export function SpaceSettings({
          * in the product — were squeezed into half its width, where their labels
          * broke mid-word. Each subject gets the dialog's full width now.
          */}
-        <Tabs
-          className="team-space-tabs team-settings-tabs"
-          label={t('teamSettingsTabsLabel')}
-          value={tab}
-          onChange={next => {
-            if (!allowLeave()) return;
-            setTab(next);
-            onTabChange?.(next);
-            // A new room opens at its top, not at the depth the last one was read to.
-            sectionRef.current?.closest('.modal')?.scrollTo({ top: 0 });
-          }}
-          panelId={id => `team-settings-panel-${id}`}
-          items={tabs.map(item => ({ id: item.id, label: item.label }))}
-        />
+        <div className="team-space-settings-nav">
+          <Tabs
+            className="team-space-tabs team-settings-tabs"
+            label={t('teamSettingsTabsLabel')}
+            value={tab}
+            onChange={next => {
+              if (!allowLeave()) return;
+              setTab(next);
+              onTabChange?.(next);
+              // A new room opens at its top, not at the depth the last one was read to.
+              sectionRef.current?.closest('.modal')?.scrollTo({ top: 0 });
+            }}
+            panelId={id => `team-settings-panel-${id}`}
+            items={tabs.map(item => ({ id: item.id, label: item.label }))}
+          />
+          {onOpenAccount && (
+            <>
+              <Separator orientation="vertical" />
+              {/* The other settings, the person's own (092): one click out for whoever came
+                  here looking for them. */}
+              <Link
+                variant="standalone"
+                className="team-space-settings-account"
+                href="/account"
+                leading={
+                  <CircleUserRound size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                }
+                onClick={event => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+                    return;
+                  event.preventDefault();
+                  if (allowLeave()) onOpenAccount();
+                }}
+              >
+                {t('account')}
+              </Link>
+            </>
+          )}
+        </div>
       </div>
 
       <div

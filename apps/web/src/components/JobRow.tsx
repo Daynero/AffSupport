@@ -8,12 +8,12 @@ import {
   expectedDimensions,
   expectedFrameRate,
   jobConfigurationKey,
+  type CompressionErrorCode,
   type CompressionJob
 } from '@video-compressor/shared';
 import { estimatePriorityAction } from '../estimate-priority';
 import { prefersReducedMotion } from '../lib/navigation';
 import {
-  compactPath,
   formatBitrate,
   formatCodec,
   formatDuration,
@@ -21,10 +21,11 @@ import {
   formatFps,
   formatSize
 } from '../format';
-import type { Language, Translate } from '../i18n';
+import type { Language, Translate, TranslationKey } from '../i18n';
 import { elapsedMilliseconds, stoppable, timerState } from '../queue-ui';
 import { StatusBadge } from './StatusBadge';
-import { Button, Checkbox, IconButton, Progress, Spinner, fillRatio } from './ui/index';
+import { FileFacts, FileFailure, FileRow, FileRun, FileSizes, type FileFact } from './FileRow';
+import { Button, IconButton, Spinner, fillRatio } from './ui/index';
 
 /** Keep in sync with --dur-complete in styles.css: the estimate → result
  * morph (row-track transition + size count-up) runs on this clock. */
@@ -61,110 +62,111 @@ export function JobRow({
   /** One-second honey glow right after the file was added. */
   fresh?: boolean;
 }) {
+  const priority = estimatePriorityAction(job, compressionRunning);
+  const togglePriority = () =>
+    action(`/api/jobs/${job.id}/estimate-priority`, priority === 'cancel' ? 'DELETE' : 'POST');
   const running = job.status === 'processing' || job.status === 'queued';
   const analysisBlocked = job.status === 'analyzing' && job.error === 'MEDIA_TOOLS_UNAVAILABLE_JOB';
+  const failed = job.status === 'failed' || job.status === 'interrupted';
   return (
-    <article
-      className={`job-row compressor-job ${selected ? 'is-selected' : ''} ${
-        job.status === 'processing' ? 'is-processing' : ''
-      } ${fresh ? 'is-fresh' : ''}`.trim()}
-      data-state={job.status}
-      /* The whole card toggles its checkbox — except where a real control
-         lives, so buttons, links and the box itself keep their own click. */
-      onClick={event => {
-        if (job.status === 'analyzing') return;
-        const target = event.target as HTMLElement;
-        if (
-          target.closest(
-            'button, a, input, label, [role="button"], [role="checkbox"], .ui-checkbox, details, summary'
-          )
-        )
-          return;
-        onSelected(!selected, (event.nativeEvent as MouseEvent).shiftKey === true);
-      }}
-    >
-      <div className="job-main">
-        <div className="job-header">
-          <Checkbox
-            checked={selected}
-            disabled={job.status === 'analyzing'}
-            aria-label={t('fileSelection', { name: job.fileName })}
-            /* Selection happens on change, not on click: Shift+Space — the
-               keyboard way to extend a selection — goes through the same path
-               as a shift-click, and the inventory's checkbox hands over the
-               modifier whichever one caused it. */
-            onChange={(checked, { shiftKey }) => onSelected(checked, shiftKey)}
+    <FileRow
+      tone={
+        failed || analysisBlocked
+          ? 'fail'
+          : running
+            ? 'run'
+            : job.status === 'completed'
+              ? 'done'
+              : 'idle'
+      }
+      name={job.fileName}
+      badge={<StatusBadge status={analysisBlocked ? 'failed' : job.status} t={t} />}
+      meta={<SourceFacts job={job} language={language} t={t} />}
+      selected={selected}
+      onSelected={job.status === 'analyzing' ? null : onSelected}
+      selectLabel={t('fileSelection', { name: job.fileName })}
+      fresh={fresh}
+      actionsLabel={t('fileActions', { name: job.fileName })}
+      actions={
+        <JobActions
+          job={job}
+          disabled={disabled}
+          compressionRunning={compressionRunning}
+          action={action}
+          t={t}
+        />
+      }
+      middle={
+        analysisBlocked ? (
+          <FileFailure>{t('errorToolUnavailable')}</FileFailure>
+        ) : running ? (
+          <FileRun
+            label={t('compressionProgress', { name: job.fileName })}
+            value={job.status === 'queued' ? 0 : (job.progress ?? undefined)}
+            /* The flowing animation says "work is happening right now". With no connection
+               that claim cannot be checked, so the bar holds its last known value. */
+            flowing={job.status === 'processing' && connected && !job.paused}
+            note={
+              <>
+                <span>
+                  {formatSize(job.originalSize, language)}
+                  {job.estimatedOutputBytes ? (
+                    <>
+                      {' → ~'}
+                      {formatSize(job.estimatedOutputBytes, language)}
+                    </>
+                  ) : null}
+                </span>
+                {job.paused && <span>{t('jobPaused')}</span>}
+                <JobTimer job={job} t={t} live={connected} />
+              </>
+            }
           />
-          <div className="job-title-block">
-            <div className="job-title-line">
-              <h3 title={job.fileName}>{job.fileName}</h3>
-              <StatusBadge status={analysisBlocked ? 'failed' : job.status} t={t} />
-              <JobTimer job={job} t={t} showRunning={false} live={connected} />
-            </div>
-            {/* The source in one line under its name (070, the tools pass): six labelled cells
-                in a grid read as a form; the values say what they are. */}
-            <OriginalPanel job={job} language={language} t={t} />
-          </div>
-        </div>
-      </div>
-
-      <div className="job-side">
-        {running ? (
-          <div className="job-progress-panel">
-            <strong className="job-progress-title">
-              {t(job.paused ? 'jobPaused' : 'jobCompressingNow')}
-            </strong>
-            <div className="job-progress-line">
-              <Progress
-                value={job.status === 'queued' ? 0 : (job.progress ?? undefined)}
-                label={t('compressionProgress', { name: job.fileName })}
-                /* The flowing animation says "work is happening right now". With
-                   no connection that claim cannot be checked, so the bar holds its
-                   last known value instead of continuing to flow. */
-                flowing={job.status === 'processing' && connected}
-              />
-              <strong className="job-progress-value">
-                {job.status === 'queued' ? '0%' : `${Math.round(job.progress ?? 0)}%`}
-              </strong>
-            </div>
-            <div className="job-progress-meta">
-              <span className="job-progress-sizes">
-                {formatSize(job.originalSize, language)}
-                {job.estimatedOutputBytes ? (
-                  <>
-                    {' → ~'}
-                    {formatSize(job.estimatedOutputBytes, language)}
-                  </>
-                ) : null}
-              </span>
-              <JobTimer job={job} t={t} live={connected} />
-              <JobActions
-                job={job}
-                disabled={disabled}
-                compressionRunning={compressionRunning}
-                action={action}
-                t={t}
-              />
+        ) : failed ? (
+          <div className="file-row-outcome">
+            <FileFailure>{failureText(job, t)}</FileFailure>
+            <div className="file-row-note">
+              <span>{formatSize(job.originalSize, language)}</span>
+              <JobTimer job={job} t={t} showRunning={false} />
             </div>
           </div>
         ) : (
-          <>
-            <OutcomePanel job={job} language={language} t={t} />
-            <JobActions
-              job={job}
-              disabled={disabled}
-              compressionRunning={compressionRunning}
-              action={action}
-              t={t}
-            />
-          </>
-        )}
-      </div>
-
-      {/* Errors expand softly (fade-rise inside an animated row track), so
-          failed/cancelled jobs never jump the layout. */}
-    </article>
+          <OutcomePanel
+            job={job}
+            disabled={disabled}
+            priority={priority ? { kind: priority, run: togglePriority } : null}
+            language={language}
+            t={t}
+          />
+        )
+      }
+    />
   );
+}
+
+/** Why a run did not finish. Older agents send no code; the row still says something true. */
+const FAILURE_KEYS: Record<CompressionErrorCode, TranslationKey> = {
+  UNSUPPORTED_MEDIA: 'errorUnsupportedFormat',
+  UNSUPPORTED_CODEC: 'codecUnsupportedUnnamed',
+  SOURCE_NOT_FOUND: 'errorFileUnavailable',
+  MEDIA_TOOL_UNAVAILABLE: 'errorToolUnavailable',
+  DISK_FULL: 'errorDiskFull',
+  DESTINATION_NOT_WRITABLE: 'stitcherFailedUnwritable',
+  OUTPUT_VALIDATION_FAILED: 'compressFailedValidation',
+  IMAGE_DAMAGED: 'damagedImage',
+  IMAGE_UNAVAILABLE: 'imageUnavailable',
+  IMAGE_FILTER_GRAPH_INVALID: 'compressFailedImage',
+  IMAGE_ADAPT_FAILED: 'compressFailedImage',
+  FFMPEG_FAILED: 'compressFailedEngine',
+  PROCESSING_FAILED: 'compressFailedEngine'
+};
+
+function failureText(job: CompressionJob, t: Translate) {
+  if (job.errorCode === 'UNSUPPORTED_CODEC' && job.sourceCodec)
+    return t('codecUnsupported', { codec: formatCodec(job.sourceCodec) });
+  const key = job.errorCode ? FAILURE_KEYS[job.errorCode] : undefined;
+  if (key) return t(key);
+  return t(job.status === 'interrupted' ? 'compressInterrupted' : 'compressFailedEngine');
 }
 
 /**
@@ -178,10 +180,14 @@ export function JobRow({
  */
 function OutcomePanel({
   job,
+  disabled,
+  priority,
   language,
   t
 }: {
   job: CompressionJob;
+  disabled: boolean;
+  priority: Priority | null;
   language: Language;
   t: Translate;
 }) {
@@ -228,7 +234,8 @@ function OutcomePanel({
 
   const showEstimate = (!completed || morph !== null) && hasEstimate;
   const showResult = completed;
-  if (!showEstimate && !showResult) return null;
+  if (!showEstimate && !showResult)
+    return <FileSizes from={formatSize(job.originalSize, language)} />;
 
   return (
     <div
@@ -240,7 +247,13 @@ function OutcomePanel({
           className="outcome-phase outcome-phase-estimate"
           aria-hidden={completed || undefined}
         >
-          <EstimatePanel job={job} language={language} t={t} />
+          <EstimatePanel
+            job={job}
+            disabled={disabled}
+            priority={priority}
+            language={language}
+            t={t}
+          />
         </div>
       )}
       {showResult && (
@@ -281,7 +294,12 @@ function useMorphedBytes(target: number | null, from: number | null) {
   return from === null ? target : display;
 }
 
-function OriginalPanel({
+interface Priority {
+  kind: NonNullable<ReturnType<typeof estimatePriorityAction>>;
+  run: () => void;
+}
+
+function SourceFacts({
   job,
   language,
   t
@@ -290,36 +308,42 @@ function OriginalPanel({
   language: Language;
   t: Translate;
 }) {
+  if (job.status === 'analyzing')
+    return job.error === 'MEDIA_TOOLS_UNAVAILABLE_JOB' ? null : (
+      <div className="file-row-note">
+        <Spinner /> {t('statusAnalyzing')}
+      </div>
+    );
   return (
-    <section className="media-panel original-panel" aria-label={t('originalVideoInfo')}>
-      {job.status === 'analyzing' && job.error === 'MEDIA_TOOLS_UNAVAILABLE_JOB' ? (
-        <div className="panel-loading ui-color-error">{t('errorToolUnavailable')}</div>
-      ) : job.status === 'analyzing' ? (
-        <div className="panel-loading">
-          <Spinner /> {t('statusAnalyzing')}
-        </div>
-      ) : (
-        <MediaGrid
-          items={[
-            [t('fileSize'), formatSize(job.originalSize, language)],
-            [t('videoResolution'), dimensions(job.sourceWidth, job.sourceHeight)],
-            [t('videoFps'), `${formatFps(job.sourceFrameRate, language)} FPS`],
-            [t('videoBitrate'), formatBitrate(job.sourceBitrate, language)],
-            [t('duration'), formatDuration(job.durationSeconds)],
-            [t('codec'), formatCodec(job.sourceCodec)]
-          ]}
-        />
-      )}
-    </section>
+    <FileFacts
+      label={t('originalVideoInfo')}
+      items={[
+        { label: t('videoResolution'), value: dimensions(job.sourceWidth, job.sourceHeight) },
+        { label: t('videoFps'), value: `${formatFps(job.sourceFrameRate, language)} FPS` },
+        { label: t('duration'), value: formatDuration(job.durationSeconds) },
+        { label: t('videoBitrate'), value: formatBitrate(job.sourceBitrate, language) },
+        { label: t('codec'), value: formatCodec(job.sourceCodec) }
+      ]}
+    />
   );
+}
+
+/** What the source says about itself is already in the row's left half: here only what changes
+ * is shown, and a reader still gets every value. */
+function changed(label: string, value: string, source: string, hint?: string): FileFact {
+  return { label, value, hint, quiet: value === source || value === '—' };
 }
 
 function EstimatePanel({
   job,
+  disabled,
+  priority,
   language,
   t
 }: {
   job: CompressionJob;
+  disabled: boolean;
+  priority: Priority | null;
   language: Language;
   t: Translate;
 }) {
@@ -333,92 +357,94 @@ function EstimatePanel({
   const estimated =
     job.estimateStatus === 'estimated' && current && job.estimatedOutputBytes !== null;
   const saving = job.estimatedSavingPercent;
-  const status = estimateStatus(job, current, t);
+  const share = job.estimateProgress
+    ? (job.estimateProgress.completed / Math.max(1, job.estimateProgress.total)) * 100
+    : null;
 
   return (
-    <section
-      className={`media-panel estimate-panel ${
-        // Amber only for the one thing a person can act on: the result would
-        // be larger than the source. A codec that merely *might* grow is not
-        // worth colouring a whole panel over.
-        saving !== null && saving < 0 ? 'has-warning' : ''
-      }`}
-      aria-label={t('expectedVideoInfo')}
-    >
-      {/* Shown from the probe, so it is on screen while the estimate is still
-          running — which is when people press Compress. */}
-      {job.growthRisk && !estimated ? (
-        <p className="estimate-growth-warning">
-          {t(job.growthRisk === 'codec' ? 'growthRiskCodec' : 'growthRiskBitrate')}
-        </p>
-      ) : null}
-      {/* The heading is for a reader; the eye has the "≈" and the tag (070, the tools pass). */}
+    <section className="file-row-outcome" aria-label={t('expectedVideoInfo')}>
+      {/* The heading is for a reader; the eye has the "≈" (070, the tools pass). */}
       <h4 className="sr-only">{t('expectedResult')}</h4>
+      <div className="file-row-line" title={estimated ? t('estimateTooltip') : undefined}>
+        <FileSizes
+          from={formatSize(job.originalSize, language)}
+          to={estimated ? `≈ ${formatSize(job.estimatedOutputBytes, language)}` : null}
+          percent={estimated ? saving : null}
+          percentLabel={
+            saving !== null && saving >= 0 ? t('estimatedSaving', { value: saving }) : undefined
+          }
+          estimate
+        />
+        <FileFacts
+          items={[
+            changed(
+              t('videoResolution'),
+              output ? dimensions(output.width, output.height) : '—',
+              dimensions(job.sourceWidth, job.sourceHeight)
+            ),
+            changed(
+              t('videoFps'),
+              `${formatFps(fps, language)} FPS`,
+              `${formatFps(job.sourceFrameRate, language)} FPS`
+            ),
+            changed(
+              t('duration'),
+              formatDuration(expectedOutputDurationSeconds(job)),
+              formatDuration(job.durationSeconds)
+            ),
+            // In CRF mode the bitrate is the encoder's to decide, so there is none to show.
+            ...(job.encoding.rateControl === 'bitrate' && job.encoding.videoBitrateKbps
+              ? [
+                  {
+                    label: t('videoBitrate'),
+                    value: `${job.encoding.videoBitrateKbps} ${t('bitrateUnit')}`
+                  }
+                ]
+              : []),
+            { label: t('qualityMode'), value: qualityMode(job, t), hint: qualityModeHint(job, t) }
+          ]}
+        />
+      </div>
       {estimated ? (
+        saving !== null && saving < 0 && <p className="file-row-warning">{t('largerEstimate')}</p>
+      ) : (
         <>
-          <div className="estimate-size">
-            <strong>≈ {formatSize(job.estimatedOutputBytes, language)}</strong>
-            {saving !== null && saving >= 0 && (
-              <span>{t('estimatedSaving', { value: saving })}</span>
+          <div className="file-row-note">
+            <span>{estimateStatus(job, current, t)}</span>
+            {share !== null && (
+              <>
+                <span className="estimate-bar" aria-hidden="true">
+                  <span style={fillRatio(share)} />
+                </span>
+                <span>{Math.round(share)}%</span>
+              </>
             )}
-            {/* The badge carries the explanation itself — no separate question
-                mark beside it. */}
-            <span className="estimate-tag" title={t('estimateTooltip')}>
-              {t('estimateLabel')}
-            </span>
+            {priority && (
+              <Button
+                color="neutral"
+                variant="link"
+                size="sm"
+                disabled={disabled}
+                title={t(
+                  priority.kind === 'cancel'
+                    ? 'cancelPriorityEstimateHint'
+                    : 'prioritizeEstimateHint'
+                )}
+                onClick={priority.run}
+              >
+                {t(priority.kind === 'cancel' ? 'cancelPriorityEstimate' : 'prioritizeEstimate')}
+              </Button>
+            )}
           </div>
-          {saving !== null && saving < 0 && (
-            <p className="inline-warning ui-color-warning">{t('largerEstimate')}</p>
+          {/* Known from the probe, so it is on screen while the estimate is still running —
+              which is when people press Compress. */}
+          {job.growthRisk && (
+            <p className="file-row-warning">
+              {t(job.growthRisk === 'codec' ? 'growthRiskCodec' : 'growthRiskBitrate')}
+            </p>
           )}
         </>
-      ) : (
-        <div className="estimate-state">
-          <span className="estimate-tag" title={t('estimateTooltip')}>
-            {t('estimateLabel')}
-          </span>
-          <span>{status}</span>
-          {job.estimateProgress && (
-            <>
-              {/* A small, plain bar instead of the shimmering placeholder: it
-                  says how far the sampling has got, which the shimmer never
-                  did. */}
-              <span className="estimate-bar" aria-hidden="true">
-                <span
-                  style={fillRatio(
-                    (job.estimateProgress.completed / Math.max(1, job.estimateProgress.total)) * 100
-                  )}
-                />
-              </span>
-              <small>
-                {Math.round(
-                  (job.estimateProgress.completed / Math.max(1, job.estimateProgress.total)) * 100
-                )}
-                %
-              </small>
-            </>
-          )}
-        </div>
       )}
-      {/* Same five metrics, in the same order, as the finished panel — so the
-          estimate and the result read as one before/after pair. */}
-      <MediaGrid
-        items={[
-          [t('videoResolution'), output ? dimensions(output.width, output.height) : '—'],
-          [t('videoFps'), `${formatFps(fps, language)} FPS`],
-          // In CRF mode the bitrate is the encoder's to decide, so the column
-          // is dropped rather than shown as a dash.
-          ...(job.encoding.rateControl === 'bitrate' && job.encoding.videoBitrateKbps
-            ? [
-                [t('videoBitrate'), `${job.encoding.videoBitrateKbps} ${t('bitrateUnit')}`] as [
-                  string,
-                  string
-                ]
-              ]
-            : []),
-          [t('duration'), formatDuration(expectedOutputDurationSeconds(job))],
-          [t('qualityMode'), qualityMode(job, t), qualityModeHint(job, t)]
-        ]}
-      />
     </section>
   );
 }
@@ -435,42 +461,62 @@ function ResultPanel({
   /** Estimate figure to count up from while the estimate → result morph runs. */
   morphFromBytes?: number | null;
 }) {
-  const finalFrameRate = displayedResultFrameRate(job);
   const displayedSize = useMorphedBytes(job.finalSize, morphFromBytes);
   const saving =
     job.finalSize === null || !job.originalSize
       ? null
       : Math.round((1 - job.finalSize / job.originalSize) * 100);
+  const bitrate = formatBitrate(job.finalBitrate, language);
+  const codec = formatCodec(job.finalCodec);
   return (
-    <section className="media-panel result-panel" aria-label={t('finalVideoInfo')}>
+    <section className="file-row-outcome" aria-label={t('finalVideoInfo')}>
       <h4 className="sr-only">{t('readyFile')}</h4>
-      <div className="result-size">
-        <strong>{formatSize(displayedSize, language)}</strong>
-        {/* A result that came back bigger is reported as such rather than
-            replaced by the source: the never-larger ceiling was removed in
-            e32f988 because silently restoring the original hid what had
-            happened. `keptOriginalReason` has had no writer since. */}
-        {saving !== null && saving >= 0 && <span>{t('actualSaving', { value: saving })}</span>}
-        {saving !== null && saving < 0 && (
-          <span className="warning-text ui-color-warning">
-            {t('largerActual', { value: Math.abs(saving) })}
+      <div className="file-row-line" title={`${bitrate} · ${codec}`}>
+        {/* A result that came back bigger is reported as such rather than replaced by the
+            source: silently restoring the original hid what had happened. */}
+        <FileSizes
+          from={formatSize(job.originalSize, language)}
+          to={formatSize(displayedSize, language)}
+          percent={saving}
+          percentLabel={
+            saving === null
+              ? undefined
+              : t(saving >= 0 ? 'actualSaving' : 'largerActual', { value: Math.abs(saving) })
+          }
+        />
+        <FileFacts
+          items={[
+            changed(
+              t('videoResolution'),
+              dimensions(job.finalWidth, job.finalHeight),
+              dimensions(job.sourceWidth, job.sourceHeight)
+            ),
+            changed(
+              t('videoFps'),
+              `${formatFps(displayedResultFrameRate(job), language)} FPS`,
+              `${formatFps(job.sourceFrameRate, language)} FPS`
+            ),
+            changed(
+              t('duration'),
+              formatDuration(job.finalDurationSeconds),
+              formatDuration(job.durationSeconds)
+            ),
+            { label: t('videoBitrate'), value: bitrate, quiet: true },
+            { label: t('codec'), value: codec, quiet: true }
+          ]}
+        />
+      </div>
+      {job.warningCode === 'TAIL_VIDEO_UNAVAILABLE' && (
+        <p className="file-row-warning">{t('tailVideoUnavailable')}</p>
+      )}
+      <div className="file-row-note">
+        {job.outputPath && (
+          <span className="file-row-output" title={job.outputPath}>
+            <span className="sr-only">{t('outputPath')} </span>
+            {job.outputPath.split(/[\\/]/u).pop()}
           </span>
         )}
-      </div>
-      <MediaGrid
-        items={[
-          // Duration sits where the estimate keeps it, so the two panels line
-          // up column for column.
-          [t('videoResolution'), dimensions(job.finalWidth, job.finalHeight)],
-          [t('videoFps'), `${formatFps(finalFrameRate, language)} FPS`],
-          [t('duration'), formatDuration(job.finalDurationSeconds)],
-          [t('videoBitrate'), formatBitrate(job.finalBitrate, language)],
-          [t('codec'), formatCodec(job.finalCodec)]
-        ]}
-      />
-      <div className="output-path" title={job.outputPath}>
-        <span>{t('outputPath')}</span>
-        <strong>{compactPath(job.outputPath)}</strong>
+        <JobTimer job={job} t={t} showRunning={false} />
       </div>
     </section>
   );
@@ -492,25 +538,10 @@ function displayedResultFrameRate(job: CompressionJob): number | null {
   return job.finalFrameRate;
 }
 
-function MediaGrid({
-  items
-}: {
-  items: (readonly [string, string] | readonly [string, string, string])[];
-}) {
-  return (
-    <dl className="media-grid">
-      {/* Values in a line; each label stays in the list for a reader and names the value
-          under the pointer (070, the tools pass). */}
-      {items.map(([label, value, hint]) => (
-        <div key={label} title={hint ?? label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
+/**
+ * One order on every row: its own verb with the word, then the rest by their icon — so the
+ * same action is always in the same place whatever state the file is in.
+ */
 function JobActions({
   job,
   disabled,
@@ -524,42 +555,33 @@ function JobActions({
   action: (url: string, method?: string, body?: unknown) => void;
   t: Translate;
 }) {
-  const priority = estimatePriorityAction(job, compressionRunning);
-  const settled =
-    job.status !== 'analyzing' && job.status !== 'processing' && job.status !== 'queued';
-  // One order on every card: the row's own verb first, then folder, open, delete — so the
-  // same action is always in the same place whatever state the file is in. Only the verb
-  // carries a word (070, the tools pass): four full-width buttons stacked down the card
-  // were its tallest part, and the three that are always the same are known by their icon.
+  const icon = { size: 18, strokeWidth: 1.75, 'aria-hidden': true } as const;
+  const open = () => action(`/api/jobs/${job.id}/open`);
+  const again = isSettled(COMPRESSION_LIFECYCLE, job.status);
+  const completed = job.status === 'completed';
   return (
-    <div className="job-actions" aria-label={t('fileActions', { name: job.fileName })}>
+    <>
       {job.status === 'processing' && (
-        <>
-          <IconButton
-            variant="outline"
-            label={t(job.paused ? 'jobResume' : 'jobPause')}
-            disabled={disabled}
-            onClick={() => action(`/api/jobs/${job.id}/pause`, 'POST', { paused: !job.paused })}
-          >
-            {job.paused ? (
-              <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
-            )}
-          </IconButton>
-          <IconButton
-            color="error"
-            label={t('cancel')}
-            disabled={disabled}
-            onClick={() => action(`/api/jobs/${job.id}/cancel`)}
-          >
-            <Ban size={16} strokeWidth={1.75} aria-hidden="true" />
-          </IconButton>
-        </>
+        <IconButton
+          variant="outline"
+          label={t(job.paused ? 'jobResume' : 'jobPause')}
+          disabled={disabled}
+          onClick={() => action(`/api/jobs/${job.id}/pause`, 'POST', { paused: !job.paused })}
+        >
+          {job.paused ? <Play {...icon} /> : <Pause {...icon} />}
+        </IconButton>
       )}
-      {/* Secondary, not primary: the surface here is the page, and its one
-          primary action is the toolbar's — a queue of forty rows each raising
-          its own filled button leaves nothing leading anywhere (FR-022). */}
+      {(job.status === 'processing' || job.status === 'queued') && (
+        <IconButton
+          color="error"
+          label={t('cancel')}
+          disabled={disabled}
+          onClick={() => action(`/api/jobs/${job.id}/cancel`)}
+        >
+          <Ban {...icon} />
+        </IconButton>
+      )}
+      {/* Secondary, not primary: the page's one primary action is the bar's (FR-022). */}
       {job.status === 'ready' && (
         <Button
           color="neutral"
@@ -572,19 +594,19 @@ function JobActions({
           {t('compressOne')}
         </Button>
       )}
-      {job.status === 'completed' && (
+      {completed && (
         <Button
           color="neutral"
           variant="outline"
           size="sm"
-          disabled={disabled || compressionRunning}
-          leading={<RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />}
-          onClick={() => action(`/api/jobs/${job.id}/repeat`)}
+          disabled={disabled}
+          leading={<ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />}
+          onClick={open}
         >
-          {t('repeatCompression')}
+          {t('openFile')}
         </Button>
       )}
-      {isSettled(COMPRESSION_LIFECYCLE, job.status) && job.status !== 'completed' && (
+      {again && !completed && (
         <Button
           color="neutral"
           variant="outline"
@@ -596,43 +618,30 @@ function JobActions({
           {t('retry')}
         </Button>
       )}
-      {priority && (
-        <Button
-          color="neutral"
-          variant="ghost"
-          size="sm"
+      {/* Folder and open work before a run too — they point at the source until there is a
+          result. While the encode runs the row keeps only pause and cancel. */}
+      {(job.status === 'ready' || again) && (
+        <IconButton
+          label={t('showInFolder')}
           disabled={disabled}
-          title={t(priority === 'cancel' ? 'cancelPriorityEstimateHint' : 'prioritizeEstimateHint')}
-          onClick={() =>
-            action(
-              `/api/jobs/${job.id}/estimate-priority`,
-              priority === 'cancel' ? 'DELETE' : 'POST'
-            )
-          }
+          onClick={() => action(`/api/jobs/${job.id}/reveal`)}
         >
-          {t(priority === 'cancel' ? 'cancelPriorityEstimate' : 'prioritizeEstimate')}
-        </Button>
+          <FolderOpen {...icon} />
+        </IconButton>
       )}
-      {/* Folder and open work before a run too — they point at the source
-          until there is a result. While the encode runs the row keeps only
-          pause and cancel, so nothing competes with them. */}
-      {settled && (
-        <>
-          <IconButton
-            label={t('showInFolder')}
-            disabled={disabled}
-            onClick={() => action(`/api/jobs/${job.id}/reveal`)}
-          >
-            <FolderOpen size={18} strokeWidth={1.75} aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            label={t('openFile')}
-            disabled={disabled}
-            onClick={() => action(`/api/jobs/${job.id}/open`)}
-          >
-            <ExternalLink size={18} strokeWidth={1.75} aria-hidden="true" />
-          </IconButton>
-        </>
+      {(job.status === 'ready' || (again && !completed)) && (
+        <IconButton label={t('openFile')} disabled={disabled} onClick={open}>
+          <ExternalLink {...icon} />
+        </IconButton>
+      )}
+      {completed && (
+        <IconButton
+          label={t('repeatCompression')}
+          disabled={disabled || compressionRunning}
+          onClick={() => action(`/api/jobs/${job.id}/repeat`)}
+        >
+          <RefreshCw {...icon} />
+        </IconButton>
       )}
       {!stoppable(job) &&
         (job.status !== 'analyzing' || job.error === 'MEDIA_TOOLS_UNAVAILABLE_JOB') && (
@@ -642,10 +651,10 @@ function JobActions({
             disabled={disabled}
             onClick={() => action(`/api/jobs/${job.id}`, 'DELETE')}
           >
-            <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
+            <Trash2 {...icon} />
           </IconButton>
         )}
-    </div>
+    </>
   );
 }
 
@@ -689,6 +698,17 @@ function JobTimer({
 }
 
 function estimateStatus(job: CompressionJob, current: boolean, t: Translate) {
+  // Said before anything about settings: no setting makes a codec decodable. The estimate
+  // finds it first, so the person reads it before pressing Compress; a compression that
+  // finds it on its own says the same in the same place.
+  if (
+    job.estimateErrorCode === 'UNSUPPORTED_CODEC' ||
+    (job.status === 'failed' && job.errorCode === 'UNSUPPORTED_CODEC')
+  ) {
+    return job.sourceCodec
+      ? t('codecUnsupported', { codec: formatCodec(job.sourceCodec) })
+      : t('codecUnsupportedUnnamed');
+  }
   if (!current && job.estimateKey) return t('staleEstimate');
   if (job.estimateStatus === 'estimating') return t('estimatingResult');
   if (job.estimateStatus === 'cancelled') return t('estimatePaused');

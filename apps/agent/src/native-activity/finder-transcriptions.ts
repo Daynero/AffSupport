@@ -26,6 +26,7 @@ export interface FinderTranscriptionQueue {
   startModelDownload(options?: { quality?: TranscriptionQualityMode }): void;
   start(ids: string[], quality?: TranscriptionQualityMode, language?: string): Promise<boolean>;
   cancel(id: string): boolean;
+  stopSideWork(id: string): void;
   document(id: string): Promise<TranscriptionDocument | null>;
   onChange(listener: () => void): () => void;
 }
@@ -170,6 +171,7 @@ export class FinderTranscriptions {
     if (entry.phase === 'pending' || entry.phase === 'model') {
       // Never started: the job stays in the window's list as a file ready to run.
       this.settle(entry, 'cancelled', null, null);
+      if (entry.jobId) this.queue.stopSideWork(entry.jobId);
       return true;
     }
     if (entry.phase === 'running' && entry.jobId) {

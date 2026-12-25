@@ -1,10 +1,26 @@
 import { captureAuthSessionOwner, sameAuthSession } from '../auth/session-mutations';
-import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  createClient,
+  navigatorLock,
+  type Session,
+  type SupabaseClient
+} from '@supabase/supabase-js';
+import { installPageRefreshGuard } from '../auth/refresh-guard';
 import { publicConfig } from './config';
-import { createMockSupabaseClient } from '../dev/mock-supabase';
+import { beginReadProbe } from './read-probe';
 import type { Database } from './database.types';
 
 let client: SupabaseClient<Database> | null = null;
+
+/*
+ * Development only: the in-memory data layer (021). The import sits inside a compile-time
+ * `import.meta.env.DEV` branch, so a production build contains neither the call nor the module
+ * (the module has top-level data, which a static import would keep even behind a dead branch).
+ */
+let createMockSupabaseClient: (() => unknown) | null = null;
+if (import.meta.env.DEV) {
+  createMockSupabaseClient = (await import('../dev/mock-supabase')).createMockSupabaseClient;
+}
 
 export function getSupabaseClient(): SupabaseClient<Database> | null {
   if (!publicConfig.ok) return null;
@@ -15,24 +31,46 @@ export function getSupabaseClient(): SupabaseClient<Database> | null {
    * merely unreachable in one.
    */
   if (import.meta.env.DEV && import.meta.env.VITE_MOCK_DATA === 'true') {
-    client ??= createMockSupabaseClient() as SupabaseClient<Database>;
+    client ??= createMockSupabaseClient?.() as SupabaseClient<Database>;
     return client;
   }
   if (!client) {
-    client = createClient<Database>(
-      publicConfig.value.supabaseUrl,
-      publicConfig.value.supabasePublishableKey,
-      {
-        auth: {
-          flowType: 'pkce',
-          persistSession: true,
-          autoRefreshToken: true,
-          detectSessionInUrl: false
-        }
+    const url = publicConfig.value.supabaseUrl;
+    client = createClient<Database>(url, publicConfig.value.supabasePublishableKey, {
+      auth: {
+        flowType: 'pkce',
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+        // One renewal at a time across every page of the origin. Without it
+        // the library coordinates only inside one page (incident 2026-12-20,
+        // see auth/refresh-guard).
+        ...(pageLocksAvailable() ? { lock: navigatorLock } : {})
+      },
+      // The last check before a renewal leaves the page: never spend a token
+      // another page has already replaced.
+      global: {
+        fetch: installPageRefreshGuard(
+          (input, init) => globalThis.fetch(input, init),
+          authStorageKey(url)
+        )
       }
-    );
+    });
   }
   return client;
+}
+
+/** The library's default storage key: `sb-<first host label>-auth-token`. */
+export function authStorageKey(supabaseUrl: string): string {
+  return `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
+}
+
+function pageLocksAvailable(): boolean {
+  try {
+    return typeof globalThis.navigator?.locks?.request === 'function';
+  } catch {
+    return false;
+  }
 }
 
 export function requireSupabaseClient(): SupabaseClient<Database> {
@@ -65,6 +103,19 @@ export async function withFreshSession<T extends { error: unknown }>(
   run: () => PromiseLike<T>,
   options: { signal?: AbortSignal; retryWithToken?: (token: string) => PromiseLike<T> } = {}
 ): Promise<T> {
+  const probe = beginReadProbe();
+  try {
+    return await withFreshSessionObserved(run, options, probe);
+  } finally {
+    probe.end();
+  }
+}
+
+async function withFreshSessionObserved<T extends { error: unknown }>(
+  run: () => PromiseLike<T>,
+  options: { signal?: AbortSignal; retryWithToken?: (token: string) => PromiseLike<T> },
+  probe: ReturnType<typeof beginReadProbe>
+): Promise<T> {
   // A rejected old request must never be replayed using a replacement login.
   // The shared intent changes before interactive session commits, including sibling tabs.
   const intent = () => {
@@ -91,6 +142,7 @@ export async function withFreshSession<T extends { error: unknown }>(
     // A first request may still succeed; unknown ownership never authorizes replay.
   }
   if (options.signal?.aborted) throw new DOMException('Read cancelled', 'AbortError');
+  probe.step('request');
   const request = run();
   const first = await request;
   if (!isRejectedApiToken(first.error)) return first;
@@ -102,6 +154,7 @@ export async function withFreshSession<T extends { error: unknown }>(
     setHeader?: (name: string, value: string) => PromiseLike<T>;
   };
   if (typeof bindable.setHeader !== 'function' && !options.retryWithToken) return first;
+  probe.step('refresh');
   const refreshed = await supabase?.auth.refreshSession();
   if (
     !refreshed ||
@@ -112,6 +165,7 @@ export async function withFreshSession<T extends { error: unknown }>(
   )
     return first;
   const token = refreshed.data.session.access_token;
+  probe.step('retry');
   const retried = options.retryWithToken
     ? await options.retryWithToken(token)
     : typeof bindable.setHeader === 'function'

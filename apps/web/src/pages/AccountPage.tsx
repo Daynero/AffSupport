@@ -34,8 +34,7 @@
  *                 Save: the state word on the title line says "Saving…",
  *                 "Saved" or "Could not save". The email is shown once, here,
  *                 with where it comes from, because it cannot be edited.
- *   Appearance    the theme (070, T032): the header's own choice, shown here
- *                 too, because a phone's header no longer carries it.
+ *   Appearance    this browser's own switches (the theme is not one: dark only).
  *   Spaces        every space with the person's role and a way in.
  *   This computer the local app — what it is, in a sentence; the version as a
  *                 value; the update check as a chip of its own; the download
@@ -59,15 +58,15 @@
  * the count, to decide whether the card exists. Both read the same promise.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  CirclePlay,
   Languages,
   LogOut,
   MonitorSmartphone,
-  Moon,
   Palette,
-  Sun,
-  SunMoon,
+  Settings,
+  Snowflake,
   UserRound,
   UsersRound
 } from 'lucide-react';
@@ -84,6 +83,7 @@ import {
   Card,
   Chip,
   FormField,
+  IconButton,
   Input,
   Link,
   SegmentedControl,
@@ -95,16 +95,34 @@ import { UserAvatar } from '../components/UserAvatar';
 import { useI18n, type Language, type TranslationKey } from '../i18n';
 import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
-import { internalLink, usePageEntrance } from '../lib/navigation';
-import { useTheme, type Theme } from '../lib/theme';
+import { internalLink, navigateTo, usePageEntrance } from '../lib/navigation';
+import { useHolidayEnabled } from '../lib/holiday-switch';
+import { useReferralUi } from '../lib/referral-flag';
 import { installedReleaseStatus } from '../release-manifest';
 import { InvitationList, type InvitationListClient } from '../team/lobby/InvitationList';
 import { buildTeamRoute } from '../team/routes';
 import { useOptionalTeam } from '../team/TeamContext';
 import { useCoalescedWrite } from '../team/tasks/useCoalescedWrite';
 import { SettingsSection } from '../team/workspace/SettingsSection';
+import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
+
+/**
+ * 094 — the switch brings the guide's store and its calls with it, so it arrives with the
+ * section rather than in the first screens; until then a still switch holds its place. It is
+ * taken from KnowledgeRoot, the guide's one chunk, so the store is not split out of it.
+ */
+const KnowledgeGuidesSwitch = lazy(() =>
+  import('../knowledge/KnowledgeRoot').then(module => ({
+    default: module.KnowledgeGuidesSwitch
+  }))
+);
+// Its own chunk: the account page is on the way to everything, the program is read once in a while.
+const ReferralSection = lazy(() => import('../team/referrals/ReferralSection'));
 
 type Translator = ReturnType<typeof useI18n>['t'];
+
+// «Запускати Soty під час входу»: drawn only with a connected local app, so it waits for one.
+const StartAtSignIn = lazy(() => import('../components/StartAtSignIn'));
 
 export default function AccountPage() {
   const { profile, user } = useAuth();
@@ -117,6 +135,15 @@ export default function AccountPage() {
   useEffect(() => {
     document.title = `${t('accountTitle')} — Soty`;
   }, [t]);
+
+  // 092: one per opening of «my settings»; `screen_identifier` = me (the space's are `space`).
+  useEffect(() => {
+    try {
+      analytics.track('settings_section_opened', { screen_identifier: 'me' });
+    } catch {
+      /* Telemetry never stops the page. */
+    }
+  }, []);
 
   if (!profile || !user) {
     sawSkeleton.current = true;
@@ -148,7 +175,6 @@ function AccountHeading({ t }: { t: Translator }) {
     <header className="page-heading">
       <div>
         <h2>{t('accountTitle')}</h2>
-        <p>{t('accountSubtitle')}</p>
       </div>
     </header>
   );
@@ -163,9 +189,18 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
   const invitationClient = useMemo<InvitationListClient>(() => {
     let listing: ReturnType<typeof teamApi.listMyInvitations> | null = null;
     return {
-      listMyInvitations: () => (listing ??= teamApi.listMyInvitations()),
-      acceptInvitation: (id, token) => teamApi.acceptInvitation(id, token),
-      declineInvitation: (id, token) => teamApi.declineInvitation(id, token)
+      // A failed read is not kept: the list offers to read again.
+      listMyInvitations: options => {
+        if (options?.fresh) listing = null;
+        return (listing ??= teamApi.listMyInvitations().catch((cause: unknown) => {
+          listing = null;
+          throw cause;
+        }));
+      },
+      acceptInvitation: id => teamApi.acceptInvitation(id),
+      declineInvitation: id => teamApi.declineInvitation(id),
+      readLinkedInvitation: id => teamApi.readLinkedInvitation(id),
+      listTeams: () => teamApi.listTeams()
     };
   }, []);
 
@@ -185,6 +220,7 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
     };
   }, [invitationClient]);
 
+  const referralUi = useReferralUi();
   const linked = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search);
   const linkedInvitationId = linked?.get('invitation') ?? null;
   // An invitation link lands on this page, so the card is drawn for it even
@@ -193,28 +229,35 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
 
   return (
     <>
-      {showInvitations && (
-        <Card
-          as="section"
-          role="section"
-          className="team-panel settings-section account-invitations"
-          aria-labelledby="invitation-inbox-heading"
-        >
-          <ToastProvider>
+      {/* Around the card, not in it: the last answer takes the card away, and its toast stays. */}
+      <ToastProvider>
+        {showInvitations && (
+          <Card
+            as="section"
+            role="section"
+            className="team-panel settings-section account-invitations"
+            aria-labelledby="invitation-inbox-heading"
+          >
             <InvitationList
               client={invitationClient}
               headingId="invitation-inbox-heading"
               linkedInvitationId={linkedInvitationId}
-              linkedToken={linked?.get('invite') ?? undefined}
               onAnswered={() => setPending(count => (count === null ? count : count - 1))}
             />
-          </ToastProvider>
-        </Card>
-      )}
+          </Card>
+        )}
+      </ToastProvider>
       <ProfileSection profile={profile} provider={provider} />
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
       <LocalAppSection />
+      {referralUi && (
+        <ToastProvider>
+          <Suspense fallback={null}>
+            <ReferralSection />
+          </Suspense>
+        </ToastProvider>
+      )}
       <SessionSection />
     </>
   );
@@ -388,17 +431,13 @@ function ProfileSection({ profile, provider }: { profile: Profile; provider: str
 // ---------------------------------------------------------------------------------------------
 
 /**
- * The theme, as the header's sun-and-moon sets it (070, T032). One hook, one
- * storage key: a choice made here is the header's state at once, and a choice
- * made in another tab arrives through `storage` and moves both.
- *
- * Kept apart from the profile on purpose: the language is the account's and
- * follows the person to another computer; the theme is this browser's and
- * does not. The description says so, so nobody waits for it to follow.
+ * The browser's own switches. The theme is not one of them: the product is dark only.
  */
 function AppearanceSection() {
   const { t } = useI18n();
-  const { theme, setTheme } = useTheme();
+  const holiday = useHolidayEnabled();
+  // Outside a holiday, with the guides hidden, there is nothing to switch: no empty section.
+  if (!KNOWLEDGE_UI_ENABLED && !holiday.holiday) return null;
   return (
     <SettingsSection
       icon={Palette}
@@ -407,39 +446,43 @@ function AppearanceSection() {
       description={t('accountAppearanceDescription')}
       className="account-appearance"
     >
-      <div className="account-preference">
-        <span className="account-preference-label">
-          <SunMoon size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          {t('accountTheme')}
-        </span>
-        <SegmentedControl<Theme>
-          label={t('accountTheme')}
-          size="sm"
-          value={theme}
-          onChange={next => setTheme(next)}
-          // Each option shows its word, so none carries a tooltip repeating it.
-          options={[
-            {
-              value: 'light',
-              label: (
-                <>
-                  <Sun size={ICON_SIZE - 4} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  {t('accountThemeLight')}
-                </>
-              )
-            },
-            {
-              value: 'dark',
-              label: (
-                <>
-                  <Moon size={ICON_SIZE - 4} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  {t('accountThemeDark')}
-                </>
-              )
+      {/* The same row as the holiday's: the word and its mark on the left, the switch on the right. */}
+      {KNOWLEDGE_UI_ENABLED && (
+        <div className="account-preference">
+          <span className="account-preference-label" id="account-knowledge-guides-label">
+            <CirclePlay size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t('knowledgeGuidesSwitch')}
+          </span>
+          <Suspense
+            fallback={
+              <Switch
+                size="sm"
+                aria-labelledby="account-knowledge-guides-label"
+                checked
+                disabled
+                onChange={() => undefined}
+              />
             }
-          ]}
-        />
-      </div>
+          >
+            <KnowledgeGuidesSwitch aria-labelledby="account-knowledge-guides-label" />
+          </Suspense>
+        </div>
+      )}
+      {/* Only in a holiday's season: outside it there is nothing to switch. */}
+      {holiday.holiday && (
+        <div className="account-preference">
+          <span className="account-preference-label" id="account-holiday-label">
+            <Snowflake size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t('accountHolidayDecorations')}
+          </span>
+          <Switch
+            size="sm"
+            aria-labelledby="account-holiday-label"
+            checked={holiday.enabled}
+            onChange={holiday.setEnabled}
+          />
+        </div>
+      )}
     </SettingsSection>
   );
 }
@@ -486,6 +529,7 @@ function SpacesSection({ invitationsEmpty }: { invitationsEmpty: boolean }) {
         <ul className="account-space-list">
           {teams.map(space => {
             const route = buildTeamRoute({ spaceId: space.id });
+            const settingsRoute = buildTeamRoute({ spaceId: space.id, query: { settings: true } });
             return (
               <li key={space.id}>
                 <span className="account-space-name" title={space.name}>
@@ -494,14 +538,26 @@ function SpacesSection({ invitationsEmpty }: { invitationsEmpty: boolean }) {
                 <Chip size="xs" color={space.role === 'owner' ? 'secondary' : 'neutral'}>
                   {t(ROLE_KEYS[space.role])}
                 </Chip>
-                <Link
-                  className="account-space-open"
-                  href={route}
-                  aria-label={`${t('accountSpaceOpen')}: ${space.name}`}
-                  onClick={event => internalLink(event, route)}
-                >
-                  {t('accountSpaceOpen')}
-                </Link>
+                <span className="account-space-actions">
+                  {/* The door to this space's settings (092): the same rule and the same label as
+                      the gear at the name in the space's header, which every member has. */}
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    label={`${t('teamSpaceSettings')}: ${space.name}`}
+                    onClick={() => navigateTo(settingsRoute)}
+                  >
+                    <Settings size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </IconButton>
+                  <Link
+                    className="account-space-open"
+                    href={route}
+                    aria-label={`${t('accountSpaceOpen')}: ${space.name}`}
+                    onClick={event => internalLink(event, route)}
+                  >
+                    {t('accountSpaceOpen')}
+                  </Link>
+                </span>
               </li>
             );
           })}
@@ -644,7 +700,14 @@ function LocalAppSection() {
  * empty frame with a heading would be a promise the page cannot keep.
  */
 function ThisComputerSettings() {
-  return null;
+  // The row's chunk is fetched only from a local app that can serve it.
+  const { capabilities } = useAgent();
+  if (!capabilities.includes('login-item-v1')) return null;
+  return (
+    <Suspense fallback={null}>
+      <StartAtSignIn />
+    </Suspense>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

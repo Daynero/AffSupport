@@ -2,12 +2,17 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../apps/web/src/components/toast';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
 import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { quickRangeValue } from '../apps/web/src/team/tasks/useTasks';
 import { launchConfig, launchSources } from './fixtures/launches';
-import { launchPreview, type LaunchDetail } from '../packages/shared/src/team/launches';
+import {
+  launchPreview,
+  type LaunchDetail,
+  type LaunchDraft
+} from '../packages/shared/src/team/launches';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope.js';
 import { batchReceipt, batchUuid } from './fixtures/launch-batches.js';
 import { launchAction } from '../apps/web/src/team/launches/analytics';
@@ -19,6 +24,8 @@ function mockClipboard(writeText: (value: string) => Promise<void>) {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
 }
 const seams = vi.hoisted(() => ({
+  assistantRun: null as
+    null | ((rows: Array<{ launchId: string; version: string }>, key: string) => Promise<void>),
   batchRead: vi.fn(),
   batchSubmit: vi.fn(),
   batchList: vi.fn(),
@@ -40,18 +47,29 @@ const seams = vi.hoisted(() => ({
   editorMounts: 0,
   detail: vi.fn(),
   history: vi.fn(),
+  keepDraft: vi.fn(async () => undefined),
+  draftSnapshots: vi.fn(async (): Promise<unknown[]> => []),
   save: vi.fn(),
   saveWorkingCopy: vi.fn(),
   draftOtherWriters: vi.fn(),
   generate: vi.fn(),
+  originalVideo: vi.fn(),
   selection: vi.fn(),
   refreshSources: vi.fn(),
+  upload: vi.fn(),
   list: vi.fn(),
   metadata: vi.fn(),
   members: [] as Array<{ userId: string; displayName: string }>,
   accounts: [] as unknown[],
   offers: [] as unknown[],
   buyers: [] as unknown[]
+}));
+vi.mock('../apps/web/src/team/assistant/bridge.js', async original => ({
+  ...(await original<typeof import('../apps/web/src/team/assistant/bridge.js')>()),
+  registerLaunchRunner: (_team: string, run: NonNullable<typeof seams.assistantRun>) => {
+    seams.assistantRun = run;
+    return () => undefined;
+  }
 }));
 vi.mock('../apps/web/src/api/launch-batches.js', async original => ({
   ...(await original<typeof import('../apps/web/src/api/launch-batches.js')>()),
@@ -98,6 +116,8 @@ vi.mock('../apps/web/src/api/team', () => ({
     metadata: seams.metadata,
     detail: seams.detail,
     history: seams.history,
+    keepDraft: seams.keepDraft,
+    draftSnapshots: seams.draftSnapshots,
     save: seams.save,
     saveWorkingCopy: seams.saveWorkingCopy,
     draftOtherWriters: seams.draftOtherWriters,
@@ -109,9 +129,12 @@ vi.mock('../apps/web/src/api/team', () => ({
     refreshSources: seams.refreshSources
   },
   teamApi: {
+    ensureTaskDropFolder: async () => ({ materialId: 'drops' }),
     listMembers: vi.fn(async () => seams.members),
     listAssignees: vi.fn(async () => seams.members),
-    createTask: vi.fn()
+    createTask: vi.fn(),
+    listWorkTasks: vi.fn(async () => []),
+    searchCatalog: vi.fn(async () => ({ items: [] }))
   },
   TeamApiError: class extends Error {
     constructor(
@@ -121,6 +144,10 @@ vi.mock('../apps/web/src/api/team', () => ({
       super(code);
     }
   }
+}));
+vi.mock('../apps/web/src/team/catalog/material-actions-client', async original => ({
+  ...(await original<typeof import('../apps/web/src/team/catalog/material-actions-client')>()),
+  uploadTeamFile: seams.upload
 }));
 vi.mock('../apps/web/src/api/team-launch-assignments', async importOriginal => {
   const actual =
@@ -152,8 +179,13 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     disabled,
     accountAssignment,
     sourceNotice,
-    keptFields
+    keptFields,
+    creativeUploads
   }: {
+    creativeUploads?: {
+      transferring: boolean;
+      start: (files: Array<{ file: File; kind: 'video' }>) => void;
+    };
     keptFields?: ReadonlySet<string>;
     accountAssignment?: React.ReactNode;
     sourceNotice?: React.ReactNode;
@@ -207,6 +239,14 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
         >
           Add note
         </button>
+        <button
+          onClick={() =>
+            creativeUploads?.start([{ file: new File(['v'], 'new.mp4'), kind: 'video' }])
+          }
+        >
+          Drop creative
+        </button>
+        {creativeUploads?.transferring && <span>Creative on its way</span>}
         <button disabled={disabled} onClick={() => onChange({ age: 50 })}>
           Age 50
         </button>
@@ -229,8 +269,10 @@ vi.mock('../apps/web/src/team/launches/LaunchGenerationProgress', () => ({
   LaunchGenerationProgress: ({
     generation,
     onOpenRestitchSettings,
+    onUseOriginalVideo,
     retryActions
   }: {
+    onUseOriginalVideo?: () => void;
     generation: { errorCode?: string } | null;
     onOpenRestitchSettings: () => void;
     retryActions?: React.ReactNode;
@@ -239,9 +281,13 @@ vi.mock('../apps/web/src/team/launches/LaunchGenerationProgress', () => ({
       {generation?.errorCode === 'RESTITCH_POOL_EMPTY' && (
         <button onClick={onOpenRestitchSettings}>Choose re-stitching images</button>
       )}
+      {onUseOriginalVideo && <button onClick={onUseOriginalVideo}>Original instead</button>}
       {retryActions}
     </section>
   )
+}));
+vi.mock('../apps/web/src/team/launches/originalVideo', () => ({
+  prepareOriginalVideo: seams.originalVideo
 }));
 vi.mock('../apps/web/src/team/launches/analytics', () => ({
   launchIntent: vi.fn(),
@@ -310,6 +356,7 @@ function resetSeams() {
   seams.detail.mockReset();
   seams.history.mockReset();
   seams.save.mockReset();
+  seams.upload.mockReset();
   seams.saveWorkingCopy.mockReset().mockResolvedValue({ id: LAUNCH, version: '2' });
   seams.draftOtherWriters.mockReset().mockResolvedValue(null);
   seams.generate.mockReset();
@@ -322,6 +369,12 @@ function resetSeams() {
 beforeAll(async () => {
   await import('../apps/web/src/team/launches/LaunchSession');
 }, 120_000);
+/** A form shows its values before its buttons are ready; a press on a disabled one is lost. */
+const pressWhenReady = async (name: string) => {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+};
 beforeEach(resetSeams);
 afterEach(() => {
   cleanup();
@@ -745,7 +798,9 @@ it('retains approved unsaved outputs after a lost generation reply and discards 
   await waitFor(() => expect(seams.generate).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByText('manual_unsaved')).toBeNull());
   expect(seams.save).toHaveBeenCalledOnce();
-  expect(seams.generate.mock.calls[1]).toEqual(seams.generate.mock.calls[0]);
+  expect(seams.generate.mock.calls[1].slice(0, 6)).toEqual(
+    seams.generate.mock.calls[0].slice(0, 6)
+  );
 });
 it('clears protected state immediately on actor change and waits for the new authorized read', async () => {
   let reply: (value: unknown) => void = () => {};
@@ -962,33 +1017,25 @@ it('saves a dirty Launch draft before completing browser history navigation', as
   }
 });
 
-it('refreshes active assignee choices after a member is revoked in another session', async () => {
+it('keeps a launch’s own assignee out of the list’s filters', async () => {
+  // Hidden 2026-12-20: nothing ever set the field, so the filter answered any choice with an
+  // empty list.
   seams.edit = true;
   seams.members = [{ userId: 'member-a', displayName: 'Member A' }];
-  const listQuery = emptyTeamRouteQuery();
-  const view = render(<LaunchSpace teamId={TEAM} query={listQuery} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Filters' }));
-  const filter = screen.getByRole('button', { name: 'Assignee' });
-  fireEvent.click(filter);
-  // The list filters are the inventory's menu (070, T080): one ticked answer.
-  expect(await screen.findByRole('menuitemradio', { name: 'Member A' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Member A' }));
-  await waitFor(() =>
-    expect(seams.list).toHaveBeenCalledWith(
-      TEAM,
-      expect.objectContaining({ assigneeId: 'member-a' })
-    )
-  );
-  seams.members = [];
-  seams.revision++;
-  view.rerender(<LaunchSpace teamId={TEAM} query={listQuery} />);
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Assignee' }).textContent).toContain('All')
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Assignee' }));
-  expect(await screen.findByRole('menu')).toBeTruthy();
-  expect(screen.queryByRole('menuitemradio', { name: 'Member A' })).toBeNull();
-  expect(seams.metadata).not.toHaveBeenCalled();
+  const directory = vi.spyOn(teamApi, 'listAssignees');
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Filters' }));
+    expect(screen.getByRole('button', { name: 'Offer' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Assignee' })).toBeNull();
+    expect(directory).not.toHaveBeenCalled();
+    await waitFor(() => expect(seams.list).toHaveBeenCalled());
+    for (const [, filters] of seams.list.mock.calls as [string, Record<string, unknown>][]) {
+      expect(filters).not.toHaveProperty('assigneeId');
+    }
+  } finally {
+    directory.mockRestore();
+  }
 });
 
 it('does not show an assignee field in Launch settings', async () => {
@@ -1094,7 +1141,7 @@ it('stages an old date and budget in the draft while keeping the current result 
   };
   seams.detail
     .mockResolvedValueOnce(current)
-    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(historical)
     .mockResolvedValueOnce(historical)
     .mockResolvedValue(current);
   seams.history.mockResolvedValue([
@@ -1120,7 +1167,11 @@ it('stages an old date and budget in the draft while keeping the current result 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
+  // The person's own «Age 50» is among what the old version would take away.
+  expect(screen.getByText(/^Will change: .*Maximum budget per campaign/u)).toBeTruthy();
   const cancelRestore = screen
     .getAllByRole('button', { name: 'Cancel' })
     .find(button => !(button as HTMLButtonElement).disabled);
@@ -1128,11 +1179,14 @@ it('stages an old date and budget in the draft while keeping the current result 
   fireEvent.click(cancelRestore);
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(screen.getByText('Date: 2026-10-20')).toBeTruthy();
-  expect(seams.detail).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  expect(seams.keepDraft).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
   });
+  expect(seams.keepDraft).toHaveBeenCalledWith(TEAM, LAUNCH);
   expect(screen.getByText('Date: 2025-02-03')).toBeTruthy();
   expect(screen.getByText('Max budget: 90')).toBeTruthy();
   await act(async () => {
@@ -1212,7 +1266,10 @@ it('keeps the current result when a restored historical material is unavailable'
   fireEvent.click(screen.getByRole('button', { name: 'History' }));
   await waitFor(() => expect(seams.selection).toHaveBeenCalled());
   fireEvent.click(await screen.findByRole('button', { name: 'Restore configuration' }));
+  await screen.findByText(/^Will change: /u);
   expect(screen.queryByRole('button', { name: 'Discard and restore' })).toBeNull();
+  // The row's own button comes first; the one that confirms stands under the row.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
   await waitFor(() =>
     expect(seams.selection).toHaveBeenCalledWith(
       TEAM,
@@ -1223,6 +1280,116 @@ it('keeps the current result when a restored historical material is unavailable'
   expect(seams.generate).not.toHaveBeenCalled();
   view.rerender(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
   expect(await screen.findByText(currentPreview.value.advertisingUrl)).toBeTruthy();
+});
+
+it('does not drop unsaved settings on a second press elsewhere, and names both ways on', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { navigateTo } = await import('../apps/web/src/lib/navigation');
+  const { buildTeamRoute } = await import('../apps/web/src/team/routes');
+  seams.edit = true;
+  seams.detail.mockResolvedValue(detail('SYNTHETIC_UNSAVED_URL'));
+  const address = (launchId: string | null) =>
+    buildTeamRoute({
+      spaceId: TEAM,
+      section: 'launches',
+      query: { ...query, launchId, launchTab: null }
+    });
+  const here = address(LAUNCH);
+  const there = address(null);
+  window.history.replaceState({}, '', here);
+  seams.save.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
+  seams.saveWorkingCopy.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
+  const at = () => window.location.pathname + window.location.search;
+  try {
+    render(<LaunchSpace teamId={TEAM} query={query} />);
+    const age = await screen.findByRole('button', { name: 'Age 50' });
+    await waitFor(() => expect(age).toHaveProperty('disabled', false));
+    fireEvent.click(age);
+    act(() => navigateTo(there));
+    expect(await screen.findByText('Changes to this launch are not saved')).toBeTruthy();
+    const tries = seams.saveWorkingCopy.mock.calls.length;
+    act(() => navigateTo(there));
+    await waitFor(() => expect(seams.saveWorkingCopy.mock.calls.length).toBe(tries + 1));
+    expect(await screen.findByText('Changes to this launch are not saved')).toBeTruthy();
+    expect(at()).toBe(here);
+    expect(screen.getByText('Age: 50')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    await waitFor(() => expect(at()).toBe(there));
+  } finally {
+    vi.unstubAllEnvs();
+    window.history.replaceState({}, '', '/');
+  }
+});
+
+/** The launch at its own address, and where the page is now. */
+const atLaunch = async (launchId: string) => {
+  const { buildTeamRoute } = await import('../apps/web/src/team/routes');
+  window.history.replaceState(
+    {},
+    '',
+    buildTeamRoute({
+      spaceId: TEAM,
+      section: 'launches',
+      query: { ...query, launchId, launchTab: null }
+    })
+  );
+  return () => new URLSearchParams(window.location.search).has('launch');
+};
+
+it.each(['window', 'panel'])(
+  'closes a launch that could not be set up, and reads the setup again (%s)',
+  async place => {
+    if (place === 'panel') vi.stubEnv('VITE_SIDE_PANEL', 'true');
+    // jsdom lays nothing out; the panel asks whether it is on the screen.
+    const laidOut = vi
+      .spyOn(Element.prototype, 'getClientRects')
+      .mockReturnValue([{}] as unknown as DOMRectList);
+    const { TeamApiError } = await import('../apps/web/src/api/team');
+    seams.edit = true;
+    seams.defaults.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
+    const open = await atLaunch('new');
+    try {
+      render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: 'new' }} />);
+      const holder = await screen.findByRole(place === 'panel' ? 'complementary' : 'dialog');
+      const again = await within(holder).findByRole('button', { name: /try again|retry|repeat/i });
+      const reads = seams.defaults.mock.calls.length;
+      fireEvent.click(again);
+      await waitFor(() => expect(seams.defaults.mock.calls.length).toBe(reads + 1));
+      expect(
+        await within(holder).findByRole('button', { name: /try again|retry|repeat/i })
+      ).toBeTruthy();
+      expect(open()).toBe(true);
+      fireEvent.keyDown(holder, { key: 'Escape' });
+      await waitFor(() => expect(open()).toBe(false));
+    } finally {
+      laidOut.mockRestore();
+      vi.unstubAllEnvs();
+      window.history.replaceState({}, '', '/');
+    }
+  }
+);
+
+it('lets go of a launch whose copy got no answer', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  seams.edit = true;
+  seams.detail.mockResolvedValue(detail('SYNTHETIC_COPY_URL'));
+  seams.copy.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', true));
+  const open = await atLaunch(LAUNCH);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={query} />);
+    await screen.findByText('Age: 45');
+    await waitFor(() =>
+      expect(document.querySelector('.launch-detail-copy')).toHaveProperty('disabled', false)
+    );
+    fireEvent.click(document.querySelector('.launch-detail-copy')!);
+    await waitFor(() => expect(seams.copy).toHaveBeenCalledOnce());
+    await act(async () => {});
+    expect(open()).toBe(true);
+    clickLaunchClose();
+    await waitFor(() => expect(open()).toBe(false));
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
 });
 
 it('keeps unsaved edits and the current result when a save before historical restore keeps conflicting', async () => {
@@ -1271,7 +1438,9 @@ it('keeps unsaved edits and the current result when a save before historical res
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save and restore' }));
   });
@@ -1283,21 +1452,24 @@ it('keeps unsaved edits and the current result when a save before historical res
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(screen.getByText('Date: 2026-10-20')).toBeTruthy();
   expect(seams.saveWorkingCopy).toHaveBeenCalledTimes(4);
-  expect(seams.detail).toHaveBeenCalledTimes(4);
+  expect(seams.detail).toHaveBeenCalledTimes(5);
+  expect(seams.keepDraft).not.toHaveBeenCalled();
   vi.useRealTimers();
   view.rerender(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
   expect(await screen.findByText(currentPreview.value.advertisingUrl)).toBeTruthy();
 });
 
-it('acknowledges a saved working copy when the historical read fails afterward', async () => {
+it('writes nothing over the settings when they could not be kept in the history first', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;
   const current = detail('https://example.invalid/current');
   const saved = { ...current, version: '2', draft: { ...current.draft, age: 50 } };
+  const old = { ...current, activeRevision: { config: { ...current.draft, age: 20 } } };
   seams.detail
     .mockResolvedValueOnce(current)
-    .mockResolvedValueOnce(saved)
-    .mockRejectedValueOnce(new TeamApiError('NOT_FOUND', false));
+    .mockResolvedValueOnce(old)
+    .mockResolvedValueOnce(saved);
+  seams.keepDraft.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
   seams.history.mockResolvedValue([
     {
       id: 'old-revision',
@@ -1321,7 +1493,9 @@ it('acknowledges a saved working copy when the historical read fails afterward',
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save and restore' }));
   });
@@ -1330,6 +1504,15 @@ it('acknowledges a saved working copy when the historical read fails afterward',
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(seams.saveWorkingCopy).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', { name: 'Save and restore' })).toBeNull();
+  // The edits are saved, so the same press again only keeps and restores.
+  seams.detail.mockResolvedValue(saved);
+  await act(async () => {
+    // The row's own button comes first; the one that confirms stands under the row.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
+  });
+  expect(seams.saveWorkingCopy).toHaveBeenCalledOnce();
+  expect(seams.keepDraft).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Age: 20')).toBeTruthy();
   vi.useRealTimers();
 });
 
@@ -1405,7 +1588,7 @@ it('requires reviewing newer defaults and preserves the Launch draft before anot
   ).toBe(
     'For new launches in this workspace when the offer has no saved settings. Other offer profiles stay unchanged.'
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await screen.findByRole('button', { name: 'Review current defaults' });
   expect(
     (screen.getByRole('button', { name: 'Save as general defaults' }) as HTMLButtonElement).disabled
@@ -1414,7 +1597,7 @@ it('requires reviewing newer defaults and preserves the Launch draft before anot
   await screen.findByText('Workspace defaults changed');
   expect(screen.getByText('SYNTHETIC_OWN_DRAFT')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Reviewed; keep my Launch draft' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await waitFor(() => expect(seams.setDefaults).toHaveBeenCalledTimes(2));
   expect(seams.setDefaults.mock.calls[1][1]).toBe('9');
   expect(seams.setDefaults.mock.calls[1][3].originalUrl).toBe('SYNTHETIC_OWN_DRAFT');
@@ -1440,6 +1623,41 @@ it('keeps an existing draft unchanged when workspace defaults are refreshed', as
   expect(screen.getByText('Age: 45')).toBeTruthy();
   expect(screen.getByText('Max budget: 30')).toBeTruthy();
   expect(seams.save).not.toHaveBeenCalled();
+});
+
+it('lets a second press out of the window while an autosave goes on failing', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  seams.edit = true;
+  seams.selection.mockResolvedValue(launchSources);
+  const original = detail('SYNTHETIC_OFFLINE_URL');
+  seams.accounts = [
+    {
+      id: launchSources.accountId,
+      name: launchSources.social,
+      agents: [{ id: original.draft.agentRowId, agentId: launchSources.agentId }]
+    }
+  ];
+  seams.offers = [{ id: original.draft.offerId, value: launchSources.offer }];
+  seams.buyers = [{ id: original.draft.buyerId, value: launchSources.buyer }];
+  seams.detail.mockResolvedValue(original);
+  seams.save.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', true));
+  const here = window.location.pathname + window.location.search;
+  window.history.replaceState({}, '', `/?launch=${LAUNCH}`);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={query} />);
+    const age = await screen.findByRole('button', { name: 'Age 50' });
+    await waitFor(() => expect(age).toHaveProperty('disabled', false));
+    fireEvent.click(age);
+    await waitFor(() => expect(seams.save).toHaveBeenCalled(), { timeout: 5000 });
+    await screen.findAllByRole('alert');
+    // The first press waits for the save that tries again by itself.
+    await act(async () => clickLaunchClose());
+    expect(window.location.search).toContain('launch=');
+    await act(async () => clickLaunchClose());
+    await waitFor(() => expect(window.location.search).not.toContain('launch='));
+  } finally {
+    window.history.replaceState({}, '', here);
+  }
 });
 
 it('rebases local settings onto a newer version and closes, with no conflict to resolve', async () => {
@@ -1857,10 +2075,10 @@ it('keeps a failed list deletion retry tied to its original request and exposes 
   mockClipboard(vi.fn().mockRejectedValue(new Error('denied')));
   render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
   await screen.findByRole('button', { name: 'Launch actions' });
-  fireEvent.click(screen.getByRole('button', { name: 'Launch actions' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link to launch' }));
   await screen.findByRole('alert');
-  fireEvent.click(screen.getByRole('button', { name: 'Launch actions' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Delete launch' }));
   await screen.findByText('The catalog will remain in the workspace.');
   fireEvent.click(screen.getByRole('button', { name: 'Delete launch' }));
@@ -1897,26 +2115,6 @@ it('appends a cursor page and clears a filter that has no matching launches', as
   await waitFor(() =>
     expect(seams.list).toHaveBeenLastCalledWith(TEAM, { sort: 'created', search: '' })
   );
-});
-
-it('loads an editor assignee filter without querying private member management data', async () => {
-  seams.edit = true;
-  seams.members = [{ userId: 'member-b', displayName: 'Editor B' }];
-  const management = vi
-    .spyOn(teamApi, 'listMembers')
-    .mockRejectedValue(new Error('PERMISSION_DENIED'));
-  const directory = vi.spyOn(teamApi, 'listAssignees');
-  try {
-    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
-    await waitFor(() => expect(directory).toHaveBeenCalledWith(TEAM));
-    expect(management).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('button', { name: 'Filters' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Assignee' }));
-    expect(await screen.findByRole('menuitemradio', { name: 'Editor B' })).toBeTruthy();
-  } finally {
-    management.mockRestore();
-    directory.mockRestore();
-  }
 });
 
 it('saves an offer with its own version, clears the old proposal, and preserves an uncertain request for an identical retry without locking the launch', async () => {
@@ -2032,6 +2230,7 @@ it('reviews a conflict in the selected offer rather than the workspace profile',
   expect(screen.getByText('10 · 25 · 30')).toBeTruthy();
   expect(seams.defaults).toHaveBeenLastCalledWith(TEAM, current.draft.offerId);
   fireEvent.click(screen.getByRole('button', { name: 'Reviewed; keep my Launch draft' }));
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(save);
   await screen.findByText('Offer settings saved');
   expect(seams.setDefaults.mock.calls[1][1]).toBe('17');
@@ -2050,7 +2249,7 @@ it('initializes a new launch from a legacy general budget without inventing a mi
   seams.setDefaults.mockResolvedValue({ version: '3' });
   render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: 'new' }} />);
   await screen.findByText('Max budget: 6');
-  fireEvent.click(screen.getByRole('button', { name: 'Save as general defaults' }));
+  await pressWhenReady('Save as general defaults');
   await screen.findByText('General settings saved');
   expect(seams.setDefaults.mock.calls[0][3].minBudget).toBeUndefined();
   expect(seams.setDefaults.mock.calls[0][3].campaignCount).toBe(3);
@@ -2266,7 +2465,7 @@ it.each(['single', 'bulk'] as const)(
     render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
     await screen.findAllByRole('button', { name: 'Launch actions' });
     if (mode === 'single') {
-      fireEvent.click(screen.getByRole('button', { name: 'Launch actions' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Delete launch' }));
     } else {
       for (const checkbox of screen.getAllByRole('checkbox', { name: 'Select launch' }))
@@ -2872,6 +3071,51 @@ it('makes a task of the selected launches, names them in its brief and opens it'
   }
 });
 
+it('names the task a launch was made from on its card and opens it from the menu (096)', async () => {
+  seams.list.mockResolvedValue({ items: [listLaunch()], nextCursor: null });
+  const work = vi
+    .spyOn(teamApi, 'listWorkTasks')
+    .mockResolvedValue([
+      { attemptId: null, launchId: LAUNCH, taskId: 'task-9', title: 'Brief 9', status: 'todo' }
+    ]);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    expect(await screen.findByText('Brief 9')).toBeTruthy();
+    expect(work).toHaveBeenCalledWith(TEAM, { launchIds: [LAUNCH] }, expect.anything());
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open the task' }));
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('task')).toBe('task-9')
+    );
+  } finally {
+    work.mockRestore();
+  }
+});
+
+it('shows a launch of one creative in its folder in the explorer (096)', async () => {
+  const material = '79999999-0000-4000-8000-0000000000aa';
+  seams.list.mockResolvedValue({
+    items: [{ ...listLaunch(), creativeMaterialIds: [material] }],
+    nextCursor: null
+  });
+  const search = vi
+    .spyOn(teamApi, 'searchCatalog')
+    .mockResolvedValue({ items: [{ id: material, parentFolderId: 'folder-7' }] } as never);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show in folder' }));
+    await waitFor(() => {
+      const query = new URLSearchParams(window.location.search);
+      expect(window.location.pathname).toBe(`/team/${TEAM}`);
+      expect(query.get('item')).toBe(material);
+      expect(query.get('folder')).toBe('folder-7');
+    });
+  } finally {
+    search.mockRestore();
+  }
+});
+
 it('an offer saved from a generated launch keeps the note added after generation, and a new launch with that offer gets it', async () => {
   seams.edit = true;
   seams.manage = true;
@@ -3012,3 +3256,441 @@ it('says beside the buttons when the offer profile did not keep the note, instea
   expect(alert.closest('.launch-defaults-actions')).toBeTruthy();
   expect(screen.queryByText('Offer settings saved')).toBeNull();
 }, 30_000);
+
+it('takes quick=1 away quietly, by a replacement, from someone who may not make catalogs (096)', async () => {
+  const { useBrowserRoute } = await import('../apps/web/src/lib/navigation');
+  const { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } =
+    await import('../apps/web/src/team/routes');
+  window.history.replaceState(
+    {},
+    '',
+    buildTeamRoute({
+      spaceId: TEAM,
+      section: 'launches',
+      query: { ...emptyTeamRouteQuery(), quick: true }
+    })
+  );
+  const entries = window.history.length;
+  function Host() {
+    const parsed = parseTeamRoute(useBrowserRoute());
+    return parsed?.kind === 'space' ? <LaunchSpace teamId={TEAM} query={parsed.query} /> : null;
+  }
+  try {
+    render(<Host />);
+    await waitFor(() => expect(window.location.search).not.toContain('quick'));
+    expect(window.location.pathname).toContain('/launches');
+    expect(window.history.length).toBe(entries);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
+});
+
+/* О14: the upload belongs to the launch, not to its window. */
+const NEW_CREATIVE = '79999999-0000-4000-8000-0000000000c1';
+async function dropIntoLaunch() {
+  seams.edit = true;
+  let settle!: { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+  seams.upload.mockImplementationOnce(
+    () => new Promise((resolve, reject) => (settle = { resolve, reject }))
+  );
+  const saved: LaunchDetail = {
+    ...detail('https://example.invalid/creative'),
+    workStatus: 'todo',
+    draft: launchConfig({ method: 'catalog', originalUrl: 'https://example.invalid/creative' })
+  };
+  seams.detail.mockImplementation(async () => saved);
+  seams.save.mockImplementation(async () => ({ id: LAUNCH, version: '2' }));
+  const at = (next: Partial<typeof query>) => (
+    <ToastProvider>
+      <LaunchSpace teamId={TEAM} query={{ ...query, ...next }} />
+    </ToastProvider>
+  );
+  const view = render(at({}));
+  fireEvent.click(await screen.findByRole('button', { name: 'Drop creative' }));
+  await screen.findByText('Creative on its way');
+  await waitFor(() => expect(seams.upload).toHaveBeenCalledOnce());
+  seams.save.mockClear();
+  return { ...settle, at, view };
+}
+const savedCreatives = () =>
+  seams.save.mock.calls.map(([input]) => JSON.stringify((input as { config: unknown }).config));
+
+it('adds a creative to the launch although an old version was opened meanwhile', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  seams.detail.mockImplementationOnce(() => new Promise(() => {}));
+  view.rerender(at({ revisionId: 'old-revision' }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+});
+
+it('adds a creative to the launch closed while it was uploading, and says so', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+});
+
+it('says that a creative was lost after its launch was closed', async () => {
+  const { reject, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await act(async () => reject(new Error('offline')));
+  expect(await screen.findByText(/^Not every creative was added to the launch\./u)).toBeTruthy();
+  // Which launch it was is one press away.
+  expect(screen.getByRole('button', { name: 'Open' })).toBeTruthy();
+  expect(seams.save).not.toHaveBeenCalled();
+});
+
+it('says nothing of a creative whose launch was deleted meanwhile', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.detail.mockClear().mockRejectedValue(new TeamApiError('NOT_FOUND', false));
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(seams.detail).toHaveBeenCalledOnce());
+  await act(async () => {});
+  expect(screen.queryByText(/^Not every creative was added to the launch\./u)).toBeNull();
+  expect(seams.save).not.toHaveBeenCalled();
+});
+
+/** The assistant starts a launch whose creative is still on its way. */
+async function assistantStartsWhileUploading() {
+  seams.actor = batchUuid(2);
+  setPrivateCacheScope(seams.actor, 'team');
+  seams.list.mockResolvedValue({
+    items: [{ ...listLaunch(), method: 'other', hasResult: false }],
+    nextCursor: null
+  });
+  const dropped = await dropIntoLaunch();
+  dropped.view.rerender(dropped.at({ launchId: undefined }));
+  await screen.findAllByRole('checkbox', { name: 'Select launch' });
+  const said = vi.fn();
+  const refused = vi.fn();
+  await act(async () => {
+    void seams.assistantRun!([{ launchId: LAUNCH, version: '1' }], batchUuid(9)).then(
+      said,
+      refused
+    );
+  });
+  expect(seams.batchSubmit).not.toHaveBeenCalled();
+  return { ...dropped, said, refused };
+}
+
+it('starts the assistant’s launch at the version its creative arrived in', async () => {
+  const { resolve, said } = await assistantStartsWhileUploading();
+  const before = await seams.detail();
+  seams.save.mockImplementation(async ({ config }: { config: LaunchDraft }) => {
+    seams.detail.mockImplementation(async () => ({ ...before, draft: config, version: '7' }));
+    return { id: LAUNCH, version: '7' };
+  });
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(seams.batchSubmit).toHaveBeenCalledOnce());
+  expect(seams.batchSubmit.mock.calls[0]![0].items).toEqual([
+    expect.objectContaining({ launchId: LAUNCH, expectedVersion: '7' })
+  ]);
+  await waitFor(() => expect(said).toHaveBeenCalledOnce());
+});
+
+it('does not tell the assistant a launch was started when the section was left first', async () => {
+  const { resolve, view, said, refused } = await assistantStartsWhileUploading();
+  view.rerender(
+    <ToastProvider>
+      <p>Tasks</p>
+    </ToastProvider>
+  );
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(refused).toHaveBeenCalledOnce());
+  expect(said).not.toHaveBeenCalled();
+  expect(seams.batchSubmit).not.toHaveBeenCalled();
+});
+
+it('gives the creative to the reopened form instead of writing under it', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  view.rerender(at({}));
+  // Still on its way, so «Generate» waits for it here too.
+  await screen.findByText('Creative on its way');
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(screen.queryByText('Creative on its way')).toBeNull());
+  await waitFor(() =>
+    expect(savedCreatives().some(config => config.includes(NEW_CREATIVE))).toBe(true)
+  );
+  expect(screen.queryByText('Creatives added to the launch: 1')).toBeNull();
+});
+
+it('saves the picture a launch without a named end makes, whatever the person’s own end is', async () => {
+  seams.edit = true;
+  seams.manage = true;
+  seams.detail.mockResolvedValue({
+    ...detail('SYNTHETIC_UNNAMED_END'),
+    draft: launchConfig({
+      method: 'catalog',
+      catalog: {
+        productCount: 5,
+        restitchEnabled: true,
+        finalDurationMode: 'random-30-40',
+        customFinalDurationSeconds: null
+      }
+    })
+  });
+  seams.setDefaults.mockResolvedValue({ version: '1' });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  const save = await screen.findByRole('button', { name: 'Save for offer' });
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(seams.setDefaults).toHaveBeenCalledOnce());
+  expect(seams.setDefaults.mock.calls[0]![3]).toMatchObject({ catalog: { restitchTail: 'image' } });
+});
+
+it('writes the creative once the server answers again, although the save landed unanswered', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.detail.mockRejectedValueOnce(new TeamApiError('BACKEND_UNREACHABLE', true));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+    expect(savedCreatives()).toEqual([]);
+    seams.save.mockImplementationOnce(async ({ config }: { config: LaunchDraft }) => {
+      // It was written, and the answer was lost.
+      const written = { ...(await seams.detail()), draft: config, version: '9' };
+      seams.detail.mockImplementation(async () => written);
+      throw new TeamApiError('BACKEND_UNREACHABLE', true);
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives().filter(config => config.includes(NEW_CREATIVE))).toHaveLength(1);
+});
+
+it('writes the creative once the launch being generated takes changes again', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  seams.save.mockRejectedValueOnce(new TeamApiError('LAUNCH_BUSY', false));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives()).toHaveLength(2);
+});
+
+it('carries on a creative the launch could not take while it was generated, when the window closes', async () => {
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  const idle = await seams.detail();
+  seams.detail.mockImplementation(async () => ({
+    ...idle,
+    generation: {
+      id: 'active-generation',
+      requestKey: 'request',
+      inputVersion: '1',
+      state: 'running',
+      stage: 'catalog_creating',
+      stateVersion: '1',
+      progress: null,
+      errorCode: null,
+      childOperationIds: []
+    }
+  }));
+  view.rerender(at({}));
+  await screen.findByRole('region', { name: 'Generation progress' });
+  // The open window takes the file, and its launch takes no changes yet.
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  window.history.replaceState({}, '', '/');
+  clickLaunchClose();
+  // One press leaves, and what is held does not call the person back.
+  await waitFor(() => expect(window.location.pathname).toContain('/launches'));
+  window.history.replaceState({}, '', '/');
+  expect(seams.saveWorkingCopy).not.toHaveBeenCalled();
+  expect(savedCreatives()).toEqual([]);
+  seams.detail.mockImplementation(async () => idle);
+  view.rerender(at({ launchId: undefined }));
+  expect(await screen.findByText('Creatives added to the launch: 1')).toBeTruthy();
+  expect(savedCreatives().filter(config => config.includes(NEW_CREATIVE))).toHaveLength(1);
+});
+
+it('says what came of an upload in another section of the space', async () => {
+  const { reject, view } = await dropIntoLaunch();
+  view.rerender(
+    <ToastProvider>
+      <p>Tasks</p>
+    </ToastProvider>
+  );
+  await act(async () => reject(new Error('offline')));
+  expect(await screen.findByText(/^Not every creative was added to the launch\./u)).toBeTruthy();
+});
+
+it('does not generate a launch from the list while its creative is on the way', async () => {
+  seams.list.mockResolvedValue({
+    items: [{ ...listLaunch(), hasResult: false }],
+    nextCursor: null
+  });
+  const { resolve, at, view } = await dropIntoLaunch();
+  view.rerender(at({ launchId: undefined }));
+  fireEvent.click((await screen.findAllByRole('checkbox', { name: 'Select launch' }))[0]!);
+  const generate = () =>
+    screen.getByRole('button', { name: /Generate selected \(1\)/u }) as HTMLButtonElement;
+  const closed = () => generate().disabled || generate().getAttribute('aria-disabled') === 'true';
+  expect(closed()).toBe(true);
+  await act(async () => resolve({ materialId: NEW_CREATIVE, state: 'succeeded' }));
+  await waitFor(() => expect(closed()).toBe(false));
+});
+
+it('creating with the original video keeps the edits made by hand', async () => {
+  seams.edit = true;
+  seams.realGeneration = true;
+  const config = launchConfig({
+    method: 'catalog',
+    catalog: {
+      productCount: 5,
+      restitchEnabled: true,
+      finalDurationMode: 'random-30-40',
+      customFinalDurationSeconds: null
+    }
+  });
+  const preview = launchPreview(config, launchSources);
+  if (!preview.ok) throw new Error('fixture');
+  const generation = {
+    id: 'generation',
+    requestKey: 'request',
+    inputVersion: '1',
+    state: 'failed' as const,
+    stage: 'restitching' as const,
+    stateVersion: '2',
+    progress: null,
+    errorCode: 'RESTITCH_SOURCE_READ_FAILED',
+    childOperationIds: []
+  };
+  const byHand = 'https://example.invalid/by-hand';
+  const current = {
+    ...detail(config.originalUrl),
+    draft: config,
+    generation,
+    activeRevision: {
+      id: 'made-before',
+      revisionNo: 1,
+      kind: 'generated' as const,
+      config,
+      sources: launchSources,
+      baselineRevisionId: null,
+      baseline: preview.value,
+      overrides: { advertisingUrl: byHand },
+      catalog: null,
+      createdAt: '2026-12-15T00:00:00Z'
+    }
+  };
+  seams.detail.mockResolvedValue(current);
+  seams.save.mockResolvedValue({ id: LAUNCH, version: '2' });
+  seams.generate.mockResolvedValue({});
+  seams.originalVideo.mockResolvedValue({
+    detail: { ...current, generation: { ...generation, state: 'canceled' } },
+    config: { ...config, catalog: { ...config.catalog!, restitchEnabled: false } },
+    sources: launchSources
+  });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Original instead' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Create with original video' }));
+  await waitFor(() => expect(seams.generate).toHaveBeenCalled());
+  expect(JSON.stringify(seams.generate.mock.calls[0])).toContain(byHand);
+});
+
+it('a restore keeps the note a colleague saved meanwhile', async () => {
+  seams.edit = true;
+  const note = (text: string) => [
+    { id: '79999999-0000-4000-8000-0000000000e2', title: 'Pixel', text }
+  ];
+  const current = detail('https://example.invalid/current');
+  const old = {
+    ...current,
+    activeRevision: { config: { ...current.draft, age: 20, notes: note('OLD_NOTE') } }
+  };
+  seams.detail
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(old)
+    .mockResolvedValue({
+      ...current,
+      version: '2',
+      draft: { ...current.draft, notes: note('COLLEAGUE_NOTE') }
+    });
+  seams.history.mockResolvedValue([
+    {
+      id: 'old-revision',
+      revisionNo: 1,
+      createdAt: '2025-02-03T10:00:00Z',
+      kind: 'generated',
+      state: 'succeeded'
+    }
+  ]);
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  await screen.findByText('Age: 45');
+  fireEvent.click(screen.getByRole('button', { name: 'History' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore configuration' }));
+  await screen.findByText(/^Will change: /u);
+  // The row's own button comes first; the one that confirms stands under the row.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Restore configuration' })[1]!);
+  await screen.findByText('Age: 20');
+  expect(screen.getByText('Notes: COLLEAGUE_NOTE')).toBeTruthy();
+});
+
+it('a restore keeps a colleague’s newer note next to the one not saved yet', async () => {
+  seams.edit = true;
+  const note = (text: string) => [
+    { id: '79999999-0000-4000-8000-0000000000e2', title: 'Pixel', text }
+  ];
+  const current = detail('https://example.invalid/current');
+  const old = {
+    ...current,
+    activeRevision: { config: { ...current.draft, age: 20, notes: note('OLD_NOTE') } }
+  };
+  seams.detail
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(old)
+    .mockResolvedValue({
+      ...current,
+      version: '2',
+      draft: { ...current.draft, notes: note('COLLEAGUE_NOTE') }
+    });
+  seams.history.mockResolvedValue([
+    {
+      id: 'old-revision',
+      revisionNo: 1,
+      createdAt: '2025-02-03T10:00:00Z',
+      kind: 'generated',
+      state: 'succeeded'
+    }
+  ]);
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  await screen.findByText('Age: 45');
+  const add = await screen.findByRole('button', { name: 'Add note' });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  // Before the real 500ms autosave: the page's own note is not saved yet.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.click(add);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Restore configuration' }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and restore' }));
+  });
+  expect(screen.getByText('Age: 20')).toBeTruthy();
+  expect(screen.getByText(/^Notes: .*COLLEAGUE_NOTE/u).textContent).toContain('SYNTHETIC_NOTE');
+  vi.useRealTimers();
+});

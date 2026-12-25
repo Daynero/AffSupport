@@ -6,8 +6,7 @@ import { useI18n } from '../../i18n.js';
 
 /*
  * A Soty too old for an R2 space's background work (06.12: 1.7.2 speaks the team workspace
- * contract 2; an R2 space's claims need 3, from 1.8.0). Setting background work up again cannot
- * help it, so every surface that offers «Налаштувати заново» offers the update instead.
+ * contract 2; an R2 space's claims need 3, from 1.8.0). Nothing but an update helps it.
  */
 
 /** The connected Soty cannot do this space's background work until it is updated. */
@@ -27,8 +26,8 @@ export function useUpdateSotyText(): string {
   const manifest =
     agent?.releaseManifest?.status === 'ready' ? agent.releaseManifest.manifest : null;
   return manifest
-    ? t('backgroundRecoveryUpdateTo', { version: manifest.version })
-    : t('backgroundRecoveryUpdate');
+    ? t('sotyUpdateForSpaceTo', { version: manifest.version })
+    : t('sotyUpdateForSpace');
 }
 
 /**

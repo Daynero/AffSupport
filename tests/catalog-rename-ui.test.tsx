@@ -211,22 +211,11 @@ it('finds a renamed manager catalog by a historical name and exposes the same ca
   } as CatalogRegistryRow;
   expect(filterCatalogRows([row], 'original')).toEqual([row]);
   expect(filterCatalogRows([row], 'new')).toEqual([row]);
-  const rename = vi.fn();
-  render(
-    <CatalogIdentity
-      name={row.name}
-      parts={[row.name, '']}
-      context="Video 24"
-      previousNames={row.nameAliases}
-      sheetUrl="https://example.invalid/catalog"
-      onConfigure={vi.fn()}
-      onRename={rename}
-    />
-  );
+  // 091: the name is one press to the catalog's card; the old names live there, and in the search.
+  const configure = vi.fn();
+  render(<CatalogIdentity name={row.name} parts={[row.name, '']} onConfigure={configure} />);
   fireEvent.click(screen.getByRole('button', { name: 'New catalog' }));
-  expect(screen.getByText('Previous names: Original catalog')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
-  expect(rename).toHaveBeenCalledOnce();
+  expect(configure).toHaveBeenCalledOnce();
 });
 it('copies canonical result names while preserving immutable links and legacy labels read-only', async () => {
   const config = launchConfig();
@@ -431,4 +420,60 @@ it('an R2 rename confirms in one request with a receipt the dialog accepts (beta
     requestKey
   });
   expect(matchingCatalogRenameReceipt(read, input).state).toBe('confirmed');
+});
+
+it('an R2 rename that never reached the server is not called done (E7)', async () => {
+  vi.spyOn(catalogRenameApi, 'context').mockResolvedValue(context);
+  const input = { teamId, materialId, expectedActorId: actor, requestKey };
+  // The catalog still has its old name: the request was lost on the way.
+  const lost = await r2CatalogRenameApi.status({ ...input, newName: 'New catalog' });
+  expect(matchingCatalogRenameReceipt(lost, input)).toMatchObject({
+    state: 'failed',
+    errorCode: 'NOT_FOUND'
+  });
+  const arrived = await r2CatalogRenameApi.status({ ...input, newName: 'Original catalog' });
+  expect(matchingCatalogRenameReceipt(arrived, input).state).toBe('confirmed');
+});
+
+it('keeps the window, the typed name and a Retry when an R2 rename did not arrive', async () => {
+  const callbacks = props();
+  const api = {
+    ...client(),
+    settlesByName: true,
+    status: vi.fn().mockImplementation(async input => ({
+      ...receipt(input.requestKey, 'failed'),
+      operationId: null,
+      errorCode: 'NOT_FOUND'
+    }))
+  };
+  api.context.mockResolvedValue({ ...context, boundNames: [], requiresAcknowledgement: false });
+  api.submit.mockRejectedValueOnce(new TypeError('offline'));
+  render(<CatalogRenameDialog {...callbacks} client={api} />);
+  await typeName();
+  fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('rename did not start');
+  expect(api.status.mock.calls[0]![0]).toMatchObject({ newName: 'New catalog' });
+  expect(callbacks.onRenamed).not.toHaveBeenCalled();
+  expect(callbacks.onClose).not.toHaveBeenCalled();
+  const retry = screen.getByRole('button', { name: 'Retry' });
+  await waitFor(() => expect(retry).toHaveProperty('disabled', false));
+  expect(screen.getByRole('textbox', { name: 'New name' })).toHaveProperty('value', 'New catalog');
+  fireEvent.click(retry);
+  await waitFor(() => expect(callbacks.onRenamed).toHaveBeenCalledWith('New catalog'));
+  expect(api.submit).toHaveBeenCalledTimes(2);
+  expect(callbacks.onClose).toHaveBeenCalledOnce();
+});
+
+it('does not report an R2 rename left by a closed page as done: the field shows the real name', async () => {
+  const journal = new WorkspaceMutationJournal('catalog-rename', actor, teamId, localStorage);
+  journal.acquire([materialId]);
+  const callbacks = props();
+  const api = { ...client(), settlesByName: true };
+  render(<CatalogRenameDialog {...callbacks} client={api} />);
+  const field = await screen.findByRole('textbox', { name: 'New name' });
+  await waitFor(() => expect(field).toHaveProperty('disabled', false));
+  expect(field).toHaveProperty('value', 'Original catalog');
+  expect(api.status).not.toHaveBeenCalled();
+  expect(callbacks.onRenamed).not.toHaveBeenCalled();
+  expect(journal.list()).toEqual([]);
 });

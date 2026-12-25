@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analytics } from './analytics/service';
 import type { en } from './locales/en';
 import { pluralRules } from './lib/plural-rules';
+import { repaint } from './lib/repaint';
 import { dictionaryFor, isLanguageLoaded, loadLanguage } from './dictionaries';
 
 export type Language = 'en' | 'uk';
@@ -52,7 +53,7 @@ export function translate(
  * translated into yet. Writing them out again would be reimplementing a table
  * that ships with the platform, and getting it wrong the same way.
  */
-function pluralCategory(language: Language, count: number): 'one' | 'few' | 'many' {
+export function pluralCategory(language: Language, count: number): 'one' | 'few' | 'many' {
   const category = pluralRules(language).select(count);
   if (category === 'one') return 'one';
   if (category === 'few') return 'few';
@@ -65,11 +66,47 @@ export function fileCountKey(language: Language, count: number): TranslationKey 
   return category === 'few' ? 'chipFilesFew' : 'chipFilesMany';
 }
 
+/** 090 — «2 відео» beside a button on the selection bar: what the button takes of the selection. */
+export function videoCountKey(language: Language, count: number): TranslationKey {
+  return pluralCategory(language, count) === 'one' ? 'teamCountVideoOne' : 'teamCountVideoMany';
+}
+
+/** 090 — «1 креатив», «3 креативи», «5 креативів»: the videos or pictures a launch takes. */
+export function creativeCountKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'teamCountCreativeOne';
+  return category === 'few' ? 'teamCountCreativeFew' : 'teamCountCreativeMany';
+}
+
+/** 090 — «Видалити 21 елемент?», «…3 елементи?», «…5 елементів?». */
+export function deleteItemsManyTitleKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'deleteItemsManyTitleOne';
+  return category === 'few' ? 'deleteItemsManyTitleFew' : 'deleteItemsManyTitleMany';
+}
+
+/** 090 — «Видалено 21 елемент», «…3 елементи», «…5 елементів»: the one summary of a delete. */
+export function deletedManyKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'teamToastDeletedManyOne';
+  return category === 'few' ? 'teamToastDeletedManyFew' : 'teamToastDeletedManyMany';
+}
+
 /** Ukrainian has three forms and the toolbar prints the number: "1 лендінгів" is not one. */
 export function landingCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);
   if (category === 'one') return 'landingQueueCountOne';
   return category === 'few' ? 'landingQueueCountFew' : 'landingQueueCount';
+}
+
+/** 091 — one of three forms of a counted word, by the count's own plural category. */
+export function catalogContentCountKey(
+  language: Language,
+  count: number,
+  keys: readonly [TranslationKey, TranslationKey, TranslationKey]
+): TranslationKey {
+  const category = pluralCategory(language, count);
+  return category === 'one' ? keys[0] : category === 'few' ? keys[1] : keys[2];
 }
 
 /** 023 — "3 catalogs selected" in the updater's toolbar. */
@@ -79,20 +116,16 @@ export function catalogSelectedCountKey(language: Language, count: number): Tran
   return category === 'few' ? 'catalogUpdaterSelectedFew' : 'catalogUpdaterSelectedMany';
 }
 
-/** 1.4.3 — "Move 4 selected catalogs to the trash?", declined like every other count. */
-export function catalogDeleteConfirmKey(
-  language: Language,
-  count: number,
-  /** A space on Soty storage deletes a catalog at once and for good (20261227220000). */
-  forever = false
-): TranslationKey {
+/** 091 — «Налаштувати 1 каталог», «…3 каталоги», «…5 каталогів»: the title of the selection's window. */
+export function catalogBulkTitleKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);
-  if (forever) {
-    if (category === 'one') return 'catalogUpdaterDeleteForeverOne';
-    return category === 'few'
-      ? 'catalogUpdaterDeleteForeverFew'
-      : 'catalogUpdaterDeleteForeverMany';
-  }
+  if (category === 'one') return 'catalogBulkTitleOne';
+  return category === 'few' ? 'catalogBulkTitleFew' : 'catalogBulkTitleMany';
+}
+
+/** 1.4.3 — "Move 4 selected catalogs to the trash?", declined like every other count. */
+export function catalogDeleteConfirmKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
   if (category === 'one') return 'catalogUpdaterDeleteConfirmOne';
   return category === 'few' ? 'catalogUpdaterDeleteConfirmFew' : 'catalogUpdaterDeleteConfirmMany';
 }
@@ -102,6 +135,20 @@ export function assistantDraftsKey(language: Language, count: number): Translati
   const category = pluralCategory(language, count);
   if (category === 'one') return 'assistantDraftsOne';
   return category === 'few' ? 'assistantDraftsFew' : 'assistantDraftsMany';
+}
+
+/** 088 — «1 вставка», «3 вставки», «22 вставок»: the places found in a finished video. */
+export function reinsertFoundKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'reinsertFoundOne';
+  return category === 'few' ? 'reinsertFoundFew' : 'reinsertFoundMany';
+}
+
+/** «Додати варіацію», «Додати 2 варіації», «Додати 5 варіацій»: beside the ones there are. */
+export function montageAddKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'montageAddOne';
+  return category === 'few' ? 'montageAddFew' : 'montageAddMany';
 }
 
 /** 064 — «98 чарунок»: the AI balance, wherever it is shown. */
@@ -221,7 +268,9 @@ export function useI18n() {
   const languageRef = useRef(language);
   languageRef.current = language;
   useEffect(() => {
-    document.documentElement.lang = language;
+    // Every component that shows text comes through here as it appears. Writing the attribute,
+    // even with the value it has, makes the browser work out the styles of the whole page again.
+    if (document.documentElement.lang !== language) document.documentElement.lang = language;
   }, [language]);
   useEffect(() => {
     const sync = (event: Event) => {
@@ -247,10 +296,13 @@ export function useI18n() {
       // A second choice made while this one was loading wins.
       if (languageRef.current === next || localStorage.getItem('language') !== next) return;
       languageRef.current = next;
-      update(next);
+      // Every word of the page changes at once: one dissolve, not a cut (owner, 2026-12-22).
+      repaint(() => {
+        update(next);
+        window.dispatchEvent(new CustomEvent('wishly-language-changed', { detail: next }));
+      });
       analytics.setLocale(next);
       analytics.track('language_changed', { language: next });
-      window.dispatchEvent(new CustomEvent('wishly-language-changed', { detail: next }));
     });
   }, []);
   const t = useMemo(

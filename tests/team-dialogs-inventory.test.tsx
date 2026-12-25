@@ -198,7 +198,8 @@ describe('the phase 8 files', () => {
     };
     const found = files.flatMap(file => {
       const source = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '');
-      const name = path.relative(ROOT, file);
+      // Forward slashes on every system, so the allowance's key matches on Windows too.
+      const name = path.relative(ROOT, file).split(path.sep).join('/');
       const count = [...source.matchAll(RAW)].length;
       return count > (ALLOWED[name] ?? 0) ? [`${name}: ${count}`] : [];
     });

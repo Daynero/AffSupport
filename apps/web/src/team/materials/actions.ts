@@ -1,30 +1,44 @@
+import { studioAvailable } from '../../studio/availability';
 import { spaceOnR2 } from '../storage/spaceSignals';
+import { closableLinksOf } from './openLinks';
 import { browserDownloadVerdict, type DownloadMetadata } from './download-material';
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
-  Rocket,
   ClipboardPaste,
+  ClipboardType,
   Copy,
   Eye,
   FileDown,
+  FilePenLine,
   FileText,
+  Film,
+  FolderInput,
   FolderOpen,
   GitBranch,
+  Info,
+  Layers,
   Link2,
-  ListPlus,
+  Link2Off,
+  ListChecks,
   PencilLine,
+  RefreshCw,
+  Replace,
+  Rocket,
   Scissors,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   SquarePen,
+  SquarePlus,
   StickyNote,
   Tags,
   Trash2,
   Undo2,
+  Unlink,
   Upload
 } from 'lucide-react';
-import { isMetadataBearingFileName } from '@video-compressor/shared';
+import { isMetadataBearingFileName, shareLinkRefusal } from '@video-compressor/shared';
 import type { MaterialKind, TeamPermissionFlag, TeamPermissions } from '@video-compressor/shared';
 import type { Availability as LinkAvailability } from '../../AgentContext';
 import type { TranslationKey } from '../../i18n';
@@ -62,9 +76,12 @@ export const MATERIAL_ACTION_IDS = [
   'detail',
   'showInFolder',
   'provenance',
+  'studioInserts',
+  'reinsert',
   // get
   'copyLink',
   'share',
+  'closeLink',
   'download',
   'downloadWithMetadata',
   'downloadRestitched',
@@ -96,19 +113,21 @@ export const MATERIAL_ACTION_IDS = [
 ] as const;
 export type MaterialActionId = (typeof MATERIAL_ACTION_IDS)[number];
 
-/** The five groups, in the order they are always drawn. */
 /**
- * The six, in the order they are always drawn.
+ * The six blocks, in the order they are always drawn (090, FR-002).
  *
- * `place` split out of `organise` when copy, cut and paste joined (024): nine
- * items under one heading is a list nobody reads to the end, and the two halves
- * were answering different questions anyway — what this file is *called* and
- * where it *goes*.
+ * The menu carries no headings: a block is told from the next by one line, and by what is
+ * in it. The order is the order of a person's day with a file — look at it, make something
+ * of it, take it away, file it, move it around, throw it out.
+ *
+ * The rule that keeps a block readable is about the menu, not the registry: for one material
+ * in one host, a block shows **no more than seven rows**. `tests/material-action-registry`
+ * checks it across the kinds of material, the hosts and both storages.
  */
 export const MATERIAL_ACTION_GROUPS = [
   'open',
-  'get',
   'make',
+  'get',
   'organise',
   'place',
   'remove'
@@ -120,11 +139,12 @@ export type ActionHost =
   | 'explorer-row'
   | 'explorer-tile'
   | 'explorer-detail'
+  /** The file viewer's header: the explorer's own list, minus «Open» — the file is open (090). */
+  | 'preview'
   | 'search-result'
   | 'task-attachment'
   | 'updater-row'
-  | 'selection'
-  | 'palette';
+  | 'selection';
 
 /**
  * The little that identifies a material anywhere.
@@ -156,6 +176,11 @@ export interface MaterialRef {
   hasLineage?: boolean;
   /** A draft attachment exists only in the open task until it is saved. */
   draft?: boolean;
+  /**
+   * Links of this file, or of what the folder holds, that this member may close. Left out by
+   * every surface: the registry reads what the server said. Present so a test can say it.
+   */
+  closableLinks?: number;
   companions?: MaterialCompanions;
 }
 
@@ -184,6 +209,11 @@ export interface ActionContext {
   catalogSettingsReady: boolean;
   /** 1 unless the host is the selection bar. */
   selectionSize?: number;
+  /**
+   * The surface copies a catalog's own address instead of a link to the file (091). That address
+   * is the public feed, or the sheet its owner shares, so it asks for no «Скачувати».
+   */
+  copiesCatalogAddress?: boolean;
 }
 
 /**
@@ -203,6 +233,9 @@ export const UNAVAILABLE_REASONS = [
   'STORAGE_DISCONNECTED',
   'CATALOG_SETTINGS_MISSING',
   'RESTITCH_UNCONFIGURED',
+  /** The file's public address gives it without metadata, and this file cannot be cleaned there. */
+  'NO_LINK_FOR_FORMAT',
+  'NO_LINK_FOR_SIZE',
   'NOT_READY',
   'TRASHED',
   'MISSING'
@@ -233,12 +266,16 @@ export function isAgentLock(availability: Availability): boolean {
 const OK: Availability = { ok: true };
 const no = (reason: UnavailableReason): Availability => ({ ok: false, reason });
 
+export type MaterialActionFold = 'download' | 'task' | 'studio';
+
 export interface MaterialAction {
   id: MaterialActionId;
   group: MaterialActionGroup;
   /** Position within the group. Stable, so the list reads the same everywhere. */
   order: number;
   labelKey: TranslationKey;
+  /** What a folder's row says, where the act is about what lies in it. */
+  folderLabelKey?: TranslationKey;
   icon: LucideIcon;
   destructive?: boolean;
   /**
@@ -247,6 +284,14 @@ export interface MaterialAction {
    * overflow. `null` means menu only.
    */
   inlinePriority: number | null;
+  /**
+   * In a menu, actions that fold into the same place share one row with a submenu (090,
+   * FR-003): «Скачати ▸» holds the three downloads, «До завдання ▸» the two ways to a task.
+   * Inline buttons and the details card still take the action by its own name.
+   */
+  fold?: { into: MaterialActionFold };
+  /** The name inside the submenu, where the parent row already says the rest. */
+  shortLabelKey?: TranslationKey;
   applies: (material: MaterialRef, context: ActionContext) => boolean;
   available: (material: MaterialRef, context: ActionContext) => Availability;
 }
@@ -266,7 +311,10 @@ const carriesMetadata = (m: MaterialRef) =>
 const isText = (m: MaterialRef) => m.category === 'transcript' || m.category === 'text';
 /** The explorer's own surfaces: the folder it is showing is already on screen. */
 const inExplorer = (c: ActionContext) =>
-  c.host === 'explorer-row' || c.host === 'explorer-tile' || c.host === 'explorer-detail';
+  c.host === 'explorer-row' ||
+  c.host === 'explorer-tile' ||
+  c.host === 'explorer-detail' ||
+  c.host === 'preview';
 
 function may(context: ActionContext, flag: TeamPermissionFlag): Availability {
   return context.permissions?.[flag] ? OK : no('NO_PERMISSION');
@@ -325,15 +373,37 @@ const browserOrAgent = (
 const spaceHasFileLinks = (material: MaterialRef, context: ActionContext): boolean =>
   (context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive')) !== 'r2';
 
+/** Whether the material's space keeps its files on Soty's storage (the rules that differ from Drive). */
+const onR2 = (material: MaterialRef, context: ActionContext): boolean =>
+  (context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive')) === 'r2';
+
+/**
+ * Whether the link hands over the contents to anyone holding it, and so asks for «Скачувати». The
+ * address of a folder on Soty's storage opens for members only.
+ */
+const linkIsTheFile = (material: MaterialRef, context: ActionContext): boolean =>
+  isFile(material) || !onR2(material, context);
+
+/** Whether the files host can give this file by a public address (`space-share-clean.ts`). */
+const linkCanServe = (material: MaterialRef, context: ActionContext): Availability => {
+  if (!isFile(material) || !onR2(material, context)) return OK;
+  const refusal = shareLinkRefusal(material.name, material.sizeBytes);
+  if (refusal === null) return OK;
+  return no(refusal === 'size' ? 'NO_LINK_FOR_SIZE' : 'NO_LINK_FOR_FORMAT');
+};
+
 /**
  * The registry.
  *
  * Order within a group is the order on screen, everywhere. A surface renders
  * this; it does not get to re-sort it, because two screens that order the same
  * six things differently is the thing this replaces.
+ *
+ * One icon names one action: no two actions that can stand in one menu share a glyph
+ * (`tests/material-action-registry.test.ts` walks the menus to prove it).
  */
 export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
-  // ── Open ──────────────────────────────────────────────────────────────────
+  // ── Open: look at it, start something with it ─────────────────────────────
   {
     id: 'open',
     group: 'open',
@@ -341,25 +411,36 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionOpen',
     icon: Eye,
     inlinePriority: 100,
-    applies: () => true,
+    applies: (_material, context) => context.host !== 'preview',
     available: material => ready(material)
+  },
+  {
+    id: 'uploadInto',
+    group: 'open',
+    order: 2,
+    labelKey: 'materialActionUploadInto',
+    icon: Upload,
+    inlinePriority: null,
+    applies: isFolder,
+    available: (material, context) => all(ready(material), may(context, 'upload'))
   },
   {
     id: 'detail',
     group: 'open',
-    order: 2,
+    order: 3,
     labelKey: 'materialActionDetails',
-    icon: SquarePen,
+    icon: Info,
     inlinePriority: null,
     // Everywhere but the card itself (070, T025): the updater's row and a task's
     // attachment open the same card the explorer's pane is, over themselves.
-    applies: (_material, context) => context.host !== 'explorer-detail',
+    applies: (_material, context) =>
+      context.host !== 'explorer-detail' && context.host !== 'preview',
     available: () => OK
   },
   {
     id: 'showInFolder',
     group: 'open',
-    order: 3,
+    order: 4,
     labelKey: 'materialActionShowInFolder',
     icon: FolderOpen,
     // Above the download: on a task or in a search result, "where does this
@@ -371,15 +452,82 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     applies: (material, context) => !inExplorer(context) && !material.draft,
     available: material => ready(material)
   },
-
-  // ── Get ───────────────────────────────────────────────────────────────────
+  {
+    id: 'launchQuick',
+    group: 'open',
+    order: 5,
+    labelKey: 'materialActionLaunchQuick',
+    icon: Rocket,
+    // Where «Каталог товарів» stood on the tile (owner, 2026-12-05: «в провіднику прибери
+    // каталог, зроби швидкий запуск чи детальний»): a catalog is made by a launch, named by the
+    // space's template, never by a window of its own.
+    inlinePriority: 80,
+    applies: (material, context) => isCreative(material) && context.host !== 'selection',
+    available: (material, context) => all(ready(material), may(context, 'upload'))
+  },
+  {
+    id: 'launchFull',
+    group: 'open',
+    order: 6,
+    labelKey: 'materialActionLaunchFull',
+    icon: SlidersHorizontal,
+    inlinePriority: null,
+    applies: (material, context) => isCreative(material) && context.host !== 'selection',
+    available: (material, context) => all(ready(material), may(context, 'edit'))
+  },
+  {
+    // A video opened in the Studio's «Auto inserts» as the montage's main video, the one with
+    // the voice (087). The same terms as «Replace inserts» below: where the Studio tab is, for
+    // one video — the Studio has no tool for a picture yet, and for anything else its editor
+    // says «this is gone».
+    id: 'studioInserts',
+    group: 'open',
+    order: 6.5,
+    labelKey: 'insertsPageTitle',
+    icon: Film,
+    inlinePriority: null,
+    // The Studio's tools share one row in a menu (090): «Студія ▸» holds this and the re-stitch.
+    fold: { into: 'studio' },
+    applies: (material, context) =>
+      isVideo(material) &&
+      !material.draft &&
+      (context.selectionSize ?? 1) <= 1 &&
+      studioAvailable(
+        context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive'),
+        context.permissions
+      ),
+    available: (material, context) =>
+      all(ready(material), may(context, 'process'), needsAgent(context))
+  },
+  {
+    // A finished video opened in the Studio's «Replace inserts» as a project of its own (088).
+    // Offered where the Studio tab is (Soty storage, the right to run tools), for one video.
+    // It stands with the launches: it starts work with this video in another tool of the app.
+    id: 'reinsert',
+    group: 'open',
+    order: 7,
+    labelKey: 'materialActionReinsert',
+    icon: Replace,
+    inlinePriority: null,
+    fold: { into: 'studio' },
+    applies: (material, context) =>
+      isVideo(material) &&
+      !material.draft &&
+      (context.selectionSize ?? 1) <= 1 &&
+      studioAvailable(
+        context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive'),
+        context.permissions
+      ),
+    available: (material, context) =>
+      all(ready(material), may(context, 'process'), needsAgent(context))
+  },
   {
     // Where a file came from and what came from it. Lived only in the search
     // results, which is where the lineage happened to be loaded — not where a
     // person happens to want it.
     id: 'provenance',
     group: 'open',
-    order: 4,
+    order: 8,
     labelKey: 'materialActionProvenance',
     icon: GitBranch,
     inlinePriority: null,
@@ -387,33 +535,77 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     available: material => ready(material)
   },
 
+  // ── Make: something new out of it ─────────────────────────────────────────
   {
-    id: 'copyLink',
-    group: 'get',
+    id: 'transcribe',
+    group: 'make',
     order: 1,
-    labelKey: 'materialActionCopyLink',
-    icon: Link2,
-    inlinePriority: 70,
-    // In an R2 space it copies Soty's own address of the file (owner, 2026-12-05: «мені потрібне
-    // посилання»): it opens for the space's members, on the file in its preview.
-    applies: material => !material.draft,
-    available: material => ready(material)
+    labelKey: 'materialActionTranscribe',
+    icon: FileText,
+    inlinePriority: null,
+    applies: isVideo,
+    available: (material, context) =>
+      all(ready(material), may(context, 'process'), needsAgent(context))
   },
   {
-    id: 'share',
-    group: 'get',
+    id: 'process',
+    group: 'make',
     order: 2,
-    labelKey: 'materialActionShare',
-    icon: Share2,
+    labelKey: 'materialActionProcess',
+    icon: Sparkles,
     inlinePriority: null,
-    applies: (material, context) => !material.draft && spaceHasFileLinks(material, context),
-    available: material => ready(material)
+    applies: material => isVideo(material) || isLanding(material),
+    available: (material, context) =>
+      all(ready(material), may(context, 'process'), needsAgent(context))
   },
+  {
+    id: 'processInside',
+    group: 'make',
+    order: 3,
+    labelKey: 'materialActionProcessInside',
+    icon: Sparkles,
+    inlinePriority: null,
+    applies: isFolder,
+    available: (material, context) =>
+      all(ready(material), may(context, 'process'), needsAgent(context))
+  },
+  {
+    id: 'regeneratePreview',
+    group: 'make',
+    order: 4,
+    labelKey: 'materialActionRegeneratePreview',
+    icon: RefreshCw,
+    inlinePriority: null,
+    applies: isLanding,
+    // The picture of a landing is rendered by Soty and by nothing else (077): it was offered
+    // as if anyone could, and failed after the press.
+    available: (material, context) =>
+      all(ready(material), may(context, 'edit'), needsAgent(context))
+  },
+  {
+    id: 'editText',
+    group: 'make',
+    order: 5,
+    labelKey: 'materialActionEditText',
+    icon: FilePenLine,
+    inlinePriority: null,
+    applies: isText,
+    available: (material, context) =>
+      all(
+        ready(material),
+        may(context, 'edit'),
+        material.transcriptReady === false ? no('NOT_READY') : OK
+      )
+  },
+
+  // ── Get: take it away, or hand its address on ─────────────────────────────
   {
     id: 'download',
     group: 'get',
-    order: 3,
+    order: 1,
     labelKey: 'materialActionDownload',
+    shortLabelKey: 'materialActionDownload',
+    fold: { into: 'download' },
     icon: ArrowDownToLine,
     inlinePriority: 65,
     applies: (material, context) =>
@@ -426,24 +618,26 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     // everyday download is the clean one.
     id: 'downloadWithMetadata',
     group: 'get',
-    order: 3.5,
+    order: 2,
     labelKey: 'materialActionDownloadWithMetadata',
+    shortLabelKey: 'materialActionDownloadWithMetadataShort',
+    fold: { into: 'download' },
     icon: FileDown,
     inlinePriority: null,
-    applies: (material, context) =>
-      carriesMetadata(material) && !material.draft && context.host !== 'palette',
+    applies: material => carriesMetadata(material) && !material.draft,
     available: (material, context) =>
       all(ready(material), may(context, 'download'), browserOrAgent(material, context, 'original'))
   },
   {
     id: 'downloadRestitched',
     group: 'get',
-    order: 4,
+    order: 3,
     labelKey: 'materialActionDownloadRestitched',
-    icon: Scissors,
+    shortLabelKey: 'materialActionDownloadRestitchedShort',
+    fold: { into: 'download' },
+    icon: Layers,
     inlinePriority: null,
-    applies: (material, context) =>
-      isVideo(material) && !material.draft && context.host !== 'palette',
+    applies: material => isVideo(material) && !material.draft,
     available: (material, context) =>
       all(
         ready(material),
@@ -453,105 +647,58 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
       )
   },
   {
-    id: 'copyText',
+    id: 'copyLink',
+    group: 'get',
+    order: 4,
+    labelKey: 'materialActionCopyLink',
+    icon: Link2,
+    inlinePriority: 70,
+    // In an R2 space it copies Soty's own address of the file (owner, 2026-12-05: «мені потрібне
+    // посилання»): it opens for the space's members, on the file in its preview.
+    applies: material => !material.draft,
+    available: (material, context) =>
+      linkIsTheFile(material, context) && !context.copiesCatalogAddress
+        ? all(ready(material), may(context, 'download'), linkCanServe(material, context))
+        : ready(material)
+  },
+  {
+    id: 'share',
     group: 'get',
     order: 5,
+    labelKey: 'materialActionShare',
+    icon: Share2,
+    inlinePriority: null,
+    applies: (material, context) => !material.draft && spaceHasFileLinks(material, context),
+    available: (material, context) => all(ready(material), may(context, 'download'))
+  },
+  {
+    // Only where there is something to close; the server says whose links this member may close.
+    id: 'closeLink',
+    group: 'get',
+    order: 6,
+    labelKey: 'materialActionCloseLink',
+    folderLabelKey: 'materialActionCloseFolderLinks',
+    icon: Link2Off,
+    inlinePriority: null,
+    applies: (material, context) =>
+      !material.draft &&
+      onR2(material, context) &&
+      (material.closableLinks ?? closableLinksOf(material.teamId, material.id)) > 0,
+    available: () => OK
+  },
+  {
+    id: 'copyText',
+    group: 'get',
+    order: 7,
     labelKey: 'materialActionCopyText',
-    icon: FileText,
+    icon: ClipboardType,
     inlinePriority: null,
     applies: material => Boolean(material.companions?.transcript),
     available: material =>
       material.companions?.transcript?.ready ? ready(material) : no('NOT_READY')
   },
 
-  // ── Make ──────────────────────────────────────────────────────────────────
-  {
-    id: 'launchQuick',
-    group: 'make',
-    order: 1,
-    labelKey: 'materialActionLaunchQuick',
-    icon: Rocket,
-    // Where «Каталог товарів» stood on the tile (owner, 2026-12-05: «в провіднику прибери
-    // каталог, зроби швидкий запуск чи детальний»): a catalog is made by a launch, named by the
-    // space's template, never by a window of its own.
-    inlinePriority: 80,
-    applies: (material, context) =>
-      isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
-    available: (material, context) => all(ready(material), may(context, 'upload'))
-  },
-  {
-    id: 'launchFull',
-    group: 'make',
-    order: 2,
-    labelKey: 'materialActionLaunchFull',
-    icon: Rocket,
-    inlinePriority: null,
-    applies: (material, context) =>
-      isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
-    available: (material, context) => all(ready(material), may(context, 'edit'))
-  },
-  {
-    id: 'transcribe',
-    group: 'make',
-    order: 3,
-    labelKey: 'materialActionTranscribe',
-    icon: FileText,
-    inlinePriority: null,
-    applies: isVideo,
-    available: (material, context) =>
-      all(ready(material), may(context, 'process'), needsAgent(context))
-  },
-  {
-    id: 'process',
-    group: 'make',
-    order: 4,
-    labelKey: 'materialActionProcess',
-    icon: Sparkles,
-    inlinePriority: null,
-    applies: material => isVideo(material) || isLanding(material),
-    available: (material, context) =>
-      all(ready(material), may(context, 'process'), needsAgent(context))
-  },
-  {
-    id: 'processInside',
-    group: 'make',
-    order: 5,
-    labelKey: 'materialActionProcessInside',
-    icon: Sparkles,
-    inlinePriority: null,
-    applies: isFolder,
-    available: (material, context) =>
-      all(ready(material), may(context, 'process'), needsAgent(context))
-  },
-  {
-    id: 'regeneratePreview',
-    group: 'make',
-    order: 6,
-    labelKey: 'materialActionRegeneratePreview',
-    icon: Sparkles,
-    inlinePriority: null,
-    applies: isLanding,
-    // The picture of a landing is rendered by Soty and by nothing else (077): it was offered
-    // as if anyone could, and failed after the press.
-    available: (material, context) =>
-      all(ready(material), may(context, 'edit'), needsAgent(context))
-  },
-  {
-    id: 'editText',
-    group: 'make',
-    order: 7,
-    labelKey: 'materialActionEditText',
-    icon: PencilLine,
-    inlinePriority: null,
-    applies: isText,
-    available: (material, context) =>
-      all(
-        ready(material),
-        may(context, 'edit'),
-        material.transcriptReady === false ? no('NOT_READY') : OK
-      )
-  },
-  // ── Organise ──────────────────────────────────────────────────────────────
+  // ── Organise: what it is called, where it lives, what it is for ───────────
   {
     id: 'rename',
     group: 'organise',
@@ -559,24 +706,29 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionRename',
     icon: PencilLine,
     inlinePriority: null,
-    applies: (material, context) => isFile(material) && context.host !== 'selection',
+    // A folder is renamed in a space on Soty storage only: the server takes a rename of any
+    // row there, and Drive's folders are not ours to change (090, FR-006).
+    applies: (material, context) =>
+      context.host !== 'selection' &&
+      (isFile(material) || (isFolder(material) && onR2(material, context))),
     available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {
     id: 'move',
-    group: 'place',
-    order: 1,
+    group: 'organise',
+    order: 2,
     labelKey: 'materialActionMove',
-    icon: FolderOpen,
+    icon: FolderInput,
     inlinePriority: null,
-    applies: isFile,
+    applies: (material, context) =>
+      isFile(material) || (isFolder(material) && onR2(material, context)),
     available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {
     /* Files and folders alike (081); a selection has its own «Теги» in the bar. */
     id: 'tags',
     group: 'organise',
-    order: 2,
+    order: 3,
     labelKey: 'materialActionTags',
     icon: Tags,
     inlinePriority: null,
@@ -584,28 +736,16 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {
-    // Filing the work around a file, rather than making something from it:
-    // "Make" is for the artefacts — a catalog, a transcript, a smaller copy.
-    id: 'createTask',
-    group: 'organise',
-    order: 3,
-    labelKey: 'materialActionCreateTask',
-    icon: ListPlus,
-    inlinePriority: null,
-    applies: (material, context) => context.host !== 'task-attachment' && !material.draft,
-    available: material => ready(material)
-  },
-  {
-    // Onto work that already exists (024, US11). Beside "create a task", because
-    // the question is the same — which task is this file for — with two answers.
-    id: 'addToTask',
+    // A few words for the next person (024). Anyone who sees the file reads it; writing it is
+    // the same licence as the rest of its details.
+    id: 'note',
     group: 'organise',
     order: 4,
-    labelKey: 'materialActionAddToTask',
-    icon: ListPlus,
+    labelKey: 'materialActionNote',
+    icon: StickyNote,
     inlinePriority: null,
-    applies: (material, context) => context.host !== 'task-attachment' && !material.draft,
-    available: (material, context) => all(ready(material), may(context, 'edit'))
+    applies: material => isFile(material) && !material.draft,
+    available: material => ready(material)
   },
   {
     id: 'editMetadata',
@@ -618,27 +758,35 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     available: (material, context) => all(ready(material), may(context, 'manage_metadata'))
   },
   {
-    // A few words for the next person (024). Anyone who sees the file reads it; writing it is
-    // the same licence as the rest of its details.
-    id: 'note',
+    // Filing the work around a file, rather than making something from it:
+    // "Make" is for the artefacts — a catalog, a transcript, a smaller copy.
+    id: 'createTask',
     group: 'organise',
     order: 6,
-    labelKey: 'materialActionNote',
-    icon: StickyNote,
+    labelKey: 'materialActionCreateTask',
+    shortLabelKey: 'materialActionCreateTaskShort',
+    fold: { into: 'task' },
+    icon: SquarePlus,
     inlinePriority: null,
-    applies: material => isFile(material) && !material.draft,
+    applies: (material, context) => context.host !== 'task-attachment' && !material.draft,
     available: material => ready(material)
   },
   {
-    id: 'uploadInto',
-    group: 'place',
-    order: 5,
-    labelKey: 'materialActionUploadInto',
-    icon: Upload,
+    // Onto work that already exists (024, US11). Beside "create a task", because
+    // the question is the same — which task is this file for — with two answers.
+    id: 'addToTask',
+    group: 'organise',
+    order: 7,
+    labelKey: 'materialActionAddToTask',
+    shortLabelKey: 'materialActionAddToTaskShort',
+    fold: { into: 'task' },
+    icon: ListChecks,
     inlinePriority: null,
-    applies: isFolder,
-    available: (material, context) => all(ready(material), may(context, 'upload'))
+    applies: (material, context) => context.host !== 'task-attachment' && !material.draft,
+    available: (material, context) => all(ready(material), may(context, 'edit'))
   },
+
+  // ── Place: the clipboard ──────────────────────────────────────────────────
   /*
    * Copy, cut and paste as things you can see (024, FR-055).
    *
@@ -652,7 +800,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
   {
     id: 'copyToClipboard',
     group: 'place',
-    order: 2,
+    order: 1,
     labelKey: 'materialActionCopy',
     icon: Copy,
     inlinePriority: null,
@@ -662,7 +810,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
   {
     id: 'cutToClipboard',
     group: 'place',
-    order: 3,
+    order: 2,
     labelKey: 'materialActionCut',
     icon: Scissors,
     inlinePriority: null,
@@ -672,7 +820,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
   {
     id: 'pasteInto',
     group: 'place',
-    order: 4,
+    order: 3,
     labelKey: 'materialActionPasteInto',
     icon: ClipboardPaste,
     inlinePriority: null,
@@ -691,7 +839,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     // Never "delete": this takes the file off the task and leaves it on the
     // Drive, and the two were one press apart with nothing to tell them apart.
     labelKey: 'materialActionDetach',
-    icon: Undo2,
+    icon: Unlink,
     destructive: true,
     inlinePriority: 50,
     applies: (_material, context) => context.host === 'task-attachment',

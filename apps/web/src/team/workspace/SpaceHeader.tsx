@@ -16,7 +16,7 @@ import { Button, DropdownMenu, IconButton, type MenuEntry } from '../../componen
 import { useI18n } from '../../i18n';
 import { NARROW_SM_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { CatalogUpdaterChip } from '../catalog-updater/CatalogUpdaterChip';
-import { formatShortcut, shortcutOf } from '../palette/shortcuts';
+import { PALETTE_KEYS, SHEET_KEYS, formatShortcut } from '../palette/keys';
 import { SpaceHealth, type SpaceHealthProps } from './SpaceHealth';
 import { SpaceSwitcher } from './SpaceSwitcher';
 
@@ -68,7 +68,7 @@ export function SpaceHeader({
   const narrow = useMediaQuery(NARROW_SM_QUERY);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
-  const chord = formatShortcut(shortcutOf('palette')!.keys);
+  const chord = formatShortcut(PALETTE_KEYS);
   const icon = (Icon: typeof Settings) => (
     <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
   );
@@ -118,7 +118,8 @@ export function SpaceHeader({
       id: 'shortcuts',
       label: t('shortcutSheet'),
       icon: icon(Keyboard),
-      trailing: formatShortcut(shortcutOf('shortcuts')!.keys),
+      // The menu's own place for a key (090): drawn quietly and announced as the item's shortcut.
+      shortcut: formatShortcut(SHEET_KEYS),
       onSelect: menu.onShortcuts
     }
   ];
@@ -132,6 +133,16 @@ export function SpaceHeader({
           headingId="team-space-shell-title"
           settingsOpen={settingsOpen}
         />
+        {/* The space's settings, at the name (092, W4): the same door as the menu's first row. */}
+        <IconButton
+          size="sm"
+          variant="ghost"
+          className="team-space-shell-settings"
+          label={t('teamSpaceSettings')}
+          onClick={menu.onSettings}
+        >
+          {icon(Settings)}
+        </IconButton>
       </div>
       {health && <SpaceHealth {...health} />}
       <div className="team-space-shell-utilities">

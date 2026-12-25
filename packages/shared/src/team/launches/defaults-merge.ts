@@ -136,6 +136,7 @@ export type LaunchDefaultPath =
 const CATALOG_KEYS = new Set([
   'productCount',
   'restitchEnabled',
+  'restitchTail',
   'finalDurationMode',
   'customFinalDurationSeconds',
   'finalDurationRangeSeconds',

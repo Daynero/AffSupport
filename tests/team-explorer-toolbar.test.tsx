@@ -138,7 +138,7 @@ describe('how much of the toolbar fits (T014)', () => {
     const bar = document.querySelector<HTMLElement>('.team-explorer-toolbar')!;
     await waitFor(() => expect(bar.dataset.fit).toBe('full'));
     expect(screen.getByRole('searchbox', { name: 'Search files' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Previous folder' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     expect(within(bar).getByRole('radiogroup', { name: 'View' })).toBeTruthy();
     expect(
       bar.querySelectorAll('.ui-color-primary:is(.ui-button--solid, .ui-icon-button--solid)')
@@ -153,7 +153,7 @@ describe('how much of the toolbar fits (T014)', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     // The search keeps its place in the row as its magnifier: the main way to a file on a phone.
     expect(within(bar).getByRole('button', { name: 'Search files' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Previous folder' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(within(bar).queryByRole('radiogroup')).toBeNull();
     // The primary keeps its colour and its name; every icon left in the row has a name.
     expect(within(bar).getByRole('button', { name: 'Upload' })).toBeTruthy();
@@ -161,11 +161,64 @@ describe('how much of the toolbar fits (T014)', () => {
       expect(button.getAttribute('aria-label') ?? button.textContent?.trim()).toBeTruthy();
     }
     fireEvent.click(within(bar).getByRole('button', { name: 'More actions' }));
-    const names = (await screen.findAllByRole('menuitem', {}, { timeout: 2000 }))
-      .concat(screen.queryAllByRole('menuitemradio'))
+    const names = (await screen.findAllByRole('menuitemradio', {}, { timeout: 2000 }))
+      .concat(screen.queryAllByRole('menuitem'))
       .map(item => item.textContent?.replace('✓', '').trim());
-    expect(names).toEqual(expect.arrayContaining(['List', 'Tiles', 'Trash']));
+    expect(names).toEqual(expect.arrayContaining(['List', 'Tiles']));
+    // The trash lives under the folder tree now (090), not behind the "…".
+    expect(names).not.toContain('Trash');
     expect(names).not.toContain('Search files');
+  });
+});
+
+describe('the trash under the tree (090)', () => {
+  it('opens the trash from its row below the tree, and leaves no "…" at the root', async () => {
+    toolbarWidth(1016);
+    const onQueryChange = vi.fn();
+    renderExplorer({ onQueryChange });
+    const bar = document.querySelector<HTMLElement>('.team-explorer-toolbar')!;
+    await waitFor(() => expect(bar.dataset.fit).toBe('full'));
+    // One item would be a menu of one row: with nothing to hold, there is no button.
+    expect(within(bar).queryByRole('button', { name: 'More actions' })).toBeNull();
+    const tree = screen.getByRole('complementary', { name: /./ });
+    const row = within(tree).getByRole('button', { name: 'Trash' });
+    expect(row.getAttribute('aria-current')).toBeNull();
+    fireEvent.click(row);
+    expect(onQueryChange).toHaveBeenCalledWith({ trash: true });
+  });
+
+  it('marks the row as where you are while the trash is open, and not the root', async () => {
+    toolbarWidth(1016);
+    renderExplorer({ query: { trash: true } });
+    const row = await screen.findByRole('button', { name: 'Trash' });
+    expect(row.getAttribute('aria-current')).toBe('location');
+    expect(
+      screen.getByRole('button', { name: 'All files' }).getAttribute('aria-current')
+    ).toBeNull();
+  });
+
+  it('keeps "…" in a folder, for processing it, without the trash', async () => {
+    toolbarWidth(1016);
+    const client = makeClient();
+    vi.mocked(client.listFolderTree).mockResolvedValue([
+      {
+        id: 'uuid-f1',
+        driveFileId: 'f1',
+        parentFolderId: 'root',
+        selectionId: null,
+        name: 'Folder one',
+        indexedAt: '2026-08-27T00:00:00.000Z',
+        childFolderCount: 0,
+        childFileCount: 1,
+        thumbnailReadyCount: 0
+      }
+    ]);
+    renderExplorer({ client, query: { folderId: 'f1' } });
+    const bar = document.querySelector<HTMLElement>('.team-explorer-toolbar')!;
+    fireEvent.click(await within(bar).findByRole('button', { name: 'More actions' }));
+    const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent?.trim());
+    expect(names).toContain('Process this folder…');
+    expect(names).not.toContain('Trash');
   });
 });
 

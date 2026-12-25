@@ -9,6 +9,10 @@ import {
   type SpaceReadObject,
   type SpaceReadObjectBody
 } from '../../../packages/shared/src/team/space-read.js';
+import {
+  parseSpaceShareRows,
+  type SpaceShareTarget
+} from '../../../packages/shared/src/team/space-share-read.js';
 
 /**
  * 057 `space-read` on the files host (contracts/storage-api.md «Worker `space-read`», research
@@ -66,5 +70,38 @@ export function supabaseEpochLoader(input: {
       if (epoch <= 9_223_372_036_854_775_807n) return epoch;
     }
     throw new Error('Epoch lookup malformed');
+  };
+}
+
+/**
+ * `service_space_share_open(p_token)` over PostgREST with the service key: what a public share
+ * link gives now, or null. Anything unexpected throws (the read answers 503).
+ */
+export function supabaseShareResolver(input: {
+  supabaseUrl: string;
+  serviceKey: string;
+  fetcher: (input: Request) => Promise<Response>;
+}): (token: string) => Promise<SpaceShareTarget | null> {
+  const endpoint = new URL('/rest/v1/rpc/service_space_share_open', input.supabaseUrl).toString();
+  return async token => {
+    const response = await input.fetcher(
+      new Request(endpoint, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          apikey: input.serviceKey,
+          authorization: `Bearer ${input.serviceKey}`,
+          'content-type': 'application/json',
+          accept: 'application/json'
+        },
+        body: JSON.stringify({ p_token: token }),
+        signal: AbortSignal.timeout(5_000)
+      })
+    );
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw new Error(`Share lookup failed: ${response.status}`);
+    }
+    return parseSpaceShareRows(await response.text());
   };
 }

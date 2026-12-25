@@ -28,9 +28,9 @@ import { Button, Checkbox, SegmentedControl } from '../components/ui/index';
 import { Alert, Empty } from '../components/ui/index';
 import { SotyLogo, SotyMark } from '../components/SotyLogo';
 import { LanguageSwitch } from '../components/LanguageSwitch';
-import { ThemeToggle } from '../components/ThemeToggle';
 import { EnvironmentBadge } from '../components/EnvironmentBadge';
 import { analytics } from '../analytics/service';
+import { LoginPromoField } from './LoginPromoField';
 
 export function AuthLoadingScreen({ callback = false }: { callback?: boolean }) {
   const { t } = useI18n();
@@ -111,7 +111,6 @@ export function LoginPage() {
           <EnvironmentBadge placement="bar" />
         </div>
         <div className="topbar-cluster">
-          <ThemeToggle />
           <LanguageSwitch />
         </div>
       </header>
@@ -144,6 +143,7 @@ export function LoginPage() {
             </span>
           )}
         </button>
+        <LoginPromoField />
         {beta && (
           <div className="login-fixtures">
             {(['owner', 'member', 'visitor'] as const).map(fixture => (
@@ -181,6 +181,11 @@ export function LoginPage() {
             {t('privacyAgreementLink')}
           </a>
           .
+        </p>
+        <p className="login-about">
+          <a href="/" onClick={event => internalLink(event, '/')}>
+            {t('publicLoginAbout')}
+          </a>
         </p>
       </Card>
     </main>
@@ -388,9 +393,48 @@ function HandoffDeparture() {
   return <AuthLoadingScreen callback />;
 }
 
+const RECOVERY_RETRY_MIN_MS = 10_000;
+const RECOVERY_RETRY_MAX_MS = 2 * 60_000;
+
 export function AuthRecoveryScreen() {
   const { error, refreshProfile, signOut } = useAuth();
   const { t } = useI18n();
+  // The network or the server came back: the page the person was opening opens without a press.
+  useEffect(() => {
+    if (error === 'session' || error === 'signout') return;
+    let active = true;
+    let tries = 0;
+    let timer: number | undefined;
+    const next = () => {
+      const pause = Math.min(RECOVERY_RETRY_MAX_MS, RECOVERY_RETRY_MIN_MS * 2 ** tries);
+      tries += 1;
+      // Spread, so pages that lost the server together do not return together.
+      timer = window.setTimeout(() => void ask(), pause * (1 + Math.random() / 2));
+    };
+    const ask = async () => {
+      window.clearTimeout(timer);
+      if (document.visibilityState !== 'hidden') {
+        try {
+          await refreshProfile({ quiet: true });
+        } catch {
+          /* The screen already says so; ask again later. */
+        }
+      }
+      if (active) next();
+    };
+    const online = () => {
+      tries = 0;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void ask(), 500 + Math.random() * 1_500);
+    };
+    next();
+    window.addEventListener('online', online);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', online);
+    };
+  }, [error, refreshProfile]);
   const message =
     error === 'network'
       ? t('authNetworkError')
@@ -477,8 +521,14 @@ export function ProfileOnboarding() {
       <SotyMark size={40} />
       <div>
         <h2 id={titleId}>{t('welcomeTitle')}</h2>
-        <p>{t('welcomeBody')}</p>
+        <p>{t('welcomeLine')}</p>
       </div>
+      {/* intro video (094 YouTubePlayer) mounts here when an id exists */}
+      <ol className="onboarding-steps">
+        <li>{t('welcomeStep1')}</li>
+        <li>{t('welcomeStep2')}</li>
+        <li>{t('welcomeStep3')}</li>
+      </ol>
       <fieldset>
         <legend>{t('chooseLanguage')}</legend>
         {/* A choice of two where one is always chosen — the inventory's segmented
@@ -504,7 +554,7 @@ export function ProfileOnboarding() {
         </Alert>
       )}
       <Button variant="primary" loading={saving} onClick={() => void save()}>
-        {saving ? t('saving') : t('continueSoty')}
+        {saving ? t('saving') : t('welcomeStart')}
       </Button>
     </Modal>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { POWER_LIMIT_MAX, POWER_LIMIT_MIN } from '@video-compressor/shared';
 import { analytics } from '../analytics/service';
 import { useI18n } from '../i18n';
@@ -7,12 +7,12 @@ import { useSotyLoad } from '../lib/soty-load';
 import { PowerLever } from './PowerLever';
 import { PowerLoadMeter, useLoadMeter } from './PowerLoadMeter';
 import { PowerReadout, PowerThrottleNotice } from './PowerReadout';
-import { IconButton, Switch } from './ui/index';
+import { Popover, StatusPill, Switch } from './ui/index';
 
 /**
- * The header control: a power icon that opens the throttle.
+ * The header control: a gauge and the limit it stands at; it opens the throttle.
  *
- * The icon carries the current setting even while closed. Without that, a limit
+ * The pill carries the current setting even while closed. Without that, a limit
  * set weeks ago reads as "Soty has become slow" rather than "I told Soty to use
  * less of this machine" — and there would be nothing on screen to connect the
  * two.
@@ -31,20 +31,19 @@ export function PowerThrottle() {
     keepAwakeFailed
   } = usePower();
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
-  // The busier of Soty's processor share and the graphics; the tooltip and the panel name
-  // both, so the number on the button is always one the panel says.
-  const load = useSotyLoad();
+  // One reading for the button and for the panel's line, so they cannot disagree.
+  const sotyLoad = useSotyLoad();
+  const load = sotyLoad.load;
   const meter = useLoadMeter(load);
 
   const limited = limitPercent < POWER_LIMIT_MAX;
   const disabled = status === 'unsupported';
   const powerTravel = (limitPercent - POWER_LIMIT_MIN) / (POWER_LIMIT_MAX - POWER_LIMIT_MIN);
   // Purple at minimum, warming continuously through magenta/red into Soty
-  // honey at full power. Keeping this on the parent makes every visual signal
-  // share exactly the same live colour.
+  // honey at full power. The button and the panel, which stands in the body, take
+  // the same style, so every visual signal shares exactly the same live colour.
   const powerHue = 258 + powerTravel * 140;
   const powerLightness = 62 - powerTravel * 9;
   const powerStyle = {
@@ -52,53 +51,34 @@ export function PowerThrottle() {
     ...meter.style
   } as CSSProperties;
 
-  const close = useCallback(() => {
-    setOpen(false);
-    buttonRef.current?.focus();
-  }, []);
-
   // Measurement runs only while the panel is open, on both sides of the wire.
   useEffect(() => {
     if (!open) return;
     return watch();
   }, [open, watch]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: globalThis.PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') close();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [close, open]);
-
   return (
-    <div className="power-throttle" ref={containerRef} style={powerStyle}>
-      <IconButton
+    <div className="power-throttle" style={powerStyle}>
+      <StatusPill
         ref={buttonRef}
         className="power-toggle"
         data-limited={limited ? 'true' : undefined}
         data-meter={meter.showing ? 'on' : undefined}
-        label={t('powerControl')}
-        title={
-          load
-            ? load.graphicsPercent !== null && load.graphicsPercent > load.sharePercent
-              ? t('powerLoadTitleGraphics', {
-                  percent: load.sharePercent.toFixed(1),
-                  graphics: load.graphicsPercent,
-                  limit: limitPercent
-                })
-              : t('powerLoadTitle', {
-                  percent: load.sharePercent.toFixed(1),
-                  limit: limitPercent
-                })
+        mark={{ id: 'gauge', node: <PowerGauge travel={powerTravel} /> }}
+        folds="md"
+        underlay={<PowerLoadMeter meter={meter} />}
+        label={`${t('powerControl')}: ${limitPercent}%`}
+        hint={
+          load?.availability === 'ok' && meter.showing
+            ? t('powerLoadTitle', {
+                usage: [
+                  t('powerLoadCpu', { percent: load.cpuPercent }),
+                  ...(load.gpuPercent === null
+                    ? []
+                    : [t('powerLoadGpu', { percent: load.gpuPercent })])
+                ].join(' · '),
+                limit: limitPercent
+              })
             : t('powerLimitAt', { percent: limitPercent })
         }
         aria-expanded={open}
@@ -110,12 +90,19 @@ export function PowerThrottle() {
           if (next) analytics.track('power_panel_opened', {});
         }}
       >
-        <PowerLoadMeter meter={meter} />
-        <PowerIcon />
-        {limited ? <span className="power-toggle__badge">{limitPercent}</span> : null}
-      </IconButton>
-      {open ? (
-        <div className="power-panel" id={panelId} role="dialog" aria-label={t('powerControl')}>
+        {`${limitPercent}%`}
+      </StatusPill>
+      <Popover
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={buttonRef}
+        placement="bottom-end"
+        label={t('powerControl')}
+        className="power-popover"
+        // The panel stands in the body: Tab from the button would pass it by.
+        initialFocus='[role="slider"]'
+      >
+        <div className="power-panel" id={panelId} style={powerStyle}>
           <div className="power-panel__heading">
             <p className="power-panel__title">{t('powerPanelTitle')}</p>
             <p
@@ -134,7 +121,7 @@ export function PowerThrottle() {
               analytics.track('power_limit_changed', { limit_percent: percent });
             }}
           />
-          <PowerReadout />
+          <PowerReadout sotyLoad={sotyLoad.supported ? { load, showing: meter.showing } : null} />
           <PowerThrottleNotice />
           {!limitApplied && !error ? (
             <p className="power-panel__pending">{t('powerLimitNotApplied')}</p>
@@ -156,18 +143,18 @@ export function PowerThrottle() {
             <p className="power-panel__error">{t('powerKeepAwakeFailed')}</p>
           ) : null}
         </div>
-      ) : null}
+      </Popover>
     </div>
   );
 }
 
-function PowerIcon() {
+/** A gauge whose needle stands where the limit does. */
+function PowerGauge({ travel }: { travel: number }) {
   return (
     <svg
-      className="power-toggle__icon"
+      className="power-gauge"
+      style={{ '--needle': `${Math.round(travel * 150 - 75)}deg` } as CSSProperties}
       viewBox="0 0 24 24"
-      width="19"
-      height="19"
       aria-hidden="true"
       fill="none"
       stroke="currentColor"
@@ -175,7 +162,9 @@ function PowerIcon() {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d="m13.1 2.5-8 11h6.4l-.6 8 8-11h-6.4l.6-8Z" />
+      <path className="power-gauge__scale" d="M3.7 18a9.2 9.2 0 1 1 16.6 0" />
+      <path className="power-gauge__needle" d="M12 14V7" />
+      <circle cx="12" cy="14" r="1.8" fill="currentColor" stroke="none" />
     </svg>
   );
 }

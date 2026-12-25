@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronsDownUp } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, Trash2 } from 'lucide-react';
 import type { TeamFolderNode } from '@video-compressor/shared';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { KindIcon } from './KindIcon';
 import { useExplorer } from './ExplorerProvider';
 import { DRAG_TYPE } from './rowKinds';
+import { dropZoneProps, ROOT_DROP, TRASH_DROP } from './materialDrag';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/index';
 
 /**
@@ -15,11 +17,17 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/ui/index'
  */
 export function FolderTree({
   elsewhere = false,
+  inTrash = false,
+  onOpenTrash,
   onDropMaterials,
   onReset
 }: {
   /** The screen is showing something other than a folder — the trash, a search. */
   elsewhere?: boolean;
+  /** The trash is what the screen shows: its row below the tree is where you are. */
+  inTrash?: boolean;
+  /** The trash's row under the tree (090); without it there is no row. */
+  onOpenTrash?: () => void;
   /** Materials dragged from the content area onto a folder (011, FR-026). */
   onDropMaterials?: (folderDriveId: string, materialIds: string[]) => void;
   /** The round refresh by the root: back to a clean explorer. */
@@ -27,6 +35,8 @@ export function FolderTree({
 } = {}) {
   const { t } = useI18n();
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [rootDrop, setRootDrop] = useState(false);
+  const [trashDrop, setTrashDrop] = useState(false);
   const {
     nodes,
     loading,
@@ -42,6 +52,7 @@ export function FolderTree({
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [focused, setFocused] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const trashRef = useRef<HTMLButtonElement>(null);
 
   // Keep the open folder's ancestors expanded so the address is always visible.
   useEffect(() => {
@@ -89,6 +100,7 @@ export function FolderTree({
       case 'ArrowDown': {
         const next = visible[index + 1];
         if (next) focusItem(next.driveFileId);
+        else trashRef.current?.focus();
         break;
       }
       case 'ArrowUp': {
@@ -120,6 +132,20 @@ export function FolderTree({
     }
     event.preventDefault();
   };
+
+  // «Усі файли» and the trash take a drop like a folder does (FR-029).
+  const rootZone = dropZoneProps({
+    target: ROOT_DROP,
+    onDropMaterials,
+    active: rootDrop,
+    setActive: setRootDrop
+  });
+  const trashZone = dropZoneProps({
+    target: TRASH_DROP,
+    onDropMaterials,
+    active: trashDrop,
+    setActive: setTrashDrop
+  });
 
   const renderLevel = (ids: string[], depth: number) => (
     <ul role={depth === 0 ? 'tree' : 'group'} ref={depth === 0 ? listRef : undefined}>
@@ -172,7 +198,11 @@ export function FolderTree({
                     toggle(id);
                   }}
                 >
-                  {isExpanded ? '▾' : '▸'}
+                  {isExpanded ? (
+                    <ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  ) : (
+                    <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  )}
                 </button>
               ) : (
                 <span className="team-explorer-tree-toggle" aria-hidden="true" />
@@ -221,7 +251,8 @@ export function FolderTree({
           /* Not "current" while the trash or a search is open: nothing in the
              tree is where you are then, and the filled root read as a text
              field somebody had clicked into. */
-          className={`team-explorer-tree-root${currentFolderId === null && !elsewhere ? ' is-current' : ''}`}
+          {...rootZone}
+          className={`team-explorer-tree-root${currentFolderId === null && !elsewhere ? ' is-current' : ''}${rootZone.className ? ` ${rootZone.className}` : ''}`}
           aria-current={currentFolderId === null && !elsewhere ? 'location' : undefined}
           onClick={() => openFolder(null)}
         >
@@ -259,6 +290,30 @@ export function FolderTree({
       )}
       {nodes && nodes.length === 0 && <EmptyState size="sm" title={t('teamExplorerNoFolders')} />}
       {nodes && nodes.length > 0 && renderLevel(topLevelIds, 0)}
+      {onOpenTrash && (
+        /* The trash stands under the tree, apart by a line: it is a place like the root, not a
+           folder of the space (090). */
+        <div className="team-explorer-tree-foot">
+          <button
+            ref={trashRef}
+            type="button"
+            {...trashZone}
+            className={`team-explorer-tree-trash${inTrash ? ' is-current' : ''}${trashZone.className ? ` ${trashZone.className}` : ''}`}
+            aria-current={inTrash ? 'location' : undefined}
+            onClick={onOpenTrash}
+            onKeyDown={event => {
+              if (event.key !== 'ArrowUp') return;
+              const last = visible[visible.length - 1];
+              if (!last) return;
+              event.preventDefault();
+              focusItem(last.driveFileId);
+            }}
+          >
+            <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t('teamTrashEntry')}
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

@@ -7,7 +7,7 @@ import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import type { ComponentProps } from 'react';
 import type { CatalogRegistryRow, TeamContextSnapshot } from '../apps/web/src/api/team';
 import { ToastProvider } from '../apps/web/src/components/toast';
-import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { TeamApiError, teamApi } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { useMaterialActionHost } from '../apps/web/src/team/materials/MaterialActionHost';
@@ -65,6 +65,7 @@ const renderRow = () =>
           teamId={TEAM_ID}
           permissions={DEFAULT_ROLE_PERMISSIONS.owner}
           onChanged={vi.fn()}
+          onConfigure={vi.fn()}
         />
       </TeamProvider>
     </ToastProvider>
@@ -72,8 +73,11 @@ const renderRow = () =>
 
 // Click test of the beta, 2026-12-05: a catalog of a space on Soty storage is deleted at once and
 // for good (20261227220000), yet its row's menu said «До кошика» and warned in the words of R2.
+// 091: the menu names the action with one word everywhere, «Видалити»; «for good» is said by the
+// question that follows at once, before anything is deleted — never «До кошика».
+// 20270221110000: on Soty storage it now waits in the trash, and is asked in the one window.
 describe('deleting a catalog from its row', () => {
-  it('in a space on Soty storage the item says «for good» and asks at once, in plain words', async () => {
+  it('in a space on Soty storage the item is «Delete» and asks in the one delete window', async () => {
     localStorage.setItem('language', 'en');
     rememberSpaceBackend(TEAM_ID, 'r2');
     // The row is a catalog: nothing is asked of the server before the question.
@@ -83,59 +87,39 @@ describe('deleting a catalog from its row', () => {
     renderRow();
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
     const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
-    expect(names.some(name => name.startsWith('Move to trash'))).toBe(false);
-    await user.click(screen.getByRole('menuitem', { name: /^Delete for good/ }));
+    expect(names.some(name => /trash|for good/iu.test(name))).toBe(false);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     // The confirm is a `dialog` here, never an `alertdialog` (ui/patterns): waiting for the
     // other role first spent the whole query timeout, and with it the test's own.
-    expect(
-      await screen.findByRole('dialog', { name: 'Delete the catalog for good?' })
-    ).toBeTruthy();
-    const body = document.body.textContent ?? '';
-    expect(body).toContain('The catalog “TR 7 catalog” and its ad videos are deleted for good.');
-    expect(body).toContain('The original video stays in the space.');
-    expect(body).not.toMatch(/has its video in R2/u);
+    expect(await screen.findByRole('dialog', { name: 'Delete “TR 7 catalog”?' })).toBeTruthy();
+    // 20270221110000: it waits in the trash, so nothing here says it is erased at once.
+    expect(document.body.textContent ?? '').not.toMatch(/deleted for good|has its video in R2/u);
     expect(signals).not.toHaveBeenCalled();
     expect(trash).not.toHaveBeenCalled();
   });
 
-  it('a Drive space keeps «Move to trash»', async () => {
+  it('a Drive space keeps «Delete»', async () => {
     localStorage.setItem('language', 'en');
     const user = userEvent.setup();
     renderRow();
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
     const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
-    expect(names.some(name => name.startsWith('Move to trash'))).toBe(true);
+    expect(names.some(name => name === 'Delete')).toBe(true);
     expect(names.some(name => name.startsWith('Delete for good'))).toBe(false);
   });
 });
 
 describe('a catalog in the updater', () => {
-  it('opens its details card, with where it lives, and does not offer the card again', async () => {
+  it('opens its card from the menu, and does not offer the details card', async () => {
     localStorage.setItem('language', 'en');
+    const onConfigure = vi.fn();
     const user = userEvent.setup();
-    render(
-      <ToastProvider>
-        <TeamProvider realtime={false} initialTeams={[owned]}>
-          <UpdaterRowActions
-            row={row}
-            teamId={TEAM_ID}
-            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
-            onChanged={vi.fn()}
-          />
-        </TeamProvider>
-      </ToastProvider>
-    );
+    renderActions({ onConfigure });
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Details/ }));
-    const card = await screen.findByRole('dialog', { name: 'Details' });
-    expect(card.querySelector('.team-material-detail-name')?.textContent).toContain('TR 7 catalog');
-    expect(card.textContent).toContain('Polo');
-    const more = within(card).queryByRole('button', { name: /^Actions for/ });
-    if (more) {
-      await user.click(more);
-      const names = screen.getAllByRole('menuitem').map(item => item.textContent ?? '');
-      expect(names.some(name => name.startsWith('Details'))).toBe(false);
-    }
+    const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
+    expect(names.some(name => name === 'Details')).toBe(false);
+    await user.click(screen.getByRole('menuitem', { name: /^Catalog card/ }));
+    expect(onConfigure).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -157,32 +141,27 @@ describe('copy link on a catalog row', () => {
             teamId={TEAM_ID}
             permissions={DEFAULT_ROLE_PERMISSIONS.owner}
             onChanged={vi.fn()}
+            onConfigure={vi.fn()}
           />
         </TeamProvider>
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy catalog link' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy address' }));
     expect(write).toHaveBeenCalledWith(FEED);
-    expect(await screen.findByText('Feed address copied')).toBeTruthy();
+    expect(await screen.findByText('Address copied')).toBeTruthy();
   }, 20_000);
 
-  it('copies the sheet address on Drive, without opening the sharing dialog', async () => {
-    localStorage.setItem('language', 'en');
-    const user = userEvent.setup();
-    const write = vi.spyOn(navigator.clipboard, 'writeText');
-    const link = vi.spyOn(teamApi, 'shareLibraryMaterial').mockRejectedValue(new Error('not used'));
-    renderRow();
-    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy catalog link' }));
-    expect(write).toHaveBeenCalledWith(row.sheetUrl);
-    expect(link).not.toHaveBeenCalled();
-    expect(await screen.findByText('Catalog link copied')).toBeTruthy();
-  });
-
-  it('shows the feed address in the details of a catalog in a space on Soty storage', async () => {
+  it('downloads the CSV feed from its address, not through the local app', async () => {
     localStorage.setItem('language', 'en');
     rememberSpaceBackend(TEAM_ID, 'r2');
+    const grant = vi.spyOn(teamApi, 'requestDownload');
+    const clicked: Array<{ href: string; download: string }> = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      clicked.push({ href: this.href, download: this.download });
+    });
     const user = userEvent.setup();
     render(
       <ToastProvider>
@@ -192,20 +171,40 @@ describe('copy link on a catalog row', () => {
             teamId={TEAM_ID}
             permissions={DEFAULT_ROLE_PERMISSIONS.owner}
             onChanged={vi.fn()}
+            onConfigure={vi.fn()}
           />
         </TeamProvider>
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: /^Actions for/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Details/ }));
-    const card = await screen.findByRole('dialog', { name: 'Details' });
-    expect((within(card).getByDisplayValue(FEED) as HTMLInputElement).readOnly).toBe(true);
+    await user.click(await screen.findByRole('menuitem', { name: 'Download the sheet' }));
+    expect(clicked).toEqual([{ href: FEED, download: 'TR 7 catalog.csv' }]);
+    expect(grant).not.toHaveBeenCalled();
   }, 20_000);
 
-  it('leaves an ordinary file alone: Soty link in a space on Soty storage', async () => {
+  it('copies the sheet address on Drive, without opening the sharing dialog', async () => {
+    localStorage.setItem('language', 'en');
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, 'writeText');
+    const link = vi.spyOn(teamApi, 'shareLibraryMaterial').mockRejectedValue(new Error('not used'));
+    renderRow();
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy address' }));
+    expect(write).toHaveBeenCalledWith(row.sheetUrl);
+    expect(link).not.toHaveBeenCalled();
+    expect(await screen.findByText('Address copied')).toBeTruthy();
+  });
+
+  it('copies a public share link for an ordinary file in a space on Soty storage', async () => {
     localStorage.setItem('language', 'en');
     rememberSpaceBackend(TEAM_ID, 'r2');
     const user = userEvent.setup();
+    const shareUrl = `${window.location.origin}/s/token-for-file-1`;
+    const share = vi
+      .spyOn(spaceStorageApi, 'shareLink')
+      .mockResolvedValue({ url: shareUrl } as Awaited<
+        ReturnType<typeof spaceStorageApi.shareLink>
+      >);
     const write = vi.spyOn(navigator.clipboard, 'writeText');
     function Probe() {
       const host = useMaterialActionHost({
@@ -233,9 +232,10 @@ describe('copy link on a catalog row', () => {
       </ToastProvider>
     );
     await user.click(screen.getByRole('button', { name: 'copy' }));
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(share).toHaveBeenCalledWith(TEAM_ID, 'file-1');
     const copied = String(write.mock.calls[0]?.[0] ?? '');
-    expect(copied).toContain(window.location.origin);
-    expect(copied).toContain('file-1');
+    expect(copied).toBe(shareUrl);
     expect(copied).not.toContain('feed.soty.example');
   });
 });
@@ -249,6 +249,7 @@ const renderActions = (props: Partial<ComponentProps<typeof UpdaterRowActions>> 
           teamId={TEAM_ID}
           permissions={DEFAULT_ROLE_PERMISSIONS.owner}
           onChanged={vi.fn()}
+          onConfigure={vi.fn()}
           {...props}
         />
       </TeamProvider>
@@ -283,9 +284,9 @@ describe('what the catalog manager hands the row menu', () => {
     renderActions({ row: waiting, ...handlers });
 
     await pick(user, /^Scheduled video link/);
-    await pick(user, /^Configure/);
-    await pick(user, /^Update history/);
-    await pick(user, /^Catalogs of “TR 7.mp4”/);
+    await pick(user, /^Catalog card/);
+    await pick(user, /^History/);
+    await pick(user, /^This video/);
     await pick(user, /^Rename/);
     await pick(user, /^Show in folder/);
 
@@ -313,11 +314,13 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ lockedReason: 'Updating right now', onConfigure, onPublication });
     await openMenu(user);
-    for (const name of [/^Scheduled video link/, /^Edit table/, /^Configure/]) {
-      const item = await screen.findByRole('menuitem', { name });
-      expect(item.getAttribute('aria-disabled')).toBe('true');
-      expect(item.textContent).toContain('Updating right now');
-    }
+    // «When to add the video» is not offered at all while the catalog is busy (091).
+    expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
+    // The cell editor is gone from the menu (091, wave 5): content changes have their own window.
+    expect(screen.queryByRole('menuitem', { name: /^Edit table/ })).toBeNull();
+    // The card opens while the catalog runs: its toggles say why they wait.
+    const card = await screen.findByRole('menuitem', { name: /^Catalog card/ });
+    expect(card.getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('a catalog whose video link is already in it has nothing left to schedule', async () => {
@@ -325,21 +328,8 @@ describe('what the catalog manager hands the row menu', () => {
     const user = userEvent.setup();
     renderActions({ onPublication: vi.fn() });
     await openMenu(user);
-    const item = await screen.findByRole('menuitem', { name: /^Scheduled video link/ });
-    expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent).toContain('The video link is already in the catalog.');
-  });
-
-  it('opens the table editor and the details card, and each closes', async () => {
-    localStorage.setItem('language', 'en');
-    const user = userEvent.setup();
-    renderActions();
-    for (const name of [/^Edit table/, /^Details/]) {
-      await pick(user, name);
-      await screen.findByRole('dialog');
-      await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    }
+    await screen.findByRole('menuitem', { name: /^Catalog card/ });
+    expect(screen.queryByRole('menuitem', { name: /^Scheduled video link/ })).toBeNull();
   });
 });
 
@@ -352,7 +342,7 @@ describe('a catalog in the previous Drive folder', () => {
   } as unknown as CatalogRegistryRow;
 
   const askToDelete = async (user: ReturnType<typeof userEvent.setup>) => {
-    await pick(user, /^Move to trash/);
+    await pick(user, /^Delete$/);
     return screen.findByRole('dialog', { name: 'Delete selected' });
   };
 
@@ -392,15 +382,5 @@ describe('a catalog in the previous Drive folder', () => {
     expect(await screen.findByText(/^That is no longer here/)).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Delete selected' })).toBeTruthy();
     expect(onChanged).not.toHaveBeenCalled();
-  });
-
-  it('says why its table cannot be edited', async () => {
-    localStorage.setItem('language', 'en');
-    const user = userEvent.setup();
-    renderActions({ row: detached });
-    await openMenu(user);
-    const item = await screen.findByRole('menuitem', { name: /^Edit table/ });
-    expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent).toContain('Soty has no access to this catalog’s table.');
   });
 });

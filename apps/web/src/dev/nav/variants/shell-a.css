@@ -1,0 +1,483 @@
+/* Navigation prototypes (dev only). */
+/* Variant A — the space on a side panel: the space above, the person below. */
+
+.np-a {
+  display: flex;
+  height: 100vh;
+  min-height: 0;
+  background: transparent;
+  color: var(--foreground);
+}
+
+.np-a-slot {
+  position: relative;
+  flex: none;
+  z-index: var(--layer-sticky);
+}
+
+.np-a-slot.is-narrow {
+  width: 56px;
+}
+
+.np-a-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: transparent;
+}
+
+/* ── The panel ───────────────────────────────────────────────────────── */
+
+.np-a-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 240px;
+  height: 100%;
+  padding: var(--space-2);
+  background: var(--surface);
+  border-right: var(--border-width) solid var(--border);
+  box-sizing: border-box;
+}
+
+.np-a-side.is-rail {
+  width: 56px;
+  align-items: center;
+}
+
+.np-a-side.is-overlay {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  box-shadow: var(--shadow-lg);
+}
+
+.np-a-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 40px;
+}
+
+.np-a-space {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 40px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.is-rail .np-a-space {
+  flex: none;
+  padding: var(--space-1);
+}
+
+.np-a-space-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-a-muted {
+  flex: none;
+  color: var(--muted);
+}
+
+/* ── Search ──────────────────────────────────────────────────────────── */
+
+.np-a-searchrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.np-a-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 36px;
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-secondary);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-label);
+  text-align: start;
+  cursor: pointer;
+}
+
+.np-a-kbd {
+  margin-inline-start: auto;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-sm);
+  background: var(--surface-tertiary);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-caption);
+}
+
+.np-a-rail-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+/* ── Rows ────────────────────────────────────────────────────────────── */
+
+.np-a-item,
+.np-a-rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.np-a-item {
+  gap: var(--space-2);
+  width: 100%;
+  height: 36px;
+  padding: 0 var(--space-2);
+  box-sizing: border-box;
+  font-size: var(--text-label);
+  text-align: start;
+}
+
+.np-a-rail-item {
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+.np-a-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-a-item:hover,
+.np-a-rail-item:hover,
+.np-a-space:hover,
+.np-a-person:hover {
+  background: color-mix(in srgb, var(--surface-tertiary) 60%, transparent);
+  color: var(--foreground);
+}
+
+.np-a-item.is-active,
+.np-a-rail-item.is-active {
+  background: var(--surface-tertiary);
+  box-shadow: inset 0 0 0 var(--border-width) var(--border);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* Inside this place: lit, while the mark itself sits on the child row. */
+.np-a-item.is-within {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* ── «Провідник» and its folders ─────────────────────────────────────── */
+
+.np-a-branch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-px);
+}
+
+.np-a-branch-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-px);
+}
+
+.np-a-branch-head > .np-a-item {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.np-a-sub:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.np-a-subtree {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-inline-start: var(--space-4);
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--border-width) solid var(--border);
+}
+
+.np-a-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  font-size: var(--text-label);
+  text-decoration: none;
+}
+
+.np-a-sub:hover {
+  background: color-mix(in srgb, var(--surface-tertiary) 60%, transparent);
+  color: var(--foreground);
+}
+
+.np-a-sub.is-active {
+  background: var(--surface-tertiary);
+  box-shadow: inset 0 0 0 var(--border-width) var(--border);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.np-a-sub-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
+}
+
+.np-a-item.is-open,
+.np-a-rail-item.is-open,
+.np-a-person.is-open {
+  background: var(--surface-tertiary);
+  color: var(--foreground);
+}
+
+.np-a-item:focus-visible,
+.np-a-rail-item:focus-visible,
+.np-a-space:focus-visible,
+.np-a-search:focus-visible,
+.np-a-person:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.np-a-rail-mark {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  display: flex;
+}
+
+.np-a-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+
+/* ── Tools ───────────────────────────────────────────────────────────── */
+
+.np-a-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.np-a-tools {
+  display: flex;
+  flex-direction: column;
+}
+
+.is-rail .np-a-tools {
+  align-items: center;
+}
+
+.np-a-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-px);
+  padding-block: var(--space-2);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.is-rail .np-a-group {
+  gap: var(--space-1);
+}
+
+.np-a-group:first-child {
+  padding-top: var(--space-1);
+  border-top: 0;
+}
+
+.np-a-group-label {
+  padding: var(--space-1) var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* ── Lower block ─────────────────────────────────────────────────────── */
+
+.np-a-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.is-rail .np-a-foot {
+  align-items: center;
+}
+
+.np-a-tail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-px);
+}
+
+.is-rail .np-a-tail {
+  gap: var(--space-1);
+}
+
+.np-a-person-wrap {
+  display: flex;
+}
+
+.np-a-person {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 48px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.is-rail .np-a-person {
+  flex: none;
+  padding: var(--space-1);
+  height: 40px;
+}
+
+.np-a-person-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.np-a-person-name {
+  overflow: hidden;
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-a-person-sub {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+/* ── Settings: one window ────────────────────────────────────────────── */
+
+.np-a-side-settings {
+  gap: var(--space-2);
+}
+
+.np-a-back {
+  flex: none;
+  color: var(--foreground);
+}
+
+.np-a-settings-main {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6);
+  box-sizing: border-box;
+}
+
+.np-a-settings-pane {
+  width: 100%;
+  max-width: 720px;
+}
+
+@media (max-width: 1024px) {
+  .np-a-settings-main {
+    padding: var(--space-4);
+  }
+}
+
+/* ── Dense: eleven tools and group headings fit 800 px without a scroll ── */
+
+.np-a-side.is-dense {
+  gap: var(--space-1);
+}
+
+.is-dense .np-a-item {
+  height: 32px;
+}
+
+.is-dense .np-a-rail-item {
+  height: 36px;
+}
+
+.is-dense .np-a-group {
+  gap: 0;
+  padding-block: var(--space-1);
+}
+
+.is-dense .np-a-group-label {
+  padding: 0 var(--space-2);
+  line-height: var(--space-4);
+}
+
+.is-dense .np-a-foot {
+  gap: var(--space-1);
+  padding-top: var(--space-1);
+}
+
+.is-dense .np-a-tail {
+  gap: 0;
+}
+
+.is-dense .np-a-person {
+  height: 44px;
+}

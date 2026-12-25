@@ -88,7 +88,21 @@ export function LaunchDefaultsReview({
               <dd>{config.catalog?.productCount}</dd>
               <dt>{t('launchesRestitch')}</dt>
               <dd>
-                {config.catalog?.restitchEnabled ? t('launchesDuration') + ': ' + minutes : '—'}
+                {config.catalog?.restitchEnabled
+                  ? [
+                      // No end named: a new launch takes the person's own, so none is claimed.
+                      ...(config.catalog.restitchTail
+                        ? [
+                            t(
+                              config.catalog.restitchTail === 'video'
+                                ? 'launchesTailVideo'
+                                : 'launchesTailImage'
+                            )
+                          ]
+                        : []),
+                      `${t('launchesDuration')}: ${minutes}`
+                    ].join(' · ')
+                  : '—'}
               </dd>
               {config.catalog?.copyVideoToR2 && (
                 <>

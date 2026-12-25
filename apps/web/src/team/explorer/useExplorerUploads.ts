@@ -1,11 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { type TeamPermissions } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import { selectNativeDirectory } from '../../api/client';
 import { useAgentMode } from '../../lib/agent-mode';
-import { useI18n, type TranslationKey } from '../../i18n';
+import { useI18n } from '../../i18n';
 import { useToasts } from '../../components/toast';
-import { teamErrorMessageFor } from '../errors';
+import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { uploadTeamFile } from '../catalog/material-actions-client';
 import { isR2Space } from '../../api/space-storage';
 import type { UploadConflictChoice, UploadConflictRequest } from './UploadConflictDialog';
@@ -37,43 +37,32 @@ import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import type { UploadFile } from './ExplorerDropZone';
 import type { ExplorerShellClient } from './ExplorerShell';
-import { isVideoUpload, rememberVideoChoice, type UploadVideoChoice } from './uploadVideoChoice';
+import {
+  isVideoUpload,
+  rememberVideoChoice,
+  savedVideoChoice,
+  type UploadVideoChoice
+} from './uploadVideoChoice';
 import { prepareTrimmedUpload } from './trimmedUpload';
+import { failedReason, type UploadVideoQuestion } from './uploadBatch';
+import { usePendingUploads } from './usePendingUploads';
 import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
 import { useStorageWords } from '../storage/useSpaceStorage';
+import {
+  batchSummary,
+  pendingKind,
+  visiblePending,
+  withUnread,
+  type UploadTally
+} from './pendingUploadState';
 
-/** The one question a drop with videos in it waits on (070): how many, and the answer. */
-export interface UploadVideoQuestion {
-  /** Which drop is asking; a new one is a new question, not the old one changed. */
-  id: number;
-  videos: number;
-  /** `null` is Esc: the whole drop is called off, nothing goes up. */
-  settle: (choice: UploadVideoChoice | null) => void;
-}
+export type { UploadVideoQuestion };
 
 /**
  * Files into the open folder, out of `ExplorerShell` (070, FR-001): a drop or a pick of loose
  * files, a dropped or picked folder through the space's upload groups, and the one name
  * collision the upload is waiting on — and a new, empty folder.
  */
-/**
- * Why a whole upload failed, when every file failed for the same known reason (070 T069): a
- * Drive that answered 403 to each file said "check the result and try again" with no result
- * to check. A mixed or unknown failure keeps that sentence.
- */
-function failedReason(
-  group: { items: ReadonlyArray<{ state: string; errorCode: string | null }> },
-  t: (key: TranslationKey) => string
-): string {
-  const codes = new Set(
-    group.items.filter(item => item.state === 'failed').map(item => item.errorCode ?? '')
-  );
-  const [code] = [...codes];
-  if (codes.size !== 1 || !code) return t('teamExplorerUploadIncomplete');
-  const reason = teamErrorMessageFor({ code }, t);
-  return reason === t('teamErrorUnknown') ? t('teamExplorerUploadIncomplete') : reason;
-}
-
 export function useExplorerUploads({
   teamId,
   client,
@@ -112,7 +101,7 @@ export function useExplorerUploads({
   canTrim?: boolean;
   /** The trims a drop asked for, once its videos are in the space. */
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   // The scale's words, read by the upload when it runs (a fresh object each render).
   const words = useStorageWords();
   const storageWords = useRef(words);
@@ -120,6 +109,21 @@ export function useExplorerUploads({
   const { push, update, dismiss } = useToasts();
   /** How many files are still going up; the zone stays lit while any is. */
   const [uploading, setUploading] = useState(0);
+  const { pending, addPending, patchPending, removePending, settlePending } = usePendingUploads();
+  const rowNames = useMemo(
+    () => new Set(page.rows.map(row => row.name.toLocaleLowerCase())),
+    [page.rows]
+  );
+  const placeholders = useMemo(
+    () =>
+      visiblePending(pending, {
+        folderId: currentFolderId,
+        rowNames,
+        groups: workspaceOperations?.groups,
+        teamId
+      }),
+    [currentFolderId, pending, rowNames, teamId, workspaceOperations?.groups]
+  );
   /**
    * The name collision the drop is waiting on, and the promise the upload loop
    * is parked on until it is answered. One at a time: a drop of ten files with
@@ -133,8 +137,9 @@ export function useExplorerUploads({
   /** The question about the videos in a drop, while it waits for an answer (070). */
   const [videoQuestion, setVideoQuestion] = useState<UploadVideoQuestion | null>(null);
   /**
-   * Asks once for the whole drop. No videos, or nothing but "original" possible: no question.
-   * The answer is not kept as a rule (owner, 2026-11-24) — only as the highlighted choice.
+   * Asks once for the space. No videos, or nothing but "original" possible: no question. The
+   * answer is kept per space (090, FR-024) and changed in the upload menu, so the question is
+   * not asked again with every drop.
    */
   /* A second drop while the first is still being asked about waits its turn, like the name
      collisions do: one question on screen, each answer for its own drop. */
@@ -143,15 +148,18 @@ export function useExplorerUploads({
   const askAboutVideos = useCallback(
     (videos: number): Promise<UploadVideoChoice | null> => {
       if (videos === 0 || !canTrim) return Promise.resolve('original');
+      const kept = savedVideoChoice(teamId);
+      if (kept) return Promise.resolve(kept);
       const asked = questionTurn.current.then(
         () =>
           new Promise<UploadVideoChoice | null>(resolve => {
             setVideoQuestion({
               id: ++questionCount.current,
+              teamId,
               videos,
               settle: choice => {
                 setVideoQuestion(null);
-                if (choice) rememberVideoChoice(choice);
+                if (choice) rememberVideoChoice(teamId, choice);
                 resolve(choice);
               }
             });
@@ -160,7 +168,7 @@ export function useExplorerUploads({
       questionTurn.current = asked;
       return asked;
     },
-    [canTrim]
+    [canTrim, teamId]
   );
 
   /** Files dropped on the content area, or picked from the "Add files" input. */
@@ -175,10 +183,39 @@ export function useExplorerUploads({
             }
       );
       if (list.length === 0 || !permissions?.upload) return;
+      // The files are in the folder as placeholders before anything is asked or sent.
+      const rootOf = (item: UploadFile) =>
+        item.relativePath.split('/').filter(Boolean)[0] ?? item.file.name;
+      const isNested = (item: UploadFile) =>
+        item.relativePath.split('/').filter(Boolean).length > 1;
+      const roots = new Map<string, UploadFile & { nested: boolean }>();
+      for (const item of list) {
+        const known = roots.get(rootOf(item));
+        roots.set(rootOf(item), {
+          ...(known ?? item),
+          nested: Boolean(known?.nested) || isNested(item)
+        });
+      }
+      const rootIds = new Map<string, string>();
+      const made = addPending(
+        [...roots.entries()].map(([name, item]) => ({
+          name,
+          kind: pendingKind(name, item.file.type, item.nested),
+          folderId: currentFolderId
+        }))
+      );
+      [...roots.keys()].forEach((name, index) => rootIds.set(name, made[index]!));
+      const idOf = (item: UploadFile) => rootIds.get(rootOf(item))!;
+      const tally: UploadTally = { total: list.length, uploaded: 0, skipped: 0, failed: 0 };
+      const reasons = new Set<string>();
+      let lastName = list[0]!.file.name;
       const videoChoice = await askAboutVideos(
         list.filter(item => isVideoUpload(item.file.name, item.file.type)).length
       );
-      if (!videoChoice) return;
+      if (!videoChoice) {
+        removePending(made);
+        return;
+      }
       // 057 (US9.4): an R2 space says, before a byte moves, what the drop will take once it is
       // 80 % full — and holds back a drop that cannot fit, which the server would refuse anyway.
       const notice = await spaceStorageNotice(
@@ -193,7 +230,10 @@ export function useExplorerUploads({
           ...(notice.level === 'full' ? { sticky: true } : {}),
           action: { label: t('spaceStorageFreeUp'), run: () => openSpaceStorage(teamId) }
         });
-        if (notice.level === 'full') return;
+        if (notice.level === 'full') {
+          removePending(made);
+          return;
+        }
       }
       // No folder open means the space root, which the server resolves from the
       // connection. Inferring it from the first top-level folder refused every
@@ -239,21 +279,19 @@ export function useExplorerUploads({
        */
       const byName = new Map(page.rows.map(row => [row.name.toLocaleLowerCase(), row]));
       let forAll: UploadConflictChoice | null = null;
+      let alreadyThere = false;
       setUploading(count => count + list.length);
       for (const [index, item] of list.entries()) {
         const file = item.file;
+        lastName = file.name;
         let fileDestination: string | null;
         try {
           fileDestination = await folderFor(item.relativePath);
         } catch (cause) {
           setUploading(count => Math.max(0, count - 1));
-          push({
-            tone: 'error',
-            text: t('teamExplorerUploadFailedFor', {
-              name: file.name,
-              reason: teamErrorMessageFor(cause, t)
-            })
-          });
+          tally.failed += 1;
+          reasons.add(teamErrorMessageFor(cause, t));
+          if (!isNested(item)) removePending([idOf(item)]);
           continue;
         }
         const clash = byName.get(file.name.toLocaleLowerCase());
@@ -278,17 +316,14 @@ export function useExplorerUploads({
         }
         if (choice === 'skip') {
           setUploading(count => Math.max(0, count - 1));
-          push({ tone: 'info', text: t('teamExplorerUploadSkipped', { name: file.name }) });
+          // Passing a name over is the person's own answer: counted apart, never an error.
+          tally.skipped += 1;
+          if (!isNested(item)) removePending([idOf(item)]);
           continue;
         }
         const trimming = videoChoice === 'trim' && isVideoUpload(file.name, file.type);
-        // The cut runs first and says so (owner, 2026-12-04): "Uploading" over a cut looked hung.
-        const notice = push({
-          tone: 'info',
-          sticky: true,
-          text: t(trimming ? 'teamExplorerTrimming' : 'teamExplorerUploading', { name: file.name }),
-          ...(trimming ? { progress: 'indeterminate' as const } : {})
-        });
+        // The cut runs first and says so (owner, 2026-12-04): the placeholder reads "Processing".
+        patchPending(idOf(item), { state: trimming ? 'preparing' : 'sending' });
         try {
           const prepared = trimming ? await prepareTrimmedUpload(file) : file;
           // Soty storage keeps a second file under the same name: "keep both" names it (2).
@@ -296,11 +331,7 @@ export function useExplorerUploads({
             clash && choice === 'keep_both' && isR2Space(teamId) && prepared instanceof File
               ? renamedFile(prepared, keepBothFileName(file.name, new Set(byName.keys())))
               : prepared;
-          if (trimming)
-            update(notice, {
-              text: t('teamExplorerUploading', { name: file.name }),
-              progress: undefined
-            });
+          if (trimming) patchPending(idOf(item), { state: 'sending' });
           const uploaded = await uploadTeamFile({
             teamId,
             destinationFolderId: fileDestination,
@@ -311,23 +342,13 @@ export function useExplorerUploads({
             // its place, its tags and what came before it.
             versionOfMaterialId: choice === 'replace' && clash ? clash.id : null
           });
-          const reused = isR2Space(teamId) && uploaded.reused;
-          update(notice, {
-            tone: reused ? 'info' : 'success',
-            sticky: false,
-            text: t(reused ? 'teamExplorerUploadAlreadyPresent' : 'teamExplorerUploadedOne', {
-              name: file.name
-            })
-          });
+          if (isR2Space(teamId) && uploaded.reused) alreadyThere = true;
+          tally.uploaded += 1;
+          if (!isNested(item)) settlePending([idOf(item)]);
         } catch (cause) {
-          update(notice, {
-            tone: 'error',
-            sticky: false,
-            text: t('teamExplorerUploadFailedFor', {
-              name: file.name,
-              reason: teamErrorMessageFor(cause, t)
-            })
-          });
+          tally.failed += 1;
+          reasons.add(teamErrorMessageFor(cause, t));
+          if (!isNested(item)) removePending([idOf(item)]);
         } finally {
           setUploading(count => Math.max(0, count - 1));
           // Each file lands on its own: what has arrived is on screen before
@@ -336,17 +357,46 @@ export function useExplorerUploads({
           changed();
         }
       }
+      // A dropped folder is one placeholder for all its files: it goes when they have all gone.
+      const folderIds = [...roots.entries()]
+        .filter(([, root]) => root.nested)
+        .map(([name]) => rootIds.get(name)!);
+      if (tally.uploaded > 0) settlePending(folderIds);
+      else removePending(folderIds);
+      // One line for the whole batch, not one per file (090, FR-024).
+      const [onlyReason] = reasons;
+      const summary =
+        tally.total === 1 && alreadyThere && tally.uploaded === 1
+          ? {
+              tone: 'info' as const,
+              text: t('teamExplorerUploadAlreadyPresent', { name: lastName })
+            }
+          : batchSummary(
+              tally,
+              {
+                name: lastName,
+                reason:
+                  reasons.size === 1 && onlyReason ? onlyReason : t('teamExplorerUploadIncomplete')
+              },
+              language,
+              t
+            );
+      push(summary);
     },
     [
+      addPending,
       askAboutVideos,
       changed,
       currentFolderId,
+      language,
       page.rows,
+      patchPending,
       permissions?.upload,
       push,
+      removePending,
+      settlePending,
       t,
-      teamId,
-      update
+      teamId
     ]
   );
 
@@ -379,6 +429,34 @@ export function useExplorerUploads({
         driveFolderId: currentFolderId,
         materialId: currentFolderId ? (nodeOf(currentFolderId)?.id ?? null) : null
       };
+      // What was chosen stands in the folder at once, by name (090, FR-024); a retry names nothing.
+      const placeholderIds = new Map<string, string>();
+      if (!retryGroup) {
+        const named = sources.map(source => {
+          if (source.kind === 'file')
+            return {
+              name: source.file.name,
+              kind: pendingKind(source.file.name, source.file.type, false)
+            };
+          if (source.kind === 'directory_handle')
+            return { name: source.handle.name, kind: pendingKind(source.handle.name, null, true) };
+          return {
+            name: source.entry.name,
+            kind: pendingKind(source.entry.name, null, source.entry.isDirectory)
+          };
+        });
+        const fromManifest = (preparedManifest?.roots ?? []).map(root => ({
+          name: root.name,
+          kind: pendingKind(root.name, null, root.kind === 'directory')
+        }));
+        const entries = [...named, ...fromManifest];
+        const ids = addPending(
+          entries.map(entry => ({ ...entry, folderId: destination.driveFolderId, grouped: true }))
+        );
+        entries.forEach((entry, index) => placeholderIds.set(entry.name, ids[index]!));
+      }
+      let placeholdersSettled = false;
+      let skippedFolders = 0;
       let forAll: UploadConflictChoice | null = null;
       let conflictQueue = Promise.resolve();
       /*
@@ -422,7 +500,10 @@ export function useExplorerUploads({
             }));
           if (choice === 'skip') {
             result = withoutRoot(result, root.name);
-            push({ tone: 'info', text: t('teamExplorerUploadSkipped', { name: root.name }) });
+            // The person's own answer, counted in the batch line and not told on its own.
+            skippedFolders += 1;
+            const placeholder = placeholderIds.get(root.name);
+            if (placeholder) removePending([placeholder]);
           } else if (choice === 'keep_both') {
             const name = keepBothName(root.name, taken);
             taken.add(catalogNameKey(name));
@@ -474,7 +555,13 @@ export function useExplorerUploads({
         const manifest = retryGroup
           ? listed
           : await settleFolderClashes(listed, destination.driveFolderId);
-        if (!manifest) return;
+        if (!manifest) {
+          push({
+            tone: 'info',
+            text: t('teamExplorerUploadSkipped', { name: listed.roots[0]?.name ?? '' })
+          });
+          return;
+        }
         const videoChoice = await askAboutVideos(
           manifest.entries.filter(
             entry => entry.kind === 'file' && isVideoUpload(entry.relativePath, entry.mimeType)
@@ -537,28 +624,45 @@ export function useExplorerUploads({
         if (retryGroup && group.state === 'succeeded') onRetryComplete?.();
         const singleFileReused =
           group.state === 'succeeded' && group.items.length === 1 && group.items[0]?.reused;
-        push({
-          tone: singleFileReused
-            ? 'info'
-            : group.state === 'succeeded'
-              ? 'success'
-              : group.state === 'partial' || group.state === 'canceled'
-                ? 'warning'
-                : 'error',
-          text:
-            group.state === 'succeeded'
-              ? t(
-                  singleFileReused ? 'teamExplorerUploadAlreadyPresent' : 'teamExplorerUploadedOne',
-                  {
-                    name: manifest.roots[0]?.name ?? ''
-                  }
-                )
-              : group.state === 'partial'
-                ? t('teamWorkspacePartial')
-                : group.state === 'canceled'
-                  ? t('teamWorkspaceCanceled')
-                  : failedReason(group, t)
-        });
+        const fileKeys = new Set(
+          manifest.entries.filter(entry => entry.kind === 'file').map(entry => entry.relativePath)
+        );
+        const files = group.items.filter(item => fileKeys.has(item.relativePath));
+        const tally: UploadTally = {
+          total: files.length + skippedFolders,
+          uploaded: files.filter(item => item.state === 'succeeded').length,
+          skipped:
+            files.filter(item => item.state === 'skipped' && !item.errorCode).length +
+            skippedFolders,
+          failed: files.filter(
+            item => item.state !== 'succeeded' && !(item.state === 'skipped' && !item.errorCode)
+          ).length
+        };
+        if (tally.uploaded > 0) {
+          placeholdersSettled = true;
+          settlePending([...placeholderIds.values()]);
+        }
+        const name = manifest.roots[0]?.name ?? '';
+        const one =
+          group.state === 'succeeded' && manifest.roots.length === 1 && tally.skipped === 0;
+        if (group.state === 'canceled') push({ tone: 'warning', text: t('teamWorkspaceCanceled') });
+        else if (group.state === 'failed' && tally.uploaded === 0)
+          push(withUnread({ tone: 'error', text: failedReason(group, t) }, manifest.issues, t));
+        else if (one)
+          // A dropped folder, or one file: named, as before.
+          push({
+            tone: singleFileReused ? 'info' : 'success',
+            text: t(
+              singleFileReused ? 'teamExplorerUploadAlreadyPresent' : 'teamExplorerUploadedOne',
+              {
+                name
+              }
+            )
+          });
+        else {
+          const line = batchSummary(tally, { name, reason: failedReason(group, t) }, language, t);
+          push(withUnread(line, manifest.issues, t));
+        }
       } catch (cause) {
         push({
           tone: 'error',
@@ -568,23 +672,28 @@ export function useExplorerUploads({
               : teamErrorMessageFor(cause, t)
         });
       } finally {
+        if (!placeholdersSettled) removePending([...placeholderIds.values()]);
         dismiss(preparingToast);
         setUploading(count => Math.max(0, count - 1));
       }
     },
     [
+      addPending,
       askAboutVideos,
       currentFolderId,
       client,
       dismiss,
       explorer,
+      language,
       nodeOf,
       onChanged,
       onRetryComplete,
       page,
       permissions?.upload,
       push,
+      removePending,
       retryGroupId,
+      settlePending,
       t,
       teamId,
       update,
@@ -638,12 +747,25 @@ export function useExplorerUploads({
         onFolderCreated();
         changed();
       } catch (cause) {
-        push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+        // A name that is taken is said in the dialog's own field (090, FR-026); a toast beside
+        // it would say the same thing twice.
+        if (teamErrorCodeOf(cause) !== 'NAME_CONFLICT')
+          push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
         throw cause;
       }
     },
     [changed, currentFolderId, nodeOf, onFolderCreated, push, t, teamId]
   );
 
-  return { upload, uploadDrop, pickFolder, createFolder, uploading, conflict, videoQuestion };
+  return {
+    upload,
+    uploadDrop,
+    pickFolder,
+    createFolder,
+    uploading,
+    conflict,
+    videoQuestion,
+    /** The open folder's uploads as placeholders, already without any whose row has arrived. */
+    pending: placeholders
+  };
 }

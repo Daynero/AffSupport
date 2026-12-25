@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HintLayer } from '../apps/web/src/components/ui/HintLayer';
+import { RadioGroup, Switch } from '../apps/web/src/components/ui/Choice';
 import { HINT_DELAY_MS, HINT_WARM_MS } from '../apps/web/src/components/ui/Feedback';
 afterEach(cleanup);
 it('clears stationary background hints when a modal opens and blocks subsequent background hover', async () => {
@@ -184,4 +186,103 @@ it('still names in full a label that is cut off', async () => {
   Object.defineProperty(name, 'scrollWidth', { get: () => 240 });
   fireEvent.mouseOver(name);
   await waitFor(() => expect(document.querySelector('.ui-hint')).not.toBeNull());
+});
+
+it('raises no hint while a mouse button is held, and drops one that was waiting', () => {
+  withClock(advance => {
+    render(
+      <>
+        <HintLayer />
+        <button title="Compress" aria-label="Compress" />
+        <button title="Delete" aria-label="Delete" />
+      </>
+    );
+    const [first, second] = screen.getAllByRole('button');
+    // Dragging a clip across the strip: what passes under the pointer is not being asked about.
+    fireEvent.mouseOver(first!, { buttons: 1 });
+    advance(HINT_DELAY_MS + 80);
+    expect(document.querySelector('.ui-hint')).toBeNull();
+    // A hint that was waiting goes when the button goes down on the way to another control.
+    fireEvent.mouseOver(first!);
+    fireEvent.mouseOver(second!, { buttons: 1 });
+    advance(HINT_DELAY_MS + 80);
+    expect(document.querySelector('.ui-hint')).toBeNull();
+    // Released, the next control is asked about as usual.
+    fireEvent.mouseOver(first!);
+    advance(HINT_DELAY_MS + 1);
+    expect(screen.getByText('Compress')).toBeTruthy();
+  });
+});
+
+it('stands under its element, moved in from a side only as far as its own width asks', async () => {
+  const wide = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(120);
+  render(
+    <>
+      <HintLayer />
+      <button title="Middle">1</button>
+      <button title="Edge">2</button>
+    </>
+  );
+  const at = (button: HTMLElement, left: number) =>
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 40, 24, 24));
+  const [middle, edge] = screen.getAllByRole('button');
+  at(middle!, 800);
+  at(edge!, window.innerWidth - 30);
+  fireEvent.mouseOver(middle!);
+  expect((await screen.findByText('Middle')).style.left).toBe('812px');
+  fireEvent.mouseOver(edge!);
+  expect((await screen.findByText('Edge')).style.left).toBe(`${window.innerWidth - 60 - 12}px`);
+  wide.mockRestore();
+});
+
+it("shows a setting's hint to a keyboard, and hands it to a screen reader", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <HintLayer />
+      <Switch hint="Removes the camera data" label={<strong>Strip metadata</strong>} />
+      <RadioGroup
+        variant="pictos"
+        label="Fit"
+        hint="How a picture meets the frame"
+        value="cover"
+        onChange={() => {}}
+        options={[
+          { value: 'cover', label: 'Cover', short: 'Cover' },
+          { value: 'contain', label: 'Contain', short: 'Contain' }
+        ]}
+      />
+      <button>After</button>
+    </>
+  );
+  const bubble = () => document.querySelector('.ui-hint')?.textContent;
+  const control = screen.getByRole('switch', { name: 'Strip metadata' });
+  expect(control.getAttribute('aria-describedby')).toBeTruthy();
+  expect(document.getElementById(control.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'Removes the camera data'
+  );
+  const group = screen.getByRole('radiogroup', { name: 'Fit' });
+  expect(document.getElementById(group.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'How a picture meets the frame'
+  );
+
+  await user.tab();
+  expect(document.activeElement).toBe(control);
+  expect(bubble()).toBe('Removes the camera data');
+  await user.tab();
+  expect(bubble()).toBe('How a picture meets the frame');
+  await user.keyboard('{ArrowRight}');
+  expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Contain' }));
+  expect(bubble()).toBe('How a picture meets the frame');
+  // A focus that scrolls its control into view keeps the hint; Escape puts it away.
+  fireEvent.scroll(window);
+  expect(bubble()).toBe('How a picture meets the frame');
+  await user.keyboard('{Escape}');
+  expect(bubble()).toBeUndefined();
+  // Back to the chosen one: the group leaves by Tab from there.
+  await user.keyboard('{ArrowLeft}');
+  await user.tab({ shift: true });
+  expect(bubble()).toBe('Removes the camera data');
+  await user.tab({ shift: true });
+  expect(bubble()).toBeUndefined();
 });

@@ -28,11 +28,9 @@ import { agentActionKind } from '../../lib/agent-mode';
 import { AgentLinkChip } from './AgentLinkChip';
 import { BackgroundWorkChip } from './BackgroundWorkChip';
 import { RealtimeChip } from './RealtimeChip';
-import { BackgroundRepairButton } from '../catalog-updater/BackgroundRecoveryNotice';
 import { UpdateSotyAction, useUpdateSotyText } from '../catalog-updater/updateSoty';
 import {
-  backgroundIssue,
-  canRepairBackground,
+  sotyNeedsUpdate,
   storageStale,
   useSpaceHealth,
   type HealthSource,
@@ -118,6 +116,10 @@ export function SpaceHealth(props: SpaceHealthProps) {
   const anchor = useRef<HTMLSpanElement>(null);
   const { activeTeam } = useTeam();
   const onR2 = spaceOnR2(props.teamId, activeTeam);
+  // The panel's scale is read as the hand comes to the button, not once the panel is open: it
+  // grew by half its height a moment after it appeared (2026-12-23). One read, shared with it.
+  const [near, setNear] = useState(false);
+  useSpaceStorage(props.teamId, { enabled: onR2 && near });
 
   // The catalog updater has its own chip beside «Перейти до…» (070, phase 9д): here it is a
   // row of the panel only, so the header never says it twice.
@@ -142,10 +144,8 @@ export function SpaceHealth(props: SpaceHealthProps) {
     work: (
       <BackgroundWorkChip
         onOpen={props.onOpenProcess}
-        blocked={Boolean(
-          backgroundIssue(props.background?.status ?? null, props.background?.errorCode ?? null)
-        )}
-        onBlocked={() => setOpen(true)}
+        needsUpdate={sotyNeedsUpdate(props.background?.errorCode ?? null)}
+        onNeedsUpdate={() => setOpen(true)}
       />
     )
   };
@@ -187,7 +187,12 @@ export function SpaceHealth(props: SpaceHealthProps) {
           </span>
         ) : null
       )}
-      <span ref={anchor} className="team-space-health-anchor">
+      <span
+        ref={anchor}
+        className="team-space-health-anchor"
+        onPointerEnter={() => setNear(true)}
+        onFocus={() => setNear(true)}
+      >
         {group ? (
           <WorkspaceChip
             tone="busy"
@@ -285,10 +290,7 @@ function HealthPanel({
   const render = useOptionalBackgroundRender();
   const batch = useOptionalLibraryProcessing();
   const updater = useUpdaterSummary(props.updater, props.updaterOffsetMs);
-  const issue = backgroundIssue(
-    props.background?.status ?? null,
-    props.background?.errorCode ?? null
-  );
+  const needsUpdate = sotyNeedsUpdate(props.background?.errorCode ?? null);
   const updateText = useUpdateSotyText();
   const smallButton = uiClasses('button', { color: 'neutral', variant: 'outline', size: 'xs' });
   const storage = useSpaceStorage(props.teamId, { enabled: onR2 });
@@ -449,35 +451,26 @@ function HealthPanel({
                 1
               )
             })
-          : issue === 'update'
+          : needsUpdate
             ? updateText
-            : issue
-              ? t('spaceHealthBackgroundSetup')
-              : tones.work === 'attention'
-                ? t('teamWorkspaceSessionOnly')
-                : t('spaceHealthWorkIdle'),
-      action:
-        issue === 'update' ? (
-          <UpdateSotyAction />
-        ) : issue &&
-          canRepairBackground(
-            props.background?.status ?? null,
-            props.background?.errorCode ?? null
-          ) ? (
-          <BackgroundRepairButton teamId={props.teamId} />
-        ) : batch?.phase === 'running' ? (
-          <Button
-            size="xs"
-            variant="outline"
-            color="neutral"
-            onClick={() => {
-              close();
-              props.onOpenProcess();
-            }}
-          >
-            {t('spaceHealthOpen')}
-          </Button>
-        ) : undefined
+            : tones.work === 'attention'
+              ? t('teamWorkspaceSessionOnly')
+              : t('spaceHealthWorkIdle'),
+      action: needsUpdate ? (
+        <UpdateSotyAction />
+      ) : batch?.phase === 'running' ? (
+        <Button
+          size="xs"
+          variant="outline"
+          color="neutral"
+          onClick={() => {
+            close();
+            props.onOpenProcess();
+          }}
+        >
+          {t('spaceHealthOpen')}
+        </Button>
+      ) : undefined
     },
     updater: {
       status: updater

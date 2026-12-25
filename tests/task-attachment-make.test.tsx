@@ -74,13 +74,13 @@ describe('a video on a task', () => {
       { maxInline: 2 }
     );
     const make = list.groups.find(group => group.group === 'make');
-    // Compressing lives inside «Обробити» (owner, 2026-12-04); a catalog is made by a launch.
-    expect(make?.actions.map(entry => entry.action.id)).toEqual([
-      'launchQuick',
-      'launchFull',
-      'transcribe',
-      'process'
-    ]);
+    const open = list.groups.find(group => group.group === 'open');
+    // Compressing lives inside «Обробити» (owner, 2026-12-04). A catalog is made by a launch;
+    // since 090 the launches stand in the «open» block, beside the way in.
+    expect(make?.actions.map(entry => entry.action.id)).toEqual(['transcribe', 'process']);
+    expect(open?.actions.map(entry => entry.action.id)).toEqual(
+      expect.arrayContaining(['launchQuick', 'launchFull'])
+    );
     expect(list.inline.map(entry => entry.action.id)).toEqual(['open', 'launchQuick']);
   });
 

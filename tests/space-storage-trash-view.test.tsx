@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TrashView, type TrashViewClient } from '../apps/web/src/team/catalog/TrashView';
-import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
 import { translate } from '../apps/web/src/i18n';
 
 /**
@@ -17,7 +17,10 @@ import { translate } from '../apps/web/src/i18n';
 const R2 = '57000000-0000-4000-8000-0000000000a1';
 const DRIVE = '57000000-0000-4000-8000-0000000000a2';
 
-beforeEach(() => setPrivateCacheScope('57000000-0000-4000-8000-0000000000a9', 'trash-owner'));
+beforeEach(() => {
+  setPrivateCacheScope('57000000-0000-4000-8000-0000000000a9', 'trash-owner');
+  vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -44,7 +47,7 @@ function client(): TrashViewClient & { emptyTrash: ReturnType<typeof vi.fn> } {
 }
 
 describe('the trash of a space on Soty storage', () => {
-  it('says it is Soty that keeps it for 30 days, and empties it after a confirmation', async () => {
+  it('never mentions Drive, says how long it stays in a column, and empties it after a confirmation', async () => {
     rememberSpaceBackend(R2, 'r2');
     const api = client();
     render(
@@ -54,7 +57,11 @@ describe('the trash of a space on Soty storage', () => {
     );
     expect(await screen.findByText('old.mp4')).toBeTruthy();
     expect(screen.queryByText(/Google Drive/)).toBeNull();
-    expect(screen.getByText(translate('en', 'teamTrashRetentionNoteR2'))).toBeTruthy();
+    // The «Left» column says how long it stays; no paragraph repeats it under the heading.
+    expect(screen.getByText(translate('en', 'teamTrashColumnLeft'))).toBeTruthy();
+    expect(screen.getByText(translate('en', 'teamTrashLastDay'))).toBeTruthy();
+    expect(screen.queryByText(/7 days/)).toBeNull();
+    expect(screen.queryByText(/30 days/)).toBeNull();
     await userEvent.click(
       screen.getByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
     );
@@ -151,7 +158,7 @@ describe('one item out of the trash for good (owner, 2026-12-04)', () => {
       name: translate('en', 'spaceStorageDeleteForever')
     });
     await userEvent.click(buttons.at(-1)!);
-    await waitFor(() => expect(api.emptyTrash).toHaveBeenCalledWith(R2, [ITEM]));
+    await waitFor(() => expect(api.emptyTrash).toHaveBeenCalledWith(R2, [ITEM], [ITEM]));
     await waitFor(() => expect(screen.queryByText('old.mp4')).toBeNull());
   });
 
@@ -180,7 +187,7 @@ describe('one item out of the trash for good (owner, 2026-12-04)', () => {
 });
 
 describe('the trash of a Drive space', () => {
-  it('keeps the Drive note and offers no emptying', async () => {
+  it('says Drive decides the restore time and offers no emptying', async () => {
     rememberSpaceBackend(DRIVE, 'drive');
     const api = client();
     render(
@@ -196,5 +203,127 @@ describe('the trash of a Drive space', () => {
     expect(
       screen.queryByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
     ).toBeNull();
+  });
+});
+
+// The server cuts a big deletion by time (`remaining`), so the tab asks again.
+describe('a deletion the server does in portions', () => {
+  const ITEM = '57000000-0000-4000-8000-0000000000b1';
+
+  async function press(api: ReturnType<typeof client>, label: 'empty' | 'forever') {
+    rememberSpaceBackend(R2, 'r2');
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('old.mp4')).toBeTruthy();
+    const name = translate(
+      'en',
+      label === 'empty' ? 'spaceStorageEmptyTrash' : 'spaceStorageDeleteForever'
+    );
+    await userEvent.click(screen.getByRole('button', { name }));
+    const buttons = await screen.findAllByRole('button', { name });
+    await userEvent.click(buttons.at(-1)!);
+  }
+
+  it('goes on while something remains, then says it is empty', async () => {
+    const api = client();
+    api.emptyTrash
+      .mockResolvedValueOnce({ deleted: 2, remaining: 3 })
+      .mockResolvedValueOnce({ deleted: 3, remaining: 0 });
+    await press(api, 'empty');
+    expect(await screen.findByText(translate('en', 'spaceStorageTrashEmptied'))).toBeTruthy();
+    expect(api.emptyTrash).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops when a portion erases nothing, and says how much is left', async () => {
+    const api = client();
+    api.emptyTrash
+      .mockResolvedValueOnce({ deleted: 2, remaining: 3 })
+      .mockResolvedValue({ deleted: 0, held: 1, remaining: 3 });
+    await press(api, 'empty');
+    expect(
+      await screen.findByText(translate('en', 'spaceStorageTrashKept', { count: 4 }))
+    ).toBeTruthy();
+    expect(api.emptyTrash).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(translate('en', 'spaceStorageTrashEmptied'))).toBeNull();
+  });
+
+  it('says nothing more was erased when a later portion is refused for an unnamed catalog', async () => {
+    const api = client();
+    api.emptyTrash
+      .mockResolvedValueOnce({ deleted: 1, remaining: 2 })
+      .mockResolvedValue({ deleted: 0, untoldCatalogs: 1 });
+    await press(api, 'forever');
+    expect(await screen.findByText(translate('en', 'deleteEraseRefused'))).toBeTruthy();
+    expect(
+      screen.queryByText(translate('en', 'spaceStorageDeleted', { name: 'old.mp4' }))
+    ).toBeNull();
+  });
+
+  it('does the same for one chosen item, without calling a kept one deleted', async () => {
+    const api = client();
+    api.emptyTrash
+      .mockResolvedValueOnce({ deleted: 1, remaining: 1 })
+      .mockResolvedValue({ deleted: 0, remaining: 1 });
+    await press(api, 'forever');
+    expect(
+      await screen.findByText(translate('en', 'teamTrashDeleteKept', { name: 'old.mp4' }))
+    ).toBeTruthy();
+    expect(api.emptyTrash).toHaveBeenCalledTimes(2);
+    expect(api.emptyTrash).toHaveBeenLastCalledWith(R2, [ITEM], [ITEM]);
+    expect(
+      screen.queryByText(translate('en', 'spaceStorageDeleted', { name: 'old.mp4' }))
+    ).toBeNull();
+  });
+});
+
+describe('erasing a video whose catalog already lies in the trash', () => {
+  const ITEM = '57000000-0000-4000-8000-0000000000b1';
+  const CATALOG = '57000000-0000-4000-8000-0000000000b2';
+
+  it('names that catalog before the button is pressed, when emptying it all too', async () => {
+    rememberSpaceBackend(R2, 'r2');
+    const effect = vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
+      leaving: [],
+      standing: [],
+      waiting: [{ id: CATALOG, name: 'TR 1' }]
+    });
+    const api = client();
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('old.mp4')).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
+    );
+    expect(await screen.findByText('The catalog “TR 1” goes too.')).toBeTruthy();
+    expect(effect).toHaveBeenCalledWith(R2, null);
+    await userEvent.click(screen.getByRole('button', { name: translate('en', 'cancel') }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
+    );
+    expect(await screen.findByText('The catalog “TR 1” goes too.')).toBeTruthy();
+    expect(effect).toHaveBeenCalledWith(R2, [ITEM]);
+    expect(api.emptyTrash).not.toHaveBeenCalled();
+  });
+});
+
+describe('a video in the trash that holds a catalog', () => {
+  it('says which catalog comes and goes with it', async () => {
+    rememberSpaceBackend(R2, 'r2');
+    const api = client();
+    api.trashCatalogs = vi.fn(async (_team: string, ids: readonly string[]) => [
+      { root: ids[0]!, id: '57000000-0000-4000-8000-0000000000c1', name: 'TR 1' }
+    ]);
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('With the catalog “TR 1”')).toBeTruthy();
   });
 });

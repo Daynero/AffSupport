@@ -33,6 +33,8 @@ export {
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage } from '../errors';
+import { trashAppliedDespite } from '../explorer/trashTruth';
+import { eraseReport, type DeletionTold, type Erased } from '../deletionAnswer';
 import {
   defaultMaterialActionsClient,
   type MaterialActionsClient,
@@ -84,7 +86,13 @@ const SUCCESS_COPY: Partial<Record<TeamAnalyticsAction, TranslationKey>> = {
   upload: 'teamToastUploaded',
   rename: 'teamToastRenamed',
   move: 'teamToastMoved',
-  trash: 'teamToastTrashed'
+  trash: 'teamToastDeleted'
+};
+
+/** The same two confirmations, truthful about a folder (090, FR-006). */
+const FOLDER_SUCCESS_COPY: Partial<Record<TeamAnalyticsAction, TranslationKey>> = {
+  rename: 'teamToastFolderRenamed',
+  move: 'teamToastFolderMoved'
 };
 
 export function useMaterialActions(input: {
@@ -149,15 +157,21 @@ export function useMaterialActions(input: {
   const report = useCallback(
     (action: TeamAnalyticsAction, code: string | null, successKey?: TranslationKey | null) => {
       if (code) {
+        // A taken name is told in the rename field, where it can be fixed (FR-026).
+        if (action === 'rename' && code === 'NAME_CONFLICT' && material.kind === 'folder') return;
         push({ tone: 'error', text: teamErrorMessage(code, t) });
         return;
       }
       // `null` means the caller is raising its own confirmation — the trash
       // path does, because its toast carries the Undo.
-      const success = successKey === undefined ? SUCCESS_COPY[action] : successKey;
+      const success =
+        successKey === undefined
+          ? ((material.kind === 'folder' ? FOLDER_SUCCESS_COPY[action] : undefined) ??
+            SUCCESS_COPY[action])
+          : successKey;
       if (success) push({ tone: 'success', text: t(success) });
     },
-    [push, t]
+    [material.kind, push, t]
   );
 
   const beginAttempt = useCallback(
@@ -207,7 +221,11 @@ export function useMaterialActions(input: {
               : {})
           });
         onChanged();
-        report(action, null, successKey);
+        // A file Soty saved on this computer says where, once it is there (FR-025). The app
+        // opens the folder itself when it finishes, so there is nothing to offer beyond the words.
+        if (action === 'download' && delivered === 'agent_saved')
+          push({ tone: 'success', text: t('teamToastSavedToDownloads') });
+        else report(action, null, successKey);
         return null;
       } catch (caught) {
         if (owner && !owner.current()) return errorCodeOf(caught);
@@ -226,7 +244,7 @@ export function useMaterialActions(input: {
         if (!owner || owner.current()) setBusy(false);
       }
     },
-    [beginAttempt, onChanged, report]
+    [beginAttempt, onChanged, push, report, t]
   );
 
   const upload = useCallback(
@@ -407,42 +425,60 @@ export function useMaterialActions(input: {
    * an uncertain acknowledgement cannot authorize a replacement request.
    */
   const trash = useCallback(
-    /**
-     * `forever`: a catalog of a space on Soty storage does not wait in the trash — the server
-     * deletes it for good right after (20261227220000). There is nothing to undo, and the toast
-     * said «У кошику» with an Undo that could only fail (click test, 2026-12-05).
-     */
-    async (options?: { forever?: boolean; permanent?: boolean }) => {
+    async (options?: { permanent?: boolean } & Partial<DeletionTold>) => {
       const owner = captureOwner();
+      const permanent = Boolean(options?.permanent);
+      let erased: Erased;
       const code = await run(
         'trash',
-        () =>
-          trashMaterialWithTail({
-            teamId,
-            material: tailMaterial,
-            client,
-            owner,
-            ...(options?.permanent ? { permanent: true } : {})
-          }),
+        async () => {
+          // «Видаляємо…» is the one state between the click and the one outcome.
+          const progressToast = push({
+            tone: 'info',
+            sticky: true,
+            text: t('teamToastDeleting'),
+            progress: 'indeterminate'
+          });
+          try {
+            erased = await trashMaterialWithTail({
+              teamId,
+              material: tailMaterial,
+              client,
+              owner,
+              ...(permanent ? { permanent: true, withCatalogs: options?.withCatalogs } : {})
+            });
+          } catch (cause) {
+            // A timeout whose write went through is a delete, not an error (FR-023).
+            const applied = await trashAppliedDespite(teamId, [tailMaterial.id], cause, {
+              permanent
+            });
+            if (!applied) throw cause;
+            if (applied === 'trashed') erased = applied;
+          } finally {
+            dismiss(progressToast);
+          }
+        },
         null,
         owner
       );
       if (code) return code;
       if (!owner.current()) return 'PERMISSION_DENIED';
-      if (options?.forever || options?.permanent)
+      if (permanent) {
+        const { kept } = await eraseReport(t, [erased], options?.standing);
+        push(
+          kept
+            ? { tone: 'info', text: kept }
+            : { tone: 'success', text: t('teamToastDeletedForever') }
+        );
+      } else
         push({
           tone: 'success',
-          text: t('productCatalogRemovedForever', { name: tailMaterial.name })
-        });
-      else
-        push({
-          tone: 'success',
-          text: t('teamToastTrashed'),
+          text: t('teamToastDeleted'),
           action: { label: t('teamUndo'), run: () => void restore(owner) }
         });
       return null;
     },
-    [captureOwner, client, push, restore, run, t, tailMaterial, teamId]
+    [captureOwner, client, dismiss, push, restore, run, t, tailMaterial, teamId]
   );
 
   return {

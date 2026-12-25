@@ -137,7 +137,8 @@ const profile: Profile = {
   created_at: '2026-07-18T00:00:00.000Z',
   updated_at: '2026-07-18T00:00:00.000Z',
   last_seen_at: new Date().toISOString(),
-  onboarding_completed: true
+  onboarding_completed: true,
+  knowledge_guides_enabled: true
 };
 
 function Probe() {
@@ -1022,5 +1023,29 @@ describe('global Supabase auth provider', () => {
     );
     await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
     expect(testState.refreshSession).toHaveBeenCalledOnce();
+  });
+});
+
+describe('no theme analytics (dark only)', () => {
+  // setting_changed(theme) used to follow every sign-in; the theme is no longer a setting.
+  const themeEvents = (track: ReturnType<typeof vi.spyOn>) =>
+    track.mock.calls.filter(
+      ([name, props]) =>
+        name === 'setting_changed' && (props as { setting_name?: string }).setting_name === 'theme'
+    );
+
+  it('sends no theme event on sign-in, whatever an old browser stored', async () => {
+    localStorage.setItem('theme', 'light');
+    const track = vi.spyOn(analytics, 'track');
+    testState.session = session;
+    testState.profile = profile;
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+    expect(themeEvents(track)).toHaveLength(0);
+    expect(localStorage.getItem('theme')).toBe('light');
   });
 });

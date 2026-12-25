@@ -189,3 +189,64 @@ export async function isDigitalSilence(
     await handle.close();
   }
 }
+
+/** A stretch without words this long is checked for sound. */
+const GAP_SECONDS = 4;
+/** A word's end is not trusted past this: whisper stretches one over what it skipped. */
+const LONGEST_WORD_MS = 2_000;
+/** Frames are a quarter of a second, loud when within 12 dB of the worded audio. */
+const FRAME_SAMPLES = SAMPLE_RATE / 4;
+const LOUD_SHARE = 0.25;
+
+/**
+ * Whether sound that could be speech was left without words. The check for a run without a
+ * speech detector: a real pause is quiet, a passage the decoder skipped is not.
+ */
+export async function hasAudibleGap(
+  wavPath: string,
+  words: readonly { startMs: number; endMs: number }[],
+  durationSeconds: number
+): Promise<boolean> {
+  const handle = await open(wavPath, 'r');
+  try {
+    const data = await locateDataChunk(handle, (await handle.stat()).size);
+    const pcm = Buffer.alloc(data.bytes);
+    await handle.read(pcm, 0, data.bytes, data.offset);
+    const frames: number[] = [];
+    for (let start = 0; start + FRAME_SAMPLES * BYTES_PER_SAMPLE <= pcm.length;) {
+      let sum = 0;
+      for (let i = 0; i < FRAME_SAMPLES; i += 1, start += BYTES_PER_SAMPLE)
+        sum += pcm.readInt16LE(start) ** 2;
+      frames.push(Math.sqrt(sum / FRAME_SAMPLES));
+    }
+    const perSecond = SAMPLE_RATE / FRAME_SAMPLES;
+    const worded = new Set<number>();
+    for (const word of words) {
+      const end = Math.min(word.endMs, word.startMs + LONGEST_WORD_MS);
+      for (
+        let frame = Math.floor((word.startMs / 1000) * perSecond);
+        frame <= Math.floor((end / 1000) * perSecond);
+        frame += 1
+      )
+        worded.add(frame);
+    }
+    const spoken = frames.filter((_, index) => worded.has(index)).sort((a, b) => a - b);
+    const loud = Math.max(1, (spoken[spoken.length >> 1] ?? 0) * LOUD_SHARE);
+    const total = Math.min(frames.length, Math.floor(durationSeconds * perSecond));
+    let gap = 0;
+    let loudInGap = 0;
+    for (let index = 0; index <= total; index += 1) {
+      if (index < total && !worded.has(index)) {
+        gap += 1;
+        if (frames[index] > loud) loudInGap += 1;
+        continue;
+      }
+      if (gap >= GAP_SECONDS * perSecond && loudInGap * 2 >= gap) return true;
+      gap = 0;
+      loudInGap = 0;
+    }
+    return false;
+  } finally {
+    await handle.close();
+  }
+}

@@ -1,10 +1,12 @@
 import path from 'node:path';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { EncodingSettings, JobImageEmbedding } from '@video-compressor/shared';
+import type { EndVideoTail } from '../compressor/end-video-tail.js';
 import { activeGovernorOrNull, spawnManaged, type ManagedSpawnGovernor } from '../power/spawn.js';
 import { buildHeldPicture, type HeldStep } from './held-picture.js';
+import { managedToolRunner } from './managed-run.js';
 import {
   HELD_SCREEN_TIMESCALE,
   buildEmbeddedFfmpegArgs,
@@ -23,6 +25,11 @@ export interface EncodeResult {
   stderr: string;
   cancelled: boolean;
   spawnErrorCode: string | null;
+  /**
+   * 086: what the job's tail turned out to be, when it was meant to be a video. `none`: no video
+   * could be read and there was no picture to fall back to, so the file ends with the body.
+   */
+  tail?: { kind: 'video' | 'image' | 'none'; source?: 'own' | 'global'; failures: string[] };
 }
 
 export interface EncodeEmbeddingOptions {
@@ -35,6 +42,8 @@ export interface EncodeEmbeddingOptions {
   imageEmbedding: JobImageEmbedding;
   startImagePath: string | null;
   endImagePath: string | null;
+  /** 086: the video the tail is cut from; `endImagePath` is then only what it falls back to. */
+  tailVideo?: EndVideoTail;
 }
 
 /** The video track timescale both halves of a join are written with. */
@@ -66,10 +75,11 @@ export function encodeVideo(
   window: SourceWindow | null = null
 ): { child: ChildProcessWithoutNullStreams; done: Promise<EncodeResult> } {
   const threads = governor?.budget().threadBudget ?? null;
-  const held = embedding?.endImagePath
-    ? heldFinalImageSeconds(embedding.imageEmbedding, embedding.frameRate)
-    : null;
-  if (embedding && embedding.endImagePath && held !== null) {
+  const held =
+    embedding?.endImagePath || embedding?.tailVideo
+      ? heldFinalImageSeconds(embedding.imageEmbedding, embedding.frameRate)
+      : null;
+  if (embedding && (embedding.endImagePath || embedding.tailVideo) && held !== null) {
     return encodeWithHeldScreen({
       input,
       output,
@@ -189,6 +199,13 @@ function encodeWithHeldScreen(options: {
        */
       const held = heldScreenFrames(options.heldSeconds, embedding.frameRate);
       const last: { failure: EncodeResult | null } = { failure: null };
+      const heldFailure = (): EncodeResult =>
+        last.failure ?? {
+          code: 1,
+          stderr: 'HELD_SCREEN_FAILED',
+          cancelled: false,
+          spawnErrorCode: null
+        };
       const pass = async (args: string[]): Promise<HeldStep> => {
         const running = spawnPass(governor, args, null, () => {});
         options.onChild?.(running.child);
@@ -199,36 +216,77 @@ function encodeWithHeldScreen(options: {
         return result.code === null && !result.spawnErrorCode ? 'cancelled' : 'failed';
       };
       const picturePath = path.join(workDir, 'picture.mp4');
-      const picture = await buildHeldPicture({
-        frames: held.frames,
-        frameRate: embedding.frameRate,
-        timescale: JOIN_TIMESCALE,
-        workDir,
-        name: 'held',
-        output: picturePath,
-        encode: (frames, output) =>
-          pass(
-            buildHeldScreenPictureArgs({
-              imagePath: embedding.endImagePath as string,
-              output,
-              width: embedding.width,
-              height: embedding.height,
-              frameRate: embedding.frameRate,
-              frames,
-              fitMode: embedding.imageEmbedding.fitMode,
-              threads
-            })
-          ),
-        runner: { ffmpeg: pass, ffprobe: args => probeText(args).catch(() => null) }
-      });
-      const heldFailure = (): EncodeResult =>
-        last.failure ?? {
-          code: 1,
-          stderr: 'HELD_SCREEN_FAILED',
+      let tail: NonNullable<EncodeResult['tail']> | null = null;
+      let tailPictureReady = false;
+      if (embedding.tailVideo) {
+        // 086: the tail is cut from a video. The picture is the same thing the held image
+        // produces — video only, exactly `frames` pictures at the body's shape — so the mux and
+        // the join below do not know which it was.
+        const made = await embedding.tailVideo.build({
+          target: {
+            width: embedding.width,
+            height: embedding.height,
+            frameRate: embedding.frameRate,
+            pixelFormat: 'yuv420p',
+            colorRange: 'tv',
+            videoTimescale: JOIN_TIMESCALE
+          },
+          frames: held.frames,
+          fitMode: embedding.imageEmbedding.fitMode,
+          workDir,
+          name: 'tail',
+          threads,
+          onChild: child => options.onChild?.(child as ChildProcessWithoutNullStreams),
+          run: managedToolRunner(governor)
+        });
+        if (made.ok) {
+          await rename(made.path, picturePath);
+          tail = { kind: 'video', source: made.source, failures: made.failures };
+          tailPictureReady = true;
+        } else if (made.cancelled) {
+          return { code: null, stderr: '', cancelled: true, spawnErrorCode: null };
+        } else {
+          tail = { kind: embedding.endImagePath ? 'image' : 'none', failures: made.failures };
+        }
+      }
+      if (!tailPictureReady && !embedding.endImagePath) {
+        // Nothing to hold: no video could be read and no picture was chosen. The body, which
+        // was written beside the output as a complete file, is the result.
+        await rename(bodyPath, options.output);
+        options.onProgress(100);
+        return {
+          code: 0,
+          stderr: '',
           cancelled: false,
-          spawnErrorCode: null
+          spawnErrorCode: null,
+          tail: tail ?? { kind: 'none', failures: [] }
         };
-      if (picture.step !== 'ok') return heldFailure();
+      }
+      if (!tailPictureReady) {
+        const picture = await buildHeldPicture({
+          frames: held.frames,
+          frameRate: embedding.frameRate,
+          timescale: JOIN_TIMESCALE,
+          workDir,
+          name: 'held',
+          output: picturePath,
+          encode: (frames, output) =>
+            pass(
+              buildHeldScreenPictureArgs({
+                imagePath: embedding.endImagePath as string,
+                output,
+                width: embedding.width,
+                height: embedding.height,
+                frameRate: embedding.frameRate,
+                frames,
+                fitMode: embedding.imageEmbedding.fitMode,
+                threads
+              })
+            ),
+          runner: { ffmpeg: pass, ffprobe: args => probeText(args).catch(() => null) }
+        });
+        if (picture.step !== 'ok') return heldFailure();
+      }
 
       const screenPath = path.join(workDir, 'screen.mp4');
       const muxed = await pass(
@@ -263,7 +321,7 @@ function encodeWithHeldScreen(options: {
       options.onChild?.(join.child);
       const third = await join.done;
       if (third.code === 0) options.onProgress(100);
-      return third;
+      return tail ? { ...third, tail } : third;
     } finally {
       await rm(workDir, { recursive: true, force: true });
       await rm(bodyPath, { force: true });

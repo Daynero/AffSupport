@@ -200,13 +200,18 @@ npm run verify:release   # повна: додає збірки, контракт
 
 ### Обов'язкові перевірки гілки
 
-Ці чотири джоби з `.github/workflows/verify.yml` мають бути **required checks**
+Ці п'ять джоб з `.github/workflows/verify.yml` мають бути **required checks**
 для гілки `main`:
 
 - `static`
-- `test-macos`
-- `test-windows`
-- `build`
+- `test-linux` — вісім: від `test-linux (1)` до `test-linux (8)`
+- `test-macos` — дві: `test-macos (1,2,3,4)`, `(5,6,7,8)`
+- `test-windows` — чотири: `test-windows (1,2)`, `(3,4)`, `(5,6)`, `(7,8)`
+- `build` — дві: `build (macos-latest)` і `build (windows-latest)`
+
+Цифри — це частини набору тестів (`SOTY_SUITE_SHARDS`). Один сервер проходить усі
+вісім частин довше, ніж триває джоба. У межах джоби частини йдуть паралельно
+(`SOTY_SUITE_CONCURRENCY`), тож падіння в одній не ховає решту.
 
 Джоба `e2e` навмисно не обов'язкова: вона потребує повної збірки й справжніх
 бінарників, а її падіння рідко стосується конкретної зміни. Вона йде на push у
@@ -1109,6 +1114,12 @@ above aborts it. The sweeper relies on that rule, so do not lengthen it without 
 `20261226380000_space_storage_sweeper.sql` too: `tests/space-storage-sweeper.test.ts` reads both.
 `npm run analytics -- space-storage [team-id]` shows the queue, the deletion delay and the last
 reconciliation.
+
+A deleted space waits seven days in `private.space_removals`, then the job `soty-space-erasure`
+(every minute, ten seconds at most) erases its rows in portions; the last step queues its files for
+the sweepers that exist. `npm run analytics -- space-removals [team-id]` shows where each one stands
+and which table refused with which code. A space archived before 20270309100000 has no row there and
+is never erased on its own.
 
 **Reads on beta (lead decision 2026-11-28).** The local beta stack's Supabase API listens only on
 `127.0.0.1:54321`, so a Worker on the internet can never read a space's `access_epoch` there and

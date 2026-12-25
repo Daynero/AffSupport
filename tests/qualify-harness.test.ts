@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -819,7 +819,8 @@ describe('hosted fixture builds', () => {
       WHISPER_BINARY: 'bin/whisper-cli',
       WHISPER_VAD_MODEL: 'models/ggml-silero-v5.1.2.bin',
       FFMPEG_SOURCE_ARCHIVE: 'sources/ffmpeg-7.1.1.tar.xz',
-      X264_SOURCE_ARCHIVE: 'sources/x264-source.tar.gz'
+      X264_SOURCE_ARCHIVE: 'sources/x264-source.tar.gz',
+      DAV1D_SOURCE_ARCHIVE: 'sources/dav1d-1.5.5.tar.xz'
     };
     const env: Record<string, string> = {};
     for (const [name, relative] of Object.entries(names)) {
@@ -835,7 +836,8 @@ describe('hosted fixture builds', () => {
       'runtime/bin/whisper-cli',
       'runtime/models/ggml-silero-v5.1.2.bin',
       'licenses/sources/ffmpeg-7.1.1.tar.xz',
-      'licenses/sources/x264-source.tar.gz'
+      'licenses/sources/x264-source.tar.gz',
+      'licenses/sources/dav1d-1.5.5.tar.xz'
     ])
       expect(
         (await readFile(path.join(source, 'Contents/Resources', relative), 'utf8')).length
@@ -1237,11 +1239,11 @@ describe('qualification of a release, as one command', () => {
     await put('release/x64/Soty-v1.9.0-macOS-x64.zip', 'b');
     await put('release/x64/Soty-v1.9.0-macOS-x64.dmg', 'c');
     await put('release/.trust-old/Soty-v1.9.0-macOS-x64.dmg', 'stale');
-    expect(publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.zip')).toMatch(
-      /release\/Soty-v1\.9\.0-macOS-arm64\.zip$/u
+    expect(publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.zip')).toBe(
+      realpathSync(path.join(packages, 'Soty-v1.9.0-macOS-arm64.zip'))
     );
-    expect(publishedFile(packages, 'Soty-v1.9.0-macOS-x64.dmg')).toMatch(
-      /release\/x64\/Soty-v1\.9\.0-macOS-x64\.dmg$/u
+    expect(publishedFile(packages, 'Soty-v1.9.0-macOS-x64.dmg')).toBe(
+      realpathSync(path.join(packages, 'x64/Soty-v1.9.0-macOS-x64.dmg'))
     );
     expect(() => publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.dmg')).toThrow(
       'QUALIFY_TRUST_PACKAGE_MISSING Soty-v1.9.0-macOS-arm64.dmg'
@@ -1453,7 +1455,7 @@ describe('qualification of a release, as one command', () => {
     const signed = asked.findIndex(line => line.includes('presign.mjs'));
     expect(asked.filter(line => line.includes('presign.mjs'))).toHaveLength(1);
     expect(asked[signed]).toContain(
-      `--entitlement-key=${path.join('/elsewhere', 'config/keys/beta-agent-entitlement.private.pem')}`
+      `--entitlement-key=${path.resolve('/elsewhere', 'config/keys/beta-agent-entitlement.private.pem')}`
     );
     // Before anything presents one: the upload, the hosted run and the local scenarios.
     for (const later of ['fixtures-release.mjs create', 'gh workflow run', 'qualify.mjs run'])

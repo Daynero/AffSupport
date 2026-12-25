@@ -22,6 +22,7 @@ import { teamErrorMessageFor } from '../errors';
 import { buildTeamRoute } from '../routes';
 import { announceTaskAttachmentsChanged } from './taskAttachmentEvents';
 import { taskStatusLabel } from './TaskStatusControl';
+import { trackTaskCreated } from './taskAnalytics';
 
 export interface AddToTaskClient {
   listTasks: (input: { teamId: string; pageSize?: number }) => Promise<TeamTaskSummary[]>;
@@ -192,6 +193,7 @@ export function AddToTaskDialog({
         note: null,
         initialMaterialId: first.id
       });
+      trackTaskCreated(rest.length > 0 ? 'selection' : 'material');
       if (rest.length > 0) {
         await client.attachTaskMaterials({
           teamId,

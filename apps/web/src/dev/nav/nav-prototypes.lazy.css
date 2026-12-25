@@ -1,0 +1,7 @@
+/* Navigation prototypes (dev only). Kept in the soty layer so the sheets sit in the
+   cascade where the product's own would; loaded with the page's lazy chunk and never
+   by the application's stylesheet. */
+@import './shared/shared.css' layer(soty);
+@import './variants/shell-a.css' layer(soty);
+@import './variants/shell-b.css' layer(soty);
+@import './variants/shell-c.css' layer(soty);

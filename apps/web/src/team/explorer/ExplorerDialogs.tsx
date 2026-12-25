@@ -2,19 +2,12 @@ import type { TeamMaterialRow } from '@video-compressor/shared';
 import { navigateTo } from '../../lib/navigation';
 import { buildTeamRoute, type TeamRouteQuery } from '../routes';
 import { MaterialProcessFlow } from '../processing/MaterialProcessFlow';
-import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuDialog';
 import { RestitchDeliveryNotices } from '../restitch/RestitchDeliveryNotices';
 import type { RestitchDeliveryState } from '../restitch/useRestitchDelivery';
 import { CreateFolderDialog } from './CreateFolderDialog';
 import { isR2Space } from '../../api/space-storage';
-import { ProcessScopeDialog } from '../processing/ProcessScopeDialog';
-import type { ProcessOrigin } from '../processing/processScope';
-import type { CompressPlan } from './TeamCompressorDialog';
-import {
-  UploadConflictDialog,
-  type UploadConflictChoice,
-  type UploadConflictRequest
-} from './UploadConflictDialog';
+import type { UploadConflictChoice, UploadConflictRequest } from './UploadConflictDialog';
+import { LazyUploadConflictDialog } from './lazyUploadDialogs';
 import type { ExplorerShellClient } from './ExplorerShell';
 
 /**
@@ -28,17 +21,11 @@ export function ExplorerDialogs({
   client,
   query,
   currentFolderId,
-  compressOrigin,
-  onCloseCompress,
-  onRunCompress,
   conflict,
   creatingFolder,
   onCreateFolder,
   onCloseCreateFolder,
   restitchStates,
-  catalogFor,
-  onCloseCatalog,
-  onChanged,
   processing,
   onCloseProcessing
 }: {
@@ -46,10 +33,6 @@ export function ExplorerDialogs({
   client: ExplorerShellClient;
   query: TeamRouteQuery;
   currentFolderId: string | null;
-  /** The one compression dialog (070, T062), on the scope it was opened from. */
-  compressOrigin: ProcessOrigin | null;
-  onCloseCompress: () => void;
-  onRunCompress: (plan: CompressPlan) => void;
   conflict: {
     request: UploadConflictRequest;
     settle: (choice: UploadConflictChoice, forRest: boolean) => void;
@@ -58,26 +41,14 @@ export function ExplorerDialogs({
   onCreateFolder: (name: string) => Promise<void>;
   onCloseCreateFolder: () => void;
   restitchStates: Record<string, RestitchDeliveryState>;
-  catalogFor: TeamMaterialRow | null;
-  onCloseCatalog: () => void;
-  onChanged: () => void;
   processing: { row: TeamMaterialRow } | null;
   onCloseProcessing: () => void;
 }) {
   return (
     <>
-      {compressOrigin && (
-        <ProcessScopeDialog
-          teamId={teamId}
-          origin={compressOrigin}
-          client={client}
-          onCompress={onRunCompress}
-          onClose={onCloseCompress}
-        />
-      )}
       {/* 015 — the running deliveries speak for themselves; nothing is rendered inline. */}
       {conflict && (
-        <UploadConflictDialog
+        <LazyUploadConflictDialog
           request={conflict.request}
           onChoose={conflict.settle}
           canReplace={!isR2Space(teamId)}
@@ -98,29 +69,6 @@ export function ExplorerDialogs({
           )
         }
       />
-      {catalogFor && (
-        <ProductCatalogMenuDialog
-          teamId={teamId}
-          video={{
-            id: catalogFor.id,
-            name: catalogFor.name,
-            parentFolderId: catalogFor.parentFolderId
-          }}
-          onClose={onCloseCatalog}
-          onChanged={onChanged}
-          /* From a video's catalogs to every catalog of the space, and back (070, T057). */
-          onOpenManager={() => {
-            onCloseCatalog();
-            navigateTo(
-              buildTeamRoute({
-                spaceId: teamId,
-                section: 'explorer',
-                query: { ...query, updater: true }
-              })
-            );
-          }}
-        />
-      )}
       {processing && (
         <MaterialProcessFlow
           teamId={teamId}

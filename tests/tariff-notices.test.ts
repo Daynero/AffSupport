@@ -198,8 +198,8 @@ describe('tariff-notices templates', () => {
 
   const expected: Record<TariffNoticeKind, { uk: string[]; en: string[] }> = {
     warn_3d: {
-      uk: ['Тариф «Лід»', 'діє до 14 жовтня включно.', '17 жовтня'],
-      en: ['“Lead” plan', 'is active through October 14.', 'October 17']
+      uk: ['Тариф «Команда»', 'діє до 14 жовтня включно.', '17 жовтня'],
+      en: ['“Team” plan', 'is active through October 14.', 'October 17']
     },
     warn_1d: {
       uk: ['закінчується завтра, 14 жовтня.'],
@@ -212,9 +212,12 @@ describe('tariff-notices templates', () => {
     blocked: {
       uk: [
         'Простір призупинено. Тариф закінчився 14 жовтня.',
-        'Усе збережено — файли лишаються на вашому Google Диску'
+        'Файли, завдання й учасники збережені.'
       ],
-      en: ['The space is paused. Your plan ended on October 14.', 'Everything is kept']
+      en: [
+        'The space is paused. Your plan ended on October 14.',
+        'Files, tasks and members are kept.'
+      ]
     },
     granted: {
       uk: ['Простір відкрито до 14 жовтня включно.', 'Увійдіть у Soty з owner@example.test.'],

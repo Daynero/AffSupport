@@ -303,3 +303,31 @@
 .vady-lines time {
   flex: none;
 }
+
+/* 094 — the video hints table: a place with its id, a field with its error under it, a poster. */
+.knowledge-videos-place {
+  display: grid;
+  gap: var(--space-0);
+}
+.knowledge-videos-place small,
+.knowledge-videos-error {
+  font-size: var(--text-caption);
+  color: var(--color-neutral-text-muted);
+}
+.knowledge-videos-error {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-error-text);
+}
+.knowledge-videos-poster {
+  display: block;
+  width: calc(var(--control-height-xl) * 2);
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-surface-muted);
+}
+.knowledge-videos-actions {
+  display: inline-flex;
+  gap: var(--space-1);
+}

@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent
+} from 'react';
 import { parseTeamFileOperationResult, type TeamErrorCode } from '@video-compressor/shared';
 import type { TeamTrashedMaterial } from '../../api/team';
 import { teamApi, TeamApiError } from '../../api/team';
-import { isR2Space, spaceStorageApi } from '../../api/space-storage';
+import { isR2Space, spaceStorageApi, type SpaceTrashCatalog } from '../../api/space-storage';
 import { useOptionalTeam } from '../TeamContext';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
@@ -14,17 +22,33 @@ import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
+import { catalogNames, emptyTrashFully } from '../deletionEffect';
+import { useErasedAlong } from '../useErasedAlong';
+import { useTrashCatalogs } from '../useTrashCatalogs';
 import {
   beginWorkspaceOperation,
   type WorkspaceOperationFlow
 } from '../workspace/operationAnalytics';
-import { formatDate } from '../../format';
+import { formatMoment } from '../../format';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { RotateCcw, Trash2 } from 'lucide-react';
+import '../../styles/trash.lazy.css';
+import { useKnowledgeAnchor } from '../../knowledge/useKnowledgePlace';
 import { KindIcon } from '../explorer/KindIcon';
+import { suppressShiftTextSelection } from '../explorer/useSelectionGestures';
+import { useExplorerOptional } from '../explorer/ExplorerProvider';
+import { trashDaysLeft, trashLeftKey, trashRange, useTrashRowFacts } from '../explorer/trashRows';
+import type { ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import {
   Badge,
   Button,
+  Checkbox,
   ConfirmDialog,
+  ContextMenu,
   EmptyState,
+  ErrorState,
+  FadeImage,
+  SelectionBar,
   Table,
   TableCell,
   TableHeader,
@@ -50,16 +74,24 @@ export interface TrashViewClient {
    * 057: an R2 space's own trash is emptied for good at once (FR-048) — all of it, or the
    * items named (owner, 2026-12-04: one file, not only the whole bin).
    */
-  emptyTrash?: (teamId: string, materialIds?: readonly string[]) => Promise<unknown>;
+  emptyTrash?: (
+    teamId: string,
+    materialIds?: readonly string[],
+    withCatalogs?: readonly string[]
+  ) => Promise<unknown>;
   /** Rows whose catalog's schedule is on hold while they are here; it resumes when they return. */
   listCatalogScheduleHolds?: (input: { teamId: string; signal?: AbortSignal }) => Promise<string[]>;
+  /** The catalogs rows hold without showing them; without it a row says nothing of them. */
+  trashCatalogs?: (teamId: string, materialIds: readonly string[]) => Promise<SpaceTrashCatalog[]>;
 }
 
 const defaultClient: TrashViewClient = {
   listTrashedMaterials: input => teamApi.listTrashedMaterials(input),
   restoreMaterial: input => teamApi.restoreMaterial(input),
-  emptyTrash: (teamId, materialIds) => spaceStorageApi.emptyTrash(teamId, materialIds),
-  listCatalogScheduleHolds: input => teamApi.listCatalogScheduleHolds(input)
+  emptyTrash: (teamId, materialIds, withCatalogs) =>
+    spaceStorageApi.emptyTrash(teamId, materialIds, withCatalogs),
+  listCatalogScheduleHolds: input => teamApi.listCatalogScheduleHolds(input),
+  trashCatalogs: (teamId, materialIds) => spaceStorageApi.trashCatalogs(teamId, materialIds)
 };
 const PAGE_SIZE = 50;
 
@@ -81,12 +113,25 @@ export function TrashView(props: Parameters<typeof TrashViewScope>[0]) {
   );
 }
 
+/** What one restore came to; the toast and the analytics are told after the whole run. */
+interface RestoreOutcome {
+  item: TeamTrashedMaterial;
+  key: string;
+  flow?: WorkspaceOperationFlow;
+  outcome: 'success' | 'failure' | 'unknown';
+  code?: TeamErrorCode | 'UNKNOWN';
+  cause?: unknown;
+}
+
 function TrashViewScope({
   teamId,
-  client = defaultClient
+  client = defaultClient,
+  pictures
 }: {
   teamId: string;
   client?: TrashViewClient;
+  /** Where the rows' tiles come from (a space on Soty storage); without it a row shows its icon. */
+  pictures?: ThumbnailSessionClient;
 }) {
   const mounted = useRef(true);
   const requestControllers = useRef(new Set<AbortController>());
@@ -105,34 +150,38 @@ function TrashViewScope({
   const [failed, setFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [exhausted, setExhausted] = useState(false);
-  const [restoringId, setRestoringId] = useState<string | null>(null);
-  // 057: an R2 space keeps its own trash (30 days, FR-048); Drive's retention is Drive's.
+  const [restoringIds, setRestoringIds] = useState<ReadonlySet<string>>(() => new Set());
+  // 057: an R2 space keeps its own trash (7 days, FR-048); Drive's retention is Drive's.
   const r2 = isR2Space(teamId);
   const canDelete = useOptionalTeam()?.can('delete') !== false;
-  const [confirmingEmpty, setConfirmingEmpty] = useState(false);
+  const canPurge = r2 && canDelete && Boolean(client.emptyTrash);
   const [emptying, setEmptying] = useState(false);
-  /** The one item asked about before it goes for good. */
-  const [purging, setPurging] = useState<TeamTrashedMaterial | null>(null);
+  /** What is asked about before it goes for good: one row, or the chosen ones. */
+  const [purging, setPurging] = useState<TeamTrashedMaterial[] | null>(null);
+  // Erasing a video also erases its catalogs lying in the trash: the question names them.
+  const [confirmingEmpty, setConfirmingEmpty] = useState(false);
+  const purgingIds = confirmingEmpty ? null : (purging?.map(item => item.id) ?? []);
+  const { withCatalogs: erasedIds, ...erasedAlong } = useErasedAlong(teamId, purgingIds);
+  /** Chosen rows (090, FR-040), the anchor a Shift press counts from, and the open row menu. */
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
+  const anchor = useRef<string | null>(null);
+  const shiftHeld = useRef(false);
+  const [menu, setMenu] = useState<{
+    at: { x: number; y: number };
+    targets: TeamTrashedMaterial[];
+  } | null>(null);
   const restoreFlows = useRef(new Map<string, WorkspaceOperationFlow>());
-  const restoreFeedback = useRef(
-    new Map<
-      number,
-      {
-        key: string;
-        flow: WorkspaceOperationFlow;
-        outcome: 'success' | 'failure' | 'unknown';
-        code?: TeamErrorCode | 'UNKNOWN';
-      }
-    >()
-  );
+  const restoreFeedback = useRef(new Map<number, RestoreOutcome[]>());
   useEffect(() => {
     if (!owner.current()) return;
     for (const toast of toasts) {
-      const feedback = restoreFeedback.current.get(toast.id);
-      if (!feedback) continue;
-      feedback.flow.visibleResult(feedback.outcome, feedback.code);
+      const outcomes = restoreFeedback.current.get(toast.id);
+      if (!outcomes) continue;
+      for (const done of outcomes) {
+        done.flow?.visibleResult(done.outcome, done.code);
+        if (done.outcome !== 'unknown') restoreFlows.current.delete(done.key);
+      }
       restoreFeedback.current.delete(toast.id);
-      if (feedback.outcome !== 'unknown') restoreFlows.current.delete(feedback.key);
     }
   }, [toasts, owner]);
   useEffect(
@@ -145,6 +194,26 @@ function TrashViewScope({
   const restoring = useRef(false);
   const readId = useRef(0);
   const morePending = useRef(false);
+  const factsOf = useTrashRowFacts(teamId, items, pictures);
+  /* A tile that did not come is the kind's icon, not an empty square. */
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  const tree = useExplorerOptional();
+  /*
+   * Where it was: the folder's name from the tree already on screen. The space's own root folder
+   * is not in that tree, and a file at the top of a space on Soty storage names it as its parent
+   * (it carries the space's name) — that is "All files", the name the tree gives the top. Without
+   * the file's own record (Drive) the server's hint stands, and no hint means the top.
+   */
+  const originOf = (item: TeamTrashedMaterial, parentId: string | null | undefined) => {
+    if (parentId === undefined) return item.parentPathHint ?? t('teamExplorerRootLabel');
+    if (parentId === null) return t('teamExplorerRootLabel');
+    if (!tree?.nodes) return '';
+    return tree.nodeOf(parentId)?.name ?? t('teamExplorerRootLabel');
+  };
+  const chosenItems = useMemo(
+    () => (items ?? []).filter(item => chosen.has(item.id)),
+    [items, chosen]
+  );
 
   const load = useCallback(
     async (before: string | null, beforeId: string | null = null) => {
@@ -210,15 +279,18 @@ function TrashViewScope({
       });
   };
 
-  const restore = async (item: TeamTrashedMaterial) => {
-    if (!owner.current() || restoring.current) return;
-    restoring.current = true;
+  /** Gone from the list, and from the choice. */
+  const forget = (ids: ReadonlySet<string>) => {
+    setItems(current => current?.filter(row => !ids.has(row.id)) ?? current);
+    setChosen(current => new Set([...current].filter(id => !ids.has(id))));
+  };
+
+  const restoreOne = async (item: TeamTrashedMaterial): Promise<RestoreOutcome> => {
     let key = '';
     let flow: WorkspaceOperationFlow | undefined;
     const controller = new AbortController();
     requestControllers.current.add(controller);
     let knownFailure = false;
-    setRestoringId(item.id);
     try {
       const journal = new WorkspaceMutationJournal(
         'restore',
@@ -240,7 +312,6 @@ function TrashViewScope({
           }),
         controller.signal
       );
-      if (!owner.current()) return;
       const result = parseTeamFileOperationResult(reply);
       if (!result || (result.materialId !== null && result.materialId !== item.id))
         throw new TeamApiError('INVALID_RESPONSE', false);
@@ -255,38 +326,75 @@ function TrashViewScope({
       if (result.state !== 'succeeded') throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
       flow.stage('confirmed');
       journal.confirmed(key);
-      setItems(current => (current ?? []).filter(row => row.id !== item.id));
-      const toast = push({ tone: 'success', text: t('teamToastRestored') });
-      restoreFeedback.current.set(toast, { key, flow, outcome: 'success' });
+      return { item, key, flow, outcome: 'success' };
     } catch (cause) {
-      if (owner.current()) {
-        const code = teamErrorCodeOf(cause) ?? 'UNKNOWN';
-        flow?.diagnostic('restore_request', cause);
-        flow?.stage(knownFailure ? 'rejected' : 'unknown', code === 'UNKNOWN' ? undefined : code);
-        const toast = push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
-        if (flow)
-          restoreFeedback.current.set(toast, {
-            key,
-            flow,
-            code,
-            outcome: knownFailure ? 'failure' : 'unknown'
-          });
-      }
+      const code = teamErrorCodeOf(cause) ?? 'UNKNOWN';
+      flow?.diagnostic('restore_request', cause);
+      flow?.stage(knownFailure ? 'rejected' : 'unknown', code === 'UNKNOWN' ? undefined : code);
+      return { item, key, flow, code, cause, outcome: knownFailure ? 'failure' : 'unknown' };
     } finally {
       requestControllers.current.delete(controller);
-      restoring.current = false;
-      if (owner.current()) setRestoringId(null);
     }
   };
+
+  /** One at a time, as a person would: each has its own receipt, and one refusal stops nothing. */
+  const restore = async (targets: readonly TeamTrashedMaterial[]) => {
+    if (!owner.current() || restoring.current || targets.length === 0) return;
+    restoring.current = true;
+    setRestoringIds(new Set(targets.map(item => item.id)));
+    const outcomes: RestoreOutcome[] = [];
+    try {
+      for (const item of targets) {
+        if (!owner.current()) return;
+        outcomes.push(await restoreOne(item));
+      }
+    } finally {
+      restoring.current = false;
+      if (owner.current()) setRestoringIds(new Set());
+    }
+    if (!owner.current()) return;
+    const done = outcomes.filter(one => one.outcome === 'success');
+    forget(new Set(done.map(one => one.item.id)));
+    const failedOnes = outcomes.length - done.length;
+    // One sentence for the run: all of it, none of it, or how much of it.
+    const toast =
+      failedOnes === 0
+        ? push({
+            tone: 'success',
+            text:
+              done.length === 1
+                ? t('teamToastRestored')
+                : t('teamTrashRestoredMany', { count: done.length })
+          })
+        : done.length === 0
+          ? push({ tone: 'error', text: teamErrorMessageFor(outcomes[0]?.cause, t) })
+          : push({
+              tone: 'error',
+              text: t('teamTrashRestoredPartial', { done: done.length, failed: failedOnes })
+            });
+    restoreFeedback.current.set(toast, outcomes);
+  };
+
+  const alongOf = (catalogs: readonly SpaceTrashCatalog[]) =>
+    t(catalogs.length === 1 ? 'teamTrashAlongOne' : 'teamTrashAlongMany', {
+      names: catalogNames(t, catalogs)
+    });
 
   const emptyTrash = async () => {
     if (!client.emptyTrash) return;
     setEmptying(true);
     try {
-      await client.emptyTrash(teamId);
+      const empty = client.emptyTrash;
+      const emptied = await emptyTrashFully(() => empty(teamId));
       if (!owner.current()) return;
-      push({ tone: 'success', text: t('spaceStorageTrashEmptied') });
+      const left = emptied.held + emptied.remaining;
+      push(
+        left > 0
+          ? { tone: 'info', text: t('spaceStorageTrashKept', { count: left }) }
+          : { tone: 'success', text: t('spaceStorageTrashEmptied') }
+      );
       setConfirmingEmpty(false);
+      setChosen(new Set());
       // What a task or a catalog still uses stays in the trash: the list is read again.
       requestPage(null);
     } catch (cause) {
@@ -296,20 +404,58 @@ function TrashViewScope({
     }
   };
 
-  const purge = async (item: TeamTrashedMaterial) => {
+  const purge = async (targets: readonly TeamTrashedMaterial[]) => {
     if (!client.emptyTrash) return;
     setEmptying(true);
     try {
-      const result = (await client.emptyTrash(teamId, [item.id])) as { deleted?: number } | null;
+      const empty = client.emptyTrash;
+      const result = await emptyTrashFully(() =>
+        empty(
+          teamId,
+          targets.map(item => item.id),
+          erasedIds
+        )
+      );
       if (!owner.current()) return;
       setPurging(null);
-      // A task or a catalog still holding it keeps it in the trash; saying "done" would lie.
-      if (result?.deleted === 0) {
-        push({ tone: 'info', text: t('teamTrashDeleteKept', { name: item.name }) });
+      if (result.untoldCatalogs) {
+        if ((result.deleted ?? 0) > 0) {
+          setChosen(new Set());
+          requestPage(null);
+        }
+        push({ tone: 'info', text: t('deleteEraseRefused') });
         return;
       }
-      setItems(current => current?.filter(candidate => candidate.id !== item.id) ?? current);
-      push({ tone: 'success', text: t('spaceStorageDeleted', { name: item.name }) });
+      // A task or a catalog still holding it keeps it in the trash; saying "done" would lie.
+      // What goes along with a video is counted too, so «stayed» is the server's own figure.
+      const deleted = result.deleted ?? targets.length;
+      const kept = result.held + result.remaining || Math.max(0, targets.length - deleted);
+      if (kept > 0 || deleted === 0) {
+        const done = targets.length - kept;
+        // Which ones stayed is the server's to say: the list is read again.
+        if (deleted > 0) {
+          setChosen(new Set());
+          requestPage(null);
+        }
+        push({
+          tone: 'info',
+          text:
+            done > 0 && deleted > 0
+              ? t('teamTrashDeletedPartial', { done, kept })
+              : targets.length === 1
+                ? t('teamTrashDeleteKept', { name: targets[0]!.name })
+                : t('teamTrashDeleteKeptMany', { count: targets.length })
+        });
+        return;
+      }
+      forget(new Set(targets.map(item => item.id)));
+      push({
+        tone: 'success',
+        text:
+          targets.length === 1
+            ? t('spaceStorageDeleted', { name: targets[0]!.name })
+            : t('teamTrashDeletedMany', { count: targets.length })
+      });
     } catch (cause) {
       if (owner.current()) push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
     } finally {
@@ -317,27 +463,130 @@ function TrashViewScope({
     }
   };
 
+  // The folder list's grammar: a press chooses the row, ⌘ adds or takes away one, Shift takes the
+  // run from the anchor; the box chooses or takes away just that one, and Shift on it takes the run.
+  const ids = useMemo(() => (items ?? []).map(item => item.id), [items]);
+  const heldCatalogs = useTrashCatalogs(teamId, r2 ? ids : [], client.trashCatalogs);
+  const press = (item: TeamTrashedMaterial, modifiers: { shift: boolean; add: boolean }) => {
+    if (modifiers.shift) {
+      const run = trashRange(ids, anchor.current, item.id);
+      setChosen(current => new Set([...(modifiers.add ? current : []), ...run]));
+      return;
+    }
+    anchor.current = item.id;
+    setChosen(current => {
+      const next = new Set(modifiers.add ? current : []);
+      if (modifiers.add && current.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  };
+  const clearChoice = () => {
+    setChosen(new Set());
+    anchor.current = null;
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (target?.closest('input[type="text"], textarea, [role="menu"], [role="dialog"]')) return;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+      setChosen(new Set(ids));
+    } else if (event.key === 'Escape' && chosen.size > 0) {
+      clearChoice();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  /** The row's own menu, or the choice's when the row is one of several chosen (090). */
+  const openMenu = (event: MouseEvent, item: TeamTrashedMaterial) => {
+    event.preventDefault();
+    const inChoice = chosen.has(item.id) && chosen.size > 1;
+    if (!inChoice) {
+      anchor.current = item.id;
+      setChosen(new Set([item.id]));
+    }
+    setMenu({
+      at: { x: event.clientX, y: event.clientY },
+      targets: inChoice ? chosenItems : [item]
+    });
+  };
+  const menuCount = menu && menu.targets.length > 1 ? ` (${menu.targets.length})` : '';
+  const menuTargets = menu?.targets ?? [];
+
+  // The bar already says «Обрано: N», so its acts carry no number (the menu does, where it does not).
+  const barLabels = { restore: t('teamFileRestore'), forever: t('spaceStorageDeleteForever') };
+  // 094 — the trash's place in the knowledge guide: its pin stands by the heading.
+  const knowledgeAnchor = useKnowledgeAnchor('explorer-trash');
+
   return (
     <section className="team-trash-view" aria-labelledby="team-trash-title">
-      <div className="team-panel-heading">
+      <div className="team-panel-heading" ref={knowledgeAnchor}>
         <h2 id="team-trash-title">{t('teamTrashTitle')}</h2>
       </div>
-      {/* Honest about what this is: Drive's own retention decides how long a
-          trashed file can still be restored, and this view cannot change that. */}
-      <p className="team-trash-note">
-        {t(r2 ? 'teamTrashRetentionNoteR2' : 'teamTrashRetentionNote')}
-      </p>
-      {r2 && canDelete && client.emptyTrash && items !== null && items.length > 0 && (
-        <div>
-          <Button
-            size="sm"
-            variant="outline"
-            color="error"
-            onClick={() => setConfirmingEmpty(true)}
-          >
-            {t('spaceStorageEmptyTrash')}
-          </Button>
-        </div>
+      {/* A Soty-storage space says its days in the «Left» column. A Google Drive space has no such
+          column — Drive's own retention decides, and this view cannot change that. */}
+      {!r2 && <p className="team-trash-note">{t('teamTrashKeepsDrive')}</p>}
+      {chosenItems.length > 0 ? (
+        <SelectionBar
+          className="team-explorer-selection-bar team-trash-selection-bar"
+          count={chosenItems.length}
+          toolbarLabel={t('teamExplorerSelectionRegion')}
+          label={t('teamExplorerSelectedCount', { count: chosenItems.length })}
+          actions={
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                color="neutral"
+                className="team-explorer-selection-act"
+                aria-label={barLabels.restore}
+                leading={
+                  <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                }
+                loading={restoringIds.size > 0}
+                onClick={() => void restore(chosenItems)}
+              >
+                <span className="team-explorer-selection-act-label ui-selection-act-label">
+                  {barLabels.restore}
+                </span>
+              </Button>
+              {canPurge && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  color="error"
+                  className="team-explorer-selection-act"
+                  aria-label={barLabels.forever}
+                  leading={<Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                  disabled={emptying || restoringIds.size > 0}
+                  onClick={() => setPurging(chosenItems)}
+                >
+                  <span className="team-explorer-selection-act-label ui-selection-act-label">
+                    {barLabels.forever}
+                  </span>
+                </Button>
+              )}
+            </>
+          }
+          clearLabel={t('teamTrashClearSelection')}
+          onClear={clearChoice}
+        />
+      ) : (
+        canPurge &&
+        items !== null &&
+        items.length > 0 && (
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              color="error"
+              onClick={() => setConfirmingEmpty(true)}
+            >
+              {t('spaceStorageEmptyTrash')}
+            </Button>
+          </div>
+        )
       )}
       {confirmingEmpty && (
         <ConfirmDialog
@@ -346,6 +595,7 @@ function TrashViewScope({
           onConfirm={() => void emptyTrash()}
           title={t('spaceStorageEmptyTrashTitle')}
           body={t('teamTrashEmptyBodyR2')}
+          {...erasedAlong}
           confirmLabel={t('spaceStorageEmptyTrash')}
           cancelLabel={t('cancel')}
         />
@@ -354,10 +604,16 @@ function TrashViewScope({
       {purging && (
         <ConfirmDialog
           busy={emptying}
+          initialFocus="cancel"
           onCancel={() => setPurging(null)}
           onConfirm={() => void purge(purging)}
-          title={t('spaceStorageDeleteForeverTitle', { name: purging.name })}
+          title={
+            purging.length === 1
+              ? t('spaceStorageDeleteForeverTitle', { name: purging[0]!.name })
+              : t('teamTrashDeleteForeverManyTitle', { count: purging.length })
+          }
           body={t('teamTrashDeleteForeverBody')}
+          {...erasedAlong}
           confirmLabel={t('spaceStorageDeleteForever')}
           cancelLabel={t('cancel')}
         />
@@ -365,95 +621,209 @@ function TrashViewScope({
 
       {items === null && !failed && <LabeledSkeleton label="teamTrashLoading" rows={3} />}
       {failed && (
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="team-inline-error" role="alert">
-            {t('teamTrashLoadFailed')}
-          </p>
-          <Button
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            loading={loadingMore}
-            onClick={() => requestPage(null)}
-          >
-            {t('retry')}
-          </Button>
-        </div>
+        <ErrorState
+          message={t('teamTrashLoadFailed')}
+          retryLabel={t('retry')}
+          onRetry={() => requestPage(null)}
+        />
       )}
       {/* An empty bin is the good state, and there is nothing to do about it. */}
       {items !== null && items.length === 0 && <EmptyState title={t('teamTrashEmpty')} />}
 
-      {/* The same row the folder list and the search results use: a kind icon,
-          the name, where it came from, when it was thrown away. It was a stack
-          of full-width cards with a name and a button — a third way of drawing
-          a file, in the one place a person arrives at frightened. */}
+      {/* The same row the folder list and the search results use: a picture or the kind's icon,
+          the name, where it came from, when it was thrown away and — in a space that keeps its
+          own bin — how long it still has. The newest is first, as the server reads it. */}
       {items !== null && items.length > 0 && (
-        <Table size="sm" className="team-explorer-rows team-trash-list" label={t('teamTrashTitle')}>
-          <TableHeader>
-            <TableHeaderCell className="team-trash-row-glyph" />
-            <TableHeaderCell className="team-explorer-row-name">
-              {t('teamExplorerSortName')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-date">
-              {t('teamTrashOrigin')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-actions">
-              <span className="visually-hidden">{t('teamAccountColumnActions')}</span>
-            </TableHeaderCell>
-          </TableHeader>
-          {items.map(item => (
-            <TableRow key={item.id} className={`team-explorer-row is-${item.kind}`}>
-              <TableCell className="team-trash-row-glyph" aria-hidden="true">
-                {/* The trash knows only file, folder or shortcut — the catalogue's
-                    finer kinds are not carried across a deletion. */}
-                <KindIcon kind={item.kind === 'file' ? 'other' : item.kind} />
-              </TableCell>
-              <TableCell className="team-explorer-row-name" title={item.name}>
-                {item.name}
-                {scheduleHolds.has(item.id) && (
-                  <>
-                    {' '}
-                    <Badge color="warning" size="xs">
-                      {t('teamTrashSchedulePaused')}
-                    </Badge>
-                  </>
-                )}
-              </TableCell>
-              <TableCell className="team-explorer-row-date" title={item.parentPathHint ?? ''}>
-                {item.parentPathHint ?? formatDate(item.trashedAt, language)}
-              </TableCell>
-              <TableCell className="team-explorer-row-actions">
-                {/* A word, not a bordered button on every row (024, benchmarked on
-                    Drive's trash): the list is read as a list of files, and the
-                    one thing to do to each is said quietly beside it. */}
-                {/* Neutral, not honey (070 T069): a honey word on every row was a column of
-                    the surface's loudest colour, ten primaries in a list. */}
-                <Button
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
-                  loading={restoringId === item.id}
-                  onClick={() => void restore(item)}
+        <div className="team-trash-keys" role="presentation" tabIndex={0} onKeyDown={onKeyDown}>
+          <Table
+            size="sm"
+            className="team-explorer-rows team-trash-list"
+            label={t('teamTrashTitle')}
+          >
+            <TableHeader>
+              <TableHeaderCell className="team-explorer-row-check" />
+              <TableHeaderCell className="team-trash-row-glyph" />
+              <TableHeaderCell className="team-explorer-row-name">
+                {t('teamExplorerSortName')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-trash-row-origin">
+                {t('teamTrashOrigin')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-trash-row-deleted">
+                {t('teamTrashColumnDeleted')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-trash-row-left">
+                {r2 ? t('teamTrashColumnLeft') : ''}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-explorer-row-actions">
+                <span className="visually-hidden">{t('teamAccountColumnActions')}</span>
+              </TableHeaderCell>
+            </TableHeader>
+            {items.map(item => {
+              const facts = factsOf(item);
+              const isChosen = chosen.has(item.id);
+              const left = trashDaysLeft(item.trashedAt);
+              const busy = restoringIds.has(item.id);
+              return (
+                <TableRow
+                  key={item.id}
+                  className={`team-explorer-row is-${facts.kind}${isChosen ? ' is-checked' : ''}`}
+                  data-material-id={item.id}
+                  selected={isChosen}
+                  interactive
+                  onMouseDown={suppressShiftTextSelection}
+                  onClick={event =>
+                    press(item, {
+                      shift: event.shiftKey,
+                      add: event.metaKey || event.ctrlKey
+                    })
+                  }
+                  onContextMenu={event => openMenu(event, item)}
                 >
-                  {t('teamFileRestore')}
-                </Button>
-                {/* The same quiet word, only where the space's own trash can let go of
-                    one thing (an R2 space); Drive keeps its own bin. */}
-                {r2 && canDelete && client.emptyTrash && (
-                  <Button
-                    color="neutral"
-                    variant="ghost"
-                    size="sm"
-                    disabled={emptying || restoringId === item.id}
-                    onClick={() => setPurging(item)}
+                  <TableCell
+                    className="team-explorer-row-check"
+                    onClickCapture={event => {
+                      shiftHeld.current = event.shiftKey;
+                    }}
+                    onClick={event => event.stopPropagation()}
                   >
-                    {t('spaceStorageDeleteForever')}
-                  </Button>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </Table>
+                    <Checkbox
+                      size="sm"
+                      className="team-explorer-result-check"
+                      aria-label={t('teamExplorerSelectNamed', { name: item.name })}
+                      checked={isChosen}
+                      onChange={() => {
+                        // A label sends the press twice; the change is the one that counts.
+                        press(item, { shift: shiftHeld.current, add: true });
+                        shiftHeld.current = false;
+                      }}
+                    />
+                  </TableCell>
+                  <TableCell
+                    className="team-trash-row-glyph team-explorer-result-glyph"
+                    aria-hidden="true"
+                  >
+                    {facts.picture && !broken.has(item.id) ? (
+                      <FadeImage
+                        src={facts.picture}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        onError={() => setBroken(current => new Set(current).add(item.id))}
+                      />
+                    ) : (
+                      <KindIcon kind={facts.kind} />
+                    )}
+                  </TableCell>
+                  <TableCell className="team-explorer-row-name">
+                    <span className="team-trash-row-name-text" title={item.name}>
+                      {item.name}
+                    </span>
+                    {heldCatalogs.has(item.id) && (
+                      <span
+                        className="team-trash-row-along"
+                        title={alongOf(heldCatalogs.get(item.id)!)}
+                      >
+                        {alongOf(heldCatalogs.get(item.id)!)}
+                      </span>
+                    )}
+                    {scheduleHolds.has(item.id) && (
+                      <Badge color="warning" size="xs">
+                        {t('teamTrashSchedulePaused')}
+                      </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell
+                    className="team-trash-row-origin"
+                    title={originOf(item, facts.parentId)}
+                  >
+                    {originOf(item, facts.parentId)}
+                  </TableCell>
+                  <TableCell
+                    className="team-trash-row-deleted"
+                    title={new Date(item.trashedAt).toLocaleString(language)}
+                  >
+                    {formatMoment(Date.parse(item.trashedAt), language)}
+                  </TableCell>
+                  <TableCell className="team-trash-row-left">
+                    {/* A space on Soty storage lets go of a file after its days; Drive's bin is
+                      Drive's, so nothing is promised there. The last day is a warning, not red. */}
+                    {r2 &&
+                      (left <= 1 ? (
+                        <Badge color="warning" size="xs">
+                          {t(trashLeftKey(language, left))}
+                        </Badge>
+                      ) : (
+                        t(trashLeftKey(language, left), { count: left })
+                      ))}
+                  </TableCell>
+                  <TableCell
+                    className="team-explorer-row-actions"
+                    onClick={event => event.stopPropagation()}
+                  >
+                    {/* A word, not a bordered button on every row (024, benchmarked on
+                      Drive's trash): the list is read as a list of files, and the
+                      one thing to do to each is said quietly beside it. */}
+                    {/* Neutral, not honey (070 T069): a honey word on every row was a column of
+                      the surface's loudest colour, ten primaries in a list. */}
+                    <Button
+                      color="neutral"
+                      variant="ghost"
+                      size="sm"
+                      loading={busy}
+                      disabled={restoringIds.size > 0 && !busy}
+                      onClick={() => void restore([item])}
+                    >
+                      {t('teamFileRestore')}
+                    </Button>
+                    {/* The same quiet word, only where the space's own trash can let go of
+                      one thing (an R2 space); Drive keeps its own bin. */}
+                    {canPurge && (
+                      <Button
+                        color="neutral"
+                        variant="ghost"
+                        size="sm"
+                        className="team-trash-row-forever"
+                        disabled={emptying || restoringIds.size > 0}
+                        onClick={() => setPurging([item])}
+                      >
+                        {t('spaceStorageDeleteForever')}
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </Table>
+        </div>
+      )}
+
+      {menu && (
+        <ContextMenu
+          at={menu.at}
+          onClose={() => setMenu(null)}
+          label={t('teamExplorerSelectionRegion')}
+          minWidth={224}
+          items={[
+            {
+              id: 'restore',
+              label: `${t('teamFileRestore')}${menuCount}`,
+              icon: <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+              onSelect: () => void restore(menuTargets)
+            },
+            ...(canPurge
+              ? [
+                  {
+                    id: 'deleteForever',
+                    label: `${t('spaceStorageDeleteForever')}${menuCount}`,
+                    icon: <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                    destructive: true,
+                    onSelect: () => setPurging(menuTargets)
+                  }
+                ]
+              : [])
+          ]}
+        />
       )}
 
       {items !== null && items.length > 0 && !exhausted && (

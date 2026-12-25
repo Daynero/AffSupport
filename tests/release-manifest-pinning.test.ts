@@ -175,9 +175,10 @@ describe('the download link never leaves the pinned origin', () => {
     const windows = {
       artifacts: { 'windows-x64': { url: 'https://evil.example/Soty.exe', sha256: DIGEST } }
     } as unknown as StableReleaseManifest;
+    // The hostile URL never becomes the link; the build's own pinned installer does.
     expect(downloadUrlForPlatform(windows, 'windows-x64')).toEqual({
       url: RELEASE_DOWNLOAD_URL_WINDOWS,
-      available: false
+      available: true
     });
   });
 });

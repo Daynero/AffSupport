@@ -15,12 +15,14 @@ const PLATFORM_REQUIREMENTS: Partial<Record<AgentCapability, keyof PlatformCapab
   'team-background-recovery': 'recoveryCredentials',
   'team-background-recovery-actor-bound': 'recoveryCredentials',
   'team-background-recovery-lost-handle': 'recoveryCredentials',
+  'team-background-recovery-many-spaces': 'recoveryCredentials',
   'finder-image-conversion': 'shellContextMenuIntegration',
   'finder-transcription': 'fileManagerMediaActions',
   'finder-compression': 'fileManagerMediaActions',
   'native-file-picker': 'nativeFilePicker',
   'directory-intake': 'directoryIntake',
-  'native-app-updates-v1': 'nativeAppUpdates'
+  'native-app-updates-v1': 'nativeAppUpdates',
+  'login-item-v1': 'loginItem'
 };
 
 /**

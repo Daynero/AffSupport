@@ -929,6 +929,28 @@ async function profiles(
   return { offer, workspace };
 }
 
+/**
+ * A draft made from defaults that turn re-stitch on without naming its end: it takes the person's
+ * own, as a new launch on the page does. When it cannot be read the draft ends on a picture.
+ */
+async function withOwnEnd(draft: Draft, end: () => Promise<unknown>): Promise<Draft> {
+  const catalog = draft.catalog;
+  if (!isRecord(catalog) || catalog.restitchEnabled !== true || catalog.restitchTail) return draft;
+  const settings = await end();
+  return isRecord(settings) && settings.endKind === 'video'
+    ? { ...draft, catalog: { ...catalog, restitchTail: 'video' } }
+    : draft;
+}
+
+/** The member's effective re-stitch settings, read once for a message; null when they cannot be. */
+function ownEndOf(deps: EngineDeps) {
+  let settings: Promise<unknown> | null = null;
+  return () =>
+    (settings ??= call(deps.callerRpc, 'get_effective_restitch_defaults', {
+      p_team: deps.teamId
+    }).catch(() => null));
+}
+
 function refsFor(
   resolution: Resolution,
   change: AssistantFieldChange,
@@ -1144,6 +1166,7 @@ async function createDrafts(
   // The bound holds for the whole message, not each step: sixteen steps of sixty were 960 drafts.
   if (total + created.length > ASSISTANT_MAX_DRAFTS) throw new EngineRefusal('PLAN_TOO_LARGE');
   let base: Draft;
+  const copied = action.base === 'copy_of_row' && Boolean(action.baseRow);
   if (action.base === 'copy_of_row' && action.baseRow) {
     const row = deps.shown[action.baseRow - 1];
     if (!row) throw new EngineRefusal('NO_CONTEXT_CARD');
@@ -1175,7 +1198,11 @@ async function createDrafts(
         });
     }
   }
+  // Defaults or a row whose re-stitch was turned off may still name its end; the parser reads none.
+  const catalog = base.catalog;
+  if (isRecord(catalog) && !catalog.restitchEnabled) delete catalog.restitchTail;
   if (offerId) base.offerId = offerId;
+  const ownEnd = ownEndOf(deps);
   let campaigns = 0;
   let row = 0;
   for (const account of accounts) {
@@ -1193,6 +1220,8 @@ async function createDrafts(
           if (account.written && sameAccount(override.account, account.written))
             draft = applyChanges(draft, override.fields, resolution, deps, problems);
         }
+        // A copied row keeps the end it has.
+        if (!copied) draft = await withOwnEnd(draft, ownEnd);
         campaigns += typeof draft.campaignCount === 'number' ? draft.campaignCount : 0;
         if (campaigns > ASSISTANT_MAX_CAMPAIGNS) throw new EngineRefusal('PLAN_TOO_LARGE');
         const key = requestKey(deps, step, `r${row}`);
@@ -1238,6 +1267,7 @@ async function updateRows(
         a => row.account && sameAccount(a.split('*')[0] || row.account, row.account)
       )
     );
+  const ownEnd = ownEndOf(deps);
   for (const [index, target] of targets.entries()) {
     // «на вільних» over several drafts: each takes the next ad account of the pool.
     const changes = action.fields.map(change => {
@@ -1269,6 +1299,9 @@ async function updateRows(
       if (target.account && sameAccount(override.account, target.account))
         next = applyChanges(next, override.fields, resolution, deps, problems);
     }
+    // Turned on by this edit without naming its end; a draft that already had it on keeps its own.
+    if (!isRecord(before.catalog) || before.catalog.restitchEnabled !== true)
+      next = await withOwnEnd(next, ownEnd);
     if (JSON.stringify(next) === JSON.stringify(before)) continue;
     const fields = Object.keys({ ...before, ...next })
       .filter(key => JSON.stringify(before[key]) !== JSON.stringify(next[key]))

@@ -1,3 +1,4 @@
+import { campaignCountLabel } from './launchPresentation';
 import { LaunchCopyHistory } from './LaunchCopyHistory';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { LaunchNotesResult } from './LaunchNotes';
@@ -19,7 +20,6 @@ import { useI18n } from '../../i18n';
 import { CopyResultField } from './CopyResultField';
 import { LaunchResultCreatives } from './LaunchResultCreatives';
 import { launchAction } from './analytics';
-import { campaignCountLabel } from './campaignCountLabel';
 import { launchPixel } from './launchPixel';
 import { LazyCatalogRenameDialog } from '../product-catalog/LazyCatalogRenameDialog.js';
 import { catalogNameWhereKey, oldCatalogNames } from '../product-catalog/catalogNameUsage.js';

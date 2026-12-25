@@ -11,7 +11,7 @@ import { workspaceAnnouncementEnabled } from './lib/feature-flags';
  *   exists for" (docs/DESIGN.md); seven of them is none of them.
  * - «Готово до роботи», six times. It was never about the tool: it printed the
  *   local app's connection state under every tile, so one fact was said six
- *   times and the only tile it did not apply to — the browser-only 2FA notebook
+ *   times and the only tile it did not apply to — the browser-only 2FA tool
  *   — said it too.
  * - A paragraph of pitch per tile. Read once, on the first day, then scrolled
  *   past forever; it made every tile 290px tall and pushed half the tools under
@@ -90,23 +90,26 @@ import { ArrowRight, LayoutDashboard, Lock, Plus } from 'lucide-react';
 import { Onboarding } from './App';
 import { useAgent, type Availability } from './AgentContext';
 import { useI18n, type TranslationKey } from './i18n';
+import { QuickCodeStrip } from './two-factor/QuickCodeStrip';
 import { analytics } from './analytics/service';
 import { agentKnown } from './api/pairing-token';
 import { teamApi, type TeamContextSnapshot } from './api/team';
-import type { SpaceAccess } from '@video-compressor/shared';
-import { formatTariffShortDay } from './team/tariffs/format';
+import type { SpaceAccess, SpaceAccessTeam } from '@video-compressor/shared';
+import { formatTariffDay, formatTariffShortDay } from './team/tariffs/format';
 import { Alert, Badge, Button, Card, Skeleton } from './components/ui/index';
 import { ReconnectAction } from './components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from './components/icons';
 import FeatureLockDialog from './components/FeatureLockDialog';
 import { useAgentLock } from './agent-lock/AgentLockProvider';
 import { canInstallAgentHere } from './lib/platform';
+import { CopyLinkButton } from './public/CopyLinkButton';
 import type { ConnectionState } from './connection';
 import { isLocked } from './lib/feature-flags';
 import { usePageEntrance } from './lib/navigation';
 import {
   catalogueByGroup,
   catalogueTools,
+  isOffered,
   type AgentWebTool,
   type WebTool,
   type WebToolGroup
@@ -120,8 +123,7 @@ const HOME_SPACES = 1;
 
 const GROUP_LABEL: Record<WebToolGroup, TranslationKey> = {
   video: 'homeGroupVideo',
-  landing: 'homeGroupLanding',
-  other: 'homeGroupOther'
+  landing: 'homeGroupLanding'
 };
 
 /** The same words the header's badge uses: one fact must not have two spellings. */
@@ -309,6 +311,16 @@ function Tile({
   );
 }
 
+/** The bee among its boxes: every tile of a space stands in the same scene. */
+const SPACE_SCENE = (
+  <>
+    <span className="home-tile-boxes-frame">
+      <img className="home-tile-boxes" src="/workspace-banner.png" alt="" />
+    </span>
+    <img className="home-tile-bee" src="/workspace-bee.png" alt="" />
+  </>
+);
+
 export default function HomePage({ navigate }: { navigate: (path: string) => void }) {
   const { t, language } = useI18n();
   const { connection, connectedOnce, reconnect, toolAvailable, toolAvailability } = useAgent();
@@ -328,7 +340,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
       .querySelector('meta[name="description"]')
       ?.setAttribute('content', 'A collection of local Soty tools for working with your files.');
     analytics.track('home_viewed', {});
-    for (const tool of catalogueTools) {
+    for (const tool of catalogueTools.filter(isOffered)) {
       analytics.track('tool_impression', { tool_identifier: tool.analyticsId });
     }
   }, []);
@@ -411,7 +423,9 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
       active = false;
     };
   }, [teams.length, teamsLoading]);
-  const pausedSpaces = (access?.teams ?? []).filter(team => team.accessState === 'blocked');
+  const pausedSpaces = (access?.teams ?? []).filter(
+    team => team.accessState === 'blocked' && !teams.some(known => known.id === team.teamId)
+  );
   const spacesOpen: boolean | null =
     teams.length > 0
       ? true
@@ -458,6 +472,9 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
     (connection === 'not_installed_or_not_running' || connection === 'connecting') &&
     !connectedOnce &&
     !agentKnown();
+  // A phone with no space has nothing to open here: the tools need a computer, so one line says so.
+  const phoneWithoutSpace =
+    !canInstallAgentHere() && connection !== 'connected' && !teamsLoading && teams.length === 0;
   const showInvite = firstVisit && !inviteDismissed && canInstallAgentHere();
   // The panel is for a Soty that is here and needs something done — pair, update, reload.
   const showPanel = NEEDS_PANEL.has(connection);
@@ -498,6 +515,17 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
         {t('tariffHomeUntil', { date: formatTariffShortDay(day, language) })}
       </Badge>
     );
+  };
+  /* The paused screen's own words, cut to a tile: what happened, and who can undo it. */
+  const pausedReason = (team: SpaceAccessTeam) => {
+    if (team.role !== 'owner' && !team.tariff.isOwner) {
+      return team.ownerName
+        ? t('tariffBlockedMemberBody', { owner: team.ownerName })
+        : t('tariffBlockedMemberBodyNoOwner');
+    }
+    if (team.tariff.state === 'none') return t('tariffNoPlanBody');
+    const date = formatTariffDay(team.tariff.endsOn, language, team.tariff.tariffToday);
+    return date ? t('homePausedOwner', { date }) : t('homePausedOwnerNoDate');
   };
   const createSpaceHref = teamResolverRoute({ create: true });
 
@@ -542,7 +570,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
 
       {teamsLoading && teams.length === 0 ? (
         <Skeleton shape="block" label={t('teamWorkspace')} className="home-spaces-loading" />
-      ) : spaces.length > 0 ? (
+      ) : spaces.length + pausedSpaces.length > 0 ? (
         <ul className="home-grid">
           {spaces.map(space => {
             const readiness = spaceReadiness(space);
@@ -556,14 +584,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                 href={href}
                 onFollow={() => navigate(href)}
                 icon={<LayoutDashboard />}
-                artwork={
-                  <>
-                    <span className="home-tile-boxes-frame">
-                      <img className="home-tile-boxes" src="/workspace-banner.png" alt="" />
-                    </span>
-                    <img className="home-tile-bee" src="/workspace-bee.png" alt="" />
-                  </>
-                }
+                artwork={SPACE_SCENE}
                 title={space.name}
                 badge={tariffBadge(space.id)}
                 caption={t(roleKey(space.role))}
@@ -585,23 +606,35 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
               />
             );
           })}
-        </ul>
-      ) : pausedSpaces[0] ? (
-        <ul className="home-grid">
-          {/* A paused space is still this person's (034, US6.2): its tile leads to the screen
-              that says so, at the space's own address. */}
-          <Tile
-            href={buildTeamRoute({ spaceId: pausedSpaces[0].teamId })}
-            onFollow={() => navigate(buildTeamRoute({ spaceId: pausedSpaces[0]!.teamId }))}
-            icon={<LayoutDashboard />}
-            title={pausedSpaces[0].name}
-            caption={t(roleKey(pausedSpaces[0].role as TeamContextSnapshot['role']))}
-            badge={
-              <Badge color="neutral" variant="soft" size="xs">
-                {t('tariffStatePaused')}
-              </Badge>
-            }
-          />
+          {/* A paused space is still this person's (034, US6.2): its tile says why it stands and
+              leads to the screen, at the space's own address, where it can be brought back.
+              Every one of them is here: the list of spaces leaves the paused ones out. */}
+          {pausedSpaces.map(team => {
+            const href = buildTeamRoute({ spaceId: team.teamId });
+            return (
+              <Tile
+                key={team.teamId}
+                href={href}
+                onFollow={() => navigate(href)}
+                icon={<LayoutDashboard />}
+                /* Side by side the tiles are half as wide, and the bee stood on the reason. */
+                artwork={spaces.length + pausedSpaces.length === 1 ? SPACE_SCENE : undefined}
+                title={team.name}
+                badge={
+                  <Badge color="neutral" variant="soft" size="xs">
+                    {t('tariffStatePaused')}
+                  </Badge>
+                }
+                caption={pausedReason(team)}
+                trailing={
+                  <>
+                    {t('homePausedHow')}
+                    <ArrowRight size={ICON_SIZE - 4} strokeWidth={ICON_STROKE} />
+                  </>
+                }
+              />
+            );
+          })}
         </ul>
       ) : (
         <ul className="home-grid">
@@ -613,14 +646,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
             icon={
               spacesOpen ? <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} /> : <LayoutDashboard />
             }
-            artwork={
-              <>
-                <span className="home-tile-boxes-frame">
-                  <img className="home-tile-boxes" src="/workspace-banner.png" alt="" />
-                </span>
-                <img className="home-tile-bee" src="/workspace-bee.png" alt="" />
-              </>
-            }
+            artwork={SPACE_SCENE}
             title={t(
               spacesOpen
                 ? 'teamSpaceEmptyAction'
@@ -742,72 +768,76 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
 
         {spacesKnown && spacesFirst && spacesSection}
 
+        <QuickCodeStrip />
+
         {/*
-         * One column per errand, side by side (024).
-         *
-         * Three rows of a three-wide grid left the right half of two of them empty, so six tools
-         * read as a small cluster in a large panel — and every visit began by reading captions,
-         * because a tool moved whenever the row above it changed length. A column per group fills
-         * the width, and every tool keeps the same place for ever: the compressor is the top of
-         * the first column, and after a week nobody reads to find it.
+         * One row per errand, three wide. Every tool keeps the same place for ever: the compressor
+         * is the first of the first row, and after a week nobody reads to find it.
          */}
-        <div className="home-tools">
-          {catalogueByGroup().map(({ group, tools }) => (
-            <section
-              className={`home-section home-section--${group}`}
-              key={group}
-              aria-label={t(GROUP_LABEL[group])}
-            >
-              <div className="home-section-head">
-                <h3 className="home-section-title">{t(GROUP_LABEL[group])}</h3>
-              </div>
-              <ul className="home-stack">
-                {tools.map(tool => {
-                  const openable = tool.status !== 'coming-soon';
-                  // Asked only of agent tools: a browser tool has no contract to
-                  // be compatible with, and `toolAvailability` takes a `SotyToolId`.
-                  // Nothing is said while the first check is still in flight —
-                  // a note that appears and vanishes on every visit is noise.
-                  // The reason, not a boolean (032 FR-013): "update" is only
-                  // ever said of an agent that answered and is too old.
-                  const noteKey =
-                    !openable || tool.runtime !== 'agent' || connection === 'checking'
-                      ? undefined
-                      : TILE_NOTE[toolAvailability(tool.id)];
-                  const note = noteKey ? t(noteKey) : undefined;
-                  return (
-                    <Tile
-                      key={tool.id}
-                      href={openable ? tool.path : undefined}
-                      onFollow={() => openTool(tool)}
-                      icon={<tool.icon />}
-                      title={t(tool.labelKey)}
-                      caption={t(tool.captionKey)}
-                      note={note}
-                      locked={noteKey === 'toolTileNeedsSoty'}
-                      quiet={!openable}
-                      badge={
-                        tool.status === 'coming-soon' ? (
-                          <Badge color="neutral" variant="subtle" size="xs">
-                            {t('comingSoon')}
-                          </Badge>
-                        ) : tool.status === 'in-development' ? (
-                          <Badge color="warning" variant="soft" size="xs">
-                            {t('inDevelopment')}
-                          </Badge>
-                        ) : tool.status === 'beta' ? (
-                          <Badge color="info" variant="soft" size="xs">
-                            {t('betaTesting')}
-                          </Badge>
-                        ) : undefined
-                      }
-                    />
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
+        {phoneWithoutSpace && (
+          <Card role="panel" title={t('homePhoneTitle')} description={t('homePhoneBody')}>
+            <CopyLinkButton variant="solid" size="md" />
+          </Card>
+        )}
+        {!phoneWithoutSpace && (
+          <div className="home-tools">
+            {catalogueByGroup().map(({ group, tools }) => (
+              <section
+                className={`home-section home-section--${group}`}
+                key={group}
+                aria-label={t(GROUP_LABEL[group])}
+              >
+                <div className="home-section-head">
+                  <h3 className="home-section-title">{t(GROUP_LABEL[group])}</h3>
+                </div>
+                <ul className="home-stack">
+                  {tools.filter(isOffered).map(tool => {
+                    const openable = tool.status !== 'coming-soon';
+                    // Asked only of agent tools: a browser tool has no contract to
+                    // be compatible with, and `toolAvailability` takes a `SotyToolId`.
+                    // Nothing is said while the first check is still in flight —
+                    // a note that appears and vanishes on every visit is noise.
+                    // The reason, not a boolean (032 FR-013): "update" is only
+                    // ever said of an agent that answered and is too old.
+                    const noteKey =
+                      !openable || tool.runtime !== 'agent' || connection === 'checking'
+                        ? undefined
+                        : TILE_NOTE[toolAvailability(tool.id)];
+                    const note = noteKey ? t(noteKey) : undefined;
+                    return (
+                      <Tile
+                        key={tool.id}
+                        href={openable ? tool.path : undefined}
+                        onFollow={() => openTool(tool)}
+                        icon={<tool.icon />}
+                        title={t(tool.labelKey)}
+                        caption={t(tool.captionKey)}
+                        note={note}
+                        locked={noteKey === 'toolTileNeedsSoty'}
+                        quiet={!openable}
+                        badge={
+                          tool.status === 'coming-soon' ? (
+                            <Badge color="neutral" variant="subtle" size="xs">
+                              {t('comingSoon')}
+                            </Badge>
+                          ) : tool.status === 'in-development' ? (
+                            <Badge color="warning" variant="soft" size="xs">
+                              {t('inDevelopment')}
+                            </Badge>
+                          ) : tool.status === 'beta' ? (
+                            <Badge color="info" variant="soft" size="xs">
+                              {t('betaTesting')}
+                            </Badge>
+                          ) : undefined
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
         {spacesKnown && !spacesFirst && spacesSection}
       </main>
 

@@ -7,6 +7,8 @@
  */
 const uk = {
   widgetCount: '{done} з {total}',
+  widgetPreviews: 'Прев’ю',
+  widgetPreviewsCount: 'Прев’ю · {done} з {total}',
   widgetEta: '≈ {minutes} хв',
   widgetPercent: '{percent} %',
   widgetDone: 'Готово',
@@ -32,6 +34,8 @@ export type WidgetKey = keyof typeof uk;
 
 const en: Record<WidgetKey, string> = {
   widgetCount: '{done} of {total}',
+  widgetPreviews: 'Previews',
+  widgetPreviewsCount: 'Previews · {done} of {total}',
   widgetEta: '≈ {minutes} min',
   widgetPercent: '{percent}%',
   widgetDone: 'Done',

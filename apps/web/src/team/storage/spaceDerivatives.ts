@@ -76,7 +76,13 @@ export interface SpaceMadeDerivative extends SpaceDerivativeDeclaration {
 
 export interface SpaceMadeDerivatives {
   derivatives: SpaceMadeDerivative[];
-  media: { durationMs: number | null; width: number | null; height: number | null } | null;
+  media: {
+    durationMs: number | null;
+    width: number | null;
+    height: number | null;
+    /** What the sprite's frames cover, in ms from the start; absent when it made no sprite. */
+    spriteSpanMs?: number | null;
+  } | null;
   /** The browser could not decode the file at all: an agent will make its pictures. */
   unsupported: boolean;
 }
@@ -248,7 +254,11 @@ export async function deriveSpacePictures(
     const reader = await decoder.video(file, signal).catch(() => null);
     if (!reader) return { derivatives: [], media: null, unsupported: true };
     try {
-      const media = { durationMs: reader.durationMs, width: reader.width, height: reader.height };
+      const media: NonNullable<SpaceMadeDerivatives['media']> = {
+        durationMs: reader.durationMs,
+        width: reader.width,
+        height: reader.height
+      };
       const out: SpaceMadeDerivative[] = [];
       const poster = await reader.frameAt(posterTime(reader.durationMs), signal).catch(() => null);
       // It opened but will not show a frame (a codec the browser only half knows): an agent's.
@@ -288,7 +298,10 @@ export async function deriveSpacePictures(
               height: cell.height
             }))
           );
-          if (sprite) out.push(sprite);
+          if (sprite) {
+            out.push(sprite);
+            media.spriteSpanMs = Math.min(span, reader.durationMs);
+          }
         } catch {
           // No hover frames: the rest still stands.
         } finally {

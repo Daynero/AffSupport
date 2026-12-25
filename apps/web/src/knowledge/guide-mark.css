@@ -1,0 +1,145 @@
+/* ============================================================
+   094 — the knowledge pin: a round plate around the mark
+   (KnowledgeGlyph, painted by knowledge-glyph.css). Tokens only; only
+   clip-path, transform and opacity move. Imported by GuideMark.tsx, so it
+   arrives with the pins' lazy chunk.
+   ============================================================ */
+
+.kg-trigger {
+  color: var(--color-neutral-text);
+}
+
+/* ---- The ring: a whole circle around the mark, a honey dot for «new». ----
+   The ring is its own element, never clipped, so its edge is one even line.
+   The plate behind it holds the caption and is as wide as it needs; at rest
+   it is unseen, and under the pointer or focus it fades in and opens to its
+   full width — clip-path and opacity only, so nothing around it moves. */
+.kg-pin-body {
+  --kg-pin-size: var(--control-height-md);
+  position: relative;
+  display: block;
+  inline-size: var(--kg-pin-size);
+  block-size: var(--kg-pin-size);
+}
+/* The section's pin in the tab row: 34 px, centred on the 39 px row, the mark 24 px. */
+.kg-pin-body--row {
+  --kg-pin-size: calc(var(--control-height-sm) + var(--space-1));
+}
+.kg-pin-body.kg-pin-body--row .kg-glyph {
+  width: var(--space-6);
+  height: var(--space-6);
+}
+.kg-pin-body .kg-trigger {
+  position: relative;
+  z-index: var(--layer-raised);
+  inline-size: var(--kg-pin-size);
+  block-size: var(--kg-pin-size);
+  min-inline-size: var(--kg-pin-size);
+  min-block-size: var(--kg-pin-size);
+  padding: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  cursor: grab;
+}
+.kg-pin-body .kg-glyph {
+  width: calc(var(--kg-pin-size) - var(--space-2));
+  height: calc(var(--kg-pin-size) - var(--space-2));
+}
+.kg-pin-plate {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  display: flex;
+  align-items: center;
+  min-inline-size: var(--kg-pin-size);
+  padding-inline: calc(var(--kg-pin-size) + var(--space-1)) var(--space-3);
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-raised);
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+  opacity: 0;
+  clip-path: inset(0 calc(100% - var(--kg-pin-size)) 0 0 round var(--radius-full));
+  transition:
+    clip-path var(--motion-base) var(--ease-out-curve),
+    opacity var(--motion-fast) var(--ease-out-curve);
+}
+.kg-pin-ring {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  inline-size: var(--kg-pin-size);
+  block-size: var(--kg-pin-size);
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-raised);
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+}
+.kg-pin-plate.is-bare {
+  padding-inline-end: 0;
+}
+.kg-pin-caption {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  color: var(--color-neutral-text);
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-out-curve);
+}
+.kg-pin-body:is(:hover, :focus-within) .kg-pin-plate {
+  opacity: 1;
+  clip-path: inset(0 0 0 0 round var(--radius-full));
+}
+.kg-pin-body:is(:hover, :focus-within) .kg-pin-caption {
+  opacity: 1;
+}
+.kg-pin-body.is-seen :is(.kg-pin-plate, .kg-pin-ring) {
+  /* Visible on the light theme's white chrome, still quieter than «new»'s honey edge and ring. */
+  border-color: var(--color-neutral-border-strong);
+}
+/* Opened before: its ring as quiet as an inactive tab's word; «new» keeps its honey. */
+.kg-pin-body--row.is-seen :is(.kg-pin-plate, .kg-pin-ring) {
+  border-color: var(--color-neutral-text-muted);
+}
+.kg-pin-halo {
+  position: absolute;
+  inset: calc(var(--space-1) * -1);
+  inline-size: calc(var(--kg-pin-size) + var(--space-2));
+  border: 2px solid var(--color-primary-solid);
+  border-radius: var(--radius-full);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.kg-pin-dot {
+  position: absolute;
+  z-index: var(--layer-content);
+  /* Inside the pin's box, its own 2 px outline too. */
+  inset-block-start: calc(var(--space-px) * 2);
+  inset-inline-start: calc(var(--kg-pin-size) - var(--space-2) - var(--space-px) * 2);
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-primary-solid);
+  box-shadow: 0 0 0 2px var(--color-neutral-surface-raised);
+  pointer-events: none;
+}
+/* Over the anchor: a tail points down at it. */
+.kg-pin-tail {
+  position: absolute;
+  inset-block-end: calc(var(--space-1) * -1);
+  inset-inline-start: var(--space-3);
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-inline-end: 1px solid var(--color-primary-border);
+  border-block-end: 1px solid var(--color-primary-border);
+  background: var(--color-neutral-surface-raised);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.kg-pin-body.is-seen .kg-pin-tail {
+  border-color: var(--color-neutral-border-strong);
+}
+.kg-pin-body:active .kg-trigger {
+  cursor: grabbing;
+}

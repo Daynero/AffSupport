@@ -2,7 +2,9 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { TeamApiError } from '../apps/web/src/api/team';
+import { TeamApiError, teamApi } from '../apps/web/src/api/team';
+import { analytics } from '../apps/web/src/analytics/service';
+import { catalogManagerRoute } from '../apps/web/src/team/routes';
 
 /*
  * 079 quick catalogs: a remembered attempt the server never received must not wait for ever,
@@ -12,16 +14,35 @@ import { TeamApiError } from '../apps/web/src/api/team';
 const api = vi.hoisted(() => ({
   submit: vi.fn(),
   cancel: vi.fn(),
+  cancelUnfinished: vi.fn(),
   read: vi.fn(),
   cancelRow: vi.fn(),
   retryRow: vi.fn(),
   list: vi.fn()
 }));
+const nav = vi.hoisted(() => ({ navigateTo: vi.fn() }));
+vi.mock('../apps/web/src/lib/navigation', async importOriginal => {
+  const real = await importOriginal<typeof import('../apps/web/src/lib/navigation')>();
+  nav.navigateTo.mockImplementation(real.navigateTo);
+  return { ...real, navigateTo: nav.navigateTo };
+});
 vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
-const names = vi.hoisted(() => ({ nameTemplates: vi.fn() }));
+/** The member's rights; null is no team context, which hides nothing. */
+const rights = vi.hoisted(() => ({ can: null as null | ((permission: string) => boolean) }));
+vi.mock('../apps/web/src/team/TeamContext', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/team/TeamContext')>();
+  return { ...actual, useOptionalTeam: () => (rights.can ? { can: rights.can, teams: [] } : null) };
+});
+const names = vi.hoisted(() => ({ nameTemplates: vi.fn(), restitch: vi.fn() }));
 vi.mock('../apps/web/src/api/team', async importOriginal => {
   const actual = await importOriginal<typeof import('../apps/web/src/api/team')>();
-  return { ...actual, launchApi: { ...actual.launchApi, nameTemplates: names.nameTemplates } };
+  return {
+    ...actual,
+    launchApi: { ...actual.launchApi, nameTemplates: names.nameTemplates },
+    teamApi: Object.assign(Object.create(actual.teamApi), {
+      getRestitchDefaults: names.restitch
+    })
+  };
 });
 vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
   LaunchCreativePicker: ({ onChange }: { onChange: (patch: object) => void }) => (
@@ -86,7 +107,7 @@ const { QuickCatalogs, quickRowProgress, quickRowStatus } =
 const { useQuickCatalogCancellation } =
   await import('../apps/web/src/team/launches/quickCatalogCancel');
 const { QuickCatalogList } = await import('../apps/web/src/team/launches/QuickCatalogList');
-const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+const { rememberSpaceBackend, spaceStorageApi } = await import('../apps/web/src/api/space-storage');
 
 const TEAM = 'c0790000-0000-4000-8000-000000000001';
 const ACTOR = 'c0790000-0000-4000-8000-000000000002';
@@ -110,12 +131,16 @@ beforeEach(() => {
   localStorage.setItem('language', 'en');
   api.submit.mockReset();
   api.cancel.mockReset();
+  api.cancelUnfinished.mockReset();
+  rights.can = null;
   api.read.mockReset();
   api.cancelRow.mockReset();
   api.retryRow.mockReset();
   api.list.mockReset();
   names.nameTemplates.mockReset();
   names.nameTemplates.mockResolvedValue(null);
+  names.restitch.mockReset();
+  names.restitch.mockRejectedValue(new Error('offline'));
   runner.away = false;
 });
 afterEach(() => {
@@ -129,7 +154,7 @@ it('offers to start over when the server has nothing under the remembered key', 
   renderCatalogs();
   fireEvent.click(await screen.findByRole('button', { name: 'Start over' }));
   expect(localStorage.getItem(storageKey)).toBeNull();
-  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
 });
 
 it('returns a refused submit to the form instead of a pending that never ends', async () => {
@@ -140,14 +165,83 @@ it('returns a refused submit to the form instead of a pending that never ends', 
     target: { value: 'https://example.invalid/offer' }
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   expect(await screen.findByRole('alert')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Generate 1 catalog' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create 1 catalog' })).toBeTruthy();
   expect(localStorage.getItem(storageKey)).toBeNull();
   expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
     'https://example.invalid/offer'
   );
+});
+
+it('counts the window: opened, sent, refused, and closed with nothing sent (091)', async () => {
+  const track = vi.spyOn(analytics, 'track');
+  const steps = () =>
+    track.mock.calls.flatMap(([event, properties]) =>
+      (properties as { flow_step?: string } | undefined)?.flow_step === 'catalog_manager_create'
+        ? [
+            `${event}:${(properties as { action_identifier?: string }).action_identifier}:${
+              (properties as { item_count?: number }).item_count ?? ''
+            }`
+          ]
+        : []
+    );
+  api.submit.mockRejectedValue(new TeamApiError('PERMISSION_DENIED', false));
+  api.read.mockResolvedValue(null);
+  const view = renderCatalogs();
+  expect(steps()).toEqual(['operation_started:opened:']);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  view.unmount();
+  expect(steps()).toEqual([
+    'operation_started:opened:',
+    'operation_stage_completed:save_requested:1',
+    'operation_stage_completed:conflict:',
+    'operation_cancelled:opened:'
+  ]);
+  expect(JSON.stringify(track.mock.calls)).not.toContain('example.invalid');
+  track.mockRestore();
+});
+
+it('counts a batch sent again under its key once, and a clean form as a new opening (091)', async () => {
+  const track = vi.spyOn(analytics, 'track');
+  const steps = () =>
+    track.mock.calls.flatMap(([event, properties]) =>
+      (properties as { flow_step?: string } | undefined)?.flow_step === 'catalog_manager_create'
+        ? [`${event}:${(properties as { action_identifier?: string }).action_identifier}`]
+        : []
+    );
+  api.submit.mockRejectedValueOnce(new TypeError('network'));
+  api.submit.mockImplementation(async (_team: string, _actor: string, key: string) => ({
+    id: key,
+    attemptKey: key,
+    canceled: false,
+    rows: [{ ordinal: 1, catalogId: null, state: 'failed', name: null, url: null, errorCode: null }]
+  }));
+  api.read.mockResolvedValue(null);
+  const view = renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Repeat' }));
+  const sent = [
+    'operation_started:opened',
+    'operation_stage_completed:save_requested',
+    'operation_stage_completed:save_confirmed',
+    'operation_completed:result_visible'
+  ];
+  await waitFor(() => expect(steps()).toEqual(sent));
+  fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
+  view.unmount();
+  expect(steps()).toEqual([...sent, 'operation_started:opened', 'operation_cancelled:opened']);
+  track.mockRestore();
 });
 
 it('names each row the way the server will, and counts what it will make', async () => {
@@ -167,7 +261,7 @@ it('names each row the way the server will, and counts what it will make', async
   fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
   expect(screen.getByText('Catalog 2')).toBeTruthy();
   expect(screen.getByText('A_n2')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Generate 2 catalogs' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create 2 catalogs' })).toBeTruthy();
 });
 
 it('names the rows by the member’s own template and sends it with the batch (1.8.2)', async () => {
@@ -192,7 +286,7 @@ it('names the rows by the member’s own template and sends it with the batch (1
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
   expect(await screen.findByText('MY_A')).toBeTruthy();
   expect(screen.queryByText('SPACE_')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   expect(api.submit.mock.calls[0]![4]).toEqual(own);
 });
@@ -217,7 +311,7 @@ it('says on the row what a started row still lacks, and skips empty rows', async
   fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
     target: { value: 'https://example.invalid/offer' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   expect(screen.getByRole('alert').textContent).toBe('Add a creative');
   expect(api.submit).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByRole('button', { name: 'pick creative' })[0]!);
@@ -253,6 +347,37 @@ it('shows each row in place: ready with its link, the rest still working, and co
   );
 });
 
+it('a ready row copies the address and opens the catalog in the manager (096)', async () => {
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+        state: 'ready',
+        name: 'A_v1_catalog',
+        url: 'https://catalog.example.invalid/a.xlsx',
+        errorCode: null
+      }
+    ]
+  });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  renderCatalogs();
+  await screen.findByText('A_v1_catalog');
+  fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith('https://catalog.example.invalid/a.xlsx')
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Open in manager' }));
+  expect(nav.navigateTo).toHaveBeenCalledWith(
+    catalogManagerRoute(TEAM, 'c0790000-0000-4000-8000-0000000000c1')
+  );
+});
+
 const twoRows = (second: 'running' | 'canceled') => ({
   id: KEY,
   attemptKey: KEY,
@@ -278,7 +403,7 @@ it('forgets a finished batch, so the next open is a new form; the list keeps it'
   await waitFor(() => expect(localStorage.getItem(storageKey)).toBeNull());
   cleanup();
   renderCatalogs();
-  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
 });
 
 it('removes one row at once, before the server answers (US2.6)', async () => {
@@ -289,7 +414,8 @@ it('removes one row at once, before the server answers (US2.6)', async () => {
   api.cancelRow.mockReturnValue(new Promise(resolve => (answer = resolve)));
   renderCatalogs();
   expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Cancel all (ready: 1)' })).toBeTruthy();
+  // The footer stops what is not made: it promises nothing about the ready catalog.
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
   const deleteButton = screen.getByRole('button', { name: 'Delete catalog 2' });
   // Deleting, not dismissing: a trash can, never a cross.
   expect(deleteButton.querySelector('svg.lucide-trash-2')).toBeTruthy();
@@ -301,6 +427,74 @@ it('removes one row at once, before the server answers (US2.6)', async () => {
   expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
   await act(async () => answer(twoRows('canceled')));
   expect(screen.queryByRole('button', { name: 'Delete catalog 2' })).toBeNull();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('without the right to delete there is no bin on a ready catalog; an unmade row keeps it', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  rights.can = permission => permission !== 'delete';
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue(twoRows('running'));
+  renderCatalogs();
+  expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Delete catalog 1' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Delete catalog 2' })).toBeTruthy();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('a ready catalog’s bin asks by its name and trashes the material, not the row', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  rights.can = () => true;
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue(twoRows('running'));
+  const effect = vi
+    .spyOn(spaceStorageApi, 'deletionEffect')
+    .mockResolvedValue({ leaving: [], standing: [] });
+  const trash = vi.spyOn(teamApi, 'trashMaterial').mockResolvedValue({
+    operationId: 'op-1',
+    state: 'succeeded',
+    materialId: 'c0790000-0000-4000-8000-0000000000c1',
+    reused: false
+  });
+  renderCatalogs();
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete catalog 1' }));
+  expect(await screen.findByText(/A_v1_catalog.*\?/)).toBeTruthy();
+  expect(trash).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await waitFor(() =>
+    expect(trash).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teamId: TEAM,
+        materialId: 'c0790000-0000-4000-8000-0000000000c1'
+      })
+    )
+  );
+  expect(api.cancelRow).not.toHaveBeenCalled();
+  trash.mockRestore();
+  effect.mockRestore();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('keeps the batch with ready catalogs from someone who may not delete', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  rights.can = permission => permission !== 'delete';
+  const batch = (id: string, total: number, ready: number) => ({
+    id,
+    attemptKey: id,
+    createdAt: '2026-12-02T09:00:00Z',
+    total,
+    ready,
+    failed: 0,
+    active: 0,
+    names: []
+  });
+  api.list.mockResolvedValue({
+    items: [batch('c0790000-0000-4000-8000-0000000000d2', 8, 4)],
+    next: null
+  });
+  render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: /Quick catalogs · 8/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Launch actions' })).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
 });
 
@@ -369,6 +563,40 @@ it('deletes a whole batch from its card menu, after asking', async () => {
   );
 });
 
+it('a batch canceled in its window stays out of the list while its cancel is on the way (096)', async () => {
+  const batch = (attemptKey: string, id: string, total: number) => ({
+    id,
+    attemptKey,
+    createdAt: '2026-12-02T09:00:00Z',
+    total,
+    ready: 0,
+    failed: 0,
+    active: total,
+    names: []
+  });
+  api.list.mockResolvedValue({
+    items: [
+      batch(KEY, 'c0790000-0000-4000-8000-0000000000d2', 12),
+      batch('c0790000-0000-4000-8000-0000000000d3', 'c0790000-0000-4000-8000-0000000000d4', 5)
+    ],
+    next: null
+  });
+  // The window's cancel writes its fence before the server has heard of it.
+  localStorage.setItem(`soty.quick-catalog-cancel.${TEAM}.${ACTOR}.${KEY}`, '1');
+  const view = render(
+    <QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />
+  );
+  expect(await screen.findByRole('button', { name: /Quick catalogs · 5/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Quick catalogs · 12/ })).toBeNull();
+  // The fence is gone once the server took the cancel; a read before it drops the batch still
+  // does not bring it back.
+  localStorage.clear();
+  view.rerender(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={1} onOpen={vi.fn()} />);
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole('button', { name: /Quick catalogs · 12/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /Quick catalogs · 5/ })).toBeTruthy();
+});
+
 it('a batch opened from the list does not replace the one this browser remembers', async () => {
   const remembered = 'c0790000-0000-4000-8000-0000000000e1';
   localStorage.setItem(storageKey, remembered);
@@ -398,7 +626,7 @@ it('drops a cancel fence the server refuses for good, keeps one that may still s
   const prefix = `soty.quick-catalog-cancel.${TEAM}.${ACTOR}.`;
   localStorage.setItem(prefix + 'refused', '1');
   localStorage.setItem(prefix + 'offline', '1');
-  api.cancel.mockImplementation(async (_team: string, _actor: string, key: string) => {
+  api.cancelUnfinished.mockImplementation(async (_team: string, _actor: string, key: string) => {
     throw new TeamApiError(
       key === 'refused' ? 'PERMISSION_DENIED' : 'TEAM_TRANSPORT_UNAVAILABLE',
       key !== 'refused'
@@ -410,7 +638,7 @@ it('drops a cancel fence the server refuses for good, keeps one that may still s
   });
   expect(localStorage.getItem(prefix + 'refused')).toBeNull();
   expect(localStorage.getItem(prefix + 'offline')).toBe('1');
-  const refusedCalls = api.cancel.mock.calls.filter(call => call[2] === 'refused').length;
+  const refusedCalls = api.cancelUnfinished.mock.calls.filter(call => call[2] === 'refused').length;
   expect(refusedCalls).toBe(1);
 });
 
@@ -418,7 +646,7 @@ it('re-stitch shows the way to the space re-stitch settings (US1.5)', async () =
   window.history.replaceState(null, '', `/team/${TEAM}/launches`);
   renderCatalogs();
   expect(screen.queryByRole('button', { name: 'Re-stitching settings' })).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Re-stitching settings' }));
   const query = new URLSearchParams(window.location.search);
   expect(window.location.pathname).toBe(`/team/${TEAM}/launches`);
@@ -445,7 +673,7 @@ it('a row that waits for its re-stitched videos says how many are ready', async 
     ]
   });
   renderCatalogs();
-  expect(await screen.findByText('Re-stitching videos: 1 of 3')).toBeTruthy();
+  expect(await screen.findByText('Re-stitching 1 of 3')).toBeTruthy();
 });
 
 it('says a row was stopped by a week of silence, not cancelled by the person', async () => {
@@ -525,8 +753,8 @@ it('in an R2 space a row of several videos is re-stitched, a variation each at l
     target: { value: 'https://example.invalid/offer' }
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const rows = JSON.stringify(api.submit.mock.calls[0]);
   expect(rows).toContain('"restitchEnabled":true');
@@ -536,7 +764,7 @@ it('in an R2 space a row of several videos is re-stitched, a variation each at l
 it('re-stitch shows at least one variation per video of a row (062 US3.3)', () => {
   renderCatalogs();
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   expect(
     (screen.getByRole('spinbutton', { name: /^Video variations/ }) as HTMLInputElement).value
   ).toBe('2');
@@ -564,7 +792,7 @@ it('a selection brought from Explorer opens a new batch with its videos in the f
     />
   );
   expect(screen.getByText('Catalog 1')).toBeTruthy();
-  expect(await screen.findByRole('button', { name: 'Generate 1 catalog' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Create 1 catalog' })).toBeTruthy();
   expect(api.read).not.toHaveBeenCalled();
   expect(localStorage.getItem(storageKey)).toBe(remembered);
 });
@@ -596,7 +824,7 @@ it('splits every row of several creatives into one row per creative, its link ke
   ]);
   // Nothing left to split: the button goes.
   expect(screen.queryByRole('button', { name: 'One per creative' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 4 catalogs' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 4 catalogs' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const submitted = JSON.stringify(api.submit.mock.calls[0]);
   const rows = (submitted.match(/"sourceLink"/gu) ?? []).length;
@@ -619,7 +847,7 @@ it('sends the product count and the deferred link set once for every row', async
   fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
     target: { value: '40' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const [, , , rows] = api.submit.mock.calls[0] as [
     string,
@@ -648,8 +876,8 @@ it('names a row of a sent batch while it is being made, as the form did (beta 20
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
   expect(await screen.findByText('A_vN_catalog')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 2 catalogs' }));
-  expect(await screen.findByText('Creating the catalog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Create 2 catalogs' }));
+  expect(await screen.findByText('Creating')).toBeTruthy();
   const results = screen.getAllByText('A_vN_catalog').map(name => name.closest('li')!);
   expect(results).toHaveLength(2);
   expect(results.every(row => row.classList.contains('quick-catalog-result'))).toBe(true);
@@ -665,7 +893,7 @@ it('refuses a product count out of range and says so', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
     target: { value: '0' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   expect(api.submit).not.toHaveBeenCalled();
   expect(screen.getByText('Enter a whole number from 1 to 400 products.')).toBeTruthy();
 });
@@ -740,8 +968,8 @@ it('a working row of a sent batch carries its fill on the row itself', async () 
     ]
   });
   renderCatalogs();
-  expect(await screen.findByText('Creating the catalog')).toBeTruthy();
-  const working = screen.getByText('Creating the catalog').closest('li')!;
+  expect(await screen.findByText('Creating')).toBeTruthy();
+  const working = screen.getByText('Creating').closest('li')!;
   expect(working.getAttribute('aria-busy')).toBe('true');
   expect(working.getAttribute('data-work-motion')).toBe('live');
   expect(working.style.getPropertyValue('--catalog-row-progress')).toBe('0.6');
@@ -786,7 +1014,7 @@ it('in an R2 space hands the rows still re-stitching to this computer’s Soty',
     ]
   });
   renderCatalogs();
-  await screen.findByText('Re-stitching videos: 1 of 2');
+  await screen.findByText('Re-stitching 1 of 2');
   expect(runner.calls.at(-1)).toEqual({
     active: true,
     sets: [{ setId: 'c0790000-0000-4000-8000-000000000101', count: 2 }]
@@ -795,7 +1023,7 @@ it('in an R2 space hands the rows still re-stitching to this computer’s Soty',
 
 it('says a row waits for the computer when this page’s passes find no Soty, not «0 of 1»', async () => {
   // perf-bench, 2026-12-07: the agent was killed while a batch was being made, and every row
-  // went on reading «Re-stitching videos: 0 of 1» as if somebody were re-stitching them.
+  // went on reading «Re-stitching 0 of 1» as if somebody were re-stitching them.
   rememberSpaceBackend(TEAM, 'r2');
   localStorage.setItem(storageKey, KEY);
   api.read.mockResolvedValue({
@@ -831,7 +1059,7 @@ it('says a row waits for the computer when this page’s passes find no Soty, no
   );
   const view = render(page());
   // Soty is there: the row counts its videos.
-  await screen.findByText('Re-stitching videos: 0 of 1');
+  await screen.findByText('Re-stitching 0 of 1');
   expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
 
   // A pass ended without an answer from Soty. No word from the server yet, and none needed.
@@ -839,16 +1067,21 @@ it('says a row waits for the computer when this page’s passes find no Soty, no
   view.rerender(page());
   const waiting = screen.getByText('Waiting for your computer · video 0 of 1');
   expect(waiting.closest('li')!.getAttribute('data-work-motion')).toBe('waiting');
-  expect(screen.queryByText('Re-stitching videos: 0 of 1')).toBeNull();
+  expect(screen.queryByText('Re-stitching 0 of 1')).toBeNull();
   expect(screen.getByText('Open Soty on your computer — we carry on by ourselves.')).toBeTruthy();
-  expect(screen.getByText('Creating the catalog')).toBeTruthy();
+  expect(screen.getByText('Creating')).toBeTruthy();
 
   // A pass reached Soty again: the row is being made, and says so.
   runner.away = false;
   view.rerender(page());
-  expect(screen.getByText('Re-stitching videos: 0 of 1')).toBeTruthy();
+  expect(screen.getByText('Re-stitching 0 of 1')).toBeTruthy();
   expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
-  expect(screen.queryByText('Open Soty on your computer — we carry on by ourselves.')).toBeNull();
+  // Folded away: the words stay in it while it closes.
+  expect(
+    screen
+      .getByText('Open Soty on your computer — we carry on by ourselves.')
+      .closest('[inert], [aria-hidden="true"]')
+  ).toBeTruthy();
   rememberSpaceBackend(TEAM, 'drive');
 });
 
@@ -887,16 +1120,16 @@ it('keeps the batch settings the moment they change: «Cancel» only closes (1.8
   fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
     target: { value: '40' }
   });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   cleanup();
   renderCatalogs();
   expect(
     (screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement).value
   ).toBe('40');
-  expect((screen.getByRole('checkbox', { name: 'Restitch' }) as HTMLInputElement).checked).toBe(
-    true
-  );
+  expect(
+    screen.getByRole('radio', { name: 'Re-stitch with a picture' }).getAttribute('aria-checked')
+  ).toBe('true');
 });
 
 it('«New batch» opens a clean form, the settings kept (1.8.2 QA)', async () => {
@@ -925,12 +1158,12 @@ it('«New batch» opens a clean form, the settings kept (1.8.2 QA)', async () =>
   fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
     target: { value: '40' }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
   fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
   expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
     ''
   );
-  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Create' })).toBeTruthy();
   expect(
     (screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement).value
   ).toBe('40');
@@ -960,7 +1193,7 @@ it('a ready row whose catalog was deleted for good says so, with no name, feed o
   expect(await screen.findByText('Catalog deleted')).toBeTruthy();
   expect(screen.getByText('Catalog 1')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Rename/ })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
 });
 
@@ -1070,3 +1303,121 @@ it('remembers the time chosen in the quick catalogs for the next form', async ()
     })
   );
 });
+
+it('a Drive space offers no video tail, an R2 space does (086)', () => {
+  rememberSpaceBackend(TEAM, 'drive');
+  renderCatalogs();
+  expect(screen.getByRole('radio', { name: 'No re-stitch' })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Re-stitch with a picture' })).toBeTruthy();
+  expect(screen.queryByRole('radio', { name: 'Re-stitch with a video' })).toBeNull();
+  cleanup();
+  rememberSpaceBackend(TEAM, 'r2');
+  renderCatalogs();
+  expect(screen.getByRole('radio', { name: 'Re-stitch with a video' })).toBeTruthy();
+});
+
+it.each([
+  ['picture', 'image'],
+  ['video', 'video']
+])('an R2 space says which tail it wants: a %s (086)', async (label, tail) => {
+  rememberSpaceBackend(TEAM, 'r2');
+  api.submit.mockReturnValue(new Promise(() => undefined));
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
+  fireEvent.click(screen.getByRole('radio', { name: `Re-stitch with a ${label}` }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+  const rows = JSON.stringify(api.submit.mock.calls[0]);
+  expect(rows).toContain('"restitchEnabled":true');
+  expect(rows).toContain(`"restitchTail":"${tail}"`);
+});
+
+it('finds a batch by the names it made, and says when its first read answered (096)', async () => {
+  api.list.mockResolvedValue({
+    items: [
+      {
+        id: 'c0790000-0000-4000-8000-0000000000e1',
+        attemptKey: 'c0790000-0000-4000-8000-0000000000e2',
+        createdAt: '2026-12-02T09:00:00Z',
+        total: 1,
+        ready: 1,
+        failed: 0,
+        active: 0,
+        names: ['bc-clip-b_v5_catalog']
+      },
+      {
+        id: 'c0790000-0000-4000-8000-0000000000e3',
+        attemptKey: 'c0790000-0000-4000-8000-0000000000e4',
+        createdAt: '2026-12-02T09:00:00Z',
+        total: 1,
+        ready: 1,
+        failed: 0,
+        active: 0,
+        names: ['TR 84_v1_catalog']
+      }
+    ],
+    next: null
+  });
+  const read = vi.fn();
+  const view = render(
+    <QuickCatalogList
+      teamId={TEAM}
+      actorId={ACTOR}
+      epoch={0}
+      search="BC-CLIP-B_V5"
+      onOpen={vi.fn()}
+      onRead={read}
+    />
+  );
+  expect(await screen.findByText('bc-clip-b_v5_catalog')).toBeTruthy();
+  expect(screen.queryByText('TR 84_v1_catalog')).toBeNull();
+  expect(read).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} search="" onOpen={vi.fn()} />
+  );
+  expect(screen.getByText('TR 84_v1_catalog')).toBeTruthy();
+});
+
+it.each([
+  ['its own settings cannot be read', undefined, null, null],
+  ['the space ends on a video', undefined, 'video', 'video'],
+  ['the saved defaults name a picture', 'image', 'video', 'image']
+] as const)(
+  'sends the end it knows, and none it does not: %s',
+  async (_when, saved, space, sent) => {
+    const team = `c0790000-0000-4000-8000-0000000001${saved ? 'a' : space ? 'b' : 'c'}0`;
+    rememberSpaceBackend(team, 'r2');
+    if (space) names.restitch.mockResolvedValue({ endKind: space });
+    api.submit.mockReturnValue(new Promise(() => undefined));
+    render(
+      <QuickCatalogs
+        teamId={team}
+        actorId={ACTOR}
+        defaults={{
+          productCount: 5,
+          restitchEnabled: true,
+          finalDurationMode: 'random-30-40',
+          customFinalDurationSeconds: null,
+          ...(saved ? { restitchTail: saved } : {})
+        }}
+        canRename={false}
+        onClose={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(names.restitch).toHaveBeenCalled());
+    await act(async () => undefined);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+      target: { value: 'https://example.invalid/offer' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create 1 catalog' }));
+    await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+    const rows = JSON.stringify(api.submit.mock.calls[0]);
+    expect(rows).toContain('"restitchEnabled":true');
+    if (sent) expect(rows).toContain(`"restitchTail":"${sent}"`);
+    else expect(rows).not.toContain('restitchTail');
+  }
+);

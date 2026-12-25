@@ -12,7 +12,7 @@ import path from 'node:path';
 import { ffmpegPath } from '../ffmpeg/tools.js';
 import { applicationSupportRoot } from '../files/support-dir.js';
 import { buildSilenceBankArgs } from '../ffmpeg/stitch-presets.js';
-import { runTool, toolSucceeded } from './run.js';
+import { runTool, toolFailureCode, toolSucceeded } from './run.js';
 
 /** The legacy full bank is still used for explicit preparation without a known screen. */
 const BANK_SECONDS = 60 * 60 + 60;
@@ -101,7 +101,8 @@ export async function ensureSilenceBank(
     if (!toolSucceeded(result))
       return {
         ok: false,
-        error: result.spawnErrorCode ? 'MEDIA_TOOL_UNAVAILABLE' : 'SILENCE_BANK_FAILED'
+        // A cancelled bank stays SILENCE_BANK_FAILED, as before; only a full disk is new.
+        error: result.cancelled ? 'SILENCE_BANK_FAILED' : toolFailureCode(result, 'SILENCE_BANK')
       };
     await rename(staged, target);
     return { ok: true, path: target };

@@ -2,9 +2,11 @@ import type { MouseEvent } from 'react';
 import { CalendarClock, RefreshCw, TriangleAlert } from 'lucide-react';
 import { catalogCountKey, useI18n } from '../../i18n';
 import type { CatalogUpdaterState } from '../../api/team';
-import { useRemaining } from './UpdaterCountdown';
+import { noteManagerHeaderPress } from './managerEntry';
+import { useRemaining } from './useRemaining';
 import { WorkspaceChip } from '../workspace/WorkspaceChip';
 import { teamErrorMessageFor } from '../errors';
+import { preloadCatalogUpdater } from './LazyCatalogUpdaterDialog';
 import { Tooltip } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 
@@ -29,7 +31,8 @@ export function useUpdaterSummary(
   offsetMs: number
 ): UpdaterSummary | null {
   const { t, language } = useI18n();
-  const remaining = useRemaining(state?.nextRunAt ?? null, offsetMs);
+  // The chip prints minutes: it follows the clock by the minute, not by the quarter second.
+  const remaining = useRemaining(state?.nextRunAt ?? null, offsetMs, 60_000);
   if (!state || (state.state !== 'running' && !state.activeCount && !state.restitchBlockedCode))
     return null;
   const attention = state.failingCount > 0 || Boolean(state.restitchBlockedCode);
@@ -94,7 +97,12 @@ export function CatalogUpdaterChip({
         className="team-space-shell-utility-link team-updater-entry inline-flex items-center gap-1"
         href={href}
         aria-label={t('catalogUpdaterEntry')}
-        onClick={onNavigate}
+        onClick={event => {
+          noteManagerHeaderPress(event);
+          onNavigate(event);
+        }}
+        onPointerEnter={preloadCatalogUpdater}
+        onFocus={preloadCatalogUpdater}
       >
         <RefreshCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         {/* On a phone the header keeps one row: the word goes, the name stays. */}
@@ -112,7 +120,11 @@ export function CatalogUpdaterChip({
         busy={active || (oneOff && !attention)}
         className="team-updater-chip"
         href={href}
-        onPress={onNavigate}
+        onPress={event => {
+          noteManagerHeaderPress(event);
+          onNavigate(event as MouseEvent<HTMLAnchorElement>);
+        }}
+        onPrefetch={preloadCatalogUpdater}
         label={`${t('catalogUpdaterChipOpen')}: ${scheduled ? `${scheduled}. ` : ''}${status}`}
       >
         {!(active || (oneOff && !attention)) && (

@@ -8,6 +8,7 @@ import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import './support/preload-workspace';
+import { analytics } from '../apps/web/src/analytics/service';
 
 // Drive sync is switched off in the product (DRIVE_SYNC_ENABLED=false); the resync logic is kept,
 // so these suites turn the switch on to keep covering it, and one test pins the switched-off view.
@@ -61,7 +62,7 @@ describe('space settings surface', () => {
       renderEnteredSpace(client, team.id);
       const dialog = await screen.findByRole('dialog', { name: 'Space settings' });
       expect(within(dialog).getAllByRole('tab')).toHaveLength(4);
-      await user.click(within(dialog).getByRole('tab', { name: 'Catalog' }));
+      await user.click(within(dialog).getByRole('tab', { name: 'Catalogs' }));
       expect(window.location.search).toContain('tab=product-catalog');
       // Names, descriptions and prices are automatic since 055: nothing here asks for them.
       expect(within(dialog).queryByRole('heading', { name: 'Catalog settings' })).toBeNull();
@@ -76,6 +77,33 @@ describe('space settings surface', () => {
       expect(client.setProductCatalogSettings).not.toHaveBeenCalled();
     }
   );
+
+  it('names whose settings these are, and the gear at the name opens them (092, W4)', async () => {
+    const team = makeTeam({ role: 'owner', permissions: DEFAULT_ROLE_PERMISSIONS.owner });
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team]) });
+    window.history.replaceState(null, '', `/team/${team.id}`);
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+    await screen.findByRole('heading', { name: 'Media buyers' });
+    await user.click(screen.getByRole('button', { name: 'Space settings' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Space settings' });
+    expect(window.location.search).toContain('settings=1');
+    expect(dialog.querySelector('.team-space-settings-owner')?.textContent).toContain(team.name);
+  });
+
+  it('counts one opening of the space settings, not one per tab (092)', async () => {
+    const team = makeTeam();
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team]) });
+    const track = vi.spyOn(analytics, 'track');
+    window.history.replaceState(null, '', `/team/${team.id}?settings=1`);
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+    const dialog = await screen.findByRole('dialog', { name: 'Space settings' });
+    await user.click(within(dialog).getByRole('tab', { name: 'Tags' }));
+    await user.click(within(dialog).getByRole('tab', { name: 'Catalogs' }));
+    const opened = track.mock.calls.filter(([name]) => name === 'settings_section_opened');
+    expect(opened).toEqual([['settings_section_opened', { screen_identifier: 'space' }]]);
+  });
 
   it('exposes every 001 capability behind settings for an owner (<= 2 actions)', async () => {
     const team = makeTeam();

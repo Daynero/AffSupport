@@ -252,9 +252,11 @@ describe('the page', () => {
       'Content-MD5': 'qqqqqqqqqqqqqqqqqqqqqq==',
       'Content-Type': 'image/webp'
     });
+    // What the new frames cover goes with them; this file's maker told none.
     expect(d.value.finish).toHaveBeenCalledWith(job, {
       outcome: 'ready',
-      derivative: SPRITE
+      derivative: SPRITE,
+      spriteSpanMs: null
     });
     expect(spriteRecipeOf(TEAM, CONTENT)).toBe(2);
   });

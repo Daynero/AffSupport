@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react';
+import type { LandingMedia, LandingRect } from '@video-compressor/shared';
+
+/** Where a picture stands on the stage, in the screen's own pixels. */
+export interface ScreenRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Smaller than this, buttons would cover the picture: they stand beside it, once it is chosen. */
+const ROOMY_WIDTH = 240;
+const ROOMY_HEIGHT = 120;
+/** Narrower than this, the buttons are icons alone. */
+export const WORDS_WIDTH = 420;
+
+export const isRoomy = (rect: ScreenRect) =>
+  rect.width >= ROOMY_WIDTH && rect.height >= ROOMY_HEIGHT;
+
+/** The seen part of each picture; a background repeated on several nodes keeps its largest one. */
+export function screenRects(
+  rects: readonly LandingRect[],
+  scale: number,
+  stage: { width: number; height: number }
+): Map<string, ScreenRect> {
+  const result = new Map<string, ScreenRect>();
+  for (const rect of rects) {
+    if (!rect.visible) continue;
+    const left = Math.max(0, rect.x * scale);
+    const top = Math.max(0, rect.y * scale);
+    const width = Math.min(stage.width, (rect.x + rect.w) * scale) - left;
+    const height = Math.min(stage.height, (rect.y + rect.h) * scale) - top;
+    if (width <= 0 || height <= 0) continue;
+    const before = result.get(rect.id);
+    if (before && before.width * before.height >= width * height) continue;
+    result.set(rect.id, { left, top, width, height });
+  }
+  return result;
+}
+
+/** The picture under the pointer; of several, the smallest, since a background lies beneath. */
+export function mediaAt(
+  rects: ReadonlyMap<string, ScreenRect>,
+  media: readonly LandingMedia[],
+  x: number,
+  y: number
+): LandingMedia | null {
+  let found: LandingMedia | null = null;
+  let area = Infinity;
+  for (const item of media) {
+    const rect = item.sprite ? undefined : rects.get(item.id);
+    if (!rect) continue;
+    const inside =
+      x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height;
+    if (!inside || rect.width * rect.height >= area) continue;
+    found = item;
+    area = rect.width * rect.height;
+  }
+  return found;
+}
+
+const MOVING = /\.(?:mp4|m4v|mov|webm|mkv|avi)$/iu;
+const STILL = /\.(?:jpe?g|png|webp|gif|avif|svg|heic|heif|bmp|tiff?)$/iu;
+
+export const wantsVideo = (media: LandingMedia) => media.kind === 'video' || media.kind === 'embed';
+
+export const acceptedTypes = (media: LandingMedia) =>
+  wantsVideo(media) ? ['video/*'] : ['image/*'];
+
+/** A video goes in the place of a video, a picture in the place of a picture. */
+export function fits(media: LandingMedia, file: File): boolean {
+  return wantsVideo(media)
+    ? file.type.startsWith('video/') || MOVING.test(file.name)
+    : file.type.startsWith('image/') || STILL.test(file.name);
+}
+
+/** The length of a video, read beside the frame, which cannot tell it. */
+export function useVideoDuration(url: string | null): number | null {
+  const [known, setKnown] = useState<{ url: string; seconds: number } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    const video = document.createElement('video');
+    const read = () => {
+      if (Number.isFinite(video.duration)) setKnown({ url, seconds: video.duration });
+    };
+    video.preload = 'metadata';
+    video.muted = true;
+    video.addEventListener('loadedmetadata', read);
+    video.src = url;
+    return () => {
+      video.removeEventListener('loadedmetadata', read);
+      video.removeAttribute('src');
+    };
+  }, [url]);
+  return known && known.url === url ? known.seconds : null;
+}

@@ -303,16 +303,16 @@ it('switches restitch time between a point and an independently editable interva
   render(<Host />);
   // The duration is open in the launch editor: no disclosure to press first.
   expect(screen.getAllByRole('slider')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Random range' }));
   expect(screen.getAllByRole('slider')).toHaveLength(2);
   expect(screen.getByText('Stitch duration · 25–35 min')).toBeTruthy();
   fireEvent.keyDown(screen.getAllByRole('slider')[1], { key: 'ArrowRight' });
   fireEvent.keyUp(screen.getAllByRole('slider')[1], { key: 'ArrowRight' });
   expect(screen.getByText('Stitch duration · 25–36 min')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Exact' }));
   expect(screen.getAllByRole('slider')).toHaveLength(1);
   expect(screen.getByText('Stitch duration · 31 min')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Random range' }));
   expect(screen.getAllByRole('slider')).toHaveLength(2);
   expect(screen.getByText('Stitch duration · 26–36 min')).toBeTruthy();
 });
@@ -349,9 +349,9 @@ it('keeps a centered random interval inside the 1–60 minute scale at the upper
   fireEvent.keyDown(screen.getAllByRole('slider')[1], { key: 'ArrowLeft' });
   fireEvent.keyUp(screen.getAllByRole('slider')[1], { key: 'ArrowLeft' });
   expect(screen.getByText('Stitch duration · 55–59 min')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Exact' }));
   expect(screen.getByText('Stitch duration · 57 min')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Random range' }));
   expect(screen.getByText('Stitch duration · 52–60 min')).toBeTruthy();
 });
 

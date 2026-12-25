@@ -270,6 +270,12 @@ export function parseTeamCommand(body: unknown): { teamId: string } {
   return { teamId: body.teamId };
 }
 
+export function parseShareLinkCommand(body: unknown): { teamId: string; materialId: string } {
+  if (!isRecord(body) || !isSpaceUuid(body.teamId) || !isSpaceUuid(body.materialId))
+    return refuse('INVALID_INPUT');
+  return { teamId: body.teamId, materialId: body.materialId };
+}
+
 // Sessions as the database returns them ---------------------------------------------------
 
 interface SessionFacts {

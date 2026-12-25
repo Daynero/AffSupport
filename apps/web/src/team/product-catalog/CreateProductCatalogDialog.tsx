@@ -12,14 +12,14 @@ import {
   CREATION_NOT_RECEIVED_AFTER_MS,
   withCatalogCommandDeadline
 } from '../catalog-updater/catalogCommandCoordinator';
-import { beginCatalogUiFlow } from '../catalog-updater/analytics';
+import { beginCatalogUiFlow, noteCatalogUi } from '../catalog-updater/analytics';
 import { recoveryInstallation } from '../../api/recovery-installation';
 import {
   CatalogCreationVideoFields,
   type CatalogCreationVideoDraft
 } from './CatalogCreationVideoFields';
 import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
-import { privateCacheActor, privateCacheEpoch } from '../private-cache-scope';
+import { privateCacheActor, privateCacheSpaceEpoch } from '../private-cache-scope';
 import {
   catalogCancelCode,
   type CatalogCreatedVideoProgress,
@@ -42,11 +42,10 @@ import type {
   ProductCatalogSummary
 } from '../../api/team';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
-import { CatalogBackgroundStalledNote } from '../catalog-updater/CatalogBackgroundStalledNote';
+import { CatalogVideoWaitingNote } from '../catalog-updater/CatalogVideoWaitingNote';
 import { Modal } from '../../components/Modal';
 import {
   Button,
-  Checkbox,
   FormField,
   IconButton,
   Input,
@@ -86,8 +85,10 @@ import {
   saveRememberedProductCount,
   saveRememberedPublication
 } from './catalogPreferences';
+import { readPublicationTime } from './publicationTimeStore';
 import { ProductCatalogProgress } from './ProductCatalogProgress';
 import { CatalogRestitchProgress } from './CatalogRestitchProgress';
+import { RestitchModeControl, useDefaultRestitchMode } from '../launches/RestitchModeControl';
 import { SPACE_VARIANTS_UNREACHABLE, useSpaceCatalogVariantRunner } from './spaceCatalogVariants';
 import { ensureRestitchImages } from '../restitch/images';
 import { prepareRestitchScreens } from '../restitch/screens';
@@ -205,6 +206,8 @@ interface PendingCreationForm {
   link: string;
   count: string;
   restitch: boolean;
+  /** The end it was sent with (086); absent when none was. */
+  tail?: 'image' | 'video';
   copyVideoToR2: boolean;
   videoDraft: CatalogCreationVideoDraft;
   duration?: RestitchDurationValue;
@@ -234,6 +237,7 @@ function readPendingCreationForm(storageKey: string, key: string): PendingCreati
       link: value.link,
       count: value.count,
       restitch: value.restitch,
+      ...(value.tail === 'image' || value.tail === 'video' ? { tail: value.tail } : {}),
       copyVideoToR2: value.copyVideoToR2 === true,
       videoDraft: value.videoDraft,
       ...(typeof value.duration?.finalDurationMode === 'string'
@@ -390,6 +394,10 @@ export function CreateProductCatalogDialog({
   );
   const [touched, setTouched] = useState({ link: false, count: false });
   const [restitch, setRestitch] = useState(false);
+  // 086: what follows the video once re-stitch is on. A Drive space has no video pool.
+  const spaceTail = useDefaultRestitchMode(teamId);
+  const [tailChoice, setTailChoice] = useState<'image' | 'video' | null>(null);
+  const tail: 'image' | 'video' | null = isR2Space(teamId) ? (tailChoice ?? spaceTail) : 'image';
   /* 057: an R2 space's catalog is its feed, published at once, its video always the R2 copy:
      a later publication and the copy option have no path there yet. Re-stitched variations do
      (T100): the member's own agent makes them, handed over from this page. */
@@ -400,7 +408,11 @@ export function CreateProductCatalogDialog({
   const [videoDraft, setVideoDraft] = useState<CatalogCreationVideoDraft>(() => ({
     variationCount: '1',
     // The time and zone used last; the day is today, or tomorrow once that time has passed.
-    ...(rememberedPublicationDraft(readRememberedPublication(publicationKey)) ?? {
+    ...(rememberedPublicationDraft(
+      readRememberedPublication(publicationKey),
+      Date.now(),
+      readPublicationTime(userId)
+    ) ?? {
       delayed: false,
       date: '',
       time: '12:00',
@@ -431,6 +443,11 @@ export function CreateProductCatalogDialog({
   const deliveredCatalog = useRef<string | null>(null);
   const videoCommandBusy = useRef(false);
   const videoReadDirty = useRef(false);
+  // A cancel pressed while a read or a resume is under way. It used to be folded into «read
+  // again», so in a dialog that kept reading (read → resume → refusal, every few seconds) no
+  // press ever reached the server (beta 2026-11-26: nine presses, no cancel request).
+  const videoCancelWanted = useRef(false);
+  const videoReadAbort = useRef<AbortController | null>(null);
   /** Until this time, re-read every few seconds instead of on the widening timer. */
   const readSoon = useRef(0);
   const videoFlow = useRef<ReturnType<typeof beginCatalogUiFlow> | null>(null);
@@ -553,7 +570,8 @@ export function CreateProductCatalogDialog({
     return () => {
       active = false;
     };
-  }, [client, teamId, workspaceRevision, agent?.connection]);
+    // A quick restart of Soty keeps the connection and changes only the instance.
+  }, [client, teamId, workspaceRevision, agent?.connection, agent?.lastKnownAgent?.instanceId]);
 
   useEffect(() => {
     if (!durationPreference.current || durationPreference.current.key !== preferenceKey) {
@@ -722,10 +740,10 @@ export function CreateProductCatalogDialog({
     setTouched({ link: true, count: true });
     if (!linkCheck.ok || !countCheck.ok || !canConfirm || phase.kind !== 'form') return;
     const run = ++observationRun.current;
-    const submitOwner = { actor: privateCacheActor(), epoch: privateCacheEpoch() };
+    const submitOwner = { actor: privateCacheActor(), epoch: privateCacheSpaceEpoch(teamId) };
     const submitOwns = () =>
       submitOwner.actor === privateCacheActor() &&
-      submitOwner.epoch === privateCacheEpoch() &&
+      submitOwner.epoch === privateCacheSpaceEpoch(teamId) &&
       observationRun.current === run;
     setRestitchOperationId(null);
     setPhase({ kind: 'busy', step: restitch ? 'restitch' : 'catalog' });
@@ -742,7 +760,7 @@ export function CreateProductCatalogDialog({
         const owner = submitOwner;
         const owns = () =>
           owner.actor === privateCacheActor() &&
-          owner.epoch === privateCacheEpoch() &&
+          owner.epoch === privateCacheSpaceEpoch(teamId) &&
           observationRun.current === run;
         let publication: Parameters<
           typeof teamApi.createProductCatalogVideo
@@ -770,6 +788,8 @@ export function CreateProductCatalogDialog({
           idempotencyKey: `product-catalog:${crypto.randomUUID()}`,
           catalogVideoProtocolVersion: 1,
           restitchEnabled: restitch,
+          // Not known yet: the server takes the person's own end.
+          ...(restitch && tail && isR2Space(teamId) ? { restitchTail: tail } : {}),
           ...(copyVideoToR2 ? { copyVideoToR2: true } : {}),
           ...(nameSnapshot ? { nameTemplate: nameSnapshot } : {}),
           ...(restitch ? { expectedExecutorId: recoveryInstallation() ?? undefined } : {}),
@@ -797,6 +817,7 @@ export function CreateProductCatalogDialog({
             link,
             count,
             restitch,
+            ...(restitch && tail ? { tail } : {}),
             copyVideoToR2,
             videoDraft,
             ...(restitch ? { duration } : {}),
@@ -956,21 +977,29 @@ export function CreateProductCatalogDialog({
       !key ||
       !originalOwner ||
       originalOwner.actor !== privateCacheActor() ||
-      originalOwner.epoch !== privateCacheEpoch()
+      originalOwner.epoch !== privateCacheSpaceEpoch(teamId)
     )
       return;
     if (videoCommandBusy.current) {
-      videoReadDirty.current = true;
+      if (cancel) {
+        // Cancelling outranks the poll: the read under way is put aside (the server is asked
+        // nothing new by that) and the cancel goes as soon as it has let go.
+        videoCancelWanted.current = true;
+        videoReadAbort.current?.abort();
+      } else videoReadDirty.current = true;
       return;
     }
     videoCommandBusy.current = true;
+    if (cancel) videoCancelWanted.current = false;
+    const reading = new AbortController();
+    videoReadAbort.current = cancel ? null : reading;
     const run = observationRun.current,
       actor = privateCacheActor(),
-      epoch = privateCacheEpoch();
+      epoch = privateCacheSpaceEpoch(teamId);
     const owns = () =>
       run === observationRun.current &&
       actor === privateCacheActor() &&
-      epoch === privateCacheEpoch();
+      epoch === privateCacheSpaceEpoch(teamId);
     try {
       videoFlow.current ??= beginCatalogUiFlow('video_create', { parentFlowId: key.split(':')[1] });
       videoFlow.current.stage(cancel ? 'command_cancel_requested' : 'readback_requested');
@@ -990,7 +1019,7 @@ export function CreateProductCatalogDialog({
               (client.readProductCatalogVideo ?? teamApi.readProductCatalogVideo)(teamId, key, {
                 signal
               }),
-            new AbortController().signal,
+            reading.signal,
             // A hung read becomes the calm «зв'язок перервався» note after 10 s, not 15.
             CATALOG_VIDEO_READ_DEADLINE_MS
           );
@@ -1033,7 +1062,7 @@ export function CreateProductCatalogDialog({
               (client.resumeProductCatalogVideo ?? teamApi.resumeProductCatalogVideo)(teamId, key, {
                 signal
               }),
-            new AbortController().signal
+            reading.signal
           );
         } catch (cause) {
           const code = teamErrorCodeOf(cause);
@@ -1069,6 +1098,8 @@ export function CreateProductCatalogDialog({
         showCreated(result);
       }
     } catch (cause) {
+      // A read put aside for the cancel the person pressed: its ending says nothing.
+      if (!cancel && videoCancelWanted.current) return;
       if (owns()) {
         // 1.4.2 prod (Windows, 3 variations): a loaded server failed one poll
         // and the window put a red "something went wrong" beside "1 of 3" while
@@ -1111,7 +1142,13 @@ export function CreateProductCatalogDialog({
       }
     } finally {
       videoCommandBusy.current = false;
-      if (videoReadDirty.current) {
+      if (videoReadAbort.current === reading) videoReadAbort.current = null;
+      if (videoCancelWanted.current) {
+        videoCancelWanted.current = false;
+        // The cancel answers with the current state itself: no read is owed after it.
+        videoReadDirty.current = false;
+        queueMicrotask(() => void checkVideoRef.current(true));
+      } else if (videoReadDirty.current) {
         videoReadDirty.current = false;
         queueMicrotask(() => void checkVideoRef.current());
       }
@@ -1126,6 +1163,7 @@ export function CreateProductCatalogDialog({
     setResumedName(null);
     videoKey.current = null;
     videoOwner.current = null;
+    videoCancelWanted.current = false;
     setReadInterrupted(false);
     setVideoPending(null);
     setVideoUnknown(false);
@@ -1137,7 +1175,7 @@ export function CreateProductCatalogDialog({
       const key = localStorage.getItem(videoStorageKey);
       if (key && /^product-catalog:[0-9a-f-]{36}$/iu.test(key)) {
         videoKey.current = key;
-        videoOwner.current = { actor: privateCacheActor(), epoch: privateCacheEpoch() };
+        videoOwner.current = { actor: privateCacheActor(), epoch: privateCacheSpaceEpoch(teamId) };
         setVideoUnknown(true);
         setResumedCreation(true);
         const form = readPendingCreationForm(videoStorageKey, key);
@@ -1153,6 +1191,7 @@ export function CreateProductCatalogDialog({
             if (form.duration)
               durationPreference.current = { key: preferenceKey, value: form.duration };
             setRestitch(true);
+            if (form.tail) setTailChoice(form.tail);
             setRestitchRequested(true);
           }
         }
@@ -1274,8 +1313,12 @@ export function CreateProductCatalogDialog({
   const copy = async (text: string, done: TranslationKey = 'productCatalogLinkCopied') => {
     try {
       await navigator.clipboard.writeText(text);
+      // A name copied is not an address copied.
+      if (done !== 'productCatalogNameCopied') noteCatalogUi('copy_link', { source: 'create' });
       push({ tone: 'success', text: t(done) });
     } catch {
+      if (done !== 'productCatalogNameCopied')
+        noteCatalogUi('copy_link', { source: 'create' }, 'UNKNOWN');
       push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
     }
   };
@@ -1513,15 +1556,19 @@ export function CreateProductCatalogDialog({
           )}
           {(!feedSpace || videoProtocol) && (
             <div className="product-catalog-restitch">
-              <Checkbox
-                checked={restitch}
+              <RestitchModeControl
+                teamId={teamId}
+                label={t('productCatalogRestitch')}
+                value={restitch ? tail : 'off'}
                 disabled={busy}
-                onChange={checked => {
-                  setRestitch(checked);
-                  if (checked) setRestitchRequested(true);
+                onChange={mode => {
+                  setRestitch(mode !== 'off');
+                  if (mode !== 'off') {
+                    setTailChoice(mode);
+                    setRestitchRequested(true);
+                  }
                   setProcessed(null);
                 }}
-                label={t('productCatalogRestitch')}
               />
               {restitch && restitchDefaults === undefined && !restitchLoadError && (
                 <Skeleton
@@ -1649,14 +1696,10 @@ export function CreateProductCatalogDialog({
                 <p className="team-inline-note">
                   {catalogCodeMessage(videoPending.waitReason, t, { space: Boolean(feedSpace) })}
                 </p>
-                <CatalogFixButton
-                  teamId={teamId}
-                  code={videoPending.waitReason}
-                  onRepaired={() => void checkVideo()}
-                />
+                <CatalogFixButton teamId={teamId} code={videoPending.waitReason} />
               </div>
             ) : videoPending.backgroundStalled ? (
-              <CatalogBackgroundStalledNote teamId={teamId} onRetried={() => void checkVideo()} />
+              <CatalogVideoWaitingNote teamId={teamId} />
             ) : null)}
           {/* 057 T113: an R2 variation whose run went silent is retried, or has used its tries. */}
           {videoPending?.retry && videoPending.state === 'preparing' && (

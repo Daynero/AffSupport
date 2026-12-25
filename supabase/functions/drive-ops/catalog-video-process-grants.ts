@@ -5,6 +5,8 @@ import {
   RANGE_REQUEST_MAX_BYTES
 } from '../../../packages/shared/dist/team/contract.js';
 import type { TeamRestitchDefaults } from '../../../packages/shared/dist/team/restitch.js';
+import { restitchEndKind } from '../../../packages/shared/dist/team/restitch.js';
+import type { TailDraw } from '../space-storage/tail.ts';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { catalogVideoTransferTicket } from './catalog-video-transfer-ticket.ts';
 import { recoveryTokenHash } from '../team-recovery/digest.ts';
@@ -33,6 +35,8 @@ export function catalogVideoProcessGrants(
       context: Awaited<ReturnType<ReturnType<typeof catalogVideoNativeStore>['processContext']>>,
       child: Child
     ) => Promise<{ rootOperationId: string; selectionProtocol: 1; defaults: TeamRestitchDefaults }>;
+    /** 086: the video tail's candidates; only asked when the settings end with a video. */
+    drawTail?: (context: { teamId: string; actorId: string }) => Promise<TailDraw | null>;
   }
 ) {
   const native = { ...original },
@@ -108,6 +112,17 @@ export function catalogVideoProcessGrants(
       round.finalizeTicketId,
       'finalize'
     );
+    const defaults =
+      alias?.defaults ??
+      (await sampleCatalogVideoDuration(context.settings, {
+        setId: native.setId,
+        requestId: child.requestId,
+        settingsDigest: context.settingsDigest
+      }));
+    // 086: any trouble leaves candidates out, and the agent makes the picture.
+    let tail: TailDraw | null = null;
+    if (options.drawTail && restitchEndKind(defaults) === 'video')
+      tail = await options.drawTail(context).catch(() => null);
     const maxUses = Math.min(
       10000,
       Math.ceil(context.sourceSizeBytes / RANGE_REQUEST_MAX_BYTES) + 8
@@ -145,13 +160,7 @@ export function catalogVideoProcessGrants(
       transferUrl: base.origin + '/functions/v1/drive-transfer/range',
       cloudBaseUrl: base.origin + '/functions/v1/drive-ops',
       options: {
-        defaults:
-          alias?.defaults ??
-          (await sampleCatalogVideoDuration(context.settings, {
-            setId: native.setId,
-            requestId: child.requestId,
-            settingsDigest: context.settingsDigest
-          })),
+        defaults,
         prepared: null,
         screens: null,
         restitchSelectionRootId: alias?.rootOperationId ?? null,
@@ -160,7 +169,13 @@ export function catalogVideoProcessGrants(
         catalogVideoSetId: native.setId,
         catalogVideoVariantIndex: child.index,
         catalogVideoRequestId: child.requestId,
-        settingsDigest: context.settingsDigest
+        settingsDigest: context.settingsDigest,
+        ...(tail
+          ? {
+              tailVideos: tail.videos,
+              tailDraw: { candidates: tail.videos.length, failures: tail.failures }
+            }
+          : {})
       }
     };
   };

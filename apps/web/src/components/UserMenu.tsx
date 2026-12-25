@@ -1,29 +1,38 @@
 import { useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronDown,
   CircleUserRound,
+  CreditCard,
+  Gift,
   Languages,
   LayoutGrid,
   LifeBuoy,
   LogOut,
-  Moon,
   RefreshCw,
   ShieldCheck,
-  Sun,
+  Sparkles,
+  Snowflake,
   type LucideIcon
 } from 'lucide-react';
-import { Button, DropdownMenu, type MenuEntry } from './ui/index';
+import { DropdownMenu, StatusPill, type MenuEntry } from './ui/index';
 import { ICON_SIZE, ICON_STROKE } from './icons';
 import { useAuth } from '../auth/AuthContext';
 import { useOptionalAgentStatus } from '../AgentContext';
 import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
+import { openWhatsNew } from '../updates/whats-new/open';
+import { behaviourFlag } from '../lib/feature-flags';
 import { useI18n } from '../i18n';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
-import { useTheme } from '../lib/theme';
-import { NARROW_SM_QUERY, useMediaQuery } from '../lib/useMediaQuery';
+import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
+import { useCellsKnown } from '../credits/access';
+import { REFERRAL } from '../lib/tariff-plans';
+import { LazyReferralInfoDialog } from './LazyReferralInfoDialog';
+import { useReferralUi } from '../lib/referral-flag';
 import { SupportDialog } from './SupportDialog';
 import { UserAvatar } from './UserAvatar';
+import { KNOWLEDGE_UI_ENABLED } from '../lib/knowledge-flag';
 
 /**
  * The account menu (024, US27).
@@ -37,11 +46,8 @@ import { UserAvatar } from './UserAvatar';
  *
  * What a buyer wants from this corner, in the order they want it: get to
  * their space; manage the account; find help; sign out. That order is the
- * menu. Language and theme stay in the bar on a wider screen — offering them
- * here too made the menu twice as long to say nothing new. On a phone the bar
- * has room for the mark, the state and this button, and nothing else (070,
- * T077): there the two move in here, as the menu's last group before the way
- * out, and leave the bar.
+ * menu. Theme and language are two rows of it, before the way out (092, W4):
+ * the bar keeps the cells, the limit, the connection and this button.
  *
  * What changed and why.
  * - It is the inventory `DropdownMenu` — the space's menu in the workspace
@@ -56,15 +62,15 @@ import { UserAvatar } from './UserAvatar';
  *   said.
  * - Sign out is last, on its own, in the error colour — the destructive item
  *   is quieter than its neighbours and never next to them.
- * - The trigger is the inventory `Button`: avatar, name and a chevron in
- *   a pill at the small control height, so it stands on the same baseline as
- *   the chips beside it. Under 720px only the avatar remains.
+ * - The trigger is the bar's `StatusPill`: avatar, name and a chevron. On a
+ *   narrow bar only the avatar remains.
  */
 export function UserMenu() {
+  const cells = useCellsKnown();
+  const referralUi = useReferralUi();
   const { user, profile, isAdmin, signOut, status } = useAuth();
   const { t, language, setLanguage } = useI18n();
-  const { theme, toggleTheme } = useTheme();
-  const narrow = useMediaQuery(NARROW_SM_QUERY);
+  const holiday = useHolidayEnabled();
   const route = useBrowserRoute();
   const agent = useOptionalAgentStatus();
   // The update dialog is otherwise reachable only while an update is under way: a
@@ -76,6 +82,7 @@ export function UserMenu() {
     agent.agentRuntime?.nativeAppUpdateStatus !== 'unsupported';
   const [open, setOpen] = useState(false);
   const [technicalSupportOpen, setTechnicalSupportOpen] = useState(false);
+  const [referralOpen, setReferralOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const email = profile?.email || user?.email || '';
   const fullName = profile?.display_name || '';
@@ -130,6 +137,29 @@ export function UserMenu() {
       trailing: here('/account') ? hereMark : undefined,
       onSelect: () => navigateTo('/account')
     },
+    ...(referralUi
+      ? [
+          {
+            id: 'billing',
+            label: t('billingPlan'),
+            icon: icon(CreditCard),
+            trailing: here('/billing') ? hereMark : undefined,
+            onSelect: () => navigateTo('/billing')
+          } satisfies MenuEntry
+        ]
+      : []),
+    ...(referralUi
+      ? [
+          {
+            // «Приведи друга · 15 %» (093): the rules window, the same one the pricing page opens.
+            id: 'referral',
+            label: t('referralBannerTitle'),
+            icon: icon(Gift),
+            trailing: language === 'uk' ? `${REFERRAL.percent} %` : `${REFERRAL.percent}%`,
+            onSelect: () => setReferralOpen(true)
+          }
+        ]
+      : []),
     'separator',
     ...(appUpdates
       ? [
@@ -141,12 +171,37 @@ export function UserMenu() {
           } satisfies MenuEntry
         ]
       : []),
+    ...(behaviourFlag('whatsNew')
+      ? [
+          {
+            id: 'whats-new',
+            // Two words not worth a line in the locale files every reader downloads first.
+            label: language === 'uk' ? 'Що нового' : 'What’s new',
+            icon: icon(Sparkles),
+            onSelect: () => openWhatsNew('menu', trigger.current)
+          } satisfies MenuEntry
+        ]
+      : []),
     {
       id: 'support',
       label: t('technicalSupport'),
       icon: icon(LifeBuoy),
       onSelect: openTechnicalSupport
     },
+    /* 094 — the atlas of the product's places, one entry; its code arrives on the press. */
+    ...(KNOWLEDGE_UI_ENABLED
+      ? [
+          {
+            id: 'knowledge',
+            label: t('knowledgeAtlas'),
+            icon: icon(BookOpen),
+            onSelect: () =>
+              void import('../knowledge/KnowledgeRoot').then(root =>
+                root.openKnowledgeAtlas({ source: 'menu' })
+              )
+          } satisfies MenuEntry
+        ]
+      : []),
     ...(isAdmin
       ? [
           {
@@ -158,26 +213,35 @@ export function UserMenu() {
           } satisfies MenuEntry
         ]
       : []),
-    /* On a phone, the two the bar had to let go of (070, T077). Each row says what pressing it
-       does — the other theme, the other language, named in that language. */
-    ...(narrow
-      ? ([
-          'separator',
+    /* Language lives here, not in the bar (092, W4): one row, naming the value
+       it has now; pressing it switches to the other. The bar keeps cells, limit, connection and
+       this menu.
+       The holiday decorations' switch sits here in a season only (the same hook as /account, so
+       one event). NEIGHBOURS: «Атлас» lands in this group later (its own wave). Keep it together. */
+    'separator',
+    {
+      id: 'language',
+      label: t('language'),
+      icon: icon(Languages),
+      trailing: language === 'uk' ? 'Українська' : 'English',
+      ariaLabel: `${t('language')}: ${language === 'uk' ? 'Українська' : 'English'}`,
+      onSelect: () => setLanguage(language === 'uk' ? 'en' : 'uk')
+    },
+    ...(holiday.holiday
+      ? [
+          // Its own section: a ticked row turns the section it stands in into checkboxes, and
+          // language is a command.
+          'separator' as const,
           {
-            id: 'theme',
-            label: theme === 'dark' ? t('themeToLight') : t('themeToDark'),
-            icon: icon(theme === 'dark' ? Sun : Moon),
-            onSelect: () => toggleTheme()
-          },
-          {
-            id: 'language',
-            label: language === 'uk' ? 'English' : 'Українська',
-            icon: icon(Languages),
-            trailing: language === 'uk' ? 'EN' : 'UA',
-            ariaLabel: `${t('language')}: ${language === 'uk' ? 'English' : 'Українська'}`,
-            onSelect: () => setLanguage(language === 'uk' ? 'en' : 'uk')
-          }
-        ] satisfies MenuEntry[])
+            id: 'holiday',
+            label: t('accountHolidayDecorations'),
+            icon: icon(Snowflake),
+            checked: holiday.enabled,
+            toggle: true,
+            keepOpen: true,
+            onSelect: () => holiday.setEnabled(!holiday.enabled)
+          } satisfies MenuEntry
+        ]
       : []),
     'separator',
     {
@@ -192,34 +256,36 @@ export function UserMenu() {
 
   return (
     <div className="user-menu">
-      <Button
+      <StatusPill
         ref={trigger}
-        variant="ghost"
-        size="sm"
         className="user-menu-trigger"
-        aria-label={t('userMenu')}
+        label={t('userMenu')}
         aria-haspopup="menu"
         aria-expanded={open}
-        leading={
-          <UserAvatar
-            url={profile?.avatar_url}
-            name={fullName}
-            email={email}
-            alt={t('avatarAlt')}
-            size="small"
-          />
-        }
+        folds="lg"
+        mark={{
+          id: 'avatar',
+          node: (
+            <UserAvatar
+              url={profile?.avatar_url}
+              name={fullName}
+              email={email}
+              alt={t('avatarAlt')}
+              size="small"
+            />
+          )
+        }}
         trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         onClick={() => setOpen(true)}
       >
         {shortName}
-      </Button>
+      </StatusPill>
       <DropdownMenu
         open={open}
         onClose={() => setOpen(false)}
         anchor={trigger}
         placement="bottom-end"
-        minWidth={264}
+        minWidth={296}
         label={t('userMenu')}
         className="user-menu-panel"
         items={items}
@@ -229,6 +295,9 @@ export function UserMenu() {
           onClose={() => setTechnicalSupportOpen(false)}
           returnFocus={trigger.current}
         />
+      )}
+      {referralOpen && (
+        <LazyReferralInfoDialog cells={cells} onClose={() => setReferralOpen(false)} />
       )}
     </div>
   );

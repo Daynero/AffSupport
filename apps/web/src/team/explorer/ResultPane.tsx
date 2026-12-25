@@ -11,6 +11,7 @@ import type { CatalogOpeners } from '../catalog/TeamCatalog';
 import { VideoTextActions } from '../library/VideoTextActions';
 import { MaterialDetailCard } from '../materials/MaterialDetailCard';
 import { resultKind } from './ResultList';
+import { PaneCard } from './PaneCard';
 import { PaneClose } from './PreviewPane';
 
 /**
@@ -60,7 +61,7 @@ export function ResultPane({
   ].filter((fact): fact is string => fact !== null);
 
   return (
-    <aside className="team-explorer-pane" aria-label={t('teamExplorerPaneLabel')}>
+    <PaneCard>
       <PaneClose onClose={onClose} />
       <MaterialDetailCard
         key={material.id}
@@ -113,6 +114,6 @@ export function ResultPane({
           />
         </div>
       )}
-    </aside>
+    </PaneCard>
   );
 }

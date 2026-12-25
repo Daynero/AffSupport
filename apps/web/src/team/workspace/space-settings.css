@@ -11,18 +11,15 @@
   background: var(--color-neutral-surface-subtle);
 }
 .team-space-settings .settings-section .ui-card-title,
-.team-space-settings .settings-section-heading h2,
 .team-space-settings .team-panel h2 {
   font-size: var(--text-title);
   font-weight: var(--weight-label);
   margin: 0;
 }
-.team-space-settings .settings-section .ui-card-heading,
-.team-space-settings .settings-section-heading {
+.team-space-settings .settings-section .ui-card-heading {
   flex-wrap: wrap;
 }
 .team-space-settings .settings-section .ui-card-description,
-.team-space-settings .settings-section-note,
 .team-space-settings .settings-section p,
 .team-space-settings .team-panel > p {
   margin: 0;
@@ -31,12 +28,8 @@
   line-height: 1.5;
 }
 .team-space-settings .settings-section .ui-card-description,
-.team-space-settings .settings-section-note,
 .team-space-settings .settings-section p:not([role='alert']) {
   color: var(--color-text-muted);
-}
-.team-space-settings .settings-section-note:empty {
-  display: none;
 }
 .team-space-settings .field-label,
 .team-space-settings .team-task-labels-name > span {
@@ -74,11 +67,6 @@
 }
 .team-space-settings .settings-section > .ui-button {
   justify-self: start;
-}
-.team-space-settings .team-restitch-prepare {
-  gap: var(--space-4);
-  padding-top: var(--space-5);
-  margin-top: var(--space-2);
 }
 .team-space-settings .team-restitch-defaults p.team-inline-note {
   border: 0;
@@ -246,14 +234,6 @@
   color: var(--color-error-text);
 }
 
-/* This sheet is unlayered, so its "every panel paragraph in body type" also
-   reaches the members page, which wears the same class; the invitation's beta
-   note there is a caption (070, T051). */
-.team-space-settings.team-members-section .team-invite-form p.team-member-scope {
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-}
-
 /* Re-stitching as a strip of the finished video (071): the strip and its sum, the panel of the
    picked clip, then how the picture fits the frame. */
 .team-space-settings .team-restitch-stage {
@@ -321,13 +301,6 @@
 }
 .team-space-settings .team-restitch-length {
   justify-items: start;
-}
-.team-space-settings .team-restitch-hint,
-.team-space-settings .team-restitch-defaults p.team-restitch-hint {
-  max-width: 70ch;
-  margin: 0;
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
 }
 
 /* A slot's pictures: tiles that show their face, a folder with its count, × in the corner. */
@@ -576,4 +549,58 @@
   .team-space-settings .team-restitch-boost {
     padding: var(--space-4);
   }
+}
+
+/* Whose settings these are (092, W4): the space's square tile and its name, nothing more. */
+.team-space-settings-owner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-block: var(--space-2);
+}
+.team-space-settings-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height-lg);
+  height: var(--control-height-lg);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+.team-space-settings-owner-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-title);
+  font-weight: var(--weight-label);
+}
+
+/* The tab strip and the way out to «My settings» are one row (092): the strip takes what is
+   left and scrolls, the link keeps its width. */
+.team-space-settings-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.team-space-settings-nav .team-settings-tabs {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.team-space-settings-nav .ui-separator--vertical {
+  align-self: stretch;
+  flex: none;
+}
+
+.team-space-settings-account {
+  flex: none;
+  white-space: nowrap;
 }

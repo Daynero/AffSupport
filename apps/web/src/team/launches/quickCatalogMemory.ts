@@ -1,5 +1,9 @@
 import type { LaunchDraft } from '@video-compressor/shared';
 import type { RestitchDurationValue } from '../../components/ui/index';
+import {
+  parseRememberedUpdate,
+  type RememberedUpdate
+} from '../product-catalog/catalogUpdateRules';
 
 /**
  * What the person set for a batch themselves: a buyer makes the same batch many times a day,
@@ -12,8 +16,12 @@ import type { RestitchDurationValue } from '../../components/ui/index';
 export interface QuickCatalogSettings {
   productCount?: number;
   restitch?: boolean;
+  /** What follows the video once re-stitch is on; chosen, so 'image' is kept as well (086). */
+  tail?: 'image' | 'video';
   variationCount?: number;
   duration?: RestitchDurationValue;
+  /** 091: the update choice, only the answers the person gave (an older note has none). */
+  update?: RememberedUpdate;
 }
 
 const keyOf = (teamId: string, actorId: string) =>
@@ -26,7 +34,9 @@ const markOf = (defaults: LaunchDraft['catalog']) =>
     defaults?.videoVariationCount ?? null,
     defaults?.finalDurationMode ?? null,
     defaults?.customFinalDurationSeconds ?? null,
-    defaults?.finalDurationRangeSeconds ?? null
+    defaults?.finalDurationRangeSeconds ?? null,
+    // Appended only when set, so every mark written before 086 still matches.
+    ...(defaults?.restitchTail ? [defaults.restitchTail] : [])
   ]);
 
 const positive = (value: unknown): value is number =>
@@ -44,9 +54,13 @@ export function readQuickCatalogSettings(
     return {
       ...(positive(stored.productCount) ? { productCount: stored.productCount } : {}),
       ...(typeof stored.restitch === 'boolean' ? { restitch: stored.restitch } : {}),
+      ...(stored.tail === 'image' || stored.tail === 'video' ? { tail: stored.tail } : {}),
       ...(positive(stored.variationCount) ? { variationCount: stored.variationCount } : {}),
       ...(typeof stored.duration?.finalDurationMode === 'string'
         ? { duration: stored.duration }
+        : {}),
+      ...(Object.keys(parseRememberedUpdate(stored.update)).length
+        ? { update: parseRememberedUpdate(stored.update) }
         : {})
     };
   } catch {

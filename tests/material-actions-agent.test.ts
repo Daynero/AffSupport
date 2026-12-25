@@ -85,6 +85,9 @@ describe('what Soty on a computer does', () => {
         'process',
         'processInside',
         'regeneratePreview',
+        // «Replace inserts» reads the video with Soty (088); so does «Auto inserts» (087).
+        'reinsert',
+        'studioInserts',
         'transcribe'
       ].sort()
     );
@@ -100,6 +103,7 @@ describe('what Soty on a computer does', () => {
       'detail',
       'copyLink',
       'share',
+      'closeLink',
       'rename',
       'move',
       'trash',

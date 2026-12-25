@@ -772,3 +772,145 @@ export function concatListContents(
     })
     .join('\n')}\n`;
 }
+
+/*
+ * A tail made from a video (086).
+ *
+ * The recipe is the screen's own — H.264 at the body's size, rate, pixel format and timescale —
+ * with the one change a moving picture needs: a rate cap instead of a held picture's quality
+ * ask. 280 kbit/s keeps fifty minutes near 105 MB even for a moving picture (measured 16.12:
+ * a 300 kbit/s cap gave 302 kbit/s, 113 MB for fifty minutes, over the ~110 MB a tail may cost
+ * a space). The constants live here, in one place, because the cache key and the arguments must
+ * never disagree about them.
+ */
+export const TAIL_VIDEO_CRF = 32;
+export const TAIL_VIDEO_MAXRATE_KBPS = 280;
+export const TAIL_VIDEO_BUFSIZE_KBPS = 560;
+/**
+ * Bumped whenever the arguments below change what a fitted file contains. 4 (19.12): a High body's
+ * fit is made to its copy shape — High or High 10, x264's own level, the shape's timescale — so it
+ * and a ready copy of the shared pool are the same file. A ready copy names this number in its
+ * shape; a copy of another recipe is never taken.
+ */
+export const TAIL_FIT_VERSION = 4;
+/** A fitted file covers whole chunks of this many seconds, so 41 and 44 minutes share one. */
+export const TAIL_COVER_CHUNK_SECONDS = 300;
+
+/** The shape of the body a tail has to match. */
+export interface TailVideoTarget {
+  width: number;
+  height: number;
+  frameRate: number;
+  pixelFormat: string;
+  colorRange: 'tv' | 'pc' | 'unknown';
+  videoTimescale: number;
+  profile?: string | null;
+  level?: number | null;
+}
+
+/** 29.97 is 30000/1001, and `fps=29.97` would drift by a frame in about 33 minutes. */
+export function exactFrameRate(rate: number): string {
+  const ntsc = (rate * 1001) / 1000;
+  if (Math.abs(ntsc - Math.round(ntsc)) < 0.002 && Math.round(ntsc) !== rate)
+    return `${Math.round(ntsc) * 1000}/1001`;
+  return decimal(rate, 9);
+}
+
+export interface TailVideoFitOptions {
+  /** A path or the reader's local URL. */
+  input: string;
+  output: string;
+  target: TailVideoTarget;
+  fitMode: ImageFitMode;
+  coverSeconds: number;
+  threads?: number | null;
+}
+
+/** The video, read for `coverSeconds` and encoded once to the body's shape, without sound. */
+export function buildTailVideoFitArgs(options: TailVideoFitOptions): string[] {
+  const { target } = options;
+  if (!(options.coverSeconds > 0) || !(target.frameRate > 0))
+    throw new StitchArgumentError('TAIL_VIDEO_COVER_INVALID');
+  const fit = imageAdaptationFilter(target.width, target.height, options.fitMode).replace(
+    'flags=lanczos',
+    'flags=lanczos:out_range=tv'
+  );
+  const pixelFormat = target.pixelFormat || 'yuv420p';
+  return [
+    ...BASE,
+    ...threadArgs(options.threads ?? null),
+    '-t',
+    decimal(options.coverSeconds, 3),
+    '-i',
+    options.input,
+    '-map',
+    '0:v:0',
+    '-an',
+    '-sn',
+    '-dn',
+    '-vf',
+    [fit, `fps=${exactFrameRate(target.frameRate)}`, `format=${pixelFormat}`, 'setsar=1'].join(','),
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    String(TAIL_VIDEO_CRF),
+    '-maxrate',
+    `${TAIL_VIDEO_MAXRATE_KBPS}k`,
+    '-bufsize',
+    `${TAIL_VIDEO_BUFSIZE_KBPS}k`,
+    '-pix_fmt',
+    pixelFormat,
+    ...h264ProfileArgs(target.profile ?? null),
+    ...(target.level ? ['-level:v', String(target.level)] : []),
+    '-color_range',
+    'tv',
+    // No B-frames: cutting the end by stream copy is then exact to the frame.
+    '-bf',
+    '0',
+    '-g',
+    String(Math.max(1, Math.round(target.frameRate * 2))),
+    // A scene cut closer to the last keyframe than x264's default minimum interval is coded as a
+    // plain I frame, which the mp4 still lists as a sync sample. Joined behind the body, a player
+    // or a transcoder that seeks to one decodes garbage (6 seeks in 60, measured 19.12). With a
+    // minimum of one frame every sync sample is an IDR frame.
+    '-keyint_min',
+    '1',
+    '-video_track_timescale',
+    String(target.videoTimescale),
+    '-movflags',
+    '+faststart',
+    options.output
+  ];
+}
+
+export interface TailVideoCutOptions {
+  /** A fitted file, or an FFconcat list of it repeated when `loop` is set. */
+  input: string;
+  loop: boolean;
+  output: string;
+  frames: number;
+  videoTimescale: number;
+}
+
+/** Exactly `frames` pictures of a fitted file, by stream copy. */
+export function buildTailVideoCutArgs(options: TailVideoCutOptions): string[] {
+  if (!(options.frames >= 1)) throw new StitchArgumentError('TAIL_VIDEO_FRAMES_INVALID');
+  return [
+    ...BASE,
+    ...(options.loop ? ['-f', 'concat', '-safe', '0'] : []),
+    '-i',
+    options.input,
+    '-map',
+    '0:v:0',
+    '-an',
+    '-c:v',
+    'copy',
+    '-frames:v',
+    String(Math.trunc(options.frames)),
+    '-video_track_timescale',
+    String(options.videoTimescale),
+    options.output
+  ];
+}

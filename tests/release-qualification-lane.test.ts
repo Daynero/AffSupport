@@ -144,10 +144,10 @@ describe('the qualification beside a release', () => {
         sourceSha: SHA
       })
     ).toEqual({
-      root: `/work/soty-qualification/${SHA}`,
-      stateFile: `/work/soty-qualification/${SHA}/state.json`,
-      packages: `/work/soty-qualification/${SHA}/packages`,
-      recordDir: '/runner/native-update-qualification'
+      root: join('/work/soty-qualification', SHA),
+      stateFile: join('/work/soty-qualification', SHA, 'state.json'),
+      packages: join('/work/soty-qualification', SHA, 'packages'),
+      recordDir: join('/runner/native-update-qualification')
     });
   });
 

@@ -3,9 +3,32 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The suite's setup hides the holiday season from every test; this file switches it by hand.
+const season = vi.hoisted(() => ({ on: null as 'winter' | null }));
+vi.mock('../apps/web/src/lib/holiday-gate', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/lib/holiday-gate')>()),
+  holidayOn: () => season.on,
+  useActiveHoliday: () => season.on
+}));
+
+// The referral surfaces follow the payment switch on the server; each case picks its state.
+const referral = vi.hoisted(() => ({ on: true }));
+vi.mock('../apps/web/src/lib/referral-flag', () => ({
+  referralUiEnabled: () => referral.on,
+  useReferralUi: () => referral.on
+}));
+
+// The atlas and the guides are off in the product (no videos yet).
+const guides = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
+  get KNOWLEDGE_UI_ENABLED() {
+    return guides.on;
+  }
+}));
+
 vi.mock('../apps/web/src/auth/AuthContext.js', () => ({
   useAuth: () => ({
-    user: { email: 'owner@example.test' },
+    user: { id: 'person-1', email: 'owner@example.test' },
     profile: {
       display_name: 'Owner',
       email: 'owner@example.test',
@@ -25,6 +48,7 @@ import { UserMenu } from '../apps/web/src/components/UserMenu';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { OPEN_NATIVE_APP_UPDATE } from '../apps/web/src/updates/openNativeAppUpdate';
 import { fakeAgentValue } from './support/fake-agent';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 beforeEach(() => {
   localStorage.clear();
@@ -34,10 +58,27 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  referral.on = true;
+  guides.on = false;
   vi.restoreAllMocks();
 });
 
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
+
 describe('user menu', () => {
+  it('has no atlas entry while the guides are hidden, and has it once they are on', () => {
+    render(<UserMenu />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    expect(screen.queryByRole('menuitem', { name: 'Atlas' })).toBeNull();
+    cleanup();
+
+    guides.on = true;
+    render(<UserMenu />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    expect(screen.getByRole('menuitem', { name: 'Atlas' })).toBeTruthy();
+  });
+
   it('keeps Team Workspace reachable from every authenticated page', () => {
     render(<UserMenu />);
 
@@ -57,6 +98,29 @@ describe('user menu', () => {
     expect(screen.getByRole('heading', { name: 'Technical support' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Your message' })).toBeTruthy();
     expect(screen.queryByText('Donate to development')).toBeNull();
+  });
+
+  it('offers «Bring a friend» with its share and opens the rules window (093)', async () => {
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    const item = screen.getByRole('menuitem', { name: /Bring a friend/ });
+    expect(item.textContent).toContain('15%');
+    fireEvent.click(item);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
+    expect(dialog.textContent).toContain('15%');
+  });
+
+  it('has no «Bring a friend» row while the referral program is switched off', () => {
+    referral.on = false;
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+
+    expect(screen.queryByRole('menuitem', { name: /Bring a friend/ })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Spaces' })).toBeTruthy();
   });
 
   it('reopens Soty updates from the menu, even after an update was cancelled', () => {
@@ -85,37 +149,49 @@ describe('user menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Soty updates' })).toBeNull();
   });
 
-  /** A phone (070, T077): the bar keeps the mark, the state and this button; theme and language
-      come in here. */
-  function asPhone(phone: boolean) {
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: phone && query === '(max-width: 640px)',
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {}
-    }));
-  }
-
-  it('keeps theme and language in the bar on a wider screen, not in the menu', () => {
-    asPhone(false);
+  it('has no theme row, only the language one saying its value now (dark only)', () => {
     render(<UserMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
-    expect(screen.queryByRole('menuitem', { name: /light mode|dark mode/u })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: /Language/u })).toBeNull();
-    vi.unstubAllGlobals();
+    expect(screen.queryByRole('menuitem', { name: /^Theme/u })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Language: English' })).toBeTruthy();
   });
 
-  it('offers the other theme and the other language on a phone, each named for what it does', () => {
-    asPhone(true);
-    document.documentElement.dataset.theme = 'dark';
+  it('switches the language from its row and writes no theme', () => {
+    localStorage.setItem('theme', 'light');
     render(<UserMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Switch to light mode' }));
-    expect(localStorage.getItem('theme')).toBe('light');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Language: Українська' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Language: English' }));
     expect(localStorage.getItem('language')).toBe('uk');
-    vi.unstubAllGlobals();
+    expect(localStorage.getItem('theme')).toBe('light');
+  });
+
+  it('offers the holiday switch in a season only, and one event per press (092, W5)', async () => {
+    const { analytics } = await import('../apps/web/src/analytics/service');
+    try {
+      season.on = null;
+      const off = render(<UserMenu />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+      expect(screen.queryByRole('menuitemcheckbox', { name: 'Holiday decorations' })).toBeNull();
+      off.unmount();
+
+      season.on = 'winter';
+      vi.mocked(analytics.track).mockClear();
+      render(<UserMenu />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+      const row = screen.getByRole('menuitemcheckbox', { name: 'Holiday decorations' });
+      expect(row.getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(row);
+      expect(localStorage.getItem('holiday-decorations')).toBe('off');
+      expect(
+        vi.mocked(analytics.track).mock.calls.filter(c => c[0] === 'setting_changed')
+      ).toHaveLength(1);
+      expect(
+        screen
+          .getByRole('menuitemcheckbox', { name: 'Holiday decorations' })
+          .getAttribute('aria-checked')
+      ).toBe('false');
+    } finally {
+      season.on = null;
+    }
   });
 });

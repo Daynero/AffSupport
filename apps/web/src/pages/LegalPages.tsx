@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
 import { LanguageSwitch } from '../components/LanguageSwitch';
-import { ThemeToggle } from '../components/ThemeToggle';
 import { SotyLogo } from '../components/SotyLogo';
 import { useI18n } from '../i18n';
-import { privacy, terms } from './legal-content';
+import { dataDeletion, privacy, terms } from './legal-content';
 import { internalLink } from '../lib/navigation';
 import { supportEmail } from '../lib/support';
 
@@ -15,10 +14,20 @@ export function TermsPage() {
   return <LegalPage kind="terms" />;
 }
 
-function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
+export function DataDeletionPage() {
+  return <LegalPage kind="dataDeletion" />;
+}
+
+const PAGES = {
+  privacy: { title: 'privacyTitle', sections: privacy },
+  terms: { title: 'termsTitle', sections: terms },
+  dataDeletion: { title: 'dataDeletionTitle', sections: dataDeletion }
+} as const;
+
+function LegalPage({ kind }: { kind: keyof typeof PAGES }) {
   const { language, t } = useI18n();
-  const title = t(kind === 'privacy' ? 'privacyTitle' : 'termsTitle');
-  const sections = (kind === 'privacy' ? privacy : terms)[language];
+  const title = t(PAGES[kind].title);
+  const sections = PAGES[kind].sections[language];
 
   useEffect(() => {
     document.title = `${title} — Soty`;
@@ -38,7 +47,6 @@ function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
           <SotyLogo name="Soty" />
         </a>
         <div className="topbar-cluster">
-          <ThemeToggle />
           <LanguageSwitch />
         </div>
       </header>
@@ -73,6 +81,9 @@ function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
           </a>
           <a href="/terms" onClick={event => internalLink(event, '/terms')}>
             {t('termsLink')}
+          </a>
+          <a href="/data-deletion" onClick={event => internalLink(event, '/data-deletion')}>
+            {t('dataDeletionTitle')}
           </a>
           <a href="/" onClick={event => internalLink(event, '/')}>
             {t('backToSoty')}

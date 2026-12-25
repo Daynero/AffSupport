@@ -1,14 +1,141 @@
 import { teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
+import { quietImport } from '../../lib/quiet-import';
+import type { KeptOriginal } from './originalsPlace';
 import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
-import type { AgentQueue, AgentQueueItem } from './useAgentQueue';
+import type { CutOffRun } from '../processing/interrupted-run';
+import type { AgentQueue } from './useAgentQueue';
 
 /**
  * The agent queue's pure parts: where a file stands, the closing toast's words, the progress
  * bar's arithmetic, and the hand-off of a result to its task. Split out of `useAgentQueue.ts`
  * (the explorer keeps each file under 800 lines); that module re-exports every name here.
  */
+
+export type AgentQueueItem = {
+  id: string;
+  name: string;
+  folderId: string | null;
+  /**
+   * `restitch` is the space's re-stitch run with `unstitch`: the trim a drop asks about (070),
+   * with `versionOf` on storage backends that support versions.
+   */
+  tool: 'transcription' | 'compressor' | 'restitch' | 'download';
+  outputName: string;
+  /** Overwrite-the-original: upload as a new version of this material. */
+  versionOf?: string;
+  /**
+   * 013 (B5): compress on the agent and save to a folder on this computer — no team
+   * operation, nothing written to the space. `folder` null asks the app's picker once; the
+   * rest of the batch follows the answer.
+   */
+  local?: { embed: boolean; suffix: string; folder?: string | null };
+  /**
+   * 073: a plain download from the selection — the agent saves the file into
+   * The first job opens the destination picker; later jobs keep that batch's chosen directory.
+   */
+  deliver?: {
+    batch: { destination: string | null };
+    folders?: string[];
+    metadata: 'clean' | 'original';
+  };
+  /**
+   * The task this run was started from (024, FR-078). What it writes is put on
+   * that task when it finishes, so a performer never has to go and find the
+   * transcript they just asked for.
+   */
+  attachTo?: { taskId: string };
+  /**
+   * 012 (T007): a re-transcribe. Skips the reuse of another video's identical transcript,
+   * because the person asked for a new one.
+   */
+  fresh?: boolean;
+  /**
+   * Overwrite where the storage keeps no versions (an R2 space): once the result is in, this
+   * original goes to the trash, where it can be restored, and the result takes its name.
+   */
+  replaces?: string;
+  /** Soty's end cut this file off once: the queue is doing it a second, last time. */
+  repeats?: CutOffRun | null;
+  options?: Record<string, unknown>;
+};
+
+/**
+ * Was this the person stopping the work, rather than the work going wrong?
+ *
+ * The agent answers a cancelled run with the same shape as a failed one — a machine code on a
+ * rejected promise — so the only thing separating "I pressed stop" from "it broke" is which
+ * code it is.
+ */
+export function deliberateStop(cause: unknown): boolean {
+  const code = cause instanceof Error ? cause.message : String(cause);
+  return code === 'PROCESS_CANCELED' || code === 'DOWNLOAD_CANCELED' || code === 'PREVIEW_CANCELED';
+}
+
+/**
+ * How long a delivered download may stay silent before it counts as lost. The app answers one
+ * request when the file is saved and reports progress as it goes — but first it asks where to
+ * save, in a window of its own, and says nothing while it waits. A person choosing a folder is
+ * silent too, so the limit is minutes, not seconds: long enough to pick a folder without being
+ * cut off, short enough that a window nobody sees does not keep the file "in progress" for good.
+ */
+export const DOWNLOAD_STALL_MS = 5 * 60_000;
+
+/**
+ * Rejects with `DOWNLOAD_STALLED` once `lastSignal` has not moved for `ms`. Race it against the
+ * request; call `stop` when the request settles. `lastSignal` is a clock reading the caller
+ * refreshes whenever the app says anything about the run. A hidden tab hears nothing of a file that
+ * is coming along well, so the app is asked (`working`) before it is given up on; when it cannot
+ * be asked, a minute more.
+ */
+export function watchStall(
+  lastSignal: { current: number },
+  ms: number = DOWNLOAD_STALL_MS,
+  tick: number = 1000,
+  working: () => Promise<boolean> = async () => false
+): { stalled: Promise<never>; stop: () => void } {
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let asking = false;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setInterval(() => {
+      const heard = lastSignal.current;
+      if (asking || Date.now() - heard < ms) return;
+      asking = true;
+      void working()
+        .catch(() => (Date.now() - heard < ms + 60_000 ? null : false))
+        .then(answer => {
+          asking = false;
+          if (answer) lastSignal.current = Date.now();
+          if (answer !== false || lastSignal.current !== heard) return;
+          if (timer) clearInterval(timer);
+          reject(new Error('DOWNLOAD_STALLED'));
+        });
+    }, tick);
+  });
+  // The caller may stop the watch without ever racing it to the end.
+  stalled.catch(() => undefined);
+  return {
+    stalled,
+    stop: () => {
+      if (timer) clearInterval(timer);
+    }
+  };
+}
+
+/**
+ * The file in hand waits for a Soty that is away as the files behind it do, while the page is
+ * still in the space. The silence is not the picker's, so the watch above starts over.
+ */
+export function waitsForSoty(
+  here: { current: boolean },
+  lastSignal: { current: number }
+): () => boolean {
+  return () => {
+    lastSignal.current = Date.now();
+    return here.current;
+  };
+}
 
 /** Where one file stands in the queue for one tool: running, waiting (1 = next), or not in it. */
 export type AgentQueueFileState =
@@ -106,4 +233,26 @@ export async function attachResultToTask({
       }
     }
   });
+}
+
+/**
+ * What became of the original once the run made its result: the words to say when it stayed as it
+ * was and the result lies beside it, or null. `replaces` puts the result in its place (a space
+ * with no versions); a video a live catalog needs is not overwritten either way — the space kept a
+ * compression beside it as a copy (20261231400000).
+ */
+export async function settleOriginal(
+  teamId: string,
+  item: AgentQueueItem,
+  materialId: string | null | undefined
+): Promise<KeptOriginal | 'teamCompressKeptBesideCatalog' | null> {
+  if (!materialId) return null;
+  const { replaces, name, versionOf } = item;
+  if (replaces)
+    return quietImport(() => import('./originalsPlace')).then(
+      place => place.takeOriginalsPlace(teamId, replaces, materialId, name),
+      // Without the code that asks about catalogs the original is not touched.
+      () => 'teamUnstitchKeptUnchecked'
+    );
+  return versionOf && materialId !== versionOf ? 'teamCompressKeptBesideCatalog' : null;
 }

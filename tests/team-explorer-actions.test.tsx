@@ -98,6 +98,8 @@ describe('a video’s card', () => {
     renderShell([video(1)]);
     await screen.findByText('clip-1.mp4');
     fireEvent.click(document.querySelector('.team-explorer-row')!);
+    // A click chooses; the card is behind the toolbar's Details (090, FR-021).
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const card = await screen.findByRole('complementary', { name: 'Selected item' });
     await waitFor(() => expect(card.textContent).toContain('clip-1.mp4'));
 
@@ -108,14 +110,17 @@ describe('a video’s card', () => {
     // names, as the row above it and the task beside it (024). "The original"
     // and "the re-stitched copy" were two names for downloads that the row
     // called something else.
-    for (const name of ['Download', 'Download re-stitched', 'Share', 'Move to trash']) {
+    for (const name of ['Download', 'Share', 'Delete']) {
       expect(screen.getByRole('menuitem', { name })).toBeTruthy();
     }
+    // The three downloads fold into one row: the re-stitched copy is one level down (090).
+    await user.click(screen.getByRole('menuitem', { name: 'Download' }));
+    expect(await screen.findByRole('menuitem', { name: 'Re-stitched' })).toBeTruthy();
   });
 });
 
 describe('a folder’s actions', () => {
-  it('offers Move to trash', async () => {
+  it('offers Delete', async () => {
     renderShell([
       {
         ...video(1),
@@ -127,10 +132,12 @@ describe('a folder’s actions', () => {
       }
     ]);
     await screen.findByText('Campaign');
-    fireEvent.click(document.querySelector('.team-explorer-row')!);
+    // A press on a folder goes into it; it is chosen with its box (090, FR-020).
+    fireEvent.click(document.querySelector('.team-explorer-row input[type="checkbox"]')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const card = await screen.findByRole('complementary', { name: 'Selected item' });
     await userEvent.setup().click(within(card).getByRole('button', { name: /^Actions for/ }));
-    expect(screen.getByRole('menuitem', { name: 'Move to trash' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
   });
 });
 
@@ -144,7 +151,7 @@ describe('the selection bar', () => {
 
     const bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
     const named = (name: string) => within(bar).queryAllByRole('button', { name }).length > 0;
-    expect(named('Move to trash')).toBe(true);
+    expect(named('Delete')).toBe(true);
     // The count is on the button now, so the label is not a fixed string: the
     // press that clears a selection says how much it is about to clear.
     expect(named('Clear selection (2)')).toBe(true);
@@ -155,13 +162,12 @@ describe('the selection bar', () => {
      * takes them away, and only where the bar genuinely runs out of room.
      */
     expect(bar.textContent).toContain('Selected: 2');
-    expect(bar.textContent).toContain('Move to trash');
+    expect(bar.textContent).toContain('Delete');
 
-    // Three acts in words; the ones a selection needs less often wait under
-    // "…" (Linear, Airtable) instead of scrolling off the bar's edge.
+    // «Download ▾» folds the three downloads; the re-stitched copy is one level down (090).
     const user = userEvent.setup();
-    await user.click(within(bar).getByRole('button', { name: 'More' }));
-    expect(await screen.findByRole('menuitem', { name: 'Download re-stitched' })).toBeTruthy();
+    await user.click(within(bar).getByRole('button', { name: 'Download' }));
+    expect(await screen.findByRole('menuitem', { name: 'Re-stitched' })).toBeTruthy();
   });
 });
 

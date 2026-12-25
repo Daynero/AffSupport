@@ -1,6 +1,6 @@
 import { TeamApiError } from '../../api/team';
 import type { ReactNode } from 'react';
-import { Check, LoaderCircle, RefreshCw, Square } from 'lucide-react';
+import { RefreshCw, RotateCcw, Settings, Square } from 'lucide-react';
 import type {
   CatalogUpdateSchedule,
   TeamAnalyticsStorage,
@@ -10,11 +10,9 @@ import type { CatalogRegistryRow, CatalogUpdaterInterval } from '../../api/team'
 import { Alert, Button, Checkbox, IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { teamErrorMessageFor } from '../errors';
-import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
-import { CatalogBackgroundStalledNote } from './CatalogBackgroundStalledNote';
+import { CatalogFixButton } from '../catalogFixActions';
+import { CatalogVideoWaitingNote } from './CatalogVideoWaitingNote';
 import {
-  catalogComputerSilent,
   catalogDriveStanding,
   catalogRowActivity,
   catalogSettingsLock,
@@ -23,20 +21,27 @@ import {
 } from './catalogRowActivity';
 import { CatalogIconControls } from './CatalogIconControls';
 import { CatalogIdentity } from './CatalogIdentity';
-import { CatalogProgressRow, catalogRestitchCount } from './CatalogProgressRow';
+import { CatalogProgressRow } from './CatalogProgressRow';
+import type { CatalogUiSource } from './analytics';
+import { CatalogCopyAddressButton } from './CatalogCopyAddressButton';
+import { CatalogRowWordCell, catalogWordKey } from './CatalogRowWordCell';
+import { catalogRowWord } from './catalogRowWord';
 import { CatalogRowPublicationNote } from './CatalogRowPublicationNote';
-import { CatalogRowStage } from './CatalogRowStage';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
-import {
-  catalogNameParts,
-  lastSuccess,
-  needsVideo,
-  videoKept,
-  videoWaitsForComputer
-} from './catalogRowState';
+import { catalogNameParts } from './catalogRowState';
 import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
+import { CatalogSaveIndicator } from './CatalogSaveIndicator';
+import { CatalogSaveProblem } from './CatalogSaveProblem';
 import { UpdaterRowActions } from './UpdaterRowActions';
 import type { CatalogField, useCatalogInlineChanges, Value } from './useCatalogInlineChanges';
+import type { CatalogReinsertBlocker } from '../../api/space-storage';
+import {
+  REINSERT_BLOCKER_WORDS,
+  REINSERT_ROW_WORDS,
+  type CatalogPreviousVideo,
+  type CatalogReinsertModel,
+  type ReinsertRowState
+} from './reinsert/useCatalogReinsert';
 
 /** What every row of the manager shares, built once per render of the list (070, T056). */
 export interface CatalogRowContext {
@@ -48,11 +53,22 @@ export interface CatalogRowContext {
   clockOffsetMs: number;
   editorPending: boolean;
   busyIds: ReadonlySet<string>;
+  /** Rows just asked to update, before the server has answered (091): they read «У черзі». */
+  queuedIds: ReadonlySet<string>;
+  /** Rows whose change of content is waiting or being written (091, wave 5): they read «Змінюється». */
+  changingIds?: ReadonlySet<string>;
+  /** «Change content» (091, wave 5), where this person may use it: R2 space, edit and run rights. */
+  content?: {
+    offers: (row: CatalogRegistryRow) => boolean;
+    open: (rows: readonly CatalogRegistryRow[], source: 'menu' | 'selection' | 'card') => void;
+  };
   inline: ReturnType<typeof useCatalogInlineChanges>;
   when: (iso: string) => string;
   shortWhen: (iso: string) => string;
   createdDate: Intl.DateTimeFormat;
   changeField: (row: CatalogRegistryRow, field: CatalogField, value: Value) => void;
+  /** Sends again the change the catalog's row says is not saved. */
+  retryField: (row: CatalogRegistryRow) => void;
   saveSchedule: (
     row: CatalogRegistryRow,
     interval: CatalogUpdaterInterval | null,
@@ -67,7 +83,10 @@ export interface CatalogRowContext {
   /** Everything a row opens, run or stops — the dialog owns the windows. */
   open: (
     what: 'configure' | 'history' | 'rename' | 'publication' | 'videoCatalogs',
-    row: CatalogRegistryRow
+    row: CatalogRegistryRow,
+    from?: CatalogUiSource,
+    /** The state word pressed, when that is what opened it. */
+    word?: string
   ) => void;
   run: (row: CatalogRegistryRow) => void;
   stop: (row: CatalogRegistryRow) => void;
@@ -78,6 +97,29 @@ export interface CatalogRowContext {
   restitchOff: (row: CatalogRegistryRow) => boolean;
   openRestitchSettings: () => void;
   reload: () => void;
+  /**
+   * 088 «Replace inserts», where this person may use it on this computer: which catalogs offer
+   * it, what holds one, the word the row shows while its video is made, reviewed or replaced,
+   * and the window on that video. And «Swap video» (088 / 091), which needs no app on this
+   * computer: whether the space has it, which catalogs offer it, the video a catalog showed
+   * before, and the window on these catalogs taking another video.
+   */
+  reinsert?: {
+    offers: (row: CatalogRegistryRow) => boolean;
+    blockerOf: (row: CatalogRegistryRow) => CatalogReinsertBlocker | null;
+    stateOf: (row: CatalogRegistryRow) => ReinsertRowState;
+    open: (row: CatalogRegistryRow) => void;
+    swapAvailable: boolean;
+    swapOffers: (row: CatalogRegistryRow) => boolean;
+    previousVideoOf: (row: CatalogRegistryRow) => CatalogPreviousVideo | null;
+    insertsChangeOf?: CatalogReinsertModel['insertsChangeOf'];
+    /** The window on this row's video, whose last replacement can be taken back there. */
+    openInserts?: (row: CatalogRegistryRow) => void;
+    openSwap: (
+      rows: readonly CatalogRegistryRow[],
+      replacement: { materialId: string; name: string }
+    ) => void;
+  };
 }
 
 /**
@@ -127,7 +169,6 @@ export function CatalogUpdaterRow({
   const { t } = useI18n();
   const actions = {
     configure: () => ctx.open('configure', row),
-    history: () => ctx.open('history', row),
     rename: () => ctx.open('rename', row),
     publication: () => ctx.open('publication', row),
     videoCatalogs: () => ctx.open('videoCatalogs', row),
@@ -150,22 +191,12 @@ export function CatalogUpdaterRow({
     catalogDriveStanding(row) === 'other_folder'
       ? t('catalogOtherFolderRunHint', { folder: row.driveConnection?.folderName ?? '' })
       : undefined;
-  const nextTry = activity.retryAt
-    ? t('catalogNextTryAt', { time: ctx.shortWhen(activity.retryAt) })
-    : null;
-  const successfulAt = lastSuccess(row);
-  const result = row.profile?.lastResult;
-  const requiresReview = row.lastUpdateError === 'CATALOG_ATTEMPT_STATE_INCONSISTENT';
-  const lastLabel = successfulAt
-    ? ctx.shortWhen(successfulAt)
-    : row.profile?.lastSuccessfulAt === null &&
-        row.profile?.lastResult &&
-        // The first update still running has not failed: it reads as never updated.
-        row.profile.lastResult !== 'running'
-      ? t('catalogUpdaterNoSuccessfulUpdate')
-      : row.updateCount > 0
-        ? t('catalogUpdaterUnknownTime')
-        : t('catalogUpdaterNeverUpdated');
+  const now = Date.now() + ctx.clockOffsetMs;
+  const queued = ctx.queuedIds.has(row.catalogId);
+  const word = catalogRowWord(row, now, {
+    queued,
+    changing: ctx.changingIds?.has(row.catalogId)
+  });
   const state = ctx.inline.states[row.catalogId];
   const next = row.nextRunAt
     ? Date.parse(row.nextRunAt) <= Date.now() + ctx.clockOffsetMs
@@ -174,17 +205,14 @@ export function CatalogUpdaterRow({
     : t('catalogIconsNextUnknown');
   const disabledReason = !ctx.mayRun
     ? t('catalogIconsReadOnly')
-    : (runningLock ?? (busy || ctx.editorPending ? t('catalogIconsPendingRun') : undefined));
-  const showStop = activity.active;
-  /**
-   * A write the server is still confirming reads as the update going on (owner, 2026-12-05): a
-   * yellow «Результат ще не підтверджено» flashed on every run for half a second and frightened
-   * for nothing. It is said as a doubt only once the check has stood for two minutes.
-   */
-  const confirming =
-    row.profile?.reconciliationRequired === true &&
-    (row.profile.lastResult === 'running' ||
-      Date.now() + ctx.clockOffsetMs - Date.parse(row.profile.updatedAt) < 120_000);
+    : // A save on its way is no reason: the next change is written right after it.
+      (runningLock ??
+      (ctx.busyIds.has(row.catalogId) || ctx.inline.uncertain(row.catalogId) || ctx.editorPending
+        ? t('catalogIconsPendingRun')
+        : undefined));
+  // A press the server has not answered yet reads as work waiting, with a stop that cannot act.
+  const queuedOnly = word.word === 'queued' && !activity.active;
+  const showStop = activity.active || queuedOnly;
   // The first videos can be stopped from the row (2026-12-04): handed to a computer that was gone,
   // they stood with a disabled stop and every control locked until the owner was asked.
   const stopsVideos =
@@ -192,12 +220,17 @@ export function CatalogUpdaterRow({
     catalogVideosStoppable(row) &&
     Boolean(ctx.client.cancelCatalogInitialVideo);
   const autoStopped = activity.active ? null : catalogVideosAutoStopped(row);
-  const computerGone = !activity.active && videoWaitsForComputer(row);
+  const reinsertOffered = ctx.reinsert?.offers(row) ?? false;
+  // A swap's state is the server's: the row says it with or without the app on this computer.
+  const reinsertState =
+    reinsertOffered || ctx.reinsert?.swapOffers(row) ? (ctx.reinsert?.stateOf(row) ?? null) : null;
+  const reinsertHeld = reinsertOffered ? (ctx.reinsert?.blockerOf(row) ?? null) : null;
   return (
     <CatalogProgressRow
       row={row}
       motion={activity.motion}
       data-catalog-id={row.catalogId}
+      tabIndex={-1}
       onClick={event => {
         if (!ctx.mayRun || !(event.target instanceof Element)) return;
         if (!event.currentTarget.contains(event.target)) return;
@@ -226,44 +259,10 @@ export function CatalogUpdaterRow({
           <span className="catalog-name-primary">
             <CatalogIdentity
               name={row.name}
-              previousNames={row.nameAliases}
               parts={catalogNameParts(row.name)}
-              context={`${row.videoName} · ${row.folderName ?? t('catalogUpdaterSpaceRoot')}`}
-              sheetUrl={row.sheetUrl}
-              onConfigure={actions.configure}
-              configureLocked={runningLock}
-              onRename={ctx.permissions?.edit ? actions.rename : undefined}
+              onConfigure={() => ctx.open('configure', row, 'name')}
             />
-            <span
-              className="catalog-save-indicator"
-              role="status"
-              data-phase={state?.phase}
-              aria-label={
-                state?.phase === 'pending'
-                  ? t('catalogIconsSaving')
-                  : state?.phase === 'saved'
-                    ? t('catalogIconsSaved')
-                    : undefined
-              }
-              title={
-                state?.phase === 'pending'
-                  ? t('catalogIconsSaving')
-                  : state?.phase === 'saved'
-                    ? t('catalogIconsSaved')
-                    : undefined
-              }
-            >
-              {state?.phase === 'pending' ? (
-                <LoaderCircle
-                  size={16}
-                  strokeWidth={ICON_STROKE}
-                  className="is-spinning"
-                  aria-hidden="true"
-                />
-              ) : state?.phase === 'saved' ? (
-                <Check size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              ) : null}
-            </span>
+            <CatalogSaveIndicator state={state} />
           </span>
           {Number.isFinite(Date.parse(row.createdAt)) ? (
             <time
@@ -287,145 +286,38 @@ export function CatalogUpdaterRow({
             {row.folderName ?? row.videoName} · {row.catalogId.slice(-6)}
           </small>
         )}
-        {!restitchOff &&
-          row.videoGeneration &&
-          ['accepted', 'preparing', 'cancel_requested', 'unknown'].includes(
-            row.videoGeneration.state
-          ) && (
-            <small role="status">
-              {t('catalogVideoCreationProgress', {
-                ready: row.videoGeneration.registeredCount,
-                total: row.videoGeneration.requestedCount
-              })}
-              {row.videoGeneration.state === 'unknown'
-                ? ` · ${t('catalogUpdaterVideoUnknownStop')}`
-                : row.videoGeneration.state === 'cancel_requested'
-                  ? ` · ${t('catalogVideoCreationCanceling')}`
-                  : ''}
-            </small>
-          )}
+        {reinsertState && (
+          // The window can be closed while the video is made: the row says where it stands, and
+          // a press opens the window on it again.
+          <OutcomeButton quiet onClick={() => ctx.reinsert?.open(row)}>
+            {t(REINSERT_ROW_WORDS[reinsertState])}
+          </OutcomeButton>
+        )}
         {row.videoPublication && (
           <CatalogRowPublicationNote
             publication={row.videoPublication}
             onOpen={ctx.mayRun ? actions.publication : undefined}
           />
         )}
-        <span
-          // The running stage is shown, not only announced: with it hidden the row
-          // said only «Готово відео: 0 з 1» while the round stitched (1.4.3).
-          className="catalog-row-feedback"
-          role="status"
-        >
-          {restitchOff ? null : activity.motion === 'problem' ||
-            activity.motion === 'stalled' ? null : requiresReview ? (
-            <OutcomeButton
-              title={teamErrorMessageFor({ code: row.lastUpdateError }, t)}
-              onClick={actions.history}
-            >
-              {t('catalogRunNeedsReview')}
-            </OutcomeButton>
-          ) : activity.active ? (
-            // One stage, one place: the delivery check that follows the
-            // round goes through the same forward-only stage, so the row
-            // no longer steps back from «Зберігаємо…» to «Перевіряємо
-            // таблицю…» seconds before success (1.4.3 QA).
-            <CatalogRowStage
-              row={row}
-              fallback={
-                row.profile?.reconciliationRequired
-                  ? 'catalogUpdaterStageVerifying'
-                  : needsVideo(row) && row.profile?.restitchStatus !== 'ready'
-                    ? row.profile?.restitchStatus === 'preparing'
-                      ? 'catalogRunPreparingVideo'
-                      : 'catalogRunVideoWaiting'
-                    : 'catalogUpdaterUpdatingNow'
-              }
-              // Standing work says it stands: queued, or when it is tried next.
-              suffix={
-                activity.motion !== 'waiting'
-                  ? null
-                  : catalogComputerSilent(row, Date.now() + ctx.clockOffsetMs)
-                    ? t('catalogComputerSilent')
-                    : (nextTry ??
-                      // «Waiting its turn» only before the round has started anything.
-                      // Not while it re-stitches: the count says what it does.
-                      (activity.stop === 'round' &&
-                      (!row.updateStage || row.updateStage === 'preparing') &&
-                      !catalogRestitchCount(row)
-                        ? t('catalogWorkQueued')
-                        : null))
-              }
-            />
-          ) : row.profile?.reconciliationRequired ? (
-            <OutcomeButton
-              quiet={confirming}
-              title={t(confirming ? 'catalogDeliveryCheckingHint' : 'catalogDeliveryUncertainHint')}
-              onClick={actions.history}
-            >
-              {t(confirming ? 'catalogRunVerifying' : 'catalogDeliveryUncertain')}
-            </OutcomeButton>
-          ) : otherFolder ? (
-            // Not an error to fix by reconnecting: the history says what it is and what helps.
-            <OutcomeButton quiet title={otherFolder} onClick={actions.history}>
-              {t('catalogOtherFolderRow')}
-            </OutcomeButton>
-          ) : computerGone ? (
-            <OutcomeButton onClick={actions.history}>
-              {t('catalogRunVideoNotUpdated')}
-            </OutcomeButton>
-          ) : videoKept(row) ? (
-            <OutcomeButton quiet onClick={actions.history}>
-              {t('catalogRunVideoKept')}
-            </OutcomeButton>
-          ) : row.lastUpdateError ||
-            ['failed', 'partial', 'unknown'].includes(row.profile?.lastResult ?? '') ? (
-            <OutcomeButton onClick={actions.history}>
-              {t(
-                row.profile?.lastResult === 'partial'
-                  ? 'catalogRunPartial'
-                  : row.profile?.lastResult === 'unknown'
-                    ? 'catalogRunUnknown'
-                    : 'catalogRunFailed'
-              )}
-            </OutcomeButton>
-          ) : needsVideo(row) && row.profile?.restitchStatus === 'blocked' ? (
-            <OutcomeButton onClick={actions.configure}>
-              {t('catalogRunNextVideoFailed')}
-            </OutcomeButton>
-          ) : null}
-        </span>
         {!restitchOff && (activity.motion === 'problem' || activity.motion === 'stalled') && (
-          // 072 П5: work that stands says why in the row, with the way on — also between the
-          // tries of a round whose last try failed, not only after it ended.
-          <div className="catalog-row-problem" role="status">
-            <span className="catalog-row-problem-text">
-              {row.videoGeneration?.state === 'unknown'
-                ? t('catalogUpdaterVideoUnknownStop')
-                : catalogCodeMessage(activity.code, t)}
-              {nextTry ? ` · ${nextTry}` : ''}
-            </span>
+          // 072 П5: work that stands says why — now in the word's tooltip and the history — and
+          // keeps the way on: the button that repairs it (091).
+          <div className="catalog-row-problem">
             {activity.motion === 'stalled' ? (
-              <CatalogBackgroundStalledNote teamId={ctx.teamId} onRetried={actions.reload} />
+              <CatalogVideoWaitingNote teamId={ctx.teamId} />
             ) : (
               <CatalogFixButton
                 teamId={ctx.teamId}
                 code={activity.code}
-                onRepaired={actions.reload}
                 catalogUrl={row.sheetUrl}
               />
             )}
-            <OutcomeButton quiet onClick={actions.history}>
-              {t('catalogUpdaterHistory')}
-            </OutcomeButton>
           </div>
         )}
         {!restitchOff && autoStopped && (
           // The server stopped videos no computer was going to make: the row says so, with the
           // way on — run them again — instead of leaving a catalog that silently has no video.
-          <div className="catalog-row-problem" role="status">
-            <span className="catalog-row-problem-text">
-              {t('catalogVideosAutoStopped', { reason: catalogCodeMessage(autoStopped, t) })}
-            </span>
+          <div className="catalog-row-problem">
             {ctx.mayRun && (
               // An update makes videos only when the catalog's profile re-stitches (a fifth of
               // the catalogs created with re-stitch had it off): otherwise the way on is the
@@ -439,20 +331,6 @@ export function CatalogUpdaterRow({
                 {row.profile?.restitch ? t('catalogVideosRunAgain') : t('catalogUpdaterConfigure')}
               </Button>
             )}
-          </div>
-        )}
-        {!restitchOff && computerGone && (
-          // The last round kept the previous video because its computer is silent: the row says
-          // so, with the way on. The next round, or the catch-up, re-stitches once Soty is open.
-          <div className="catalog-row-problem" role="status">
-            <span className="catalog-row-problem-text">
-              {row.videoKept?.computerSeenAt
-                ? t('catalogVideoComputerSilentSince', {
-                    date: ctx.when(row.videoKept.computerSeenAt)
-                  })
-                : t('catalogVideoComputerSilent')}{' '}
-              {t('computerWaiting')}
-            </span>
           </div>
         )}
         {restitchOff && (
@@ -469,26 +347,27 @@ export function CatalogUpdaterRow({
             {t('catalogRestitchOff')}
           </Alert>
         )}
-        {state && ['error', 'conflict', 'unknown'].includes(state.phase) && (
-          <div className="catalog-row-error" role="alert">
-            {state.phase === 'unknown'
-              ? t('catalogIconsUnknown')
-              : state.phase === 'conflict'
-                ? t('catalogIconsConflict')
-                : teamErrorMessageFor({ code: state.code }, t)}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                state.phase === 'unknown'
-                  ? void ctx.inline.reconcile(row.catalogId)
-                  : ctx.changeField(row, state.field, state.intended)
-              }
-            >
-              {t(state.phase === 'unknown' ? 'catalogIconsCheck' : 'catalogIconsRetryIntent')}
-            </Button>
-          </div>
-        )}
+        <CatalogSaveProblem
+          state={state}
+          disabled={Boolean(disabledReason)}
+          onCheck={() => void ctx.inline.reconcile(row.catalogId)}
+          onRetry={() => ctx.retryField(row)}
+        />
+      </td>
+      <td className="catalog-word-cell">
+        <CatalogRowWordCell
+          row={row}
+          word={word}
+          when={ctx.when}
+          shortWhen={ctx.shortWhen}
+          onPress={
+            word.action === 'configure'
+              ? () => ctx.open('configure', row, 'word')
+              : ctx.client.listCatalogUpdateAttempts
+                ? () => ctx.open('history', row, 'word', word.word)
+                : undefined
+          }
+        />
       </td>
       <td>
         {row.profile ? (
@@ -501,13 +380,13 @@ export function CatalogUpdaterRow({
             state={state}
             disabledReason={disabledReason}
             onChange={(field, value) => ctx.changeField(row, field, value)}
-            onReadiness={runningLock ? undefined : actions.configure}
+            // Only a lasting reason opens the card: one that passes by itself needs no window.
+            onReadiness={ctx.mayRun ? undefined : actions.configure}
             videoR2={ctx.videoR2For(row.catalogId, runningLock, row.profile?.creativeKind)}
             onGrowCount={async value => {
               if (!ctx.mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
-              if (busy) throw new TeamApiError('WRONG_STATE', false);
-              const confirmed = await ctx.inline.change(row.catalogId, 'growCount', value);
-              if (!confirmed) throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+              if (ctx.busyIds.has(row.catalogId)) throw new TeamApiError('WRONG_STATE', false);
+              await ctx.inline.changeFromField(row.catalogId, 'growCount', value);
             }}
           />
         ) : (
@@ -530,30 +409,18 @@ export function CatalogUpdaterRow({
           onChange={value => ctx.changeField(row, 'updateInterval', value)}
         />
       </td>
-      <td className="catalog-last-cell">
-        <Button
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          className="catalog-date-button"
-          title={successfulAt ? ctx.when(successfulAt) : undefined}
-          onClick={actions.history}
-          aria-label={`${t('catalogIconsLastSuccess')}: ${row.name} · ${successfulAt ? ctx.when(successfulAt) : lastLabel}${result ? ` · ${t(`catalogUpdaterResult_${result}`)}` : ''}`}
-        >
-          {lastLabel}
-        </Button>
-      </td>
       <td>
         <div className="catalog-row-actions">
+          <CatalogCopyAddressButton row={row} teamId={ctx.teamId} />
           {ctx.mayRun && (
             <IconButton
               // Run and stop are different buttons: a native tooltip already on
               // screen would go on saying "Stop this update" over the run button.
               // Stop shows for any work the row shows (072, П5): a catalog whose videos or
               // delivery check were under way showed progress beside «run».
-              key={showStop ? 'stop' : 'run'}
-              color={showStop ? 'error' : 'success'}
-              variant="soft"
+              // One element for run, retry and stop: a press that swaps it would drop the focus.
+              color={showStop ? 'error' : 'neutral'}
+              variant={showStop ? 'soft' : 'ghost'}
               data-setting-save={
                 state?.phase === 'pending' &&
                 !ctx.busyIds.has(row.catalogId) &&
@@ -564,30 +431,54 @@ export function CatalogUpdaterRow({
               }
               label={
                 !showStop
-                  ? (otherFolder ?? t('catalogUpdaterNowFor', { name: row.name }))
-                  : activity.stop === 'round'
+                  ? (otherFolder ??
+                    t(
+                      word.action === 'retry'
+                        ? 'catalogRetryFor'
+                        : word.action === 'configure'
+                          ? 'catalogConfigureFor'
+                          : 'catalogUpdaterNowFor',
+                      { name: row.name }
+                    ))
+                  : queuedOnly
                     ? t('catalogUpdaterCancelUpdate', { name: row.name })
-                    : activity.stop === 'verifying'
-                      ? t('catalogStopVerifyingHint')
-                      : stopsVideos
-                        ? t('catalogStopVideosAction')
-                        : row.videoGeneration?.state === 'cancel_requested'
-                          ? t('catalogStopVideosHint')
-                          : t('catalogStopVideosNotYours')
+                    : activity.stop === 'round'
+                      ? t('catalogUpdaterCancelUpdate', { name: row.name })
+                      : activity.stop === 'verifying'
+                        ? t('catalogStopVerifyingHint')
+                        : stopsVideos
+                          ? t('catalogStopVideosAction')
+                          : row.videoGeneration?.state === 'cancel_requested'
+                            ? t('catalogStopVideosHint')
+                            : t('catalogStopVideosNotYours')
               }
               disabled={
-                busy ||
                 ctx.editorPending ||
+                ctx.inline.blocked(row.catalogId) ||
                 (showStop
-                  ? activity.stop === 'round'
-                    ? !ctx.client.cancelCatalogUpdate
-                    : !stopsVideos
+                  ? queuedOnly
+                    ? false
+                    : activity.stop === 'round'
+                      ? !ctx.client.cancelCatalogUpdate
+                      : !stopsVideos
                   : Boolean(row.profile?.reconciliationRequired) || Boolean(otherFolder))
               }
-              onClick={() => (showStop ? void actions.stop() : void actions.run())}
+              // A press that is already being answered is held, not disabled: a disabled button
+              // drops the focus of the person who just pressed it.
+              aria-disabled={queuedOnly || ctx.busyIds.has(row.catalogId) || undefined}
+              onClick={() => {
+                if (queuedOnly || ctx.busyIds.has(row.catalogId)) return;
+                if (showStop) void actions.stop();
+                else if (word.action === 'configure') actions.configure();
+                else void actions.run();
+              }}
             >
               {showStop ? (
                 <Square size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              ) : word.action === 'configure' ? (
+                <Settings size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              ) : word.action === 'retry' ? (
+                <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               ) : (
                 <RefreshCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               )}
@@ -599,14 +490,25 @@ export function CatalogUpdaterRow({
               row={row}
               teamId={ctx.teamId}
               permissions={ctx.permissions}
-              lockedReason={runningLock}
+              lockedReason={runningLock ? t(catalogWordKey(word.word)) : undefined}
               onPublication={ctx.mayRun ? actions.publication : undefined}
               onChanged={actions.reload}
               onRename={ctx.permissions.edit ? actions.rename : undefined}
               onReveal={ctx.onReveal}
-              onConfigure={row.profile ? actions.configure : undefined}
-              onHistory={ctx.client.listCatalogUpdateAttempts ? actions.history : undefined}
+              onConfigure={() => ctx.open('configure', row, 'menu')}
+              onHistory={
+                ctx.client.listCatalogUpdateAttempts
+                  ? () => ctx.open('history', row, 'menu')
+                  : undefined
+              }
               onVideoCatalogs={actions.videoCatalogs}
+              onContent={
+                ctx.content?.offers(row) ? () => ctx.content?.open([row], 'menu') : undefined
+              }
+              onReinsert={reinsertOffered ? () => ctx.reinsert?.open(row) : undefined}
+              reinsertNote={
+                reinsertHeld && !reinsertState ? t(REINSERT_BLOCKER_WORDS[reinsertHeld]) : undefined
+              }
             />
           )}
         </div>

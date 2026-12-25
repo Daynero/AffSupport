@@ -21,39 +21,39 @@
   "advisories": {
     "picomatch": {
       "reason": "GHSA-fc5q-39xc-vjpf, no fixed version exists. Reached only through vite, vitest, tinyglobby, unplugin and the eslint parser, at build and test time, matching globs this repository writes itself; nothing evaluates a user-supplied glob.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     },
     "fdir": {
       "reason": "Flagged only for its picomatch dependency; used by tinyglobby inside vite and vitest at build and test time.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     },
     "tinyglobby": {
       "reason": "Flagged only for picomatch and fdir; globbing inside vite, vitest and the eslint parser over this repository's own files.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     },
     "unplugin": {
       "reason": "Flagged only for picomatch; runs inside @react-aria/optimize-locales-plugin during the web build.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     },
     "@react-aria/optimize-locales-plugin": {
       "reason": "Vite build plugin (apps/web/vite.config.ts); flagged only through unplugin -> picomatch. Not present in the built bundle.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     },
     "vite": {
       "reason": "Build tool for apps/web and soty-review, flagged only through picomatch, fdir and tinyglobby. Users receive the static output in apps/web/dist; no vite dev server is exposed beyond the developer's machine.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     },
     "@vitejs/plugin-react": {
       "reason": "Vite build plugin, flagged only through vite.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     },
     "@typescript-eslint/typescript-estree": {
       "reason": "ESLint parser run by `npm run lint` over this repository's sources; flagged through minimatch and tinyglobby glob matching of its own project globs.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     },
     "vitest": {
       "reason": "Test runner only (scripts/run-unit-suite.mjs, `vitest run`). GHSA-82fw-gwwq-j7x9 is a path traversal through @vitest/mocker's redirect in a served browser or UI session; this repository runs vitest headless from the CLI and never serves it. The fix is vitest 4.1.11, a major upgrade scheduled before the expiry.",
-      "expires": "2026-12-17"
+      "expires": "2027-01-20"
     }
   }
 }

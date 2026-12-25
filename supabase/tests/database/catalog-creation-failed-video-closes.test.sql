@@ -125,7 +125,7 @@ select is(pg_temp.sweep(), 0, 'a creation with a run left, one being run and one
 select is((pg_temp.intent(1)).state||':'||pg_temp.set_state(1), 'interrupted:preparing', 'the one with a run left goes on');
 select is((pg_temp.intent(2)).state||':'||pg_temp.set_state(2), 'interrupted:preparing', 'the one on its third run goes on');
 select is((pg_temp.intent(3)).state||':'||pg_temp.set_state(3), 'interrupted:preparing', 'the one not begun goes on');
-select is((select count(*)::integer from private.creation_closures), 0, 'and nothing is recorded as closed');
+select is((select count(*)::integer from private.creation_closures where team_id = pg_temp.team()), 0, 'and nothing is recorded as closed');
 
 -- 2. A standalone creation: the third run failed ------------------------------------------------
 select pg_temp.standalone(4);
@@ -169,7 +169,7 @@ select is((select origin||':'||reason||':'||code||':'||intent_state from public.
 select is((pg_temp.intent(8)).state||':'||(pg_temp.intent(8)).safe_error_code||':'||pg_temp.closure(8),
   'canceled:PROCESS_FAILED:standalone:video_failed:PROCESS_FAILED', 'a failure that left no code is closed as PROCESS_FAILED');
 select is((pg_temp.intent(5)).state||':'||pg_temp.set_state(5), 'interrupted:preparing', 'a creation a worker holds is left to it');
-select is((pg_temp.intent(6)).state||':'||pg_temp.set_state(6), 'registered:preparing', 'a creation that has its catalog is not touched');
+select is((pg_temp.intent(6)).state||':'||pg_temp.set_state(6), 'registered:canceled', 'a creation that has its catalog stays registered, its open set closed with it');
 select is((pg_temp.intent(7)).state||':'||pg_temp.set_state(7), 'create_started:preparing', 'nor one whose sheet is being made');
 select is(pg_temp.set_state(9), 'preparing', 'an update round''s set is not this sweep''s');
 select ok(not (pg_temp.read(5) ? 'cancelCode'), 'a creation not closed carries no cancel code');
@@ -196,7 +196,7 @@ select pg_temp.run(12, 0, 3, 'failed', 'STITCH_AUDIO_MISMATCH');
 select pg_temp.quick(13);
 select pg_temp.run(13, 0, 1, 'running');
 
-select is(pg_temp.sweep(), 2, 'the two quick catalogs with a failed variation are closed');
+select is(pg_temp.sweep(), 3, 'the quick catalogs with a failed variation are closed, the stopped one too');
 select is((pg_temp.row(10)).state||':'||(pg_temp.row(10)).error_code, 'failed:STORAGE_QUOTA_EXCEEDED',
   'the waiting row ends failed with the video''s code');
 select is((pg_temp.intent(10)).state||':'||pg_temp.set_state(10)||':'||pg_temp.closure(10),
@@ -206,7 +206,7 @@ select is((pg_temp.row(11)).state||':'||(pg_temp.row(11)).error_code, 'failed:ST
   'a row the worker ended as «could not process» now says why');
 select is((pg_temp.intent(11)).state, 'canceled', 'and its creation no longer stands open');
 select is((pg_temp.row(12)).state||':'||coalesce((pg_temp.row(12)).error_code,'-')||':'||(pg_temp.intent(12)).state,
-  'canceled:-:interrupted', 'a row the person stopped is left to its own cancel');
+  'canceled:-:canceled', 'a row the person stopped stays canceled; its dead creation is closed (20261231997200)');
 select is((pg_temp.row(13)).state||':'||(pg_temp.intent(13)).state||':'||pg_temp.set_state(13),
   'pending:interrupted:preparing', 'a row whose video is being made goes on waiting');
 

@@ -6,6 +6,7 @@ import type {
   TeamAnalyticsStorage,
   TeamPermissions
 } from '@video-compressor/shared';
+import { formatSize } from '../../format';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { SearchResultActions } from './SearchResultActions';
 import type { FolderPickerClient } from './FolderPicker';
@@ -117,7 +118,7 @@ export function MaterialResults({
   /** Whoever may edit may put tags on, from a result (081). */
   canTag?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const listRef = useRef<HTMLUListElement | null>(null);
   useEffect(() => {
     if (activeIndex < 0) return;
@@ -195,7 +196,7 @@ export function MaterialResults({
             const active = index === activeIndex;
             const facts = [
               picture || material.kind === 'folder' ? null : catalogMaterialTypeLabel(material, t),
-              material.sizeBytes !== null ? formatBytes(material.sizeBytes) : null
+              material.sizeBytes !== null ? formatSize(material.sizeBytes, language) : null
             ]
               .filter(Boolean)
               .join(' · ');
@@ -324,7 +325,9 @@ export function MaterialResults({
                         {material.kind === 'file' && material.fileExtension
                           ? ` · ${material.fileExtension.toUpperCase()}`
                           : ''}
-                        {material.sizeBytes !== null ? ` · ${formatBytes(material.sizeBytes)}` : ''}
+                        {material.sizeBytes !== null
+                          ? ` · ${formatSize(material.sizeBytes, language)}`
+                          : ''}
                       </span>
                     </div>
                   </div>
@@ -441,10 +444,4 @@ function catalogTranscriptStatus(
   if (state === 'invalid_encoding') return t('teamCatalogTranscriptInvalid');
   if (state === 'unavailable') return t('teamCatalogTranscriptUnavailable');
   return t('teamCatalogTranscriptNotAvailable');
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

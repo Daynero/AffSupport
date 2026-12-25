@@ -93,6 +93,7 @@ export function creativesPatch(
             ...config.catalog,
             ...(productCount !== undefined ? { productCount } : {}),
             restitchEnabled: false,
+            restitchTail: undefined,
             ...(config.catalog.catalogVideoProtocolVersion === 1 ? { videoVariationCount: 1 } : {})
           }
         }

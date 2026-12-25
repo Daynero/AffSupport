@@ -7,7 +7,7 @@ import {
 import { isR2Space } from '../../api/space-storage';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { useLegacyCatalogImageSettings } from '../TeamContext';
-import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
+import { privateClientId, usePrivateCacheSpaceEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { TeamApiError, type CatalogMutationOptions } from '../../api/team';
 import { withReadDeadline } from '../readCoordinator';
@@ -124,7 +124,7 @@ type Defaults = Record<(typeof FIELDS)[number][0], boolean>;
 
 /** Space-level defaults are a draft until Save. No registry/profile mutation is used here. */
 export function CatalogDefaultsEditor(props: Parameters<typeof CatalogDefaultsEditorScope>[0]) {
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(props.teamId);
   return (
     <CatalogDefaultsEditorScope
       key={`${props.teamId}:${privateClientId(props.client)}:${epoch}`}
@@ -156,7 +156,7 @@ function CatalogDefaultsEditorScope({
       (field !== 'changeIds' || Boolean(client.getCatalogUpdaterChangeIds))
   );
   const mounted = useRef(true);
-  const [owner] = useState(() => captureCatalogMutationOwner(() => mounted.current));
+  const [owner] = useState(() => captureCatalogMutationOwner(() => mounted.current, teamId));
   const controllers = useRef(new Set<AbortController>());
   useEffect(() => {
     mounted.current = true;
@@ -557,6 +557,7 @@ function DefaultsHelp({ label, hint }: { label: string; hint: string }) {
         title={hint}
         variant="ghost"
         onClick={() => setOpen(value => !value)}
+        aria-haspopup="dialog"
         aria-expanded={open}
       >
         <CircleHelp size={ICON_SIZE} strokeWidth={ICON_STROKE} />

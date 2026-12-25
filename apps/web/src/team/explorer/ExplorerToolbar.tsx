@@ -1,4 +1,11 @@
-import { useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type RefObject
+} from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -9,11 +16,11 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
-  Play,
+  PanelRight,
   Plus,
   RefreshCw,
   Search,
-  Shrink,
+  Sparkles,
   Trash2,
   X
 } from 'lucide-react';
@@ -41,14 +48,25 @@ import {
   type FolderHistory
 } from './Breadcrumb';
 import { useToolbarFit } from './useToolbarFit';
+import { useExplorerDetails } from './detailsPane';
+import { warmUploadDialogs } from './lazyUploadDialogs';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
+import { registerExplorerCommands } from './explorerCommands';
+import {
+  rememberVideoChoice,
+  useCanTrimUpload,
+  useSavedVideoChoice,
+  type UploadVideoChoice
+} from './uploadVideoChoice';
 import type { ProcessableFolder } from '../processing/processScope';
 
-/** The folder-wide work the toolbar offers, when the reader may process. */
+/**
+ * The folder-wide work the toolbar offers, when the reader may process. The whole space is the
+ * space menu's to offer (092), and compressing is asked for inside the processing dialog.
+ */
 export type ExplorerToolbarProcess = {
   folder: ProcessableFolder | null;
   onFolder: (folder: ProcessableFolder) => void;
-  onCompressFolder?: (folder: ProcessableFolder) => void;
-  onSpace?: () => void;
 };
 
 /** The Drive scan button, when the reader may ask for one here. */
@@ -101,6 +119,7 @@ export function ExplorerToolbar({
   onCloseSearch,
   canUpload,
   onPickFiles,
+  filePickerRef,
   onPickFolder,
   onCreateFolder,
   addMenuOpen,
@@ -113,9 +132,12 @@ export function ExplorerToolbar({
   view,
   onViewChange,
   inlineSearch,
-  backToResults
+  backToResults,
+  onDropMaterials
 }: {
   teamId: string;
+  /** Where files dragged onto a crumb go (FR-029). */
+  onDropMaterials?: (target: string, materialIds: string[]) => void;
   /** The tree is a drawer on this window (up to 1024 px), opened from here. */
   treeAsDrawer: boolean;
   treeOpen: boolean;
@@ -131,6 +153,8 @@ export function ExplorerToolbar({
   onCloseSearch: () => void;
   canUpload: boolean;
   onPickFiles: (files: File[]) => void;
+  /** The shell's handle on the file picker, so the empty place's menu opens this very one. */
+  filePickerRef?: RefObject<FileTriggerHandle | null>;
   onPickFolder: () => void;
   onCreateFolder: () => void;
   /** The upload menu, shared with the empty folder's own button. */
@@ -152,7 +176,40 @@ export function ExplorerToolbar({
   backToResults?: { query: string; onBack: () => void } | null;
 }) {
   const { t } = useI18n();
-  const filePicker = useRef<FileTriggerHandle>(null);
+  const ownFilePicker = useRef<FileTriggerHandle>(null);
+  // Where the videos of a drop go (090, FR-024): kept per space, changed here. Without the local
+  // app there is nothing to choose, so the two lines are not drawn.
+  const canTrim = useCanTrimUpload(process ? { process: true } : null);
+  const videoChoice = useSavedVideoChoice(teamId) ?? 'original';
+  const videoChoiceItem = (choice: UploadVideoChoice, label: string) => ({
+    id: `video-${choice}`,
+    label,
+    checked: videoChoice === choice,
+    onSelect: () => rememberVideoChoice(teamId, choice)
+  });
+  const filePicker = filePickerRef ?? ownFilePicker;
+  // The command palette's way in (`runExplorerCommand`): the same acts as the buttons below, only
+  // where the buttons are there, and in the caller's gesture so the file picker may open.
+  const commandable = canUpload && !trash;
+  const commandsRef = useRef({ commandable, onCreateFolder, teamId });
+  commandsRef.current = { commandable, onCreateFolder, teamId };
+  useEffect(
+    () =>
+      registerExplorerCommands(command => {
+        const now = commandsRef.current;
+        if (!now.commandable) return false;
+        if (command === 'upload') {
+          trackMaterialAction({ action: 'upload_files', surface: 'keyboard', teamId: now.teamId });
+          warmUploadDialogs();
+          filePicker.current?.open();
+        } else {
+          trackMaterialAction({ action: 'new_folder', surface: 'keyboard', teamId: now.teamId });
+          now.onCreateFolder();
+        }
+        return true;
+      }),
+    [filePicker]
+  );
   const history = useFolderHistory();
   const [draft, setDraft] = useState('');
   /* On a row too short for the box, the magnifier opens it in the path's place (070). */
@@ -171,9 +228,14 @@ export function ExplorerToolbar({
     if (!searching && (inlineSearch?.value ?? '') === '' && !typingHere) setBoxOpen(false);
   }
   /* The controls that are there only sometimes take their room from the steps (T014). */
+  /* The details pane's button (090, FR-021): there wherever the folder is on show. */
+  const details = useExplorerDetails();
+  const detailsInRow = Boolean(details) && !trash && !searching;
   const fit = useToolbarFit(
     row,
-    (treeAsDrawer ? SOMETIMES_PX.treeToggle : 0) + (taskRoute ? SOMETIMES_PX.backToTask : 0)
+    (treeAsDrawer ? SOMETIMES_PX.treeToggle : 0) +
+      (taskRoute ? SOMETIMES_PX.backToTask : 0) +
+      (detailsInRow ? SOMETIMES_PX.details : 0)
   );
   const arrowsInRow = fit !== 'tight';
   const searchBox = fit === 'full';
@@ -236,6 +298,24 @@ export function ExplorerToolbar({
     </div>
   );
 
+  // Nothing to put behind the "…" means no "…": a button that opens an empty menu is noise.
+  const moreItems = withoutTrailingLine([
+    ...collapsedActions({
+      t,
+      history: arrowsInRow ? null : history,
+      view: viewInRow ? null : { value: view, onChange: onViewChange }
+    }),
+    ...moreActions({
+      t,
+      searching,
+      resync,
+      process,
+      canUpload,
+      trashHere: treeAsDrawer,
+      onOpenTrash
+    })
+  ]);
+
   return (
     <div ref={row} className="team-explorer-toolbar" data-fit={fit}>
       {treeAsDrawer && (
@@ -267,6 +347,7 @@ export function ExplorerToolbar({
         </>
       ) : (
         <Breadcrumb
+          onDropMaterials={onDropMaterials}
           before={
             <>
               {arrowsInRow && <FolderHistoryButtons history={history} />}
@@ -372,7 +453,10 @@ export function ExplorerToolbar({
                 color="success"
                 variant="soft"
                 label={t('teamExplorerCreateFolder')}
-                onClick={onCreateFolder}
+                onClick={() => {
+                  trackMaterialAction({ action: 'new_folder', surface: 'toolbar', teamId });
+                  onCreateFolder();
+                }}
               >
                 <FolderPlus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               </IconButton>
@@ -381,7 +465,10 @@ export function ExplorerToolbar({
                 color="success"
                 variant="soft"
                 leading={<FolderPlus size={16} strokeWidth={ICON_STROKE} />}
-                onClick={onCreateFolder}
+                onClick={() => {
+                  trackMaterialAction({ action: 'new_folder', surface: 'toolbar', teamId });
+                  onCreateFolder();
+                }}
               >
                 {t('teamExplorerCreateFolder')}
               </Button>
@@ -395,7 +482,10 @@ export function ExplorerToolbar({
                 label={t('teamExplorerUpload')}
                 aria-haspopup="menu"
                 aria-expanded={addMenuOpen}
-                onClick={event => onOpenAddMenu(event.currentTarget)}
+                onClick={event => {
+                  warmUploadDialogs();
+                  onOpenAddMenu(event.currentTarget);
+                }}
               >
                 <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
               </IconButton>
@@ -405,7 +495,10 @@ export function ExplorerToolbar({
                 aria-haspopup="menu"
                 aria-expanded={addMenuOpen}
                 trailing={<ChevronDown size={16} strokeWidth={ICON_STROKE} />}
-                onClick={event => onOpenAddMenu(event.currentTarget)}
+                onClick={event => {
+                  warmUploadDialogs();
+                  onOpenAddMenu(event.currentTarget);
+                }}
               >
                 {t('teamExplorerUpload')}
               </Button>
@@ -419,13 +512,26 @@ export function ExplorerToolbar({
                 {
                   id: 'files',
                   label: t('teamExplorerUploadFiles'),
-                  onSelect: () => filePicker.current?.open()
+                  onSelect: () => {
+                    trackMaterialAction({ action: 'upload_files', surface: 'toolbar', teamId });
+                    filePicker.current?.open();
+                  }
                 },
                 {
                   id: 'folder',
                   label: t('teamExplorerUploadFolder'),
-                  onSelect: onPickFolder
-                }
+                  onSelect: () => {
+                    trackMaterialAction({ action: 'upload_folder', surface: 'toolbar', teamId });
+                    onPickFolder();
+                  }
+                },
+                ...(canTrim
+                  ? [
+                      'separator' as const,
+                      videoChoiceItem('original', t('teamUploadVideoOriginal')),
+                      videoChoiceItem('trim', t('teamUploadVideoTrim'))
+                    ]
+                  : [])
               ]}
             />
           </>
@@ -451,25 +557,18 @@ export function ExplorerToolbar({
             ]}
           />
         )}
-        {!trash && (
-          <MoreMenu
-            items={[
-              ...collapsedActions({
-                t,
-                history: arrowsInRow ? null : history,
-                view: viewInRow ? null : { value: view, onChange: onViewChange }
-              }),
-              ...moreActions({
-                t,
-                searching,
-                resync,
-                process,
-                canUpload,
-                onOpenTrash
-              })
-            ]}
-          />
+        {details && detailsInRow && (
+          <IconButton
+            className="team-explorer-details-toggle"
+            label={t('teamExplorerDetails')}
+            title={`${t('teamExplorerDetails')} · ${formatShortcut(shortcutOf('details')!.keys)}`}
+            pressed={details.open}
+            onClick={details.toggle}
+          >
+            <PanelRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
         )}
+        {!trash && moreItems.length > 0 && <MoreMenu items={moreItems} />}
       </div>
     </div>
   );
@@ -478,7 +577,7 @@ export function ExplorerToolbar({
 type Translate = ReturnType<typeof useI18n>['t'];
 
 /** The room, in pixels, of the controls the row holds only sometimes (T014). */
-const SOMETIMES_PX = { treeToggle: 52, backToTask: 128 };
+const SOMETIMES_PX = { treeToggle: 52, backToTask: 128, details: 44 };
 
 /**
  * What left the row for lack of room (T014), first in "…" and in words: the arrows (only the
@@ -535,11 +634,18 @@ function collapsedActions({
   return entries;
 }
 
+/** The collapsed controls end with a line for what follows; with nothing following, drop it. */
+function withoutTrailingLine(entries: MenuEntry[]): MenuEntry[] {
+  const out = [...entries];
+  while (out[out.length - 1] === 'separator') out.pop();
+  return out;
+}
+
 /**
  * What the "…" holds (070, FR-004): the work that is rare here, each with its name. The Drive
- * scan says when one is already running instead of starting a second; processing and
- * compressing take this folder (processing at the root takes the space); the trash is always
- * one press away.
+ * scan says when one is already running instead of starting a second; processing takes this
+ * folder (at the root there is no folder, and the whole space is the space menu's to process);
+ * the trash stands under the folder tree, and is here only while the tree is a drawer.
  */
 function moreActions({
   t,
@@ -547,6 +653,7 @@ function moreActions({
   resync,
   process,
   canUpload,
+  trashHere,
   onOpenTrash
 }: {
   t: Translate;
@@ -554,6 +661,8 @@ function moreActions({
   resync: ExplorerToolbarResync | null;
   process: ExplorerToolbarProcess | null;
   canUpload: boolean;
+  /** The tree is out of sight (a drawer), so its «Кошик» row is too: the trash lives here. */
+  trashHere: boolean;
   onOpenTrash: () => void;
 }): MenuEntry[] {
   const work: MenuEntry[] = [];
@@ -578,37 +687,21 @@ function moreActions({
       work.push({
         id: 'process-folder',
         label: t('teamExplorerMenuProcessFolder'),
-        icon: <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+        icon: <Sparkles size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
         onSelect: () => process.onFolder(folder)
-      });
-      if (process.onCompressFolder) {
-        const compress = process.onCompressFolder;
-        work.push({
-          id: 'compress-folder',
-          label: t('teamExplorerMenuCompressFolder'),
-          icon: <Shrink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-          onSelect: () => compress(folder)
-        });
-      }
-    } else if (process.onSpace) {
-      work.push({
-        id: 'process-space',
-        label: t('teamProcessWholeSpace'),
-        icon: <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
-        onSelect: process.onSpace
       });
     }
   }
-  return [
-    ...work,
-    ...(work.length > 0 ? (['separator'] as const) : []),
-    {
+  if (trashHere) {
+    if (work.length > 0) work.push('separator');
+    work.push({
       id: 'trash',
       label: t('teamTrashEntry'),
       icon: <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
       onSelect: onOpenTrash
-    }
-  ];
+    });
+  }
+  return work;
 }
 
 /** The row's "…": an icon with a name, opening the inventory's menu. */

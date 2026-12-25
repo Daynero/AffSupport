@@ -2,7 +2,7 @@ import { withReadDeadline } from '../readCoordinator';
 import { useVisibleSerialRead } from '../catalog/useVisibleSerialRead';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { MoreHorizontal, Users } from 'lucide-react';
+import { ListChecks, MoreHorizontal, Users } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -10,7 +10,8 @@ import {
   ErrorState,
   IconButton,
   LoadingState,
-  Tooltip
+  Tooltip,
+  type MenuItem
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import type {
@@ -28,11 +29,16 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { memberCountKey } from '../accounts/plural';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
+import { spaceOnR2 } from '../storage/spaceSignals';
 import { useTeam } from '../TeamContext';
+import { navigateTo } from '../../lib/navigation';
+import { buildTeamRoute } from '../routes';
 import { MemberPermissionsDialog } from './MemberPermissionsDialog';
 import { OwnershipTransferDialog } from './OwnershipTransferDialog';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { memberAttempt } from './diagnostics';
+import { seatItem, type SeatControls } from './seats';
+import { roleWithinReach } from './authority';
 
 export interface MemberManagementClient {
   listMembers: (teamId: string, options?: { signal?: AbortSignal }) => Promise<TeamMemberSummary[]>;
@@ -78,6 +84,7 @@ export function MemberList({
   revision = 0,
   onChanged,
   onLoaded,
+  seats = null,
   footer
 }: {
   teamId?: string;
@@ -87,6 +94,8 @@ export function MemberList({
   onChanged?: () => void;
   /** The list as read, for a neighbour whose wording depends on it. */
   onLoaded?: (members: TeamMemberSummary[]) => void;
+  /** Buyers' and helpers' seats (099); null where the plan has one kind. */
+  seats?: SeatControls | null;
   /**
    * The line under the list — how to leave (024, FR-049). It is handed the way to
    * start a transfer, because an owner's way out *is* a transfer: the action sits
@@ -206,6 +215,13 @@ export function MemberList({
                       member.effectivePermissions[flag] !== ROLE_PERMISSIONS[member.baseRole][flag]
                   ).length;
             const self = member.userId === auth?.user?.id;
+            /* Nobody changes their own rights, or those of someone of a higher role: the server
+               refuses both, so the row offers neither. Leaving has its own line below. */
+            const manageable =
+              canManage &&
+              !self &&
+              member.role !== 'owner' &&
+              roleWithinReach(activeTeam, member.baseRole);
             return (
               <li key={member.membershipId} data-member-id={member.userId}>
                 <div className="team-member-identity">
@@ -224,6 +240,11 @@ export function MemberList({
                   >
                     {t(ROLE_KEY[member.role])}
                   </Badge>
+                  {seats?.seats.members[member.userId] === 'helper' && (
+                    <Badge size="sm" variant="soft" color="primary">
+                      {t('tariffPlanNameStudent')}
+                    </Badge>
+                  )}
                   {changed > 0 && (
                     <Tooltip label={t('teamMemberCustomCount', { count: changed })}>
                       <span className="team-member-custom" tabIndex={0}>
@@ -232,8 +253,8 @@ export function MemberList({
                     </Tooltip>
                   )}
                 </div>
-                {canManage && member.role !== 'owner' && (
-                  <div className="team-member-actions">
+                <div className="team-member-actions">
+                  {manageable && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -243,31 +264,63 @@ export function MemberList({
                     >
                       {t('teamMemberEdit')}
                     </Button>
-                    {/* Rare and heavy, so behind "…" (024, FR-097): three bordered
-                        buttons on every member made removing someone look as
-                        ordinary as editing them. */}
-                    <MemberRowMenu
-                      label={t('teamMemberActionsFor', { name })}
-                      items={[
-                        ...(isOwner
-                          ? [
-                              {
-                                id: 'transfer',
-                                label: t('teamOwnershipTransferAction'),
-                                onSelect: () => setTransferring(member.userId)
-                              }
-                            ]
-                          : []),
-                        {
-                          id: 'remove',
-                          label: t('teamMemberRemove'),
-                          destructive: true,
-                          onSelect: () => setRemoving(member)
-                        }
-                      ]}
-                    />
-                  </div>
-                )}
+                  )}
+                  {/* Rare and heavy, so behind "…" (024, FR-097): three bordered
+                      buttons on every member made removing someone look as
+                      ordinary as editing them. The person's tasks lead it, for
+                      every reader: a lead looks at a person here and wants their work. */}
+                  <MemberRowMenu
+                    label={t('teamMemberActionsFor', { name })}
+                    items={[
+                      {
+                        id: 'tasks',
+                        label: t('teamSectionTasks'),
+                        icon: <ListChecks size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
+                        onSelect: () =>
+                          navigateTo(
+                            buildTeamRoute({
+                              spaceId: teamId,
+                              section: 'tasks',
+                              query: { assignee: member.userId }
+                            })
+                          )
+                      },
+                      // An administrator is always a buyer.
+                      ...(canManage &&
+                      seats &&
+                      member.baseRole !== 'admin' &&
+                      member.role !== 'owner'
+                        ? [
+                            seatItem(
+                              seats,
+                              seats.seats.members[member.userId] ?? 'buyer',
+                              { user: member.userId },
+                              t
+                            )
+                          ]
+                        : []),
+                      ...(manageable
+                        ? [
+                            ...(isOwner
+                              ? [
+                                  {
+                                    id: 'transfer',
+                                    label: t('teamOwnershipTransferAction'),
+                                    onSelect: () => setTransferring(member.userId)
+                                  }
+                                ]
+                              : []),
+                            {
+                              id: 'remove',
+                              label: t('teamMemberRemove'),
+                              destructive: true,
+                              onSelect: () => setRemoving(member)
+                            }
+                          ]
+                        : [])
+                    ]}
+                  />
+                </div>
               </li>
             );
           })}
@@ -323,7 +376,9 @@ export function MemberList({
           <div className="team-dialog-form">
             <h2 id="remove-member-title">{t('teamMemberRemoveTitle')}</h2>
             <p>{t('teamMemberRemoveDescription', { name: memberName(removing, '') })}</p>
-            <p className="team-drive-warning">{t('teamMemberExternalDriveWarning')}</p>
+            {!spaceOnR2(teamId, activeTeam) && (
+              <p className="team-drive-warning">{t('teamMemberExternalDriveWarning')}</p>
+            )}
             <div className="team-dialog-actions">
               <Button
                 type="button"
@@ -390,13 +445,7 @@ export function MemberList({
   );
 }
 
-export function MemberRowMenu({
-  label,
-  items
-}: {
-  label: string;
-  items: { id: string; label: string; destructive?: boolean; onSelect: () => void }[];
-}) {
+export function MemberRowMenu({ label, items }: { label: string; items: MenuItem[] }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (

@@ -21,6 +21,7 @@ import {
 import { registerCompressorRoutes, type CompressorContext } from '../compressor/routes.js';
 import type { LandingOptimizer } from '../landing/optimizer.js';
 import type { LandingPreviewCatalog } from '../landing-preview/catalog.js';
+import { landingEditorModule, type LandingEditor } from '../landing-editor/routes.js';
 import { registerLandingPreviewRoutes } from '../landing-preview/routes.js';
 import { registerMediaActionRoutes } from '../media-actions/routes.js';
 import type { MediaActionQueue } from '../media-actions/queue.js';
@@ -40,6 +41,8 @@ import type { SpaceDerivativeBridge } from '../team-bridge/r2-derivatives.js';
 import type { StitchQueue } from '../stitcher/queue.js';
 import { registerStitcherRoutes } from '../stitcher/routes.js';
 import { registerTeamBridgeRoutes } from '../team-bridge/routes.js';
+import { registerInsertsRoutes, type InsertsRoutesDeps } from '../inserts/routes.js';
+import { registerReinsertRoutes, type ReinsertRoutesDeps } from '../reinsert/routes.js';
 import { registerLandingRoutes } from '../landing/routes.js';
 import { DirectoryIntake, registerDirectoryIntakeRoutes } from '../files/directory-intake.js';
 import { registerTranscriptionRoutes } from '../transcription/routes.js';
@@ -109,6 +112,8 @@ export interface ToolModulesDeps {
     catalog: LandingPreviewCatalog;
     events: EventChannel<LandingPreviewEvent>;
   };
+  /** The landing editor (097); an agent without it does not announce the capability. */
+  landingEditor?: LandingEditor;
   transcription: { queue: TranscriptionQueue; events: EventChannel<TranscriptionEvent> };
   stitcher: {
     queue: StitchQueue;
@@ -131,6 +136,10 @@ export interface ToolModulesDeps {
     library: CreativeLibraryProcessBridge;
     restitch: RestitchPrepareBridge;
     trimUpload?: import('../team-bridge/process.js').TeamProcessDelegate;
+    /** The inserts page: reading a voiceover and taking caption pictures before an export. */
+    inserts?: Omit<InsertsRoutesDeps, 'acceptingNewTasks'>;
+    /** The replace-inserts page (088): finding the old inserts of a finished video. */
+    reinsert?: Omit<ReinsertRoutesDeps, 'acceptingNewTasks'>;
     events: EventChannel<TeamOperationEvent>;
   };
   /**
@@ -148,6 +157,7 @@ export interface ToolModulesDeps {
  */
 export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   const { compressor, mediaActions, landing, landingPreview, transcription, teamWorkspace } = deps;
+  const { landingEditor } = deps;
   let trimUploadBusy = () => false;
   const { stitcher } = deps;
   const directoryIntake = new DirectoryIntake();
@@ -158,10 +168,13 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   const nativeActivity = new NativeActivity({
     mediaActions,
     compressor: compressor.queue,
-    transcriptions: finderTranscriptions
+    transcriptions: finderTranscriptions,
+    previews: () => teamWorkspace.spaceDerivatives?.progress() ?? null
   });
   /** Everything the team bridge runs on this computer, except the background worker's asking. */
   const teamWorkActive = () =>
+    Boolean(teamWorkspace.inserts?.local?.busy()) ||
+    Boolean(teamWorkspace.reinsert?.scanner.busy()) ||
     teamWorkspace.preview.busy() ||
     teamWorkspace.process.busy() ||
     teamWorkspace.poster.busy() ||
@@ -249,6 +262,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
       cancelAll: async () => (landingPreview.catalog.cancel() ? 1 : 0),
       shutdown: () => landingPreview.catalog.shutdown()
     },
+    ...(landingEditor ? [landingEditorModule(landingEditor)] : []),
     {
       id: 'transcription',
       lifecycle: TRANSCRIPTION_LIFECYCLE,
@@ -304,6 +318,16 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
           events: teamWorkspace.events,
           acceptingNewTasks: ctx.acceptingNewTasks
         });
+        if (teamWorkspace.inserts)
+          registerInsertsRoutes(app, {
+            ...teamWorkspace.inserts,
+            acceptingNewTasks: ctx.acceptingNewTasks
+          });
+        if (teamWorkspace.reinsert)
+          registerReinsertRoutes(app, {
+            ...teamWorkspace.reinsert,
+            acceptingNewTasks: ctx.acceptingNewTasks
+          });
       },
       busy: () => teamWorkActive() || (teamWorkspace.recovery?.busyForUpdate() ?? false),
       // The background worker asks for work every thirty seconds; only a set it is actually
@@ -311,9 +335,14 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
       working: () => teamWorkActive() || (teamWorkspace.recovery?.working() ?? false),
       // Cancellation belongs to whichever tool is doing the work; the bridge holds nothing
       // to stop. Reported as "no such run" rather than pretended away.
-      cancel: async id => teamWorkspace.nativeRestitch?.cancelOperation(id) ?? false,
-      cancelAll: async () => teamWorkspace.nativeRestitch?.cancelAll() ?? 0,
+      cancel: async id =>
+        teamWorkspace.inserts?.local?.cancel(id) ||
+        (teamWorkspace.nativeRestitch?.cancelOperation(id) ?? false),
+      cancelAll: async () =>
+        Number(teamWorkspace.inserts?.local?.cancel() ?? false) +
+        ((await teamWorkspace.nativeRestitch?.cancelAll()) ?? 0),
       shutdown: async () => {
+        await teamWorkspace.inserts?.local?.stop();
         await teamWorkspace.catalogForeground?.shutdown();
         await teamWorkspace.nativeRestitch?.shutdown();
         await teamWorkspace.recovery?.shutdown();

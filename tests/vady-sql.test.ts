@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createTeamTestDb, type TeamTestDb } from './support/team-db';
+import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
  * Vady, phase 1 (20261231920000–922000): the detector in the database. The migrations run as
@@ -1403,6 +1403,38 @@ describe('20261231923000–927000 the watchdog classes', () => {
     });
   });
 
+  describe('C04 counts from the schedule (20270103130000)', () => {
+    const team = id(44);
+    let overdue = '';
+    beforeAll(async () => {
+      const turnedOn = (catalogId: string, at: Raw, transaction: number) =>
+        insertRow('private.catalog_settings_journal', {
+          team_id: team,
+          catalog_material_id: catalogId,
+          observed_at: at,
+          actor_kind: 'system_unknown',
+          source: 'change',
+          transaction_id: transaction,
+          before_state: raw(`'{"updateInterval":null}'::jsonb`),
+          after_state: raw(`'{"updateInterval":"1h"}'::jsonb`),
+          changed_fields: raw(`array['updateInterval']`)
+        });
+      await replica(async () => {
+        await space(team);
+        // Old, never successful since: but the schedule is five minutes old.
+        const fresh = await catalog(team, { lastUpdatedAt: ago('9 hours') });
+        await turnedOn(fresh, ago('5 minutes'), 1);
+        overdue = await catalog(team, { lastUpdatedAt: ago('9 hours') });
+        await turnedOn(overdue, ago('4 hours'), 2);
+      });
+    });
+    it('nothing is overdue before the schedule has had its time', async () => {
+      expect(
+        (await rowsOf('vady_check_catalog_no_recent_success', team)).map(row => row.subject_key)
+      ).toEqual([`catalog:${overdue}`]);
+    });
+  });
+
   describe('C05 catalog.consecutive_failures and C17 catalog.video_not_refreshed', () => {
     const team = id(5);
     let failing = '';
@@ -1929,6 +1961,111 @@ describe('20261231923000–927000 the watchdog classes', () => {
     });
   });
 
+  describe('20270212230000 the recovery watchdog', () => {
+    const watched = id(9);
+    const noProgram = id(9);
+    const videos = id(9);
+    let stuck = '';
+    let silent = '';
+    let set = '';
+    const watch = async () =>
+      (await one<{ n: number }>('select private.recovery_watchdog() as n')).n;
+    const age = () =>
+      db.root(
+        "update private.vady_waiting set first_seen_at = first_seen_at - interval '11 minutes' where class = 'recovery.watchdog'"
+      );
+    const told = async (team: string) =>
+      (await rowsOf('vady_check_catalog_agent_work_waiting', team)).map(
+        row => `${row.cause_key} ${row.subject_key}`
+      );
+    const job = (catalogId: string, team: string) =>
+      insertRow('private.catalog_restitch_jobs', {
+        catalog_material_id: catalogId,
+        team_id: team,
+        state: 'queued',
+        next_attempt_at: ago('20 minutes')
+      });
+    const member = async (team: string) => {
+      await space(team);
+      await insertRow('public.team_members', {
+        team_id: team,
+        user_id: OWNER,
+        status: 'active'
+      });
+      await insertRow('public.team_catalog_updaters', { team_id: team, state: 'running' });
+    };
+    beforeAll(async () => {
+      await createUser(db, { id: OWNER, email: 'watchdog@vady.test' });
+      await replica(async () => {
+        for (const team of [watched, noProgram, videos]) await member(team);
+        stuck = await catalog(watched, { restitch: true });
+        await job(stuck, watched);
+        // Signed up again nowhere: the only trace is a withdrawn delegation that probed just now.
+        await agentOnline(watched, '1 minute', { revoked_at: raw('now()') });
+        silent = await catalog(noProgram, { restitch: true });
+        await job(silent, noProgram);
+        await agentOnline(videos, '1 minute');
+        set = id(96);
+        await insertRow('private.space_catalog_variant_sets', {
+          id: set,
+          team_id: videos,
+          actor_id: OWNER,
+          catalog_intent_id: raw('gen_random_uuid()'),
+          source_material_id: raw('gen_random_uuid()'),
+          source_content_id: 'b'.repeat(64),
+          settings: {},
+          settings_digest: 'c'.repeat(64),
+          variant_count: 1,
+          state: 'preparing',
+          created_at: ago('20 minutes')
+        });
+        await insertRow('private.space_catalog_variants', {
+          set_id: set,
+          ordinal: 0,
+          request_id: raw('gen_random_uuid()'),
+          team_id: videos,
+          attempt: 0,
+          updated_at: ago('20 minutes'),
+          silent_retry_at: raw("now() + interval '1 hour'")
+        });
+      });
+    });
+
+    it('first wakes and remembers, tells Vady ten minutes later, and forgets once work moves', async () => {
+      expect(await watch()).toBeGreaterThanOrEqual(2);
+      expect(await told(watched)).toEqual([]);
+      // The requeue pause of a computer that is back ends.
+      expect(
+        (
+          await one<{ p: string | null }>(
+            'select silent_retry_at as p from private.space_catalog_variants where set_id = $1',
+            [set]
+          )
+        ).p
+      ).toBeNull();
+      await age();
+      expect(await told(watched)).toEqual([`no_delegation catalog:${stuck}`]);
+      expect(await told(videos)).toEqual([`stalled_after_wake space:${videos}`]);
+      expect(await told(noProgram)).toEqual([]);
+      await replica(async () => {
+        await db.root(
+          "update private.catalog_restitch_jobs set state = 'leased', lease_owner = gen_random_uuid(), lease_token_hash = sha256('lease'), lease_expires_at = now() + interval '2 minutes' where catalog_material_id = $1",
+          [stuck]
+        );
+      });
+      expect(await told(watched)).toEqual([]);
+      await watch();
+      expect(
+        (
+          await one<{ n: number }>(
+            "select count(*)::int as n from private.vady_waiting where class = 'recovery.watchdog' and key = $1",
+            [watched]
+          )
+        ).n
+      ).toBe(0);
+    });
+  });
+
   describe('20261231996970 private.vady_agent_online', () => {
     const team = id(7);
     const online = async (within?: string) =>
@@ -2164,6 +2301,122 @@ describe('20261231923000–927000 the watchdog classes', () => {
         `quick_row_failed:storage_quota_exceeded space:${team}`
       ]);
       expect((rows[0]!.evidence.ids as string[]).map(row => row.split('#')[1])).toEqual(['3']);
+    });
+    // 20270113110000 (production 2026-12-17, RARA: the Mac slept two hours in the middle of a
+    // batch, and everything was made once it woke).
+    it('a creation that waited for a computer that was away is not a failed creation', async () => {
+      const away = id(10);
+      await replica(async () => {
+        await space(away);
+        const attempt = id(10);
+        await insertRow('private.quick_catalog_attempts', {
+          id: attempt,
+          team_id: away,
+          actor_id: OWNER
+        });
+        await insertRow('private.quick_catalog_rows', {
+          attempt_id: attempt,
+          team_id: away,
+          ordinal: 1,
+          state: 'failed',
+          error_code: 'AGENT_REQUIRED',
+          updated_at: ago('1 hour')
+        });
+        // No closure and nothing to wait for: this one did break off.
+        await generation(away, 'brokeOff', null, 'interrupted', null, '2 hours');
+        await db.root(
+          "update private.catalog_generation_intents set created_at = now() - interval '2 hours' where id = $1",
+          [intents.brokeOff]
+        );
+      });
+      const rows = await rowsOf('vady_check_catalog_creation_failed', away);
+      expect(rows.map(row => row.cause_key)).toEqual(['generation_interrupted:none']);
+      expect(rows[0]!.evidence.ids).toEqual([intents.brokeOff]);
+    });
+    // 20270118200000 (production 2026-12-18, DreamTeam: the person canceled a creation that was
+    // waiting for its videos and started it again).
+    it('a creation the person canceled while it waited is not a failed creation', async () => {
+      const canceled = id(10);
+      await replica(async () => {
+        await space(canceled);
+        const attempt = id(10);
+        await insertRow('private.quick_catalog_attempts', {
+          id: attempt,
+          team_id: canceled,
+          actor_id: OWNER,
+          canceled_at: ago('2 hours')
+        });
+        const child = id(10);
+        await insertRow('private.quick_catalog_rows', {
+          attempt_id: attempt,
+          team_id: canceled,
+          ordinal: 1,
+          child_key: child,
+          state: 'canceled',
+          updated_at: ago('2 hours')
+        });
+        await generation(canceled, 'canceledByPerson', null, 'interrupted', null, '2 hours');
+        await generation(canceled, 'notCanceled', null, 'interrupted', null, '2 hours');
+        for (const name of ['canceledByPerson', 'notCanceled'])
+          await db.root(
+            "update private.catalog_generation_intents set created_at = now() - interval '2 hours', request_key = $2 where id = $1",
+            [
+              intents[name],
+              name === 'canceledByPerson' ? `product-catalog:${child}` : `vady-${name}`
+            ]
+          );
+      });
+      const rows = await rowsOf('vady_check_catalog_creation_failed', canceled);
+      expect(rows.map(row => row.cause_key)).toEqual(['generation_interrupted:none']);
+      expect(rows[0]!.evidence.ids).toEqual([intents.notCanceled]);
+    });
+
+    // 20270118500000 (production 2026-12-18, Ksander Alee: broke off with INVALID_RESPONSE, tried
+    // again 24 s later and made the catalog).
+    it('a creation that broke off with a code while its row is tried again is not a failure', async () => {
+      const retried = id(10);
+      await replica(async () => {
+        await space(retried);
+        const attempt = id(10);
+        await insertRow('private.quick_catalog_attempts', {
+          id: attempt,
+          team_id: retried,
+          actor_id: OWNER
+        });
+        const children: Record<string, string> = {};
+        for (const [ordinal, name, state, claims] of [
+          [1, 'tryingAgain', 'pending', 2],
+          [2, 'running', 'running', 1],
+          [3, 'usedUp', 'pending', 24],
+          [4, 'rowFailed', 'failed', 3]
+        ] as const) {
+          children[name] = id(10);
+          await insertRow('private.quick_catalog_rows', {
+            attempt_id: attempt,
+            team_id: retried,
+            ordinal,
+            child_key: children[name],
+            state,
+            claims,
+            updated_at: ago('5 minutes')
+          });
+          await generation(retried, name, null, 'interrupted', 'INVALID_RESPONSE', '5 minutes');
+          await db.root(
+            'update private.catalog_generation_intents set request_key = $2 where id = $1',
+            [intents[name], `product-catalog:${children[name]}`]
+          );
+        }
+        await generation(retried, 'noRow', null, 'interrupted', 'INVALID_RESPONSE', '5 minutes');
+      });
+      const rows = await rowsOf('vady_check_catalog_creation_failed', retried);
+      const reported = rows.flatMap(row => row.evidence.ids as string[]);
+      // Not what is being tried again. Reported: the row that used up its claims, the row that
+      // failed (its own branch names the row too), and a creation with no row.
+      expect(reported).not.toContain(intents.tryingAgain);
+      expect(reported).not.toContain(intents.running);
+      expect(reported).toEqual(
+        expect.arrayContaining([intents.usedUp, intents.rowFailed, intents.noRow])
+      );
     });
   });
 
@@ -3083,6 +3336,46 @@ describe('20261231923000–927000 the watchdog classes', () => {
         expect(
           (await finding('catalog.creation_closed_while_agent_working', 'launch')).open_subjects
         ).toBe(4);
+      });
+
+      // 20270113110000 (production 2026-12-17, RARA): the server's own closure for a silent
+      // computer is not a creation that broke off; one a person reopened and that stands again is.
+      it('a creation the server closed for a silent computer is not a failed creation', async () => {
+        const closedIntent = id(48);
+        const reopenedIntent = id(48);
+        const videoFailed = id(48);
+        await replica(async () => {
+          for (const [intent, reason, reopened] of [
+            [closedIntent, 'no_computer', null],
+            [reopenedIntent, 'no_computer', ago('90 minutes')],
+            [videoFailed, 'video_failed', null]
+          ] as const) {
+            await insertRow('private.catalog_generation_intents', {
+              id: intent,
+              team_id: teams.creations,
+              video_material_id: raw('gen_random_uuid()'),
+              actor_id: id(48),
+              request_key: `away:${intent}`,
+              state: 'interrupted',
+              next_attempt_at: raw("'infinity'::timestamptz"),
+              created_at: ago('2 hours'),
+              updated_at: ago('1 hour')
+            });
+            await insertRow('private.creation_closures', {
+              intent_id: intent,
+              team_id: teams.creations,
+              origin: 'quick',
+              reason,
+              code: 'AGENT_REQUIRED',
+              reopened_at: reopened
+            });
+          }
+          await agentOnline(teams.creations);
+        });
+        const rows = await rowsOf('vady_check_catalog_creation_failed', teams.creations);
+        const ids = rows.flatMap(row => row.evidence.ids as string[]);
+        expect(ids).not.toContain(closedIntent);
+        expect(ids).toEqual(expect.arrayContaining([reopenedIntent, videoFailed]));
       });
     });
   });

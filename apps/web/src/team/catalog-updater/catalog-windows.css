@@ -1,0 +1,146 @@
+/*
+ * The manager's nested windows (091, wave 2b): the catalog's card, the settings of a selection,
+ * the history, the recent changes. One template — the title and its × at the top, the body that
+ * scrolls, the foot that does not — and never taller than the manager they open over.
+ */
+.ui-modal.catalog-window {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: min(var(--catalog-manager-height), calc(100dvh - var(--space-5) * 2));
+}
+.catalog-window .ui-modal-header {
+  flex: 0 0 auto;
+  align-items: flex-start;
+}
+.catalog-window .ui-modal-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.catalog-window .ui-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+}
+.catalog-window .ui-modal-footer {
+  flex: 0 0 auto;
+  align-items: center;
+  /* The line the body scrolls under: what the foot cuts off does not look broken. */
+  border-top: var(--border-width) solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+.catalog-window .ui-modal-footer > .is-quiet-end {
+  margin-inline-end: auto;
+}
+
+/* A section of the card: its name is small, its content is the thing. */
+.catalog-card-section {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.catalog-card-section h3 {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-label);
+}
+.catalog-card-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* A toggle with its name beside it: the row's plate, in the card (the creation window's «Оновлення»). */
+.catalog-icon-toolbar.is-labeled {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+}
+.catalog-labeled-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+/* One setting of the selection: [picture] [name, its state beneath] [the three answers at the right]. */
+.catalog-bulk-row {
+  display: grid;
+  grid-template-columns: var(--icon-size) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--control-height-md);
+}
+/* A row without a picture gives its name the picture's column too, so every control sits in the third column. */
+.catalog-bulk-row > .catalog-bulk-name:first-child {
+  grid-column: 1 / 3;
+}
+.catalog-bulk-row > :not(svg):not(.catalog-bulk-name):not(.catalog-bulk-sub) {
+  justify-self: end;
+}
+.catalog-bulk-name {
+  display: grid;
+  min-width: 0;
+}
+.catalog-bulk-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.catalog-bulk-state {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+.catalog-bulk-row > svg {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+}
+/* The number of new products: its name at the left, the answers at the right edge of the same column, the typed number before them. */
+.catalog-bulk-sub {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--control-height-md);
+  padding-left: calc(var(--icon-size) + var(--space-4));
+}
+.catalog-bulk-sub > .catalog-bulk-label {
+  margin-right: auto;
+}
+.catalog-bulk-sub > :not(.catalog-bulk-label) {
+  order: 1;
+}
+.catalog-bulk-sub > [role='radiogroup'] {
+  order: 2;
+}
+
+/* What a save of many did. Each part unfolds in its place and brings its own distance: folded, it
+   leaves no gap behind. */
+.catalog-bulk-outcome {
+  display: grid;
+  min-width: 0;
+  margin-block-start: calc(var(--space-4) * -1);
+}
+.catalog-bulk-outcome > .ui-collapse > .ui-collapse-body > * {
+  margin-block: var(--space-4) 0;
+}
+/* The same for a change that was not saved, in the card. */
+.catalog-card-section > .catalog-save-problem {
+  margin-block-start: calc(var(--space-2) * -1);
+}
+.catalog-card-section > .catalog-save-problem .catalog-row-error {
+  margin-block-start: var(--space-2);
+}
+
+/* The state word, its sentence and the one repair under them: the card and the history. */
+.catalog-state-line {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}

@@ -153,6 +153,11 @@ async function extractPoster(
     ],
     { toolId: 'team-poster' }
   );
+  // Read and dropped, so FFmpeg never blocks on a full pipe. `-loglevel error` is not enough:
+  // a source it cannot decode (AV1 without AV1 hardware) logs errors for every packet, and
+  // `-frames:v 1` is never satisfied, so it reads the whole file.
+  child.stdout.resume();
+  child.stderr.resume();
   const abort = () => child.kill('SIGTERM');
   signal.addEventListener('abort', abort, { once: true });
   const code = await new Promise<number | null>(resolve => {

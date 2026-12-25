@@ -32,9 +32,9 @@ export function explorerRowActions({
   onPreview,
   onCreateTaskFromSelection,
   deliverRestitched,
-  setCatalogFor,
   setProcessing,
-  onProcessScope
+  onProcessScope,
+  onTranscribe
 }: {
   teamId: string;
   permissions: TeamPermissions | null;
@@ -50,11 +50,14 @@ export function explorerRowActions({
   onPreview?: (material: TeamMaterialSummary) => void;
   onCreateTaskFromSelection?: (assets: Array<{ id: string; name: string }>) => void;
   deliverRestitched: (rows: TeamMaterialRow[]) => Promise<void>;
-  setCatalogFor: (row: TeamMaterialRow | null) => void;
   setProcessing: (processing: { row: TeamMaterialRow } | null) => void;
-  /** The one compression dialog, opened on a file (070, T062). */
   /** The one processing dialog, opened on a folder (070, T062). */
   onProcessScope?: (origin: ProcessOrigin) => void;
+  /**
+   * «Зробити текст» on a video: the shell's one queue takes it, the way the card's «Транскрипція»
+   * block does (090, FR-009).
+   */
+  onTranscribe?: (row: TeamMaterialRow) => void;
 }): RowActionsProps | undefined {
   return permissions
     ? {
@@ -85,7 +88,6 @@ export function explorerRowActions({
         storageKind,
         onChanged: changed,
         preparedIds,
-        onProductCatalog: (row: TeamMaterialRow) => setCatalogFor(row),
         onOpen: (row: TeamMaterialRow) => {
           if (row.kind === 'folder') explorer.openFolder(row.driveFileId);
           else onPreview?.(summaryOf(row));
@@ -103,6 +105,7 @@ export function explorerRowActions({
           : {}),
         ...(permissions.process
           ? {
+              ...(onTranscribe ? { onTranscribe } : {}),
               // One door to processing (owner, 2026-12-05): a single file opened a window of its
               // own with neither «Видалити зашивку» nor the batch's choices. It opens the same
               // window as a selection now, on this file; that one compresses and embeds too.

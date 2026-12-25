@@ -170,8 +170,10 @@ describe('folder intake in Explorer', () => {
     driveSync.on = false;
     testClient = client();
     render(shell(null));
-    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
-    await screen.findAllByRole('menuitem');
+    // 090: at the root, with sync off, «…» has nothing to offer and is not drawn at all (the
+    // trash is a row under the folder tree) — so there is no menu for a sync item to be in.
+    expect(await screen.findByRole('button', { name: 'Trash' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Sync with Drive/ })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Sync this folder with Drive/ })).toBeNull();
   });
@@ -357,7 +359,11 @@ describe('folder intake in Explorer', () => {
       dataTransfer: { types: ['Files'], items: [{ webkitGetAsEntry: () => root }], files: [] }
     });
     expect(await screen.findByText('0 files and 1 folders found')).toBeTruthy();
-    expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
+    // The drop's placeholder has its own bar (090); the preparing toast's is the indeterminate one.
+    const toastBar = screen
+      .getAllByRole('progressbar')
+      .find(bar => !bar.closest('.team-explorer-pending'));
+    expect(toastBar?.hasAttribute('aria-valuenow')).toBe(false);
     expect(deliver).toBeTypeOf('function');
     await act(async () => deliver(file));
     await waitFor(() => expect(uploadTeamFile).toHaveBeenCalled());
@@ -622,8 +628,9 @@ describe('who may sync, and where the space scan shows (028)', () => {
       </ToastProvider>
     );
     expect(await screen.findByRole('button', { name: 'Upload' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    await screen.findByRole('menuitem', { name: 'Trash' });
+    // 090: sync was the only thing «…» could hold at the root; without the role there is no «…».
+    expect(await screen.findByRole('button', { name: 'Trash' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /Sync/ })).toBeNull();
   });
 

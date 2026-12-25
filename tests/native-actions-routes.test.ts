@@ -124,6 +124,7 @@ async function server(options: Options = {}) {
     startModelDownload: vi.fn(),
     start: vi.fn(async () => true),
     cancel: () => false,
+    stopSideWork: () => {},
     document: async () => null,
     onChange: () => () => {}
   };

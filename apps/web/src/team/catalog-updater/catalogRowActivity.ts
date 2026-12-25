@@ -1,4 +1,5 @@
 import type { CatalogRegistryRow } from '../../api/team';
+import type { CatalogRestitchCount } from '../../api/catalog-manager-runtime';
 
 /**
  * What a catalog in the manager is doing right now, in one answer (072, П5).
@@ -217,4 +218,68 @@ export function catalogDriveStanding(row: CatalogRegistryRow): CatalogDriveStand
   if (state === 'connected' && row.lastUpdateError && DRIVE_CODES.has(row.lastUpdateError))
     return 'restored';
   return null;
+}
+
+const BEFORE_TABLE = new Set(['preparing', 'waiting_video', 'restitching']);
+
+/**
+ * How many of the round's re-stitched videos are ready, while the round re-stitches them: an R2
+ * round's re-stitch sets (`restitchRound`, 20261231890000), else a Drive round's video set. Null
+ * once the round has moved on to the table, and for a catalog that does not re-stitch.
+ */
+export function catalogRestitchCount(row: CatalogRegistryRow): CatalogRestitchCount | null {
+  if (!row.updatePending || row.profile?.restitch === false) return null;
+  if (row.updateStage && !BEFORE_TABLE.has(row.updateStage)) return null;
+  if (row.restitchRound) return row.restitchRound;
+  const generation = row.videoGeneration;
+  if (
+    !generation ||
+    (generation.state !== 'accepted' && generation.state !== 'preparing') ||
+    generation.requestedCount < 1
+  )
+    return null;
+  return {
+    ready: Math.min(generation.registeredCount, generation.requestedCount),
+    total: generation.requestedCount
+  };
+}
+
+export function lastSuccess(row: CatalogRegistryRow): string | null {
+  return row.profile?.lastSuccessfulAt === undefined
+    ? row.lastUpdatedAt
+    : row.profile.lastSuccessfulAt;
+}
+
+/**
+ * The sheet is updated and the video stayed while the next one is made: calm, not a problem to
+ * fix (owner, 2026-12-05). The row says «Відео попереднє», and nothing counts it as attention.
+ */
+export function videoKept(row: CatalogRegistryRow): boolean {
+  return (
+    !row.lastUpdateError &&
+    row.profile?.lastResult === 'partial' &&
+    Boolean(row.profile.restitch) &&
+    row.profile.restitchStatus !== 'blocked'
+  );
+}
+
+/**
+ * The sheet is updated and the video stayed because the computer that makes it does not answer
+ * (20261231934500). Not calm: nothing will make the video until a person opens Soty, so the row
+ * says it and the catalog counts as needing attention.
+ */
+export function videoWaitsForComputer(row: CatalogRegistryRow): boolean {
+  return videoKept(row) && row.videoKept?.reason === 'COMPUTER_SILENT';
+}
+
+/** A worker is on this row's round now: what it last reported is what happens. */
+export function catalogRoundHeld(row: {
+  roundWorkerLive?: boolean | null;
+  progressAttemptId?: string | null;
+  activeAttemptId?: string | null;
+}): boolean {
+  return (
+    row.roundWorkerLive === true ||
+    (Boolean(row.progressAttemptId) && row.progressAttemptId === row.activeAttemptId)
+  );
 }

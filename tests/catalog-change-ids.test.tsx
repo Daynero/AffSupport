@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CatalogUpdateProfile, CatalogUpdateProfilePatch } from '@video-compressor/shared';
@@ -19,10 +19,7 @@ import {
   CatalogDefaultsEditor,
   type CatalogDefaultsClient
 } from '../apps/web/src/team/catalog-updater/CatalogDefaultsEditor';
-import {
-  CatalogIconControls,
-  CatalogIconLegend
-} from '../apps/web/src/team/catalog-updater/CatalogIconControls';
+import { CatalogIconControls } from '../apps/web/src/team/catalog-updater/CatalogIconControls';
 import { catalogFieldAllowed } from '../apps/web/src/team/catalog-updater/catalogFieldAllowed';
 import { profilePatchMatches } from '../apps/web/src/team/catalog-updater/profilePatchMatches';
 
@@ -106,15 +103,6 @@ describe('the ID button of a catalog row', () => {
     expect(fieldsShown()).toEqual(['changeIds', 'refreshTexts']);
   });
 
-  it('is explained in the legend only where it is offered', () => {
-    const view = render(<CatalogIconLegend teamId="space" onOpenSettings={() => {}} ids />);
-    expect(screen.getByText('Product IDs')).toBeTruthy();
-    expect(screen.getByText(/When off, products keep their IDs/)).toBeTruthy();
-    view.unmount();
-    render(<CatalogIconLegend teamId="space" onOpenSettings={() => {}} />);
-    expect(screen.queryByText('Product IDs')).toBeNull();
-  });
-
   it('counts as saved only when the server holds the same choice', () => {
     const snapshot = { profile: profile({ changeIds: false }), interval: null };
     expect(profilePatchMatches(snapshot, { changeIds: false })).toBe(true);
@@ -196,11 +184,15 @@ describe('the ID choice for several catalogs at once', () => {
         ]}
         save={save}
         onSaved={() => {}}
+        onClose={() => {}}
       />
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Product IDs · On' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Off' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await userEvent.click(
+      within(screen.getByRole('radiogroup', { name: 'Product IDs' })).getByRole('radio', {
+        name: 'Turn off'
+      })
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^Save for/ }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls.map(([id, , patch]) => [id, patch])).toEqual([
       ['A', { changeIds: false }],
@@ -214,8 +206,9 @@ describe('the ID choice for several catalogs at once', () => {
         items={[item('A', { changeIds: true }), item('B', {})]}
         save={vi.fn()}
         onSaved={() => {}}
+        onClose={() => {}}
       />
     );
-    expect(screen.queryByRole('button', { name: /Product IDs/ })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: /Product IDs/ })).toBeNull();
   });
 });

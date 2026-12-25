@@ -54,11 +54,8 @@ describe('invitation link fallback', () => {
 
     const field = (await screen.findByLabelText('Invitation link')) as HTMLInputElement;
     expect(field.value).toBe(LINK);
-    expect(
-      screen.getByText(
-        'This environment does not send invitation mail. Copy this link and give it to the person yourself.'
-      )
-    ).toBeTruthy();
+    // The link says nothing about itself (092, W4): the field and «Copy» are the whole of it.
+    expect(screen.queryByText(/does not send invitation mail/)).toBeNull();
   });
 
   it('copies the link and confirms it', async () => {
@@ -185,7 +182,7 @@ describe('invitation form clarity', () => {
     delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
-  it('says before inviting that a storage pilot space takes pilot users only', async () => {
+  it('writes no pilot sentence above the invitation form (092, W4)', async () => {
     const pilot = '21000000-0000-4000-8000-000000000002';
     rememberSpaceBackend(pilot, 'r2');
     render(
@@ -193,7 +190,8 @@ describe('invitation form clarity', () => {
         <InvitationPanel teamId={pilot} client={makeClient()} canManage />
       </ToastProvider>
     );
-    expect(await screen.findByText(/Only a pilot user can accept the invitation/u)).toBeTruthy();
+    await screen.findByLabelText('Email');
+    expect(screen.queryByText(/Only a pilot user can accept the invitation/u)).toBeNull();
     cleanup();
     render(
       <ToastProvider>

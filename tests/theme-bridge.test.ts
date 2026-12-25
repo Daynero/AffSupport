@@ -129,7 +129,6 @@ describe('the stylesheet entry', () => {
       './accounts.css',
       './tasks.css',
       './transcription.css',
-      './landing-viewer.css',
       './skin.css'
     ];
     for (const sheet of sheets) {
@@ -137,6 +136,41 @@ describe('the stylesheet entry', () => {
         `@import '${sheet}' layer(soty);`
       );
     }
+  });
+
+  it('keeps a sheet moved out of the entry in the same rung', () => {
+    // A sheet that loads with its lazy chunk must not land unlayered, which
+    // would beat every layered rule; its wrapper imports it into the layer.
+    const lazy = readFileSync(
+      path.join(root, 'apps/web/src/styles/landing-viewer.lazy.css'),
+      'utf8'
+    );
+    expect(lazy).toContain("@import './landing-viewer.css' layer(soty);");
+    expect(entry).not.toContain('landing-viewer.css');
+  });
+
+  it("keeps the open pages' sheet in the soty layer through its wrapper", () => {
+    const lazy = readFileSync(
+      path.join(root, 'apps/web/src/styles/public-landing.lazy.css'),
+      'utf8'
+    );
+    expect(lazy).toContain("@import './public-landing.css' layer(soty);");
+    expect(entry).not.toContain('public-landing.css');
+  });
+
+  it.each(['start-page', 'start-scenes', 'start-showcase'])(
+    "keeps the start page's %s sheet in the soty layer through its wrapper",
+    sheet => {
+      const lazy = readFileSync(path.join(root, `apps/web/src/styles/${sheet}.lazy.css`), 'utf8');
+      expect(lazy).toContain(`@import './${sheet}.css' layer(soty);`);
+      expect(entry).not.toContain(`${sheet}.css`);
+    }
+  );
+
+  it("keeps the trash's sheet in the soty layer through its wrapper", () => {
+    const lazy = readFileSync(path.join(root, 'apps/web/src/styles/trash.lazy.css'), 'utf8');
+    expect(lazy).toContain("@import './trash.css' layer(soty);");
+    expect(entry).not.toContain('trash.css');
   });
 
   it('leaves the token layer unlayered, which is what gives it the last word', () => {

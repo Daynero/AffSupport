@@ -6,11 +6,15 @@ import { Button, Input, Popover } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
-import { customIntervalFromHours, isUpdaterPreset, type UpdaterPreset } from './limits';
+import { customIntervalFromHours, type UpdaterPreset } from './limits';
 import { catalogNextRunPreview } from './catalogSchedulePreview';
 
-const PRESETS: ReadonlyArray<[UpdaterPreset, TranslationKey]> = [
+/** The ready choices; «3h» and «6h» are whole-hour intervals the server accepts as any other. */
+type ReadyInterval = UpdaterPreset | '3h' | '6h';
+const PRESETS: ReadonlyArray<[ReadyInterval, TranslationKey]> = [
   ['1h', 'catalogUpdaterEveryHour'],
+  ['3h', 'catalogUpdaterEvery3Hours'],
+  ['6h', 'catalogUpdaterEvery6Hours'],
   ['1d', 'catalogUpdaterEveryDay'],
   ['1w', 'catalogUpdaterEveryWeek']
 ];
@@ -89,7 +93,7 @@ export function UpdaterIntervalPicker({
   const timeId = useId();
   const timeInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
-  const [preset, setPreset] = useState<UpdaterPreset | 'custom'>('1d');
+  const [preset, setPreset] = useState<ReadyInterval | 'custom'>('1d');
   const [hours, setHours] = useState('');
   const [draftSchedule, setDraftSchedule] = useState<CatalogUpdateSchedule>({
     timeZone: 'UTC',
@@ -120,8 +124,18 @@ export function UpdaterIntervalPicker({
   );
   const resetDraft = () => {
     baseline.current = scheduleFingerprint(value, schedule);
-    setPreset(value && value !== 'mixed' ? (isUpdaterPreset(value) ? value : 'custom') : '1d');
-    setHours(value && value !== 'mixed' && !isUpdaterPreset(value) ? value.slice(0, -1) : '6');
+    setPreset(
+      value && value !== 'mixed'
+        ? PRESETS.some(([ready]) => ready === value)
+          ? (value as ReadyInterval)
+          : 'custom'
+        : '1d'
+    );
+    setHours(
+      value && value !== 'mixed' && !PRESETS.some(([ready]) => ready === value)
+        ? value.slice(0, -1)
+        : '8'
+    );
     setDraftSchedule(schedule ?? legacySchedule(value, nextRunAt));
     setError(null);
   };

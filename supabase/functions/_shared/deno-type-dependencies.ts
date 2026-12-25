@@ -23,6 +23,7 @@ import '../../../packages/shared/dist/team/launches/naming.d.ts';
 import '../../../packages/shared/dist/team/agent-finance.d.ts';
 import '../../../packages/shared/dist/team/agent-finance-report.d.ts';
 // 073: the catalog image optimizer and the R2 worker strip metadata on the way out.
+import '../../../packages/shared/dist/media-file-names.d.ts';
 import '../../../packages/shared/dist/media-metadata.d.ts';
 // 057: the space bucket client, the read grant and the storage journal.
 import '../../../packages/shared/dist/team/space-storage.d.ts';
@@ -32,5 +33,27 @@ import '../../../packages/shared/dist/team/space-read-grant.d.ts';
 // R2 catalog (phase 4a).
 import '../../../packages/shared/dist/team/transcript.d.ts';
 import '../../../packages/shared/dist/team/space-read.d.ts';
+// Public share links of R2 files (share-links): the read side the space-storage function imports.
+import '../../../packages/shared/dist/team/space-share-read.d.ts';
+import '../../../packages/shared/dist/team/space-share-clean.d.ts';
+import '../../../packages/shared/dist/team/space-share-refusal.d.ts';
 import '../../../packages/shared/dist/team/restitch.d.ts';
 import '../../../packages/shared/dist/team/catalog-video-set.d.ts';
+// Auto-inserts: the folder plan.
+import '../../../packages/shared/dist/inserts.d.ts';
+import '../../../packages/shared/dist/inserts-ask.d.ts';
+// 086/088: the shared tail video pool and its ready copies; the re-insert search question.
+import '../../../packages/shared/dist/team/tail-pool.d.ts';
+import '../../../packages/shared/dist/team/tail-copies.d.ts';
+import '../../../packages/shared/dist/reinsert-ask.d.ts';
+// 097: the landing editor's questions and the model they are about.
+import '../../../packages/shared/dist/landing-editor/types.d.ts';
+import '../../../packages/shared/dist/landing-editor/template.d.ts';
+import '../../../packages/shared/dist/landing-editor/edits.d.ts';
+import '../../../packages/shared/dist/landing-editor/size.d.ts';
+import '../../../packages/shared/dist/landing-editor/view.d.ts';
+import '../../../packages/shared/dist/landing-editor/project.d.ts';
+import '../../../packages/shared/dist/landing-editor/ask.d.ts';
+// 097: the landing editor asks whether the caller has a bought space.
+import '../../../packages/shared/dist/team/tariffs.d.ts';
+import '../../../packages/shared/dist/team/recovery.d.ts';

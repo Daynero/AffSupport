@@ -372,8 +372,12 @@ describe('Finder action refused for lack of a subscription', () => {
     const message = between(launcher, 'private func subscriptionRequiredMessage', '\n}\n');
     expect(message).toContain('Locale.preferredLanguages');
     expect(message).toContain('hasPrefix("uk")');
-    expect(message).toContain('"Потрібна підписка Soty"');
-    expect(message).toContain('"Soty subscription required"');
+    expect(message).toContain(
+      '"Soty не підтвердив ваш акаунт. Відкрийте Soty у браузері й увійдіть."'
+    );
+    expect(message).toContain(
+      '"Soty could not confirm your account. Open Soty in the browser and sign in."'
+    );
     const show = between(
       launcher,
       'private func showSubscriptionRequired()',
@@ -383,7 +387,7 @@ describe('Finder action refused for lack of a subscription', () => {
     expect(show).toContain('showFinderActionFailure(message, headline: message)');
     expect(show).toContain('openInterface()');
     expect(show).not.toContain('widget');
-    expect(between(launcher, '@objc private func openInterface()', '\n  }\n')).toContain(
+    expect(between(launcher, 'private func openInterfaceIfAsked()', '\n  }\n')).toContain(
       'agentBaseURL.appendingPathComponent("local")'
     );
     const details = between(

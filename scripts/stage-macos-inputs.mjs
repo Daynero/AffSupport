@@ -25,7 +25,8 @@ const FILES = {
   whisper: 'runtime/bin/whisper-cli',
   vad: 'runtime/models/ggml-silero-v5.1.2.bin',
   ffmpegSource: 'licenses/sources/ffmpeg-source.tar.xz',
-  x264Source: 'licenses/sources/x264-source.tar.gz'
+  x264Source: 'licenses/sources/x264-source.tar.gz',
+  dav1dSource: 'licenses/sources/dav1d-source.tar.xz'
 };
 const BINARIES = new Set(['node', 'ffmpeg', 'ffprobe', 'whisper']);
 const digest = file =>
@@ -190,7 +191,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             whisper: 'WHISPER_BINARY',
             vad: 'WHISPER_VAD_MODEL',
             ffmpegSource: 'FFMPEG_SOURCE_ARCHIVE',
-            x264Source: 'X264_SOURCE_ARCHIVE'
+            x264Source: 'X264_SOURCE_ARCHIVE',
+            dav1dSource: 'DAV1D_SOURCE_ARCHIVE'
           }).map(([key, envKey]) => [key, process.env[envKey]])
         )
       : undefined;

@@ -70,6 +70,8 @@ interface ClaimBody {
   /** How the agent keeps a held job (TEAM_RECOVERY_CLAIM_STORE_VERSION); 1 when it said nothing. */
   claimStoreVersion?: number;
   screenRefusals?: unknown;
+  /** The agent can end a video with a clip (086): `tailVideo` of its claim. */
+  tailVideo?: number;
 }
 
 type Claimed = { job: null } | { job: Record<string, unknown> };
@@ -124,7 +126,12 @@ export async function claimSpaceUpdaterSpareJob(
     screens = [];
   } else if (pictures) {
     const revision = typeof defaults.updatedAt === 'string' ? defaults.updatedAt : '';
-    const drawn = await drawScreens(deps, body.teamId, remembered(body.screenRefusals, revision));
+    const drawn = await drawScreens(
+      deps,
+      body.teamId,
+      null,
+      remembered(body.screenRefusals, revision)
+    );
     if (drawn === SCREENS_REFUSED) {
       // Every picture of the pool is one this computer could not decode: waiting changes
       // nothing, so the job fails with the reason, as a run that met the picture would.

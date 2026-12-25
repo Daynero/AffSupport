@@ -495,6 +495,33 @@ describe('an R2 space never reaches Drive', () => {
     expect(ran.thumbnail.value).toBeNull();
   });
 
+  it('reads a text file of the space from the files host, with one Range request (090)', async () => {
+    r2Responders();
+    await teamApi.listTeams();
+    rememberSpaceMaterials(R2_TEAM, [
+      { id: MATERIAL, contentId: CONTENT, mimeType: 'text/plain', thumbnailReady: false }
+    ]);
+    const ranges: (string | null)[] = [];
+    transport.fetches.push((url, init) => {
+      if (url.host !== 'files-beta.soty.pp.ua') return null;
+      ranges.push(new Headers(init.headers).get('range'));
+      return new Response('Привіт, світе', { status: 206 });
+    });
+    await expect(teamApi.previewMaterial(R2_TEAM, MATERIAL, 'transcript')).resolves.toMatchObject({
+      kind: 'transcript',
+      text: 'Привіт, світе',
+      ingestState: 'full',
+      truncated: false,
+      allowedActions: ['download']
+    });
+    expect(ranges).toEqual(['bytes=0-1048575']);
+    // Archives and landings still wait for the app, as before.
+    await expect(teamApi.previewMaterial(R2_TEAM, MATERIAL, 'archive')).resolves.toMatchObject({
+      kind: 'unavailable',
+      reason: 'unsupported'
+    });
+  });
+
   it('admits, signs, PUTs with Content-MD5 and completes with the part ETags', async () => {
     r2Responders();
     await teamApi.listTeams();

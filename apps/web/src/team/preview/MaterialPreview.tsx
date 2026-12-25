@@ -15,21 +15,27 @@ import {
   teamLandingScreenshotUrl
 } from '../../api/client';
 import { teamApi } from '../../api/team';
-import { X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Button } from '../../components/ui/index';
 import { IconButton } from '../../components/ui/index';
 import { ReconnectAction } from '../../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { CATEGORY_LABEL } from '../explorer/rowKinds';
+import { CATEGORY_LABEL, kindLabelKey } from '../explorer/rowKinds';
+import { formatSize } from '../../format';
 import { useI18n } from '../../i18n';
 import { teamErrorMessage } from '../errors';
 import { LandingPreviewFrame, type LandingPreviewView } from './LandingPreviewFrame';
 import { PreviewUnavailable } from './PreviewUnavailable';
 import { startPreviewAttempt } from './previewAnalytics';
 import { previewPoster } from './previewPoster';
+import { useFreshAddress } from './useFreshAddress';
 import { VideoStage } from './VideoStage';
 import { Modal } from '../../components/Modal';
 import { MaterialTagChips } from '../labels/MaterialTagChips';
+import { PreviewActions } from './PreviewActions';
+import { announcePreviewClosed } from './previewNeighbors';
+import { usePreviewNeighbors } from './previewNeighbors';
+import { usePreviewStepping } from './usePreviewStepping';
 
 type AgentRequest = Extract<TeamPreviewResult, { kind: 'agent' }>;
 type AgentUnavailable = Extract<TeamAgentPreviewResult, { kind: 'unavailable' }>;
@@ -47,6 +53,8 @@ export interface PreviewableMaterial {
   category: CatalogMaterialItem['category'];
   fileExtension?: CatalogMaterialItem['fileExtension'];
   labels?: readonly string[];
+  /** The video a text file is the transcript of; without it a text file is plain text (090). */
+  companionKind?: string | null;
 }
 
 export interface MaterialPreviewClient {
@@ -114,10 +122,11 @@ type DisplayState =
 
 export function MaterialPreview({
   teamId,
-  material,
+  material: requested,
   client = defaultClient,
   landingPreset,
   toolbar,
+  onStep,
   onClose
 }: {
   teamId: string;
@@ -125,9 +134,40 @@ export function MaterialPreview({
   client?: MaterialPreviewClient;
   landingPreset?: LandingViewerPreset;
   toolbar?: ReactNode;
+  /** A step to another file of the folder, for a shell that keeps the open file in its address. */
+  onStep?: (material: PreviewableMaterial) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  /* The files of the open folder, in screen order, when the explorer is what opened this: ←/→
+     walk them, and the header carries the file's own actions (090, FR-035). A landing's full view
+     has its own frame and is not walked. */
+  const neighbors = usePreviewNeighbors(teamId);
+  const stepping = usePreviewStepping({
+    requested,
+    neighbors: landingPreset ? null : neighbors,
+    onStep,
+    onClose: () => close(),
+    beforeStep: () => {
+      autoRetried.current = false;
+      setAttempt(0);
+    }
+  });
+  const material = stepping.material;
+  /* Whichever way the viewer is left — its own button, Esc, the browser's Back — the explorer is
+     told which file was looked at last, so that is the one it highlights (090, FR-035). */
+  // The file it was opened on stays as it was at the first draw: the shell may later hand down the
+  // file the address names, which a step has already changed.
+  const openedOn = useRef(requested.id);
+  const lastViewed = useRef(material.id);
+  lastViewed.current = material.id;
+  useEffect(
+    () => () => {
+      if (openedOn.current !== lastViewed.current)
+        announcePreviewClosed(openedOn.current, lastViewed.current);
+    },
+    []
+  );
   const [state, setState] = useState<DisplayState>({ kind: 'loading' });
   const [loadedMediaKey, setLoadedMediaKey] = useState<string | null>(null);
   const [failedMediaKey, setFailedMediaKey] = useState<string | null>(null);
@@ -270,6 +310,12 @@ export function MaterialPreview({
     setFailedMediaKey(null);
     setAttempt(value => value + 1);
   };
+  const media = state.kind === 'media' ? state : null;
+  const renewMedia = useFreshAddress(
+    media,
+    () => client.requestPreview(teamId, materialId, mode, { fresh: true }),
+    next => setState(now => (now === media ? next : now))
+  );
   /*
    * A video is shown in its frame from the moment the viewer opens (070, phase 9е): the frame
    * takes the thumbnail's shape and holds the wait, so nothing jumps when the stream arrives.
@@ -310,7 +356,13 @@ export function MaterialPreview({
           <h2 id="team-preview-title" title={material.name}>
             {material.name}
           </h2>
-          <small>{t(CATEGORY_LABEL[material.category ?? 'other'])}</small>
+          <small>
+            {t(
+              material.category === 'transcript'
+                ? kindLabelKey({ kind: 'transcript', companionKind: material.companionKind })
+                : CATEGORY_LABEL[material.category ?? 'other']
+            )}
+          </small>
           <MaterialTagChips
             teamId={teamId}
             materialId={material.id}
@@ -318,9 +370,51 @@ export function MaterialPreview({
             limit={12}
           />
         </div>
-        <IconButton title="" label={t('teamPreviewClose')} variant="ghost" onClick={close}>
-          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
+        <div className="team-preview-heading-end">
+          {stepping.position && (
+            <div className="team-preview-stepper">
+              <IconButton
+                title=""
+                label={t('teamPreviewPrevious')}
+                variant="ghost"
+                disabled={!stepping.hasPrevious}
+                onClick={() => stepping.step(-1)}
+              >
+                <ChevronLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+              <span className="team-preview-position" aria-live="polite">
+                {t('teamPreviewPosition', {
+                  index: stepping.position.index,
+                  total: stepping.position.total
+                })}
+              </span>
+              <IconButton
+                title=""
+                label={t('teamPreviewNext')}
+                variant="ghost"
+                disabled={!stepping.hasNext}
+                onClick={() => stepping.step(1)}
+              >
+                <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+            </div>
+          )}
+          {neighbors && stepping.row && (
+            <PreviewActions
+              teamId={teamId}
+              row={stepping.row}
+              browseClient={neighbors.browseClient}
+              onChanged={() => {
+                neighbors.onChanged();
+                stepping.markChanged();
+              }}
+              onGone={stepping.markChanged}
+            />
+          )}
+          <IconButton title="" label={t('teamPreviewClose')} variant="ghost" onClick={close}>
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        </div>
       </header>
       {toolbar && <div className="landing-full-view-toolbar">{toolbar}</div>}
       <div className="team-preview-content">
@@ -331,7 +425,8 @@ export function MaterialPreview({
             poster={poster}
             waiting={state.kind === 'loading' || mediaLoading}
             onReady={markMediaReady}
-            onFailed={markMediaFailed}
+            onWaits={() => void renewMedia()}
+            onFailed={() => void renewMedia().then(renewed => renewed || markMediaFailed())}
           />
         )}
         {state.kind === 'loading' && !showStage && (
@@ -491,7 +586,7 @@ function ArchiveManifest({
   entries: ArchiveView['entries'];
   truncated: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   return (
     <div className="team-archive-preview">
       <p>{t('teamPreviewArchiveCount', { count: entries.length })}</p>
@@ -500,7 +595,7 @@ function ArchiveManifest({
         {entries.map(entry => (
           <li key={`${entry.directory ? 'd' : 'f'}:${entry.path}`}>
             <span>{entry.path}</span>
-            {!entry.directory && <small>{formatBytes(entry.sizeBytes)}</small>}
+            {!entry.directory && <small>{formatSize(entry.sizeBytes, language)}</small>}
           </li>
         ))}
       </ul>
@@ -541,10 +636,4 @@ function errorCode(error: unknown) {
     return error.code;
   }
   return error instanceof Error ? error.message : 'PREVIEW_FAILED';
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }

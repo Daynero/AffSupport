@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
-import { ConnectionBadge } from '../apps/web/src/App';
+import { SotyPill } from '../apps/web/src/components/SotyPill';
 import { AgentLockedState } from '../apps/web/src/agent-lock/AgentLockedState';
 import { AgentLockProvider } from '../apps/web/src/agent-lock/AgentLockProvider';
 import { teamApi } from '../apps/web/src/api/team';
@@ -121,7 +121,13 @@ describe('a file menu without Soty', () => {
     expect(ran).not.toHaveBeenCalled();
 
     // What the browser does in an R2 space is not locked, and still runs.
-    const download = rows.find(row => row.id === 'download')!;
+    // Since 090 the downloads are folded into one row; the real one is inside its submenu.
+    const folded = rows.find(row => row.id === 'fold:download')!;
+    expect(folded.disabled).toBe(false);
+    const download = folded.submenu!.find(
+      (row): row is Extract<typeof row, { onSelect?: unknown }> =>
+        typeof row === 'object' && 'id' in row && row.id === 'download'
+    )! as Extract<(typeof rows)[number], { id: string }>;
     expect(download.locked).toBe(false);
     expect(download.disabled).toBe(false);
     download.onSelect?.();
@@ -131,7 +137,7 @@ describe('a file menu without Soty', () => {
 
 describe('the one word for "no Soty here"', () => {
   it('is the badge in the bar: quiet, without a reconnect, and the way to the explanation', async () => {
-    render(<ConnectionBadge state="not_installed_or_not_running" t={t} />, {
+    render(<SotyPill connection="not_installed_or_not_running" />, {
       wrapper: shell(without())
     });
     const badge = screen.getByRole('button', { name: t('agentChipNoneLabel') });
@@ -152,8 +158,8 @@ describe('the one word for "no Soty here"', () => {
   });
 
   it('stays a plain fact for every other state', () => {
-    render(<ConnectionBadge state="connected" t={t} />, { wrapper: shell(fakeAgentValue()) });
-    expect(screen.queryByRole('button')).toBeNull();
+    render(<SotyPill connection="connected" />, { wrapper: shell(fakeAgentValue()) });
+    expect(screen.getByRole('button').getAttribute('aria-disabled')).toBe('true');
   });
 });
 

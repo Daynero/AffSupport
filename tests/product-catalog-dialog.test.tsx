@@ -24,7 +24,7 @@ const { AuthContextOverride } = await import('../apps/web/src/auth/AuthContext')
 const { catalogDurationPreferenceKey } =
   await import('../apps/web/src/team/product-catalog/duration-preference');
 let preferenceUserId = 'catalog-user-a';
-const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
+const { TeamProvider, useTeam } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
 const { TeamApiError } = await import('../apps/web/src/api/team');
 const { CreateProductCatalogDialog, CATALOG_VIDEO_RESUME_GRACE_MS } =
@@ -164,7 +164,7 @@ describe('creating a catalog', () => {
         screen.getByLabelText(/^Link(?: · Required)?$/),
         'https://offer.example.test/'
       );
-      expect(screen.queryByRole('checkbox', { name: 'Re-stitch video' })).toBeNull();
+      expect(screen.queryByRole('radiogroup', { name: 'Re-stitch video' })).toBeNull();
       expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
       await waitFor(() => expect(confirm().disabled).toBe(false));
       await user.click(confirm());
@@ -196,7 +196,7 @@ describe('creating a catalog', () => {
       );
       expect(screen.getByRole('switch', { name: 'Schedule the video link' })).toBeTruthy();
       expect(screen.queryByRole('checkbox', { name: /Copy the video to R2/u })).toBeNull();
-      await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+      await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
       const variations = await screen.findByLabelText(/^Video variations/u);
       await user.clear(variations);
       await user.type(variations, '10');
@@ -291,10 +291,11 @@ describe('creating a catalog', () => {
     });
     renderDialog(client, { video: { ...VIDEO, parentFolderId: 'source-drive-folder' } });
     const user = userEvent.setup();
-    const checkbox = screen.getByRole('checkbox', { name: 'Re-stitch video' }) as HTMLInputElement;
-    expect(checkbox.checked).toBe(false);
+    expect(screen.getByRole('radio', { name: 'No re-stitch' }).getAttribute('aria-checked')).toBe(
+      'true'
+    );
     expect(screen.queryByRole('button', { name: 'Random 30–40 minutes' })).toBeNull();
-    await user.click(checkbox);
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     const bounds = await screen.findAllByRole('slider');
     fireEvent.keyDown(bounds[0], { key: 'PageDown' });
     fireEvent.keyDown(bounds[0], { key: 'PageDown' });
@@ -379,7 +380,7 @@ describe('creating a catalog', () => {
     });
     renderDialog(client);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await screen.findAllByRole('slider');
     await user.type(
       screen.getByLabelText(/^Link(?: · Required)?$/),
@@ -428,7 +429,7 @@ describe('creating a catalog', () => {
     });
     renderDialog(client, { video: { ...VIDEO, parentFolderId: 'source-drive-folder' } });
     const user = userEvent.setup();
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await screen.findAllByRole('slider');
     await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test');
     await waitFor(() => expect(confirm().disabled).toBe(false));
@@ -446,8 +447,8 @@ describe('creating a catalog', () => {
     });
     renderDialog(client);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
-    await user.click(await screen.findByRole('button', { name: 'Exact' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
+    await user.click(await screen.findByRole('radio', { name: 'Exact' }));
     const minutes = screen.getByRole('slider', { name: 'Duration, minutes' });
     fireEvent.keyDown(minutes, { key: 'Home' });
     fireEvent.keyDown(minutes, { key: 'ArrowLeft' });
@@ -465,12 +466,11 @@ describe('creating a catalog', () => {
     });
     const user = userEvent.setup();
     renderDialog(client);
-    const toggle = screen.getByRole('checkbox', { name: 'Re-stitch video' });
-    await user.click(toggle);
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await screen.findAllByRole('slider');
     for (let cycle = 0; cycle < 8; cycle += 1) {
-      await user.click(toggle);
-      await user.click(toggle);
+      await user.click(screen.getByRole('radio', { name: 'No re-stitch' }));
+      await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
       expect(screen.getAllByRole('slider')).toHaveLength(2);
     }
     expect(client.getRestitchDefaults).toHaveBeenCalledTimes(1);
@@ -485,11 +485,10 @@ describe('creating a catalog', () => {
     const client = dialogClient({ getRestitchDefaults: vi.fn().mockReturnValue(pending) });
     const user = userEvent.setup();
     renderDialog(client);
-    const toggle = screen.getByRole('checkbox', { name: 'Re-stitch video' });
-    await user.click(toggle);
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     for (let cycle = 0; cycle < 5; cycle += 1) {
-      await user.click(toggle);
-      await user.click(toggle);
+      await user.click(screen.getByRole('radio', { name: 'No re-stitch' }));
+      await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     }
     expect(client.getRestitchDefaults).toHaveBeenCalledTimes(1);
     finish(restitchDefaults);
@@ -505,12 +504,11 @@ describe('creating a catalog', () => {
     });
     const user = userEvent.setup();
     renderDialog(client);
-    const toggle = screen.getByRole('checkbox', { name: 'Re-stitch video' });
-    await user.click(toggle);
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     expect(await screen.findByText('Could not load re-stitch settings.')).toBeTruthy();
     expect(screen.queryByText('Not set up yet')).toBeNull();
-    await user.click(toggle);
-    await user.click(toggle);
+    await user.click(screen.getByRole('radio', { name: 'No re-stitch' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     expect(client.getRestitchDefaults).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Repeat' }));
     expect(await screen.findAllByRole('slider')).toHaveLength(2);
@@ -531,7 +529,7 @@ describe('creating a catalog', () => {
       screen.getByLabelText(/^Link(?: · Required)?$/),
       'https://offer.example.test/'
     );
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await waitFor(() => expect(confirm().disabled).toBe(false));
     expect(client.getRestitchDefaults).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -555,7 +553,7 @@ describe('creating a catalog', () => {
         .mockResolvedValue(restitchDefaults)
     });
     renderDialog(client);
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await screen.findByRole('alert');
     expect(client.getRestitchDefaults).toHaveBeenCalledTimes(1);
     const failure = track.mock.calls.find(
@@ -591,7 +589,7 @@ describe('creating a catalog', () => {
     renderDialog(client);
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(20_000);
       });
@@ -617,7 +615,7 @@ describe('creating a catalog', () => {
     });
     const client = dialogClient({ getRestitchDefaults: vi.fn().mockReturnValue(pending) });
     renderDialog(client);
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     const signal = client.getRestitchDefaults.mock.calls[0][1].signal;
     cleanup();
     expect(signal.aborted).toBe(true);
@@ -638,12 +636,12 @@ describe('creating a catalog', () => {
     });
     const user = userEvent.setup();
     renderDialog(client);
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
-    await user.click(await screen.findByRole('button', { name: 'Exact' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
+    await user.click(await screen.findByRole('radio', { name: 'Exact' }));
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     expect((await screen.findByRole('slider')).getAttribute('aria-valuenow')).toBe('2');
     cleanup();
     client.getRestitchDefaults.mockResolvedValue({
@@ -651,13 +649,13 @@ describe('creating a catalog', () => {
       finalDurationMode: 'random-50-60'
     });
     renderDialog(client, { video: { ...VIDEO, name: 'another.mp4' } });
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     expect((await screen.findByRole('slider')).getAttribute('aria-valuenow')).toBe('2');
     expect(client.createProductCatalog).not.toHaveBeenCalled();
     cleanup();
     preferenceUserId = 'catalog-user-b';
     renderDialog(client);
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     expect(
       (await screen.findAllByRole('slider')).map(n => n.getAttribute('aria-valuenow'))
     ).toEqual(['50', '60']);
@@ -669,17 +667,17 @@ describe('creating a catalog', () => {
     });
     const user = userEvent.setup();
     renderDialog(client);
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     const sliders = await screen.findAllByRole('slider');
     fireEvent.keyDown(sliders[0], { key: 'PageDown' });
     fireEvent.keyDown(sliders[1], { key: 'PageDown' });
     cleanup();
     renderDialog(client);
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     expect(
       (await screen.findAllByRole('slider')).map(n => n.getAttribute('aria-valuenow'))
     ).toEqual(['35', '45']);
-    expect(screen.getByRole('button', { name: 'Exact' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Exact' })).toBeTruthy();
   });
 
   it('keeps following space defaults until the user actually changes duration', async () => {
@@ -688,7 +686,7 @@ describe('creating a catalog', () => {
     });
     const user = userEvent.setup();
     renderDialog(client);
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await screen.findAllByRole('slider');
     expect(
       localStorage.getItem(catalogDurationPreferenceKey(preferenceUserId, TEAM_ID))
@@ -700,7 +698,7 @@ describe('creating a catalog', () => {
       customFinalDurationSeconds: 17 * 60
     });
     renderDialog(client);
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     expect((await screen.findByRole('slider')).getAttribute('aria-valuenow')).toBe('17');
   });
 
@@ -709,7 +707,7 @@ describe('creating a catalog', () => {
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     renderDialog(dialogClient({ nextProductCatalogVariant: vi.fn().mockResolvedValue(2) }));
     expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy the name clip_v2_catalog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('clip_v2_catalog'));
   });
 
@@ -881,8 +879,47 @@ describe('creating a catalog', () => {
     );
     const open = screen.getByRole('link', { name: 'Open catalog' }) as HTMLAnchorElement;
     expect(open.href).toBe(catalog.sheetUrl);
-    await user.click(screen.getByRole('button', { name: 'Copy catalog link' }));
+    await user.click(screen.getByRole('button', { name: 'Copy address' }));
     expect(writeText).toHaveBeenCalledWith(catalog.sheetUrl);
+  });
+
+  it('shows the answer of a creation sent while this person’s rights changed', async () => {
+    let answer: (result: ProductCatalogCreateResult) => void;
+    const client = dialogClient({
+      createProductCatalog: vi.fn(
+        () => new Promise<ProductCatalogCreateResult>(resolve => (answer = resolve))
+      )
+    });
+    let team: ReturnType<typeof useTeam>;
+    const Probe = () => {
+      team = useTeam();
+      return null;
+    };
+    render(
+      wrap(
+        <>
+          <Probe />
+          <CreateProductCatalogDialog
+            teamId={TEAM_ID}
+            video={VIDEO}
+            client={client}
+            onClose={vi.fn()}
+          />
+        </>
+      )
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalledTimes(1));
+    await act(async () =>
+      team.replaceTeams([
+        { ...owned, role: 'editor', permissions: DEFAULT_ROLE_PERMISSIONS.editor }
+      ])
+    );
+    await act(async () => answer(created));
+    expect(await screen.findByText('The catalog is ready')).toBeTruthy();
   });
 
   it('keeps the R2 choice when the video link is scheduled (050)', async () => {
@@ -1150,13 +1187,25 @@ describe('a video’s catalogs (024, US15)', () => {
 
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: 'Copy the name clip_v2_catalog' }));
+    await user.click(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' }));
     expect(writeText).toHaveBeenLastCalledWith('clip_v2_catalog');
-    await user.click(screen.getByRole('button', { name: 'Copy the link of clip_v2_catalog' }));
+    await user.click(screen.getByRole('button', { name: 'Copy address: clip_v2_catalog' }));
     expect(writeText).toHaveBeenLastCalledWith(second.sheetUrl);
     expect(
       (screen.getByRole('link', { name: 'Open clip_v2_catalog' }) as HTMLAnchorElement).href
     ).toBe(second.sheetUrl);
+  });
+
+  it('opens a catalog in the manager from its own menu, at its address', async () => {
+    const { onClose } = renderList(listClient());
+    expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open the catalog manager' })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^Actions for clip_v2_catalog/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Open in manager' }));
+    expect(window.location.search).toContain('updater=1');
+    expect(window.location.search).toContain(`catalog=${encodeURIComponent(second.id)}`);
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('makes a new variation beside the others, starting from the last count, and offers its name', async () => {
@@ -1179,7 +1228,7 @@ describe('a video’s catalogs (024, US15)', () => {
     );
     expect(await screen.findByText('clip_v3_catalog')).toBeTruthy();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: 'Copy the name clip_v3_catalog' }));
+    await user.click(screen.getByRole('button', { name: 'Copy name clip_v3_catalog' }));
     expect(writeText).toHaveBeenLastCalledWith('clip_v3_catalog');
   });
 
@@ -1297,9 +1346,9 @@ describe('a video’s catalogs (024, US15)', () => {
     );
     const dialog = screen.getByRole('dialog', { name: 'Catalogs' });
     expect(within(dialog).getByRole('status').textContent).toContain('Loading…');
-    expect(dialog.className).toContain('modal-md');
+    expect(dialog.className).toContain('ui-modal--md');
     // No raw controls while it waits: the one way out is the inventory's button.
-    expect(dialog.querySelector('button:not(.ui-button):not(.modal-close)')).toBeNull();
+    expect(dialog.querySelector('button:not([data-slot="button"])')).toBeNull();
     answer([catalog, second]);
     expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
   });
@@ -1324,9 +1373,66 @@ describe('a video’s catalogs (024, US15)', () => {
     renderList(listClient(), viewing);
     expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New variation' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Actions for clip_v2_catalog' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Copy the name clip_v2_catalog' })).toBeTruthy();
+    // The menu holds only «Open in manager» for them: no recreate, no remove.
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for clip_v2_catalog' }));
+    expect(await screen.findByRole('menuitem', { name: 'Open in manager' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Remove|Recreate/u })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Copy name clip_v2_catalog' })).toBeTruthy();
   });
+
+  // 20270221110000: in an R2 space removing a catalog asks in the one delete window.
+  it.each([
+    ['a catalog nobody named', { deleted: 0, untoldCatalogs: 1 }, /Nothing was erased/u],
+    ['the sheet is held', { deleted: 0, held: 1 }, /Not erased for good/u]
+  ])(
+    'in an R2 space names the catalog before deleting it, and is honest when %s',
+    async (_case, deletion, said) => {
+      const { rememberSpaceBackend, spaceStorageApi } =
+        await import('../apps/web/src/api/space-storage');
+      const { resetDeleteForeverForTests } =
+        await import('../apps/web/src/team/deleteForeverPreference');
+      resetDeleteForeverForTests();
+      rememberSpaceBackend(TEAM_ID, 'r2');
+      vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({
+        leaving: [{ id: second.id, name: second.name }],
+        standing: []
+      });
+      try {
+        const trashMaterial = vi.fn().mockResolvedValue({
+          operationId: 'op',
+          state: 'succeeded',
+          materialId: second.id,
+          reused: false,
+          deletion
+        });
+        renderList(listClient({ trashMaterial }));
+        const user = userEvent.setup();
+        await user.click(
+          await screen.findByRole('button', { name: 'Actions for clip_v2_catalog' })
+        );
+        await user.click(await screen.findByRole('menuitem', { name: /Delete|Remove/ }));
+        expect(await screen.findByRole('dialog', { name: /clip_v2_catalog/ })).toBeTruthy();
+        expect(trashMaterial).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('checkbox', { name: /Delete forever/ }));
+        const confirmButton = screen.getByRole('button', { name: 'Delete' });
+        await waitFor(() => expect(confirmButton.getAttribute('aria-busy')).not.toBe('true'));
+        await user.click(confirmButton);
+        expect(await screen.findByText(said)).toBeTruthy();
+        expect(screen.queryByText(/deleted forever/iu)).toBeNull();
+        expect(trashMaterial).toHaveBeenCalledWith(
+          expect.objectContaining({
+            materialId: second.id,
+            permanent: true,
+            withCatalogs: [second.id]
+          })
+        );
+      } finally {
+        resetDeleteForeverForTests();
+        rememberSpaceBackend(TEAM_ID, 'drive');
+      }
+    }
+  );
 });
 // @ts-nocheck — dialog fixture keeps the historical minimal settings shape.
 
@@ -1418,7 +1524,7 @@ describe('a creation still running behind the catalogs list (1.4.3)', () => {
         expect(await screen.findByText('Videos ready: 2 of 5')).toBeTruthy();
         expect(await screen.findByText(text)).toBeTruthy();
         if ('retry' in extra)
-          expect(screen.getByText(/Soty with background work has not answered/u)).toBeTruthy();
+          expect(screen.getByText(/Waiting for Soty to be opened on a computer/u)).toBeTruthy();
         else expect(screen.queryByText(/The next attempt/u)).toBeNull();
         expect(document.body.textContent ?? '').not.toMatch(/Google/u);
       } finally {
@@ -1581,6 +1687,49 @@ describe('a creation still running behind the catalogs list (1.4.3)', () => {
       expect(listUnfinishedProductCatalogCreations).toHaveBeenCalledTimes(2);
     });
 
+    it('offers Cancel for a creation whose videos are ready but whose catalog stopped', async () => {
+      // Beta 2026-11-26: every video ready, the assembly refused, and the row had only
+      // «Показати прогрес» — the way out was a dialog whose own Cancel did not send.
+      const stopped = {
+        ...unfinished,
+        setState: 'ready',
+        registeredCount: 3,
+        queuedCount: 0,
+        safeErrorCode: 'GLOBAL_IMAGE_READINESS_UNKNOWN'
+      };
+      const cancelProductCatalogVideo = vi
+        .fn()
+        .mockResolvedValue({ ...pending, state: 'canceled' });
+      renderList(
+        client({
+          listUnfinishedProductCatalogCreations: vi
+            .fn()
+            .mockResolvedValueOnce([stopped])
+            .mockResolvedValue([]),
+          cancelProductCatalogVideo
+        })
+      );
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Cancel creating clip_v8_catalog' })
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel creation' }));
+      await waitFor(() => expect(cancelProductCatalogVideo).toHaveBeenCalledTimes(1));
+    });
+    it('does not offer Cancel while the server is assembling a creation whose videos are ready', async () => {
+      renderList(
+        client({
+          listUnfinishedProductCatalogCreations: vi
+            .fn()
+            .mockResolvedValue([
+              { ...unfinished, setState: 'ready', registeredCount: 3, intentState: 'planning' }
+            ])
+        })
+      );
+      expect(await screen.findByText('clip_v8_catalog')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Cancel creating clip_v8_catalog' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Show progress of clip_v8_catalog' })).toBeTruthy();
+    });
+
     it('falls back to this browser when the server list cannot be read', async () => {
       localStorage.setItem(
         `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
@@ -1695,7 +1844,7 @@ describe('a catalog re-stitched with pictures from the space (030)', () => {
     });
     renderDialog(client, { video: { ...VIDEO, parentFolderId: 'source-drive-folder' } });
     const user = userEvent.setup();
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await screen.findAllByRole('slider');
     await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test');
     await waitFor(() => expect(confirm().disabled).toBe(false));
@@ -1726,7 +1875,7 @@ describe('a catalog re-stitched with pictures from the space (030)', () => {
     });
     renderDialog(client, { video: { ...VIDEO, parentFolderId: 'source-drive-folder' } });
     const user = userEvent.setup();
-    await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await user.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test');
     await waitFor(() => expect(confirm().disabled).toBe(false));
     await user.click(confirm());
@@ -1754,7 +1903,7 @@ describe('beta durable video creation', () => {
       screen.getByLabelText(/^Link(?: · Required)?$/),
       'https://offer.example.test/'
     );
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     const variations = await screen.findByLabelText('Video variations');
     await userEvent.clear(variations);
     await userEvent.type(variations, '5');
@@ -1824,13 +1973,58 @@ describe('beta durable video creation', () => {
       'https://offer.example.test/'
     );
     expect(
-      (screen.getByRole('checkbox', { name: 'Re-stitch video' }) as HTMLInputElement).checked
+      screen
+        .getByRole('radio', { name: 'Re-stitch with a picture' })
+        .getAttribute('aria-checked') === 'true'
     ).toBe(true);
     expect(((await screen.findByLabelText('Video variations')) as HTMLInputElement).value).toBe(
       '5'
     );
     expect(screen.getByText('clip_v20_catalog')).toBeTruthy();
     expect(screen.queryByText('clip_v21_catalog')).toBeNull();
+  });
+
+  it('reopens on the picture it was sent with, where the person’s own end is a video', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    const { teamApi } = await import('../apps/web/src/api/team');
+    const ownEnd = vi
+      .spyOn(teamApi, 'getRestitchDefaults')
+      .mockResolvedValue({ ...restitchDefaults, endKind: 'video' } as never);
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const key = 'product-catalog:47000000-0000-4000-8000-000000000013';
+      const storageKey = `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`;
+      localStorage.setItem(storageKey, key);
+      localStorage.setItem(
+        `${storageKey}:form`,
+        JSON.stringify({
+          key,
+          link: 'https://offer.example.test/',
+          count: '5',
+          restitch: true,
+          tail: 'image',
+          copyVideoToR2: false,
+          videoDraft: { variationCount: '5', delayed: false, date: '', time: '12:00', zone: 'UTC' },
+          name: 'clip_v4_catalog'
+        })
+      );
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        createProductCatalogVideo: vi.fn().mockResolvedValue(pending),
+        readProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 }),
+        resumeProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, registeredCount: 5 })
+      });
+      renderDialog(client);
+      expect(await screen.findByText('Videos ready: 5 of 5')).toBeTruthy();
+      await waitFor(() => expect(ownEnd).toHaveBeenCalled());
+      await act(async () => {});
+      const checked = (name: string) =>
+        screen.getByRole('radio', { name }).getAttribute('aria-checked');
+      expect(checked('Re-stitch with a picture')).toBe('true');
+      expect(checked('Re-stitch with a video')).toBe('false');
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
   });
 
   it('forgets the remembered form together with the finished creation', async () => {
@@ -1989,7 +2183,7 @@ describe('beta durable video creation', () => {
       screen.getByLabelText(/^Link(?: · Required)?$/),
       'https://offer.example.test/'
     );
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
     await waitFor(() => expect(confirm().disabled).toBe(false));
     await userEvent.click(confirm());
     expect(await screen.findByText('Videos ready: 2 of 5')).toBeTruthy();
@@ -2411,6 +2605,53 @@ describe('catalog assembly once every video is ready (1.4.3)', () => {
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue catalog creation' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel video generation' })).toBeTruthy();
+  });
+  it('sends a cancel pressed while a read is still under way', async () => {
+    // Beta 2026-11-26: the dialog kept reading and resuming, and a cancel pressed during a
+    // read was turned into one more read — nine presses, no cancel request on the server.
+    const waiting = { ...allReady, registeredCount: 2 };
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(waiting)
+      // Every later read hangs, as a slow server does, and ignores its abort signal.
+      .mockImplementation(() => new Promise(() => undefined));
+    const client = dialogClient({
+      createProductCatalogVideo: vi.fn(),
+      readProductCatalogVideo: read,
+      cancelProductCatalogVideo: vi.fn().mockResolvedValue({ ...waiting, state: 'canceled' })
+    });
+    renderDialog(client);
+    expect(await screen.findByText('Videos ready: 2 of 3')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(client.cancelProductCatalogVideo).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel video generation' }));
+    await waitFor(() =>
+      expect(client.cancelProductCatalogVideo).toHaveBeenCalledWith(
+        TEAM_ID,
+        key,
+        expect.any(String),
+        expect.any(Object)
+      )
+    );
+    expect(await screen.findByText('Catalog creation canceled.')).toBeTruthy();
+    // The read that was put aside leaves no error behind and is not repeated after the cancel.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it('sends the cancel after a resume that is still under way, not another read', async () => {
+    const client = dialogClient({
+      createProductCatalogVideo: vi.fn(),
+      readProductCatalogVideo: vi.fn().mockResolvedValue(allReady),
+      resumeProductCatalogVideo: vi.fn().mockImplementation(() => new Promise(() => undefined)),
+      cancelProductCatalogVideo: vi.fn().mockResolvedValue({ ...allReady, state: 'canceled' })
+    });
+    renderDialog(client);
+    await waitFor(() => expect(client.resumeProductCatalogVideo).toHaveBeenCalledTimes(1));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel video generation' }));
+    await waitFor(() => expect(client.cancelProductCatalogVideo).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Catalog creation canceled.')).toBeTruthy();
+    expect(client.readProductCatalogVideo).toHaveBeenCalledTimes(1);
   });
 });
 

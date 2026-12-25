@@ -1,6 +1,6 @@
 import { ComboBox as HeroComboBox } from '@heroui/react/combo-box';
 import { Input as HeroInput } from '@heroui/react/input';
-import { ChevronDown, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { ComboBoxStateContext } from 'react-aria-components/ComboBox';
 import { ListBox } from '@heroui/react/list-box';
 import { ListBoxItem } from '@heroui/react/list-box-item';
@@ -295,6 +295,21 @@ export interface SelectProps {
   'aria-describedby'?: string;
 }
 
+/** An option's words and the tick of the chosen one: marked at the end, never by a fill. */
+function OptionBody({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <span className="ui-select-option-label">{children}</span>
+      <Check
+        className="ui-select-option-check"
+        size={ICON_SIZE}
+        strokeWidth={ICON_STROKE}
+        aria-hidden="true"
+      />
+    </>
+  );
+}
+
 /**
  * A choice from a closed list.
  *
@@ -343,7 +358,7 @@ export function Select({
           <ChevronDown size={16} strokeWidth={1.75} />
         </span>
       </HeroSelect.Trigger>
-      <HeroSelect.Popover className="ui-select-popover">
+      <HeroSelect.Popover className="ui-select-popover" placement="bottom start">
         <ListBox className="ui-select-list">
           {rows.map(option => (
             <ListBoxItem
@@ -357,7 +372,7 @@ export function Select({
                 typeof option.label === 'string' ? option.label : (option.title ?? option.value)
               }
             >
-              {option.label}
+              <OptionBody>{option.label}</OptionBody>
             </ListBoxItem>
           ))}
         </ListBox>
@@ -654,7 +669,7 @@ export function SelectMenu({
             <ChevronDown size={16} strokeWidth={1.75} />
           </HeroComboBox.Trigger>
         </HeroComboBox.InputGroup>
-        <HeroComboBox.Popover className="ui-select-popover">
+        <HeroComboBox.Popover className="ui-select-popover" placement="bottom start">
           <ListBox
             className="ui-select-list"
             renderEmptyState={
@@ -677,7 +692,9 @@ export function SelectMenu({
                   option.description ? `${option.label}, ${option.description}` : undefined
                 }
               >
-                {renderOption ? renderOption(option, option.value === value) : option.label}
+                <OptionBody>
+                  {renderOption ? renderOption(option, option.value === value) : option.label}
+                </OptionBody>
               </ListBoxItem>
             ))}
             {mayCreate && (
@@ -686,7 +703,7 @@ export function SelectMenu({
                 className="ui-select-option"
                 textValue={createLabel!(candidate)}
               >
-                {createLabel!(candidate)}
+                <OptionBody>{createLabel!(candidate)}</OptionBody>
               </ListBoxItem>
             )}
           </ListBox>

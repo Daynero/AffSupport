@@ -170,6 +170,16 @@ function client(): TaskSpaceClient {
  * The tile shows the few actions it is for and keeps the rest behind one door
  * (024): six unlabelled icons in 158 pixels is a puzzle, not a shortcut.
  */
+/** The downloads are one folded row (090): open it so its members are on screen. */
+async function openDownloadSubmenu() {
+  const folded = screen
+    .getAllByRole('menuitem')
+    .find(
+      row => row.getAttribute('aria-haspopup') === 'menu' && /Download/.test(row.textContent ?? '')
+    );
+  if (folded) await userEvent.setup().click(folded);
+}
+
 async function openTileMenu() {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /^Actions for/ }));
@@ -278,7 +288,9 @@ describe('Creative Library task workflows', () => {
     // Offered, and honest about what it is waiting for: with no Soty on this
     // computer there is nothing to re-cut the file with. 077: the item is locked,
     // not disabled — it says who does it, and a press explains instead of running.
-    const restitched = screen.getByRole('menuitem', { name: 'Download re-stitched' });
+    await openDownloadSubmenu();
+    // Inside «Download ▸» the row wears its short name.
+    const restitched = screen.getByRole('menuitem', { name: 'Re-stitched' });
     expect(restitched.getAttribute('aria-disabled')).not.toBe('true');
     expect(restitched.classList.contains('is-locked')).toBe(true);
     const reason = restitched.getAttribute('aria-describedby');
@@ -393,6 +405,39 @@ describe('Creative Library task workflows', () => {
     await screen.findByLabelText('Video preview for launch.mp4 at one second');
     rerender(<TaskAttachmentTile teamId={TEAM_ID} attachment={{ ...attachment }} client={api} />);
     await waitFor(() => expect(api.previewMaterial).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens a file by a new address when the task has stood open longer than the old one lives', async () => {
+    const attachment: TeamTaskAttachmentSummary = {
+      id: '31000000-0000-4000-8000-000000000005',
+      taskId: TASK_ID,
+      materialId: ASSET_ID,
+      name: 'launch.mp4',
+      category: 'video',
+      availability: 'ready',
+      previewState: 'ready',
+      position: 0,
+      driveVersion: null
+    };
+    const api = client();
+    const media = (name: string, expiresAt: string) => ({
+      kind: 'media' as const,
+      rangeUrl: `https://example.test/${name}`,
+      mimeType: 'video/mp4',
+      expiresAt
+    });
+    vi.mocked(api.previewMaterial)
+      .mockResolvedValueOnce(media('old', '2026-08-14T11:00:00.000Z'))
+      .mockResolvedValue(media('new', '2099-01-01T00:00:00.000Z'));
+    render(<TaskAttachmentTile teamId={TEAM_ID} attachment={attachment} client={api} />);
+    await screen.findByLabelText('Video preview for launch.mp4 at one second');
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(dialog.querySelector('video')?.getAttribute('src')).toBe('https://example.test/new')
+    );
+    fireEvent.waiting(dialog.querySelector('video')!);
+    expect(api.previewMaterial).toHaveBeenCalledTimes(2);
   });
 
   it('opens, downloads and copies a share-ready Drive link for an attachment', async () => {
@@ -1015,7 +1060,12 @@ it('does not promise Undo for a delayed detach receipt and shows cleanup separat
   const detach = await screen.findByRole('button', { name: 'Take off the task' });
   fireEvent.click(detach);
   await waitFor(() => expect(api.detachTaskMaterialSafely).toHaveBeenCalledOnce());
-  await screen.findByText('Attachment removed. File cleanup is awaiting confirmation.');
+  const waiting = await screen.findByText(
+    'Attachment removed. File cleanup is awaiting confirmation.'
+  );
+  // Read out, not drawn: the dialog keeps its height, and nothing is left "to load".
+  expect(waiting.className).toBe('visually-hidden');
+  expect(screen.queryByRole('button', { name: 'Load more attachments' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   expect(api.detachTaskMaterial).not.toHaveBeenCalled();
 });

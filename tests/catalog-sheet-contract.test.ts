@@ -41,6 +41,14 @@ describe('catalog sheet values', () => {
     expect(catalogSheetValueProblem('link', 'example.com')).toBe('url_format');
     expect(catalogSheetValueProblem('id', 'x'.repeat(101))).toBe('too_long');
   });
+
+  // Vady 9eff2f2c: a row pasted from a sheet carries tabs; the database refuses them in a
+  // one-line cell, so the editor must too, before the press of «Save».
+  it('refuses a tab in a one-line cell and allows it in a description', () => {
+    for (const column of ['id', 'title', 'link', 'image_link'] as const)
+      expect(catalogSheetValueProblem(column, 'https://a.test/\tb')).toBe('line_break');
+    expect(catalogSheetValueProblem('description', 'a\tb')).toBeNull();
+  });
 });
 
 describe('parseCatalogSheet', () => {

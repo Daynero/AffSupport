@@ -16,8 +16,29 @@ export type CatalogUiAction =
   | 'publication'
   | 'video_create'
   | 'replace_video'
-  /** 081: the catalog sheet editor; its save's id is the server journal's edit id. */
-  | 'sheet';
+  /** 091 wave 5: «Change content» — the window, its queue and the way back. */
+  | 'content'
+  /* One press or one settled choice each (`noteCatalogUi`). */
+  | 'search'
+  | 'copy_link'
+  | 'menu'
+  | 'card'
+  | 'history'
+  /** The window that makes catalogs: opened, sent, or closed with nothing sent. */
+  | 'create';
+/** Where in the product a catalog action was started from. */
+export type CatalogUiSource =
+  | 'menu'
+  | 'selection'
+  | 'card'
+  | 'row'
+  | 'name'
+  | 'word'
+  | 'address'
+  | 'header'
+  | 'other'
+  | 'video_catalogs'
+  | 'create';
 export type CatalogUiStage =
   | 'baseline_check_requested'
   | 'baseline_confirmed'
@@ -32,11 +53,14 @@ export type CatalogUiStage =
   | 'draft_changed'
   | 'save_requested'
   | 'save_confirmed'
+  | 'preview_ready'
   | 'conflict'
   | 'result_visible'
   | 'stale'
   | 'readback_requested'
   | 'undo_requested'
+  | 'undo_confirmed'
+  | 'preview_failed'
   | 'command_requested'
   | 'command_accepted'
   | 'command_cancel_requested'
@@ -53,6 +77,13 @@ export type CatalogUiStage =
   | 'stop_readback_unknown';
 export type CatalogUiFailure =
   'READ_FAILED' | 'SAVE_FAILED' | 'CONFLICT' | 'VALIDATION' | 'UNKNOWN' | TeamErrorCode;
+/** The «Updates» row of the window that makes catalogs, in closed words. */
+export interface CatalogUiChoice {
+  toggles: readonly string[];
+  interval: string | null;
+  /** Against what the window opened with. */
+  changed: boolean;
+}
 type Tracker = Pick<typeof analytics, 'track'> & AnalyticsActorSource;
 
 /** No names, search terms, paths, settings values or provider errors enter this seam. */
@@ -64,6 +95,9 @@ export function beginCatalogUiFlow(
     parentFlowId?: string;
     relatedFlowId?: string;
     originFlowId?: string;
+    source?: CatalogUiSource;
+    /** A word from a closed list (a menu item, a filter chip, a row's state). Never typed text. */
+    detail?: string;
     field?:
       | 'createdAt'
       | 'restitch'
@@ -73,7 +107,11 @@ export function beginCatalogUiFlow(
       | 'refreshTexts'
       | 'growProducts'
       | 'changeIds'
-      | 'updateInterval';
+      | 'updateInterval'
+      /** 091 wave 5b: the kind of a content change (the link has none). */
+      | 'contentPrice'
+      | 'contentText'
+      | 'contentFind';
   } = {},
   tracker: Tracker = analytics
 ) {
@@ -93,7 +131,8 @@ export function beginCatalogUiFlow(
     ...(['run', 'retry', 'stop', 'restitch_claim', 'publication', 'video_create'].includes(action)
       ? { production_completed: false }
       : {}),
-    ...(counts.field ? { setting_name: counts.field } : {})
+    ...((counts.detail ?? counts.field) ? { setting_name: counts.detail ?? counts.field } : {}),
+    ...(counts.source ? { source_kind: counts.source } : {})
   };
   function emit(
     event:
@@ -104,12 +143,22 @@ export function beginCatalogUiFlow(
       | 'operation_cancelled',
     stage: CatalogUiStage,
     code?: CatalogUiFailure,
-    operationId?: string
+    operationId?: string,
+    itemCount?: number,
+    choice?: CatalogUiChoice
   ) {
     try {
       if (!ownsActor()) return;
       tracker.track(event, {
         ...base,
+        ...(itemCount === undefined ? {} : { item_count: itemCount }),
+        ...(choice
+          ? {
+              setting_name: choice.toggles.join(':') || 'none',
+              setting_value: choice.interval ?? 'off',
+              source_kind: choice.changed ? 'changed' : 'remembered'
+            }
+          : {}),
         action_identifier: stage,
         ...(operationId &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
@@ -138,6 +187,11 @@ export function beginCatalogUiFlow(
     stage(stage: CatalogUiStage, code?: CatalogUiFailure, operationId?: string) {
       if (!settled) emit('operation_stage_completed', stage, code, operationId);
     },
+    /** The window's catalogs were sent: how many, and what they were told to update. */
+    sent(count: number, choice?: CatalogUiChoice) {
+      if (!settled)
+        emit('operation_stage_completed', 'save_requested', undefined, undefined, count, choice);
+    },
     /** A claim acknowledgement is never a produced or visibly delivered video. */
     claimResult(operationId: string | null) {
       if (settled || action !== 'restitch_claim') return;
@@ -150,10 +204,10 @@ export function beginCatalogUiFlow(
       );
     },
     /** Call only after the confirmed result has committed to the visible UI. */
-    complete() {
+    complete(count?: number) {
       if (settled) return;
       settled = true;
-      emit('operation_completed', 'result_visible');
+      emit('operation_completed', 'result_visible', undefined, undefined, count);
     },
     fail(code: CatalogUiFailure, stage?: CatalogUiStage) {
       if (settled) return;
@@ -179,3 +233,26 @@ export function beginCatalogUiFlow(
   };
 }
 export type CatalogUiFlow = ReturnType<typeof beginCatalogUiFlow>;
+
+/** Something that happens at once — a press, a settled choice — as a whole flow. */
+export function noteCatalogUi(
+  action: CatalogUiAction,
+  counts: Parameters<typeof beginCatalogUiFlow>[1] = {},
+  failure?: CatalogUiFailure
+) {
+  const flow = beginCatalogUiFlow(action, counts);
+  if (failure) flow.fail(failure, 'command_requested');
+  else flow.complete();
+}
+
+/** A typed query as its length band: the query itself never leaves the field. */
+export function catalogSearchLength(query: string): string {
+  const length = query.trim().length;
+  return length <= 2
+    ? 'len_1_2'
+    : length <= 5
+      ? 'len_3_5'
+      : length <= 12
+        ? 'len_6_12'
+        : 'len_13_plus';
+}

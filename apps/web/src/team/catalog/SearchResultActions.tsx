@@ -37,6 +37,7 @@ export function SearchResultActions({
   onCreateTask,
   onReveal,
   maxInline,
+  contextTarget,
   className = 'team-catalog-material-actions'
 }: {
   material: CatalogMaterialItem;
@@ -55,6 +56,8 @@ export function SearchResultActions({
   onReveal?: (material: CatalogMaterialItem) => void;
   /** Fewer on screen (070): a results row carries its "…", the details pane the rest. */
   maxInline?: number;
+  /** An ancestor whose right-click opens this same menu (the explorer's result rows). */
+  contextTarget?: string;
   className?: string;
 }) {
   const { teams, activeTeam } = useTeam();
@@ -125,7 +128,7 @@ export function SearchResultActions({
 
   return (
     <div className={className}>
-      <MaterialInlineActions list={list} name={material.name} />
+      <MaterialInlineActions list={list} name={material.name} contextTarget={contextTarget} />
       {host.dialogs}
     </div>
   );

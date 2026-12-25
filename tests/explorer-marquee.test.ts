@@ -122,7 +122,7 @@ describe('a run from the anchor', () => {
 describe('a press on a row', () => {
   const base = { order, focusedId: null, anchor: null };
 
-  it('plain: focuses and leaves the checked set alone — it is built across folders', () => {
+  it('plain: the file becomes the only one chosen (090, FR-020)', () => {
     const result = applyPress({
       ...base,
       kind: 'plain',
@@ -130,22 +130,34 @@ describe('a press on a row', () => {
       checked: new Set(['a', 'elsewhere'])
     });
     expect(result.focusId).toBe('c');
-    expect([...result.checked].sort()).toEqual(['a', 'elsewhere']);
-    expect(result.anchor).toEqual({ id: 'c', base: ['a', 'elsewhere'] });
+    expect([...result.checked]).toEqual(['c']);
+    expect(result.anchor).toEqual({ id: 'c', base: ['c'] });
   });
 
-  it('plain: a press inside a group keeps the group, so it can be dragged', () => {
+  it('plain on a folder: focuses it and leaves what was gathered alone', () => {
+    const result = applyPress({
+      ...base,
+      kind: 'plain',
+      clickedId: 'c',
+      clickedIsFolder: true,
+      checked: new Set(['a', 'elsewhere'])
+    });
+    expect(result.focusId).toBe('c');
+    expect([...result.checked].sort()).toEqual(['a', 'elsewhere']);
+  });
+
+  it('plain: a press inside a group narrows it to that file', () => {
     const result = applyPress({
       ...base,
       kind: 'plain',
       clickedId: 'b',
       checked: new Set(['a', 'b'])
     });
-    expect([...result.checked].sort()).toEqual(['a', 'b']);
+    expect([...result.checked]).toEqual(['b']);
     expect(result.focusId).toBe('b');
   });
 
-  it('range after a plain press: the run joins what was already checked', () => {
+  it('range after a plain press: the run starts from the file that was pressed', () => {
     const plain = applyPress({ ...base, kind: 'plain', clickedId: 'b', checked: new Set(['e']) });
     const run = applyPress({
       ...base,
@@ -154,7 +166,7 @@ describe('a press on a row', () => {
       checked: plain.checked,
       anchor: plain.anchor
     });
-    expect([...run.checked].sort()).toEqual(['b', 'c', 'd', 'e']);
+    expect([...run.checked].sort()).toEqual(['b', 'c', 'd']);
   });
 
   it('toggle: adds and removes one', () => {

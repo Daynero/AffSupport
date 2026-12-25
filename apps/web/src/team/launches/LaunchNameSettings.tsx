@@ -1,3 +1,4 @@
+import { localDay } from '../../updates/update-reminder';
 import { CollisionPriority, CollisionType, type CollisionDetector } from '@dnd-kit/abstract';
 import { PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
@@ -898,6 +899,7 @@ export function LaunchNameSettings({
   return (
     <Modal
       title={t('launchNameSettings')}
+      knowledgePlace="launch-names"
       closeOnEscape={!dragging}
       className="launch-name-modal"
       size="lg"
@@ -1105,7 +1107,7 @@ export function LaunchNameSettings({
                         ...catalogExample,
                         offer: '',
                         buyer: '',
-                        date: new Date().toISOString().slice(0, 10)
+                        date: localDay(Date.now())
                       }
                     : catalogExample
                 }

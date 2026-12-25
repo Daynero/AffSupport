@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeamProvider, useTeam } from '../apps/web/src/team/TeamContext';
@@ -27,10 +27,19 @@ import '../apps/web/src/team/explorer/ExplorerShell';
  */
 
 const mounts = { tasks: 0, accounts: 0, members: 0 };
+/** How often each stub was rendered, and the props of its last render. */
+const renders = { tasks: 0, accounts: 0, members: 0 };
+let lastTaskProps: {
+  openTaskId?: string | null;
+  assignee?: string | null;
+  onAssigneeApplied?: () => void;
+} = {};
 
 /** A section that remembers something, and says how often it was created. */
 function stubSection(name: keyof typeof mounts) {
-  return function Section() {
+  return function Section(props: typeof lastTaskProps) {
+    renders[name] += 1;
+    if (name === 'tasks') lastTaskProps = props;
     const [value, setValue] = useState('');
     React.useEffect(() => {
       mounts[name] += 1;
@@ -50,6 +59,7 @@ function stubSection(name: keyof typeof mounts) {
 }
 
 vi.mock('../apps/web/src/team/tasks/TaskSpace', () => ({ TaskSpace: stubSection('tasks') }));
+vi.mock('../apps/web/src/team/launches/LaunchSpace', () => ({ LaunchSpace: () => null }));
 vi.mock('../apps/web/src/team/accounts/AccountSpace', () => ({
   AccountSpace: stubSection('accounts')
 }));
@@ -63,12 +73,15 @@ beforeEach(() => {
   mounts.tasks = 0;
   mounts.accounts = 0;
   mounts.members = 0;
+  renders.tasks = renders.accounts = renders.members = 0;
+  lastTaskProps = {};
   window.history.replaceState(null, '', '/');
 });
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -166,6 +179,24 @@ describe('switching workspace sections', () => {
     expect(screen.getByLabelText('accounts filter').closest('[hidden]')).toBeNull();
   });
 
+  it('hands the person a link asked for to Tasks once, and replaces the address without it', async () => {
+    const { team } = await enterSpace();
+    const person = '11000000-0000-4000-8000-000000000002';
+    window.history.pushState(null, '', `/team/${team.id}/tasks?assignee=${person}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await shown('tasks filter');
+    expect(lastTaskProps.assignee).toBe(person);
+
+    const pushState = vi.spyOn(window.history, 'pushState');
+    const length = window.history.length;
+    act(() => lastTaskProps.onAssigneeApplied?.());
+    expect(window.location.pathname).toBe(`/team/${team.id}/tasks`);
+    expect(window.location.search).toBe('');
+    expect(pushState).not.toHaveBeenCalled();
+    expect(window.history.length).toBe(length);
+    await waitFor(() => expect(lastTaskProps.assignee).toBeNull());
+  });
+
   it('brings the task filter back with the tab that owns it', async () => {
     const { team, user } = await enterSpace();
 
@@ -224,4 +255,60 @@ it('discards mounted workspace content when authoritative view permission is rev
   expect(screen.getByRole('button', { name: /my spaces|моїх просторів/i })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Restore view' }));
   expect(((await shown('tasks filter')) as HTMLInputElement).value).toBe('');
+});
+
+it('brings the launch open beside its board back with the tab, and forgets one that was closed', async () => {
+  vi.stubEnv('VITE_SIDE_PANEL', 'true');
+  const { team, user } = await enterSpace();
+  const go = (search: string) =>
+    act(() => {
+      window.history.pushState(null, '', `/team/${team.id}/launches${search}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+  go('?launch=launch-3');
+  await user.click(tab('Members'));
+  await shown('members filter');
+  const launches = screen.getByRole('link', { name: 'Launches' });
+  await user.click(launches);
+  await waitFor(() => expect(window.location.search).toBe('?launch=launch-3'));
+
+  go('');
+  await user.click(tab('Members'));
+  await shown('members filter');
+  await user.click(launches);
+  await waitFor(() => expect(window.location.pathname).toBe(`/team/${team.id}/launches`));
+  expect(window.location.search).toBe('');
+});
+
+describe('a tab press renders what it shows once', () => {
+  it('does not render a section again when the shell renders without changing what it is given', async () => {
+    const { user } = await enterSpace();
+
+    await user.click(tab('Tasks'));
+    await shown('tasks filter');
+    await user.click(tab('Members'));
+    await shown('members filter');
+    const settled = renders.tasks;
+    await user.click(tab('Accounts'));
+    await shown('accounts filter');
+    await user.click(tab('Members'));
+    await shown('members filter');
+
+    // Tasks left the screen with nothing open: no press after that reaches it.
+    expect(renders.tasks).toBe(settled);
+  });
+
+  it('tells a section that left the screen by closing what it had open', async () => {
+    const { team, user } = await enterSpace();
+
+    window.history.pushState(null, '', `/team/${team.id}/tasks?task=task-9`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await shown('tasks filter');
+    await waitFor(() => expect(lastTaskProps.openTaskId).toBe('task-9'));
+
+    await user.click(tab('Members'));
+    await shown('members filter');
+    expect(lastTaskProps.openTaskId).toBeNull();
+  });
 });

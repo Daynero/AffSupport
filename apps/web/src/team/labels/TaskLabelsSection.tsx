@@ -11,8 +11,8 @@
  * and both row actions remain visible with comfortable targets.
  */
 
-import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Bot, Pencil, Plus, Tag, Tags, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Bot, ChevronDown, Pencil, Plus, Tag, Tags, Trash2, Undo2 } from 'lucide-react';
 import {
   TEAM_TASK_LABEL_MAX,
   TEAM_TASK_LABEL_NAME_MAX,
@@ -22,21 +22,33 @@ import {
   type TeamTaskLabel,
   type TeamTaskLabelColor
 } from '@video-compressor/shared';
-import { Button, IconButton, Input, EmptyState } from '../../components/ui/index';
+import {
+  Button,
+  Collapse,
+  IconButton,
+  Input,
+  EmptyState,
+  PermissionState
+} from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { crossfadePart } from '../../lib/auto-crossfade';
+import { teamApi } from '../../api/team';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
 import { agentCountKey, taskCountKey } from '../accounts/plural';
 import { TaskLabelChip, TaskLabelColorPicker } from './TaskLabelChip';
-import { useTaskLabels, type TaskLabelsClient } from './useTaskLabels';
+import { useTaskLabels, type RemovedTeamLabel, type TaskLabelsClient } from './useTaskLabels';
 import { refreshMaterialTagDictionary } from './materialTagStore';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { SaveStateWord, useSaveState } from '../workspace/SaveStateWord';
 
 export type TaskLabelsSectionClient = TaskLabelsClient;
+
+const codeOf = (error: unknown): unknown =>
+  error && typeof error === 'object' && 'code' in error ? error.code : null;
 
 /**
  * A duplicate name is the one failure this panel produces in normal use, and
@@ -44,11 +56,9 @@ export type TaskLabelsSectionClient = TaskLabelsClient;
  * words here, as the accounts list says it in accounts'.
  */
 function nameErrorKey(error: unknown): TranslationKey | null {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const { code } = error as { code: unknown };
-    if (code === 'NAME_CONFLICT') return 'teamTaskTagNameConflict';
-    if (code === 'INVALID_INPUT') return 'teamTaskTagNameInvalid';
-  }
+  const code = codeOf(error);
+  if (code === 'NAME_CONFLICT') return 'teamTaskTagNameConflict';
+  if (code === 'INVALID_INPUT') return 'teamTaskTagNameInvalid';
   return null;
 }
 
@@ -60,7 +70,7 @@ const SCOPES = {
   task: {
     icon: Tags,
     title: 'teamTaskTagsTitle',
-    description: 'teamTaskTagsDescription',
+    description: null,
     placeholder: 'teamTaskTagNamePlaceholder',
     empty: 'teamTaskTagsEmpty',
     body: 'teamTaskTagDeleteBody',
@@ -69,11 +79,11 @@ const SCOPES = {
   agent: {
     icon: Bot,
     title: 'teamAgentTagsTitle',
-    description: 'teamAgentTagsDescription',
+    description: null,
     placeholder: 'teamAgentTagNamePlaceholder',
     empty: 'teamAgentTagsEmpty',
-    body: 'teamTaskTagDeleteBody',
-    bodyUsed: 'teamTaskTagDeleteBodyUsed'
+    body: 'teamAgentTagDeleteBody',
+    bodyUsed: 'teamAgentTagDeleteBodyUsed'
   },
   material: {
     icon: Tag,
@@ -105,6 +115,12 @@ export function TaskLabelsSection({
   const { push } = useToasts();
   const { can } = useTeam();
   const canEdit = can('edit');
+  const canErase = can('delete');
+  /* Lost while the form is on screen: it stays, with what was typed, and only cannot add. */
+  const [couldEdit, setCouldEdit] = useState(canEdit);
+  if (canEdit && !couldEdit) setCouldEdit(true);
+  const editLost = couldEdit && !canEdit;
+  const source: TaskLabelsClient = client ?? teamApi;
   const labels = useTaskLabels({ teamId, revision, scope, client });
   const copy = SCOPES[scope];
   const countOf = (count: number) =>
@@ -124,6 +140,10 @@ export function TaskLabelsSection({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [confirming, setConfirming] = useState<TeamTaskLabel | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removed, setRemoved] = useState<RemovedTeamLabel[]>([]);
+  const [removedOpen, setRemovedOpen] = useState(false);
+  const [erasing, setErasing] = useState<RemovedTeamLabel | null>(null);
+  const removedId = useId();
   const titleId = useId();
   const confirmId = useId();
   const full = labels.labels.length >= TEAM_TASK_LABEL_MAX;
@@ -142,8 +162,81 @@ export function TaskLabelsSection({
     push({ tone: 'error', text: key ? t(key) : teamErrorMessageFor(cause, t) });
   };
 
+  /* Only an extra: when it cannot be read, what is on screen stays. */
+  const removedRead = useRef(0);
+  const readRemoved = useCallback(async () => {
+    const read = ++removedRead.current;
+    if (!canEdit || !source.listRemovedTaskLabels) return;
+    try {
+      const next = await source.listRemovedTaskLabels(teamId, scope);
+      // A later read, or a tag put back meanwhile, knows better.
+      if (read === removedRead.current) setRemoved(next);
+    } catch {
+      // The next read brings it.
+    }
+  }, [canEdit, scope, source, teamId]);
+  useEffect(() => {
+    setRemoved([]);
+    setRemovedOpen(false);
+    setErasing(null);
+  }, [scope, teamId]);
+  useEffect(() => {
+    void readRemoved();
+  }, [readRemoved, revision]);
+
+  /* The row goes, or the whole block with the last one, and what stood below moves up: the
+     settings dissolve into that instead of jumping to it. */
+  const dropRemoved = (id: string) => {
+    removedRead.current += 1;
+    const title = document.getElementById(titleId);
+    crossfadePart(
+      title?.closest<HTMLElement>('[data-section-panel]') ?? title?.closest<HTMLElement>('section'),
+      { brief: true }
+    );
+    setRemoved(current => current.filter(item => item.id !== id));
+  };
+
+  const restore = async (label: Pick<TeamTaskLabel, 'id' | 'name'>) => {
+    setBusy(true);
+    try {
+      saveState.setState('saving');
+      await labels.restore(label.id);
+      written();
+      saveState.setState('saved');
+      dropRemoved(label.id);
+      push({ tone: 'success', text: t('teamTaskTagRestored', { name: label.name }) });
+    } catch (cause) {
+      if (codeOf(cause) === 'WRONG_STATE') {
+        saveState.setState('failed');
+        push({ tone: 'error', text: t('teamTaskTagsFull') });
+      } else fail(cause);
+      // Somebody else may have put it back or erased it: the row must not stay to refuse again.
+      void readRemoved();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const erase = async (label: RemovedTeamLabel) => {
+    setBusy(true);
+    try {
+      saveState.setState('saving');
+      await source.eraseTaskLabel?.({ teamId, labelId: label.id });
+      saveState.setState('saved');
+      dropRemoved(label.id);
+      setErasing(null);
+    } catch (cause) {
+      fail(cause);
+      if (codeOf(cause) === 'NOT_FOUND') setErasing(null);
+      void readRemoved();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const create = async (event: FormEvent) => {
     event.preventDefault();
+    if (!canEdit) return;
     const clean = normalizeTeamTaskLabelName(name);
     if (!clean) {
       push({ tone: 'error', text: t('teamTaskTagNameInvalid') });
@@ -195,7 +288,14 @@ export function TaskLabelsSection({
       written();
       saveState.setState('saved');
       setConfirming(null);
-      push({ tone: 'info', text: t('teamTaskTagDeleted', { name: label.name }) });
+      push({
+        tone: 'info',
+        text: t('teamTaskTagDeleted', { name: label.name }),
+        action: source.restoreTaskLabel
+          ? { label: t('teamTaskTagRestore'), run: () => void restore(label) }
+          : undefined
+      });
+      void readRemoved();
     } catch (cause) {
       fail(cause);
     } finally {
@@ -221,7 +321,7 @@ export function TaskLabelsSection({
         </>
       }
     >
-      {canEdit && (
+      {(canEdit || editLost) && (
         <form className="team-task-labels-create" onSubmit={event => void create(event)}>
           <label className="team-task-labels-name">
             <span>{t('teamTaskTagName')}</span>
@@ -247,12 +347,15 @@ export function TaskLabelsSection({
             variant="soft"
             label={t('teamTaskTagAdd')}
             loading={busy}
-            disabled={full}
+            disabled={full || !canEdit}
           >
             <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </IconButton>
         </form>
       )}
+      <Collapse open={editLost}>
+        <PermissionState message={t('teamTaskTagAddNoRight')} />
+      </Collapse>
       {/* Said where it becomes true, not as a warning nobody near the limit
           needs to read. */}
       {full && (
@@ -369,6 +472,86 @@ export function TaskLabelsSection({
             )}
           </ul>
         </div>
+      )}
+
+      {canEdit && removed.length > 0 && (
+        <div className="team-task-labels-removed">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-expanded={removedOpen}
+            aria-controls={removedId}
+            trailing={
+              <ChevronDown
+                className="team-task-labels-removed-mark"
+                size={ICON_SIZE}
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+            }
+            onClick={() => setRemovedOpen(value => !value)}
+          >
+            {t('teamTaskTagsRemoved', { count: removed.length })}
+          </Button>
+          <Collapse open={removedOpen}>
+            <ul id={removedId} className="team-task-labels-list">
+              {removed.map(label => (
+                <li key={label.id} className="team-task-labels-row">
+                  <span className="team-task-labels-tag" title={label.name}>
+                    <TaskLabelChip label={label} />
+                  </span>
+                  <span className="team-task-labels-count">{countOf(label.taskCount)}</span>
+                  <div className="team-task-labels-actions">
+                    <IconButton
+                      type="button"
+                      label={`${t('teamTaskTagRestore')}: ${label.name}`}
+                      className="team-task-labels-action"
+                      variant="soft"
+                      disabled={busy}
+                      onClick={() => void restore(label)}
+                    >
+                      <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    </IconButton>
+                    {canErase && source.eraseTaskLabel && (
+                      <IconButton
+                        type="button"
+                        label={`${t('teamTaskTagErase')}: ${label.name}`}
+                        className="team-task-labels-action is-danger"
+                        color="error"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setErasing(label)}
+                      >
+                        <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      </IconButton>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Collapse>
+        </div>
+      )}
+
+      {erasing && (
+        <Modal labelledBy={confirmId} size="sm" onClose={() => setErasing(null)}>
+          <h3 id={confirmId}>{t('teamTaskTagEraseTitle', { name: erasing.name })}</h3>
+          <p>{t('teamTaskTagEraseBody')}</p>
+          <div className="team-dialog-actions">
+            <Button
+              type="button"
+              variant="danger"
+              loading={busy}
+              onClick={() => void erase(erasing)}
+            >
+              {t('teamTaskTagErase')}
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setErasing(null)}>
+              {t('teamCancel')}
+            </Button>
+          </div>
+        </Modal>
       )}
 
       {confirming && (

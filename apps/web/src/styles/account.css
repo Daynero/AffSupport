@@ -214,6 +214,47 @@
   margin: 0;
 }
 
+/* The referral program's rules. One list for the cabinet, the profile menu's window and the open
+   pricing page, so it lives here, in the sheet every page has, and not with the open pages. */
+.referral-rules {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+  list-style: disc;
+}
+
+.referral-rules li::marker {
+  color: var(--color-accent-text);
+}
+
+/* The bonus account's four sums: a label over its value, four in a row, two on a phone. */
+.account-referral-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.account-referral-totals dt {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.account-referral-totals dd {
+  margin: 0;
+  color: var(--color-neutral-text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-emphasis);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .account-referral-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .account-version dt {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
@@ -271,6 +312,13 @@
   white-space: nowrap;
 }
 
+.account-space-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .account-space-open {
   flex: none;
   font-size: var(--text-label);
@@ -287,6 +335,12 @@
   min-width: 0;
 }
 
+.account-invitations .team-invitation-rows:not([hidden]) {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 .account-invitations .team-invitation-inbox > h3 {
   margin: 0;
   font-size: var(--text-title);
@@ -294,13 +348,13 @@
   line-height: var(--leading-heading);
 }
 
-.account-invitations .team-invitation-inbox > p {
+.account-invitations .team-invitation-rows > p {
   margin: 0;
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
 }
 
-.account-invitations .team-invitation-inbox > ul {
+.account-invitations .team-invitation-rows > ul {
   display: grid;
   gap: var(--space-3);
   margin: 0;
@@ -308,7 +362,7 @@
   list-style: none;
 }
 
-.account-invitations .team-invitation-inbox > ul:empty {
+.account-invitations .team-invitation-rows > ul:empty {
   display: none;
 }
 
@@ -319,6 +373,11 @@
   justify-content: space-between;
   gap: var(--space-3);
   min-width: 0;
+}
+@media (max-width: 640px) {
+  .account-invitations .team-invitation-inbox li {
+    align-items: flex-start;
+  }
 }
 
 /* ---- Session -------------------------------------------------------------- */

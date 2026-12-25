@@ -204,3 +204,27 @@ it.each(['needs_reauth', 'root_missing'] as const)(
     expect(attention).toHaveBeenCalledExactlyOnceWith({ reason });
   }
 );
+
+describe('stuck Google sync status', () => {
+  it('drops the delayed status for a Google space and keeps it for R2', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    const delayed: StorageHealth = {
+      kind: 'connected',
+      lastReconciledAt: '2026-09-24T10:00:00Z',
+      syncHealth: 'delayed'
+    };
+    rememberSpaceBackend('drive-1', 'drive');
+    rememberSpaceBackend('r2-1', 'r2');
+    const run = async (teamId: string) => {
+      const client = { getStorageHealth: vi.fn().mockResolvedValue(delayed) };
+      const { result } = renderHook(() => useStorageHealth({ teamId, client }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      return result.current.health;
+    };
+    expect(await run('drive-1')).not.toHaveProperty('syncHealth');
+    expect(await run('r2-1')).toHaveProperty('syncHealth', 'delayed');
+    expect(await run('unknown-1')).toHaveProperty('syncHealth', 'delayed');
+  });
+});

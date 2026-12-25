@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { RESTITCH_CONTRACT_VERSION, type TeamAgentProcessRequest } from '@video-compressor/shared';
+import {
+  PROCESS_INTERRUPTED,
+  RESTITCH_CONTRACT_VERSION,
+  RESTITCH_TAIL_VIDEO_CAPABILITY,
+  restitchEndKind,
+  type TeamAgentProcessRequest
+} from '@video-compressor/shared';
 import { onAgentLinked } from '../../api/agent-link';
-import { spaceVariantAgent, startTeamAgentProcess, type SpaceVariantAgent } from '../../api/client';
+import {
+  cancelTeamAgentProcess,
+  spaceVariantAgent,
+  startTeamAgentProcess,
+  type SpaceVariantAgent
+} from '../../api/client';
 import { rememberSpaceRun } from '../../api/space-operations';
 import { spaceStorageApi, type SpaceCatalogVariantRun } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import { ensureRestitchImages } from '../restitch/images';
-import { prepareRestitchScreens } from '../restitch/screens';
+import { prepareRestitchScreens, restitchScreensFor } from '../restitch/screens';
 
 /**
  * 057 T100 (research.md R15): the re-stitched variations of a catalog being created in an R2
@@ -43,6 +54,8 @@ export interface SpaceCatalogVariantsDeps {
   ensureImages: typeof ensureRestitchImages;
   process: (request: TeamAgentProcessRequest) => ReturnType<typeof startTeamAgentProcess>;
   cancel: (teamId: string, operationId: string) => Promise<unknown>;
+  /** Stops this computer's run of an operation now (its FFmpeg), not at the next look. */
+  stop?: (operationId: string) => Promise<unknown>;
   remember: (operationId: string) => void;
   /** The wait between two looks at an agent that did not answer. */
   pause: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -51,10 +64,12 @@ export interface SpaceCatalogVariantsDeps {
 const defaultDeps: SpaceCatalogVariantsDeps = {
   run: input => spaceStorageApi.runCatalogVariant(input),
   agent: () => spaceVariantAgent(),
-  prepareScreens: (teamId, defaults) => prepareRestitchScreens(teamId, defaults),
+  prepareScreens: (teamId, defaults) =>
+    prepareRestitchScreens(teamId, defaults, restitchScreensFor(restitchEndKind(defaults))),
   ensureImages: (teamId, defaults) => ensureRestitchImages(teamId, defaults),
   process: request => startTeamAgentProcess(request),
   cancel: (teamId, operationId) => teamApi.cancelOperation(teamId, operationId),
+  stop: operationId => cancelTeamAgentProcess(operationId),
   remember: rememberSpaceRun,
   pause: (ms, signal) =>
     new Promise(resolve => {
@@ -124,8 +139,106 @@ const UNANSWERED = new Set([
   'CONNECTION_FAILED',
   'PAIRING_REQUIRED',
   'TIMEOUT',
-  'ENTITLEMENT_REQUIRED'
+  'ENTITLEMENT_REQUIRED',
+  // The same going away, said by a Soty that had the time to say it.
+  PROCESS_INTERRUPTED
 ]);
+
+/*
+ * Runs nobody waits for any more (096). A batch or a row canceled in the quick window left the
+ * variations it had handed to Soty running for 5–90 s more: ending the window's session only
+ * stopped new hand-overs. A set is waited for by every live runner session that lists it — the
+ * quick window, a Launch, the catalog dialog — so one canceled row cannot stop a neighbour's:
+ * a run stops only once its set is asked to stop and no live session lists it.
+ */
+const consumers = new Map<string, Set<object>>();
+const inFlight = new Map<
+  string,
+  { teamId: string; setId: string; deps: SpaceCatalogVariantsDeps }
+>();
+const stopAsked = new Set<string>();
+
+/**
+ * Whether this page has handed one of these sets to Soty here and the run is still going. The
+ * server hears of such a run only when it uploads, so a long stitch on a busy Mac reads as a
+ * quiet computer there (owner, prod 2026-12-21: «Відкрийте Soty» while it was stitching).
+ */
+export function variantRunsHere(setIds: readonly string[]): boolean {
+  if (!setIds.length) return false;
+  for (const run of inFlight.values()) if (setIds.includes(run.setId)) return true;
+  return false;
+}
+/** Runs this module stopped: their end is not a failure (no «Помилка», no stop code). */
+const stoppedRuns = new Set<string>();
+
+/** Asked to stop, and no live session waits for it: no new run of it starts. */
+function abandoned(setId: string): boolean {
+  return stopAsked.has(setId) && !consumers.get(setId)?.size;
+}
+
+function stopOrphans() {
+  for (const [operationId, run] of inFlight) {
+    if (!abandoned(run.setId)) continue;
+    inFlight.delete(operationId);
+    stoppedRuns.add(operationId);
+    void run.deps.stop?.(operationId).catch(() => undefined);
+    void run.deps.cancel(run.teamId, operationId).catch(() => undefined);
+  }
+  // The ask stays until the set is wanted again (listSets): a run the server opens after it —
+  // its answer was on the way — is closed as it arrives, not handed to Soty.
+}
+
+/** Sets a session canceled: it does not take them up again on a render that still lists them. */
+const released = new WeakMap<object, Set<string>>();
+
+function listSets(owner: object, listed: readonly string[]) {
+  const gone = released.get(owner);
+  // Forgotten once it left the session's list: a set that comes back later is taken up clean.
+  if (gone) for (const setId of gone) if (!listed.includes(setId)) gone.delete(setId);
+  const setIds = gone ? listed.filter(setId => !gone.has(setId)) : listed;
+  for (const [setId, owners] of consumers) {
+    if (setIds.includes(setId) || !owners.delete(owner) || owners.size) continue;
+    consumers.delete(setId);
+  }
+  for (const setId of setIds) {
+    let owners = consumers.get(setId);
+    if (!owners) consumers.set(setId, (owners = new Set()));
+    owners.add(owner);
+    // Wanted again: whatever asked it to stop no longer speaks for it.
+    if (owners.size) stopAsked.delete(setId);
+  }
+  stopOrphans();
+}
+
+/**
+ * The person canceled the work these sets were for, in the session `owner` names (the runner's
+ * `owner`): that session no longer waits for them. A set nobody else waits for is abandoned —
+ * this computer's runs of it stop now and none starts — and one another live session still
+ * lists is left alone, with nothing remembered: that session closing later is an ordinary
+ * close, and its runs go on. A session that lists an abandoned set later starts it clean.
+ */
+export function stopVariantRuns(teamId: string, setIds: readonly string[], owner: object) {
+  let gone = released.get(owner);
+  if (!gone) released.set(owner, (gone = new Set()));
+  for (const setId of setIds) {
+    gone.add(setId);
+    const owners = consumers.get(setId);
+    owners?.delete(owner);
+    if (owners?.size) continue;
+    consumers.delete(setId);
+    stopAsked.add(setId);
+  }
+  stopOrphans();
+  void teamId;
+}
+
+/** Tests only. */
+export function resetVariantRunsForTests() {
+  consumers.clear();
+  inFlight.clear();
+  stopAsked.clear();
+  stoppedRuns.clear();
+}
 
 async function makeOne(
   teamId: string,
@@ -147,6 +260,7 @@ async function makeOne(
     options: {
       defaults: answer.defaults,
       prepared: null,
+      ...(answer.tailVideos?.length ? { tailVideos: answer.tailVideos } : {}),
       ...(drawn.kind === 'ready' ? { screens: drawn.screens, teamId } : {})
     },
     sourceGrant: answer.sourceGrant,
@@ -196,6 +310,8 @@ interface Pass {
   teamId: string;
   signal: AbortSignal;
   deps: SpaceCatalogVariantsDeps;
+  /** 086: this computer's agent can cut a video tail, so the server may hand candidates. */
+  tailVideo?: boolean;
   onMade?: () => void;
   /** No new run is opened once the pass stopped or the page left. */
   halted(): boolean;
@@ -212,6 +328,7 @@ interface Pass {
 async function makeVariation(pass: Pass, setId: string, index: number): Promise<VariationResult> {
   const { deps } = pass;
   for (;;) {
+    if (abandoned(setId)) return 'ended';
     let answer: SpaceCatalogVariantRun | null;
     try {
       answer = await pass.ask(async () =>
@@ -221,7 +338,8 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
               teamId: pass.teamId,
               setId,
               index,
-              toolContractVersion: RESTITCH_CONTRACT_VERSION
+              toolContractVersion: RESTITCH_CONTRACT_VERSION,
+              ...(pass.tailVideo ? { tailVideo: RESTITCH_TAIL_VIDEO_CAPABILITY } : {})
             })
       );
     } catch (error) {
@@ -242,11 +360,18 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
       return 'ended';
     }
     const run = answer;
+    if (abandoned(setId)) {
+      await deps.cancel(pass.teamId, run.operationId).catch(() => undefined);
+      return 'ended';
+    }
+    inFlight.set(run.operationId, { teamId: pass.teamId, setId, deps });
     try {
       await pass.made(() => makeOne(pass.teamId, run, deps));
       pass.onMade?.();
       return 'made';
     } catch (error) {
+      // Stopped here because nobody waits for it: an end, not a failure, and no new run.
+      if (stoppedRuns.delete(run.operationId)) return 'ended';
       const code = codeOf(error);
       // The agent is already making this one (a page before this one handed it over).
       if (code === 'WRONG_STATE') return 'waiting';
@@ -256,7 +381,11 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
       if (UNANSWERED.has(code)) return { stopped: SPACE_VARIANTS_UNREACHABLE };
       // This run failed on this computer: it is closed, and the server opens the next one.
       await deps.cancel(pass.teamId, run.operationId).catch(() => undefined);
+    } finally {
+      inFlight.delete(run.operationId);
+      stoppedRuns.delete(run.operationId);
     }
+    if (abandoned(setId)) return 'ended';
   }
 }
 
@@ -418,6 +547,7 @@ export async function runSpaceVariantSets(
     teamId: input.teamId,
     signal: input.signal,
     deps,
+    ...(agent.tailVideo ? { tailVideo: true } : {}),
     ...(input.onMade ? { onMade: input.onMade } : {}),
     halted: () => halt.code !== null || input.signal.aborted,
     ask: work => {
@@ -513,6 +643,8 @@ export function useSpaceCatalogVariantRunner(input: {
   onStopped(code: string): void;
   /** Tests only: the pass's collaborators. */
   deps?: SpaceCatalogVariantsDeps;
+  /** Who this session is, for `stopVariantRuns`; a session of its own when not given. */
+  owner?: object;
 }): boolean {
   const running = useRef(false);
   const unreachable = useRef(0);
@@ -530,6 +662,15 @@ export function useSpaceCatalogVariantRunner(input: {
     listChanged.current = deferred();
     before.resolve();
   }, [key]);
+  // This session waits for the sets it lists while it is active (096): a canceled neighbour's
+  // stop leaves them running.
+  const ownSession = useRef({});
+  const owner = input.owner ?? ownSession.current;
+  const setIds = active ? input.sets.map(set => set.setId).join(',') : '';
+  useEffect(() => {
+    listSets(owner, setIds ? setIds.split(',') : []);
+  }, [setIds, owner]);
+  useEffect(() => () => listSets(owner, []), [owner]);
 
   // Leaving (the creation is no longer shown, another space, the page closes) ends the session:
   // its pass opens no more runs, and its pending look is dropped.

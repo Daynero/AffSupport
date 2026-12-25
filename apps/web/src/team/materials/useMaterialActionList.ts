@@ -3,6 +3,7 @@ import {
   MATERIAL_ACTIONS,
   MATERIAL_ACTION_GROUPS,
   type ActionContext,
+  type ActionHost,
   type Availability,
   type MaterialAction,
   type MaterialActionGroup,
@@ -37,6 +38,12 @@ export interface MaterialActionList {
   groups: ActionGroupList[];
   /** How many applying actions there are in total. */
   count: number;
+  /** Where the list was resolved: the menu shows a key beside an action only in the explorer. */
+  host?: ActionHost;
+  /** The material's space: only so a choice from the list can say R2 or Drive (090, FR-017). */
+  teamId?: string;
+  /** Where the surface knows the files live, when it says so (`context.storageBackend`). */
+  storage?: 'r2' | 'drive';
 }
 
 export type ActionHandlers = Partial<Record<MaterialActionId, () => void>>;
@@ -77,7 +84,11 @@ export function resolveMaterialActions(
     // the quiet failure; the test in tests/material-action-surfaces.test.tsx
     // is the loud one.
     if (!run) continue;
-    resolved.push({ action, availability: action.available(material, context), run });
+    const named =
+      action.folderLabelKey && material.kind === 'folder'
+        ? { ...action, labelKey: action.folderLabelKey }
+        : action;
+    resolved.push({ action: named, availability: action.available(material, context), run });
   }
 
   const groups: ActionGroupList[] = [];
@@ -93,7 +104,14 @@ export function resolveMaterialActions(
     .sort((a, b) => (b.action.inlinePriority ?? 0) - (a.action.inlinePriority ?? 0))
     .slice(0, Math.min(maxInline, MAX_INLINE));
 
-  return { inline, groups, count: resolved.length };
+  return {
+    inline,
+    groups,
+    count: resolved.length,
+    host: context.host,
+    teamId: material.teamId,
+    storage: context.storageBackend
+  };
 }
 
 export function useMaterialActionList(
@@ -118,6 +136,7 @@ export function withoutAction(list: MaterialActionList, id: MaterialActionId): M
     .map(group => ({ ...group, actions: group.actions.filter(entry => entry.action.id !== id) }))
     .filter(group => group.actions.length > 0);
   return {
+    ...list,
     inline: list.inline.filter(entry => entry.action.id !== id),
     groups,
     count: groups.reduce((sum, group) => sum + group.actions.length, 0)
@@ -136,8 +155,37 @@ export function withActionLabel(
   const rename = (entry: ResolvedAction): ResolvedAction =>
     entry.action.id === id ? { ...entry, action: { ...entry.action, labelKey } } : entry;
   return {
+    ...list,
     inline: list.inline.map(rename),
     groups: list.groups.map(group => ({ ...group, actions: group.actions.map(rename) })),
     count: list.count
   };
+}
+
+/**
+ * The same list with one action moved to stand right after another, in the other's block
+ * (090, FR-002). A catalog's address is the second thing a person wants from it, after opening
+ * it, and not the third block down. Only the menu follows this; the inline icons keep theirs.
+ * An id that is not in the list, or an anchor that is not, leaves the list as it was.
+ */
+export function withActionAfter(
+  list: MaterialActionList,
+  id: MaterialActionId,
+  afterId: MaterialActionId
+): MaterialActionList {
+  const moving = list.groups.flatMap(group => group.actions).find(entry => entry.action.id === id);
+  const anchored = list.groups.some(group =>
+    group.actions.some(entry => entry.action.id === afterId)
+  );
+  if (!moving || !anchored || id === afterId) return list;
+  const groups = list.groups
+    .map(group => ({
+      ...group,
+      actions: group.actions.flatMap(entry => {
+        if (entry.action.id === id) return [];
+        return entry.action.id === afterId ? [entry, moving] : [entry];
+      })
+    }))
+    .filter(group => group.actions.length > 0);
+  return { ...list, groups };
 }

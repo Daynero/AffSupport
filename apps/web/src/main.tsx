@@ -4,12 +4,16 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import Root from './Root';
 import { consumePairingToken } from './api/pairing-token';
+import { consumeMetaConnectFragment } from './team/uploads/connect-fragment';
 import { healModuleGraph } from './lib/healModuleCache';
 import { initialLanguage, loadLanguage } from './i18n';
 // One entry, because the order the sheets load in is a cascade decision and it
 // belongs in a cascade file. `styles/index.css` declares the layer ladder and
 // imports every sheet into its place; see the comment at the top of it.
 import './styles/index.css';
+
+// The literal and not `SIDE_PANEL`: a build without the panel does not even have the file.
+if (import.meta.env.VITE_SIDE_PANEL) void import('./styles/side-panel.lazy.css');
 
 document.documentElement.dataset.appBoot = '2026-08-09.1';
 
@@ -18,6 +22,8 @@ document.documentElement.dataset.appBoot = '2026-08-09.1';
 // (`/local` → `…/#agentToken=…`), and that page is the sign-in screen whenever
 // this origin has no session yet. Reading it any later loses it, which is why an
 // app the Agent had just opened could claim not to find the Agent.
+// The Meta connection page: the link's code or Facebook's token, out of the address at once.
+consumeMetaConnectFragment();
 consumePairingToken();
 
 /*

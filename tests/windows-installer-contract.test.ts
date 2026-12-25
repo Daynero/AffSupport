@@ -30,7 +30,10 @@ describe('the tray host is a launcher, on the same contract as the macOS one', (
     'AGENT_SUPPORT_DIRECTORY_NAME',
     'AGENT_NATIVE_TOKEN',
     'AGENT_LAUNCHER_PID',
-    'AGENT_ENTITLEMENT_PUBLIC_KEY'
+    'AGENT_ENTITLEMENT_PUBLIC_KEY',
+    // «Start Soty when I sign in»: the host serves it and says how it was started.
+    'AGENT_LOGIN_ITEM',
+    'AGENT_START_REASON'
   ];
 
   it.each(REQUIRED_BY_THE_AGENT)('passes %s, as the macOS launcher does', variable => {
@@ -52,26 +55,26 @@ describe('the tray host is a launcher, on the same contract as the macOS one', (
   it('handles the agent exit codes the macOS launcher uses', () => {
     // The agent uses 75 to request a restart and 76 to signal a drained update
     // handoff. Windows can also report native termination statuses, so every
-    // non-handoff exit gets the same bounded restart budget as 75.
-    for (const code of ['75', '76']) {
-      expect(launcher, `Launcher.swift should handle exit ${code}`).toContain(code);
-      expect(trayApplication, `TrayApplication.cs should handle exit ${code}`).toContain(code);
-    }
-    expect(trayApplication).toContain('UpdateHandoffExitCode');
-    expect(trayApplication).toContain('runtimeRestartAttempts < MaxRuntimeRestarts');
+    // non-handoff exit is treated like 75: the agent is brought back.
+    expect(launcher).toContain('updateHandoffExitStatus: Int32 = 76');
+    expect(trayApplication).toContain('UpdateHandoffExitCode = 76');
+    expect(launcher).toContain('restartPolicy.pause(');
+    expect(trayApplication).toContain('restartPolicy.PauseAfter(');
   });
 
   it('waits for a port another copy took over, rather than calling it a crash', () => {
-    // macOS checks whether something still answers on the port before declaring
-    // the exit a failure. The bounded wait already exists on this side; it just
-    // was not reached.
-    const exited = trayApplication.slice(
-      trayApplication.indexOf('private async void OnAgentExited')
+    // Every restart looks at the port first, and a copy that still answers there after the
+    // wait is looked for again later instead of being reported to the person.
+    const start = trayApplication.slice(
+      trayApplication.indexOf('private async Task StartAgentWhenPortIsFreeAsync'),
+      trayApplication.indexOf('private void SpawnAgent()')
     );
-    const probe = exited.indexOf('ProbeAsync');
-    const failure = exited.indexOf('ShowFailure');
+    const probe = start.indexOf('ProbeAsync');
+    const quiet = start.indexOf('if (restartingAgent) RecoverAgent(');
+    const failure = start.indexOf('else ShowFailure(');
     expect(probe).toBeGreaterThan(-1);
-    expect(probe).toBeLessThan(failure);
+    expect(probe).toBeLessThan(quiet);
+    expect(quiet).toBeLessThan(failure);
   });
 
   it('takes a sibling host down with its agent during a handoff', () => {
@@ -177,10 +180,37 @@ describe('installer upgrade path', () => {
     expect(installer).not.toMatch(/taskkill[^'\n]*\/T\b/u);
   });
 
-  it('registers autostart per-user and removes it on uninstall', () => {
-    expect(installer).toContain('Root: HKCU; Subkey: "Software');
-    expect(installer).toContain('CurrentVersion\\Run"');
-    expect(installer).toMatch(/Flags: uninsdeletevalue/u);
+  it('leaves autostart to the host, which runs as the person, and removes it on uninstall', () => {
+    // An elevated installer writes HKCU of whoever elevated: with another account's
+    // credentials that is the administrator, not the person who uses Soty (2026-12-21).
+    // And an installer that wrote the value would put it back over the person's «off».
+    expect(installer).not.toMatch(/^\[Registry\]/mu);
+    expect(installer).not.toMatch(/Root: HKCU/u);
+    expect(installer).toContain(
+      "RegDeleteValue(HKEY_CURRENT_USER, 'Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Soty')"
+    );
+    const loginItem = readFileSync('packaging/windows/SotyAgentHost/LoginItem.cs', 'utf8');
+    expect(loginItem).toContain('Registry.CurrentUser.CreateSubKey(RunKeyPath');
+    expect(loginItem).toContain('@"Software\\Microsoft\\Windows\\CurrentVersion\\Run"');
+    // Task Manager's «Disabled» is read, never overwritten.
+    expect(loginItem).toContain('StartupApproved\\Run');
+    expect(loginItem).not.toMatch(/OpenSubKey\(StartupApprovedKeyPath, writable: true\)/u);
+    expect(loginItem).toContain('public const string LoginArgument = "--login"');
+    expect(loginItem).toContain('ExpectedCommand => $"\\"{executablePath}\\" {LoginArgument}"');
+  });
+
+  it('starts the host after install as the person, not elevated', () => {
+    const run = installer.slice(installer.indexOf('[Run]'), installer.indexOf('[UninstallRun]'));
+    expect(run).toContain('runasoriginaluser');
+    expect(run).toContain('Parameters: "--after-install"');
+  });
+
+  it('gives a start at sign-in time to become ready instead of calling it a failure', () => {
+    // Five minutes at 250 ms, whatever started it: a restart on a busy computer is as slow.
+    expect(trayApplication).toContain('MaxReadinessAttempts = 1200;');
+    expect(trayApplication).toContain('readinessTimer.Interval = 250;');
+    // The lock owner applies a choice made on the page on the same 3-second tick.
+    expect(trayApplication).toContain('if (ownsInstanceLock) PollLoginItem();');
   });
 
   it('leaves a way to start Soty again without the installer', () => {
@@ -279,8 +309,9 @@ describe('smoke harness covers the gates the release depends on', () => {
   const required = [
     'silent-install',
     'installed-layout',
-    'autostart-run-key',
     'host-starts-agent',
+    'autostart-run-key',
+    'login-item-toggle',
     'advertised-capabilities',
     'compress-a-video',
     'transcribe-media',
@@ -346,8 +377,8 @@ describe('smoke harness covers the gates the release depends on', () => {
       trayApplication.indexOf('private async Task<InstalledRelease?>')
     );
     expect(exitHandler).toContain('exitCode == UpdateHandoffExitCode');
-    expect(exitHandler).toContain('runtimeRestartAttempts < MaxRuntimeRestarts');
-    expect(exitHandler).not.toContain('exitCode == RestartableExitCode');
+    expect(exitHandler).toContain('RecoverAgent(');
+    expect(exitHandler).not.toContain('ShowFailure(');
   });
 
   it('treats a skipped check as a failed gate', () => {

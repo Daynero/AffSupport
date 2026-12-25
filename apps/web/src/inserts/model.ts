@@ -1,0 +1,126 @@
+/**
+ * Auto inserts as its screen sees them: what the panels show and what they can ask for.
+ *
+ * The hooks (useRecipe, useReading, usePlan) make these true; the recipe's panel draws them and
+ * knows nothing of requests, keys or storage. InsertsPage puts the two together with the
+ * Studio's own montage and export (studio/montage, studio/export), which any tool shares.
+ */
+
+import type { ClipFacts, Picked } from '../studio/montage/types';
+import type { VoiceoverAnalysis } from './api';
+import type { InsertsGroup, InsertsSetup } from './job';
+import type { LibraryScan } from './library';
+
+/** What the montage is to be made from, and how. Changing it never touches the montage. */
+export interface RecipeModel {
+  setup: InsertsSetup;
+  change(patch: Partial<InsertsSetup>): void;
+  /**
+   * Adds a folder and looks through everything under it, unless `scan` says what is there; one
+   * added before is looked at again.
+   */
+  addFolder(folder: Picked, scan?: LibraryScan | null): void;
+  removeFolder(rootId: string): void;
+  /** One folder under a picked one left out, or described. */
+  setGroup(
+    rootId: string,
+    groupId: string,
+    patch: Partial<Pick<InsertsGroup, 'off' | 'description'>>
+  ): void;
+  setAllGroups(rootId: string, off: boolean): void;
+  /** What the search of a folder has found so far, by the picked folder's id. */
+  found: Readonly<Record<string, { folders: number; clips: number }>>;
+  /** How many folders are on when that is more than a job may have; null otherwise. */
+  tooMany: number | null;
+  /** In the person's words; null when nothing went wrong. */
+  error: string | null;
+}
+
+export type ReadingState = 'idle' | 'running' | 'ready' | 'failed';
+
+/**
+ * What was read of the recipe's files. It costs nothing and starts by itself: the video is
+ * listened to as soon as it is chosen, the clips are read as soon as there is a folder, and a
+ * change to one does not read the other again.
+ */
+export interface ReadingModel {
+  voice: ReadingState;
+  clips: ReadingState;
+  /** What is being done now, the voice's step before the clips'. */
+  step: 'downloading' | 'listening' | 'clips' | null;
+  /** How far that step is, 0 to 1; null when it cannot be told. */
+  fraction: number | null;
+  analysis: VoiceoverAnalysis | null;
+  library: {
+    clips: readonly ClipFacts[];
+    hooks: readonly ClipFacts[];
+    music: readonly ClipFacts[];
+    /** A folder held more clips than a job takes. */
+    truncated: boolean;
+    /** Files that cannot be played, and were left out. */
+    unreadable: number;
+  };
+  /** The words came from the space's transcript: listening anew can still be asked for. */
+  fromTranscript: boolean;
+  /** Listening needs the Soty app, and it is not there. */
+  needsAgent: boolean;
+  /** The person stopped a first reading, and nothing can be composed until it goes on (`retry`). */
+  stopped: boolean;
+  error: string | null;
+  cancel(): void;
+  retry(): void;
+  listenAgain(): void;
+}
+
+/**
+ * The one paid step. Only what the words are about is paid for: the video, the folders, the wish
+ * and how many variations. The rhythm, the motion, the hook and the music are laid on the
+ * montage at once and cost nothing.
+ */
+export interface PlanModel {
+  /**
+   * `waiting`: there is nothing to compose from yet; `ready`: the button with its price;
+   * `running`; `fresh`: the montage on screen was made with exactly this recipe.
+   */
+  state: 'waiting' | 'ready' | 'running' | 'fresh';
+  /** Why nothing can be composed of what was read: said before anything is paid for. */
+  problem: 'short-clips' | 'no-room' | null;
+  /** In чарунки; null until the video was read. */
+  price: number | null;
+  /** How many variations a press adds to the montage there is; 0 when it makes a new one. */
+  adding: number;
+  /** How many чарунки are missing; 0 when there are enough. */
+  missing: number;
+  error: string | null;
+  run(): void;
+  /** Where inserts would stand by the rhythm alone; drawn while there are none. */
+  places: readonly { startMs: number; endMs: number }[];
+}
+
+/**
+ * Finding the old inserts of a finished video (088): the other paid step of the tool, in the
+ * replace-inserts mode. The video is read on this computer, and the shots it cannot tell apart
+ * by itself are asked about.
+ */
+export interface FindModel {
+  /**
+   * `idle`: nothing to look in yet; `ready`: the button with its price; `running`; `done`: this
+   * very video was searched, and `count` places were found.
+   */
+  state: 'idle' | 'ready' | 'running' | 'done';
+  /** What the search is doing now; null outside a run. */
+  stage: 'downloading' | 'looking' | 'asking' | 'measuring' | null;
+  /** How far that stage is, 0 to 1; null when it cannot be told. */
+  fraction: number | null;
+  /** In чарунки; null until the video's length is known. */
+  price: number | null;
+  /** How many чарунки are missing; 0 when there are enough. */
+  missing: number;
+  /** Places found; 0 outside `done`. */
+  count: number;
+  /** Looking needs the Soty app, and it is not there or is too old. */
+  needsAgent: boolean;
+  error: string | null;
+  run(): void;
+  cancel(): void;
+}

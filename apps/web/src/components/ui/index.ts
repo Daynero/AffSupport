@@ -22,6 +22,11 @@ export {
 export type { HoldDuration } from './HoldToConfirmButton';
 export type { ButtonProps, IconButtonProps } from './Button';
 
+export { FileName } from './FileName';
+export type { FileNameProps } from './FileName';
+
+export { pillDot, pillSpinner, StatusPill } from './StatusPill';
+export type { PillTone, StatusPillProps } from './StatusPill';
 export { Badge, Chip } from './Badge';
 export type { BadgeProps, ChipProps } from './Badge';
 
@@ -94,6 +99,8 @@ export type {
   TooltipProps
 } from './Feedback';
 
+export { ContextMenu } from './ContextMenu';
+export type { ContextMenuProps } from './ContextMenu';
 export { Drawer, DropdownMenu, Modal, Popover } from './Overlay';
 export type {
   DialogBehaviour,
@@ -114,6 +121,9 @@ export type { HexGlyphName, HexGlyphProps, HexGlyphTone } from './HexGlyph';
 /* The movable edge between two panes (070). */
 export { Splitter } from './Splitter';
 export type { SplitterProps } from './Splitter';
+
+/* `SidePanel` and `useSidePanelWidth` are taken from their own files: named here, they would ride
+   with the inventory onto pages that have no list to stand beside. */
 
 export { Breadcrumb, Link, Pagination, Tabs, Toolbar } from './Navigation';
 /* A row of actions that gives up words before room, measured rather than guessed (070 T034). */

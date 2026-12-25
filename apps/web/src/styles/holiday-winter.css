@@ -1,0 +1,322 @@
+/* Winter holidays (Christmas and the New Year): the bee in a knitted hat and scarf,
+   snow settled on blocks in heaps of a few shapes, icicles under the space's
+   header, a garland of warm lights along it, and two depths of snow falling behind the page.
+
+   Loaded only by the lazy holiday layer, and only inside the season with the
+   decorations on (lib/holiday-gate.ts). Every rule waits for the attribute the
+   layer puts on <html>, so switching off takes the look away at once, even
+   though the sheet stays in the document. Nothing here moves layout: every piece is an
+   absolute pseudo-element that does not catch the pointer, and what moves moves by
+   transform or opacity alone. */
+
+/* ---- The winter bee -----------------------------------------------------------------
+   For the season the space banner's bee wears a knitted hat and a scarf: the same bee,
+   drawn so, at the same size and outline as /workspace-bee.png, so it takes its place
+   without moving. The picture is a file of this sheet, fetched only when the season is on
+   and the decorations are wanted; outside it, or switched off, the usual bee is back. */
+:root[data-holiday='winter'] .home-tile-bee {
+  content: url('../holiday/winter/bee.webp');
+}
+
+/* ---- Snow settled on blocks ---------------------------------------------------------
+   A heap of snow on the top edge of a few main blocks: most of it above the edge, the
+   drips just over the border, clear of the text. Heaps come in three shapes and a few
+   sizes; which block wears which, and where along its edge, changes with the seed the
+   layer draws for each visit. */
+:root[data-holiday='winter'] .team-space-shell-body {
+  position: relative;
+}
+:root[data-holiday='winter'] :is(.team-space-shell-chrome, .team-space-shell-body, .home-tile) {
+  --holiday-cap-width: calc(var(--space-6) * 5);
+  --holiday-cap-height: calc(var(--space-5) + var(--space-1) / 2);
+}
+
+:root[data-holiday='winter'] .team-space-shell-body::before,
+:root[data-holiday='winter'] .home-section--spaces .home-tile::after,
+:root[data-holiday='winter'] .home-tools .home-stack > .home-tile:first-child::after {
+  content: '';
+  position: absolute;
+  z-index: var(--layer-raised);
+  top: calc(var(--space-1-5) - var(--holiday-cap-height));
+  left: var(--holiday-cap-x, var(--space-6));
+  width: var(--holiday-cap-width);
+  height: var(--holiday-cap-height);
+  opacity: var(--holiday-cap-opacity);
+  background: linear-gradient(
+    to bottom,
+    var(--holiday-snow) 0 25%,
+    var(--holiday-snow-mid) 55%,
+    var(--holiday-snow-shade)
+  );
+  -webkit-mask: url('../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
+  mask: url('../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+/* The tall heap and the twin heap. */
+:root[data-holiday='winter'] .team-space-shell-body::before,
+:root[data-holiday='winter'][data-holiday-seed='2'] .home-section--spaces .home-tile::after,
+:root[data-holiday='winter'][data-holiday-seed='3'] .home-tools .home-tile::after {
+  --holiday-cap-width: calc(var(--space-6) * 3);
+  --holiday-cap-height: var(--space-6);
+  -webkit-mask-image: url('../holiday/winter/snow-cap-tall.svg');
+  mask-image: url('../holiday/winter/snow-cap-tall.svg');
+}
+:root[data-holiday='winter'] .home-section--spaces .home-tile::after,
+:root[data-holiday='winter'][data-holiday-seed='1'] .team-space-shell-body::before,
+:root[data-holiday='winter'][data-holiday-seed='2'] .home-tools .home-tile::after {
+  --holiday-cap-width: calc(var(--space-6) * 5);
+  --holiday-cap-height: calc(var(--space-5) + var(--space-1) / 2);
+  -webkit-mask-image: url('../holiday/winter/snow-cap-twin.svg');
+  mask-image: url('../holiday/winter/snow-cap-twin.svg');
+}
+
+:root[data-holiday='winter'] .team-space-shell-body {
+  /* Past the tab row: the guide's pin for a section sits under the active tab. */
+  --holiday-cap-x: 52%;
+}
+:root[data-holiday='winter'] .home-section--spaces .home-tile {
+  --holiday-cap-x: var(--space-6);
+}
+:root[data-holiday='winter'][data-holiday-seed='1'] .team-space-shell-body {
+  --holiday-cap-x: 64%;
+}
+:root[data-holiday='winter'][data-holiday-seed='2'] .team-space-shell-body::before {
+  content: none;
+}
+:root[data-holiday='winter'][data-holiday-seed='2'] .home-section--spaces .home-tile {
+  --holiday-cap-x: 30%;
+}
+:root[data-holiday='winter'][data-holiday-seed='3'] .team-space-shell-body {
+  --holiday-cap-x: 58%;
+}
+
+/* One column of tools carries a heap on its first tile: the middle one, or the first or
+   the last by seed. Tool tiles drift from a different place than the space's. */
+:root[data-holiday='winter'] .home-tools .home-tile {
+  --holiday-cap-x: 52%;
+}
+:root[data-holiday='winter']
+  .home-tools
+  > :not(:nth-child(2))
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='1']
+  .home-tools
+  > :nth-child(2)
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='3']
+  .home-tools
+  > :nth-child(2)
+  .home-stack
+  > .home-tile:first-child::after {
+  content: none;
+}
+:root[data-holiday='winter'][data-holiday-seed='1']
+  .home-tools
+  > :nth-child(1)
+  .home-stack
+  > .home-tile:first-child::after,
+:root[data-holiday='winter'][data-holiday-seed='3']
+  .home-tools
+  > :nth-child(3)
+  .home-stack
+  > .home-tile:first-child::after {
+  content: '';
+}
+
+/* ---- The space's header: a heap, icicles and a garland -------------------------------
+   The header is the one block every section shares, so it is dressed the most. One
+   pseudo-element carries the heap on the top edge, over the name (the chips and the
+   profile menu are on the right, and snow over them reads as a glitch), and the icicles
+   hanging into the gap under the bottom edge: it spans the header from above to below,
+   and each piece is a mask laid where it belongs. */
+:root[data-holiday='winter'] .team-space-shell-chrome {
+  --holiday-cap-x: calc(var(--space-6) * 3);
+  --holiday-ice-x: calc(var(--space-6) * 9);
+  --holiday-ice-second-x: calc(var(--space-6) * 28);
+}
+:root[data-holiday='winter'][data-holiday-seed='1'] .team-space-shell-chrome {
+  --holiday-cap-x: var(--space-4);
+  --holiday-ice-x: calc(var(--space-6) * 15);
+  --holiday-ice-second-x: calc(var(--space-6) * 40);
+}
+:root[data-holiday='winter'][data-holiday-seed='2'] .team-space-shell-chrome {
+  --holiday-cap-x: calc(var(--space-6) * 6);
+  --holiday-ice-x: calc(var(--space-6) * 2);
+  --holiday-ice-second-x: calc(var(--space-6) * 33);
+}
+
+:root[data-holiday='winter'] .team-space-shell-chrome::before {
+  --holiday-ice-width: calc(var(--space-6) * 7);
+  --holiday-ice-height: var(--space-4);
+  content: '';
+  position: absolute;
+  z-index: var(--layer-raised);
+  top: calc(var(--space-1-5) - var(--holiday-cap-height));
+  right: 0;
+  bottom: calc(var(--space-4) * -1);
+  left: 0;
+  opacity: var(--holiday-cap-opacity);
+  background:
+    linear-gradient(
+        to bottom,
+        var(--holiday-snow) 0 25%,
+        var(--holiday-snow-mid) 55%,
+        var(--holiday-snow-shade)
+      )
+      var(--holiday-cap-x) 0 / var(--holiday-cap-width) var(--holiday-cap-height) no-repeat,
+    linear-gradient(to bottom, var(--holiday-ice), var(--holiday-ice-shade)) 0 100% / 100%
+      calc(var(--holiday-ice-height) + calc(var(--space-1) / 2)) no-repeat;
+  -webkit-mask:
+    url('../holiday/winter/snow-cap.svg') var(--holiday-cap-x) 0 / var(--holiday-cap-width)
+      var(--holiday-cap-height) no-repeat,
+    url('../holiday/winter/icicles.svg') var(--holiday-ice-x) 100% / var(--holiday-ice-width)
+      calc(var(--holiday-ice-height) + calc(var(--space-1) / 2)) no-repeat,
+    url('../holiday/winter/icicles.svg') var(--holiday-ice-second-x) 100% /
+      calc(var(--holiday-ice-width) * 0.7) calc(var(--holiday-ice-height) * 0.8) no-repeat;
+  mask:
+    url('../holiday/winter/snow-cap.svg') var(--holiday-cap-x) 0 / var(--holiday-cap-width)
+      var(--holiday-cap-height) no-repeat,
+    url('../holiday/winter/icicles.svg') var(--holiday-ice-x) 100% / var(--holiday-ice-width)
+      calc(var(--holiday-ice-height) + calc(var(--space-1) / 2)) no-repeat,
+    url('../holiday/winter/icicles.svg') var(--holiday-ice-second-x) 100% /
+      calc(var(--holiday-ice-width) * 0.7) calc(var(--holiday-ice-height) * 0.8) no-repeat;
+  pointer-events: none;
+}
+
+/* The garland: a wire in shallow loops along the top edge from the heap to the middle of
+   the header, a warm light at the bottom of every loop, amber and red in turn. It glows
+   up and down slowly, all of it at once: one opacity change on the compositor, in steps. */
+:root[data-holiday='winter'] .team-space-shell-chrome::after {
+  --holiday-loop: calc(var(--space-6) * 3);
+  content: '';
+  position: absolute;
+  z-index: var(--layer-raised);
+  top: calc(var(--space-1) * -1);
+  left: calc(var(--holiday-cap-x) + var(--holiday-cap-width));
+  /* Six loops, never past the header's middle: the chips sit on the right on a narrow window. */
+  width: min(calc(var(--holiday-loop) * 6), 40%);
+  height: var(--space-5);
+  background:
+    radial-gradient(
+        circle at 25% 66%,
+        var(--holiday-light-warm) 0 calc(var(--space-1) * 0.75),
+        var(--holiday-light-warm-glow) var(--space-1-5),
+        transparent var(--space-3)
+      )
+      0 0 / calc(var(--holiday-loop) * 2) 100% repeat-x,
+    radial-gradient(
+        circle at 75% 66%,
+        var(--holiday-light-red) 0 calc(var(--space-1) * 0.75),
+        var(--holiday-light-red-glow) var(--space-1-5),
+        transparent var(--space-3)
+      )
+      0 0 / calc(var(--holiday-loop) * 2) 100% repeat-x,
+    radial-gradient(
+        ellipse 50% 60% at 50% 0,
+        transparent 86%,
+        var(--holiday-wire) 90% 97%,
+        transparent 100%
+      )
+      0 0 / var(--holiday-loop) 100% repeat-x;
+  animation: holiday-twinkle var(--holiday-twinkle) steps(6) infinite alternate;
+  pointer-events: none;
+}
+
+/* On a narrow window the header's chips move up to its first row, right under the edge:
+   the garland would sit on them, so it is left off. */
+@media (max-width: 1024px) {
+  :root[data-holiday='winter'] .team-space-shell-chrome::after {
+    content: none;
+  }
+}
+
+@keyframes holiday-twinkle {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* ---- Falling snow -------------------------------------------------------------------
+   Behind the page, over the honeycomb: it shows between the blocks and never on what
+   is written. Two sheets of flakes: near ones, larger and quicker, and far ones, small,
+   slow and fainter, so the fall has depth. Each sheet slides down by exactly one of its
+   tiles and loops: a single transform on the compositor, no script per frame. It moves
+   in steps, about ten a second, which a slow fall does not show and which leaves the
+   compositor idle between them. */
+.holiday-snow {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-beneath);
+  overflow: hidden;
+  pointer-events: none;
+  opacity: var(--holiday-flake-opacity);
+}
+
+.holiday-snow::before,
+.holiday-snow::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--holiday-tile) * -1);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.holiday-snow::before {
+  --holiday-tile: calc(var(--space-6) * 13);
+  background-image:
+    radial-gradient(circle at 12% 18%, var(--holiday-flake) 0 2px, transparent 3px),
+    radial-gradient(circle at 37% 64%, var(--holiday-flake) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 63% 31%, var(--holiday-flake) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 81% 77%, var(--holiday-flake) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 92% 9%, var(--holiday-flake) 0 2px, transparent 3px),
+    radial-gradient(circle at 54% 92%, var(--holiday-flake) 0 2px, transparent 3px);
+  background-size: var(--holiday-tile) var(--holiday-tile);
+  animation: holiday-snow-fall var(--holiday-fall-near) steps(160) infinite;
+}
+
+.holiday-snow::after {
+  --holiday-tile: calc(var(--space-6) * 7);
+  opacity: var(--holiday-flake-far-opacity);
+  background-image:
+    radial-gradient(circle at 24% 46%, var(--holiday-flake) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 71% 88%, var(--holiday-flake) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 48% 12%, var(--holiday-flake) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 88% 40%, var(--holiday-flake) 0 1px, transparent 1.5px);
+  background-size: var(--holiday-tile) var(--holiday-tile);
+  animation: holiday-snow-fall var(--holiday-fall-far) steps(160) infinite;
+}
+
+@keyframes holiday-snow-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, var(--holiday-tile), 0);
+  }
+}
+
+/* A hidden tab draws nothing it does not have to. */
+:root.holiday-paused .holiday-snow::before,
+:root.holiday-paused .holiday-snow::after,
+:root.holiday-paused .team-space-shell-chrome::after {
+  animation-play-state: paused;
+}
+
+/* No motion for whoever asked for none: the settled snow, the lights and the bee's hat stay,
+   the fall and the twinkle go. */
+@media (prefers-reduced-motion: reduce) {
+  .holiday-snow {
+    display: none;
+  }
+  :root[data-holiday='winter'] .team-space-shell-chrome::after {
+    animation: none;
+  }
+}

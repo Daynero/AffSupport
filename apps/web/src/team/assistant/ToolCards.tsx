@@ -6,9 +6,12 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Trash2, Wrench } from 'lucide-react';
 import type { AssistantCard } from '@video-compressor/shared';
-import { Button } from '../../components/ui/index.js';
+import { Button, Collapse } from '../../components/ui/index.js';
+import { leavingSentence, useDeletionEffect, usePressAfterNames } from '../deletionEffect';
 import { ICON_STROKE } from '../../components/icons.js';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { spaceOnR2 } from '../storage/spaceSignals';
+import { useOptionalTeam } from '../TeamContext';
 
 const TABLE_TITLE: Readonly<Record<string, TranslationKey>> = {
   finance_report: 'assistantToolFinanceReport',
@@ -346,6 +349,9 @@ export function ToolReviewCard({
   onDismiss?: () => void;
 }) {
   const { t, language } = useI18n();
+  const team = useOptionalTeam();
+  // A Soty-storage space has its own trash and no Drive behind it: the note says so.
+  const onR2 = spaceOnR2(team?.activeTeamId, team?.activeTeam);
   // A long list (77 catalogs) shows its first rows; the button stays in sight.
   const [expanded, setExpanded] = useState(false);
   const usd = new Intl.NumberFormat(language, { style: 'currency', currency: 'USD' });
@@ -353,6 +359,7 @@ export function ToolReviewCard({
   const tool = String(payload.tool ?? '');
   const items =
     (payload.items as Array<{
+      id?: unknown;
       label: string;
       from?: string | null;
       to?: string | null;
@@ -373,6 +380,19 @@ export function ToolReviewCard({
   const danger = payload.danger === true;
   const done = card.state === 'confirmed';
   const dismissed = card.state === 'stale' || card.state === 'undone';
+  // A delete in an R2 space takes catalogs along: the card names them as the delete window does.
+  const trashed =
+    onR2 && !done && !dismissed && (tool === 'trash_materials' || tool === 'trash_catalogs')
+      ? items.flatMap(item => (typeof item.id === 'string' ? [item.id] : []))
+      : [];
+  const { effect, pending: reading } = useDeletionEffect(team?.activeTeamId ?? '', trashed);
+  const along = leavingSentence(t, effect, trashed);
+  const press = usePressAfterNames({
+    choice: trashed.join('\n'),
+    pending: trashed.length > 0 && reading,
+    along,
+    run: onRun
+  });
   const active = items.filter(item => !item.exists && !item.unchanged);
   const money = tool === 'set_finance';
   const show = (value: string | null | undefined) =>
@@ -501,8 +521,20 @@ export function ToolReviewCard({
             {t('assistantToolTrashFolders', { count: payload.folderCount })}
           </p>
         )}
+      {trashed.length > 0 && (
+        <Collapse open={Boolean(along)}>
+          <p className="assistant-note" aria-live="polite">
+            {along}
+          </p>
+        </Collapse>
+      )}
       {danger && !done && !dismissed && (
-        <p className="assistant-note">{t(DANGER_NOTE[tool] ?? 'assistantToolTrashNote')}</p>
+        <p className="assistant-note">
+          {t(
+            (onR2 ? DANGER_NOTE_R2 : DANGER_NOTE)[tool] ??
+              (onR2 ? 'assistantToolTrashNoteR2' : 'assistantToolTrashNote')
+          )}
+        </p>
       )}
       {payload.truncated === true && (
         <p className="assistant-note">{t('assistantToolTruncated')}</p>
@@ -522,10 +554,10 @@ export function ToolReviewCard({
               size="sm"
               variant={danger ? 'soft' : 'primary'}
               color={danger ? 'error' : undefined}
-              loading={pending}
+              loading={pending || press.waiting}
               disabled={disabled}
               leading={danger ? <Trash2 size={16} strokeWidth={ICON_STROKE} /> : undefined}
-              onClick={onRun}
+              onClick={press.press}
             >
               {t(REVIEW_GO[tool] ?? 'assistantToolGoApply', { count: active.length })}
             </Button>
@@ -558,4 +590,11 @@ const DANGER_NOTE: Readonly<Record<string, TranslationKey>> = {
   trash_catalogs: 'assistantToolTrashNote',
   remove_members: 'assistantToolRemoveNote',
   delete_tasks: 'assistantToolDeleteTasksNote'
+};
+
+const DANGER_NOTE_R2: Readonly<Record<string, TranslationKey>> = {
+  ...DANGER_NOTE,
+  trash_materials: 'assistantToolTrashNoteR2',
+  trash_catalogs: 'assistantToolTrashNoteR2',
+  remove_members: 'assistantToolRemoveNoteR2'
 };

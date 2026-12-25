@@ -1,0 +1,51 @@
+/* 094 — the pins' layer. Arrives with KnowledgeLayer's lazy chunk.
+
+   A layer covers its container and takes no pointer; only a pin's button does. The
+   section's layer sits just over the space's sticky chrome and under every
+   menu, dialog, ⌘K and toast. A window's layer is inside that window: over its
+   content, under the menus and popovers it raises (--layer-anchored). */
+.kg-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: calc(var(--layer-header) + 6);
+}
+/* A window's layer, and the section's: inside the space's chrome, out of its grid
+   (absolute), so the chrome keeps its height and the tab frame its width. */
+.kg-layer--window,
+.kg-layer--section {
+  position: absolute;
+  z-index: var(--layer-raised);
+}
+
+.kg-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  touch-action: none;
+}
+/* Only the round button takes the pointer: no invisible margin around it. */
+.kg-pin .kg-trigger {
+  pointer-events: auto;
+}
+
+/* A pin does not fly from one place to the next: it goes, and the new one
+   fades in where it belongs. */
+@media (prefers-reduced-motion: no-preference) {
+  .kg-pin {
+    animation: kg-pin-arrive var(--motion-base) var(--ease-out-curve) both;
+  }
+}
+@keyframes kg-pin-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* A reading taken while its window still moved: unseen and out of reach until the next. */
+.kg-pin.is-outside {
+  visibility: hidden;
+}

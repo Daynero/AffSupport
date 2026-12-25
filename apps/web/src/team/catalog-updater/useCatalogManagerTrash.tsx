@@ -4,11 +4,18 @@ import type { CatalogRegistryRow } from '../../api/team';
 import { isR2Space } from '../../api/space-storage';
 import { TeamApiError, teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
-import type { useI18n } from '../../i18n';
+import { deletedManyKey, useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { BulkTrashPanel } from '../explorer/BulkTrashPanel';
+import { BULK_TRASH_PANEL_DELAY_MS } from '../explorer/bulkTrashPanelShown';
+import { keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
+import { createRestoreBatch } from '../materials/restore-batch';
 import { useOptionalWorkspaceOperations } from '../explorer/WorkspaceOperationsProvider';
 import type { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
+
+/** Delete groups already told with a toast, and when each was first seen here. */
+const toastedGroups = new Set<string>();
+const seenGroups = new Map<string, { at: number; bad: boolean }>();
 
 type Owner = ReturnType<typeof captureCatalogMutationOwner>;
 
@@ -44,6 +51,7 @@ export function useCatalogManagerTrash({
   push: ReturnType<typeof useToasts>['push'];
   t: ReturnType<typeof useI18n>['t'];
 }) {
+  const { language } = useI18n();
   const workspaceOperations = useOptionalWorkspaceOperations();
   const [trashGroups, setTrashGroups] = useState<Set<string>>(() => new Set());
   const directTrashKeys = useRef(new Map<string, string>());
@@ -103,7 +111,52 @@ export function useCatalogManagerTrash({
     registry.reload();
     onChanged?.();
   }, [receiptFingerprint, registry.reload, onChanged]);
-  const deleteSelected = async () => {
+  // A quick, clean delete is told once, here, and its panel stays away (090, FR-023): the toast
+  // is the whole answer — when the panel never showed (it shows after two seconds, or for a
+  // failure, an unknown result or a note). In an R2 space a catalog lies in the trash for seven
+  // days, so the toast carries «Undo» and is told however long the work took; a Drive space keeps
+  // its short answer without one. What was told is kept outside the hook: a group outlives a
+  // mounted manager.
+  const toastDeleted = (ids: readonly string[]) => {
+    const restore = createRestoreBatch({
+      materialIds: ids,
+      current: owner.current,
+      restore: (materialId, idempotencyKey) =>
+        teamApi.restoreMaterial({ teamId, materialId, idempotencyKey, ...owner.options() }),
+      failed: error => {
+        registry.reload();
+        push({ tone: 'error', text: teamErrorMessageFor(error, t) });
+      },
+      completed: () => {
+        registry.reload();
+        onChanged?.();
+        push({ tone: 'success', text: t('teamToastRestored') });
+      }
+    });
+    push({
+      tone: 'success',
+      text: t(deletedManyKey(language, ids.length), { count: ids.length }),
+      ...(isR2Space(teamId)
+        ? { action: { label: t('teamUndo'), run: () => void restore.run() } }
+        : {})
+    });
+  };
+  useEffect(() => {
+    for (const group of receipts) {
+      if (toastedGroups.has(group.id)) continue;
+      const seen = seenGroups.get(group.id) ?? { at: Date.now(), bad: false };
+      seenGroups.set(group.id, seen);
+      if (group.items.some(item => item.state === 'failed' || item.state === 'unknown'))
+        seen.bad = true;
+      if (!group.items.length || !group.items.every(item => item.state === 'confirmed')) continue;
+      toastedGroups.add(group.id);
+      const noted = Boolean(managerTrash?.historicalReceipts?.get(group.id)?.size);
+      const slow = !isR2Space(teamId) && Date.now() - seen.at >= BULK_TRASH_PANEL_DELAY_MS;
+      if (seen.bad || noted || slow) continue;
+      toastDeleted(group.items.map(item => item.materialId));
+    }
+  }, [receiptFingerprint, language, push, t]);
+  const deleteSelected = async (permanent = false, told?: DeletionTold) => {
     const detached = new Set(
       rows
         .filter(
@@ -135,7 +188,8 @@ export function useCatalogManagerTrash({
       if (!ids.length || !owner.current()) return;
     }
     await withBusy(ids, async () => {
-      if (managerTrash) {
+      // The bulk trash is for the trash: deleted for good is one atomic call per catalog.
+      if (managerTrash && !permanent) {
         const group = await managerTrash.start(
           trashRows.filter(row => ids.includes(row.id)),
           teamApi
@@ -145,23 +199,41 @@ export function useCatalogManagerTrash({
         setConfirmDelete([]);
         return;
       }
+      const done: string[] = [];
+      let kept = 0;
       try {
         for (const materialId of ids) {
           if (!owner.current()) return;
           const idempotencyKey = directTrashKeys.current.get(materialId) ?? crypto.randomUUID();
           directTrashKeys.current.set(materialId, idempotencyKey);
-          const result = await teamApi.trashMaterial({ teamId, materialId, idempotencyKey });
+          const result = await teamApi.trashMaterial({
+            teamId,
+            materialId,
+            idempotencyKey,
+            ...(permanent ? { permanent: true, withCatalogs: told?.withCatalogs } : {})
+          });
           if (!owner.current()) return;
           if (result.state !== 'succeeded')
             throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
           if (result.materialId !== null && result.materialId !== materialId)
             throw new TeamApiError('INVALID_RESPONSE', false);
           directTrashKeys.current.delete(materialId);
+          done.push(materialId);
+          if (permanent && keptInTrash(result.deletion)) kept += 1;
           setSelected(current => new Set([...current].filter(id => id !== materialId)));
         }
         setConfirmDelete([]);
       } finally {
         if (owner.current()) {
+          if (permanent && done.length > kept) {
+            const count = done.length - kept;
+            push({
+              tone: 'success',
+              text: count === 1 ? t('teamToastDeletedForever') : t('deleteForeverDone', { count })
+            });
+          }
+          if (kept > 0) push({ tone: 'info', text: keptMessage(t, undefined) });
+          if (!permanent && done.length > 0 && isR2Space(teamId)) toastDeleted(done);
           registry.reload();
           onChanged?.();
         }
@@ -178,7 +250,7 @@ export function useCatalogManagerTrash({
           rows={trashRows}
           names={managerTrash.names}
           executing={managerTrash.executing?.has(group.id)}
-          forever={isR2Space(teamId)}
+          quietWhenShort
           uncertain={managerTrash.uncertain}
           onVisible={managerTrash.acknowledgeVisible}
           onDismiss={managerTrash.dismiss}

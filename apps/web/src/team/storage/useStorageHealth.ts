@@ -3,6 +3,16 @@ import { useScopedRefresh } from '../useScopedRefresh';
 import type { StorageHealth } from '@video-compressor/shared';
 import { trackTeamPreviewsReady, trackTeamStorageAttention } from '../../analytics/service';
 import { useTeam } from '../TeamContext';
+import { DRIVE_SYNC_ENABLED, knownSpaceBackend } from '../../api/space-storage';
+
+/* A Google space is no longer synced, so "sync delayed" and "partial" never end there. */
+export function withoutStuckDriveSync(health: StorageHealth, teamId: string): StorageHealth {
+  if (DRIVE_SYNC_ENABLED || knownSpaceBackend(teamId) !== 'drive' || health.kind !== 'connected')
+    return health;
+  const rest = { ...health };
+  delete rest.syncHealth;
+  return rest.coverage === 'partial' ? { ...rest, coverage: 'complete' } : rest;
+}
 
 /**
  * The one storage-health value the chip renders (011, FR-031). Re-read when
@@ -62,13 +72,17 @@ export function useStorageHealth(input: {
     lastLoadedAt,
     reload: refresh
   } = useScopedRefresh({
-    scope: JSON.stringify([teamId, accessRevision, activeTeam?.permissions]),
+    scope: JSON.stringify([teamId, activeTeam?.permissions?.view]),
+    refreshKey: JSON.stringify([accessRevision, activeTeam?.permissions]),
     source: client,
     enabled: enabled && Boolean(client.getStorageHealth),
     revision,
     intervalMs: previous.current?.kind === 'indexing' ? 5_000 : 60_000,
     load: async signal => {
-      const next = await client.getStorageHealth!(teamId, { signal });
+      const next = withoutStuckDriveSync(
+        await client.getStorageHealth!(teamId, { signal }),
+        teamId
+      );
       if (!signal.aborted) observe(next);
       return next;
     }

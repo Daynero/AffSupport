@@ -1,0 +1,514 @@
+/**
+ * The montage editor (087), whole, and the same for every tool: the picture, the timeline, the
+ * inspector, the clips, what is selected and what is done to it.
+ *
+ * A tool gives it the documents (useMontage), the main video with what was heard in it, the
+ * files clips are taken from, and a panel of its own. It is told about every settled edit to put
+ * it into its project, and needs to know nothing else of the montage.
+ */
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
+import {
+  captionCues,
+  type BurnedCaptions,
+  captionTexts,
+  fixedWords,
+  insertHookPool,
+  withCaptionFix,
+  type InsertWord,
+  type InsertZoom
+} from '@video-compressor/shared';
+import { Film, type LucideIcon } from 'lucide-react';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { Tabs } from '../../components/ui/index';
+import { useI18n } from '../../i18n';
+import { useTeam } from '../../team/TeamContext';
+import { useFacts, useFactsOf, useTile } from '../media/hooks';
+import { createMontagePlayer } from '../preview/player';
+import { FrameBox } from '../preview/FrameBox';
+import { Preview } from '../preview/Preview';
+import { Transport } from '../preview/Transport';
+import type { ProjectSaveState } from '../project/types';
+import { Timeline, type TimelineProps } from '../timeline/Timeline';
+import type { CaptionFocus, CaptionListProps } from './CaptionList';
+import { ClipsPanel } from './ClipsPanel';
+import { createClipDrag } from './clipDrag';
+import { filesOf, insertClipOf, previewSourceOf, type MontageContext } from './document';
+import { Inspector, inspectorShows } from './Inspector';
+import { MontageBar } from './MontageBar';
+import { MontageFrame } from './MontageFrame';
+import type { ClipFacts, MontageDoc, MontagePlayer, MontageSelection, SpaceMedia } from './types';
+import { useEditing } from './useEditing';
+import type { MontageHandle } from './useMontage';
+
+/** The picture's shape until the video's own is known: most of them are for a phone. */
+const USUAL_RATIO = 9 / 16;
+
+const NO_WORDS: readonly InsertWord[] = [];
+
+/** The video the montage is made over. */
+export interface MainVideo {
+  /** Its file in the space; null while there is none. */
+  key: string | null;
+  /**
+   * What was read of it. The space tells its length and shape at once; this confirms them
+   * later, and only here are the words.
+   */
+  heard: {
+    durationMs: number;
+    width: number;
+    height: number;
+    words: readonly InsertWord[];
+    language: string | null;
+  } | null;
+  /**
+   * Set (even to null) when the video is a finished one with its captions burned in: they are
+   * drawn over every insert, and the montage has no captions of its own. Left out for an
+   * ordinary video.
+   */
+  burned?: BurnedCaptions | null;
+  /** Where the burned captions may not carry over whole; an insert over one is marked. */
+  doubts?: readonly { startMs: number; endMs: number }[];
+}
+
+/** The files clips are taken from. */
+export interface ClipPool {
+  clips: readonly ClipFacts[];
+  hooks: readonly ClipFacts[];
+  music: readonly ClipFacts[];
+  /** The folder the hooks come from, as the clips' tab names it. */
+  hooksTitle: string;
+  loading: boolean;
+  /** Stands in the clips' tab while no folder was picked: the way to the first one. */
+  empty?: ReactNode;
+}
+
+/** What is put into the project after an edit. */
+export interface KeptMontage {
+  docs: readonly MontageDoc[];
+  /** The variation on screen. */
+  index: number;
+  /** Of every file the documents use, so the montage opens without asking about them. */
+  facts: readonly ClipFacts[];
+}
+
+export interface MontageEditorProps {
+  name: string;
+  onRename(name: string): void;
+  onBack(): void;
+  /** Handed to the bar: the name's element, for a tool's guide pin (094). */
+  nameRef?: (element: HTMLElement | null) => void;
+  saved: ProjectSaveState;
+  /** Saving went wrong and the person asks for it again. */
+  onRetry(): void;
+  shown: boolean;
+  /**
+   * Where the playhead stands, kept outside the editor: one made again for the same project (it
+   * was changed on another computer) goes on from there.
+   */
+  place: { current: number };
+  /** Something of the tool's is open over the editor: the keys are not the timeline's then. */
+  covered: boolean;
+  montage: MontageHandle;
+  media: SpaceMedia;
+  video: MainVideo;
+  pool: ClipPool;
+  /** The gap kept between the hook's end and the first insert. */
+  hookGapMs: number;
+  /** The motion of a clip that is put in by hand. */
+  zoom: InsertZoom;
+  /** Where the tool would put inserts, drawn on the lane while it is empty; null for nothing. */
+  places: TimelineProps['places'];
+  /** The tool's own tab. `foot` stands under the clips too: it is the step the tool offers next. */
+  panel: {
+    label: string;
+    icon: LucideIcon;
+    /** `toClips` opens the clips' tab. */
+    content(toClips: () => void): ReactNode;
+    foot: ReactNode;
+  };
+  /** Stands where the picture will be while there is no video. */
+  start: ReactNode;
+  /**
+   * The tool's export, at the end of the bar (an ExportPopover). An element and not a model:
+   * how far a video is changes every second, and nothing here is drawn again for that.
+   */
+  exporting: ReactNode;
+  /** Null where the tool has no music (a finished video keeps its own sound): no lane for it. */
+  onPickMusic: (() => void) | null;
+  /** Listens to the video anew when its words came from elsewhere; null when it cannot. */
+  onListenAgain: (() => void) | null;
+  /** Told of every settled edit. Opening a montage is not one. */
+  onKeep(kept: KeptMontage): void;
+}
+
+export function MontageEditor({
+  name,
+  onRename,
+  onBack,
+  nameRef,
+  saved,
+  onRetry,
+  shown,
+  place,
+  covered,
+  montage,
+  media,
+  video,
+  pool,
+  hookGapMs,
+  zoom,
+  places,
+  panel,
+  start,
+  exporting,
+  onPickMusic,
+  onListenAgain,
+  onKeep
+}: MontageEditorProps) {
+  const { t } = useI18n();
+  const { revision } = useTeam();
+  const { doc, docs, kept: all, index, live } = montage;
+  const { key: mainKey, heard, burned, doubts } = video;
+  const finished = burned !== undefined;
+
+  // ------------------------------------------------------------ the files
+
+  const files = useMemo(() => filesOf(mainKey, all), [mainKey, all]);
+  const facts = useFactsOf(media, files);
+
+  // The space is asked about the files when the project opens and whenever the space changes:
+  // a file that is gone is marked on the timeline, one that was replaced is read again.
+  const filesNow = useRef(files);
+  filesNow.current = files;
+  useEffect(() => {
+    const controller = new AbortController();
+    void media.refresh(filesNow.current, controller.signal);
+    return () => controller.abort();
+  }, [media, revision, mainKey]);
+
+  // ------------------------------------------------------------ what is kept
+
+  // The variations that are not shown are kept with the others.
+  const kept = useRef<{ docs: readonly MontageDoc[]; index: number }>({ docs: all, index });
+  const unkept = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const keep = () => {
+      unkept.current = null;
+      const before = kept.current;
+      if (
+        index === before.index &&
+        all.length === before.docs.length &&
+        all.every((entry, at) => entry === before.docs[at])
+      )
+        return;
+      kept.current = { docs: all, index };
+      onKeep({ docs: all, index, facts });
+    };
+    if (live) unkept.current = keep;
+    else keep();
+  }, [all, index, live, facts, onKeep]);
+  // A line still being typed when the screen closes is kept too (a layout effect: it ends
+  // before the project's session does).
+  useLayoutEffect(() => () => unkept.current?.(), []);
+
+  // ------------------------------------------------------------ the picture
+
+  const [player, setPlayer] = useState<MontagePlayer | null>(null);
+  useEffect(() => {
+    const made = createMontagePlayer(media);
+    if (place.current > 0) made.seek(place.current);
+    setPlayer(made);
+    return () => {
+      place.current = made.now();
+      made.dispose();
+    };
+  }, [media, place]);
+  useEffect(() => {
+    if (!shown) player?.pause();
+  }, [shown, player]);
+
+  const main = useFacts(media, mainKey);
+  const poster = useTile(media, mainKey);
+  const totalMs = heard?.durationMs ?? main?.durationMs ?? 0;
+  const width = heard?.width ?? main?.width ?? 0;
+  const height = heard?.height ?? main?.height ?? 0;
+  const words = heard?.words ?? NO_WORDS;
+  const language = heard?.language ?? null;
+
+  const context = useMemo<MontageContext>(() => {
+    const known = new Map(facts.map(entry => [entry.key, entry]));
+    const clips = pool.clips.map(insertClipOf);
+    return {
+      totalMs,
+      facts: key => known.get(key) ?? media.facts(key),
+      clips,
+      hooks: insertHookPool(pool.hooks.map(insertClipOf), clips),
+      music: pool.music.map(insertClipOf),
+      hookGapMs,
+      zoom
+    };
+  }, [totalMs, facts, media, pool.clips, pool.hooks, pool.music, hookGapMs, zoom]);
+
+  const source = useMemo(
+    () =>
+      previewSourceOf(doc, {
+        main: mainKey,
+        totalMs,
+        width,
+        height,
+        words,
+        language,
+        burned,
+        facts: context.facts
+      }),
+    [doc, mainKey, totalMs, width, height, words, language, burned, context]
+  );
+  const phrases = useMemo(
+    () => captionCues(fixedWords(words, doc.captionFixes), 'classic'),
+    [words, doc.captionFixes]
+  );
+  const picture = useRef<HTMLDivElement>(null);
+
+  // ------------------------------------------------------------ the captions' lines
+
+  // A line written over the recognised one is written in every variation: the speech is the same.
+  const { editAll } = montage;
+  const writeCaption = useCallback<CaptionListProps['onText']>(
+    (startMs, endMs, text) => {
+      editAll(current => {
+        const fixes = withCaptionFix(words, current.captionFixes, startMs, endMs, text);
+        return fixes === current.captionFixes ? current : { ...current, captionFixes: fixes };
+      });
+    },
+    [editAll, words]
+  );
+  const [captionFocus, setCaptionFocus] = useState<CaptionFocus | null>(null);
+
+  // ------------------------------------------------------------ the clips
+
+  const editing = useEditing({ montage, context, clock: player });
+  const { selection } = editing;
+  // A phrase on the lane seeks the playhead to its start and selects the captions: the list then
+  // stands on that line.
+  const selectFromTimeline = useCallback(
+    (target: MontageSelection) => {
+      editing.select(target);
+      if (target !== 'captions' || !player) return;
+      const now = player.now();
+      const line = captionTexts(words, doc.captionFixes).find(
+        entry => entry.startMs <= now && now < entry.untilMs
+      );
+      if (line) setCaptionFocus({ startMs: line.startMs });
+    },
+    [editing, player, words, doc.captionFixes]
+  );
+  const [tab, setTab] = useState<'tool' | 'clips'>('tool');
+  // The button that leads to the clips goes with its tab: the focus goes on to the one it opened.
+  const strip = useRef<HTMLDivElement>(null);
+  const led = useRef(false);
+  const toClips = useCallback(() => {
+    led.current = true;
+    setTab('clips');
+  }, []);
+  useLayoutEffect(() => {
+    if (!led.current) return;
+    led.current = false;
+    strip.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  }, [tab]);
+  const [clipDrag] = useState(createClipDrag);
+
+  const clips = useMemo<readonly ClipFacts[]>(() => {
+    if (selection !== 'hook') return pool.clips;
+    const own = pool.hooks.map(entry => ({ ...entry, folder: pool.hooksTitle }));
+    const seen = new Set(own.map(entry => entry.key));
+    return [...own, ...pool.clips.filter(entry => !seen.has(entry.key))];
+  }, [pool.clips, pool.hooks, pool.hooksTitle, selection]);
+  const used = useMemo(() => new Set(filesOf(null, [doc])), [doc]);
+  const inUse =
+    (typeof selection === 'number'
+      ? doc.placements.find(item => item.slotIndex === selection)?.clipKey
+      : selection === 'hook'
+        ? doc.hook?.clipKey
+        : null) ?? null;
+  const pick = (key: string) => {
+    const clip = clips.find(entry => entry.key === key);
+    if (clip) editing.put(insertClipOf(clip));
+  };
+
+  // ------------------------------------------------------------ the screen
+
+  const { label: toolLabel, icon: ToolIcon } = panel;
+  // Kept between renders: the strip measures itself on every one of its own.
+  const tabs = useMemo(() => {
+    const icon = (Glyph: LucideIcon) => (
+      <Glyph size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+    );
+    return (
+      <div ref={strip} className="montage-panel-tabs">
+        <Tabs
+          size="sm"
+          label={t('montagePanel')}
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: 'tool', label: toolLabel, icon: icon(ToolIcon) },
+            { id: 'clips', label: t('montageClips'), icon: icon(Film) }
+          ]}
+        />
+      </div>
+    );
+  }, [t, tab, toolLabel, ToolIcon]);
+
+  return (
+    <MontageFrame
+      label={name}
+      shown={shown}
+      bar={
+        <MontageBar
+          name={name}
+          onRename={onRename}
+          onBack={onBack}
+          variations={montage.made ? docs.length : 0}
+          index={index}
+          onVariation={next => {
+            editing.select(null);
+            montage.show(next);
+          }}
+          unsaved={saved === 'failed'}
+          onSave={onRetry}
+          exportSlot={exporting}
+          nameRef={nameRef}
+        />
+      }
+      panel={
+        <>
+          {tabs}
+          {tab === 'tool' ? (
+            panel.content(toClips)
+          ) : (
+            <>
+              <ClipsPanel
+                clips={clips}
+                used={used}
+                current={inUse}
+                // The folder as it is called now: the plan may have known it by another name.
+                first={clips.find(clip => clip.key === inUse)?.folder ?? null}
+                library={media}
+                loading={pool.loading}
+                empty={pool.empty}
+                onPick={pick}
+                drag={clipDrag}
+              />
+              {panel.foot}
+            </>
+          )}
+        </>
+      }
+      stage={
+        !mainKey ? (
+          <div className="montage-canvas">{start}</div>
+        ) : (
+          player && (
+            <>
+              <Preview
+                player={player}
+                source={source}
+                ratio={width && height ? width / height : USUAL_RATIO}
+                label={t('insertsMontage')}
+                poster={poster}
+                picture={picture}
+              >
+                <FrameBox
+                  clock={player}
+                  overlays={source.overlays}
+                  selection={selection}
+                  onSelect={editing.select}
+                  edit={montage.edit}
+                  settle={montage.settle}
+                  ratio={width && height ? width / height : USUAL_RATIO}
+                  nameOf={key => media.facts(key)?.name ?? ''}
+                />
+              </Preview>
+              <Transport
+                clock={player}
+                totalMs={totalMs}
+                picture={picture}
+                disabled={!(totalMs > 0)}
+              />
+            </>
+          )
+        )
+      }
+      inspectorOnDemand={finished}
+      inspector={
+        player &&
+        inspectorShows(doc, selection, finished) && (
+          <Inspector
+            doc={doc}
+            selection={selection}
+            context={context}
+            library={media}
+            edit={montage.edit}
+            settle={montage.settle}
+            onListenAgain={onListenAgain}
+            onReplace={target => (target === 'music' ? onPickMusic?.() : setTab('clips'))}
+            onReroll={editing.reroll}
+            words={words}
+            clock={player}
+            captionFocus={captionFocus}
+            onCaptionText={writeCaption}
+            finished={finished}
+          />
+        )
+      }
+      timeline={
+        player && (
+          <Timeline
+            doc={doc}
+            totalMs={totalMs}
+            mainKey={mainKey}
+            phrases={phrases}
+            finished={finished}
+            doubts={doubts}
+            places={doc.placements.length === 0 ? places : null}
+            context={context}
+            library={media}
+            clock={player}
+            selection={selection}
+            onSelect={selectFromTimeline}
+            edit={montage.edit}
+            settle={montage.settle}
+            actions={{
+              canUndo: montage.canUndo,
+              canRedo: montage.canRedo,
+              undo: montage.undo,
+              redo: montage.redo,
+              reroll: editing.reroll,
+              remove: editing.remove,
+              split: editing.split,
+              duplicate: editing.duplicate,
+              replace: target => (target === 'music' ? onPickMusic?.() : setTab('clips')),
+              clipOf: key => {
+                const clip = [...pool.clips, ...pool.hooks].find(entry => entry.key === key);
+                return clip ? insertClipOf(clip) : null;
+              },
+              dropClip: editing.drop,
+              addMusic: onPickMusic
+            }}
+            clipDrag={clipDrag}
+            active={shown && !covered}
+          />
+        )
+      }
+    />
+  );
+}

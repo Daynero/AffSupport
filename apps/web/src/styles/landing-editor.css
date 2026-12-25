@@ -1,0 +1,699 @@
+/*
+ * Landing editor (097).
+ *
+ * A tab of a space. An opened landing takes the window under the space's tabs: a bar the height
+ * of the app's own, the landing in its frame, the panel of replacements on the right.
+ */
+
+/* Start -------------------------------------------------------------------- */
+
+.landing-editor-start {
+  gap: var(--space-4);
+}
+
+.landing-editor-recent {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-editor-recent .ui-button {
+  height: auto;
+  padding-block: var(--space-2);
+  font-weight: inherit;
+  text-align: start;
+}
+
+.landing-editor-recent .ui-button-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.landing-editor-caption {
+  display: grid;
+  min-width: 0;
+}
+
+.landing-editor-caption > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landing-editor-caption > small {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+/* The window --------------------------------------------------------------- */
+
+/* In a low window the space's tabs are what stays in reach, and the page scrolls to the editor.
+   Isolated, so nothing of it lies over them. */
+.landing-editor {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  height: calc(100dvh - var(--topbar-h) - var(--space-4));
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+/* Otherwise an open landing makes the space exactly the window high: the page does not scroll, the
+   editor takes what the space's header and tabs leave, and only its own parts scroll — so its bar
+   is never under the tabs. Only while its tab is on screen: the other sections are as they were.
+   Not on a phone held sideways, where what is left would be too low to work in. The editor says
+   that a landing is open and the space that its tab is shown (`useRootMark`): the page itself is
+   never asked with `:has()`. */
+@media (height >= 480px) {
+  :root[data-landing-open][data-landing-tab] .app-shell {
+    display: flex;
+    height: 100dvh;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  :root[data-landing-open][data-landing-tab]
+    .app-shell
+    :is(
+      .page-viewport,
+      .team-space-page,
+      .team-space-shell,
+      .team-space-shell-body,
+      [data-section-panel='studio'],
+      .studio-landing,
+      .landing-editor
+    ) {
+    display: flex;
+    height: auto;
+    min-height: 0;
+    flex: 1 1 0;
+    flex-direction: column;
+  }
+
+  :root[data-landing-open][data-landing-tab] .app-shell .team-space-page {
+    padding-bottom: var(--space-4);
+  }
+}
+
+.landing-editor-bar {
+  display: flex;
+  min-height: var(--app-header-height);
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.landing-editor-name {
+  overflow: hidden;
+  max-width: 24ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landing-editor-languages {
+  max-width: 40vw;
+  overflow-x: auto;
+}
+
+.landing-editor-spacer {
+  flex: 1 1 auto;
+}
+
+.landing-editor-alert {
+  flex: 0 0 auto;
+  margin: var(--space-2) var(--space-3) 0;
+}
+
+.landing-editor-work {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+/* Changed in another tab: nothing here would be written, so nothing here takes a hand. */
+.landing-editor-work[inert] {
+  opacity: var(--catalog-disabled-opacity);
+}
+
+.landing-editor-work[data-pages] {
+  grid-template-columns: 200px minmax(0, 1fr) 320px;
+}
+
+/* Pages -------------------------------------------------------------------- */
+
+.landing-editor-pages {
+  overflow-y: auto;
+  padding: var(--space-2);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.landing-editor-pages > ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-editor-pages li {
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.landing-editor-pages li[data-current] {
+  border-color: var(--color-accent);
+}
+
+.landing-editor-pages li > .ui-button {
+  height: auto;
+  padding: var(--space-2);
+  font-weight: inherit;
+  text-align: start;
+}
+
+.landing-editor-pages .ui-button-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.landing-editor-page {
+  display: grid;
+  width: 100%;
+  gap: var(--space-1);
+}
+
+.landing-editor-thumbnail {
+  display: grid;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  background: var(--color-bg);
+  place-items: center;
+}
+
+.landing-editor-thumbnail > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.landing-editor-caption > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landing-editor-changed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-2) var(--space-1);
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+.landing-editor-center {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.landing-editor-path {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.landing-editor-stages {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+/* The landing -------------------------------------------------------------- */
+
+/* After a remount nothing may be painted yet: the ground would stand empty. */
+.landing-editor-waiting {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+}
+
+.landing-editor-stages:not(:has(> .landing-editor-stage:not([data-opening], [data-away])))
+  > .landing-editor-waiting {
+  display: grid;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade) var(--motion-slow) both;
+}
+
+.landing-editor-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--color-bg) 92%, var(--color-black));
+  outline: none;
+  animation: ui-fade-in var(--motion-base) var(--ease-fade);
+}
+
+/* The page on the stage comes in over the one that was there. */
+.landing-editor-stage:not([aria-hidden]) {
+  z-index: var(--layer-raised);
+}
+
+/* Nothing is painted in the frame yet: it would be a white sheet. */
+.landing-editor-stage[data-opening] {
+  opacity: 0;
+  animation: none;
+}
+
+/* Kept in its frame, so it comes back scrolled as it was left. It goes once it is covered. */
+.landing-editor-stage[data-away] {
+  visibility: hidden;
+  animation: none;
+  transition: visibility var(--motion-base);
+}
+
+/* Another device: the frame travels to its new width in the browser's own pictures of it. */
+:root.is-theming .landing-editor-stage:not([aria-hidden], [data-opening]) > .landing-editor-frame {
+  view-transition-name: landing-frame;
+}
+
+::view-transition-group(landing-frame) {
+  overflow: clip;
+  animation-duration: var(--motion-base);
+  animation-timing-function: var(--ease-soft-out);
+}
+
+/* At its own scale all the way: a stretched page is not read as the same one. */
+::view-transition-old(landing-frame),
+::view-transition-new(landing-frame) {
+  height: 100%;
+  object-fit: none;
+  object-position: top;
+  animation-duration: var(--motion-base);
+}
+
+.landing-editor-frame {
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  margin-inline: auto;
+  box-shadow: var(--shadow-lg);
+}
+
+.landing-editor-frame > iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  border: 0;
+  /* A page without a colour of its own is white, as in any browser. */
+  background: white;
+  transform-origin: 0 0;
+}
+
+.landing-editor-measure {
+  position: absolute;
+  z-index: var(--layer-beneath);
+  top: 0;
+  left: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.landing-editor-stuck {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  left: var(--space-3);
+}
+
+.landing-editor-glass,
+.landing-editor-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.landing-editor-layer {
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-fade);
+}
+
+/* The places of the buttons are still those of the other width. */
+.landing-editor-layer[data-turning] {
+  visibility: hidden;
+  opacity: 0;
+  transition: none;
+}
+
+.landing-editor-media,
+.landing-editor-tools,
+.landing-editor-rest,
+.landing-editor-card .ui-icon-button svg {
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+.landing-editor-layer.is-leaving,
+.landing-editor-rest.is-leaving {
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
+}
+
+.landing-editor-media {
+  position: absolute;
+  border-radius: var(--radius-sm);
+}
+
+.landing-editor-media[data-words] {
+  border: 2px solid var(--color-warning);
+}
+
+.landing-editor-media[data-over] {
+  border: 2px dashed var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+}
+
+.landing-editor-tools {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  align-content: flex-end;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.landing-editor-tools[data-place='top'] {
+  align-items: flex-start;
+  align-content: flex-start;
+  justify-content: space-between;
+}
+
+.landing-editor-tools[data-place='corner'] {
+  align-items: flex-start;
+  align-content: flex-start;
+  justify-content: flex-end;
+}
+
+.landing-editor-tools[data-place='beside'] {
+  align-items: center;
+  align-content: center;
+  padding: 0;
+}
+
+.landing-editor-plate {
+  display: flex;
+  width: max-content;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+}
+
+.landing-editor-size {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+
+/* The slider's key wrapper has no box of its own, so the width goes on the slider. */
+.landing-editor-size .ui-slider {
+  width: 110px;
+  flex: none;
+}
+
+/* A picture narrower than the row: a shorter slider, and the row may stand out on both sides. */
+.landing-editor-tools[data-tight] .ui-slider {
+  width: 64px;
+}
+
+.landing-editor-size-value {
+  min-width: 5ch;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.landing-editor-link {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.landing-editor-link .landing-editor-plate {
+  max-width: 100%;
+}
+
+.landing-editor-link form > .landing-editor-plate {
+  width: 100%;
+}
+
+.landing-editor-link form .ui-input {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.landing-editor-address {
+  overflow: hidden;
+  padding-inline: var(--space-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What the typed address turns into, under its field. */
+.landing-editor-link .landing-editor-becomes {
+  width: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Matches ------------------------------------------------------------------ */
+
+.landing-editor-matches {
+  display: grid;
+  overflow-y: auto;
+  max-height: 60vh;
+  gap: var(--space-4);
+}
+
+.landing-editor-matches ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0 0 0 var(--space-6);
+  list-style: none;
+}
+
+.landing-editor-match {
+  overflow-wrap: anywhere;
+}
+
+.landing-editor-match > del {
+  color: var(--color-text-muted);
+}
+
+.landing-editor-match > ins {
+  color: var(--color-success);
+  text-decoration: none;
+}
+
+/* Replacements ------------------------------------------------------------- */
+
+.landing-editor-side {
+  display: flex;
+  overflow-y: auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-left: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+/* A long label with its price takes a second line rather than leave the panel. */
+.landing-editor-side .ui-button.is-block {
+  flex: none;
+  height: auto;
+  min-height: var(--control-height-md);
+  padding-block: var(--space-1);
+  white-space: normal;
+}
+
+.landing-editor-card {
+  --landing-tone: var(--landing-own);
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+/* The panel is narrow: a title keeps to one line beside its count and buttons. */
+.landing-editor-card .ui-card-title {
+  font-size: var(--text-lg);
+}
+
+.landing-editor-card[data-tone='person'] {
+  --landing-tone: var(--landing-person);
+}
+
+.landing-editor-card[data-tone='product'] {
+  --landing-tone: var(--landing-product);
+}
+
+.landing-editor-card[data-tone='price'] {
+  --landing-tone: var(--landing-price);
+}
+
+.landing-editor-dot {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--landing-tone);
+}
+
+.landing-editor-count {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-editor-count[data-failed='true'] {
+  color: var(--color-error);
+}
+
+.landing-editor-current {
+  margin: 0;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.landing-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.landing-editor-row > :first-child {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.landing-editor-note {
+  flex: 1 1 100%;
+  color: var(--color-text-muted);
+}
+
+/* Export ------------------------------------------------------------------- */
+
+.landing-editor-export {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.landing-editor-files {
+  display: grid;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  list-style: none;
+}
+
+.landing-editor-files > li {
+  padding: var(--space-2) var(--space-3);
+}
+
+.landing-editor-files > li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.landing-editor-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+@media (max-width: 1024px) {
+  .landing-editor-work {
+    overflow-y: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(420px, 1fr) auto;
+  }
+
+  .landing-editor-work[data-pages] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(420px, 1fr) auto;
+  }
+
+  .landing-editor-pages {
+    /* A scrolling box has no least height, and the row would squeeze it to a line. */
+    overflow: visible;
+    min-width: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .landing-editor-pages > ul {
+    grid-auto-columns: 180px;
+    grid-auto-flow: column;
+    overflow-x: auto;
+  }
+
+  .landing-editor-side {
+    overflow: visible;
+    border-top: 1px solid var(--color-border);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-editor-bar {
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+
+  .landing-editor-name {
+    display: none;
+  }
+
+  .landing-editor-languages {
+    min-width: 0;
+    max-width: none;
+    flex: 0 1 auto;
+  }
+
+  .landing-editor-pages > ul {
+    grid-auto-columns: 128px;
+  }
+}

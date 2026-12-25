@@ -4,10 +4,9 @@ import { describe, expect, it } from 'vitest';
 describe('responsive image embedding layout', () => {
   const css = readFileSync('apps/web/src/styles.css', 'utf8');
 
-  it('stacks the two image columns on narrow screens', () => {
-    expect(css).toMatch(
-      /@media \(max-width: 768px\)[\s\S]*?\.image-columns\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\)/
-    );
+  it('wraps the start, end and length groups instead of squeezing them', () => {
+    const tools = readFileSync('apps/web/src/styles/tools.css', 'utf8');
+    expect(tools).toMatch(/\.embedding-tail-row\s*\{[^}]*flex-wrap:\s*wrap/);
   });
 
   it('keeps the controls in both image columns on the same row', () => {

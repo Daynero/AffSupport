@@ -97,3 +97,9 @@ export const WIDGET_DONE = snapshot(
 );
 
 export const WIDGET_IDLE = snapshot([], null);
+
+/** Nothing asked for in the file manager: only the previews of a space are being made. */
+export const WIDGET_PREVIEWS: WidgetSnapshot = {
+  ...WIDGET_IDLE,
+  previews: { done: 12, total: 290 }
+};

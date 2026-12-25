@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type {
   TeamAnalyticsStorage,
   TeamMaterialRow,
@@ -6,6 +7,7 @@ import type {
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
 import { useExplorer } from './ExplorerProvider';
+import { EXPLORER_RENAME_EVENT } from './detailsPane';
 import { useSelectionDownload } from './useSelectionDownload';
 import { teamApi } from '../../api/team';
 import { useOptionalAgent } from '../../AgentContext';
@@ -16,10 +18,21 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
 import { useTeam } from '../TeamContext';
 import { MaterialActionMenu } from '../materials/MaterialActionMenu';
+import { refreshOpenLinks } from '../materials/openLinks';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
-import { useMaterialActionList } from '../materials/useMaterialActionList';
+import {
+  useMaterialActionList,
+  withActionAfter,
+  withActionLabel
+} from '../materials/useMaterialActionList';
+import { useCatalogAddress } from '../product-catalog/useCatalogAddress';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
-import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
+import { spaceOf, type ActionContext } from '../materials/actions';
+import { materialRefOf } from './rowMaterialRef';
+import { startInlineRename } from './inlineRename';
+
+/** A catalog file carries its video's name and this ending; an extension may follow. */
+const CATALOG_NAME = /_catalog(\.[a-z0-9]+)?$/iu;
 
 /**
  * The per-row actions of the explorer (011 FR-025, on the shared surface in 024).
@@ -49,18 +62,10 @@ export interface RowActionsProps {
   actionsClient?: MaterialActionsClient;
   storageKind: TeamAnalyticsStorage | null;
   onChanged: () => void;
-  onEditText?: (row: TeamMaterialRow) => void;
   onProcess?: (row: TeamMaterialRow) => void;
-  /** Compress this video with the compressor's own settings (024, FR-041). */
-  onCompress?: (row: TeamMaterialRow) => void;
+  /** Queue this video's transcription — the same call as the card's «Транскрипція» block. */
+  onTranscribe?: (row: TeamMaterialRow) => void;
   onProcessFolder?: (row: TeamMaterialRow) => void;
-  /**
-   * A video that was trashed — the shell decides what to do with its transcript
-   * companion (012, T012). Kept out of this per-row component because it
-   * unmounts the instant the row leaves the list, which would take its own
-   * dialog with it.
-   */
-  onVideoTrashed?: (videoId: string) => void;
   /**
    * 015 — offered on videos only. The shell owns the running delivery, because a delivery
    * outlives the menu that started it and the row that scrolled past.
@@ -72,11 +77,6 @@ export interface RowActionsProps {
    * pays for the looking first.
    */
   preparedIds?: ReadonlySet<string>;
-  /**
-   * 022 — a video's product catalog. Like the transcript prompt, its dialog belongs to the shell:
-   * this component unmounts with its menu.
-   */
-  onProductCatalog?: (row: TeamMaterialRow) => void;
   /** Open the row: a folder is entered, a file is previewed. */
   onOpen?: (row: TeamMaterialRow) => void;
   /** Start a task pointing at this file. */
@@ -91,10 +91,9 @@ export function RowActions({
   actionsClient,
   storageKind,
   onChanged,
-  onEditText,
   onProcess,
+  onTranscribe,
   onProcessFolder,
-  onVideoTrashed,
   onDownloadRestitched,
   onOpen,
   onCreateTask,
@@ -107,18 +106,18 @@ export function RowActions({
   const space = spaceOf(teams, activeTeam, teamId);
   const agent = useOptionalAgent();
 
-  const material: MaterialRef = {
-    id: row.id,
-    teamId: row.teamId,
-    name: row.name,
-    kind: row.kind === 'folder' ? 'folder' : row.kind === 'shortcut' ? 'shortcut' : 'file',
-    category: row.category,
-    sizeBytes: row.sizeBytes,
-    fileExtension: row.fileExtension,
-    parentFolderId: currentFolderId,
-    trashed: false,
-    availability: 'ready'
-  };
+  const material = materialRefOf(row, currentFolderId);
+
+  // A catalog's «link» is its address — what is pasted into Meta (091). Only the catalog
+  // manager's list knows which file is a catalog and where it is served, so the row asks it, and
+  // only once its menu is open; the name is just the reason to ask.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const catalogAddress = useCatalogAddress(
+    teamId,
+    row.id,
+    undefined,
+    menuOpen && row.kind !== 'folder' && CATALOG_NAME.test(row.name.trim())
+  );
 
   const context: ActionContext = {
     host: 'explorer-row',
@@ -129,7 +128,8 @@ export function RowActions({
     // 057: an R2 space has no Drive connection; Soty storage is always there.
     storageConnected: space?.connectionState === 'connected' || space?.storageBackend === 'r2',
     restitchConfigured: true,
-    catalogSettingsReady: true
+    catalogSettingsReady: true,
+    copiesCatalogAddress: Boolean(catalogAddress)
   };
 
   const host = useMaterialActionHost({
@@ -139,15 +139,25 @@ export function RowActions({
     browseClient,
     actionsClient,
     storageKind,
+    ...(catalogAddress ? { catalogAddress } : {}),
     destinationFolderId: row.kind === 'folder' ? row.id : currentFolderId,
-    replaceMaterialId: row.id,
+    // A folder is never replaced by a file: «Завантажити сюди» on it only adds (090, FR-012).
+    replaceMaterialId: row.kind === 'folder' ? null : row.id,
     onChanged,
-    onTrashed: row.category === 'video' && onVideoTrashed ? () => onVideoTrashed(row.id) : undefined
+    // The name is a field on its own row or tile; «Теги» and «Примітка» open beside it.
+    inlineRename: () => {
+      startInlineRename(row.id);
+      return true;
+    },
+    popoverAnchor: () =>
+      document.querySelector<HTMLElement>(
+        `.team-explorer-row[data-material-id="${CSS.escape(row.id)}"], .team-explorer-tile[data-material-id="${CSS.escape(row.id)}"]`
+      )
   });
 
   const addToTask = useOptionalAddToTask();
   const selectionDownload = useSelectionDownload({});
-  const list = useMaterialActionList(material, context, {
+  const registryList = useMaterialActionList(material, context, {
     ...host.handlers,
     download:
       row.kind === 'folder'
@@ -159,8 +169,8 @@ export function RowActions({
     open: onOpen ? () => onOpen(row) : undefined,
     createTask: onCreateTask ? () => onCreateTask(row) : undefined,
     addToTask: addToTask ? () => addToTask([{ id: row.id, name: row.name }]) : undefined,
-    editText: row.kind === 'transcript' && onEditText ? () => onEditText(row) : undefined,
     process: onProcess ? () => onProcess(row) : undefined,
+    transcribe: row.kind === 'video' && onTranscribe ? () => onTranscribe(row) : undefined,
     processInside:
       row.kind === 'folder' && onProcessFolder ? () => onProcessFolder(row) : undefined,
     downloadRestitched:
@@ -180,6 +190,30 @@ export function RowActions({
           }
         : undefined
   });
+
+  // The address is the catalog's most used action: second, right under «Відкрити» (091).
+  const list = catalogAddress
+    ? withActionAfter(
+        withActionLabel(registryList, 'copyLink', 'productCatalogCopyLink'),
+        'copyLink',
+        'open'
+      )
+    : registryList;
+
+  // F2 on the highlighted file starts this row's own rename, in place (090, FR-022, FR-033).
+  // Whether the member may rename, and whether a folder can be, is the registry's: the entry is run only
+  // when it is available.
+  useEffect(() => {
+    const onRename = (event: Event) => {
+      if ((event as CustomEvent<{ materialId?: string }>).detail?.materialId !== row.id) return;
+      const entry = list.groups
+        .flatMap(group => group.actions)
+        .find(candidate => candidate.action.id === 'rename');
+      if (entry?.availability.ok) entry.run();
+    };
+    document.addEventListener(EXPLORER_RENAME_EVENT, onRename);
+    return () => document.removeEventListener(EXPLORER_RENAME_EVENT, onRename);
+  }, [list, row.id]);
 
   // The one shortcut a file carries in the explorer (owner, 2026-12-05: «зроби швидкий запуск чи
   // детальний»): «Швидкий запуск» beside the «…», where «Каталог товарів» once stood; the
@@ -206,6 +240,11 @@ export function RowActions({
         list={list}
         label={t('materialActionsFor', { name: row.name })}
         contextTarget=".team-explorer-row, .team-explorer-tile"
+        onOpenChange={open => {
+          setMenuOpen(open);
+          // Another member may have opened or closed a link since the row was drawn.
+          if (open) refreshOpenLinks(teamId, { olderThanMs: 10_000 });
+        }}
       />
       {host.dialogs}
     </>

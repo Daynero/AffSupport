@@ -42,7 +42,7 @@ function fixture(): Awaited<ReturnType<typeof accountsWorkspaceApi.overview>> {
       id,
       teamId: 'team',
       name: id,
-      twoFactorSeed: null,
+      hasTwoFactor: false,
       sortRank: rank,
       archivedAt: null,
       lifecycleVersion: '0',
@@ -405,9 +405,7 @@ it('keeps linked launch identities after a rename and does not list launches wit
   const view = start(initial);
   const linked = await screen.findByRole('link', { name: 'Alpha · 2026-10-18' }, { timeout: 750 });
   expect(linked.getAttribute('href')).toContain('launch-a');
-  expect(screen.getByRole('link', { name: 'Beta · running' }).getAttribute('href')).toContain(
-    'launch-b'
-  );
+  expect(screen.getByRole('link', { name: 'Beta' }).getAttribute('href')).toContain('launch-b');
   // A launch that lost its ad account is not listed under the accounts (owner, 2026-11-22).
   expect(screen.queryByRole('link', { name: /Historical ·/ })).toBeNull();
   expect(view.container.querySelector('.account-unmatched-launches')).toBeNull();

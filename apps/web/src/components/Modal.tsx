@@ -1,8 +1,23 @@
-import { useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import {
+  useRef,
+  type CSSProperties,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import type { KnowledgePlaceId } from '@video-compressor/shared';
+import { useKnowledgePlace } from '../knowledge/useKnowledgePlace';
+import { useToolActive } from '../tools/tool-active-context';
 import { IconButton } from './ui/Button';
-import { FOCUSABLE_SELECTOR, useDialogBehaviour, useExitMotionRef } from './ui/Overlay';
+import {
+  FOCUSABLE_SELECTOR,
+  RaisedLayer,
+  useDialogBehaviour,
+  useExitMotionRef,
+  useRaisedLayer
+} from './ui/Overlay';
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -68,6 +83,14 @@ export interface ModalProps {
   /** Ref to the dialog surface for callers that need DOM access. */
   dialogRef?: RefObject<HTMLDivElement | null>;
   style?: CSSProperties;
+  /** Keys pressed inside the window, before the Escape that closes it is looked at. */
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+  /**
+   * 094 — the window's place in the knowledge guide. Its heading gets `data-knowledge-place`,
+   * and the window says it came and went (`soty:knowledge-place`), so the guide's layer can
+   * stand a pin by the heading without watching the page. Without it nothing changes.
+   */
+  knowledgePlace?: KnowledgePlaceId;
   children: ReactNode;
 }
 
@@ -106,22 +129,29 @@ export function Modal({
   returnFocus,
   dialogRef,
   style,
+  onKeyDown,
+  knowledgePlace,
   children
 }: ModalProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
+  useKnowledgePlace(surfaceRef, knowledgePlace);
+  // Behind another tab a dialog steps off the window with its tool, and returns with it.
+  const onScreen = useToolActive();
   useDialogBehaviour({
     surface: surfaceRef,
+    active: onScreen,
     onClose,
     closeOnEscape,
     initialFocus,
     returnFocus
   });
   const leaving = useExitMotionRef<HTMLDivElement>();
+  const raised = useRaisedLayer(nested);
 
   const backdropClasses = (
     bare
       ? backdropClassName
-      : `modal-backdrop ${nested ? 'modal-backdrop-nested' : ''} ${backdropClassName}`
+      : `modal-backdrop ${raised ? 'modal-backdrop-nested' : ''} ${backdropClassName}`
   )
     .replace(/\s+/g, ' ')
     .trim();
@@ -133,6 +163,7 @@ export function Modal({
     .replace(/\s+/g, ' ')
     .trim();
 
+  if (!onScreen) return null;
   return createPortal(
     <div
       ref={leaving}
@@ -153,6 +184,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={labelledBy}
         style={style}
+        onKeyDown={onKeyDown}
         {...data}
       >
         {/* The inventory's icon button at the touch size, pinned to the corner by
@@ -162,7 +194,7 @@ export function Modal({
             <X aria-hidden="true" />
           </IconButton>
         )}
-        {children}
+        <RaisedLayer.Provider value={raised}>{children}</RaisedLayer.Provider>
       </div>
     </div>,
     document.body

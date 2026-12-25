@@ -15,6 +15,7 @@ import {
 import { captureAuthSessionOwner } from '../auth/session-mutations.js';
 import { publicConfig } from '../lib/config.js';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase.js';
+import { cachedRpc } from './space-reads.js';
 import { invokeTeamFunction, TeamApiError, throwRpc } from './team.js';
 
 const FUNCTION = 'assistant';
@@ -285,10 +286,8 @@ export const assistantApi = {
 
 export const creditsApi = {
   async status(): Promise<AiCreditsStatus> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('ai_credits_status')
-    );
-    throwRpc(error);
+    // Credits change as AI work runs on the server: only callers asking together share an answer.
+    const data = await cachedRpc('', 'ai_credits_status', {}, [], 0);
     const parsed = parseAiCreditsStatus(data);
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
     return parsed;

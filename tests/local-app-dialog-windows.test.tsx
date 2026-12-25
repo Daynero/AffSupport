@@ -2,7 +2,11 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import type { StableReleaseManifest } from '../packages/shared/src/release';
+import userEvent from '@testing-library/user-event';
+import {
+  RELEASE_DOWNLOAD_URL_WINDOWS,
+  type StableReleaseManifest
+} from '../packages/shared/src/release';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import LocalAppDialog from '../apps/web/src/components/LocalAppDialog';
 import { emptyQueueState } from './web-auth-helpers';
@@ -92,30 +96,56 @@ afterEach(() => {
 });
 
 describe('platform installation guidance', () => {
-  it('tells a Windows visitor exactly which SmartScreen button to press', () => {
+  it('tells a Windows visitor exactly which SmartScreen button to press', async () => {
     mockNavigator('Win32', WINDOWS_X64_UA);
     renderDialog(bothPlatformsPublished());
 
-    expect(screen.getByText(/Windows protected your PC/u)).toBeTruthy();
-    expect(screen.getByText(/Run anyway/u)).toBeTruthy();
+    // Two calm lines and a small picture: which two clicks, and why Windows asks.
+    const note = await screen.findByText(/Windows may show a blue window/u);
+    expect(note.textContent).toMatch(/Click “More info”, then “Run anyway”/u);
+    expect(note.textContent).toMatch(/no digital signature for Windows yet/u);
+    expect(note.textContent).not.toMatch(/danger|virus|risk|unsafe/iu);
+    expect(screen.getByRole('img').getAttribute('src')).toBe('/install/windows-smartscreen-en.svg');
     expect(screen.getByText(/Requires 64-bit Windows 10 or 11/u)).toBeTruthy();
+    // The numbered steps live on the open /install page, not in this window.
+    expect(screen.queryByText(/Unknown publisher/u)).toBeNull();
   });
 
-  it('shows the guidance in Ukrainian too', () => {
+  it('shows the guidance in Ukrainian too', async () => {
     localStorage.setItem('language', 'uk');
     mockNavigator('Win32', WINDOWS_X64_UA);
     renderDialog(bothPlatformsPublished());
 
-    expect(screen.getByText(/Виконати в будь-якому разі/u)).toBeTruthy();
+    expect(
+      await screen.findByText(/«Докладніше», потім «Виконати в будь-якому разі»/u)
+    ).toBeTruthy();
+  });
+
+  it('says the file is downloading after the Windows click, with the note, until "I\'ve installed it"', async () => {
+    mockNavigator('Win32', WINDOWS_X64_UA);
+    renderDialog(bothPlatformsPublished());
+
+    const download = screen.getByRole('link', { name: 'Download for Windows' });
+    download.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(download);
+
+    expect(screen.getByRole('heading', { name: 'The file is downloading' })).toBeTruthy();
+    expect(screen.queryByText(/already installed/iu)).toBeNull();
+    expect(await screen.findByText(/Windows may show a blue window/u)).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole('button', { name: "I've installed it" }));
+    expect(screen.getByRole('heading', { name: 'Open Soty to continue' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Soty' })).toBeTruthy();
   });
 
   it('guides normal Mac installation without asking users to bypass Gatekeeper', () => {
     mockNavigator('MacIntel', MAC_UA);
     renderDialog(bothPlatformsPublished());
 
-    expect(screen.getByText(/Drag Soty to Applications/u)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Download for Mac' })).toBeTruthy();
     expect(screen.queryByText(/Open Anyway/u)).toBeNull();
-    expect(screen.queryByText(/Windows protected your PC/u)).toBeNull();
+    expect(screen.queryByText(/blue window/u)).toBeNull();
   });
 
   it('warns a 32-bit Windows visitor instead of promising the download works', () => {
@@ -123,7 +153,7 @@ describe('platform installation guidance', () => {
     renderDialog(bothPlatformsPublished());
 
     expect(screen.getByText(/64-bit \(x64\) version of Windows/u)).toBeTruthy();
-    expect(screen.queryByText(/Windows protected your PC/u)).toBeNull();
+    expect(screen.queryByText(/blue window/u)).toBeNull();
   });
 
   it('offers the Windows download first once the artifact is published', () => {
@@ -135,11 +165,17 @@ describe('platform installation guidance', () => {
     expect(screen.queryByRole('button', { name: 'Windows' })).toBeNull();
   });
 
-  it('falls back to the waitlist, with no install guidance, when nothing is published', () => {
+  it('offers the same download and note when the channel published nothing', async () => {
     mockNavigator('Win32', WINDOWS_X64_UA);
     renderDialog(agentValue());
 
-    expect(screen.getByRole('button', { name: 'Windows' })).toBeTruthy();
-    expect(screen.queryByText(/Windows protected your PC/u)).toBeNull();
+    // No waitlist and no second window: the build's own release is the installer.
+    expect(screen.getByRole('link', { name: 'Download for Windows' }).getAttribute('href')).toBe(
+      RELEASE_DOWNLOAD_URL_WINDOWS
+    );
+    expect(await screen.findByText(/Windows may show a blue window/u)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Windows' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Notify/u })).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 });

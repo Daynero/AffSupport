@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n';
 import { KindFilterMenu } from './KindFilterMenu';
 import { SortMenu } from './SortMenu';
 import type { ExplorerSort } from './sort';
-import { UploadVideoQuestion } from './UploadVideoQuestion';
+import { LazyUploadVideoQuestion } from './lazyUploadDialogs';
 import type { UploadVideoQuestion as VideoQuestion } from './useExplorerUploads';
 
 /**
@@ -76,7 +76,7 @@ export function ExplorerNotices({
           {t('teamWorkspaceReselect')}
         </Alert>
       )}
-      {videoQuestion && <UploadVideoQuestion key={videoQuestion.id} question={videoQuestion} />}
+      {videoQuestion && <LazyUploadVideoQuestion key={videoQuestion.id} question={videoQuestion} />}
       {children}
     </div>
   );

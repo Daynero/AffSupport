@@ -108,7 +108,7 @@ describe('trashing a file', () => {
     }
     render(<Workspace />);
     await userEvent.click(screen.getByRole('button', { name: 'Trash row' }));
-    await screen.findByText('Moved to trash');
+    await screen.findByText('Deleted');
     expect(screen.queryByRole('button', { name: 'Trash row' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Restored')).toBeTruthy();
@@ -219,11 +219,11 @@ describe('trashing a file', () => {
     const client = actionsClient();
     await openMenu(client);
 
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     // No dialog stood between the press and the action.
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(client.trashMaterial).toHaveBeenCalledOnce());
-    expect(await screen.findByText('Moved to trash')).toBeTruthy();
+    expect(await screen.findByText('Deleted')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
   });
 
@@ -231,7 +231,7 @@ describe('trashing a file', () => {
     const client = actionsClient();
     await openMenu(client);
 
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
 
     await waitFor(() => expect(client.restoreMaterial).toHaveBeenCalledOnce());
@@ -245,7 +245,7 @@ describe('trashing a file', () => {
     const client = actionsClient();
     await openMenu(client);
 
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
   });
@@ -253,7 +253,7 @@ describe('trashing a file', () => {
   it('does not execute a retained Undo as a replacement account', async () => {
     const client = actionsClient();
     await openMenu(client);
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     const undo = await screen.findByRole('button', { name: 'Undo' });
     act(() => setPrivateCacheScope('47000000-0000-4000-8000-000000000082', 'replacement'));
     await userEvent.click(undo);
@@ -271,7 +271,7 @@ describe('trashing a file', () => {
         })
     );
     await openMenu(client);
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(client.restoreMaterial).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -290,7 +290,7 @@ describe('trashing a file', () => {
     vi.mocked(client.restoreMaterial).mockRejectedValue(new Error('NOT_FOUND'));
     await openMenu(client);
 
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
 
     expect(
@@ -310,7 +310,7 @@ it.each(['pending', 'running', 'failed', 'canceled'])(
       reused: false
     } as never);
     await openMenu(client);
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(client.restoreMaterial).toHaveBeenCalledOnce());
     await act(async () => {

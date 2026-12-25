@@ -198,6 +198,8 @@ select is_empty(
         or (n.nspname = 'public' and p.proname in (
           'create_team', 'list_my_teams', 'can_access_team_workspace', 'lookup_invitable_account',
           'create_invitation', 'list_my_invitations', 'accept_invitation',
+          -- What an opened invitation link means to its caller; anybody else hears only that.
+          'read_linked_invitation',
           'list_team_invitations', 'decline_invitation', 'revoke_invitation', 'resend_invitation',
           'get_drive_connection_status', 'request_team_catalog_resync', 'list_team_materials'
           , 'list_team_members', 'update_membership', 'remove_member',
@@ -216,7 +218,9 @@ select is_empty(
           'admin_preview_drive_account', 'admin_approve_drive_account',
           -- 072: what creating a catalog would refuse, asked before Create. Caller-checked:
           -- auth.uid() must be a member; it answers only booleans and the Drive state.
-          'team_catalog_creation_preflight'
+          'team_catalog_creation_preflight',
+          -- 099: who sits on which of the bought seats. Caller-checked: only who may manage members.
+          'team_seats'
         ))
       )
   $$,
@@ -524,6 +528,7 @@ select is_empty(
       ('public.list_my_invitations()'),
       ('public.list_team_invitations(uuid)'),
       ('public.accept_invitation(uuid,text)'),
+      ('public.read_linked_invitation(uuid)'),
       ('public.decline_invitation(uuid,text)'),
       ('public.revoke_invitation(uuid)'),
       ('public.resend_invitation(uuid,bytea)'),

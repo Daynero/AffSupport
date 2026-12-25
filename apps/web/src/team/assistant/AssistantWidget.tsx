@@ -55,7 +55,10 @@ import { CreditsButton } from '../../credits/CreditsButton';
 import { Button, DropdownMenu, IconButton, Spinner, Textarea } from '../../components/ui/index.js';
 import { CreditIcon, ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
 import { kyivTime, refreshCredits, setCredits, useCredits } from '../../credits/store';
+import { cellsCopy } from '../../credits/access';
+import { useCellsVisible } from '../../credits/useCellsVisible';
 import { assistantDraftsKey, useI18n, type TranslationKey } from '../../i18n';
+import { siteChannel } from '../../lib/config';
 import { teamErrorMessageFor } from '../errors';
 import { observeAssistant } from './analytics';
 import { launchRows, notifyLaunchesChanged, openLaunch } from './bridge';
@@ -195,11 +198,14 @@ interface ReleaseAgent {
 export interface AssistantWidgetProps {
   teamId: string;
   canEdit: boolean;
+  /** The ask to open came before this code had loaded (the shell kept it): start open. */
+  openOnMount?: boolean;
 }
 
-export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
+export function AssistantWidget({ teamId, canEdit, openOnMount = false }: AssistantWidgetProps) {
   const { t, language } = useI18n();
   const credits = useCredits(canEdit);
+  const cells = useCellsVisible();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [dialogId, setDialogId] = useState<string | null>(null);
@@ -212,7 +218,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
   const [switching, setSwitching] = useState(false);
   const busy = thinking || pending !== null || switching;
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState(readOpen);
+  const [panel, setPanel] = useState(() => openOnMount || readOpen());
   const [menu, setMenu] = useState(false);
   const [focused, setFocused] = useState(false);
   const pendingKey = useRef<{ text: string; key: string } | null>(null);
@@ -337,7 +343,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
   const reasonText = (code: string, written?: string) => {
     const copy = REASON_COPY[code];
     return copy
-      ? t(copy, { written: written ?? '', text: written ?? '' })
+      ? t(cellsCopy(copy), { written: written ?? '', text: written ?? '' })
       : t('assistantUnavailable');
   };
 
@@ -1115,9 +1121,10 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
     }
   };
 
-  const sendLabel = price
-    ? t(price === 1 ? 'assistantSendPrice' : 'assistantSendPriceFew', { price })
-    : t('assistantSendFree');
+  const sendLabel =
+    cells && price
+      ? t(price === 1 ? 'assistantSendPrice' : 'assistantSendPriceFew', { price })
+      : t('assistantSendFree');
   // A dialog is named by its first message; shown as a title, it starts with a capital letter.
   const titled = (title: string | null) =>
     title ? title.charAt(0).toLocaleUpperCase(language) + title.slice(1) : null;
@@ -1135,6 +1142,9 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
   // and a fixed corner inside moving content jumped with every click between sections.
   const dock = (content: ReactNode) => createPortal(content, document.body);
 
+  // The next site's badge holds the same corner: the button stands above it there.
+  const aboveBadge = siteChannel() === 'next' ? 'true' : undefined;
+
   // Where the person put the corner button (owner, 2026-12-05); the window opens from there too,
   // held inside the window by its own stylesheet.
   const dockStyle = place.position
@@ -1149,6 +1159,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
       <div
         className="assistant-dock"
         data-placed={place.position ? 'true' : undefined}
+        data-above-badge={aboveBadge}
         data-dragging={place.dragging ? 'true' : undefined}
         style={dockStyle}
         onPointerDownCapture={place.onPointerDownCapture}
@@ -1176,6 +1187,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
     <div
       className="assistant-dock"
       data-placed={place.position ? 'true' : undefined}
+      data-above-badge={aboveBadge}
       style={dockStyle}
     >
       <section className="assistant-window" aria-label={t('assistantTitle')}>
@@ -1188,7 +1200,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
             className="assistant-dialog-switch"
             aria-haspopup="menu"
             aria-expanded={menu}
-            leading={<CreditIcon size={18} />}
+            leading={cells ? <CreditIcon size={18} /> : undefined}
             trailing={<ChevronDown size={16} strokeWidth={ICON_STROKE} />}
             onClick={() => setMenu(value => !value)}
           >
@@ -1296,12 +1308,15 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
           )}
           {short > 0 && credits.status ? (
             <span className="assistant-note is-warning">
-              {t('assistantShort', {
-                missing: short,
-                time: kyivTime(credits.status.resetsAt, language)
-              })}
+              {cells
+                ? t('assistantShort', {
+                    missing: short,
+                    time: kyivTime(credits.status.resetsAt, language)
+                  })
+                : t('aiLimitToday')}
             </span>
           ) : (
+            cells &&
             price !== null &&
             price > 0 && (
               <span className="assistant-price" aria-hidden="true">

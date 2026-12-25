@@ -1,16 +1,19 @@
 import { useEffect, useId, useState } from 'react';
 import type { TeamFolderNode } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
+import { teamApi } from '../../api/team';
 import { Modal } from '../../components/Modal';
 import { useI18n } from '../../i18n';
 import {
+  Badge,
   Breadcrumb,
   Button,
   EmptyState,
   ErrorState,
+  Input,
   LoadingState
 } from '../../components/ui/index';
-import { ChevronRight, Folder } from 'lucide-react';
+import { ChevronRight, Folder, FolderPlus } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 
 export interface FolderPickerClient {
@@ -38,6 +41,28 @@ function childrenOf(nodes: readonly TeamFolderNode[], parent: string | null): Pi
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 
+type PickerStep = { materialId: string; providerId: string; name: string };
+
+/**
+ * The folders from the root down to `folderId`, read off the space's folder tree. A folder the
+ * tree does not know ends the walk where it is: the picker then opens at the root rather than
+ * guessing.
+ */
+function trailTo(nodes: readonly TeamFolderNode[], folderId: string): PickerStep[] {
+  const byKey = new Map<string, TeamFolderNode>();
+  for (const node of nodes) {
+    byKey.set(node.driveFileId, node);
+    byKey.set(node.id, node);
+  }
+  const steps: PickerStep[] = [];
+  let cursor = byKey.get(folderId);
+  for (let guard = 0; cursor && guard < 1000; guard += 1) {
+    steps.unshift({ materialId: cursor.id, providerId: cursor.driveFileId, name: cursor.name });
+    cursor = cursor.parentFolderId ? byKey.get(cursor.parentFolderId) : undefined;
+  }
+  return steps;
+}
+
 /**
  * Choose a destination folder by looking at the folders.
  *
@@ -54,7 +79,11 @@ export function FolderPicker({
   onClose,
   nested = false,
   selectionId = 'provider',
-  allowRoot = true
+  describeFolder,
+  allowRoot = true,
+  startFolderId = null,
+  currentFolderId,
+  allowCreate = false
 }: {
   teamId: string;
   client: FolderPickerClient;
@@ -67,19 +96,49 @@ export function FolderPicker({
   /** Most destinations need the Drive id; material-backed settings need Soty's row id. */
   selectionId?: 'material' | 'provider';
   /** Some sources require an actual material row; the space root has none. */
+  describeFolder?: (folder: { id: string; name: string }) => import('react').ReactNode;
   allowRoot?: boolean;
+  /** Open on this folder (090, FR-034): a move starts where the item lies, not at the root. */
+  startFolderId?: string | null;
+  /**
+   * The folder the items already lie in — `null` is the root, omitted means no such folder. It is
+   * marked and is not offered as a destination: moving a file to where it is changes nothing.
+   */
+  currentFolderId?: string | null;
+  /** Show «Нова папка»: the folder is made in the open one and becomes the open one. */
+  allowCreate?: boolean;
 }) {
   const { t } = useI18n();
   const titleId = useId();
   // The root has no material row of its own, so it is named rather than listed.
-  const [trail, setTrail] = useState<{ materialId: string; providerId: string; name: string }[]>(
-    []
-  );
+  const [trail, setTrail] = useState<PickerStep[]>([]);
+  const [located, setLocated] = useState(!startFolderId || !client.listFolderTree);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createFailed, setCreateFailed] = useState(false);
   const [folders, setFolders] = useState<PickerFolder[] | null>(null);
   const [failed, setFailed] = useState(false);
   const currentFolder = trail.at(-1) ?? null;
 
   useEffect(() => {
+    if (located || !startFolderId || !client.listFolderTree) return;
+    let active = true;
+    void client
+      .listFolderTree(teamId)
+      .then(nodes => {
+        if (active) setTrail(trailTo(nodes, startFolderId));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setLocated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, located, startFolderId, teamId]);
+
+  useEffect(() => {
+    if (!located) return;
     let active = true;
     setFolders(null);
     setFailed(false);
@@ -117,7 +176,36 @@ export function FolderPicker({
     return () => {
       active = false;
     };
-  }, [client, currentFolder?.providerId, teamId]);
+  }, [client, currentFolder?.providerId, located, teamId]);
+
+  const isCurrent = (step: PickerStep | null) =>
+    currentFolderId !== undefined &&
+    (step === null
+      ? currentFolderId === null
+      : currentFolderId === step.providerId || currentFolderId === step.materialId);
+  const here = isCurrent(currentFolder);
+
+  const createHere = async () => {
+    const name = (naming ?? '').trim();
+    if (!name || creating) return;
+    setCreating(true);
+    setCreateFailed(false);
+    try {
+      const made = await teamApi.createFolder(teamId, {
+        name,
+        parentMaterialId: currentFolder?.materialId ?? null
+      });
+      setTrail(current => [
+        ...current,
+        { materialId: made.materialId, providerId: made.folderId, name: made.name }
+      ]);
+      setNaming(null);
+    } catch {
+      setCreateFailed(true);
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
     <Modal
@@ -131,24 +219,68 @@ export function FolderPicker({
 
       {/* The way back up, as the inventory's breadcrumb (070, phase 8): it was a row of bare
           buttons with a "/" drawn between them in CSS. */}
-      <Breadcrumb
-        className="team-folder-picker-trail"
-        label={t('teamFolderPickerTrailLabel')}
-        items={[
-          { id: 'root', label: t('teamFolderPickerRoot'), onSelect: () => setTrail([]) },
-          ...trail.map((folder, index) => ({
-            id: folder.materialId,
-            label: folder.name,
-            onSelect: () => setTrail(current => current.slice(0, index + 1))
-          }))
-        ]}
-      />
+      <div className="team-folder-picker-head">
+        <Breadcrumb
+          className="team-folder-picker-trail"
+          label={t('teamFolderPickerTrailLabel')}
+          items={[
+            { id: 'root', label: t('teamFolderPickerRoot'), onSelect: () => setTrail([]) },
+            ...trail.map((folder, index) => ({
+              id: folder.materialId,
+              label: folder.name,
+              onSelect: () => setTrail(current => current.slice(0, index + 1))
+            }))
+          ]}
+        />
+        {here && <Badge>{t('teamFolderPickerHere')}</Badge>}
+        {allowCreate && naming === null && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="team-folder-picker-create"
+            leading={<FolderPlus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+            onClick={() => setNaming('')}
+          >
+            {t('teamExplorerCreateFolder')}
+          </Button>
+        )}
+      </div>
 
-      {folders === null && !failed && (
+      {allowCreate && naming !== null && (
+        <form
+          className="team-folder-picker-new"
+          onSubmit={event => {
+            event.preventDefault();
+            void createHere();
+          }}
+        >
+          <Input
+            autoFocus
+            aria-label={t('teamExplorerFolderName')}
+            value={naming}
+            maxLength={200}
+            disabled={creating}
+            invalid={createFailed}
+            onChange={event => setNaming(event.target.value)}
+            onKeyDown={event => {
+              // Escape closes the name field, not the whole picker.
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                setNaming(null);
+              }
+            }}
+          />
+          <Button type="submit" variant="primary" loading={creating} disabled={!naming.trim()}>
+            {t('teamExplorerCreateFolder')}
+          </Button>
+        </form>
+      )}
+      {(folders === null || !located) && !failed && (
         <LoadingState count={3} label={t('teamFolderPickerLoading')} />
       )}
       {failed && <ErrorState className="team-inline-error" message={t('teamFolderPickerFailed')} />}
-      {folders !== null && folders.length === 0 && (
+      {located && folders !== null && folders.length === 0 && (
         <EmptyState size="sm" title={t('teamFolderPickerEmpty')} />
       )}
 
@@ -161,9 +293,17 @@ export function FolderPicker({
               color="neutral"
               variant="ghost"
               className="team-folder-picker-row"
+              title={describeFolder ? t('teamTaskFolderOpen') : undefined}
               leading={<Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
               trailing={
-                <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <>
+                  {isCurrent({
+                    materialId: folder.id,
+                    providerId: folder.providerId ?? folder.id,
+                    name: folder.name
+                  }) && <Badge>{t('teamFolderPickerHere')}</Badge>}
+                  <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </>
               }
               onClick={() =>
                 setTrail(current => [
@@ -182,6 +322,11 @@ export function FolderPicker({
         ))}
       </ul>
 
+      {currentFolder &&
+        describeFolder?.({
+          id: selectionId === 'material' ? currentFolder.materialId : currentFolder.providerId,
+          name: currentFolder.name
+        })}
       <div className="team-dialog-actions">
         <Button type="button" variant="ghost" onClick={onClose}>
           {t('teamCancel')}
@@ -189,11 +334,11 @@ export function FolderPicker({
         <Button
           type="button"
           variant="primary"
-          disabled={!allowRoot && !currentFolder}
+          disabled={(!allowRoot && !currentFolder) || here}
           // The root itself is a legitimate destination, and it is the one place
           // the tree cannot offer as a row.
           onClick={() => {
-            if (!allowRoot && !currentFolder) return;
+            if ((!allowRoot && !currentFolder) || here) return;
             onSelect(
               currentFolder
                 ? {

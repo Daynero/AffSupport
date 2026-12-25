@@ -2,8 +2,9 @@ import type { ComponentType } from 'react';
 import type { SotyToolId } from '@video-compressor/shared';
 import type { AnalyticsTool } from '../analytics/events';
 import type { TranslationKey } from '../i18n';
-import { isProtected, type FeatureId } from './feature-flags';
-import { AudioLines, Combine, Eye, KeyRound, Shrink, SlidersHorizontal } from 'lucide-react';
+import { isInBuild, isProtected, type FeatureId } from './feature-flags';
+import { AudioLines, Combine, Eye, Shrink, SlidersHorizontal } from 'lucide-react';
+import { TOOL_TAB_PATHS } from './motion-registry';
 import { recoverableLazy } from './recoverable-lazy';
 
 /**
@@ -20,23 +21,26 @@ import { recoverableLazy } from './recoverable-lazy';
  * renders without suspending — so the route change never captures an empty
  * viewport.
  */
-const compressor = recoverableLazy(() => import('../App').then(module => module.default));
-const landingOptimizer = recoverableLazy(() =>
-  import('../landing/LandingOptimizerPage').then(module => module.default)
+const compressor = recoverableLazy(
+  () => import('../App'),
+  module => module.default
 );
-const landingPreview = recoverableLazy(() =>
-  import('../landing-preview/LandingPreviewPage').then(module => module.default)
+const landingOptimizer = recoverableLazy(
+  () => import('../landing/LandingOptimizerPage'),
+  module => module.default
 );
-const transcription = recoverableLazy(() =>
-  import('../transcription/TranscriptionPage').then(module => module.default)
+const landingPreview = recoverableLazy(
+  () => import('../landing-preview/LandingPreviewPage'),
+  module => module.default
 );
-const stitcher = recoverableLazy(() =>
-  import('../stitcher/StitcherPage').then(module => module.default)
+const transcription = recoverableLazy(
+  () => import('../transcription/TranscriptionPage'),
+  module => module.default
 );
-const twoFactor = recoverableLazy(() =>
-  import('../two-factor/TwoFactorPage').then(module => module.default)
+const stitcher = recoverableLazy(
+  () => import('../stitcher/StitcherPage'),
+  module => module.default
 );
-
 // The single source of truth for the Soty web tools. Adding a tool here
 // registers its route (ProtectedSoty), its home-page tile (HomePage) and its
 // path classification (routeKind) in one step.
@@ -52,15 +56,15 @@ export type WebToolStatus = 'available' | 'beta' | 'coming-soon' | 'in-developme
 /**
  * Where a tool sits on the home screen.
  *
- * Six tiles in one undifferentiated grid asked the reader to scan all six every
- * time; three short rows named by the errand ("video", "landing pages", "other")
- * let the eye land on the right row first. The registry names the group and
- * the home screen draws the rows; `HOME_GROUPS` below is the reading order.
+ * Tiles in one undifferentiated grid asked the reader to scan all of them every
+ * time; short rows named by the errand ("video", "landing pages") let the eye
+ * land on the right row first. The registry names the group and the home screen
+ * draws the rows; `HOME_GROUPS` below is the reading order.
  */
-export type WebToolGroup = 'video' | 'landing' | 'other';
+export type WebToolGroup = 'video' | 'landing';
 
 /** The groups in the order the home screen shows them. */
-export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing', 'other'];
+export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing'];
 
 /**
  * A tool that runs entirely in the browser and asks the local app for nothing.
@@ -72,7 +76,7 @@ export const HOME_GROUPS: readonly WebToolGroup[] = ['video', 'landing', 'other'
  * tool that needs the agent and exactly wrong for one that does not: it would
  * hold a browser-only page hostage to a release it has no stake in.
  */
-export type BrowserToolId = 'twoFactor';
+export type BrowserToolId = never;
 
 /**
  * Where a tool actually runs.
@@ -217,23 +221,6 @@ export const webTools: readonly WebTool[] = [
     preload: landingOptimizer.preload
   },
   {
-    // The only tool in the catalogue that runs entirely in the browser, and it
-    // sits after the media tools for that reason: the tile order is the reading
-    // order, and this one answers a different question from the four above it.
-    id: 'twoFactor',
-    runtime: 'browser',
-    analyticsId: 'two-factor',
-    path: '/2fa',
-    labelKey: 'twoFactorNotebook',
-    captionKey: 'twoFactorNotebookCaption',
-    group: 'other',
-    icon: KeyRound,
-    featureFlag: 'twoFactorNotebook',
-    status: statusFor('twoFactorNotebook'),
-    page: twoFactor.Component,
-    preload: twoFactor.preload
-  },
-  {
     id: 'landingPreview',
     runtime: 'agent',
     analyticsId: 'landing-preview',
@@ -265,7 +252,7 @@ const STATUS_ORDER: Record<WebToolStatus, number> = {
  * The catalogue as the home screen shows it.
  *
  * Sorted rather than hand-ordered, because a tool's status follows its feature
- * flag: flipping one released the 2FA wallet without anybody remembering to move
+ * flag: flipping one releases a tool without anybody remembering to move
  * its tile, and the next flag flip would have left the order stale in the same
  * way. `sort` is stable, so tools of equal standing keep the order they are
  * declared in above — which is still where the deliberate grouping lives.
@@ -286,6 +273,16 @@ export function catalogueByGroup(): ReadonlyArray<{
     group,
     tools: catalogueTools.filter(tool => tool.group === group)
   })).filter(row => row.tools.length > 0);
+}
+
+/** The tools behind the strip of tabs, in the strip's order (lib/motion-registry.ts). */
+export const toolTabs: readonly WebTool[] = TOOL_TAB_PATHS.flatMap(
+  path => webTools.find(tool => tool.path === path) ?? []
+);
+
+/** Whether this build carries the tool at all: no tile and no address otherwise. */
+export function isOffered(tool: WebTool): boolean {
+  return !tool.featureFlag || isInBuild(tool.featureFlag);
 }
 
 export function toolByPath(path: string): WebTool | undefined {

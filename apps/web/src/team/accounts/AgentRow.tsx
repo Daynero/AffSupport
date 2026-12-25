@@ -44,6 +44,7 @@ import { AgentIdentity } from './AgentIdentity';
 import { AgentLabels } from './AgentLabels';
 import { AgentTasksPeek } from './AgentTasksPeek';
 import { useTeam } from '../TeamContext';
+import { useCreateTaskForThing } from '../tasks/useCreateTaskForThing';
 import { copyText } from '../../two-factor/clipboard';
 import { runCountKey, taskCountKey } from './plural';
 import {
@@ -137,6 +138,7 @@ export function AgentRow({
   onArchive,
   onRestore,
   canManageArchived = false,
+  canDelete = false,
   parentArchived = false,
   onHistory,
   reorderEnabled = false,
@@ -171,6 +173,8 @@ export function AgentRow({
   onArchive?: () => void;
   onRestore?: () => void;
   canManageArchived?: boolean;
+  /** Erasing for good. Archiving and restoring go with `canEdit`. */
+  canDelete?: boolean;
   parentArchived?: boolean;
   onHistory?: () => void;
   reorderEnabled?: boolean;
@@ -216,6 +220,10 @@ export function AgentRow({
   ] as const;
   const { push } = useToasts();
   const { activeTeam } = useTeam();
+  const { canCreate: canCreateTask, create: createTaskFor } = useCreateTaskForThing(
+    activeTeam?.id ?? '',
+    'account'
+  );
   /**
    * The "…" the menu hangs from. The delete dialog returns focus here by hand:
    * the menu item that opened it is gone by the time the dialog reads
@@ -535,7 +543,7 @@ export function AgentRow({
             }}
             busy={waiting}
             onRestore={() => onRestore?.()}
-            onDelete={() => setConfirming(true)}
+            onDelete={canDelete ? () => setConfirming(true) : undefined}
           />
         ) : (
           <div className="team-agent-menu">
@@ -575,6 +583,10 @@ export function AgentRow({
                   editingRun,
                   onCopyId: copyId,
                   onHistory,
+                  onCreateTask:
+                    canCreateTask && activeTeam
+                      ? () => void createTaskFor({ name: tag, agentRowId: agent.id })
+                      : undefined,
                   historyLabel: `${t('financeHistory')} · ${accountName} · ${agent.agentId}`,
                   onEditRun: canEdit ? item => onRunEditingChange({ runId: item.id }) : undefined,
                   onDeleteRun: canEdit ? item => void run(() => onDeleteRun(item)) : undefined,
@@ -583,7 +595,7 @@ export function AgentRow({
                   onOrderUp: canMoveUp ? () => reorder.move(-1) : undefined,
                   onOrderDown: canMoveDown ? () => reorder.move(1) : undefined,
                   onArchive: canEdit ? onArchive : undefined,
-                  onDelete: canEdit ? () => setConfirming(true) : undefined
+                  onDelete: canEdit && canDelete ? () => setConfirming(true) : undefined
                 },
                 t
               )}
@@ -595,7 +607,7 @@ export function AgentRow({
 
       {/* Focus starts on Cancel: Enter on the menu item and Enter again must
           not be a deletion with no pause in between. */}
-      {confirming && (canEdit || canManageArchived) && (
+      {confirming && canDelete && (
         <ConfirmDialog
           title={t('teamAgentDeleteTitle', { tag })}
           body={t('accountsDeleteAgentWarning')}
@@ -916,6 +928,7 @@ export function EditField({
   onChange,
   onKeyDown,
   inputRef,
+  disabled,
   className = ''
 }: {
   value: string;
@@ -923,6 +936,7 @@ export function EditField({
   onChange: (value: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   inputRef?: React.RefObject<HTMLInputElement | null>;
+  disabled?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -941,6 +955,7 @@ export function EditField({
       autoComplete="off"
       aria-label={label}
       placeholder={label}
+      disabled={disabled}
       onChange={event => onChange(event.target.value)}
       onKeyDown={onKeyDown}
       trailing={

@@ -130,13 +130,16 @@ function makeClient(found: CatalogMaterialItem[]): ExplorerShellClient {
 function Routed({
   client,
   onPatch,
-  view = 'list'
+  view = 'list',
+  q = ''
 }: {
   client: ExplorerShellClient;
   onPatch: (patch: Partial<TeamRouteQuery>) => void;
   view?: 'list' | 'grid';
+  /** The words the address already holds, as after a reload. */
+  q?: string;
 }) {
-  const [query, setQuery] = useState<TeamRouteQuery>({ ...emptyTeamRouteQuery(), view });
+  const [query, setQuery] = useState<TeamRouteQuery>({ ...emptyTeamRouteQuery(), view, q });
   const change = (patch: Partial<TeamRouteQuery>) => {
     onPatch(patch);
     setQuery(current => ({
@@ -163,13 +166,13 @@ function type(box: HTMLElement, text: string) {
   fireEvent.change(box, { target: { value: text } });
 }
 
-function renderSearch(found = [item(1), item(2), item(3)], view: 'list' | 'grid' = 'list') {
+function renderSearch(found = [item(1), item(2), item(3)], view: 'list' | 'grid' = 'list', q = '') {
   const client = makeClient(found);
   const onPatch = vi.fn();
   render(
     <ToastProvider>
       <TeamProvider realtime={false} initialTeams={[TEAM]}>
-        <Routed client={client} onPatch={onPatch} view={view} />
+        <Routed client={client} onPatch={onPatch} view={view} q={q} />
       </TeamProvider>
     </ToastProvider>
   );
@@ -254,16 +257,16 @@ describe('one search (070, US3)', () => {
     expect(bar.textContent).toContain('Selected: 2');
     expect(bar.closest('.team-explorer-list-controls')).toBeTruthy();
     expect(bar.closest('.team-explorer-toolbar')).toBeNull();
-    expect(within(bar).getByRole('button', { name: 'Move to trash' })).toBeTruthy();
-    // «Створити запуск» (owner, 2026-12-04): right after «Створити завдання», quick or full,
-    // and the checked videos go to the Launches page as the new launch's creatives.
+    expect(within(bar).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    // «Запуск ▾» (owner, 2026-12-04; 090): first on the bar, quick or detailed, and the checked
+    // videos go to the Launches page as the new launch's creatives.
     const acts = within(bar)
       .getAllByRole('button')
       .map(button => button.getAttribute('aria-label') ?? button.textContent);
-    expect(acts.indexOf('Create launch')).toBe(acts.indexOf('Create task') + 1);
-    await user.click(within(bar).getByRole('button', { name: 'Create launch' }));
-    expect(screen.getByRole('menuitem', { name: 'Quick' })).toBeTruthy();
-    await user.click(screen.getByRole('menuitem', { name: 'Detailed' }));
+    expect(acts.indexOf('Launch')).toBe(0);
+    await user.click(within(bar).getByRole('button', { name: 'Launch' }));
+    expect(screen.getByRole('menuitem', { name: 'Quick launch' })).toBeTruthy();
+    await user.click(screen.getByRole('menuitem', { name: 'Detailed launch' }));
     await waitFor(() => expect(window.location.search).toContain('launch=new'));
     const key = new URLSearchParams(window.location.search).get('launchSeed');
     expect(JSON.parse(sessionStorage.getItem(`soty.launch-seed.${key}`) ?? 'null')).toMatchObject({
@@ -306,6 +309,61 @@ describe('one search (070, US3)', () => {
     expect(
       (screen.getByRole('searchbox', { name: 'Search files' }) as HTMLInputElement).value
     ).toBe('banner');
+  });
+
+  it('starts from the words the address holds, so a reload keeps the search (090, FR-041)', async () => {
+    const { client } = renderSearch(undefined, 'list', 'banner');
+    await screen.findByTitle('banner-1.mp4');
+    expect(
+      (screen.getByRole('searchbox', { name: 'Search files' }) as HTMLInputElement).value
+    ).toBe('banner');
+    expect(client.searchCatalog).toHaveBeenCalled();
+  });
+
+  it('opens a result’s folder from its path, and gives a right-click the file’s own menu (090, FR-041)', async () => {
+    const user = userEvent.setup();
+    const { onPatch } = renderSearch();
+    await screen.findByText('folder-file-1.png');
+    type(screen.getByRole('searchbox', { name: 'Search files' }), 'banner');
+    const row = (await screen.findByTitle('banner-2.mp4')).closest<HTMLElement>(
+      '[data-material-id]'
+    )!;
+    fireEvent.contextMenu(row);
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Show in folder' })).toBeTruthy();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await user.click(row.querySelector<HTMLElement>('.team-explorer-result-path')!);
+    await waitFor(() =>
+      expect(onPatch).toHaveBeenCalledWith(
+        expect.objectContaining({ q: '', folderId: 'drive-folder', itemId: 'found-2' })
+      )
+    );
+  });
+
+  it('says in a tile where the file lies, and opens that folder from it (090, FR-041)', async () => {
+    const user = userEvent.setup();
+    const { onPatch } = renderSearch([item(1), item(2)], 'grid');
+    type(await screen.findByRole('searchbox', { name: 'Search files' }), 'banner');
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('.team-explorer-results-grid .team-explorer-tile')
+      ).toHaveLength(2)
+    );
+    const tile = document.querySelector<HTMLElement>(
+      '.team-explorer-results-grid [data-material-id="found-2"]'
+    )!;
+    const path = tile.querySelector<HTMLElement>(
+      '.team-explorer-tile-where .team-explorer-result-path'
+    )!;
+    expect(path.textContent).toContain('Creatives');
+    expect(path.getAttribute('title')).toContain('Creatives');
+    await user.click(path);
+    await waitFor(() =>
+      expect(onPatch).toHaveBeenCalledWith(
+        expect.objectContaining({ q: '', folderId: 'drive-folder', itemId: 'found-2' })
+      )
+    );
   });
 
   it('follows the words letter by letter, and one letter is not yet a search', async () => {

@@ -1,7 +1,7 @@
 import { LaunchNotesEditor } from './LaunchNotes';
 import { CircleHelp, Pencil, RefreshCw } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   launchBudgets,
   clampStitchEndDuration,
@@ -40,9 +40,11 @@ import { LaunchAccountSelector } from './LaunchAccountSelector';
 import { LaunchSelector } from './LaunchSelectors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { creativesPatch, draftCreatives, withVariationCount } from './launchCreatives';
+import type { CreativeUploads } from './useCreativeUploads';
 import { teamErrorMessageFor } from '../errors';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField.js';
 import { SubBuilder } from './SubBuilder';
+import { RestitchModeControl, restitchModeOf, withRestitchMode } from './RestitchModeControl';
 import { LaunchPreview } from './LaunchPreview';
 import { LaunchBudgetPreview } from './LaunchBudgetPreview';
 import { LaunchDateField } from './LaunchDateField';
@@ -55,6 +57,9 @@ import {
 import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
 import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { useRestitchExecutor } from './useRestitchExecutor';
+// Not split out on its own: the quick catalogs in the session's chunk import it too, so it is
+// loaded before this editor ever is — a lazy part only made the catalog shelf pop in (096).
+import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
@@ -62,12 +67,6 @@ import { teamApi } from '../../api/team';
 
 /** As long as the flash on a field with an error (launch-settings.css). */
 const ATTENTION_MS = 1_600;
-const loadCatalogVideoFields = () => import('./LaunchCatalogVideoFields');
-const LaunchCatalogVideoFields = lazy(() =>
-  loadCatalogVideoFields().then(module => ({
-    default: module.LaunchCatalogVideoFields
-  }))
-);
 export function LaunchEditor({
   campaignTemplate,
   templateReadError,
@@ -83,9 +82,10 @@ export function LaunchEditor({
   onCreate,
   onDictionaryChanged,
   onDictionaryBusyChange,
+  unnamedEnd = 'image',
   disabled,
   onRefreshSources,
-  onUploadBusyChange,
+  creativeUploads,
   sourceNotice,
   submitted = false,
   submitAttempt = 0,
@@ -111,7 +111,10 @@ export function LaunchEditor({
   onDictionaryBusyChange?: (busy: boolean) => void;
   disabled: boolean;
   onRefreshSources: () => void;
-  onUploadBusyChange?: (busy: boolean) => void;
+  /** The session's own uploads: they go on while this form is closed or locked. */
+  creativeUploads?: CreativeUploads;
+  /** What a re-stitch without a named end shows; null while the person's own is not known yet. */
+  unnamedEnd?: 'image' | 'video' | null;
   /** A question the sources raised — the offer's saved settings — asked right under them. */
   sourceNotice?: ReactNode;
   submitted?: boolean;
@@ -143,12 +146,30 @@ export function LaunchEditor({
   const [editingBudget, setEditingBudget] = useState(false);
   const [manualBudgetDraft, setManualBudgetDraft] = useState<number[]>(config.budgets ?? []);
   const editorRef = useRef<HTMLDivElement>(null);
-  // The catalog shelf's lazy part is fetched with the editor, not when the shelf opens: it
-  // popped in a beat after the rest of the shelf (next QA 2026-11-21).
+  // The R2 switch's answer is asked for with the editor, not when the shelf opens: it popped in
+  // a beat after the rest of the shelf (next QA 2026-11-21).
   useEffect(() => {
-    void loadCatalogVideoFields();
     prefetchCatalogVideoR2Availability(teamId, teamApi.catalogVideoR2);
   }, [teamId]);
+  // The form arrives after its window, and the window had already put the caret on «×»: the
+  // first field takes it, so typing starts at once (096, beta walk). A caret the person has
+  // already placed somewhere is left where it is.
+  // The window focuses its «×» after this form's own effects ran (a parent's effects come
+  // last), so the look is taken a frame later, once the window has done it.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const root = editorRef.current;
+      if (!root || !(active instanceof HTMLElement) || root.contains(active)) return;
+      if (!active.closest('.ui-modal') || active.matches('input, textarea, select')) return;
+      root
+        .querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), [role="combobox"]'
+        )
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   useEffect(() => {
     if (config.budgetMode === 'manual' && config.budgets) setManualBudgetDraft([...config.budgets]);
   }, [config.budgetMode, config.budgets]);
@@ -683,7 +704,7 @@ export function LaunchEditor({
                   sources={sources}
                   config={config}
                   onChange={changed}
-                  onBusyChange={onUploadBusyChange}
+                  uploads={creativeUploads}
                   submitted={submitted}
                   disabled={disabled}
                 />
@@ -981,48 +1002,56 @@ export function LaunchEditor({
                       {creativeKind !== 'image' && (
                         <div className="launch-editor-catalog-row">
                           <div className="launch-editor-restitch">
-                            <Switch
-                              label={t('launchesRestitch')}
-                              checked={config.catalog.restitchEnabled}
-                              disabled={disabled}
-                              onChange={restitchEnabled => {
-                                const current = config.catalog!;
-                                // Turning restitch on with several videos starts at one variation per
-                                // video, the least the launch accepts — not at an error the user did
-                                // not make. Turning it off returns a v1 catalog to its one original.
-                                const next = { ...current, restitchEnabled };
-                                changed({
-                                  catalog:
-                                    restitchEnabled &&
-                                    creativeCount > 1 &&
-                                    (current.videoVariationCount ?? 1) < creativeCount
-                                      ? withVariationCount(
-                                          next,
-                                          Math.min(creativeCount, current.productCount)
-                                        )
-                                      : !restitchEnabled &&
-                                          current.catalogVideoProtocolVersion === 1
-                                        ? { ...next, videoVariationCount: 1 }
-                                        : next
-                                });
-                              }}
-                            />
+                            <FormField label={t('launchesRestitch')}>
+                              <RestitchModeControl
+                                teamId={teamId}
+                                value={
+                                  config.catalog?.restitchEnabled && !config.catalog.restitchTail
+                                    ? unnamedEnd
+                                    : restitchModeOf(config.catalog)
+                                }
+                                disabled={disabled}
+                                onChange={mode => {
+                                  const current = config.catalog!;
+                                  const restitchEnabled = mode !== 'off';
+                                  // Turning restitch on with several videos starts at one variation per
+                                  // video, the least the launch accepts — not at an error the user did
+                                  // not make. Turning it off returns a v1 catalog to its one original.
+                                  // Moving between picture and video changes only the tail.
+                                  const wasOn = current.restitchEnabled;
+                                  const next = withRestitchMode(current, mode);
+                                  changed({
+                                    catalog:
+                                      restitchEnabled &&
+                                      !wasOn &&
+                                      creativeCount > 1 &&
+                                      (current.videoVariationCount ?? 1) < creativeCount
+                                        ? withVariationCount(
+                                            next,
+                                            Math.min(creativeCount, current.productCount)
+                                          )
+                                        : !restitchEnabled &&
+                                            current.catalogVideoProtocolVersion === 1
+                                          ? { ...next, videoVariationCount: 1 }
+                                          : next
+                                  });
+                                }}
+                              />
+                            </FormField>
                           </div>
                           {config.catalog.restitchEnabled && (
                             <div className="launch-editor-variations launch-editor-appear">
-                              <Suspense fallback={null}>
-                                <LaunchCatalogVideoFields
-                                  part="variations"
-                                  value={config.catalog}
-                                  disabled={disabled}
-                                  creativeCopies={
-                                    creativeCount > 1
-                                      ? draftCreatives(config).map(c => c.copies)
-                                      : undefined
-                                  }
-                                  onChange={catalog => changed({ catalog })}
-                                />
-                              </Suspense>
+                              <LaunchCatalogVideoFields
+                                part="variations"
+                                value={config.catalog}
+                                disabled={disabled}
+                                creativeCopies={
+                                  creativeCount > 1
+                                    ? draftCreatives(config).map(c => c.copies)
+                                    : undefined
+                                }
+                                onChange={catalog => changed({ catalog })}
+                              />
                             </div>
                           )}
                           {/* 077: who will re-stitch, said where it is switched on — not after
@@ -1056,24 +1085,22 @@ export function LaunchEditor({
                         </div>
                       )}
                       <div className="launch-editor-catalog-publication flex basis-full flex-col gap-2">
-                        <Suspense fallback={null}>
-                          <LaunchCatalogVideoFields
-                            part="publication"
-                            media={creativeKind === 'image' ? 'image' : 'video'}
-                            value={config.catalog!}
-                            remembered={rememberedCatalog.read().publication}
-                            disabled={disabled}
-                            onChange={catalog => {
-                              const before = config.catalog?.videoPublication ?? {
-                                mode: 'immediate'
-                              };
-                              const after = catalog.videoPublication ?? { mode: 'immediate' };
-                              if (JSON.stringify(before) !== JSON.stringify(after))
-                                rememberedCatalog.rememberPublication(after);
-                              changed({ catalog });
-                            }}
-                          />
-                        </Suspense>
+                        <LaunchCatalogVideoFields
+                          part="publication"
+                          media={creativeKind === 'image' ? 'image' : 'video'}
+                          value={config.catalog!}
+                          remembered={rememberedCatalog.read().publication}
+                          disabled={disabled}
+                          onChange={catalog => {
+                            const before = config.catalog?.videoPublication ?? {
+                              mode: 'immediate'
+                            };
+                            const after = catalog.videoPublication ?? { mode: 'immediate' };
+                            if (JSON.stringify(before) !== JSON.stringify(after))
+                              rememberedCatalog.rememberPublication(after);
+                            changed({ catalog });
+                          }}
+                        />
                         {creativeKind === 'image' && scheduledPublication && (
                           <p className="ui-field-help">{t('launchImagesScheduleHint')}</p>
                         )}

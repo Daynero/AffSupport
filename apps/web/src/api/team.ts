@@ -30,9 +30,12 @@ import {
   pendingTariffGrant,
   TariffGrantIntentError
 } from '../pages/admin/tariffGrantIntent';
+import { beginPaidAccess, settlePaidAccess } from '../credits/access';
 import { catalogImageClient, getGlobalCatalogImageReadiness } from './team-catalog-images';
 import { catalogVideoR2Client } from './team-catalog-video-r2';
 import { taskRpc } from '../team/tasks/diagnostics';
+import { writeOnce } from './write-once';
+import { announceTasksWritten } from '../team/tasks/taskChangeEvents';
 import {
   SPACE_TASK_DROP_FOLDER_NAME,
   SPACE_TILE_VARIANT,
@@ -85,6 +88,13 @@ import {
   parseTeamTaskAgentTags,
   parseTeamTaskLabel,
   TEAM_TASK_LABEL_FILTER_MAX,
+  TEAM_TASK_NOTE_MAX,
+  parseMyOpenTeamTasks,
+  parseTeamTaskWork,
+  parseTeamWorkTasks,
+  type MyOpenTeamTasks,
+  type TeamTaskWork,
+  type TeamWorkTask,
   type TeamLabelScope,
   type TeamMaterialLabelsResult,
   parseTeamMaterialLabelsResult,
@@ -227,13 +237,17 @@ import {
   rememberSpaceRoot,
   spaceMaterialOf,
   spaceMaterialUrl,
+  spaceDeletion,
   spaceRootOf,
   spaceStorageApi,
   spaceStorageRequestHeaders,
+  type SpaceDeletionCounts,
   type SpaceMutationInput
 } from './space-storage';
+import { readSpaceText } from './space-text';
 import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
+import { spaceRead } from './space-reads';
 import { memberAttempt } from '../team/members/diagnostics';
 import {
   CreativeRankDemoteError,
@@ -1070,28 +1084,42 @@ export async function invokeTeamFunction<T>(
     signal?: AbortSignal;
     /** 057: what a request declares beyond the session (`x-soty-capabilities`). */
     headers?: Record<string, string>;
+    recoverRejectedSession?: boolean;
   } = {}
 ): Promise<T> {
   const supabase = requireSupabaseClient();
-  const extra = {
-    ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.headers ? { headers: options.headers } : {})
+  const invoke = async (token?: string) => {
+    const headers = {
+      ...(options.headers ?? {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    };
+    const extra = {
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(Object.keys(headers).length ? { headers } : {})
+    };
+    const { data, error } = await supabase.functions.invoke(
+      functionName,
+      options.method === 'GET' ? { method: 'GET', ...extra } : { body, ...extra }
+    );
+    const payload = error && data === null ? await envelopeFromInvokeError(error) : data;
+    const response = error?.context;
+    const parsed = parseTeamEdgeResult(payload);
+    const rejected =
+      response instanceof Response &&
+      response.status === 401 &&
+      !parsed.ok &&
+      parsed.error.code === 'AUTH_REQUIRED';
+    return { payload, parsed, invokeError: error, error: rejected ? { status: 401 } : null };
   };
-  const { data, error } = await supabase.functions.invoke(
-    functionName,
-    options.method === 'GET' ? { method: 'GET', ...extra } : { body, ...extra }
-  );
-  let payload = data;
-  if (error && data === null) {
-    payload = await envelopeFromInvokeError(error);
+  const { payload, parsed, invokeError } = options.recoverRejectedSession
+    ? await withFreshSession(() => invoke(), { signal: options.signal, retryWithToken: invoke })
+    : await invoke();
+  if (invokeError && payload === null) {
     // A transport failure carries no envelope at all; that alone is retryable.
-    if (payload === null) {
-      if (error instanceof FunctionsFetchError)
-        throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
-      throw new TeamApiError('DRIVE_UNAVAILABLE', true);
-    }
+    if (invokeError instanceof FunctionsFetchError)
+      throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+    throw new TeamApiError('DRIVE_UNAVAILABLE', true);
   }
-  const parsed = parseTeamEdgeResult(payload);
   if (!parsed.ok) {
     throw new TeamApiError(parsed.error.code, parsed.error.retryable, parsed.error.details);
   }
@@ -1162,6 +1190,23 @@ export interface TeamInvitationSummary {
    */
   inviteUrl?: string;
 }
+
+/**
+ * What an opened invitation link means to the person who opened it. `unknown` is a server
+ * older than the question; a read that failed is an error, not an answer.
+ */
+export interface LinkedInvitation {
+  state: 'pending' | 'expired' | 'member' | 'closed' | 'other_account' | 'unknown';
+  teamId?: string;
+  teamName?: string;
+}
+const LINKED_INVITATION_STATES: readonly string[] = [
+  'pending',
+  'expired',
+  'member',
+  'closed',
+  'other_account'
+] satisfies LinkedInvitation['state'][];
 
 export type TeamPermissionOverrides = Partial<Record<TeamPermissionFlag, boolean>>;
 
@@ -1314,6 +1359,8 @@ export interface TeamMaterialSummary {
   sizeBytes?: number | null;
   modifiedAt?: string | null;
   previewState?: string;
+  /** The video a text file is the transcript of (090); absent from older servers. */
+  companionKind?: string | null;
   /** Shared landing render state, retained when the Explorer opens a material. */
   landingRender?: { state: 'ready' | 'rendering' | 'stale' | 'failed' | 'none' };
 }
@@ -1450,9 +1497,25 @@ export interface SpaceRemovalPreview {
   launches: number;
   accounts: number;
   storedVideos: number;
+  /** Pictures of its own that Facebook reads from Soty, whatever the space keeps its files in. */
+  storedPictures: number;
+  /** Links to single files, open to anyone who has one. */
+  sharedLinks: number;
   tariff: boolean;
   driveFolder: string | null;
+  /** Until when the deleted space can be brought back; its owner always gets it. */
+  purgeAfter: string | null;
 }
+
+/** A deleted space its owner can still bring back. */
+export interface RemovedSpace {
+  id: string;
+  name: string;
+  purgeAfter: string;
+}
+
+const instant = (value: unknown) =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 
 export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | null {
   const row = asRecord(value);
@@ -1461,6 +1524,9 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
     const raw = row[key];
     return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : 0;
   };
+  const purgeAfter = instant(row.purgeAfter);
+  // A server that names no day deletes for good at once: that is not what the window promises.
+  if (row.role === 'owner' && !purgeAfter) return null;
   return {
     role: row.role as TeamRole,
     otherMembers: count('otherMembers'),
@@ -1471,9 +1537,23 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
     launches: count('launches'),
     accounts: count('accounts'),
     storedVideos: count('storedVideos'),
+    storedPictures: count('storedPictures'),
+    sharedLinks: count('sharedLinks'),
     tariff: row.tariff === true,
-    driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null
+    driveFolder: typeof row.driveFolder === 'string' ? row.driveFolder : null,
+    purgeAfter
   };
+}
+
+export function parseRemovedSpaces(value: unknown): RemovedSpace[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const row = asRecord(item);
+    const purgeAfter = instant(row?.purge_after);
+    return row && typeof row.id === 'string' && typeof row.name === 'string' && purgeAfter
+      ? [{ id: row.id, name: row.name, purgeAfter }]
+      : [];
+  });
 }
 
 function mapTeamContext(value: unknown): TeamContextSnapshot | null {
@@ -1910,6 +1990,37 @@ function isTransientServerFailure(error: { message: string; code?: string }): bo
     error.message
   );
 }
+
+type RpcAnswer = { data: unknown; error: { message: string; code?: string } | null };
+
+/**
+ * One RPC that makes a row, repeated under its own id when the answer is lost. A server that
+ * predates the `_once` functions answers PGRST202 and is asked the old way, without a repeat.
+ */
+function writeOnceRpc(
+  what: unknown,
+  once: (requestId: string) => PromiseLike<RpcAnswer>,
+  plain: () => PromiseLike<RpcAnswer>
+): Promise<unknown> {
+  // A request lost under one login is never asked again under another.
+  const actor = privateCacheActor();
+  let repeatable = true;
+  return writeOnce(
+    JSON.stringify([actor, what]),
+    async requestId => {
+      if (privateCacheActor() !== actor) throw new TeamApiError('AUTH_REQUIRED', false);
+      let answer = await withFreshSession(() => once(requestId));
+      if (answer.error?.code === 'PGRST202') {
+        repeatable = false;
+        answer = await withFreshSession(plain);
+      }
+      throwRpc(answer.error);
+      return answer.data;
+    },
+    cause => repeatable && cause instanceof TeamApiError && cause.retryable
+  );
+}
+
 /** One authenticated, abortable RPC seam; each consumer still validates its own payload. */
 /** 057: set once PostgREST says `list_my_teams_v2` is not there, so the old list is asked directly. */
 let teamListV2Missing = false;
@@ -1919,7 +2030,17 @@ let teamListV2Missing = false;
  * spaces with their backend; on it, and against a database without v2 (PGRST202), the old list
  * returns Drive spaces only — the same answer as before 057.
  */
-async function listTeamRows(options: { signal?: AbortSignal }): Promise<unknown> {
+function listTeamRows(options: { signal?: AbortSignal }): Promise<unknown> {
+  return spaceRead(
+    '',
+    'list_my_teams',
+    null,
+    ['members'],
+    signal => listTeamRowsNow({ signal: options.signal && signal }),
+    { signal: options.signal, fresh: 0 }
+  );
+}
+async function listTeamRowsNow(options: { signal?: AbortSignal }): Promise<unknown> {
   if (!teamListV2Missing && listsR2Spaces(siteChannel())) {
     const { data, error } = await withFreshSession(
       () => abortable(requireSupabaseClient().rpc('list_my_teams_v2', {}), options),
@@ -2026,6 +2147,9 @@ async function mutateR2(
   };
 }
 
+/** A trash operation; `deletion` is there when a delete for good was answered with counts. */
+export type TrashMaterialResult = TeamFileOperationResult & { deletion?: SpaceDeletionCounts };
+
 /** An R2 folder, made or (with `ensure`) found, in the shape the Drive ensure routes answer. */
 async function createR2Folder(
   teamId: string,
@@ -2047,6 +2171,35 @@ async function createR2Folder(
     name: folder.name,
     created: result.created ?? true
   };
+}
+
+const NEW_FOLDER_NAME_TRIES = 50;
+
+/**
+ * A folder nobody had before: `name`, or the first free `name 2`, `name 3`.
+ *
+ * R2 names are not unique, so a plain create would stand two folders of one name side by side.
+ * `ensure` says whether it made the folder or found one, under the space's lock: a found one
+ * is somebody's, and the next number is asked for.
+ */
+async function createNewR2Folder(
+  teamId: string,
+  input: { name: string; parentMaterialId: string }
+): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+  for (let number = 1; number <= NEW_FOLDER_NAME_TRIES; number += 1) {
+    const made = await createR2Folder(teamId, {
+      name: number === 1 ? input.name : `${input.name} ${number}`,
+      parentMaterialId: input.parentMaterialId,
+      ensure: true
+    });
+    if (made.created) return made;
+  }
+  // Never into somebody's folder, even when every number tried is taken.
+  return createR2Folder(teamId, {
+    name: `${input.name} ${NEW_FOLDER_NAME_TRIES + 1}`,
+    parentMaterialId: input.parentMaterialId,
+    ensure: false
+  });
 }
 
 function uploadSessionGuard(value: unknown): value is TeamUploadSession {
@@ -2464,6 +2617,12 @@ function mapProvenance(value: unknown): TeamMaterialProvenanceEntry | null {
   };
 }
 
+/** The videos of a re-stitch pool: the total, and how many each chosen source gives (086). */
+export interface RestitchPoolVideos {
+  count: number;
+  sources: Record<string, number>;
+}
+
 /** What the settings panel saves: the stitcher's own controls plus where the pictures come from. */
 export type RestitchDefaultsInput = Pick<
   TeamRestitchDefaults,
@@ -2479,7 +2638,11 @@ export type RestitchDefaultsInput = Pick<
       TeamRestitchDefaults,
       'startEnabled' | 'endEnabled' | 'startDurationMode' | 'customStartDurationMs' | 'sourceMode'
     >
-  >;
+  > &
+  Partial<{
+    /** 086: sent as 'image' or 'video'; the server stores the video and treats the rest as the picture. */
+    endKind: 'image' | 'video';
+  }>;
 
 export const teamApi = {
   catalogImages: catalogImageClient,
@@ -2504,9 +2667,13 @@ export const teamApi = {
         requireSupabaseClient().rpc('storage_r2_space_allowance')
       );
       if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null;
-      const { maxSpaces, ownedSpaces } = data as Record<string, unknown>;
+      const { maxSpaces, ownedSpaces, canCreate } = data as Record<string, unknown>;
       return Number.isInteger(maxSpaces) && Number.isInteger(ownedSpaces)
-        ? { maxSpaces: maxSpaces as number, ownedSpaces: ownedSpaces as number }
+        ? {
+            maxSpaces: maxSpaces as number,
+            ownedSpaces: ownedSpaces as number,
+            ...(typeof canCreate === 'boolean' ? { canCreate } : {})
+          }
         : null;
     } catch {
       return null;
@@ -2594,13 +2761,22 @@ export const teamApi = {
     teamId: string,
     options?: { signal?: AbortSignal }
   ): Promise<TeamMemberSummary[]> {
-    const { data, error } = await withFreshSession(() => {
-      const query = requireSupabaseClient().rpc('list_team_members', {
-        p_team: teamId
-      });
-      return options?.signal ? query.abortSignal(options.signal) : query;
-    });
-    throwRpc(error);
+    const data = await spaceRead(
+      teamId,
+      'list_team_members',
+      null,
+      ['members'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('list_team_members', { p_team: teamId }), {
+            signal: options?.signal && signal
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: options?.signal }
+    );
     const members = (data ?? []).map(mapMember);
     if (members.some(member => member === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2684,12 +2860,13 @@ export const teamApi = {
   },
 
   async listInvitations(teamId: string): Promise<TeamInvitationSummary[]> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_team_invitations', {
-        p_team: teamId
-      })
-    );
-    throwRpc(error);
+    const data = await spaceRead(teamId, 'list_team_invitations', null, ['members'], async () => {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('list_team_invitations', { p_team: teamId })
+      );
+      throwRpc(error);
+      return data;
+    });
     const invitations = (data ?? []).map(mapInvitation);
     if (invitations.some(invitation => invitation === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2745,10 +2922,13 @@ export const teamApi = {
   },
 
   async listMyInvitations(): Promise<TeamInvitationSummary[]> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_my_invitations')
-    );
-    throwRpc(error);
+    const data = await spaceRead('', 'list_my_invitations', null, ['members'], async () => {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('list_my_invitations')
+      );
+      throwRpc(error);
+      return data;
+    });
     const invitations = (data ?? []).map(mapInvitation);
     if (invitations.some(invitation => invitation === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2823,10 +3003,29 @@ export const teamApi = {
         ...(token ? { p_plain_token: token } : {})
       })
     );
+    // It arrives as 23505, which throwRpc reads as a taken name.
+    if (error?.message.includes('ALREADY_MEMBER')) throw new TeamApiError('ALREADY_MEMBER', false);
     throwRpc(error);
     const team = mapTeamContext(data?.[0]);
     if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
     return team;
+  },
+
+  async readLinkedInvitation(invitationId: string): Promise<LinkedInvitation> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('read_linked_invitation', { p_invitation: invitationId })
+    );
+    if (error?.code === 'PGRST202' || error?.code === '42883') return { state: 'unknown' };
+    throwRpc(error);
+    const row = data?.[0];
+    if (!row || !LINKED_INVITATION_STATES.includes(row.state)) {
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    }
+    return {
+      state: row.state as LinkedInvitation['state'],
+      ...(row.team_id ? { teamId: row.team_id } : {}),
+      ...(row.team_name ? { teamName: row.team_name } : {})
+    };
   },
 
   async declineInvitation(invitationId: string, token?: string): Promise<void> {
@@ -2840,12 +3039,20 @@ export const teamApi = {
   },
 
   async getConnectionStatus(teamId: string): Promise<DriveConnectionStatus> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('get_drive_connection_status', {
-        p_team: teamId
-      })
+    const data = await spaceRead(
+      teamId,
+      'get_drive_connection_status',
+      null,
+      ['files'],
+      async () => {
+        const { data, error } = await withFreshSession(() =>
+          requireSupabaseClient().rpc('get_drive_connection_status', { p_team: teamId })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { fresh: 0 }
     );
-    throwRpc(error);
     const row = data?.[0] as Record<string, unknown> | undefined;
     if (!row || typeof row.state !== 'string') {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -2883,6 +3090,91 @@ export const teamApi = {
       })
     );
     throwRpc(error);
+  },
+
+  /**
+   * What is on me in this space (089): how many tasks are mine and not done — the figure on the
+   * Tasks tab — and the one most recently given to me by somebody else, which the web announces
+   * once. The person the work is given to had no way to learn a task had arrived but to look.
+   */
+  async myOpenTasks(teamId: string, signal?: AbortSignal): Promise<MyOpenTeamTasks> {
+    const data = await spaceRead(
+      teamId,
+      'my_open_team_tasks',
+      null,
+      ['tasks'],
+      async child => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('my_open_team_tasks', { p_team: teamId }), {
+            signal: signal && child
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal, fresh: 0 }
+    );
+    const parsed = parseMyOpenTeamTasks(data);
+    if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed;
+  },
+
+  /**
+   * The work started from a task's file is written against the task (089); a task that was
+   * «to do» becomes «in progress» by it.
+   */
+  async linkTaskWork(
+    teamId: string,
+    taskId: string,
+    work: { attemptKey: string } | { launchId: string }
+  ): Promise<void> {
+    const { error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('link_team_task_work', {
+        p_team: teamId,
+        p_task: taskId,
+        ...('attemptKey' in work ? { p_attempt_key: work.attemptKey } : { p_launch: work.launchId })
+      })
+    );
+    throwRpc(error);
+    announceTasksWritten();
+  },
+
+  /** What a task has produced: its catalogs with state and address, its launches (089). */
+  async listTaskWork(teamId: string, taskId: string, signal?: AbortSignal): Promise<TeamTaskWork> {
+    const { data, error } = await withFreshSession(() => {
+      const query = requireSupabaseClient().rpc('list_team_task_work', {
+        p_team: teamId,
+        p_task: taskId
+      });
+      return signal ? query.abortSignal(signal) : query;
+    });
+    throwRpc(error);
+    const parsed = parseTeamTaskWork(data);
+    if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed;
+  },
+
+  /** The tasks that quick-catalog attempts and launches were started from (089). */
+  async listWorkTasks(
+    teamId: string,
+    work: { attemptIds?: readonly string[]; launchIds?: readonly string[] },
+    signal?: AbortSignal
+  ): Promise<TeamWorkTask[]> {
+    const attempts = [...(work.attemptIds ?? [])].slice(0, 200);
+    const launches = [...(work.launchIds ?? [])].slice(0, 200);
+    if (attempts.length === 0 && launches.length === 0) return [];
+    const { data, error } = await withFreshSession(() => {
+      const query = requireSupabaseClient().rpc('list_team_work_tasks', {
+        p_team: teamId,
+        p_attempts: attempts,
+        p_launches: launches
+      });
+      return signal ? query.abortSignal(signal) : query;
+    });
+    throwRpc(error);
+    const parsed = parseTeamWorkTasks(data);
+    if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    return parsed;
   },
 
   /** The space's starting "Maximum" for a new task — the same for whoever creates it. */
@@ -3310,13 +3602,22 @@ export const teamApi = {
     teamId: string,
     options: { signal?: AbortSignal } = {}
   ): Promise<CatalogUpdaterState> {
-    const { data, error } = await withFreshSession(() =>
-      abortable(
-        requireSupabaseClient().rpc('get_team_catalog_updater', { p_team: teamId }),
-        options
-      )
+    const data = await spaceRead(
+      teamId,
+      'get_team_catalog_updater',
+      null,
+      ['catalogs'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('get_team_catalog_updater', { p_team: teamId }), {
+            signal: options.signal && signal
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: options.signal, fresh: 0 }
     );
-    throwRpc(error);
     const parsed = catalogUpdaterStateFrom(data);
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
     return parsed;
@@ -4657,12 +4958,13 @@ export const teamApi = {
   },
 
   async listFolderTree(teamId: string): Promise<TeamFolderNode[]> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_team_folder_tree', {
-        p_team: teamId
-      })
-    );
-    throwRpc(error);
+    const data = await spaceRead(teamId, 'list_team_folder_tree', null, ['files'], async () => {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('list_team_folder_tree', { p_team: teamId })
+      );
+      throwRpc(error);
+      return data;
+    });
     const nodes = (data ?? []).map(folderNode);
     if (!nodes.every(isTeamFolderNode)) throw new TeamApiError('INVALID_RESPONSE', false);
     return nodes;
@@ -4705,6 +5007,16 @@ export const teamApi = {
     };
   },
 
+  /**
+   * The root folder's id, asked for when nothing read so far has named it: a page opened straight
+   * into the Studio has listed no folder. Null when the space does not say.
+   */
+  async spaceRoot(teamId: string): Promise<string | null> {
+    if (!spaceRootOf(teamId))
+      await teamApi.listFolderPage(teamId, { parentFolderId: null, limit: 1 });
+    return spaceRootOf(teamId);
+  },
+
   async listFolderPage(
     teamId: string,
     input: {
@@ -4715,21 +5027,30 @@ export const teamApi = {
       signal?: AbortSignal;
     }
   ): Promise<FolderPage> {
-    const { data, error } = await withFreshSession(() =>
-      abortable(
-        requireSupabaseClient().rpc('list_team_folder_page', {
-          p_team: teamId,
-          ...(input.parentFolderId ? { p_parent_folder_id: input.parentFolderId } : {}),
-          ...(input.kinds && input.kinds.length > 0 ? { p_kind: input.kinds } : {}),
-          ...(input.after
-            ? { p_after_sort_key: input.after.sortKey, p_after_id: input.after.id }
-            : {}),
-          p_limit: input.limit ?? 100
-        }),
-        input
-      )
+    const args = {
+      p_team: teamId,
+      ...(input.parentFolderId ? { p_parent_folder_id: input.parentFolderId } : {}),
+      ...(input.kinds && input.kinds.length > 0 ? { p_kind: input.kinds } : {}),
+      ...(input.after ? { p_after_sort_key: input.after.sortKey, p_after_id: input.after.id } : {}),
+      p_limit: input.limit ?? 100
+    };
+    // Pages are only joined, never kept: a page is the list a person is looking at.
+    const data = await spaceRead(
+      teamId,
+      'list_team_folder_page',
+      args,
+      ['files'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('list_team_folder_page', args), {
+            signal: input.signal && signal
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: input.signal, fresh: 0 }
     );
-    throwRpc(error);
     if (!isFolderPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     if (isR2Space(teamId)) rememberR2Rows(teamId, data.rows, input.parentFolderId);
     return data;
@@ -5405,18 +5726,17 @@ export const teamApi = {
     receiptProtocol?: 2;
     /** R2 spaces only: delete for good at once, without the trash. */
     permanent?: boolean;
-  }): Promise<TeamFileOperationResult> {
+    /** With `permanent`: the catalogs the person was shown (20270221110000). */
+    withCatalogs?: readonly string[];
+  }): Promise<TrashMaterialResult> {
     // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
     if (isR2Space(input.teamId))
-      return mutateR2(
-        {
-          teamId: input.teamId,
-          action: 'trash',
-          materialIds: [input.materialId],
-          ...(input.permanent ? { permanent: true as const } : {})
-        },
-        input.idempotencyKey
-      );
+      return input.permanent
+        ? (await spaceDeletion()).eraseInSpace(input)
+        : mutateR2(
+            { teamId: input.teamId, action: 'trash', materialIds: [input.materialId] },
+            input.idempotencyKey
+          );
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );
@@ -5426,6 +5746,11 @@ export const teamApi = {
       fileOperationGuard
     );
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
+  },
+
+  /** R2 spaces only: several files to the trash in one request and one transaction. */
+  async trashMaterials(teamId: string, materialIds: string[]): Promise<void> {
+    await spaceStorageApi.mutate({ teamId, action: 'trash', materialIds });
   },
 
   async restoreMaterial(input: {
@@ -5515,7 +5840,12 @@ export const teamApi = {
   async ensureTaskDropFolder(
     teamId: string,
     /** A name makes a folder *inside* the drops — how a dropped folder stays one. */
-    input?: { name: string; parentMaterialId?: string | null }
+    input?: {
+      name: string;
+      parentMaterialId?: string | null;
+      /** A drop of its own: never the folder an earlier drop of that name made (R2 only). */
+      fresh?: boolean;
+    }
   ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
     if (isR2Space(teamId)) {
       // 057 (T031): the drops are an ordinary folder at the root, found by name or made.
@@ -5527,11 +5857,10 @@ export const teamApi = {
             ensure: true
           });
       if (!input) return drops!;
-      return createR2Folder(teamId, {
-        name: input.name,
-        parentMaterialId: input.parentMaterialId ?? drops!.materialId,
-        ensure: true
-      });
+      const parentMaterialId = input.parentMaterialId ?? drops!.materialId;
+      return input.fresh
+        ? createNewR2Folder(teamId, { name: input.name, parentMaterialId })
+        : createR2Folder(teamId, { name: input.name, parentMaterialId, ensure: true });
     }
     const value = await invokeTeamFunction(
       'drive-ops/ensure-task-drop-folder',
@@ -5704,15 +6033,18 @@ export const teamApi = {
   ): Promise<TeamPreviewResult> {
     if (isR2Space(teamId)) {
       // 057: the original plays from the files host; a video seeks through Range. The other
-      // modes read through the agent or the catalogue, which R2 does not offer yet. A second
+      // other modes read through the agent or the catalogue, which R2 does not offer yet; a text is
+      // read from the files host like the video. A second
       // attempt after the stream failed takes a new grant (T051: one retry on a refused read).
-      if (mode !== 'media')
+      if (mode !== 'media' && mode !== 'transcript')
         return { kind: 'unavailable', reason: 'unsupported', allowedActions: ['download'] };
       const read = await spaceMaterialUrl({
         teamId,
         materialId,
         ...(options.fresh ? { freshGrant: true } : {})
       });
+      // A text reads straight from the files host, as the video plays (090).
+      if (mode === 'transcript') return readSpaceText(read.url, read.facts.sizeBytes);
       return {
         kind: 'media',
         rangeUrl: read.url,
@@ -5881,7 +6213,19 @@ export const teamApi = {
     teamId: string,
     options: { signal?: AbortSignal } = {}
   ): Promise<BulkTrashGroup[]> {
-    const candidate = await invokeTeamRpc('list_team_bulk_trash', { p_team: teamId }, options);
+    const candidate = await spaceRead(
+      teamId,
+      'list_team_bulk_trash',
+      null,
+      ['files'],
+      signal =>
+        invokeTeamRpc(
+          'list_team_bulk_trash',
+          { p_team: teamId },
+          { signal: options.signal && signal }
+        ),
+      { signal: options.signal, fresh: 0 }
+    );
     const parsed = parseBulkTrashGroups(candidate);
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
     // One malformed group (1.4.3: an old receipt's `+00:00` instant) used to make
@@ -5933,6 +6277,7 @@ export const teamApi = {
     if (!Array.isArray(data) || data.some(id => typeof id !== 'string')) {
       throw new TeamApiError('INVALID_RESPONSE', false);
     }
+    announceTasksWritten();
     return data;
   },
 
@@ -5945,21 +6290,28 @@ export const teamApi = {
   }): Promise<TeamTaskSummary> {
     return taskRpc('task_create', async () => {
       const title = input.title.normalize('NFC').trim().replace(/\s+/g, ' ');
-      if (title.length < 1 || title.length > 160 || (input.note?.length ?? 0) > 2_000) {
+      if (
+        title.length < 1 ||
+        title.length > 160 ||
+        (input.note?.length ?? 0) > TEAM_TASK_NOTE_MAX
+      ) {
         throw new TeamApiError('INVALID_INPUT', false);
       }
-      const { data, error } = await withFreshSession(() =>
-        requireSupabaseClient().rpc('create_team_task', {
-          p_team: input.teamId,
-          p_title: title,
-          p_note: input.note ?? undefined,
-          p_assignee: input.assigneeId ?? undefined,
-          p_initial_material: input.initialMaterialId ?? undefined
-        })
+      const args = {
+        p_team: input.teamId,
+        p_title: title,
+        p_note: input.note ?? undefined,
+        p_assignee: input.assigneeId ?? undefined,
+        p_initial_material: input.initialMaterialId ?? undefined
+      };
+      const data = await writeOnceRpc(
+        ['task', args],
+        p_request => requireSupabaseClient().rpc('create_team_task_once', { ...args, p_request }),
+        () => requireSupabaseClient().rpc('create_team_task', args)
       );
-      throwRpc(error);
       const task = mapTeamTask(data);
       if (!task) throw new TeamApiError('INVALID_RESPONSE', false);
+      announceTasksWritten();
       return task;
     });
   },
@@ -5981,6 +6333,10 @@ export const teamApi = {
     labelIds?: readonly string[] | null;
     /** How the board is ordered (018): by date, or by tag. */
     sort?: TeamTaskSort | null;
+    /** Only this person's tasks (018; the board asks again from 089). */
+    assigneeId?: string | null;
+    /** Only the tasks nobody is on. Never together with `assigneeId`. */
+    unassigned?: boolean;
     cursor?: string | null;
     pageSize?: number;
     signal?: AbortSignal;
@@ -5992,6 +6348,7 @@ export const teamApi = {
       }
       const sort = input.sort ?? 'date';
       if (!isTeamTaskSort(sort)) throw new TeamApiError('INVALID_INPUT', false);
+      if (input.assigneeId && input.unassigned) throw new TeamApiError('INVALID_INPUT', false);
       const { data, error } = await withFreshSession(() => {
         const query = requireSupabaseClient().rpc('list_team_tasks', {
           p_team: input.teamId,
@@ -6004,6 +6361,8 @@ export const teamApi = {
           p_account: input.accountId ?? undefined,
           p_labels: labelIds,
           p_sort: sort,
+          p_assignee: input.assigneeId ?? undefined,
+          p_unassigned: input.unassigned ? true : undefined,
           p_cursor: input.cursor ?? undefined,
           p_page_size: input.pageSize ?? 50
         });
@@ -6070,6 +6429,7 @@ export const teamApi = {
         throwRpc(error);
         const task = mapTeamTask(data);
         if (!task) throw new TeamApiError('INVALID_RESPONSE', false);
+        announceTasksWritten();
         return task;
       },
       taskId
@@ -6468,22 +6828,6 @@ export const teamApi = {
   },
 
   /**
-   * Delete a space that never completed setup. The server decides what "draft"
-   * means (a space that has never had a drive connection) and answers
-   * `TEAM_NOT_DRAFT` when the lobby's presentation was out of date.
-   */
-  async deleteDraftTeam(teamId: string): Promise<true> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('delete_draft_team', {
-        p_team: teamId
-      })
-    );
-    throwRpc(error);
-    if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
-    return true;
-  },
-
-  /**
    * What deleting the space would take with it (2026-11-25). Owner-only counts;
    * anyone else learns only their role.
    */
@@ -6500,7 +6844,7 @@ export const teamApi = {
 
   /**
    * Delete a space its owner is alone in. The server archives it — out of every
-   * list, no background work — and releases what it held in R2; Drive is not
+   * list, no background work — and erases it seven days later; Drive is not
    * touched. Another member in it answers `OWNER_TRANSFER_REQUIRED`.
    */
   async deleteSpace(teamId: string): Promise<true> {
@@ -6509,6 +6853,19 @@ export const teamApi = {
       throw new TeamApiError('INVALID_RESPONSE', false);
     }
     return true;
+  },
+
+  /** The person's own deleted spaces that can still come back, the latest first. */
+  async listRemovedSpaces(options: { signal?: AbortSignal } = {}): Promise<RemovedSpace[]> {
+    return parseRemovedSpaces(await invokeTeamRpc('list_removed_spaces', {}, options));
+  },
+
+  /** Bring a deleted space back as it was, within its seven days: closed, if no plan waits for it. */
+  async restoreSpace(teamId: string): Promise<{ open: boolean }> {
+    const data = await invokeTeamRpc('restore_space', { p_team: teamId });
+    const row = Array.isArray(data) ? asRecord(data[0]) : null;
+    if (row?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    return { open: row.workspace_open === true };
   },
 
   /** Delete a saved task. Attachment links go with it; the materials do not. */
@@ -6521,6 +6878,7 @@ export const teamApi = {
     );
     throwRpc(error);
     if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    announceTasksWritten();
     return true;
   },
 
@@ -6615,14 +6973,25 @@ export const teamApi = {
     scope: TeamLabelScope = 'task',
     options?: { signal?: AbortSignal }
   ): Promise<TeamTaskLabel[]> {
-    const { data, error } = await withFreshSession(() => {
-      const query = requireSupabaseClient().rpc('list_team_labels', {
-        p_team: teamId,
-        p_scope: scope
-      });
-      return options?.signal ? query.abortSignal(options.signal) : query;
-    });
-    throwRpc(error);
+    const data = await spaceRead(
+      teamId,
+      'list_team_labels',
+      scope,
+      ['labels'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(
+            requireSupabaseClient().rpc('list_team_labels', { p_team: teamId, p_scope: scope }),
+            {
+              signal: options?.signal && signal
+            }
+          )
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: options?.signal }
+    );
     const labels = (data ?? []).map(parseTeamTaskLabel);
     if (labels.some(label => label === null)) throw new TeamApiError('INVALID_RESPONSE', false);
     return labels.filter((label): label is TeamTaskLabel => label !== null);
@@ -6677,7 +7046,48 @@ export const teamApi = {
     return label;
   },
 
-  /** Deletes a tag. It comes off every task it was on; no task is lost. */
+  /** Tags taken off the space, newest first: what "Restore" offers. */
+  async listRemovedTaskLabels(
+    teamId: string,
+    scope: TeamLabelScope = 'task'
+  ): Promise<{ id: string; name: string; color: TeamTaskLabelColor; taskCount: number }[]> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('list_removed_team_labels', { p_team: teamId, p_scope: scope })
+    );
+    throwRpc(error);
+    return (data ?? []).map(row => {
+      if (!isTeamTaskLabelColor(row.color)) throw new TeamApiError('INVALID_RESPONSE', false);
+      return { id: row.id, name: row.name, color: row.color, taskCount: Number(row.usage_count) };
+    });
+  },
+
+  /** Puts a removed tag back, on everything it was on that is still there. */
+  async restoreTaskLabel(input: { teamId: string; labelId: string }): Promise<true> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('restore_team_label', {
+        p_team: input.teamId,
+        p_label: input.labelId
+      })
+    );
+    throwRpc(error);
+    if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    return true;
+  },
+
+  /** Erases a removed tag. Needs the permission to delete; there is no way back from this one. */
+  async eraseTaskLabel(input: { teamId: string; labelId: string }): Promise<true> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('erase_removed_team_label', {
+        p_team: input.teamId,
+        p_label: input.labelId
+      })
+    );
+    throwRpc(error);
+    if (data?.[0]?.ok !== true) throw new TeamApiError('INVALID_RESPONSE', false);
+    return true;
+  },
+
+  /** Takes a tag off the space and everything it was on. It can be restored; no task is lost. */
   async deleteTaskLabel(input: { teamId: string; labelId: string }): Promise<true> {
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().rpc('delete_team_label', {
@@ -6736,15 +7146,22 @@ export const teamApi = {
     teamId: string,
     options: { signal?: AbortSignal } = {}
   ): Promise<TeamAccountSummary[]> {
-    const { data, error } = await withFreshSession(() =>
-      abortable(
-        requireSupabaseClient().rpc('list_team_accounts', {
-          p_team: teamId
-        }),
-        options
-      )
+    const data = await spaceRead(
+      teamId,
+      'list_team_accounts',
+      { p_team: teamId },
+      ['accounts'],
+      async signal => {
+        const { data, error } = await withFreshSession(() =>
+          abortable(requireSupabaseClient().rpc('list_team_accounts', { p_team: teamId }), {
+            signal: options.signal && signal
+          })
+        );
+        throwRpc(error);
+        return data;
+      },
+      { signal: options.signal }
     );
-    throwRpc(error);
     const accounts = (data ?? []).map(parseTeamAccount);
     if (accounts.some(account => account === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -6752,25 +7169,54 @@ export const teamApi = {
     const parsedAccounts = accounts.filter(
       (account): account is TeamAccountSummary => account !== null
     );
-    const { data: seedRows, error: seedError } = await withFreshSession(() =>
+    const { data: keyRows, error: keyError } = await withFreshSession(() =>
       abortable(
-        requireSupabaseClient().rpc('list_team_account_two_factor_seeds', { p_team: teamId }),
+        requireSupabaseClient().rpc('list_team_account_two_factor_accounts', { p_team: teamId }),
         options
       )
     );
-    throwRpc(seedError);
-    if (!Array.isArray(seedRows)) throw new TeamApiError('INVALID_RESPONSE', false);
-    const seeds = new Map<string, string>();
-    for (const row of seedRows) {
-      if (!row || typeof row.account_id !== 'string' || typeof row.secret !== 'string') {
-        throw new TeamApiError('INVALID_RESPONSE', false);
-      }
-      seeds.set(row.account_id, row.secret);
-    }
+    throwRpc(keyError);
+    if (!Array.isArray(keyRows)) throw new TeamApiError('INVALID_RESPONSE', false);
+    const withKey = new Set(keyRows.map(row => row.account_id));
     return parsedAccounts.map(account => ({
       ...account,
-      twoFactorSeed: seeds.get(account.id) ?? null
+      hasTwoFactor: withKey.has(account.id)
     }));
+  },
+
+  /** The current 2FA code of a social account. The key it comes from stays on the server. */
+  async getAccountTwoFactorCode(input: {
+    teamId: string;
+    accountId: string;
+  }): Promise<{ code: string; expiresInMs: number }> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_team_account_two_factor_code', {
+        p_team: input.teamId,
+        p_account: input.accountId
+      })
+    );
+    throwRpc(error);
+    const answer = data?.[0];
+    if (!answer || !/^\d{6}$/u.test(answer.code) || !Number.isInteger(answer.expires_in_ms))
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { code: answer.code, expiresInMs: answer.expires_in_ms };
+  },
+
+  /** The key itself, for whoever manages the accounts and is about to change it. */
+  async getAccountTwoFactorSeed(input: {
+    teamId: string;
+    accountId: string;
+  }): Promise<string | null> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_team_account_two_factor_seed', {
+        p_team: input.teamId,
+        p_account: input.accountId
+      })
+    );
+    throwRpc(error);
+    if (data !== null && typeof data !== 'string')
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
   },
 
   async setAccountTwoFactor(input: {
@@ -6921,14 +7367,12 @@ export const teamApi = {
   }): Promise<TeamAccountAgentSummary> {
     const note = normalizeTeamAgentNote(input.note);
     if (!note) throw new TeamApiError('INVALID_INPUT', false);
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('add_team_agent_run', {
-        p_team: input.teamId,
-        p_agent: input.agentRowId,
-        p_note: note
-      })
+    const args = { p_team: input.teamId, p_agent: input.agentRowId, p_note: note };
+    const data = await writeOnceRpc(
+      ['agent_run', args],
+      p_request => requireSupabaseClient().rpc('add_team_agent_run_once', { ...args, p_request }),
+      () => requireSupabaseClient().rpc('add_team_agent_run', args)
     );
-    throwRpc(error);
     const agent = parseTeamAccountAgent(data);
     if (!agent) throw new TeamApiError('INVALID_RESPONSE', false);
     return agent;
@@ -7251,6 +7695,24 @@ export const teamApi = {
   },
 
   /**
+   * The videos a space's pools hold (086): how many in all, and per source. A backend that
+   * predates the call answers with an error, which the caller treats as "no count to draw".
+   */
+  async restitchPoolVideos(teamId: string, scope: 'owner' | 'self'): Promise<RestitchPoolVideos> {
+    const data = single(
+      await untypedTeamRpc('restitch_pool_videos', { p_team: teamId, p_scope: scope })
+    );
+    const row = asRecord(data);
+    const sources = asRecord(row?.sources);
+    if (!row || typeof row.count !== 'number' || !Number.isFinite(row.count))
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    const counts: Record<string, number> = {};
+    for (const [id, n] of Object.entries(sources ?? {}))
+      if (typeof n === 'number' && Number.isFinite(n) && n > 0) counts[id] = n;
+    return { count: row.count, sources: counts };
+  },
+
+  /**
    * How many pictures one slot's pool has, and how many of them a computer refused (its
    * re-stitch refusals: material id and checksum) — the settings warn when it is all of them
    * (20261231943000).
@@ -7325,17 +7787,21 @@ export const teamApi = {
 
   /**
    * One picture per enabled slot for a job, drawn by the server from the caller's effective
-   * pools (030). `exclude` is the one picture a failed grant said not to try again.
+   * pools (030). `exclude` is the one picture a failed grant said not to try again; `end` is what
+   * the job was frozen with, when that need not be the caller's own.
    */
   async drawRestitchScreens(
     teamId: string,
-    options: { exclude?: readonly string[] } = {}
+    options: { exclude?: readonly string[]; end?: 'image' | 'video' } = {}
   ): Promise<RestitchDrawResult> {
+    const args = { p_team: teamId, p_exclude: [...(options.exclude ?? [])] };
     const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('draw_restitch_screens', {
-        p_team: teamId,
-        p_exclude: [...(options.exclude ?? [])]
-      })
+      options.end
+        ? requireSupabaseClient().rpc('draw_restitch_screens_for_end', {
+            ...args,
+            p_end: options.end
+          })
+        : requireSupabaseClient().rpc('draw_restitch_screens', args)
     );
     throwRpc(error);
     const parsed = parseRestitchDrawResult(data);
@@ -7555,6 +8021,7 @@ function mapRestitchRow(value: unknown): unknown {
     fitMode: row.fit_mode,
     finalDurationMode: row.final_duration_mode,
     customFinalDurationSeconds: row.custom_final_duration_seconds,
+    endKind: row.end_kind ?? undefined,
     configured: row.configured,
     updatedAt: row.updated_at,
     updatedBy: row.updated_by
@@ -7608,6 +8075,32 @@ export function untypedTeamRpc(name: string, args: Record<string, unknown> = {})
   return tariffRpc(name, args);
 }
 
+/**
+ * The same seam for an RPC a newer database adds: a database without it (PostgREST's PGRST202,
+ * or Postgres' undefined function) answers `present: false` instead of a failure, so the caller
+ * can remember that and go the old way.
+ */
+export async function untypedTeamRpcIfPresent(
+  name: string,
+  args: Record<string, unknown>,
+  options: { signal?: AbortSignal } = {}
+): Promise<{ present: true; data: unknown } | { present: false }> {
+  type Builder = PromiseLike<{
+    data: unknown;
+    error: { message: string; code?: string } | null;
+  }> & {
+    abortSignal?: (signal: AbortSignal) => Builder;
+  };
+  const client = requireSupabaseClient() as unknown as { rpc: (...call: unknown[]) => Builder };
+  const { data, error } = await withFreshSession(() => {
+    const builder = client.rpc(name, args);
+    return options.signal && builder.abortSignal ? builder.abortSignal(options.signal) : builder;
+  });
+  if (error?.code === 'PGRST202' || error?.code === '42883') return { present: false };
+  throwRpc(error);
+  return { present: true, data };
+}
+
 function parsedOrThrow<T>(value: T | null): T {
   if (value === null) throw new TeamApiError('INVALID_RESPONSE', false);
   return value;
@@ -7634,15 +8127,40 @@ export function fallbackSpaceAccess(allowed: boolean): SpaceAccess {
   };
 }
 
+/** One focus wakes several watchers of the same answer. */
+const SPACE_ACCESS_BURST_MS = 500;
+let spaceAccessAsking: { generation: number; at: number; reply: Promise<SpaceAccess> } | null =
+  null;
+
 export const spaceTariffApi = {
-  async getMySpaceAccess(): Promise<SpaceAccess> {
-    return parsedOrThrow(parseSpaceAccess(single(await tariffRpc('get_my_space_access'))));
+  getMySpaceAccess(): Promise<SpaceAccess> {
+    const ticket = beginPaidAccess();
+    const burst = spaceAccessAsking;
+    // Shared only within one burst and one account: a later question, asked after something
+    // changed, gets its own answer.
+    if (burst?.generation === ticket.generation && Date.now() - burst.at < SPACE_ACCESS_BURST_MS)
+      return burst.reply;
+    const reply = (async () => {
+      const access = parsedOrThrow(
+        parseSpaceAccess(single(await tariffRpc('get_my_space_access')))
+      );
+      settlePaidAccess(ticket, access);
+      return access;
+    })();
+    const asking = { generation: ticket.generation, at: Date.now(), reply };
+    spaceAccessAsking = asking;
+    const forget = () => {
+      if (spaceAccessAsking === asking) spaceAccessAsking = null;
+    };
+    reply.then(forget, forget);
+    return reply;
   },
 
   async getTeamTariff(teamId: string): Promise<TeamTariff> {
-    return parsedOrThrow(
-      parseTeamTariff(single(await tariffRpc('get_team_tariff', { p_team: teamId })))
+    const data = await spaceRead(teamId, 'get_team_tariff', null, ['storage', 'members'], () =>
+      tariffRpc('get_team_tariff', { p_team: teamId })
     );
+    return parsedOrThrow(parseTeamTariff(single(data)));
   },
 
   async ackToast(eventId: string): Promise<boolean> {

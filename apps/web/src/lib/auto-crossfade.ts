@@ -22,17 +22,21 @@
  */
 import { fetchPendingSince } from './fetch-activity';
 
-/** What says "pressing me changes what is shown". A plain button is an action and is left alone. */
+/**
+ * What says "pressing me changes what is shown". A plain button is an action and is left alone,
+ * and so is a command of a menu (`menuitem`) and a control that opens a surface over the page
+ * (`aria-haspopup`): nothing under it changes, and a copy of the whole section, held until the
+ * page went quiet, was the flash the owner saw on every menu (2026-12-22).
+ */
 const CONTROLS = [
   '[aria-pressed]',
   '[role="tab"]',
   '[role="switch"]',
   '[role="radio"]',
-  '[aria-expanded]',
+  '[aria-expanded]:not([aria-haspopup])',
   'summary',
   '.task-quick-range',
   '.toggle-button',
-  '[role="menuitem"]',
   '[role="menuitemradio"]',
   '[role="menuitemcheckbox"]',
   '[role="option"]',
@@ -44,6 +48,12 @@ const CONTROLS = [
 /** Surfaces that float over the page: a press in one changes the page under it, or itself. */
 const FLOATING = '[role="menu"], [role="listbox"], .ui-popover, .ui-menu';
 const DIALOG = '.ui-modal, .modal';
+/** What a dialog may redraw itself on: another tab, another answer to «what is shown here». */
+const DIALOG_CONTROLS =
+  '[role="tab"], [role="radio"], [role="switch"], [aria-expanded], summary, [data-crossfade]';
+/** A row or a tile: a mark put on one is a change of that one, not of the screen. */
+const ENTRY = 'li, tr, [role="row"], [role="gridcell"], [role="listitem"]';
+const MARK = '[aria-pressed], input[type="checkbox"], input[type="radio"], [role="checkbox"]';
 const BUSY = '.ui-route-skeleton, .ui-skeleton, [aria-busy="true"]';
 /** What stands in for content that is on its way. */
 const PLACEHOLDER = '.ui-route-skeleton, .ui-skeleton';
@@ -60,6 +70,8 @@ const QUIET_MS = 32;
 const POLL_MS = 16;
 
 let installed = false;
+/** What was last pressed outside a floating surface: the control a menu now open belongs to. */
+let opener: Element | null = null;
 const ghosts = new Set<() => void>();
 
 const now = () => Date.now();
@@ -79,20 +91,27 @@ function scopeOf(control: Element): HTMLElement | null {
   // Inside a dialog (and not in a menu opened from it): the dialog redraws itself. A tick box
   // in a form is not a redraw — and the copy would sit over the field typed in next.
   if (dialog && !floating) {
+    // A file ticked in a picker: a copy of the whole window hid the tick for as long as the
+    // window took to go quiet, and read as the window reloading (owner, 2026-12-22).
+    if (!control.matches(DIALOG_CONTROLS)) return null;
     // A control of a form being filled in edits a field; it does not change what the dialog
     // shows. Copying the whole dialog over it on every choice read as the form blinking
     // (owner, 2026-11-20, on the Launch settings).
     if (control.closest('fieldset, form')) return null;
-    const tick = control.matches('input[type="checkbox"], input[type="radio"]');
-    return tick && control.getAttribute('role') !== 'switch' ? null : dialog;
+    return dialog;
   }
-  if (!floating && !control.closest('.page-viewport')) return null;
+  if (dialog) return null;
+  // A menu changes the page only when it was opened from the page: the account menu hangs on
+  // the header, a select of a dialog changes the dialog's field.
+  const from = floating ? opener : control;
+  if (from?.isConnected && (!from.closest('.page-viewport') || from.closest(DIALOG))) return null;
+  if (!floating && control.matches(MARK) && control.closest(ENTRY)) return null;
   // On the page, or in a menu over it: the section on screen, else the page.
-  if (dialog) return dialog;
   return (
     document.querySelector<HTMLElement>(
       '.team-space-shell-body > [data-section-panel]:not([hidden])'
-    ) ?? document.querySelector<HTMLElement>('.page-viewport > main')
+    ) ??
+    document.querySelector<HTMLElement>('.page-viewport > main, .tool-pane:not([inert]) > main')
   );
 }
 
@@ -102,13 +121,15 @@ function scopeOf(control: Element): HTMLElement | null {
  * Both trees are still the same shape here; `prune` comes after.
  */
 function copyState(from: HTMLElement, to: HTMLElement): Array<() => void> {
-  const source = from.querySelectorAll<HTMLElement>('*');
-  const target = to.querySelectorAll<HTMLElement>('*');
+  // The part itself may be what scrolls: left out, its copy was drawn from the top under it.
+  const source = [from, ...from.querySelectorAll<HTMLElement>('*')];
+  const target = [to, ...to.querySelectorAll<HTMLElement>('*')];
   const count = Math.min(source.length, target.length);
   const scrolls: Array<() => void> = [];
-  for (let index = 0; index < count; index += 1) {
-    const a = source[index]!;
-    const b = target[index]!;
+  // From -1, the part itself: a list that scrolls in its own box was copied from its top.
+  for (let index = -1; index < count; index += 1) {
+    const a = source[index] ?? from;
+    const b = target[index] ?? to;
     const { scrollTop, scrollLeft } = a;
     if (scrollTop || scrollLeft)
       scrolls.push(() => {
@@ -204,6 +225,9 @@ function copyOf(
   copy.setAttribute('inert', '');
   copy.setAttribute('data-auto-ghost', '');
   copy.classList.add(...classes);
+  // A radio in the page joins every other of its name, and the browser lets one of them be on:
+  // a copy that kept the name took the choice away from the person who had just pressed it.
+  for (const radio of copy.querySelectorAll('input[type="radio"]')) radio.removeAttribute('name');
   // To the fraction of a pixel: `offsetTop` is rounded, and a copy a third of a pixel off its
   // original made every line of text under it step by one when it arrived and again when it
   // left — a jiggle on each press.
@@ -301,12 +325,25 @@ const LEAVE_REMOVE_MS = 600;
  * page that is unmounted — the copy is what is seen going. Call it while the
  * node is still in the page (a ref's cleanup is early enough).
  */
-export function leaveCopy(node: HTMLElement | null | undefined, className: string) {
+export function leaveCopy(
+  node: HTMLElement | null | undefined,
+  className: string,
+  /** `sheet`: a node fixed to the window leaves a copy too, placed from the window. */
+  { sheet = false }: { sheet?: boolean } = {}
+) {
   if (!node?.isConnected || !node.parentElement || still()) return;
   // A sheet fixed to the window is placed from the window, which a copy in the page is not.
-  if (getComputedStyle(node).position === 'fixed') return;
+  const fixed = getComputedStyle(node).position === 'fixed';
+  // Only the side panel asks for it.
+  if (fixed && !(import.meta.env.VITE_SIDE_PANEL && sheet)) return;
   const copy = copyOf(node, ['auto-leaving', className]);
   if (!copy) return;
+  if (import.meta.env.VITE_SIDE_PANEL && fixed) {
+    const rect = node.getBoundingClientRect();
+    copy.style.position = 'fixed';
+    copy.style.left = `${rect.left}px`;
+    copy.style.top = `${rect.top}px`;
+  }
   const scrolls = copyState(node, copy);
   node.after(copy);
   for (const scroll of scrolls) scroll();
@@ -396,8 +433,23 @@ function hold(
     });
     fading.finished.then(remove, remove);
   };
+  const anchor = copy.offsetParent;
   const check = () => {
+    // The page went and took the copy with it: nothing is left to fade, and in a test the
+    // window itself may be closed by now.
+    if (!copy.isConnected) {
+      timer = null;
+      remove();
+      return;
+    }
     const at = now();
+    // The box the copy is placed from is another one now (a look that positions its frame):
+    // the copy stands elsewhere than what it covers. A cut is better than a picture out of place.
+    if (copy.offsetParent !== anchor) {
+      timer = null;
+      remove();
+      return;
+    }
     const live = scope.isConnected ? scope : parent;
     const waiting =
       Boolean(live.querySelector(waitFor)) || (requests && fetchPendingSince(sincePage));
@@ -441,6 +493,12 @@ function reduced(): boolean {
 /** The control a pointer has just been released on, so its click does not copy again. */
 let released: { control: Element; at: number } | null = null;
 
+/** Remembers whose menu the next press in a floating surface belongs to. */
+function remember(event: Event) {
+  const target = event.target;
+  if (target instanceof Element && !target.closest(FLOATING)) opener = target;
+}
+
 function eligible(event: Event): Element | null {
   if (document.visibilityState === 'hidden' || reduced()) return null;
   if (document.documentElement.classList.contains('is-theming')) return null;
@@ -465,6 +523,7 @@ function copyFor(control: Element) {
  * the time `click` is dispatched.
  */
 function onRelease(event: PointerEvent) {
+  remember(event);
   const control = eligible(event);
   if (!control) return;
   released = { control, at: now() };
@@ -473,6 +532,7 @@ function onRelease(event: PointerEvent) {
 
 /** A click with no pointer behind it: the keyboard, or a label passing the press on. */
 function onClick(event: MouseEvent) {
+  remember(event);
   const control = eligible(event);
   if (!control) return;
   if (released && released.control === control && now() - released.at < 700) return;

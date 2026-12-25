@@ -152,7 +152,6 @@ export const TEAM_ANALYTICS_EVENT_NAMES = [
   'team_landing_render',
   'team_library_batch_completed',
   'team_library_processing_completed',
-  'team_task_completed',
   // 011 — storage lifecycle, read by the analytics CLI as `data.storage`.
   'team_storage_connected',
   'team_index_completed',
