@@ -391,6 +391,16 @@ const FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE = 17_820;
 // (384 B, as above). It is counted in these four sums alone: the first screen and the Launch graph keep
 // their limits, and the Launch graph was brought back under its own by dropping code.
 const FEATURE_BETA_2512_LAZY_ALLOWANCE = 7_248 + 384;
+// The second batch of 2026-12-25 (integration/beta-2512-2): the hive home, the atlas and its reward, the
+// team's pool, the support bot and three branches of fixes. Each branch keeps its own allowance; merged
+// (6ba7464c8, CI, gzip), the four sums are still over: 053 by 10 148 B, the total by 10 130 B, growth by
+// 8 474 B, existing by 8 320 B. Why: 7 195 B of the line's own room were counted twice, by the pool
+// (it grew by 29 903 B and asked for 22 708) and by the first batch, which had used them. The rest is the
+// 649 B the line was over when the hive home was weighed, the reward's 106 B on the first screen, which
+// took no allowance, 56 B of fix/beta-oddities as measured, and the fixes and new words of the small
+// branches. t10k allowed one named allowance, the measure and 384 B for a build's own spread, 10 900 B
+// at the most, for lazy code: the first screen and the Launch graph keep their limits.
+const FEATURE_BETA_2512_2_LAZY_ALLOWANCE = 10_148 + 384;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -893,6 +903,7 @@ describeRequiring(
         FEATURE_SMALL_FIXES_24_ALLOWANCE +
         FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_LAZY_ALLOWANCE +
+        FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1077,6 +1088,7 @@ describeRequiring(
             FEATURE_SMALL_FIXES_24_ALLOWANCE +
             FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_LAZY_ALLOWANCE +
+            FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1167,6 +1179,7 @@ describeRequiring(
             FEATURE_SMALL_FIXES_24_ALLOWANCE +
             FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_LAZY_ALLOWANCE +
+            FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1223,6 +1236,7 @@ describeRequiring(
         FEATURE_SMALL_FIXES_24_ALLOWANCE +
         FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_LAZY_ALLOWANCE +
+        FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(
