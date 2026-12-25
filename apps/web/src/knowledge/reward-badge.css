@@ -1,0 +1,88 @@
+/* 094: what a video pays (`RewardBadge.tsx`). The faces share one cell of a grid, so the badge
+   keeps its width; what changes is transform and opacity. */
+.kg-reward {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--color-primary-text);
+}
+.kg-reward-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.kg-reward-mark > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-spring) var(--ease-spring);
+}
+.kg-reward-honey {
+  width: 14px;
+  height: 16px;
+  overflow: hidden;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  opacity: 0.45;
+}
+.kg-reward-honey > i {
+  display: block;
+  height: 100%;
+  background: var(--color-primary-solid);
+  transition: transform var(--motion-progress) var(--ease-out-curve);
+}
+.kg-reward-mark > .lucide-check {
+  opacity: 0;
+  transform: scale(0.4);
+}
+.kg-reward-faces {
+  display: grid;
+  justify-items: start;
+}
+.kg-reward-faces > * {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: translateY(40%);
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-slow) var(--ease-out-curve);
+}
+.kg-reward[data-face='offer'] [data-is='offer'],
+.kg-reward[data-face='left'] [data-is='left'],
+.kg-reward[data-face='paid'] [data-is='paid'] {
+  opacity: 1;
+  transform: none;
+}
+.kg-reward[data-face='paid'] {
+  color: var(--color-neutral-text-muted);
+}
+.kg-reward[data-face='paid'] .kg-reward-mark > :not(.lucide-check) {
+  opacity: 0;
+  transform: scale(0.6);
+}
+.kg-reward[data-face='paid'] .kg-reward-mark > .lucide-check {
+  opacity: 1;
+  transform: none;
+}
+.kg-reward-more {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-label);
+  color: var(--color-primary-text);
+}
+@media (max-width: 768px) {
+  .kg-lesson .kg-reward-noun {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kg-reward-mark > *,
+  .kg-reward-faces > * {
+    transform: none;
+    transition: opacity var(--motion-fade) var(--ease-fade);
+  }
+}
