@@ -405,6 +405,38 @@ const PAIRS = {
     },
     acts: [(w, on) => event('paid', w.one, on), (w, on) => event('refunded', w.first, on)]
   },
+  // The money is in the purchase or it is taken back: never both.
+  'a payment by hand taken back while a purchase takes it over': {
+    before: async () => {
+      const who = await buyer();
+      const admin = await person();
+      await rows('insert into public.admin_users (user_id) values ($1)', [admin]);
+      const tariff = await value(
+        `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, starts_on, ends_on)
+         select u.email, u.id, $2, 'solo', private.kyiv_today(), private.kyiv_today() + 30
+           from auth.users as u where u.id = $1 returning id as v`,
+        [who.user, who.team]
+      );
+      const payment = await value(
+        `select private.record_tariff_payment($1, 20, private.kyiv_today(), null, $2, null, null,
+                  private.kyiv_today(), private.kyiv_today() + 30) -> 'payment' ->> 'id' as v`,
+        [tariff, admin]
+      );
+      return { ...who, admin, payment, one: await order({ ...who, plan: 'lead' }) };
+    },
+    acts: [
+      (w, on) => event('paid', w.one, on),
+      (w, on) => asUser(w.admin, 'select public.admin_void_tariff_payment($1)', [w.payment], on)
+    ],
+    trace: async w =>
+      `${await trace(w.user)} ${await value(
+        `select jsonb_build_object('stands', p.voided_at is null, 'credits', (
+                  select count(*) from private.billing_credits as c
+                   where c.from_payment = p.id and c.closed_at is null))::text as v
+           from public.tariff_payments as p where p.id = $1`,
+        [w.payment]
+      )}`
+  },
   'both of two plans are returned': {
     before: async () => {
       const who = await withPlan('solo');

@@ -8,6 +8,9 @@
 -- this wave behaves as the program did before: bonus cells get no last day, codes bind as they did,
 -- nobody can ask for money.
 
+-- It changes tables people pay through: rather fail and be run again than hold everyone up behind one lock.
+set lock_timeout = '5s';
+
 alter table public.referral_settings
   add column cash_open boolean not null default false,
   add column cells_months smallint not null default 3,
@@ -342,3 +345,5 @@ revoke all on function private.ai_bonus_lasting(uuid) from public, anon, authent
 revoke all on function private.ai_bonus_settle_debt() from public, anon, authenticated;
 revoke all on function private.ai_bonus_allocate(uuid, text, integer) from public, anon, authenticated;
 revoke all on function private.ai_grant_bonus_cells(uuid, integer, text, uuid, text) from public, anon, authenticated;
+
+reset lock_timeout;

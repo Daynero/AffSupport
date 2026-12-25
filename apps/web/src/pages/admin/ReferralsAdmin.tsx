@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { ArrowLeft, Plus } from 'lucide-react';
 import {
   adminReferralsApi,
+  voidFailureText,
   type AdminReferralPartners,
   type AdminReferralRequest,
   type AdminReferrals,
@@ -10,9 +11,11 @@ import {
 } from '../../api/referrals';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
+  Alert,
   Badge,
   Button,
   Card,
+  Collapse,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -137,17 +140,22 @@ function ReferredPayments({
   // What was asked about stays while the question leaves.
   const [asked, setAsked] = useState<{ id: string; title: string; body: string } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const said = useRef('');
+  if (failed) said.current = failed;
   const paid = people.filter(person => person.payments.length > 0);
   if (paid.length === 0) return null;
 
   const voidPayment = async (id: string) => {
     setAsking(false);
+    setFailed(null);
     setBusy(id);
     try {
       await client.voidPayment(id);
       await onVoided();
-    } catch {
+    } catch (cause) {
       // The payment stays in the list as it was, with its button.
+      setFailed(voidFailureText(cause, t));
     } finally {
       setBusy(null);
     }
@@ -158,6 +166,13 @@ function ReferredPayments({
       <div className="admin-card-heading">
         <h3 id={headingId}>{t('adminReferralsPayments')}</h3>
       </div>
+      <Collapse open={failed !== null}>
+        {said.current && (
+          <Alert color="error" live="alert">
+            {said.current}
+          </Alert>
+        )}
+      </Collapse>
       <ul className="admin-referral-rows">
         {paid.flatMap(person =>
           person.payments.map(payment => (
@@ -187,7 +202,17 @@ function ReferredPayments({
                       title: t('adminReferralsVoidTitle', {
                         amount: usdExact(language, toCents(payment.amountUsd))
                       }),
-                      body: `${person.name ?? person.email ?? '—'} · ${dayText(language, payment.paidOn)}`
+                      body: [
+                        `${person.name ?? person.email ?? '—'} · ${dayText(language, payment.paidOn)}`,
+                        payment.accrualUsd
+                          ? t('adminPaymentVoidShare', {
+                              name: person.referrerName,
+                              amount: usdExact(language, toCents(payment.accrualUsd))
+                            })
+                          : ''
+                      ]
+                        .filter(Boolean)
+                        .join('. ')
                     });
                     setAsking(true);
                   }}

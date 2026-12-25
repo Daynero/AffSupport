@@ -53,7 +53,9 @@ const PAID = { amountUsd: 200, from: '2030-01-01', until: '2030-12-31' };
 
 type Args = { p_ends_on: string; p_changed: boolean };
 let offer: (args: Args) => unknown;
+let kept: Record<string, unknown>[];
 beforeEach(() => {
+  kept = [];
   localStorage.setItem('language', 'en');
   offer = args => ({
     days: { from: args.p_changed ? '2030-06-15' : '2030-12-31', until: args.p_ends_on },
@@ -61,6 +63,7 @@ beforeEach(() => {
   });
   rpc.mockReset().mockImplementation(async (name: string, args: Args) => {
     if (name === 'admin_tariff_payment_days') return { data: offer(args), error: null };
+    if (name === 'admin_tariff_payments') return { data: kept, error: null };
     return { data: { payment: { id: 'p' } }, error: null };
   });
 });
@@ -284,5 +287,107 @@ it('a new plan is paid from today to its last day', async () => {
     p_tariff: 'new',
     p_from: '2030-01-31',
     p_until: '2030-03-07'
+  });
+});
+
+describe('the payments of the plan', () => {
+  const PAYMENT = {
+    id: 'p1',
+    amountUsd: 200,
+    paidOn: '2030-01-01',
+    from: '2030-01-01',
+    until: '2030-12-31',
+    online: false,
+    voided: false,
+    purchase: null,
+    share: null,
+    welcome: false
+  };
+  const takenBack = () => rpc.mock.calls.filter(([name]) => name === 'admin_void_tariff_payment');
+  /** The server, where taking back answers with `refusal`, or works. */
+  const answering = (refusal: string | null, then: () => void = () => undefined) => {
+    const before = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (name: string, args: Args) => {
+      if (name !== 'admin_void_tariff_payment') return before(name, args);
+      then();
+      return refusal
+        ? { data: null, error: { message: refusal } }
+        : { data: { id: 'p1' }, error: null };
+    });
+  };
+
+  it('says what goes with a payment before it is taken back', async () => {
+    kept = [
+      {
+        ...PAYMENT,
+        share: { name: 'Olena', amountUsd: 30, paidOutUsd: 12.5 },
+        welcome: true
+      }
+    ];
+    answering(null, () => {
+      kept = [{ ...PAYMENT, voided: true }];
+    });
+    edit();
+    expect(await screen.findByText('For 1 January – 31 December, paid 1 January')).toBeTruthy();
+    const ask = button(/^Take back/u);
+    expect(ask.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(ask);
+    expect(takenBack()).toHaveLength(0);
+    for (const said of [
+      'Olena loses $30.00 of accruals',
+      '$12.50 of it is already paid out or requested: it becomes a debt',
+      'The buyer’s unspent welcome cells go',
+      'The last day of the plan does not change'
+    ])
+      expect(screen.getByText(said)).toBeTruthy();
+    fireEvent.click(button('Yes, take back'));
+    expect(await screen.findByText('Taken back')).toBeTruthy();
+    expect(takenBack()).toEqual([['admin_void_tariff_payment', { p_payment: 'p1' }]]);
+    expect(screen.queryByRole('button', { name: /^Take back/u })).toBeNull();
+  });
+
+  it('a payment that is a part of a purchase says so, and what to do instead', async () => {
+    kept = [
+      { ...PAYMENT, purchase: { on: '2030-06-01', creditUsd: 190, days: 97 } },
+      { ...PAYMENT, id: 'p2', amountUsd: 690, online: true, paidOn: '2030-06-01' }
+    ];
+    edit();
+    expect(await screen.findByText('Already credited')).toBeTruthy();
+    expect(
+      screen.getByText(
+        /card purchase of 1 June as a credit of \$190\.00.*“Last day” 97 days earlier/u
+      )
+    ).toBeTruthy();
+    expect(screen.getByText('By card')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Take back/u })).toBeNull();
+  });
+
+  it.each([
+    ['PAYMENT_IN_PURCHASE', /already went into a card purchase/u],
+    ['boom', /That did not work/u]
+  ])('a refusal is said (%s), and the payment stays', async (refusal, said) => {
+    kept = [PAYMENT];
+    answering(refusal);
+    edit();
+    fireEvent.click(await screen.findByRole('button', { name: /^Take back/u }));
+    fireEvent.click(button('Yes, take back'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(said);
+    expect(button(/^Take back/u)).toBeTruthy();
+  });
+
+  it('payments that could not be read are asked for again', async () => {
+    const before = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (name: string, args: Args) =>
+      name === 'admin_tariff_payments'
+        ? { data: null, error: { message: 'boom' } }
+        : before(name, args)
+    );
+    edit();
+    expect(await screen.findByText('The payments could not be shown')).toBeTruthy();
+    kept = [PAYMENT];
+    rpc.mockImplementation(before);
+    fireEvent.click(button('Repeat'));
+    expect(await screen.findByText('$200.00')).toBeTruthy();
+    expect(screen.queryByText('The payments could not be shown')).toBeNull();
   });
 });

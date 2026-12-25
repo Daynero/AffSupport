@@ -1393,6 +1393,8 @@ drop function private.plan_paid_since(uuid, uuid);
 drop function private.referral_lay_parts(uuid);
 drop function private.tariff_payment_days(uuid, date, boolean);
 drop function public.admin_tariff_payment_days(uuid, date, boolean);
+drop function public.admin_tariff_payments(uuid);
+drop function private.payment_in_purchase(uuid);
 drop function private.referral_code_owner(text);
 drop function private.referral_code_refusal(uuid, text);
 drop function private.referral_bind_paid(uuid);

@@ -1,5 +1,6 @@
 import { REFERRAL } from '../lib/tariff-plans';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
+import type { useI18n } from '../i18n';
 import { untypedTeamRpc } from './team';
 
 /**
@@ -340,6 +341,7 @@ export const ADMIN_REFERRAL_ERRORS = [
   'REFERRAL_AMOUNT_INVALID',
   'REFERRAL_REQUEST_CLOSED',
   'REFERRAL_BALANCE_LOW',
+  'PAYMENT_IN_PURCHASE',
   'NOT_FOUND',
   'INVALID_INPUT'
 ] as const;
@@ -564,6 +566,55 @@ export function parseAdminReferralPartners(value: unknown): AdminReferralPartner
   };
 }
 
+/** A payment of a plan, as the window that changes the plan shows it. */
+export interface AdminTariffPayment {
+  id: string;
+  amountUsd: number;
+  paidOn: string;
+  from: string | null;
+  until: string | null;
+  /** Paid by card: the refund of that purchase takes it back, not a hand. */
+  online: boolean;
+  voided: boolean;
+  /** The purchase that took it over: when, for how much, and how many of its days are still ahead. */
+  purchase: { on: string; creditUsd: number; days: number } | null;
+  /** What whoever brought the buyer has from it, and how much of that was paid out or asked for. */
+  share: { name: string; amountUsd: number; paidOutUsd: number } | null;
+  /** The buyer's welcome cells go with it. */
+  welcome: boolean;
+}
+
+export function parseTariffPayments(value: unknown): AdminTariffPayment[] {
+  if (!Array.isArray(value)) throw new Error('ADMIN_REFERRAL_FAILED');
+  return rows(value, row => {
+    const id = str(row.id);
+    const paidOn = str(row.paidOn);
+    if (!id || !paidOn) return null;
+    const purchase = record(row.purchase);
+    const share = record(row.share);
+    return {
+      id,
+      amountUsd: num(row.amountUsd),
+      paidOn,
+      from: str(row.from),
+      until: str(row.until),
+      online: row.online === true,
+      voided: row.voided === true,
+      purchase: purchase && {
+        on: str(purchase.on) ?? paidOn,
+        creditUsd: num(purchase.creditUsd),
+        days: num(purchase.days)
+      },
+      share: share && {
+        name: str(share.name) ?? '—',
+        amountUsd: num(share.amountUsd),
+        paidOutUsd: num(share.paidOutUsd)
+      },
+      welcome: row.welcome === true
+    };
+  });
+}
+
 export interface AdminPaidDays {
   amountUsd: number;
   from: string;
@@ -696,9 +747,29 @@ export const adminReferralsApi = {
   },
 
   async voidPayment(paymentId: string): Promise<void> {
-    await untypedTeamRpc('admin_void_tariff_payment', { p_payment: paymentId });
+    await adminReferralRpc('admin_void_tariff_payment', { p_payment: paymentId });
+  },
+
+  /** The payments of one plan, the newest first. */
+  async tariffPayments(tariffId: string): Promise<AdminTariffPayment[]> {
+    return parseTariffPayments(
+      await adminReferralRpc('admin_tariff_payments', { p_tariff: tariffId })
+    );
   }
 };
+export type AdminTariffPaymentsClient = Pick<
+  typeof adminReferralsApi,
+  'tariffPayments' | 'voidPayment'
+>;
+
+/** Why a payment was not taken back, in words. */
+export function voidFailureText(cause: unknown, t: ReturnType<typeof useI18n>['t']): string {
+  return t(
+    cause instanceof AdminReferralError && cause.code === 'PAYMENT_IN_PURCHASE'
+      ? 'adminPaymentVoidInPurchase'
+      : 'adminReferralFailed'
+  );
+}
 export type AdminReferralsClient = Pick<
   typeof adminReferralsApi,
   | 'list'

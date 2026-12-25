@@ -9,6 +9,9 @@
 -- * A payout carries its number, the network's fee as shown before the request, the sum that was sent
 --   and the hash of the transfer (decisions 13, 14). A transfer is made by hand.
 
+-- It changes tables people pay through: rather fail and be run again than hold everyone up behind one lock.
+set lock_timeout = '5s';
+
 alter table public.referral_settings
   add column payout_fee_usd numeric(10, 2) not null default 3,
   add column payout_every_days smallint not null default 30,
@@ -672,13 +675,23 @@ begin
     return found;
   end if;
   if p_source = 'partner' and settings.partner_cells > 0 then
+    -- Taken back with a payment that is now written down again: what was not spent of it returns.
+    perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || p_user::text, 0));
+    update private.ai_credit_bonuses as b
+       set amount = settings.partner_cells,
+           expires_on = (private.kyiv_today() + make_interval(months => settings.cells_months))::date
+     where b.user_id = p_user and b.source = 'partner' and b.expires_on < private.kyiv_today()
+       and b.amount < settings.partner_cells;
+    if found then
+      return true;
+    end if;
     return private.ai_grant_bonus_cells(p_user, settings.partner_cells, 'partner', null, 'partner') is not null;
   end if;
   return false;
 end;
 $$;
 
--- The payment it came with went back whole. Cells already spent are spent; nothing more is given for them.
+-- The payment it came with went back whole, or was taken back. Cells already spent are spent.
 create function private.referral_take_welcome(p_user uuid)
 returns void
 language plpgsql
@@ -738,6 +751,7 @@ declare
   share record;
   accrual record;
   boost_given boolean := false;
+  known boolean := false;
 begin
   if p_tariff is null or p_amount is null or p_paid_on is null
      or p_amount <= 0 or p_amount > 1000000
@@ -765,22 +779,37 @@ begin
     perform pg_advisory_xact_lock(hashtextextended('referral_payer:' || payer::text, 717));
   end if;
 
+  if p_billing_payment is null then
+    -- Money a purchase has taken stands in that purchase. The same sum of the same day, or for the same
+    -- days, is that money again, whatever days the window offers by now: it is not counted once more.
+    select x.* into payment from public.tariff_payments as x
+    where x.tariff_id = tariff.id and x.billing_payment_id is null and x.amount_usd = amount
+      and (x.paid_on = p_paid_on or (x.covers_from = p_from and x.covers_until = p_until))
+      and exists (select 1 from private.billing_credits as c where c.from_payment = x.id and c.closed_at is null)
+    order by x.created_at
+    limit 1;
+    known := found;
+  end if;
   -- No target: both «the administrator recorded it twice» and «the provider told of it twice».
-  insert into public.tariff_payments (
-    tariff_id, payer_id, amount_usd, paid_on, note, created_by, billing_payment_id, covers_from, covers_until
-  )
-  select tariff.id, payer, amount, p_paid_on, nullif(btrim(p_note), ''), p_actor, p_billing_payment,
-         case when p_until is not null then p_from end, p_until
-  -- Until the switch is on, the same sum on the same day is the same payment, as before.
-  where cash or p_billing_payment is not null or not exists (
-    select 1 from public.tariff_payments as x
-    where x.tariff_id = tariff.id and x.paid_on = p_paid_on and x.amount_usd = amount
-      and x.billing_payment_id is null)
-  on conflict do nothing
-  returning * into payment;
-  if payment.id is null then
+  if not known then
+    insert into public.tariff_payments (
+      tariff_id, payer_id, amount_usd, paid_on, note, created_by, billing_payment_id, covers_from, covers_until
+    )
+    select tariff.id, payer, amount, p_paid_on, nullif(btrim(p_note), ''), p_actor, p_billing_payment,
+           case when p_until is not null then p_from end, p_until
+    -- Until the switch is on, the same sum on the same day is the same payment, as before.
+    where cash or p_billing_payment is not null or not exists (
+      select 1 from public.tariff_payments as x
+      where x.tariff_id = tariff.id and x.paid_on = p_paid_on and x.amount_usd = amount
+        and x.billing_payment_id is null)
+    on conflict do nothing
+    returning * into payment;
+  end if;
+  if known or payment.id is null then
     -- The same payment again: the first one stands, nothing is accrued twice.
-    if p_billing_payment is null then
+    if known then
+      null;
+    elsif p_billing_payment is null then
       select * into payment from public.tariff_payments as x
       where x.tariff_id = tariff.id and x.paid_on = p_paid_on and x.amount_usd = amount
         and x.billing_payment_id is null
@@ -903,7 +932,41 @@ begin
 end;
 $$;
 
--- 20270225200000, and the payments after the one taken back are looked at again.
+-- The purchase a recorded payment is a part of by now: the first one that took it over, how much of it was
+-- taken, and how many days of the plan that is paid for last stand on it and have not gone by. No row: it
+-- is in none, and what is left of it is counted on its own.
+create function private.payment_in_purchase(p_payment uuid)
+returns table (invoice_id uuid, cents integer, days integer)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with recursive hop as (
+    select c.to_invoice, c.cents::numeric as cents, 1 as step
+    from private.billing_credits as c where c.from_payment = p_payment and c.closed_at is null
+    union all
+    -- That purchase was taken over in its turn, and its part of this money with it.
+    select c.to_invoice, c.cents * least(1, hop.cents / nullif(private.billing_nominal(c.from_invoice), 0)), hop.step + 1
+    from hop join private.billing_credits as c on c.from_invoice = hop.to_invoice and c.closed_at is null
+    where hop.step < 100
+  ), first_one as (
+    select hop.* from hop order by hop.step limit 1
+  ), last_one as (
+    select hop.* from hop order by hop.step desc limit 1
+  )
+  select f.to_invoice, f.cents::integer,
+         greatest(0, coalesce(least(
+           round((i.period_to - i.period_from) * l.cents / nullif(private.billing_nominal(i.id), 0))::integer,
+           least(i.period_to, t.ends_on) - greatest(i.period_from, private.kyiv_today())), 0))
+  from first_one as f
+  cross join last_one as l
+  join private.billing_invoices as i on i.id = l.to_invoice
+  left join public.space_tariffs as t on t.id = i.tariff_id and t.revoked_at is null;
+$$;
+
+-- 20270225200000, and the payments after the one taken back are looked at again. Money that is a part of a
+-- purchase by card stays: its days were sold with it. The welcome goes with the only payment for a plan.
 create or replace function public.admin_void_tariff_payment(p_payment uuid)
 returns jsonb
 language plpgsql
@@ -918,11 +981,19 @@ begin
   if p_payment is null then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
+  -- As a purchase does: the person, then the plan. One that is going on takes the money first, or not at all.
   perform pg_advisory_xact_lock(hashtextextended('referral_payer:' || p.payer_id::text, 717))
   from public.tariff_payments as p where p.id = p_payment;
+  perform 1 from public.space_tariffs as t
+  where t.id = (select p.tariff_id from public.tariff_payments as p where p.id = p_payment) for update;
   if exists (select 1 from public.tariff_payments as p
              where p.id = p_payment and p.billing_payment_id is not null) then
     raise exception 'WRONG_STATE' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.tariff_payments as p
+             join private.billing_credits as c on c.from_payment = p.id and c.closed_at is null
+             where p.id = p_payment and p.voided_at is null) then
+    raise exception 'PAYMENT_IN_PURCHASE' using errcode = 'P0001';
   end if;
   update public.tariff_payments as p
      set voided_at = coalesce(p.voided_at, now())
@@ -935,10 +1006,71 @@ begin
      set voided_at = coalesce(a.voided_at, payment.voided_at)
    where a.payment_id = payment.id and a.voided_at is null;
   get diagnostics voided_rows = row_count;
+  if payment.payer_id is not null and private.plan_paid_since(payment.payer_id) is null then
+    perform private.referral_take_welcome(payment.payer_id);
+  end if;
   -- What was paid after it may be the first now.
   perform private.referral_lay_parts(payment.payer_id);
   return jsonb_build_object('id', payment.id, 'voidedAt', to_jsonb(payment.voided_at),
                             'accrualVoided', voided_rows > 0);
+end;
+$$;
+
+-- The payments of a plan, for the window that changes it: the sum, its days, the purchase that took it over,
+-- and what goes when it is taken back: the share of whoever brought the payer, with the part of it that was
+-- paid out or asked for by now, and the welcome.
+create function public.admin_tariff_payments(p_tariff uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  today date := private.kyiv_today();
+begin
+  perform private.require_tariff_admin();
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', p.id,
+      'amountUsd', p.amount_usd,
+      'paidOn', p.paid_on::text,
+      'from', term.starts_on::text,
+      'until', term.ends_on::text,
+      'online', p.billing_payment_id is not null,
+      'voided', p.voided_at is not null,
+      'purchase', (
+        select jsonb_build_object('on', private.kyiv_today(i.paid_at)::text, 'creditUsd', b.cents / 100.0, 'days', b.days)
+        from private.payment_in_purchase(p.id) as b join private.billing_invoices as i on i.id = b.invoice_id),
+      'share', case when share.usd > 0 then jsonb_build_object(
+        'name', coalesce(nullif(btrim(share.name), ''), share.email), 'amountUsd', share.usd,
+        'paidOutUsd', greatest(0, share.ripe - greatest(0, private.billing_bonus_balance(share.referrer_id)) / 100.0)) end,
+      'welcome', p.voided_at is null and p.billing_payment_id is null
+        and private.plan_paid_since(p.payer_id, p.id) is null and (
+          exists (select 1 from private.ai_credit_boosts as g
+                  where g.user_id = p.payer_id and g.reason = 'referral' and g.ends_on >= today)
+          or exists (select 1 from private.ai_credit_bonuses as g
+                     where g.user_id = p.payer_id and g.source = 'partner' and g.expires_on >= today
+                       and g.amount > (select coalesce(sum(u.amount), 0) from private.ai_credit_bonus_uses as u
+                                       where u.bonus_id = g.id)))
+      ) order by p.created_at desc, p.id)
+    from public.tariff_payments as p
+    left join private.billing_payments as b on b.id = p.billing_payment_id
+    left join private.billing_invoices as i on i.id = b.invoice_id
+    left join lateral (
+      select d.starts_on, d.ends_on from (select
+        case when p.billing_payment_id is null then p.covers_from else i.period_from end as starts_on,
+        case when p.billing_payment_id is null then p.covers_until else i.period_to end as ends_on) as d
+      where d.ends_on > d.starts_on) as term on true
+    left join lateral (
+      select a.referrer_id, u.email, r.display_name as name, sum(a.amount_usd) as usd,
+             coalesce(sum(a.amount_usd) filter (where today >= a.confirm_after), 0) as ripe
+      from public.referral_accruals as a
+      left join auth.users as u on u.id = a.referrer_id
+      left join public.profiles as r on r.id = a.referrer_id
+      where a.payment_id = p.id and a.voided_at is null
+      group by a.referrer_id, u.email, r.display_name) as share on true
+    where p.tariff_id = p_tariff), '[]'::jsonb);
 end;
 $$;
 
@@ -1427,6 +1559,9 @@ revoke all on function private.referral_give_welcome(uuid, text, integer, date) 
 revoke all on function private.referral_take_welcome(uuid) from public, anon, authenticated;
 revoke all on function private.plan_paid_since(uuid, uuid) from public, anon, authenticated;
 revoke all on function private.record_tariff_payment(uuid, numeric, date, text, uuid, uuid, integer, date, date) from public, anon, authenticated;
+revoke all on function private.payment_in_purchase(uuid) from public, anon, authenticated;
+revoke all on function public.admin_tariff_payments(uuid) from public, anon;
+grant execute on function public.admin_tariff_payments(uuid) to authenticated;
 revoke all on function private.tron_address_valid(text) from public, anon, authenticated;
 revoke all on function private.referral_next_payout_on(uuid) from public, anon, authenticated;
 revoke all on function public.admin_record_tariff_payment(uuid, numeric, date, text, date, date) from public, anon;
@@ -1439,3 +1574,5 @@ grant execute on function public.admin_tariff_payment_days(uuid, date, boolean) 
 grant execute on function public.request_referral_payout(text, numeric) to authenticated;
 grant execute on function public.admin_decide_referral_request(uuid, text, text, text, numeric) to authenticated;
 grant execute on function public.admin_set_referral_payout_fee(numeric) to authenticated;
+
+reset lock_timeout;

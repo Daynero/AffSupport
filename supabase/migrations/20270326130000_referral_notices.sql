@@ -9,6 +9,9 @@
 -- Rows are derived from the requests and the grants once a minute, so nothing that gives cells or
 -- takes a request has to know about messages. The edge function `referral-notices` sends them.
 
+-- It changes tables people pay through: rather fail and be run again than hold everyone up behind one lock.
+set lock_timeout = '5s';
+
 create table private.referral_notices (
   id uuid primary key default gen_random_uuid(),
   kind text not null,
@@ -281,3 +284,5 @@ grant execute on function public.service_finish_referral_notice(uuid, boolean, t
 
 select cron.unschedule(job.jobid) from cron.job as job where job.jobname = 'soty-referral-notices';
 select cron.schedule('soty-referral-notices', '* * * * *', $cron$select private.invoke_referral_notices()$cron$);
+
+reset lock_timeout;

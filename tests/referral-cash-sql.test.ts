@@ -1974,3 +1974,178 @@ describe('who hears about it', () => {
     ]);
   });
 });
+
+describe('a payment taken back', () => {
+  interface Listed {
+    id: string;
+    amountUsd: number;
+    from: string | null;
+    until: string | null;
+    online: boolean;
+    voided: boolean;
+    purchase: { on: string; creditUsd: number; days: number } | null;
+    share: { name: string; amountUsd: number; paidOutUsd: number } | null;
+    welcome: boolean;
+  }
+  const listed = (tariff: string) =>
+    call<Listed[]>(admin, 'public.admin_tariff_payments($1)', [tariff]);
+  const unused = (tariff: string) =>
+    harness.root<{ cents: number; days: number }>(
+      'select cents, days from private.billing_unused($1) order by cents',
+      [tariff]
+    );
+  const credits = (payment: string) =>
+    value<number>(
+      `select count(*)::int as v from private.billing_credits
+        where from_payment = $1 and closed_at is null`,
+      [payment]
+    );
+  /** A year of «solo» given by hand with $200 written down for it, in a space of the buyer. */
+  async function paidByHand(referrer?: string) {
+    const who = referrer ? await broughtBuyer(referrer) : await buyer();
+    await call(
+      admin,
+      `public.admin_grant_space_tariff_once(gen_random_uuid(), jsonb_build_object(
+         'email', $1::text, 'plan', 'solo', 'endsOn', $2::text, 'extraSeats', 0))`,
+      [email(who.user), await today('1 year')]
+    );
+    await harness.root(
+      'update public.space_tariffs set owner_id = $1, team_id = $2 where owner_email = $3',
+      [who.user, who.team, email(who.user)]
+    );
+    const tariff = await value<string>(
+      'select id as v from public.space_tariffs where lower(owner_email::text) = $1',
+      [email(who.user)]
+    );
+    const days = { from: await today(), until: await today('1 year') };
+    return { ...who, tariff, days, payment: await write(tariff, 200, days) };
+  }
+  /** The dearer plan by card, at the price the server asks now. */
+  async function upgrade(who: { user: string; team: string }) {
+    const terms = await one<{ amount_cents: number }>(
+      `select amount_cents from private.billing_terms($1, $2, 'plan', 'lead', null, null, null, 'year', null)`,
+      [who.user, who.team]
+    );
+    return buy(who.user, {
+      team: who.team,
+      plan: 'lead',
+      period: 'year',
+      cents: terms.amount_cents
+    });
+  }
+
+  it('money that became a part of a purchase stays, and says why', async () => {
+    const who = await paidByHand();
+    expect((await listed(who.tariff))[0]).toMatchObject({ purchase: null, voided: false });
+    await upgrade(who);
+    const before = await unused(who.tariff);
+    await expect(takeBack(who.payment)).rejects.toThrow('PAYMENT_IN_PURCHASE');
+    expect(await credits(who.payment)).toBe(1);
+    expect(await unused(who.tariff)).toEqual(before);
+    const row = (await listed(who.tariff)).find(item => item.id === who.payment)!;
+    expect(row).toMatchObject({ amountUsd: 200, online: false, voided: false });
+    expect(row.purchase).toMatchObject({ on: await today(), creditUsd: 200 });
+    expect(row.purchase!.days).toBeGreaterThan(0);
+  });
+
+  it('the same money written down again gives no second credit, whatever days are offered', async () => {
+    const who = await paidByHand();
+    await upgrade(who);
+    const before = await unused(who.tariff);
+    const again = [
+      who.days,
+      // The window offers the days after the purchase by now.
+      { from: await today('1 year'), until: await today('2 years') }
+    ];
+    for (const days of again) expect(await write(who.tariff, 200, days)).toBe(who.payment);
+    // Another day, the same days paid for.
+    expect(await write(who.tariff, 200, who.days, await today('-1 days'))).toBe(who.payment);
+    expect(await unused(who.tariff)).toEqual(before);
+
+    // Taken back by the older function, with its credit still open.
+    await harness.root('update public.tariff_payments set voided_at = now() where id = $1', [
+      who.payment
+    ]);
+    expect(await write(who.tariff, 200, who.days)).toBe(who.payment);
+    expect(await unused(who.tariff)).toEqual(before);
+    // Other money is other money.
+    expect(await write(who.tariff, 150, who.days)).not.toBe(who.payment);
+  });
+
+  it('once the purchase is refunded, the payment can be taken back', async () => {
+    const who = await paidByHand();
+    await event('refunded', await upgrade(who));
+    expect(await credits(who.payment)).toBe(0);
+    await takeBack(who.payment);
+    expect((await listed(who.tariff)).find(item => item.id === who.payment)).toMatchObject({
+      voided: true,
+      purchase: null,
+      share: null,
+      welcome: false
+    });
+    // It was a mistake after all: it may be written down anew.
+    expect(await write(who.tariff, 200, who.days)).not.toBe(who.payment);
+  });
+
+  it('the partner’s welcome goes with the only payment, and comes back with it once', async () => {
+    const school = await partner();
+    const who = await paidByHand(school.user);
+    await harness.root(
+      `update public.referral_attributions set source = 'partner' where referred_id = $1`,
+      [who.user]
+    );
+    // It was written down before the source was known: once more, as the first payment.
+    await takeBack(who.payment);
+    const first = await write(who.tariff, 200, who.days);
+    expect(await balance(who.user)).toBe(1000);
+    await debit(who.user, (await dailyOf(who.user)) + 100);
+    expect((await listed(who.tariff)).find(item => item.id === first)).toMatchObject({
+      welcome: true
+    });
+
+    const second = await write(who.tariff, 60, who.days);
+    await takeBack(second);
+    expect(await balance(who.user)).toBe(900);
+    await takeBack(first);
+    expect(await balance(who.user)).toBe(0);
+    await takeBack(first);
+    expect(await balance(who.user)).toBe(0);
+
+    await write(who.tariff, 200, who.days);
+    expect(await balance(who.user)).toBe(900);
+  });
+
+  it('a friend’s doubled cells go with the only payment', async () => {
+    const boosts = (user: string) =>
+      value<number>(
+        `select count(*)::int as v from private.ai_credit_boosts
+          where user_id = $1 and reason = 'referral'`,
+        [user]
+      );
+    const who = await paidByHand(await person());
+    expect(await boosts(who.user)).toBe(1);
+    expect((await listed(who.tariff))[0]).toMatchObject({ welcome: true });
+    await takeBack(who.payment);
+    expect(await boosts(who.user)).toBe(0);
+  });
+
+  it('the list says what the referrer loses, and how much of it was paid out', async () => {
+    const { referrer, friend } = await funded();
+    const share = async () => (await listed(friend.tariff))[0]!.share;
+    expect(await share()).toEqual({
+      name: expect.stringMatching(/^Person /),
+      amountUsd: 30,
+      paidOutUsd: 0
+    });
+    const asked = await payout(referrer);
+    await decide(asked.id, 'done', newHash(), 27);
+    expect(await share()).toMatchObject({ amountUsd: 30, paidOutUsd: 30 });
+  });
+
+  it('nobody but an administrator sees the list', async () => {
+    const who = await paidByHand();
+    await expect(call(who.user, 'public.admin_tariff_payments($1)', [who.tariff])).rejects.toThrow(
+      'PERMISSION_DENIED'
+    );
+  });
+});

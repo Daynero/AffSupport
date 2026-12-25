@@ -368,6 +368,19 @@ describe('a payment of a person who came by a code', () => {
     await waitFor(() => expect(client.voidPayment).toHaveBeenCalledExactlyOnceWith('m1'));
     await waitFor(() => expect(client.list).toHaveBeenCalledTimes(2));
   });
+
+  it('says what goes with it, and why it could not be given back', async () => {
+    const client = server();
+    vi.mocked(client.voidPayment).mockRejectedValue(new AdminReferralError('PAYMENT_IN_PURCHASE'));
+    show(client);
+    const row = (await screen.findByText('$20,00 → $4,00')).closest('li')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Повернути' }));
+    const question = await screen.findByRole('dialog', { name: 'Повернути $20,00?' });
+    expect(question.textContent).toContain('втратить $4,00 нарахувань');
+    fireEvent.click(within(question).getByRole('button', { name: 'Повернути' }));
+    expect(await screen.findByText(/вже увійшла в покупку карткою/u)).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Повернути' })).toBeTruthy();
+  });
 });
 
 describe('what the server is told', () => {

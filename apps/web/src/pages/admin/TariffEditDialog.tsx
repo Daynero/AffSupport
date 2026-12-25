@@ -19,6 +19,7 @@ import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../team/errors';
 import { planLabel } from '../../team/tariffs/format';
 import { TariffDateField } from './TariffDateField';
+import { TariffPayments } from './TariffPayments';
 
 const NONE_PAID: readonly AdminPaidDays[] = [];
 
@@ -202,6 +203,7 @@ export function TariffEditDialog({
           failed={sooner && payment.failed}
           tariffToday={row.tariffToday}
         />
+        <TariffPayments tariffId={row.id} tariffToday={row.tariffToday} />
         <FormField label={t('adminTariffNote')} htmlFor={noteId}>
           <Textarea
             id={noteId}

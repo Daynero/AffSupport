@@ -6,6 +6,9 @@
 --   student is the school's (decision 20). Such a code is a promo code with an owner.
 -- * One cabinet, two states (decision 19): a partner's one has their codes too.
 
+-- It changes tables people pay through: rather fail and be run again than hold everyone up behind one lock.
+set lock_timeout = '5s';
+
 alter table public.referral_settings
   add column student_months smallint not null default 2,
   add column student_code_months smallint not null default 1,
@@ -1124,3 +1127,5 @@ grant execute on function public.create_referral_student_codes(integer) to authe
 grant execute on function public.admin_set_referral_partner(text, boolean, numeric, integer, text, integer) to authenticated;
 grant execute on function public.admin_list_referral_partners() to authenticated;
 grant execute on function public.service_billing_create(uuid, uuid, integer, uuid, text, text, integer, integer, integer, text, integer, boolean, text, text, integer, text) to service_role;
+
+reset lock_timeout;
