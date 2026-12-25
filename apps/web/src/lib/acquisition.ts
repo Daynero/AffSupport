@@ -8,7 +8,8 @@
  *
  * - The first label wins, both inside one link and across visits (a stored label is not
  *   replaced until it has been sent).
- * - A friend's code in `?ref=` is kept apart too, to fill the field (it binds only when bought).
+ * - A code in `?ref=` — a friend's or a partner's — is kept apart too, to fill the field of the
+ *   order (it counts only with the first payment).
  * - A promo code in the link is also kept apart, so the field on the showcase can be filled in
  *   after sign-in.
  * - Nothing from `team/**` is imported: a public page may use this file.
@@ -37,12 +38,29 @@ export function cleanLabel(raw: string | null | undefined): string | null {
   return LABEL.test(value) ? value : null;
 }
 
-const REFERRAL_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/u;
+/** Every code somebody brings people by: a friend's own one, or a partner's word, also in Ukrainian. */
+const REFERRAL_CODE = /^[A-Z0-9АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ]{4,24}$/u;
+const PERSONAL_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/u;
 
-/** A friend's code in the form the server issues it (eight safe signs), or null: `?ref=anna` is a label, not a code. */
+/** A code of the referral program as the server keeps it (upper case, no spaces), or null. */
 export function cleanReferralCode(raw: string | null | undefined): string | null {
-  const value = (raw ?? '').trim().toUpperCase();
+  const value = (raw ?? '').replace(/\s+/gu, '').toUpperCase();
   return REFERRAL_CODE.test(value) ? value : null;
+}
+
+/** The shape the server issues a person's own code in: only such a code doubles the cells. */
+export function isPersonalCode(code: string): boolean {
+  return PERSONAL_CODE.test(code);
+}
+
+/**
+ * The label of a `?ref=`. The server takes Latin labels only, and a Ukrainian code can only be a
+ * partner's: it is told as `partner`, so the person is not written down as one who came by
+ * themselves. The code itself stays here, for the field of the order.
+ */
+function refLabel(raw: string): string | null {
+  const code = cleanReferralCode(raw);
+  return cleanLabel(raw) ?? (code && (cleanLabel(code) ?? 'partner'));
 }
 
 /** A promo code in the form the server stores it (upper case), or null. */
@@ -68,10 +86,11 @@ export function parseAcquisitionMarks(search: string): {
   }
   for (const [name, raw] of params) {
     if (name !== 'code' && name !== 'ref' && name !== 'src') continue;
-    const value = name === 'code' ? cleanPromoCode(raw) : cleanLabel(raw);
+    const value =
+      name === 'code' ? cleanPromoCode(raw) : name === 'ref' ? refLabel(raw) : cleanLabel(raw);
     if (!value) continue;
     if (name === 'code' && code === null) code = value;
-    if (name === 'ref' && ref === null) ref = cleanReferralCode(value);
+    if (name === 'ref' && ref === null) ref = cleanReferralCode(raw);
     if (mark === null) mark = { kind: name, value };
   }
   return { mark, code, ref };
@@ -127,9 +146,15 @@ export function clearPendingPromoCode(): void {
   }
 }
 
-/** A friend's code a link carried (`?ref=`): it fills the field, but is never activated by itself. */
+/** The code a link carried in `?ref=`: it fills the field, but is never applied by itself. */
 export function pendingReferralCode(): string | null {
   return cleanReferralCode(read(REF_KEY));
+}
+
+/** Keeps a code of the referral program for the order: it is entered there and nowhere else. */
+export function rememberReferralCode(raw: string): void {
+  const value = cleanReferralCode(raw);
+  if (value) write(REF_KEY, value);
 }
 
 export function clearPendingReferralCode(): void {
@@ -157,13 +182,16 @@ export function markAcquisitionSent(): void {
 }
 
 /**
- * A code typed on the sign-in screen, kept the way a code from a link is. A value that is not a
- * code's shape is forgotten, so an emptied field cannot leave an old code behind.
+ * A code typed on the sign-in screen, kept the way a code from a link is. A Ukrainian one can only
+ * be a partner's, so it waits for the order. A value that is not a code's shape is forgotten, so an
+ * emptied field cannot leave an old code behind.
  */
 export function rememberPromoCode(raw: string): void {
   const value = cleanPromoCode(raw);
-  if (value) write(CODE_KEY, value);
-  else clearPendingPromoCode();
+  if (value) return write(CODE_KEY, value);
+  clearPendingPromoCode();
+  if (cleanReferralCode(raw)) rememberReferralCode(raw);
+  else clearPendingReferralCode();
 }
 
 const TRIED_KEY = 'soty.promo.tried';

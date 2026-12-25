@@ -148,8 +148,177 @@ const withPlan = async plan => {
 };
 const job = name => (_, on) => rows(`select private.${name}()`, [], on);
 
+/**
+ * 099 «Приведи друга» with money out: a payout, a school's codes and the cells, two at once.
+ * Each pair names its own trace — what is left is not a buyer's plan.
+ */
+const WALLET = 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE';
+/** A referrer with $25 past the hold, from one paid plan of a person they brought. */
+const earned = async () => {
+  const who = await buyer();
+  const first = await paid({ ...who, plan: 'solo' });
+  await rows(
+    `update public.referral_accruals set amount_usd = 25, confirm_after = private.kyiv_today() - 1
+      where referred_id = $1`,
+    [who.user]
+  );
+  const referrer = await value(
+    'select referrer_id as v from public.referral_attributions where referred_id = $1',
+    [who.user]
+  );
+  return { ...who, first, referrer };
+};
+const payout = (w, on) =>
+  asUser(w.referrer, 'select public.request_referral_payout($1)', [WALLET], on);
+const moneyTrace = w =>
+  value(
+    `select jsonb_build_object(
+       'requests', (select jsonb_agg(r order by r::text) from (
+          select q.kind, q.amount_usd, q.status from public.referral_requests as q where q.user_id = $1) as r),
+       'earned', (select coalesce(sum(a.amount_usd), 0) from public.referral_accruals as a
+                   where a.referrer_id = $1 and a.voided_at is null),
+       'available', private.referral_available($1),
+       'balance', private.billing_bonus_balance($1))::text as v`,
+    [w.referrer]
+  );
+
+const partner = async (limit = 30) => {
+  const user = await person();
+  await rows('insert into private.referral_partners (user_id, student_limit) values ($1, $2)', [
+    user,
+    limit
+  ]);
+  return user;
+};
+const newCodes = (school, count, on) =>
+  asUser(school, 'select public.create_referral_student_codes($1)', [count], on);
+const codeCount = w =>
+  value('select count(*)::text as v from public.promo_codes where referrer_id = $1', [w.school]);
+
+const holder = async cells => {
+  const user = await person();
+  await rows('insert into private.ai_credit_grants (user_id, daily_grant) values ($1, 0)', [user]);
+  await rows(`select private.ai_grant_bonus_cells($1, $2, 'race')`, [user, cells]);
+  return user;
+};
+const debit = (w, on) =>
+  rows(
+    `select public.service_ai_credit_debit($1, $2, 'launch_assistant', 80,
+            (select price_version from private.ai_settings), null, 0.001)`,
+    [w.user, randomUUID()],
+    on
+  );
+
 /** Two acts and what stands before them. */
 const PAIRS = {
+  'two payout requests at once': {
+    before: earned,
+    acts: [payout, payout],
+    trace: moneyTrace
+  },
+  'a payout request and the refund of the money behind it': {
+    before: earned,
+    acts: [payout, (w, on) => event('refunded', w.first, on)],
+    trace: moneyTrace
+  },
+  'one student code on two accounts': {
+    before: async () => {
+      const school = await partner();
+      const users = [await person(), await person()];
+      const made = `RACE${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
+      await rows(
+        `insert into public.promo_codes (code, plan_code, days, max_redemptions, referrer_id, created_by)
+         values ($1, 'start', 60, 1, $2, $2)`,
+        [made, school]
+      );
+      return { school, users, code: made };
+    },
+    acts: [0, 1].map(
+      index => (w, on) =>
+        asUser(w.users[index], 'select public.redeem_promo_code($1)', [w.code], on)
+    ),
+    trace: w =>
+      value(
+        `select jsonb_build_object(
+           'used', (select count(*) from public.promo_redemptions as r
+                      join public.promo_codes as c on c.id = r.code_id where c.code = $1),
+           'plans', (select count(*) from public.space_tariffs where owner_id = any($2::uuid[])),
+           'students', (select count(*) from public.referral_attributions where referred_id = any($2::uuid[])))::text as v`,
+        [w.code, w.users]
+      )
+  },
+  '«Створити код» twice at 29 of 30': {
+    before: async () => {
+      const school = await partner();
+      await rows(
+        `insert into public.promo_codes (code, plan_code, days, max_redemptions, referrer_id, created_by)
+         select 'L' || upper(substr(md5(gen_random_uuid()::text), 1, 16)), 'start', 60, 1, $1, $1
+           from generate_series(1, 29)`,
+        [school]
+      );
+      return { school };
+    },
+    acts: [0, 1].map(() => (w, on) => newCodes(w.school, 1, on)),
+    trace: codeCount
+  },
+  // One batch of the two fits into 30: the other makes none, so 20 stay.
+  'two batches of 20 codes at once': {
+    before: async () => ({ school: await partner() }),
+    acts: [0, 1].map(() => (w, on) => newCodes(w.school, 20, on)),
+    trace: codeCount
+  },
+  // Each partner writes it in their own letters: the second «О» is Cyrillic.
+  'one public code taken by two partners': {
+    before: async () => {
+      const name = `RACE${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
+      return { schools: [await partner(), await partner()], names: [`${name}O`, `${name}О`] };
+    },
+    acts: [0, 1].map(
+      index => (w, on) =>
+        asUser(w.schools[index], 'select public.set_referral_public_code($1)', [w.names[index]], on)
+    ),
+    trace: w =>
+      value(
+        `select jsonb_build_object(
+           'names', (select count(*) from private.code_names where look = private.code_look($1)),
+           'first', (select count(*) from private.referral_public_codes where user_id = $2),
+           'second', (select count(*) from private.referral_public_codes where user_id = $3))::text as v`,
+        [w.names[0], ...w.schools]
+      )
+  },
+  // One place is left of the twenty: one of the two new codes takes it.
+  'two new public codes at 19 of 20': {
+    before: async () => {
+      const school = await partner();
+      const word = () => `N${randomUUID().replaceAll('-', '').slice(0, 14).toUpperCase()}`;
+      await rows(
+        `insert into private.referral_public_codes (code, user_id)
+         select 'N' || upper(substr(md5(gen_random_uuid()::text), 1, 14)), $1 from generate_series(1, 19)`,
+        [school]
+      );
+      return { school, names: [word(), word()] };
+    },
+    acts: [0, 1].map(
+      index => (w, on) =>
+        asUser(w.school, 'select public.set_referral_public_code($1)', [w.names[index]], on)
+    ),
+    trace: w =>
+      value('select count(*)::text as v from private.referral_public_codes where user_id = $1', [
+        w.school
+      ])
+  },
+  'the same cells spent twice': {
+    before: async () => ({ user: await holder(100) }),
+    acts: [debit, debit],
+    trace: w =>
+      value(
+        `select jsonb_build_object(
+           'balance', private.ai_bonus_balance($1),
+           'taken', (select coalesce(sum(amount), 0) from private.ai_credit_bonus_uses where user_id = $1),
+           'charges', (select count(*) from private.ai_credit_ledger where user_id = $1 and kind = 'debit'))::text as v`,
+        [w.user]
+      )
+  },
   'one event told twice': {
     before: async () => {
       const who = await buyer();
@@ -201,7 +370,7 @@ const PAIRS = {
       await rows(
         `insert into public.referral_accruals (payment_id, referrer_id, referred_id, percent, amount_usd, confirm_after)
          select id, $1, payer_id, 15, 25, private.kyiv_today() - 1 from public.tariff_payments where payer_id = $2
-         on conflict (payment_id) do update set referrer_id = excluded.referrer_id, amount_usd = 25,
+         on conflict (payment_id, part) do update set referrer_id = excluded.referrer_id, amount_usd = 25,
            confirm_after = excluded.confirm_after`,
         [who.user, other.user]
       );
@@ -235,6 +404,38 @@ const PAIRS = {
       return { ...who, one: await order({ ...who, plan: 'lead' }) };
     },
     acts: [(w, on) => event('paid', w.one, on), (w, on) => event('refunded', w.first, on)]
+  },
+  // The money is in the purchase or it is taken back: never both.
+  'a payment by hand taken back while a purchase takes it over': {
+    before: async () => {
+      const who = await buyer();
+      const admin = await person();
+      await rows('insert into public.admin_users (user_id) values ($1)', [admin]);
+      const tariff = await value(
+        `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, ends_on)
+         select u.email, u.id, $2, 'solo', private.kyiv_today() + 30
+           from auth.users as u where u.id = $1 returning id as v`,
+        [who.user, who.team]
+      );
+      const payment = await value(
+        `select private.record_tariff_payment($1, 20, private.kyiv_today(), null, $2, null, null,
+                  private.kyiv_today(), private.kyiv_today() + 30) -> 'payment' ->> 'id' as v`,
+        [tariff, admin]
+      );
+      return { ...who, admin, payment, one: await order({ ...who, plan: 'lead' }) };
+    },
+    acts: [
+      (w, on) => event('paid', w.one, on),
+      (w, on) => asUser(w.admin, 'select public.admin_void_tariff_payment($1)', [w.payment], on)
+    ],
+    trace: async w =>
+      `${await trace(w.user)} ${await value(
+        `select jsonb_build_object('stands', p.voided_at is null, 'credits', (
+                  select count(*) from private.billing_credits as c
+                   where c.from_payment = p.id and c.closed_at is null))::text as v
+           from public.tariff_payments as p where p.id = $1`,
+        [w.payment]
+      )}`
   },
   'both of two plans are returned': {
     before: async () => {
@@ -287,6 +488,8 @@ const PAIRS = {
   }
 };
 
+const leftBy = (pair, who) => (pair.trace ? pair.trace(who) : trace(who.user));
+
 const failed = [];
 async function act(on, run, who) {
   await on.query('begin');
@@ -304,7 +507,7 @@ async function apart(pair, order) {
   const who = await pair.before();
   for (const index of order)
     if (!(await act(control, pair.acts[index], who))) await control.query('commit');
-  return trace(who.user);
+  return leftBy(pair, who);
 }
 const done = async (on, refused) => refused ?? (await on.query('commit'), null);
 
@@ -312,6 +515,7 @@ for (const client of clients) await client.connect();
 try {
   await rows(`update private.billing_providers set enabled = true where sandbox`);
   await rows(`update private.billing_settings set enabled = true`);
+  await rows(`update public.referral_settings set cash_open = true`);
   for (const [name, pair] of Object.entries(PAIRS)) {
     try {
       const fair = new Set([await apart(pair, [0, 1]), await apart(pair, [1, 0])]);
@@ -340,14 +544,14 @@ try {
         }
         await done(left, held);
         await other;
-        tell(first ? 'second held' : 'first held', await trace(who.user));
+        tell(first ? 'second held' : 'first held', await leftBy(pair, who));
       }
       for (let race = 0; race < RACES; race += 1) {
         const who = await pair.before();
         await Promise.all(
           [left, right].map((on, index) => act(on, pair.acts[index], who).then(no => done(on, no)))
         );
-        tell(`race ${race + 1}`, await trace(who.user));
+        tell(`race ${race + 1}`, await leftBy(pair, who));
       }
       console.log(
         `${failed.includes(name) ? 'FAIL' : 'ok  '} ${name}: ${fair.size} fair, waited ${waited}/2`

@@ -6,7 +6,7 @@ import { billingApi, type BillingClient } from '../api/billing';
 import { ToastProvider } from '../components/toast';
 import { Alert, Button, Skeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
-import { PROMO_SETTLED } from '../lib/acquisition';
+import { clearPendingReferralCode, PROMO_SETTLED } from '../lib/acquisition';
 import { navigateTo } from '../lib/navigation';
 import { PromoFlashNotice } from '../team/tariffs/PromoFlashNotice';
 import { useOptionalTeam } from '../team/TeamContext';
@@ -89,10 +89,15 @@ export default function BillingPage({
   const go = useCallback((next: BillingRoute, replace = false) => {
     navigateTo(billingRoute(next), { replace, motion: 'page' });
   }, []);
-  const settled = useCallback(() => {
-    load();
-    void refreshTeams?.();
-  }, [load, refreshTeams]);
+  const settled = useCallback(
+    (invoice: BillingInvoice) => {
+      // A code counts with the first payment for a plan: this was it.
+      if (invoice.kind === 'plan' && invoice.status === 'paid') clearPendingReferralCode();
+      load();
+      void refreshTeams?.();
+    },
+    [load, refreshTeams]
+  );
   // The space goes into the address, so another tab's purchase does not change whose order this is.
   const picked = place.screen === 'order' && place.space === undefined ? place : null;
   const home =

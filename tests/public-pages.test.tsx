@@ -296,9 +296,9 @@ describe('the open pages', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
     expect(dialog.textContent).toContain('$20');
-    // A guest is sent to sign in, and comes back to the account.
+    // A guest is sent to sign in, and comes back to the program.
     const cta = dialog.querySelector('a[href^="/login"]') as HTMLAnchorElement;
-    expect(decodeURIComponent(cta.getAttribute('href') ?? '')).toContain('/account');
+    expect(decodeURIComponent(cta.getAttribute('href') ?? '')).toContain('/referral');
   });
 
   it('lists the add-on packs from the module', async () => {

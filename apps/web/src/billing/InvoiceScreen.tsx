@@ -80,7 +80,7 @@ export function InvoiceScreen({
   client: BillingClient;
   onGo: (route: BillingRoute, replace?: boolean) => void;
   /** The invoice reached its end while it was watched. */
-  onSettled: () => void;
+  onSettled: (invoice: BillingInvoice) => void;
   onSpace: (space: string | null) => void;
 }) {
   const { t, language } = useI18n();
@@ -102,7 +102,7 @@ export function InvoiceScreen({
     if (next.status !== 'open') setChecking(false);
     if (settled(next) && told.current !== next.id) {
       told.current = next.id;
-      tell.current();
+      tell.current(next);
     }
   }, []);
 

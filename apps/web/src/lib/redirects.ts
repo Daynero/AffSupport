@@ -18,6 +18,7 @@ export const protectedPaths = [
   '/pricing',
   '/account',
   '/billing',
+  '/referral',
   '/admin',
   '/auth/handoff',
   // The landing editor's old address (097): it leads into a space, after a sign-in too.

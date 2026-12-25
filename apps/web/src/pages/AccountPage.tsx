@@ -61,6 +61,7 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   CirclePlay,
+  Gift,
   Languages,
   LogOut,
   MonitorSmartphone,
@@ -122,8 +123,6 @@ const KnowledgeGuidesSwitch = lazy(() =>
     default: module.KnowledgeGuidesSwitch
   }))
 );
-// Its own chunk: the account page is on the way to everything, the program is read once in a while.
-const ReferralSection = lazy(() => import('../team/referrals/ReferralSection'));
 
 type Translator = ReturnType<typeof useI18n>['t'];
 
@@ -257,15 +256,31 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
       <AppearanceSection />
       <SpacesSection invitationsEmpty={pending === 0 && !linkedInvitationId} />
       <LocalAppSection />
-      {referralUi && (
-        <ToastProvider>
-          <Suspense fallback={null}>
-            <ReferralSection />
-          </Suspense>
-        </ToastProvider>
-      )}
+      {referralUi && <ReferralEntry />}
       <SessionSection />
     </>
+  );
+}
+
+/** The way to the referral program, which has a page of its own. */
+function ReferralEntry() {
+  const { t } = useI18n();
+  return (
+    <SettingsSection
+      icon={Gift}
+      titleId="account-referral-title"
+      title={t('referralTitle')}
+      aside={
+        <Link
+          className="account-space-open account-referral-open"
+          href="/referral"
+          aria-label={`${t('accountSpaceOpen')}: ${t('referralTitle')}`}
+          onClick={event => internalLink(event, '/referral')}
+        >
+          {t('accountSpaceOpen')}
+        </Link>
+      }
+    />
   );
 }
 

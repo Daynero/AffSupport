@@ -1,12 +1,11 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { analytics } from '../../analytics/service';
-import { REFERRAL_BOUND, redeemPromoCode, type PromoErrorCode } from '../../api/promo-redeem';
-import { useToasts } from '../../components/toast';
+import { useEffect, useRef, useState } from 'react';
+import { redeemPromoCode, type PromoErrorCode } from '../../api/promo-redeem';
 import { Alert, Button, Input } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { pendingFieldCode, takePromoFlash } from '../../lib/acquisition';
-import { PROMO_FAILURE_COPY, PROMO_FAILURE_REASON } from '../../lib/promo-copy';
+import { PROMO_FAILURE_COPY } from '../../lib/promo-copy';
 import { useReferralUi } from '../../lib/referral-flag';
+import { useRedeemCode } from '../../lib/use-redeem-code';
 
 /**
  * «Маю код» — a person types a promo code and the plan it carries is switched on (093, W5).
@@ -14,22 +13,12 @@ import { useReferralUi } from '../../lib/referral-flag';
  */
 
 const FAILURE_COPY = PROMO_FAILURE_COPY;
-const FAILURE_REASON = PROMO_FAILURE_REASON;
-
-/** What became of the code in the field; `none` — there is nothing to send. */
-export type PromoOutcome = 'none' | 'bound' | 'plan' | 'refused';
 
 export function PromoCodeRow({
-  redeem = redeemPromoCode,
+  redeem,
   defaultOpen = false,
-  apply,
   onPlanGranted
 }: {
-  /**
-   * Sends what is in the field, for a button outside the row. A refusal that is on the screen
-   * already is `none`: the person has read it and goes on without the code.
-   */
-  apply?: Ref<() => Promise<PromoOutcome>>;
   redeem?: typeof redeemPromoCode;
   /** A code turned a plan on: the screen behind the row re-reads the person's access. */
   onPlanGranted?: () => void;
@@ -37,7 +26,7 @@ export function PromoCodeRow({
   defaultOpen?: boolean;
 }) {
   const { t } = useI18n();
-  const { push } = useToasts();
+  const activate = useRedeemCode(redeem);
   const referralUi = useReferralUi();
   const codeLabel = referralUi ? 'publicCodeLabel' : 'publicCodeLabelPromo';
   const [code, setCode] = useState(() => pendingFieldCode() ?? '');
@@ -61,49 +50,21 @@ export function PromoCodeRow({
     }
   }, [open, focusField]);
 
-  const running = useRef<Promise<PromoOutcome> | null>(null);
-  const submit = () =>
-    (running.current ??= send().finally(() => {
-      running.current = null;
-    }));
-  const send = async (): Promise<PromoOutcome> => {
+  const running = useRef(false);
+  const submit = async () => {
     const value = code.trim();
-    if (!value) return 'none';
+    if (!value || running.current) return;
+    running.current = true;
     setBusy(true);
     setFailure(null);
-    try {
-      const result = await redeem(value);
-      if (result.ok) {
-        if (result.outcome === REFERRAL_BOUND) {
-          analytics.track('referral_code_bound', {});
-          push({
-            tone: 'success',
-            text: t(referralUi ? 'referralBoundApp' : 'codeAccepted')
-          });
-        } else {
-          analytics.track('promo_code_redeemed', { feature_identifier: result.planCode });
-          push({ tone: 'success', text: t('promoCodeSuccess') });
-          onPlanGranted?.();
-        }
-        setCode('');
-        setOpen(false);
-        return result.outcome === REFERRAL_BOUND ? 'bound' : 'plan';
-      }
-      analytics.track('promo_code_rejected', { action_identifier: FAILURE_REASON[result.code] });
-      setFailure(FAILURE_COPY[result.code]);
-    } catch {
-      setFailure(FAILURE_COPY.FAILED);
-    } finally {
-      setBusy(false);
-    }
-    return 'refused';
+    const outcome = await activate(value);
+    running.current = false;
+    setBusy(false);
+    if (typeof outcome === 'object') return setFailure(FAILURE_COPY[outcome.refused]);
+    if (outcome === 'plan') onPlanGranted?.();
+    setCode('');
+    setOpen(false);
   };
-  useImperativeHandle(apply, () => async () => {
-    if (!running.current && (!open || (failure && failure !== FAILURE_COPY.FAILED))) return 'none';
-    const outcome = await submit();
-    if (outcome === 'refused') formRef.current?.querySelector('input')?.focus();
-    return outcome;
-  });
 
   if (!open) {
     return (

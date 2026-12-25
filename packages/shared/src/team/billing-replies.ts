@@ -50,6 +50,16 @@ export const BILLING_REFUSALS = [
   'PRICE_CHANGED',
   'BONUS_TOO_SMALL',
   'AMOUNT_TOO_SMALL',
+  // The code of the person who brought the payer: it is taken with the first payment for a plan.
+  'PROMO_NOT_FOUND',
+  'PROMO_RATE_LIMITED',
+  // These two are activated on their own: a code with a plan in it, any code while the program is off.
+  'CODE_IS_PLAN',
+  'REFERRAL_OFF',
+  'REFERRAL_SELF',
+  'REFERRAL_MUTUAL',
+  'REFERRAL_ALREADY_BOUND',
+  'REFERRAL_NOT_FIRST',
   'UNKNOWN'
 ] as const;
 export type BillingRefusal = (typeof BILLING_REFUSALS)[number];

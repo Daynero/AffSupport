@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type {
-  BillingInvoice,
-  BillingMethod,
-  BillingOverview,
-  BillingQuote,
-  BillingRefusal
+import {
+  billingPlan,
+  billingStorageTotal,
+  type BillingInvoice,
+  type BillingMethod,
+  type BillingOverview,
+  type BillingQuote,
+  type BillingRefusal
 } from '@video-compressor/shared';
 import type { BillingClient } from '../api/billing';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
@@ -19,9 +21,18 @@ import {
   Skeleton
 } from '../components/ui/index';
 import { useI18n } from '../i18n';
-import { PromoCodeRow, type PromoOutcome } from '../team/tariffs/PromoCodeRow';
 import { formatTariffDay } from '../team/tariffs/format';
-import { addedText, counted, money, planTitle, refusalKey, termsText } from './format';
+import {
+  addedText,
+  counted,
+  money,
+  numberText,
+  planTitle,
+  refusalKey,
+  storageText,
+  termsText
+} from './format';
+import { isCodeRefusal, OrderCode, type OrderCodeHandle, type OrderGift } from './OrderCode';
 import type { BillingOrder } from './route';
 import { Tween } from './Tween';
 
@@ -65,7 +76,7 @@ export function OrderScreen({
   client: BillingClient;
   onBack: () => void;
   onInvoice: (invoice: BillingInvoice) => void;
-  /** Something about the account changed: a code was taken, a price moved. */
+  /** Something about the account changed: a code turned a plan on, a price moved. */
   onChanged: () => void;
 }) {
   const { t, language } = useI18n();
@@ -79,7 +90,8 @@ export function OrderScreen({
   const [bonus, setBonus] = useState(false);
   const [busy, setBusy] = useState(false);
   const pressing = useRef(false);
-  const applyCode = useRef<() => Promise<PromoOutcome>>(null);
+  const [gift, setGift] = useState<OrderGift | null>(null);
+  const codeField = useRef<OrderCodeHandle>(null);
   /** One id for one order: a press repeated after a lost answer is the same press. */
   const request = useRef<{ key: string; id: string } | null>(null);
   const orderKey = JSON.stringify([space, order]);
@@ -192,23 +204,53 @@ export function OrderScreen({
   const current = space
     ? (overview.spaces.find(item => item.id === space)?.subscription ?? null)
     : overview.waiting;
-  const first = overview.spaces.every(item => !item.subscription) && !overview.waiting;
+  // A code counts with the first payment: nobody who has paid is asked for one.
+  const paid = [overview.waiting, ...overview.spaces.map(item => item.subscription)].some(
+    item => item?.source === 'billing'
+  );
+  const plan = order.kind === 'plan' ? billingPlan(overview.catalog, order.planCode) : null;
+  const cells =
+    order.kind === 'plan'
+      ? (plan?.cells ?? 0) * order.buyers + overview.catalog.helper.cells * order.helpers
+      : 0;
+  // A friend's code brings the payer one more person's cells: twice as many when they are alone.
+  const boost = gift?.source === 'personal' && gift.bonusDays > 0 ? (plan?.cells ?? 0) : 0;
+  const giftDays = counted(language, 'day', gift?.bonusDays ?? 0);
+  const gives =
+    gift?.source === 'partner'
+      ? gift.cells > 0
+        ? `+${counted(language, 'cell', gift.cells)}`
+        : ''
+      : boost === 0
+        ? ''
+        : boost === cells
+          ? t('billingCodeDouble', { days: giftDays })
+          : t('billingCodeMore', { cells: counted(language, 'cell', boost), days: giftDays });
+  const stored = space ? overview.spaces.find(item => item.id === space)?.storage : true;
   const usd = (cents: number) => money(language, cents);
   const day = (value: string) => formatTariffDay(value, language);
 
+  /** What this order is and costs has changed. */
+  const askAgain = () => {
+    setAsking(n => n + 1);
+    onChanged();
+  };
   const pay = async () => {
     if (pressing.current || !fresh) return;
     pressing.current = true;
     setBusy(true);
     setRefused(null);
-    const key = JSON.stringify([orderKey, chosen, sold.seen, due]);
+    // The code goes with the payment, so a wrong one is read first; read, it stops nothing.
+    const referral = (await codeField.current?.take()) ?? null;
+    const leaving = referral !== false && (await send(referral));
+    pressing.current = false;
+    if (!leaving) setBusy(false);
+  };
+  /** Whether the person is on their way to the invoice. */
+  const send = async (referral: string | null): Promise<boolean> => {
+    const key = JSON.stringify([orderKey, chosen, sold.seen, due, referral]);
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
-    let leaving = false;
     try {
-      // A friend's code counts from the first payment only, so the one in the field goes before the
-      // money. A refusal is read first; a plan that came with it changes the price.
-      const applied = await applyCode.current?.();
-      if (applied === 'refused' || applied === 'plan') return;
       const reply = await client.create({
         requestId: request.current.id,
         space,
@@ -217,28 +259,25 @@ export function OrderScreen({
         seen: sold.seen,
         dueCents: due,
         method: chosen,
-        useBonus: taken > 0
+        useBonus: taken > 0,
+        referral
       });
       if (reply.ok) {
         request.current = null;
-        leaving = true;
         onInvoice(reply.invoice);
-      } else {
-        // Said again under the same id, a refusal would be asked again under it too: only a page
-        // that did not open goes on from the invoice that is already there.
-        if (reply.code !== 'PROVIDER_UNAVAILABLE') request.current = null;
-        setRefused(reply.code);
-        if (reply.code === 'PRICE_CHANGED') {
-          setAsking(n => n + 1);
-          onChanged();
-        }
+        return true;
       }
+      // Said again under the same id, a refusal would be asked again under it too: only a page
+      // that did not open goes on from the invoice that is already there.
+      if (reply.code !== 'PROVIDER_UNAVAILABLE') request.current = null;
+      if (referral && codeField.current && isCodeRefusal(reply.code))
+        return (await codeField.current.refuse(reply.code)) && (await send(null));
+      setRefused(reply.code);
+      if (reply.code === 'PRICE_CHANGED') askAgain();
     } catch {
       setRefused('UNKNOWN');
-    } finally {
-      pressing.current = false;
-      if (!leaving) setBusy(false);
     }
+    return false;
   };
 
   const what =
@@ -290,6 +329,34 @@ export function OrderScreen({
               <Row name={t('billingRunsUntil')}>{day(sold.endsOn)}</Row>
             )}
           </dl>
+          {order.kind === 'plan' && (
+            <dl className="billing-spec">
+              {stored && (
+                <div>
+                  <dt>{t('billingStorage')}</dt>
+                  <dd>{storageText(language, billingStorageTotal(overview.catalog, order))}</dd>
+                </div>
+              )}
+              <div className={boost > 0 ? 'is-gift' : undefined}>
+                <dt>{t('billingCellsPerDay')}</dt>
+                <dd>
+                  <Tween value={cells + boost} format={value => numberText(language, value)} />
+                </dd>
+              </div>
+            </dl>
+          )}
+          {order.kind === 'plan' && !paid && (
+            <OrderCode
+              key={code}
+              ref={codeField}
+              client={client}
+              gift={gift}
+              gives={gives}
+              disabled={busy}
+              onGift={setGift}
+              onPlan={askAgain}
+            />
+          )}
           {due > 0 && overview.methods.length > 0 && (
             <RadioGroup<BillingMethod>
               variant="cards"
@@ -312,19 +379,6 @@ export function OrderScreen({
               checked={bonus}
               onChange={setBonus}
               label={t('billingBonusUse', { sum: usd(account) })}
-            />
-          )}
-          {/* A friend's code counts from the first payment, so it is asked before it. */}
-          {first && (
-            <PromoCodeRow
-              key={code}
-              apply={applyCode}
-              defaultOpen
-              onPlanGranted={() => {
-                // The plan of the code changes what this order is and costs.
-                setAsking(n => n + 1);
-                onChanged();
-              }}
             />
           )}
         </Card>

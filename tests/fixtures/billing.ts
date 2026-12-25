@@ -137,6 +137,10 @@ export const billingInvoice = (rest: Partial<BillingInvoice> = {}): BillingInvoi
   ...rest
 });
 
+/** The two codes the server knows: a person's own one and a partner's. */
+export const FRIEND_CODE = 'K7MNP4QR';
+export const PARTNER_CODE = 'ШКОЛА';
+
 type Request = Parameters<BillingClient['create']>[0];
 export interface FakeBilling extends BillingClient {
   overviewNow: BillingOverview;
@@ -178,6 +182,12 @@ export function fakeBilling(overview: BillingOverview = billingOverview()): Fake
         bonusCents: overview.enabled ? overview.bonusCents : 0,
         seen: JSON.stringify([space, order, priceCents])
       };
+    },
+    checkCode: async code => {
+      const gift = { ok: true, code, bonusDays: 0, cells: 0 } as const;
+      if (code === FRIEND_CODE) return { ...gift, source: 'personal', bonusDays: 60 };
+      if (code === PARTNER_CODE) return { ...gift, source: 'partner', cells: 1000 };
+      return { ok: false, code: 'PROMO_NOT_FOUND' };
     },
     invoice: async id => {
       const invoice = fake.invoices.get(id);

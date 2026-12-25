@@ -98,7 +98,8 @@ describe('the route matrix', () => {
       '/design/nav',
       '/design/space-folder',
       '/design/update',
-      '/design/whats-new'
+      '/design/whats-new',
+      '/referral'
     ]);
   });
 });

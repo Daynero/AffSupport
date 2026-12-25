@@ -96,6 +96,12 @@ the patch away: apply 20270330100000 again after it.
 The creations it ended stay `canceled`: their batches were deleted and they had made nothing. Undone,
 a failed creation of a deleted batch is taken again every five minutes and keeps its video busy.
 
+## 20270329100000 — the credit of an upgrade counts the days a payment is for
+
+`supabase/rollback/20270329_credit_by_the_days_paid_for.sql` with `psql -v ON_ERROR_STOP=1` puts the older
+`private.billing_unused` back. It stores nothing, so nothing is lost; a purchase that is paid keeps what it took over. It
+goes before the rollback of 20270326, which refuses until then.
+
 ## 20270328110000 — content that comes back to a folder needs room
 
 Take the piece marked `20270328110000` out of the live body of `public.service_space_folder_upload(…)`
@@ -115,6 +121,18 @@ Run the body of `private.catalog_reinsert_targets(uuid, uuid)` from 202702141000
 `drop function if exists private.catalog_creation_abandoned(uuid);`. No row changed. Undone, «Swap
 video» and «Replace inserts» stay unavailable for the video of a creation given up after its videos
 were made.
+
+## 20270326100000, 110000, 120000, 130000 — money out of the referral program (099)
+
+Behind `referral_settings.cash_open`, off by default: `update public.referral_settings set cash_open = false;` stops
+the program and needs no rollback. To take the four away while nobody has used them, the web and the edge first, then
+`supabase/rollback/20270326_referral_cash.sql` with `psql -v ON_ERROR_STOP=1`, as the role that applied them. It is one
+transaction with the older bodies of every function they replaced, and it removes their rows in
+`supabase_migrations.schema_migrations`.
+It refuses, and changes nothing, while there is a partner (so while there is a public code), a school's code, an unpaid invoice with somebody's code, an open payout request or one with a
+transfer hash: those are money and promises. The monthly parts of a year become one accrual again; the days written down with a payment go; cells that burnt
+stay burnt; the list of names once taken (`private.code_names`) and the two analytics views go. It goes before `supabase/rollback/20270225_billing.sql`, which does not know these tables.
+`tests/referral-cash-rollback.test.ts` applies, rolls back and compares.
 
 ## 20270324100000 — a catalog's copy is its own file
 

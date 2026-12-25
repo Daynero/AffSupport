@@ -58,6 +58,10 @@ export async function startPayment(
   if (typeof body.seen !== 'string' || !/^[a-f0-9]{32}$/.test(body.seen))
     throw new BillingInputError();
 
+  const referral = body.referral ?? null;
+  if (referral !== null && (typeof referral !== 'string' || !/^[\p{L}\d ]{4,40}$/u.test(referral)))
+    throw new BillingInputError();
+
   const created = record(
     await deps.rpc('service_billing_create', {
       p_user: userId,
@@ -74,7 +78,8 @@ export async function startPayment(
       p_use_bonus: body.useBonus === true,
       p_method: choice(body.method, METHODS),
       p_seen: body.seen,
-      p_expected_due: due
+      p_expected_due: due,
+      p_referral: referral
     })
   );
   if (created?.ok !== true) {

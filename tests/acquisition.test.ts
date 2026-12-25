@@ -44,11 +44,37 @@ describe('parseAcquisitionMarks', () => {
     expect(parseAcquisitionMarks('?src=%3Cx%3E&ref=ok').mark).toEqual({ kind: 'ref', value: 'ok' });
   });
 
-  it('reads a friend’s code only in the shape the server issues', async () => {
+  it('reads a code of ?ref= whatever its case and spaces, and leaves a Latin label as it is', async () => {
     const { parseAcquisitionMarks } = await open('');
     expect(parseAcquisitionMarks('?ref=k7m2pq9x').ref).toBe('K7M2PQ9X');
-    expect(parseAcquisitionMarks('?ref=anna').ref).toBeNull();
-    expect(parseAcquisitionMarks('?ref=anna').mark).toEqual({ kind: 'ref', value: 'anna' });
+    expect(parseAcquisitionMarks('?ref=k7m2%20pq9x').ref).toBe('K7M2PQ9X');
+    expect(parseAcquisitionMarks('?ref=anna')).toMatchObject({
+      ref: 'ANNA',
+      mark: { kind: 'ref', value: 'anna' }
+    });
+    // Too short, too long, or not a code at all: a label may still be one.
+    expect(parseAcquisitionMarks('?ref=ann').ref).toBeNull();
+    expect(parseAcquisitionMarks(`?ref=${'a'.repeat(25)}`).ref).toBeNull();
+    expect(parseAcquisitionMarks('?ref=chat_ua')).toMatchObject({
+      ref: null,
+      mark: { kind: 'ref', value: 'chat_ua' }
+    });
+  });
+
+  it('keeps a Ukrainian code for the order and tells the server only that a partner brought them', async () => {
+    const { parseAcquisitionMarks } = await open('');
+    const word = encodeURIComponent('школа ґanok7');
+    expect(parseAcquisitionMarks(`?ref=${word}`)).toEqual({
+      ref: 'ШКОЛАҐANOK7',
+      mark: { kind: 'ref', value: 'partner' },
+      code: null
+    });
+    // Letters no code has: neither a code nor a label.
+    expect(parseAcquisitionMarks(`?ref=${encodeURIComponent('объезд')}`)).toEqual({
+      ref: null,
+      mark: null,
+      code: null
+    });
   });
 
   it('ignores every other parameter', async () => {
@@ -83,6 +109,15 @@ describe('the address is read once, at import', () => {
     expect(mod.acquisitionToSend()).toBeNull();
     const later = await open('?ref=other');
     expect(later.acquisitionToSend()).toBeNull();
+  });
+
+  it('holds a Ukrainian code of a link until the order, apart from what is sent', async () => {
+    const mod = await open(`?ref=${encodeURIComponent('Школа')}`);
+    expect(mod.pendingReferralCode()).toBe('ШКОЛА');
+    expect(mod.pendingPromoCode()).toBeNull();
+    expect(mod.acquisitionToSend()).toEqual({ kind: 'ref', value: 'partner' });
+    mod.clearPendingReferralCode();
+    expect(mod.pendingReferralCode()).toBeNull();
   });
 
   it('forgets a code once it has been activated', async () => {

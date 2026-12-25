@@ -100,7 +100,7 @@ describe('user menu', () => {
     expect(screen.queryByText('Donate to development')).toBeNull();
   });
 
-  it('offers «Bring a friend» with its share and opens the rules window (093)', async () => {
+  it('offers «Bring a friend» with its share and leads to the referral page', () => {
     render(<UserMenu />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
@@ -108,9 +108,7 @@ describe('user menu', () => {
     expect(item.textContent).toContain('15%');
     fireEvent.click(item);
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.querySelectorAll('.referral-rules li')).toHaveLength(6);
-    expect(dialog.textContent).toContain('15%');
+    expect(location.pathname).toBe('/referral');
   });
 
   it('has no «Bring a friend» row while the referral program is switched off', () => {

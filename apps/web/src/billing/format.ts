@@ -93,7 +93,14 @@ const REFUSALS: Partial<Record<BillingRefusal, TranslationKey>> = {
   PROVIDER_UNAVAILABLE: 'billingRefusedProvider',
   TOO_MANY_INVOICES: 'billingRefusedTooMany',
   PRICE_CHANGED: 'billingRefusedPrice',
-  BONUS_TOO_SMALL: 'billingRefusedBonus'
+  BONUS_TOO_SMALL: 'billingRefusedBonus',
+  PROMO_NOT_FOUND: 'promoCodeNotFound',
+  // Paying now would leave the code out for good, so it says more than the field of the showcase.
+  PROMO_RATE_LIMITED: 'billingCodeLater',
+  REFERRAL_SELF: 'referralSelf',
+  REFERRAL_MUTUAL: 'referralMutual',
+  REFERRAL_ALREADY_BOUND: 'referralAlreadyBound',
+  REFERRAL_NOT_FIRST: 'referralNotFirst'
 };
 export const refusalKey = (code: BillingRefusal): TranslationKey =>
   REFUSALS[code] ?? 'billingRefusedOther';

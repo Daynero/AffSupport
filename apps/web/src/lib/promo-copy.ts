@@ -25,6 +25,7 @@ export const PROMO_FAILURE_COPY: Record<PromoErrorCode | 'FAILED', TranslationKe
   get REFERRAL_MUTUAL(): TranslationKey {
     return referralUiEnabled() ? 'referralMutual' : 'codeNotApplicable';
   },
+  CODE_AT_PAYMENT: 'promoCodeAtPayment',
   FAILED: 'promoCodeFailed'
 };
 
@@ -41,5 +42,6 @@ export const PROMO_FAILURE_REASON: Record<PromoErrorCode | 'FAILED', string> = {
   REFERRAL_SELF: 'referral-self',
   REFERRAL_ALREADY_BOUND: 'referral-bound',
   REFERRAL_MUTUAL: 'referral-mutual',
+  CODE_AT_PAYMENT: 'at-payment',
   FAILED: 'failed'
 };

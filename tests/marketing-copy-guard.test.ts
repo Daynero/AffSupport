@@ -176,6 +176,8 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'catalogVideoR2ErrorQuota',
   'errorDiskFull',
   'insertsErrorDiskFull',
+  'referralCopyFree',
+  'referralFreeUntil',
   'spaceStorageErrorQuota',
   'spaceStorageFree',
   'spaceStorageFreeUp',
