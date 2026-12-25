@@ -11,6 +11,7 @@ import {
   MEDIA_ACTION_LIFECYCLE,
   STITCH_LIFECYCLE,
   TRANSCRIPTION_LIFECYCLE,
+  type AgentEntitlementStatus,
   type AnyLifecycle,
   type LandingEvent,
   type ImageEmbeddingSettings,
@@ -143,11 +144,12 @@ export interface ToolModulesDeps {
     events: EventChannel<TeamOperationEvent>;
   };
   /**
-   * Whether the account may start an entitled Finder action (compression, transcription);
-   * true when entitlement is not enforced. Asked where Finder work starts, never on the feed.
+   * Whether the account may start an entitled Finder action (compression, transcription), and
+   * why not; entitled when entitlement is not enforced. Asked where Finder work starts, never
+   * on the feed.
    * Absent, nothing is gated — as for a host without entitlement.
    */
-  finderWorkEntitled?: () => boolean;
+  finderWorkEntitlement?: () => AgentEntitlementStatus;
 }
 
 /**
@@ -221,7 +223,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
         registerNativeActivityRoutes(app, {
           activity: nativeActivity,
           acceptingNewTasks: ctx.acceptingNewTasks,
-          entitled: deps.finderWorkEntitled
+          entitlement: deps.finderWorkEntitlement
         });
       },
       busy: () => mediaActions.workActive() || nativeActivity.busy(),

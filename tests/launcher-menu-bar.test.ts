@@ -343,9 +343,9 @@ describe('menu-bar widget panel', () => {
   });
 });
 
-describe('Finder action refused for lack of a subscription', () => {
+describe('Finder action refused until the person signs in', () => {
   it('tells 403 ENTITLEMENT_REQUIRED apart from every other refusal', () => {
-    const check = between(launcher, 'private func isEntitlementRequired', '\n}\n');
+    const check = between(launcher, 'private func entitlementRefusal', '\n}\n');
     expect(check).toContain('status == 403');
     expect(check).toContain('refusal.error == "ENTITLEMENT_REQUIRED"');
     const send = between(
@@ -354,33 +354,36 @@ describe('Finder action refused for lack of a subscription', () => {
       'private func sendLegacyImageConversion'
     );
     expect(send).toContain(
-      'requestError == nil && isEntitlementRequired(status: status, body: data)'
+      'requestError == nil ? entitlementRefusal(status: status, body: data) : nil'
     );
     // Handled before the widget would show and before the generic failure.
-    const branch = between(send, 'if entitlementRequired {', 'return\n');
-    expect(branch).toContain('self.showSubscriptionRequired()');
+    const branch = between(send, 'if let signInNeeded {', 'return\n');
+    expect(branch).toContain('self.showSignInNeeded(reason: signInNeeded.reason)');
     expect(branch).not.toContain('widget.show');
-    expect(send.indexOf('if entitlementRequired {')).toBeLessThan(
+    expect(send.indexOf('if let signInNeeded {')).toBeLessThan(
       send.indexOf('self.widget.show(fromIcon: false)')
     );
-    expect(send.indexOf('if entitlementRequired {')).toBeLessThan(
+    expect(send.indexOf('if let signInNeeded {')).toBeLessThan(
       send.indexOf('finderRejectionMessage(')
     );
   });
 
   it('says one short sentence in Ukrainian or English and opens Soty like «Open Soty»', () => {
-    const message = between(launcher, 'private func subscriptionRequiredMessage', '\n}\n');
+    const message = between(launcher, 'private func signInMessage', '\n}\n');
     expect(message).toContain('Locale.preferredLanguages');
     expect(message).toContain('hasPrefix("uk")');
-    expect(message).toContain(
-      '"Soty не підтвердив ваш акаунт. Відкрийте Soty у браузері й увійдіть."'
-    );
-    expect(message).toContain(
-      '"Soty could not confirm your account. Open Soty in the browser and sign in."'
-    );
+    // Only a proven «nobody is signed in» says to sign in; a person who is signed in, or an
+    // Agent too old to give the reason, is asked to confirm it. A subscription never comes up.
+    const missing = between(message, 'if reason == "missing" {', '\n  }\n');
+    expect(missing).toContain('"Увійдіть у Soty, це безкоштовно"');
+    expect(missing).toContain('"Sign in to Soty, it’s free"');
+    const confirm = message.slice(message.indexOf(missing) + missing.length);
+    expect(confirm).toContain('"Відкрийте Soty, щоб підтвердити вхід, і спробуйте ще раз"');
+    expect(confirm).toContain('"Open Soty to confirm your sign-in, then try again"');
+    expect(launcher).not.toMatch(/Потрібна підписка|subscription required/iu);
     const show = between(
       launcher,
-      'private func showSubscriptionRequired()',
+      'private func showSignInNeeded(reason: String?)',
       '@objc private func showFinderFailureDetails'
     );
     // The launcher's notice: the red dot and the menu item, here worded as the sentence itself.

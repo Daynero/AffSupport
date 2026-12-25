@@ -279,26 +279,37 @@ private func finderRejectionMessage(kind: String, status: Int?) -> String {
   }
 }
 
-/// `POST /native/actions` refuses transcription and compression for an account without a
-/// subscription with 403 `{error:"ENTITLEMENT_REQUIRED"}` (CONTRACT). That is not a fault
-/// of Soty and has its own answer, so it is told apart from every other refusal.
+/// `POST /native/actions` refuses transcription and compression with 403
+/// `{error:"ENTITLEMENT_REQUIRED", reason}` when the Agent holds no valid proof of the
+/// account. No subscription is involved: every active account gets that proof by signing in.
+/// `missing` — nobody is signed in here; `expired` — somebody is, but Soty has not been
+/// opened online for so long that the proof ran out.
 private struct NativeActionRefusal: Decodable {
   let error: String?
+  let reason: String?
 }
 
-private func isEntitlementRequired(status: Int?, body: Data?) -> Bool {
+private func entitlementRefusal(status: Int?, body: Data?) -> NativeActionRefusal? {
   guard status == 403, let body,
-    let refusal = try? JSONDecoder().decode(NativeActionRefusal.self, from: body)
-  else { return false }
-  return refusal.error == "ENTITLEMENT_REQUIRED"
+    let refusal = try? JSONDecoder().decode(NativeActionRefusal.self, from: body),
+    refusal.error == "ENTITLEMENT_REQUIRED"
+  else { return nil }
+  return refusal
 }
 
 /// The one sentence for that refusal, in the person's language: the launcher's other
 /// messages are English, but this one is read by someone who may not sign in in English.
-private func subscriptionRequiredMessage(preferredLanguages: [String] = Locale.preferredLanguages) -> String {
-  preferredLanguages.first?.lowercased().hasPrefix("uk") == true
-    ? "Soty не підтвердив ваш акаунт. Відкрийте Soty у браузері й увійдіть."
-    : "Soty could not confirm your account. Open Soty in the browser and sign in."
+/// Only `missing` proves that nobody is signed in; anything else asks to confirm the sign-in.
+private func signInMessage(
+  reason: String?, preferredLanguages: [String] = Locale.preferredLanguages
+) -> String {
+  let ukrainian = preferredLanguages.first?.lowercased().hasPrefix("uk") == true
+  if reason == "missing" {
+    return ukrainian ? "Увійдіть у Soty, це безкоштовно" : "Sign in to Soty, it’s free"
+  }
+  return ukrainian
+    ? "Відкрийте Soty, щоб підтвердити вхід, і спробуйте ще раз"
+    : "Open Soty to confirm your sign-in, then try again"
 }
 
 /// The hint about the Finder menu is shown only when macOS says the extension is turned
@@ -319,7 +330,7 @@ private func finderOfferBuildIdentifier(info: [String: Any]) -> String {
   return "\(version)+\(build)"
 }
 
-/// The hint's words, in the person's language, like `subscriptionRequiredMessage`.
+/// The hint's words, in the person's language, like `signInMessage`.
 private func finderExtensionHint(
   preferredLanguages: [String] = Locale.preferredLanguages
 ) -> (message: String, open: String, later: String) {
@@ -538,7 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// alert say it instead of «Finder action failed».
   private var lastFinderFailureHeadline: String?
   /// Several actions refused at once must open Soty's window once, not once each.
-  private var lastSubscriptionPromptAt: Date?
+  private var lastSignInPromptAt: Date?
   private var statusIcon: ObidokStatusIcon?
   private var statusMenu: NSMenu?
   private lazy var widget: SotyWidgetController = {
@@ -1682,15 +1693,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         requestError == nil && status == 202
         ? data.flatMap { try? JSONDecoder().decode(FinderActionAccepted.self, from: $0) }
         : nil
-      let entitlementRequired = requestError == nil && isEntitlementRequired(status: status, body: data)
+      let signInNeeded = requestError == nil ? entitlementRefusal(status: status, body: data) : nil
       DispatchQueue.main.async {
         guard let self else { return }
-        if entitlementRequired {
+        if let signInNeeded {
           // Nothing was started, so the widget stays closed; Soty's window is where the
-          // person signs in or subscribes.
+          // person signs in.
           launcherLogger.notice(
-            "Finder action needs a subscription: kind=\(action.kind, privacy: .public)")
-          self.showSubscriptionRequired()
+            "Finder action needs a sign-in: kind=\(action.kind, privacy: .public), reason=\(signInNeeded.reason ?? "-", privacy: .public)"
+          )
+          self.showSignInNeeded(reason: signInNeeded.reason)
           return
         }
         if let accepted, !accepted.items.isEmpty {
@@ -2055,12 +2067,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// 403 ENTITLEMENT_REQUIRED: one short sentence where Finder failures are told, and
   /// Soty's own window, the way «Open Soty» opens it, so the person can sign in.
-  private func showSubscriptionRequired() {
-    let message = subscriptionRequiredMessage()
+  private func showSignInNeeded(reason: String?) {
+    let message = signInMessage(reason: reason)
     showFinderActionFailure(message, headline: message)
     let now = Date()
-    if let last = lastSubscriptionPromptAt, now.timeIntervalSince(last) < 10 { return }
-    lastSubscriptionPromptAt = now
+    if let last = lastSignInPromptAt, now.timeIntervalSince(last) < 10 { return }
+    lastSignInPromptAt = now
     openInterface()
   }
 

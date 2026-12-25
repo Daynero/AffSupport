@@ -8,6 +8,13 @@ final class SotyWidgetPanel: NSPanel {
   override var canBecomeMain: Bool { false }
 }
 
+/// After a Finder action the panel shows without taking the keyboard, and AppKit spends the
+/// first click on a window that is not key on making it key: the page never saw it, so the
+/// close button worked only from the second click. Every click on the card is meant for it.
+final class SotyWidgetWebView: WKWebView {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// The floating progress widget under the menu-bar icon.
 ///
 /// The page is the Agent's own `/local/widget`, reached through `/local?to=` like the
@@ -158,7 +165,8 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
     let proxy = SotyWidgetMessageProxy()
     proxy.owner = self
     configuration.userContentController.add(proxy, name: "soty")
-    let webView = WKWebView(frame: NSRect(origin: .zero, size: contentSize), configuration: configuration)
+    let webView = SotyWidgetWebView(
+      frame: NSRect(origin: .zero, size: contentSize), configuration: configuration)
     webView.navigationDelegate = self
     webView.uiDelegate = self
     webView.allowsMagnification = false
