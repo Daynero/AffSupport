@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   boxAt,
+  sizeReaches,
   hasSize,
   linkHref,
   linkTarget,
@@ -260,8 +261,8 @@ export function Preview({
   const readOwn = (id: string) => {
     const kept = own.current;
     if ((kept?.id === id && kept.box.v === natural) || boxAt(boxes[id] ?? [], natural)) return;
-    // Changed already: what is seen is not the original.
-    if (state.media[id]?.scale !== undefined) return;
+    // Changed already, and here too: what is seen is not the original.
+    if (state.media[id]?.scale !== undefined && sizeReaches(boxes[id] ?? [], natural)) return;
     const rect = preview.rects.find(one => one.id === id && one.visible && hasSize(one));
     if (rect)
       own.current = { id, box: { v: natural, w: rect.w, h: rect.h, x: rect.x + rect.w / 2 } };
@@ -369,14 +370,17 @@ export function Preview({
                       pick: one => setPicking({ ...one }),
                       live: (one, next) => {
                         readOwn(one.id);
-                        const box = own.current?.id === one.id ? own.current.box : null;
+                        const box =
+                          own.current?.id === one.id && own.current.box.v === natural
+                            ? own.current.box
+                            : null;
                         setTrial({ id: one.id, scale: next, box });
                       },
                       scale: (one, next, run) => {
                         readOwn(one.id);
                         const known = own.current;
                         own.current = null;
-                        if (known?.id === one.id && !boxes[one.id]?.some(hasSize))
+                        if (known?.id === one.id && !boxAt(boxes[one.id] ?? [], known.box.v))
                           onBox(one.id, known.box);
                         actions.scale(one, next, run);
                       }

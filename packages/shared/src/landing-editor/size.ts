@@ -111,14 +111,29 @@ export function scaleLimit(box: LandingBox): number {
 /** Where one kind of screen ends and the next begins: a phone, a tablet, a computer. */
 const KINDS = [600, 1024] as const;
 
-/** The screens of the same kind as one `v` wide. */
-function alike(v: number): string {
-  const from = [...KINDS].reverse().find(edge => v >= edge);
-  const to = KINDS.find(edge => v < edge);
-  return [from && `(min-width:${from}px)`, to && `(max-width:${to - 0.02}px)`]
-    .filter(Boolean)
-    .join(' and ');
+/** The screens a size is written for: from the kind of the narrowest known to that of the widest. */
+function reach(boxes: readonly { v: number }[]): { from: number; to: number } {
+  const widths = boxes.map(({ v }) => v);
+  return {
+    from: [...KINDS].reverse().find(edge => Math.min(...widths) >= edge) ?? 0,
+    to: KINDS.find(edge => Math.max(...widths) < edge) ?? Infinity
+  };
 }
+
+/** Whether a changed size is written for a screen `v` wide; where not, the original is seen. */
+export function sizeReaches(boxes: readonly LandingBox[], v: number): boolean {
+  const known = boxes.filter(hasSize);
+  const { from, to } = reach(known);
+  return known.length > 0 && v >= from && v < to;
+}
+
+const onScreens = (from: number, to: number, text: string) => {
+  const parts = [
+    ...(from ? [`(min-width:${from}px)`] : []),
+    ...(to < Infinity ? [`(max-width:${to - 0.02}px)`] : [])
+  ];
+  return parts.length ? `@media ${parts.join(' and ')}{${text}}` : text;
+};
 
 const round = (value: number) => Number(value.toFixed(3));
 
@@ -136,8 +151,8 @@ function between(a: number, b: number, from: number, to: number): string {
  * original" has no CSS of its own (a picture can be `auto`, `50%` or `320px` wide, and each screen
  * its own), so the original box is measured at a few widths and the size runs evenly between them.
  *
- * Known on one screen only, it is written for screens of that kind: what the picture is on the others
- * nobody knows, and there it stays as the landing has it.
+ * It is written only for the kinds of screens it is known on and those between them: what the picture
+ * is on the others nobody knows, and there it stays as the landing has it.
  *
  * `replaced`: another file stands there, and its height comes from its own proportions.
  */
@@ -182,12 +197,13 @@ export function scaleCss(
     return `${strong}{${text}}`;
   };
   const first = sized[0]!;
-  if (sized.length === 1) return `@media ${alike(first.v)}{${rule(first, first)}}`;
+  const { from, to } = reach(sized);
+  if (sized.length === 1) return onScreens(from, to, rule(first, first));
   let css = '';
   for (let index = 0; index < sized.length - 1; index += 1) {
     const [a, b] = [sized[index]!, sized[index + 1]!];
     const text = rule(a, b);
-    css += index === 0 ? text : `@media (min-width:${a.v}px){${text}}`;
+    css += onScreens(index === 0 ? from : a.v, to, text);
   }
   return css;
 }

@@ -27,6 +27,7 @@ import {
   resetMedia,
   sameTemplateShape,
   scaleCss,
+  sizeReaches,
   scaledBox,
   scaleLimit,
   boxAt,
@@ -355,6 +356,15 @@ describe('size', () => {
     const css = scaleCss('.a', 50, [{ v: 1440, w: 800, h: 400, x: 720 }]);
     // On a phone it may be as wide as the screen: 50 % of this one says nothing about that one.
     expect(css.startsWith('@media (min-width:1024px){')).toBe(true);
+    // Known on a tablet and a computer, it says nothing about a phone either.
+    const wide = [834, 1440].map(v => ({ v, w: v / 2, h: 200, x: v / 2 }));
+    expect(scaleCss('.a', 50, wide).startsWith('@media (min-width:600px){')).toBe(true);
+    expect([390, 834, 1200, 1920].map(v => sizeReaches(wide, v))).toEqual([
+      false,
+      true,
+      true,
+      true
+    ]);
     const on = (v: number) => scaleCss('.a', 50, [{ v, w: 300, h: 150, x: 150 }]);
     expect(on(390).startsWith('@media (max-width:599.98px){')).toBe(true);
     expect(on(834).startsWith('@media (min-width:600px) and (max-width:1023.98px){')).toBe(true);

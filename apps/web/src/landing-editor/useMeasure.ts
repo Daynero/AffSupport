@@ -7,6 +7,7 @@ import {
   type LandingMedia,
   type LandingProjectView
 } from '@video-compressor/shared';
+import { DEVICE_WIDTH } from './Preview';
 
 /** The page draws itself first; its unseen twin waits for that. */
 const AFTER_MS = 600;
@@ -14,6 +15,9 @@ const AFTER_MS = 600;
 const TRIES = 3;
 /** An export waits for the sizes no longer than this. */
 const WAIT_MS = 90_000;
+
+/** One of these may be what the stage itself told; the twin measures more widths. */
+const STAGE: ReadonlySet<number> = new Set(Object.values(DEVICE_WIDTH));
 
 type Boxes = Record<string, LandingBox[]>;
 
@@ -41,13 +45,13 @@ export function useMeasure(
   const turn = useRef(0);
   const live = useRef(true);
 
-  /** One box is what the stage itself told: the twin knows more. */
   const unknown = useCallback(
     (id: string, enough: (box: LandingBox) => boolean = hasSize) =>
-      !answered.current.has(id) && (known.current[id]?.filter(enough).length ?? 0) < 2,
+      !answered.current.has(id) &&
+      !known.current[id]?.some(box => enough(box) && !STAGE.has(box.v)),
     []
   );
-  /** Pictures with a size of the person's that is known on one screen only. */
+  /** Pictures with a size of the person's that is known only where the stage showed them. */
   const guessed = useCallback(() => {
     const { media } = current();
     return view.media.filter(
@@ -110,8 +114,8 @@ export function useMeasure(
     [add, unknown, view.media]
   );
 
-  /** Waits until every changed picture is measured; how many could not be. */
-  const settle = useCallback(async (): Promise<number> => {
+  /** Waits until every changed picture is measured; how many could not be, null once it is left. */
+  const settle = useCallback(async (): Promise<number | null> => {
     const until = Date.now() + WAIT_MS;
     const asked = new Set<string>();
     while (live.current && Date.now() < until) {
@@ -130,7 +134,7 @@ export function useMeasure(
       }
       await done;
     }
-    return guessed().length;
+    return live.current ? guessed().length : null;
   }, [add, guessed]);
 
   useEffect(() => {

@@ -92,7 +92,13 @@ import {
   type UiColor
 } from '../components/ui/index';
 import { UserAvatar } from '../components/UserAvatar';
-import { useI18n, type Language, type TranslationKey } from '../i18n';
+import {
+  sayLanguageFailed,
+  useI18n,
+  whenLoaded,
+  type Language,
+  type TranslationKey
+} from '../i18n';
 import { configuredEnvironment } from '../lib/config';
 import type { Profile } from '../lib/database.types';
 import { internalLink, navigateTo, usePageEntrance } from '../lib/navigation';
@@ -282,6 +288,8 @@ function ProfileSection({ profile, provider }: { profile: Profile; provider: str
   const [language, setFormLanguage] = useState<Language>(profile.language ?? shownLanguage);
   const [marketing, setMarketing] = useState(profile.marketing_consent ?? false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
+  /** The last choice: an earlier one whose words arrive later changes nothing. */
+  const chosen = useRef(language);
   const profileRef = useRef(profile);
   profileRef.current = profile;
   // The name last handed to a write. The profile in context catches up a moment
@@ -402,8 +410,21 @@ function ProfileSection({ profile, provider }: { profile: Profile; provider: str
           value={language}
           onChange={next => {
             setFormLanguage(next);
-            setLanguage(next);
-            send({ language: next });
+            chosen.current = next;
+            // Stored only once the page can speak it: the two must not part.
+            whenLoaded(
+              next,
+              () => {
+                if (chosen.current !== next) return;
+                setLanguage(next);
+                send({ language: next });
+              },
+              () => {
+                if (chosen.current !== next) return;
+                setFormLanguage(shownLanguage);
+                sayLanguageFailed();
+              }
+            );
           }}
           options={[
             { value: 'en', label: 'EN', title: 'English' },

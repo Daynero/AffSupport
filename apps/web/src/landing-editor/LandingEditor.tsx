@@ -21,6 +21,7 @@ import {
   changeMediaAt,
   editBlock,
   findMatches,
+  hasSize,
   landingChanged,
   linkTarget,
   onPage,
@@ -610,7 +611,7 @@ export function LandingEditor({
                 onDropRefused={() => say(t('landingEditorMediaType'))}
                 onOpenLink={openLink}
                 onAddress={setAddress}
-                onBox={(id, box) => addBoxes({ [id]: [box] })}
+                onBox={(id, box) => addBoxes({ [id]: [...(boxes[id] ?? []).filter(hasSize), box] })}
                 actions={{
                   download: item =>
                     void downloadMedia(view.id, item.id, current().media[item.id]?.file).catch(

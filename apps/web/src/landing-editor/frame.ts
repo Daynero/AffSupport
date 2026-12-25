@@ -1,6 +1,5 @@
 import {
   blockPieces,
-  hasSize,
   LANDING_BRIDGE_VERSION,
   readFrameMessage,
   scaleCss,
@@ -131,7 +130,7 @@ export class FrameDiff {
       css += sizeOf(
         trial.id,
         trial.scale,
-        boxes[trial.id]?.some(hasSize) ? boxes[trial.id]! : trial.box ? [trial.box] : [],
+        [...(boxes[trial.id] ?? []), ...(trial.box ? [trial.box] : [])],
         Boolean(state.media[trial.id]?.file)
       );
     for (const id of this.media.keys()) if (!replaced.has(id)) media[id] = null;

@@ -262,7 +262,11 @@ export const LANGUAGE_FAILED_EVENT = 'soty-language-failed';
 export const sayLanguageFailed = () => window.dispatchEvent(new Event(LANGUAGE_FAILED_EVENT));
 
 /** Runs `apply` once `language` is here: at once when it already is, so a switch between two loaded languages stays synchronous. */
-function whenLoaded(language: Language, apply: () => void, failed: () => void = () => undefined) {
+export function whenLoaded(
+  language: Language,
+  apply: () => void,
+  failed: () => void = () => undefined
+) {
   if (isLanguageLoaded(language)) apply();
   else void loadLanguage(language).then(apply, failed);
 }

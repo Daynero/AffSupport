@@ -806,7 +806,7 @@ describe('pictures', () => {
   const exportEarly = async () => {
     mocks.startExport.mockResolvedValue({ running: false, items: [], folder: null });
     const own = analysed();
-    const { load, say } = open(own, vi.fn(), { ...projectView(own), boxes: {} });
+    const { load, say, unmount } = open(own, vi.fn(), { ...projectView(own), boxes: {} });
     await load();
     fireEvent.keyDown(slider(), { key: 'PageDown' });
     drawn(say, 600);
@@ -815,6 +815,7 @@ describe('pictures', () => {
     fireEvent.click(
       within(dialog).getByRole('button', { name: `${word('landingEditorExport')} 1` })
     );
+    return unmount;
   };
 
   it('exports a size only after the picture is measured on every screen', async () => {
@@ -836,6 +837,31 @@ describe('pictures', () => {
       screen.queryByText(translate('en', 'landingEditorNotMeasured', { count: 1 }))
     ).toBeNull();
   }, 30_000);
+
+  it('exports nothing once the editor is left while the export waits', async () => {
+    const leave = await exportEarly();
+    await twin();
+    leave();
+    await act(async () => void (await new Promise(resolve => setTimeout(resolve, 50))));
+    expect(mocks.startExport).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('moves a picture on a phone though its size is known on a computer only', () => {
+    const own = { ...analysed(), media: { m1: { scale: 50 } } };
+    const content = {
+      state: own,
+      blocks,
+      boxes: { m1: [{ v: 1440, w: 800, h: 400, x: 720 }] },
+      files: {},
+      language: 'uk',
+      query: '',
+      previewUrl: 'http://127.0.0.1:4999/secret/'
+    };
+    const box = { v: 390, w: 300, h: 150, x: 195 };
+    const css = new FrameDiff().next(content, { id: 'm1', scale: 50, box })!.css;
+    expect(css.startsWith('@media')).toBe(false);
+    expect(css).not.toBe(new FrameDiff().next(content)!.css);
+  });
 
   it('says so when a picture could not be measured, and exports all the same', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

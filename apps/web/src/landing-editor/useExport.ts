@@ -24,8 +24,8 @@ export function useExport({
   project: string;
   flow: string;
   flush: () => Promise<boolean>;
-  /** Waits for the sizes being measured; how many pictures could not be. */
-  settleSizes: () => Promise<number>;
+  /** Waits for the sizes being measured; how many pictures could not be, null once the editor is left. */
+  settleSizes: () => Promise<number | null>;
   current: () => LandingEditState;
   onFailure: (error: unknown) => void;
   /** So many pictures went out with a size known on one screen only. */
