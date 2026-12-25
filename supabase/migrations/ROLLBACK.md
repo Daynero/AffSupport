@@ -1,27 +1,27 @@
 # Rollback notes
 
-## 20270328120000 — a catalog that will not fit is told before it starts
+## 20270331120000 — a catalog that will not fit is told before it starts
 
-`supabase/rollback/20270328120000_team_pool_catalog_room.sql` with `psql -v ON_ERROR_STOP=1`, as the role
-that applied the migration, and before `20270328110000`. One transaction: it puts
+`supabase/rollback/20270331120000_team_pool_catalog_room.sql` with `psql -v ON_ERROR_STOP=1`, as the role
+that applied the migration, and before `20270331110000`. One transaction: it puts
 `service_admit_quick_catalogs` back word for word, drops the trigger on `catalog_generation_intents`, five
 functions and the view `analytics_team_pools`, and refuses while a function that stays names one of them.
 Nothing written is lost. The edge may stay ahead: it only passes on numbers a refusal may carry.
 
-## 20270328110000 — who runs the team's pool
+## 20270331110000 — who runs the team's pool
 
 The web and the `team-invitations` function go back first: they call what this one brought. Then
-`supabase/rollback/20270328110000_team_pool_manage.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
-applied the migration, and before `20270328100000`. One transaction: it puts the four functions edited in
+`supabase/rollback/20270331110000_team_pool_manage.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
+applied the migration, and before `20270331100000`. One transaction: it puts the four functions edited in
 place back word for word (`get_space_storage_summary`, `get_catalog_storage_breakdown`,
 `list_space_storage_items`, `service_direct_add_registered_member`), drops the triggers, functions, three
 tables and the index, and refuses while a function that stays names one of them. Lost: open requests, the
 colours of the buyers and the journal of who gave what to whom. The shares stay and hold, and every member reads the numbers of the
-whole space again. `20270328090000` (error codes) stays: rows nobody reads.
+whole space again. `20270331090000` (error codes) stays: rows nobody reads.
 
-## 20270328100000 — the team's pool
+## 20270331100000 — the team's pool
 
-`supabase/rollback/20270328100000_team_pool_shares.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
+`supabase/rollback/20270331100000_team_pool_shares.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
 applied the migration; later migrations of the pool go back before it, and it goes back before 099
 (`20270225*`), whose functions it asks. One transaction: it puts the five
 functions edited in place back word for word (`service_admit_space_upload`,

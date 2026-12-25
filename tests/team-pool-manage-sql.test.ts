@@ -3,7 +3,7 @@ import { parseSpaceStorageSummary } from '../packages/shared/src/team/space-stor
 import { createTeamTestDb, type TeamTestDb } from './support/team-db';
 import { GB, pool, type Team } from './support/team-pool';
 
-/** 20270328110000: who runs the pool of a team, and what each person sees of it. */
+/** 20270331110000: who runs the pool of a team, and what each person sees of it. */
 
 interface Person {
   id: string;

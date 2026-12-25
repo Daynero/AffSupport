@@ -82,7 +82,7 @@ export const TEAM_SEAT_ERROR_CODES = ['HELPER_NOT_ADMIN'] as const;
 
 /**
  * The pool of a team: a share or a seat that cannot be given or taken back, or that somebody else
- * has just moved. Seeded by 20270328090000_team_pool_error_codes.sql.
+ * has just moved. Seeded by 20270331090000_team_pool_error_codes.sql.
  */
 export const TEAM_POOL_ERROR_CODES = [
   'HELPER_SEATS_FULL',

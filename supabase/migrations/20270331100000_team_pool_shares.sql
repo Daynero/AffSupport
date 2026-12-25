@@ -739,7 +739,7 @@ select pg_temp.edit('public.service_admit_space_upload(uuid,jsonb)'::regprocedur
   '  v_capacity bigint;' || chr(10) || '  v_free bigint;' || chr(10),
   '  v_payer uuid;' || chr(10) || '  v_refused jsonb;' || chr(10),
   $a$  if found and not private.space_object_revive(v_object.id) then$a$,
-  $b$  -- team_pool (20270328100000): content whose last file is gone waits for its deletion and counts for
+  $b$  -- team_pool (20270331100000): content whose last file is gone waits for its deletion and counts for
   -- nobody; used again, its bytes are new ones. Asked before it is woken. (An assignment leaves FOUND.)
   v_payer := private.space_upload_payer(v_team, p_actor, v_ingress, v_key);
   if found and v_object.byte_size = v_bytes and v_object.usage_category is null
@@ -797,7 +797,7 @@ select pg_temp.edit('private.scheduled_restitch_stays(uuid,text)'::regprocedure,
 -- Whose helper a person who comes will be, if a helper: the invitation says, and `live` is whether it
 -- still holds their seat. It is theirs by account or by address, as `accept_invitation` reads it: an
 -- address changed since the invitation still holds the seat. Whoever is added without one is helped by
--- the buyer of who adds them (`soty.pool_added_by`, 20270328110000).
+-- the buyer of who adds them (`soty.pool_added_by`, 20270331110000).
 create function private.pool_asked(p_team uuid, p_user uuid)
 returns table (buyer uuid, live boolean)
 language sql
@@ -851,7 +851,7 @@ begin
   end if;
   delete from private.space_pool_shares as s where s.team_id = new.team_id and s.buyer_id = new.user_id;
   if found and boss is not null then
-    -- With the uploads on their way, as `set_pool_helper` counts them (20270328110000).
+    -- With the uploads on their way, as `set_pool_helper` counts them (20270331110000).
     select ceil((
         coalesce((select sum(a.bytes) from private.space_author_usage as a
           where a.team_id = new.team_id and a.user_id = new.user_id), 0)

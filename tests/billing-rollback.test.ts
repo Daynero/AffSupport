@@ -14,7 +14,7 @@ import {
 
 const BEFORE_BILLING = '20270225000000';
 const AFTER_BILLING = '20270225300001';
-const TEAM_POOL = '20270328100000';
+const TEAM_POOL = '20270331100000';
 const BILLING = [
   '20270225050000_helper_not_admin_error_code.sql',
   '20270225100000_billing_tables.sql',

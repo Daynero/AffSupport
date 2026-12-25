@@ -1,5 +1,5 @@
 -- Who runs the pool of a team and what each person sees of it (owner, 2026-12-24; the shares
--- themselves are 20270328100000).
+-- themselves are 20270331100000).
 --
 -- * The owner runs the pool, and one person the owner names. They give gigabytes and seats of helpers
 --   from the pool to a buyer and take them back, never below what is taken already. Only the owner

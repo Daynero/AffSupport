@@ -1,4 +1,4 @@
--- 20270328110000: what the server answers whoever runs the pool of a team. Same order as
+-- 20270331110000: what the server answers whoever runs the pool of a team. Same order as
 -- TEAM_POOL_ERROR_CODES in packages/shared/src/team/transport.ts; tests/team-contract.test.ts
 -- compares the two. Additive: rows in public.team_error_codes only.
 

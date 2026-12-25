@@ -103,7 +103,7 @@ const extensionCodes = new Set([
   ...SPACE_LIMIT_ERROR_CODES,
   // 099: places of a space; hand-written (20270225050000), never part of the base seed.
   ...TEAM_SEAT_ERROR_CODES,
-  // The pool of a team; hand-written (20270328090000), never part of the base seed.
+  // The pool of a team; hand-written (20270331090000), never part of the base seed.
   ...TEAM_POOL_ERROR_CODES
 ]);
 const baselineErrorCodes = TEAM_ERROR_CODES.filter(code => !extensionCodes.has(code));

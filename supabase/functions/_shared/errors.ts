@@ -380,7 +380,7 @@ export function knownTeamErrorCode(value: unknown): TeamErrorCode | null {
 }
 
 /**
- * The numbers a database refusal for room carries in its DETAIL (20270328120000): how much was
+ * The numbers a database refusal for room carries in its DETAIL (20270331120000): how much was
  * needed, how much is left, and whether it was the person's own share that ran out. Nothing for any
  * other code or text: a DETAIL written by Postgres itself is not for a client.
  */

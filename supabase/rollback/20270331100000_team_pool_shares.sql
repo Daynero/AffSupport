@@ -1,4 +1,4 @@
--- The team's pool: takes 20270328100000 back, to the database as it stood before it.
+-- The team's pool: takes 20270331100000 back, to the database as it stood before it.
 -- tests/team-pool-existing-sql.test.ts applies it over a team with files, runs this file and compares.
 --
 -- What is lost: the shares and the seats given by hand, who runs a pool, whose helper is whose, and
@@ -53,7 +53,7 @@ select pg_temp.unedit('public.service_reserve_space_creative_image(uuid,uuid,uui
 select pg_temp.unedit('public.service_admit_space_upload(uuid,jsonb)'::regprocedure,
   '  v_payer uuid;' || chr(10) || '  v_refused jsonb;' || chr(10),
   '  v_capacity bigint;' || chr(10) || '  v_free bigint;' || chr(10),
-  $a$  -- team_pool (20270328100000): content whose last file is gone waits for its deletion and counts for
+  $a$  -- team_pool (20270331100000): content whose last file is gone waits for its deletion and counts for
   -- nobody; used again, its bytes are new ones. Asked before it is woken. (An assignment leaves FOUND.)
   v_payer := private.space_upload_payer(v_team, p_actor, v_ingress, v_key);
   if found and v_object.byte_size = v_bytes and v_object.usage_category is null
@@ -143,7 +143,7 @@ end $callers$;
 do $history$
 begin
   if to_regclass('supabase_migrations.schema_migrations') is not null then
-    delete from supabase_migrations.schema_migrations where version = '20270328100000';
+    delete from supabase_migrations.schema_migrations where version = '20270331100000';
   end if;
 end $history$;
 

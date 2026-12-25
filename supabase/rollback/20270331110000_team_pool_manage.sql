@@ -1,4 +1,4 @@
--- The team's pool: takes 20270328110000 back. 20270328100000 stays: the shares hold, even or as they were
+-- The team's pool: takes 20270331110000 back. 20270331100000 stays: the shares hold, even or as they were
 -- given last, and nobody can move them.
 -- tests/team-pool-existing-sql.test.ts applies it over a team with files, runs this file and compares.
 --
@@ -95,7 +95,7 @@ end $callers$;
 do $history$
 begin
   if to_regclass('supabase_migrations.schema_migrations') is not null then
-    delete from supabase_migrations.schema_migrations where version = '20270328110000';
+    delete from supabase_migrations.schema_migrations where version = '20270331110000';
   end if;
 end $history$;
 

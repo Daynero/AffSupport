@@ -6,7 +6,7 @@ import { createTeamTestDb, teamSession, type TeamTestDb } from './support/team-d
 import { GB, pool, type Answer, type Team } from './support/team-pool';
 
 /**
- * 20270328100000 to 20270328120000 with two people at the same moment. The first has done their part
+ * 20270331100000 to 20270331120000 with two people at the same moment. The first has done their part
  * and has not committed when the second starts; whoever comes second must see it. That needs two
  * connections, which PGlite has not.
  */

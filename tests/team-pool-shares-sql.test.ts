@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTeamTestDb, type TeamTestDb } from './support/team-db';
 import { GB, pool, type Team } from './support/team-pool';
 
-/** 20270328100000: how the pool of a team is divided, whose a file is, and where a share stops one. */
+/** 20270331100000: how the pool of a team is divided, whose a file is, and where a share stops one. */
 let db: TeamTestDb;
 let p: ReturnType<typeof pool>;
 

@@ -9,7 +9,7 @@ import {
 } from './space-storage.js';
 
 /**
- * The pool of a team (`get_team_pool` and every action on it, 20270328110000): whoever runs the
+ * The pool of a team (`get_team_pool` and every action on it, 20270331110000): whoever runs the
  * pool gets all of it, everybody else their own share, and `pool: false` where there is none.
  * Gigabytes are whole (1 GB = 10^9 bytes); bytes cross JSON as decimal strings, read as `bigint`.
  */

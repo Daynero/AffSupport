@@ -4,16 +4,16 @@ import { applyMigrationsAfter, createTeamTestDb, type TeamTestDb } from './suppo
 import { GB, pool, type Team } from './support/team-pool';
 
 /**
- * 20270328100000 and 20270328110000 over a database that already has teams and files, and the files
+ * 20270331100000 and 20270331110000 over a database that already has teams and files, and the files
  * of the same names in supabase/rollback, which take them back one after the other.
  */
-const MIGRATION = '20270328100000_team_pool_shares.sql';
-const MANAGE = '20270328110000_team_pool_manage.sql';
-const BEFORE = '20270328099999';
-const AFTER = '20270328100001';
-const LAST = '20270328110001';
-const CATALOG_ROOM = '20270328120000_team_pool_catalog_room.sql';
-const ROOM = '20270328120001';
+const MIGRATION = '20270331100000_team_pool_shares.sql';
+const MANAGE = '20270331110000_team_pool_manage.sql';
+const BEFORE = '20270331099999';
+const AFTER = '20270331100001';
+const LAST = '20270331110001';
+const CATALOG_ROOM = '20270331120000_team_pool_catalog_room.sql';
+const ROOM = '20270331120001';
 const ROLLBACK_ROOM = readFileSync(`supabase/rollback/${CATALOG_ROOM}`, 'utf8');
 const ROLLBACK = readFileSync(`supabase/rollback/${MIGRATION}`, 'utf8');
 const ROLLBACK_MANAGE = readFileSync(`supabase/rollback/${MANAGE}`, 'utf8');

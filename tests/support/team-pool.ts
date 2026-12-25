@@ -1,7 +1,7 @@
 import { expect } from 'vitest';
 import { createUser, type TeamTestDb } from './team-db';
 
-/** 20270328100000: teams on the lead's plan, bought through the stand-in provider, and their files. */
+/** 20270331100000: teams on the lead's plan, bought through the stand-in provider, and their files. */
 
 export const GB = 1_000_000_000;
 export type Kind = 'buyer' | 'helper';

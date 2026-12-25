@@ -65,7 +65,7 @@ export interface SpaceStorageDiagnosis {
   /** The clean copies public links give (20270314100000), all spaces together; null before it. */
   public_links: PublicLinkFiles | null;
   /**
-   * The team's pool of the one space asked for (20270328120000): shares, room, asks and who gave what,
+   * The team's pool of the one space asked for (20270331120000): shares, room, asks and who gave what,
    * ids and numbers only. Null for all spaces, before that projection, and off the team's plan.
    */
   team_pool: Record<string, unknown> | null;

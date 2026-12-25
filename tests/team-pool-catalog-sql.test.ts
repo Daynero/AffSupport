@@ -3,7 +3,7 @@ import { createTeamTestDb, type TeamTestDb } from './support/team-db';
 import { GB, pool, type Team } from './support/team-pool';
 
 /**
- * 20270328120000: a catalog that will not fit a person's share is told before it starts, with what
+ * 20270331120000: a catalog that will not fit a person's share is told before it starts, with what
  * is already started counted; and the pool as the analytics CLI reads it.
  */
 let db: TeamTestDb;
