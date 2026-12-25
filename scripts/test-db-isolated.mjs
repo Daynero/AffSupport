@@ -234,6 +234,7 @@ try {
         'tests/acceptance-mail-capture-postgres.test.ts',
         'tests/vady-concurrent-postgres.test.ts',
         'tests/quick-catalog-delete-race-postgres.test.ts',
+        'tests/support-bot-concurrent-postgres.test.ts',
         'tests/cron-history-parallel-postgres.test.ts',
         '--maxWorkers=1',
         '--no-file-parallelism'

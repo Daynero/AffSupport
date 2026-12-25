@@ -8028,3 +8028,34 @@ select count(*) from private.space_folder_mounts m
 ```
 
 It never reaches zero while a computer is switched off, so settle on a day and not on the number.
+
+## 20270402100000 — the Telegram support bot
+
+It starts off; to stop it, switch it off and leave the rest:
+
+```sql
+update private.support_settings set enabled = false;
+```
+
+While it is off the webhook answers Telegram and keeps nothing, so what people write then is lost to
+support; to be told so by Telegram instead, remove the webhook. To take it out entirely (the
+conversations go with it):
+
+```sql
+select cron.unschedule('soty-support-bot');
+drop view public.analytics_support_conversations, public.analytics_support_days, public.analytics_support_state;
+do $$
+declare door record;
+begin
+  for door in select p.oid::regprocedure as signature
+    from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
+    where (n.nspname = 'private' and p.proname like 'support\_%')
+       or (n.nspname = 'public' and p.proname like 'service\_support\_%')
+  loop execute format('drop function %s', door.signature); end loop;
+end $$;
+drop table private.support_outbox, private.support_messages, private.support_usage,
+  private.support_conversations, private.support_updates, private.support_counters, private.support_settings;
+```
+
+Nothing else reads these objects, except the payout messages of the referral program once they use
+`service_support_payouts_topic`: without it they go to the group's general topic.

@@ -56,6 +56,11 @@ verify_jwt = false
 [functions.vady]
 verify_jwt = false
 
+# Telegram support bot: /telegram checks the webhook's secret header; /tick and /setup the
+# catalog-sync secret, which only the database's cron holds.
+[functions.support-bot]
+verify_jwt = false
+
 [functions.drive-transfer]
 verify_jwt = false
 

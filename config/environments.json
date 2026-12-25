@@ -353,7 +353,7 @@
       "required": [],
       "secret": true,
       "format": "non-empty",
-      "note": "The bot that tells support about a payout request (referral-notices). Absent, the request still works and shows in the admin page; only the Telegram message is skipped."
+      "note": "The support bot's token (support-bot); the webhook secret is derived from it. The payout messages of the referral program use the same bot. Absent, nothing is sent and the webhook accepts nobody."
     },
     {
       "name": "SUPPORT_TELEGRAM_CHAT_ID",
@@ -361,7 +361,23 @@
       "required": [],
       "secret": false,
       "format": "non-empty",
-      "note": "The support chat those messages go to. Needed together with SUPPORT_TELEGRAM_BOT_TOKEN; without either the request is only in the admin page."
+      "note": "The support group: a supergroup with topics, so its number starts with -100. Take it after topics are turned on, because turning them on changes it."
+    },
+    {
+      "name": "SUPPORT_ANTHROPIC_API_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "The support bot's own Claude key, with its own spend limit. Absent, the bot still carries messages both ways and gives every question to a person."
+    },
+    {
+      "name": "SOTY_SUPPORT_PROVIDER",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "enum:fake",
+      "note": "Beta only: stand-ins for Claude and Telegram in the support-bot function."
     },
     {
       "name": "CATALOG_SYNC_SECRET",

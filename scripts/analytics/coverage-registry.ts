@@ -882,6 +882,24 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'Phase 1 (20261231920000–922000). pg_cron runs private.vady_run_checks every 5 minutes: each enabled class is one SQL check returning the subjects wrong now; a finding is class + cause, deduplicated by fingerprint, with subjects, a journal (private.vady_events) and a record of every pass (private.vady_runs). A failing check is the finding vady.check_broken; a silent detector is vady.detector_stale, written by a separate job. `npm run analytics -- vady [--approved] [--status s] [--id uuid]` reads public.analytics_vady_* (findings, subjects, journal kinds without chat or token data, runs, classes) and reports `unsupported`, never an empty list, before those views exist. Statuses change only through private.vady_set_status; the CLI never writes. Telegram delivery, the written report and the admin tab are later phases: until then notify_reason shows who is still to be told.'
   },
   {
+    id: 'team.support_bot',
+    tool: 'team',
+    title: 'Support · the Telegram bot: questions, answers and handing over to a person',
+    stages: ['counting', 'answered', 'handed_over', 'taken', 'closed'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      'Whether the person read an answer: Telegram only says that it took the message.',
+      'What was written: the projection has figures and times, the words are only in the topic of the support group.',
+      'Which Soty account a person has: the bot knows a Telegram chat and nothing else.'
+    ],
+    note: 'private.support_conversations, support_outbox, support_usage and support_counters (20270402100000). `npm run analytics -- support-bot` reads public.analytics_support_state, _days and _conversations: on or off, the month’s money, the day figures, countdowns that are late, messages that wait to be sent, people who wait for support over a day. It reports `unsupported`, never an empty list, before the views exist. Conversations are erased after the retention days; the day figures stay.'
+  },
+  {
     id: 'team.space_removal',
     tool: 'team',
     title: 'Team · a deleted space, its seven days and its erasing',
