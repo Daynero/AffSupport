@@ -412,8 +412,8 @@ const PAIRS = {
       const admin = await person();
       await rows('insert into public.admin_users (user_id) values ($1)', [admin]);
       const tariff = await value(
-        `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, starts_on, ends_on)
-         select u.email, u.id, $2, 'solo', private.kyiv_today(), private.kyiv_today() + 30
+        `insert into public.space_tariffs (owner_email, owner_id, team_id, plan_code, ends_on)
+         select u.email, u.id, $2, 'solo', private.kyiv_today() + 30
            from auth.users as u where u.id = $1 returning id as v`,
         [who.user, who.team]
       );
