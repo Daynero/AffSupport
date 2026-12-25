@@ -210,7 +210,7 @@ extension Outbox {
   func unbin(backIn mirror: Mirror) throws {
     for item in try binned() where try mirror.isLive(item) && !isLeaving(item) { try unbin(item) }
   }
-  private func isLeaving(_ item: String) throws -> Bool {
+  func isLeaving(_ item: String) throws -> Bool {
     try !database.rows("select 1 from vanished where item = ? and reason is null", item) { _ in }.isEmpty
   }
   /// Its name in the trash; nil when it is not there.

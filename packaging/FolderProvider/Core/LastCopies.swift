@@ -214,12 +214,16 @@ extension SpaceFolder {
   private func isLastCopy(_ id: String) throws -> Bool {
     if try outbox.isBehind(id) { return true }
     if try mirror.isLive(id) { return false }
-    return try road(id).contains { try outbox.nameInBin($0) != nil && !mirror.isLive($0) }
+    return try road(id).contains { try outbox.nameInBin($0) != nil && (!mirror.isLive($0) || outbox.isLeaving($0)) }
   }
   /// All of them that the list of the space can lead to.
   private func lastCopies() throws -> Set<String> {
     var all = Set(try outbox.behind())
-    let thrown = Set(try outbox.binned().filter { try !mirror.isLive($0) })
+    let binned = Set(try outbox.binned())
+    let thrown = try binned.filter { try !mirror.isLive($0) }
+    // The space has not heard of the deletion yet, and has what is alive in such a folder. The rest was erased there.
+    let leaving = try binned.subtracting(thrown).filter(outbox.isLeaving)
+    if !leaving.isEmpty { all.formUnion(try downloaded(in: leaving).filter { try mirror.item($0) == nil }) }
     if thrown.isEmpty { return all }
     for id in thrown where try (mirror.item(id) ?? outbox.inBin(id))?.kind == .file { all.insert(id) }
     return try all.union(downloaded(in: thrown))

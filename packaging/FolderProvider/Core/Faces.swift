@@ -142,7 +142,9 @@ extension SpaceFolder {
   /// the person empties the trash. The files of a folder may be erased before the folder is.
   func isInBin(_ id: String) throws -> Bool {
     if try mirror.item(id) != nil { return false }
-    return try road(id).contains { try outbox.nameInBin($0) != nil && mirror.item($0)?.state != .active }
+    return try road(id).contains {
+      try outbox.nameInBin($0) != nil && (mirror.item($0)?.state != .active || outbox.isLeaving($0))
+    }
   }
 
   /// In its folder, or in the trash of this Mac: by itself, or with a folder. What somebody else has thrown away is
@@ -253,12 +255,27 @@ extension SpaceFolder {
     if let since = Anchor(text), let epoch = try mirror.epoch, since.epoch != epoch {
       throw Journal.OtherHistory(epoch: epoch)
     }
+    if let since = Anchor(text) { try forgetTaken(since) }
     try await keepLastCopies()
     let back = try await comingBack(since: Anchor(text)?.pins ?? 0)
     let news = try news(since: text, phrases, but: back)
-    // Erased, and not in the trash of this Mac: it leaves this disk, and nobody is to look for it here later.
-    for id in news?.gone ?? [] where try mirror.item(id) == nil { try outbox.setBase(of: id, to: nil) }
+    if let news, !news.gone.isEmpty { taken.withLock { $0 = Taken(ids: news.gone, seq: news.next.seq) } }
     return news
+  }
+
+  struct Taken {
+    var ids: [String] = []
+    var seq = 0
+  }
+  /// The system asks from where the last answer ended, and so it has taken away what that named: nobody is to look for
+  /// it on this disk later. Before that it may lie here still, and go to the trash with its folder.
+  private func forgetTaken(_ since: Anchor) throws {
+    let ids = taken.withLock { taken in
+      guard since.seq >= taken.seq else { return [String]() }
+      defer { taken = Taken() }
+      return taken.ids
+    }
+    for id in ids where try !mirror.isLive(id) && !isInBin(id) { try outbox.setBase(of: id, to: nil) }
   }
 
   /// nil: the anchor is of another history, or older than the list, and the system must read everything anew.

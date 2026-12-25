@@ -4025,8 +4025,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "&& mirror.item($0)?.state != .active }",
-        "replace": "&& mirror.item($0) == nil }"
+        "find": "(mirror.item($0)?.state != .active || outbox.isLeaving($0))",
+        "replace": "mirror.item($0) == nil"
       }
     ],
     "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
@@ -4036,8 +4036,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "    return try road(id).contains { try outbox.nameInBin($0)",
-        "replace": "    return try [id].contains { try outbox.nameInBin($0)"
+        "find": "    return try road(id).contains {\n      try outbox.nameInBin($0)",
+        "replace": "    return try [id].contains {\n      try outbox.nameInBin($0)"
       }
     ],
     "tests": ["what Soty has erased stays in the trash of this Mac until the person empties it"]
@@ -7207,8 +7207,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if how == .trash, try self.isInBin(id) || self.outbox.isBehind(id) {",
-        "replace": "if how == .trash, try self.outbox.isBehind(id) {"
+        "find": "        if how == .trash {\n          let kind = base.flatMap(SpaceItem.Kind.init)\n",
+        "replace": "        if how == .trash, try self.outbox.inBin(id) == nil {\n          let kind = base.flatMap(SpaceItem.Kind.init)\n"
       }
     ],
     "tests": [
@@ -8463,7 +8463,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      if let next = self.nextLook { later(next) }\n",
+        "find": "        if let next = self.nextLook { later(next) }\n",
         "replace": ""
       }
     ],
@@ -8728,8 +8728,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "where try mirror.item(id) == nil { try outbox.setBase(of: id, to: nil) }",
-        "replace": "where try mirror.item(id) == nil { _ = id }"
+        "find": "where try !mirror.isLive(id) && !isInBin(id) { try outbox.setBase(of: id, to: nil) }",
+        "replace": "where try !mirror.isLive(id) && !isInBin(id) { _ = id }"
       }
     ],
     "tests": ["a file that is nowhere wakes nobody"]
@@ -8739,8 +8739,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      if let next = self.nextLook { later(next) }\n      return settled\n",
-        "replace": "      if let next = self.nextLook { later(next) }\n      let late = settled.again?.timeIntervalSince1970\n      try self.board.change { $0.wake = late }\n      return settled\n"
+        "find": "        if let next = self.nextLook { later(next) }\n",
+        "replace": "        if let next = self.nextLook { later(next) }\n        let late = settled.again?.timeIntervalSince1970\n        try self.board.change { $0.wake = late }\n"
       }
     ],
     "tests": ["a file that is nowhere wakes nobody"]
@@ -8761,8 +8761,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if how == .trash, try self.isInBin(id) || self.outbox.isBehind(id) {",
-        "replace": "if how == .trash, try self.outbox.inBin(id) != nil {"
+        "find": "        if how == .trash {\n          let kind = base.flatMap(SpaceItem.Kind.init)\n",
+        "replace": "        if how == .trash, try self.outbox.inBin(id) != nil {\n          let kind = base.flatMap(SpaceItem.Kind.init)\n"
       }
     ],
     "tests": ["taken out of its folder in the trash and laid beside it, a file stays there"]
@@ -8796,8 +8796,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "try self.isInBin(id) || self.outbox.isBehind(id) {",
-        "replace": "try self.isInBin(id) {"
+        "find": "        if how == .trash {\n          let kind = base.flatMap(SpaceItem.Kind.init)\n",
+        "replace": "        if how == .trash, try !self.outbox.isBehind(id) {\n          let kind = base.flatMap(SpaceItem.Kind.init)\n"
       }
     ],
     "tests": [
@@ -8864,8 +8864,8 @@
     "file": "FolderKeeper.swift",
     "edits": [
       {
-        "find": "guard await mac.resolved(domain, .offline) else { return }",
-        "replace": "_ = await mac.resolved(domain, .offline)"
+        "find": "      try? core.board.change { $0.easeAt = min($0.easeAt ?? easeAt, easeAt) }\n",
+        "replace": ""
       }
     ],
     "tests": [
@@ -8879,6 +8879,111 @@
       {
         "find": ", now.timeIntervalSince1970 >= easeAt,",
         "replace": ","
+      }
+    ],
+    "tests": [
+      "what the system did not hear is said once more, and what is to come waits for its time"
+    ]
+  },
+  {
+    "rule": "taken away is only what the system has heard of",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "guard since.seq >= taken.seq else { return [String]() }",
+        "replace": "_ = since"
+      }
+    ],
+    "tests": [
+      "what the system has not taken off this disk yet is kept when its folder goes to the trash"
+    ]
+  },
+  {
+    "rule": "erased a moment before, it stays in the trash too",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        if how == .trash {\n          let kind = base.flatMap(SpaceItem.Kind.init)\n",
+        "replace": "        if how == .trash, try self.isInBin(id) || self.outbox.isBehind(id) {\n          let kind = base.flatMap(SpaceItem.Kind.init)\n"
+      }
+    ],
+    "tests": ["erased in Soty a moment before, a file stays in the trash of this Mac"]
+  },
+  {
+    "rule": "so does what was erased in a folder that is leaving",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "(mirror.item($0)?.state != .active || outbox.isLeaving($0))",
+        "replace": "mirror.item($0)?.state != .active"
+      }
+    ],
+    "tests": ["erased in Soty a moment before, a file stays in the trash of this Mac"]
+  },
+  {
+    "rule": "and it is kept",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "(!mirror.isLive($0) || outbox.isLeaving($0))",
+        "replace": "!mirror.isLive($0)"
+      }
+    ],
+    "tests": ["erased in Soty a moment before, a file stays in the trash of this Mac"]
+  },
+  {
+    "rule": "it is looked for there",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "if !leaving.isEmpty {",
+        "replace": "if leaving.count > 99 {"
+      }
+    ],
+    "tests": ["erased in Soty a moment before, a file stays in the trash of this Mac"]
+  },
+  {
+    "rule": "a catalogue in the trash has its ending once",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          let name = kind == .catalog ? CatalogFile.inSoty(name) : name\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["erased in Soty a moment before, a file stays in the trash of this Mac"]
+  },
+  {
+    "rule": "what went under a new number is not behind under the old one",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try outbox.catchesUp(edit.id)\n      try outbox.forget(copy: edit.id)\n",
+        "replace": "      try outbox.forget(copy: edit.id)\n"
+      }
+    ],
+    "tests": [
+      "what was written before somebody else threw its folder away stays in the trash of this Mac"
+    ]
+  },
+  {
+    "rule": "after a look that failed the time that is over does not count",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        later(self.world.clock().addingTimeInterval(60))\n      }\n      if try self.outbox.pins()",
+        "replace": "        later(self.nextLook ?? self.world.clock().addingTimeInterval(60))\n      }\n      if try self.outbox.pins()"
+      }
+    ],
+    "tests": ["what was decided is told of although nobody could look for the last copies"]
+  },
+  {
+    "rule": "the time of another file survives the signal",
+    "file": "FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    try? core.board.change { if $0.easeAt == easeAt { $0.easeAt = nil } }\n    guard await mac.resolved(domain, .offline) else {\n",
+        "replace": "    let isHeard = await mac.resolved(domain, .offline)\n    try? core.board.change { if $0.easeAt == easeAt { $0.easeAt = nil } }\n    guard isHeard else {\n"
       }
     ],
     "tests": [

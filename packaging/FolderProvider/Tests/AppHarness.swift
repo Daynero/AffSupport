@@ -19,6 +19,8 @@ final class FakeMac: FolderMac {
   /// So many attempts come before the system has seen the extension.
   var early = 0
   var addTrouble: Error?
+  /// What the system does before a call about a trouble is over.
+  var whileResolving: () -> Void = {}
   /// It takes no signal that a trouble is over.
   var isDeaf = false
   var removeTrouble: Error?
@@ -89,6 +91,7 @@ final class FakeMac: FolderMac {
   func signal(_ domain: String) async { note("signal \(domain)") }
   func resolved(_ domain: String, _ trouble: MacTrouble) async -> Bool {
     note("resolved \(trouble)")
+    whileResolving()
     return locked { !isDeaf }
   }
   func offerAgain(_ domain: String) async throws { note("offer \(domain)") }

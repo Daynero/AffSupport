@@ -1325,23 +1325,63 @@ private func vanishTests() {
     try same(desk.folder.nextLook, nil)
   }
   test("a file that is nowhere wakes nobody") { place in
-    let desk = try await Desk(place, [row("d", "folder")] + files(2, in: "d"))
+    let desk = try await Desk(place, [row("d", "folder")] + files(3, in: "d"))
     let words = Phrases("en")
-    for id in ids(0..<2) { try desk.folder.outbox.setBase(of: id, to: "v1") }
-    // Somebody else erases one, and the system takes it off this disk.
+    for id in ids(0..<3) { try desk.folder.outbox.setBase(of: id, to: "v1") }
+    // Somebody else erases one and throws another away, and the system takes both off this disk.
     let since = try desk.folder.anchor()!.text
     desk.space.erase("f0")
-    try same(try await desk.folder.changes(since: since, words)?.gone, ["f0"])
-    try same(try desk.folder.outbox.base(of: "f0"), nil)
-    let asked = desk.sought.filter { $0 == "f0" }.count
+    desk.space.change("f2", ["state": "trashed"])
+    let news = try await desk.folder.changes(since: since, words)
+    try same(news?.gone.sorted(), ["f0", "f2"])
+    _ = try await desk.folder.changes(since: news!.next.text, words)
+    for id in ["f0", "f2"] { try same(try desk.folder.outbox.base(of: id), nil, id) }
     try await desk.throwAway("d")
-    try same(desk.sought.filter { $0 == "f0" }.count, asked)
+    try same(desk.sought.filter { $0 == "f0" || $0 == "f2" }, [])
     // The other is looked for by this process alone: a new one looks by itself.
     try check(try await desk.folder.settle().again != nil)
     try same(try desk.folder.board.state().wake, nil)
     try await desk.open()
     try check(try await desk.folder.settle().again != nil)
     try same(try desk.folder.board.state().wake, nil)
+  }
+  test("what the system has not taken off this disk yet is kept when its folder goes to the trash") { place in
+    let desk = try await Desk(place, [row("d", "folder")] + files(1, in: "d"))
+    let words = Phrases("en")
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    let since = try desk.folder.anchor()!.text
+    desk.space.erase("f0")
+    // The answer does not arrive, and the system asks from the same place.
+    for _ in 0..<2 { try same(try await desk.folder.changes(since: since, words)?.gone, ["f0"]) }
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    try await desk.throwAway("d")
+    try same(try await desk.folder.changes(since: since, words)?.gone, [])
+    try same(try await desk.folder.face(of: "f0", words)?.hold, .stays)
+  }
+  test("erased in Soty a moment before, a file stays in the trash of this Mac") { place in
+    let desk = try await Desk(place, [row("d", "folder")] + files(1, in: "d") + files(1, prefix: "g"))
+    let words = Phrases("en")
+    for id in ["f0", "g0"] {
+      try desk.folder.outbox.setBase(of: id, to: "v1")
+      desk.live[id] = try desk.lies(id, "last", in: ".Trash")
+    }
+    desk.space.erase("g0")
+    try await desk.hear()
+    try same(try shown(try await desk.remove(["g0"])[0]).state, .trashed)
+    try same(try await desk.folder.face(of: "g0", words)?.hold, .stays)
+    // The space has not heard of the folder yet, and erases what is in it.
+    try await desk.remove(["d"])
+    try check(try desk.folder.mirror.isLive("d"))
+    let since = try desk.folder.anchor()!.text
+    desk.space.erase("f0")
+    let news = try await desk.folder.changes(since: since, words)
+    try same(news?.gone, [])
+    try same(try await desk.folder.face(of: "f0", words)?.hold, .stays)
+    // A catalogue has its ending once.
+    let catalog = try shown(
+      try await desk.folder.bin(
+        .init(id: "c", base: "catalog", savedAt: start, home: (parent: "", name: "c" + CatalogFile.ending))))
+    try same(try desk.folder.face(catalog, words).filename, "c" + CatalogFile.ending)
   }
   test("taken out of its folder in the trash and laid beside it, a file stays there") { _ in
     for isErased in [false, true] {
@@ -1396,6 +1436,10 @@ private func vanishTests() {
       try same(try shown(try await desk.folder.bin(edit)).state, .trashed)
       try check(try desk.folder.outbox.isBehind("f0"), "the space has never had it")
       try same(try await desk.folder.face(of: "f0", words)?.hold, .stays)
+      if !isErased { continue }
+      desk.live["f0"] = try desk.lies("f0", "last")
+      _ = try shown(try await desk.edit("f0", parent: "root", isFromTrash: true))
+      try same(try desk.folder.outbox.behind(), [], "it has gone under a new number")
     }
   }
   test("a file whose time has not come says nothing about the connection") { place in
@@ -1435,10 +1479,15 @@ private func vanishTests() {
     try desk.folder.outbox.setBase(of: "f0", to: "v1")
     try await desk.throwAway("d")
     try await desk.open()
+    _ = try await desk.folder.settle()
+    try check(desk.folder.nextLook != nil)
+    try await desk.open()
+    try await desk.folder.keepLastCopies()
+    desk.clock.now.addTimeInterval(SpaceFolder.absent + 1)
     try desk.folder.outbox.database.run("drop table roads")
     let settled = try await desk.folder.settle()
     try check(settled.isNews)
-    try same(settled.again, desk.clock.now.addingTimeInterval(60))
+    try same(settled.again, desk.clock.now.addingTimeInterval(60), "not at once, for its time is over")
   }
   test("the system reads what is to stay in its own numbers") { _ in
     try same(NSFileProviderContentPolicy(rawValue: Face.Hold.asFolder.rawValue), .inherited)

@@ -102,6 +102,8 @@ final class SpaceFolder {
   /// Of this process.
   private var hasSettled = false
   let absences = OSAllocatedUnfairLock(initialState: [String: Absence]())
+  /// What the system has been told to take off this disk.
+  let taken = OSAllocatedUnfairLock(initialState: Taken())
 
   /// `folder` belongs to this space alone and is shared by the app and the extension.
   init(folder: URL, client: SpaceFolderClient, world: World = World()) throws {
@@ -290,7 +292,9 @@ final class SpaceFolder {
         file: file, savedAt: edit.savedAt), progress: progress)
     if case .item = reply {
       try outbox.unbin(edit.id)
-      // It may have lain in a folder that is in the trash still. Under the old number there is nothing any more.
+      // It may have lain in a folder that is in the trash still. Under the old number there is nothing any more, and
+      // what was written last has gone with the new one.
+      try outbox.catchesUp(edit.id)
       try outbox.forget(copy: edit.id)
     }
     return reply
@@ -389,11 +393,11 @@ final class SpaceFolder {
       _ = try await self.epoch()
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
-        // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that.
-        if how == .trash, try self.isInBin(id) || self.outbox.isBehind(id) {
-          // Or it lay there in its folder, and the person has laid it beside that: then nobody may know more of it than
-          // the system says.
+        // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that. Nobody may know
+        // more of it than the system says.
+        if how == .trash {
           let kind = base.flatMap(SpaceItem.Kind.init)
+          let name = kind == .catalog ? CatalogFile.inSoty(name) : name
           let thrown = try self.outbox.inBin(id) ?? self.lies(
             self.outbox.kept(id) ?? .init(
               id: id, kind: kind ?? .file, name: name, title: name, state: .trashed, contentV: kind == nil ? base : nil,
@@ -568,12 +572,12 @@ final class SpaceFolder {
       let told = try self.outbox.pins()
       do {
         try await self.keepLastCopies()
+        if let next = self.nextLook { later(next) }
       } catch {
         // What was decided above is written down, and the system still has to hear of it.
         later(self.world.clock().addingTimeInterval(60))
       }
       if try self.outbox.pins() != told { settled.isNews = true }
-      if let next = self.nextLook { later(next) }
       return settled
     }
   }

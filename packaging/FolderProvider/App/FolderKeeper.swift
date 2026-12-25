@@ -549,9 +549,12 @@ actor FolderKeeper {
     guard quiet >= one.easing else { return }
     live[domain]?.easing = quiet > 2 * Self.easing.last ? Self.easing.first : min(2 * one.easing, Self.easing.last)
     live[domain]?.easedAt = now
-    guard await mac.resolved(domain, .offline) else { return }
-    // A break since then has a time of its own, and stays.
+    // The system may ask before this call is over, and what the board hears then has a time of its own, and stays.
     try? core.board.change { if $0.easeAt == easeAt { $0.easeAt = nil } }
+    guard await mac.resolved(domain, .offline) else {
+      try? core.board.change { $0.easeAt = min($0.easeAt ?? easeAt, easeAt) }
+      return
+    }
     signal(domain)
   }
 

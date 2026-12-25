@@ -684,6 +684,15 @@ private func livingTests() {
     try same(eased(), 2)
     await home.later(12)
     try same(eased(), 3)
+    // The system asks before the call is over, and the time of another file has not come yet.
+    await home.later(3600)
+    let board = try home.board()
+    let next = home.clock.now.timeIntervalSince1970 + 60
+    home.mac.whileResolving = { try? board.change { $0.easeAt = min($0.easeAt ?? next, next) } }
+    try board.change { $0.easeAt = home.clock.now.timeIntervalSince1970 }
+    await home.later(2)
+    try same(eased(), 4)
+    try same(try board.state().easeAt, next)
   }
   test("while the server is still down, or nobody is signed in, the system is left alone") { place in
     let home = Home(place, [row("a")])
