@@ -574,6 +574,42 @@ private func leavingTests() {
 
 // Day by day -------------------------------------------------------------------------------------------
 
+/// A question about the files of the space, and `before` of them were in the trash of Soty before there were enough to
+/// ask about.
+private struct Asked {
+  let ids: [String]
+  let deletions: Deletions
+  let group: String
+  private let gone: ArraySlice<String>
+  private let mirror: Mirror
+
+  init(_ home: Home, before: Int, of all: Int) async throws {
+    let (shelf, ids) = (home.shelf(), (0..<all).map { "f\($0)" })
+    let mirror = try Mirror(folder: shelf)
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: mirror)
+    func delete(_ some: ArraySlice<String>) throws -> (group: String, stage: Deletions.Stage) {
+      try deletions.add(some.map { Vanished(id: $0, seen: 1, baseContentV: nil) }, now: home.clock.now)
+      home.clock.now.addTimeInterval(Deletions.quiet)
+      return try deletions.decide(now: home.clock.now).last!
+    }
+    (self.ids, self.deletions, self.mirror, gone) = (ids, deletions, mirror, ids[..<before])
+    try deletions.finish(try delete(ids[..<before]).group, now: home.clock.now)
+    try Self.hear("trashed", gone, mirror)
+    let question = try delete(ids[before...])
+    group = question.group
+    try same(question.stage, .ask(files: all, gone: before))
+    await home.later(FolderKeeper.late + FolderKeeper.looking)
+  }
+
+  /// What the space says of those that went first.
+  func hear(_ state: String) throws { try Self.hear(state, gone, mirror) }
+  private static func hear(_ state: String, _ ids: ArraySlice<String>, _ mirror: Mirror) throws {
+    let cursor = try mirror.cursor!
+    let items = try rows(ids.map { row($0, seq: cursor + 1, state: state) })
+    try same(try mirror.apply(epoch: epoch, prev: cursor, seq: cursor + 1, items: items), .applied)
+  }
+}
+
 private func livingTests() {
   test("the extension is started when its time has come") { place in
     let home = Home(place, [row("a")])
@@ -757,34 +793,39 @@ private func livingTests() {
   test("what comes back from the trash of Soty with an answer is not on its way") { place in
     let home = Home(place, files(60))
     try await home.turnOn()
-    let shelf = home.shelf()
-    let mirror = try Mirror(folder: shelf)
-    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: mirror)
-    let ids = (0..<60).map { "f\($0)" }
-    func delete(_ some: ArraySlice<String>) throws -> (group: String, stage: Deletions.Stage)? {
-      try deletions.add(some.map { Vanished(id: $0, seen: 1, baseContentV: nil) }, now: home.clock.now)
-      home.clock.now.addTimeInterval(Deletions.quiet)
-      return try deletions.decide(now: home.clock.now).last
-    }
-    // Eighteen are in the trash of Soty before there are enough of them to ask about.
-    try deletions.finish(try delete(ids[..<18])!.group, now: home.clock.now)
-    func hear(_ state: String) throws {
-      let cursor = try mirror.cursor!
-      let rows = try rows(ids[..<18].map { row($0, seq: cursor + 1, state: state) })
-      try same(try mirror.apply(epoch: epoch, prev: cursor, seq: cursor + 1, items: rows), .applied)
-    }
-    try hear("trashed")
-    let question = try delete(ids[18...])!
-    try same(question.stage, .ask(files: 60, gone: 18))
-    await home.later(FolderKeeper.late + FolderKeeper.looking)
-    _ = try deletions.answer(.putBack, to: question.group, shown: 60, now: home.clock.now)
-    try deletions.finish(question.group, now: home.clock.now)
-    try hear("active")
-    home.mac.pending[domain] = ids.map { .init(id: $0, name: $0) }
+    let asked = try await Asked(home, before: 18, of: 60)
+    _ = try asked.deletions.answer(.putBack, to: asked.group, shown: 60, now: home.clock.now)
+    try asked.deletions.finish(asked.group, now: home.clock.now)
+    try asked.hear("active")
+    home.mac.pending[domain] = asked.ids.map { .init(id: $0, name: $0) }
     await home.later(FolderKeeper.looking)
     try same(try await home.folder().unsent, 0, "the system has not looked again")
     await home.later(FolderKeeper.late + FolderKeeper.looking)
     try same(try await home.folder().unsent, 60, "it still says so: then it is so")
+  }
+  test("what somebody brought back in Soty is on its way though the question stands") { place in
+    let home = Home(place, files(60))
+    try await home.turnOn()
+    let asked = try await Asked(home, before: 18, of: 60)
+    home.mac.pending[domain] = asked.ids.map { .init(id: $0, name: $0) }
+    await home.later(FolderKeeper.looking)
+    try same(try await home.folder().unsent, 0)
+    try asked.hear("active")
+    await home.later(FolderKeeper.looking)
+    await home.later(FolderKeeper.late + FolderKeeper.looking)
+    try same(try await home.folder().unsent, 18)
+  }
+  test("the page hears whether the network is gone or the server is not well") { place in
+    let home = Home(place, files(1))
+    try await home.turnOn()
+    func down(_ connection: Board.Connection, _ isDown: Bool?) async throws -> Bool {
+      try home.board().change { ($0.connection, $0.isDown) = (connection, isDown) }
+      await home.settle()
+      return try await home.folder().down
+    }
+    try same(try await down(.offline, true), true)
+    try same(try await down(.offline, nil), false)
+    try same(try await down(.hold, true), false, "the plan is what stands in the way")
   }
   test("what was written into a file that is put back is on its way at once") { place in
     let home = Home(place, files(3))

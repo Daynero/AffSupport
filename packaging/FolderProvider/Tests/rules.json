@@ -6549,7 +6549,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "let vanished = try? core.leaving(live[domain]?.places ?? [:]),",
+        "find": "let vanished = try? core.leaving(live[domain]?.places ?? [:]).union(core.left()),",
         "replace": "let vanished = try? Set(core.deletions.entries().values.flatMap { $0 }),"
       }
     ],
@@ -7990,5 +7990,104 @@
       }
     ],
     "tests": ["a file that was brought back in Soty still owes what the space refused"]
+  },
+  {
+    "rule": "A file that went up during the look is not written back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        guard try self.outbox.unfinished().contains(file) else { continue }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that goes up while the list is looked through does not wait any more"]
+  },
+  {
+    "rule": "Nobody waits for a file whose content is only in the space",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let look = Stillness.Look(place), self.world.isHere(place) else {",
+        "replace": "let look = Stillness.Look(place) else {"
+      }
+    ],
+    "tests": ["a file whose content is only in the space waits for nobody"]
+  },
+  {
+    "rule": "An error of the server is not a missing network",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try show(.offline, isDown: error is Refusal)",
+        "replace": "try show(.offline, isDown: false)"
+      }
+    ],
+    "tests": ["a server that answers with an error is not a missing network"]
+  },
+  {
+    "rule": "A missing network is not an error of the server",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try show(.offline, isDown: error is Refusal)",
+        "replace": "try show(.offline, isDown: true)"
+      }
+    ],
+    "tests": ["a server that answers with an error is not a missing network"]
+  },
+  {
+    "rule": "The error of the server is over with the next good answer",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "state.isDown = connection == .offline && isDown ??",
+        "replace": "state.isDown = isDown ??"
+      }
+    ],
+    "tests": ["a server that answers with an error is not a missing network"]
+  },
+  {
+    "rule": "The page hears that the server is not well",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "down: connection == \"offline\" && state.isDown == true",
+        "replace": "down: false"
+      }
+    ],
+    "tests": ["the page hears whether the network is gone or the server is not well"]
+  },
+  {
+    "rule": "Only a folder without a connection has a server that is not well",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "down: connection == \"offline\" && state.isDown == true",
+        "replace": "down: state.isDown == true"
+      }
+    ],
+    "tests": ["the page hears whether the network is gone or the server is not well"]
+  },
+  {
+    "rule": "What went before the question is not on its way either",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": ".union(core.left())",
+        "replace": ""
+      }
+    ],
+    "tests": ["what comes back from the trash of Soty with an answer is not on its way"]
+  },
+  {
+    "rule": "What somebody brought back in Soty has not left",
+    "file": "Unsent.swift",
+    "edits": [
+      {
+        "find": ").filter { try !mirror.isLive($0) }",
+        "replace": ")"
+      }
+    ],
+    "tests": ["what somebody brought back in Soty is on its way though the question stands"]
   }
 ]
