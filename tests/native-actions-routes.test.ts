@@ -4,6 +4,7 @@ import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PlatformCapabilities } from '../apps/agent/src/platform/platform.js';
+import type { AgentEntitlementStatus } from '../packages/shared/src/types.js';
 import type { MediaInfo } from '../apps/agent/src/ffmpeg/tools.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
@@ -145,7 +146,7 @@ async function server(options: Options = {}) {
     transcriptions: new FinderTranscriptions(transcriptionQueue as never)
   });
   let accepting = options.accepting ?? true;
-  let entitled = true;
+  let reason: AgentEntitlementStatus['reason'] = 'active';
   const exists = options.exists ?? (() => true);
   // Counts the windows instead of opening them.
   const reveal = vi.fn((target: string) => exists(target));
@@ -158,7 +159,7 @@ async function server(options: Options = {}) {
   registerNativeActivityRoutes(app, {
     activity,
     acceptingNewTasks: () => accepting,
-    entitled: () => entitled,
+    entitlement: () => ({ entitled: reason === 'active', reason }),
     reveal
   });
   await app.ready();
@@ -166,8 +167,8 @@ async function server(options: Options = {}) {
   const holdForUpdate = () => {
     accepting = false;
   };
-  const lapseEntitlement = () => {
-    entitled = false;
+  const lapseEntitlement = (to: 'missing' | 'expired' = 'expired') => {
+    reason = to;
   };
   return {
     app,
@@ -609,11 +610,14 @@ describe('reveal', () => {
 describe('entitlement', () => {
   it('refuses to start compression or transcription without one, and starts nothing', async () => {
     const { app, transcriptionQueue, compressor, lapseEntitlement } = await server();
-    lapseEntitlement();
-    for (const kind of ['transcription', 'compress', 'compress-trim']) {
-      const response = await post(app, { kind, paths: ['/v/a.mp4'] });
-      expect(response.statusCode, kind).toBe(403);
-      expect(response.json()).toEqual({ error: 'ENTITLEMENT_REQUIRED' });
+    // The host words the two differently: nobody signed in, or a sign-in to confirm.
+    for (const reason of ['missing', 'expired'] as const) {
+      lapseEntitlement(reason);
+      for (const kind of ['transcription', 'compress', 'compress-trim']) {
+        const response = await post(app, { kind, paths: ['/v/a.mp4'] });
+        expect(response.statusCode, kind).toBe(403);
+        expect(response.json()).toEqual({ error: 'ENTITLEMENT_REQUIRED', reason });
+      }
     }
     expect(transcriptionQueue.addLocalTracked).not.toHaveBeenCalled();
     expect(compressor.state().jobs).toHaveLength(0);
@@ -633,7 +637,7 @@ describe('entitlement', () => {
         url: `${prefix}/items/${item.id}/retry`
       });
       expect(response.statusCode, prefix).toBe(403);
-      expect(response.json()).toEqual({ error: 'ENTITLEMENT_REQUIRED' });
+      expect(response.json()).toEqual({ error: 'ENTITLEMENT_REQUIRED', reason: 'expired' });
     }
     const feed = (await app.inject({ method: 'GET', url: '/api/native-activity' })).json();
     expect(feed.items.map((entry: { id: string }) => entry.id)).toEqual([item.id]);

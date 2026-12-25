@@ -1208,7 +1208,7 @@ const teamLandingRenderBridge = new TeamLandingRenderBridge({
 });
 
 const modules = createToolModules({
-  finderWorkEntitled: () => entitlementGate.status().entitled,
+  finderWorkEntitlement: () => entitlementGate.status(),
   compressor: {
     queue,
     estimator,

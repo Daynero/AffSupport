@@ -139,9 +139,27 @@ final class SotyFinderSync: FIFinderSync {
 
   override init() {
     super.init()
-    FIFinderSyncController.default().directoryURLs = [
-      URL(fileURLWithPath: "/", isDirectory: true)
-    ]
+    watchVolumes()
+    // Finder keeps this process for days: a disk plugged in later must get the menu too.
+    for name in [
+      NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+      NSWorkspace.didRenameVolumeNotification,
+    ] {
+      NSWorkspace.shared.notificationCenter.addObserver(
+        self, selector: #selector(volumesChanged(_:)), name: name, object: nil)
+    }
+  }
+
+  @objc private func volumesChanged(_ notification: Notification) { watchVolumes() }
+
+  /// «/» and every mounted volume the person can see: «/» alone gave no menu on an external
+  /// disk. Read anew each time, so a volume that is gone leaves the set.
+  private func watchVolumes() {
+    let volumes =
+      FileManager.default.mountedVolumeURLs(
+        includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
+    FIFinderSyncController.default().directoryURLs =
+      Set(volumes).union([URL(fileURLWithPath: "/", isDirectory: true)])
   }
 
   override func menu(for menuKind: FIMenuKind) -> NSMenu? {

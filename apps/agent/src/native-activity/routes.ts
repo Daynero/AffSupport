@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   isNativeActionKind,
+  type AgentEntitlementStatus,
   type AgentCapability,
   type ImageConversionFormat,
   type NativeActionKind
@@ -15,12 +16,13 @@ export interface NativeActivityRoutesContext {
   activity: NativeActivity;
   acceptingNewTasks: () => boolean;
   /**
-   * Whether the account may start the entitled kinds (compression, transcription). True when
-   * entitlement is not enforced. Asked only where work starts — `/native/actions` and a retry
-   * — never on the feed: a widget must still show and stop work after a subscription lapses.
+   * Whether the account may start the entitled kinds (compression, transcription), and why
+   * not: the host words `missing` (nobody signed in) and `expired` differently. Asked only
+   * where work starts — `/native/actions` and a retry — never on the feed: a widget must
+   * still show and stop work after the proof of the account runs out.
    * Open by default, for a host that enforces nothing.
    */
-  entitled?: () => boolean;
+  entitlement?: () => Pick<AgentEntitlementStatus, 'entitled' | 'reason'>;
   /**
    * Shows one file selected in the file manager; false when it does not exist. The
    * platform's by default — a test counts the windows instead of opening them.
@@ -75,18 +77,23 @@ export function registerNativeActivityRoutes(
   ctx: NativeActivityRoutesContext
 ): void {
   const { activity, acceptingNewTasks } = ctx;
-  const entitled = ctx.entitled ?? (() => true);
   const reveal = ctx.reveal ?? revealInFileManager;
 
   /** The gates every start meets, in order; null when the kind may start now. */
-  const refusal = (kind: NativeActionKind): { status: number; error: string } | null => {
+  const refusal = (
+    kind: NativeActionKind
+  ): {
+    status: number;
+    body: { error: string; reason?: AgentEntitlementStatus['reason'] };
+  } | null => {
     if (!hasCapability(REQUIRED_CAPABILITY[kind])) {
-      return { status: 501, error: unsupportedCode(kind) };
+      return { status: 501, body: { error: unsupportedCode(kind) } };
     }
-    if (ENTITLED_KINDS.has(kind) && !entitled()) {
-      return { status: 403, error: 'ENTITLEMENT_REQUIRED' };
+    const entitlement = ENTITLED_KINDS.has(kind) ? ctx.entitlement?.() : undefined;
+    if (entitlement && !entitlement.entitled) {
+      return { status: 403, body: { error: 'ENTITLEMENT_REQUIRED', reason: entitlement.reason } };
     }
-    if (!acceptingNewTasks()) return { status: 409, error: 'UPDATE_PENDING' };
+    if (!acceptingNewTasks()) return { status: 409, body: { error: 'UPDATE_PENDING' } };
     return null;
   };
 
@@ -99,7 +106,7 @@ export function registerNativeActivityRoutes(
         return reply.code(400).send({ error: 'INVALID_NATIVE_ACTION' });
       }
       const refused = refusal(kind);
-      if (refused) return reply.code(refused.status).send({ error: refused.error });
+      if (refused) return reply.code(refused.status).send(refused.body);
       const paths = acceptedNativePaths(request.body?.paths);
       const format = request.body?.format;
       // A format means something only to a conversion; on anything else it is a malformed
@@ -155,7 +162,7 @@ export function registerNativeActivityRoutes(
     if (kind === null) return reply.code(404).send({ error: ITEM_NOT_FOUND });
     // A retry starts work like `/native/actions` does, so it meets the same gates.
     const refused = refusal(kind);
-    if (refused) return reply.code(refused.status).send({ error: refused.error });
+    if (refused) return reply.code(refused.status).send(refused.body);
     try {
       const result = await activity.retry(request.params.id);
       switch (result.outcome) {

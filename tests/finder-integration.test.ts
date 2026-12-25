@@ -42,6 +42,21 @@ describe('Soty Finder image conversion integration', () => {
     expect(launcher).toContain('payload.kind == "image-conversion"');
   });
 
+  it('watches «/» and every mounted volume, also one mounted or gone later', () => {
+    const watch = extension.slice(
+      extension.indexOf('override init()'),
+      extension.indexOf('override func menu(for menuKind')
+    );
+    expect(watch).toContain('mountedVolumeURLs(');
+    expect(watch).toContain('.union([URL(fileURLWithPath: "/", isDirectory: true)])');
+    for (const change of ['didMount', 'didUnmount', 'didRenameVolume']) {
+      expect(watch).toContain(`NSWorkspace.${change}Notification`);
+    }
+    // Volume notifications come from the workspace's own centre, never the default one.
+    expect(watch).toContain('NSWorkspace.shared.notificationCenter.addObserver(');
+    expect(watch.match(/watchVolumes\(\)/gu)).toHaveLength(3);
+  });
+
   it('puts every action under one Soty root, showing only what the whole selection allows', () => {
     expect(extension).toContain('rootItem.submenu = actionMenu');
     expect(extension).toContain('return variant.isEmpty ? "Soty" : variant');

@@ -220,7 +220,7 @@ async function makeServer(options: { entitlementPublicKey?: string } = {}) {
     queue,
     power: new PowerGovernor({ pauseSupported: false }),
     modules: createToolModules({
-      finderWorkEntitled: () => entitlementGate.status().entitled,
+      finderWorkEntitlement: () => entitlementGate.status(),
       compressor: { queue, estimator, imageStore, events: agentEvents, tools },
       mediaActions,
       landing: { optimizer: landingOptimizer, events: landingEvents },
