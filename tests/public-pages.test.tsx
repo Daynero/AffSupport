@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { homeSections } from '../apps/web/src/hive/destinations';
 import { readGates } from '../apps/web/src/hive/gates';
 import { setBillingOpenForTests } from '../apps/web/src/lib/billing-open';
+import { unlockFeature } from '../apps/web/src/lib/feature-flags';
 import {
   CELLS_EXAMPLE,
   TARIFF_ADDONS,
@@ -53,6 +54,26 @@ describe('the open pages', () => {
     expect(screen.queryByText(/student|учень/iu)).toBeNull();
     // The first import in the file loads the component library cold: 23 s on a busy laptop.
   }, 60_000);
+
+  it.each([
+    ['home', () => import('../apps/web/src/PublicHomePage')],
+    ['pricing', () => import('../apps/web/src/public/PricingPage')]
+  ])(
+    'names the studio in the answer about plans on the %s page only when open',
+    async (_, load) => {
+      const { default: Page } = await load();
+      localStorage.clear();
+      const { container, unmount } = render(<Page />);
+      const answer = () => container.querySelector('#accordion-plan')?.textContent ?? '';
+      expect([uk.publicFaqPlanNoStudioA, en.publicFaqPlanNoStudioA]).toContain(answer());
+      expect(answer()).not.toMatch(/Студі|Studio/u);
+      act(() => unlockFeature('studio'));
+      expect([uk.publicFaqPlanA, en.publicFaqPlanA]).toContain(answer());
+      unmount();
+      localStorage.clear();
+    },
+    60_000
+  );
 
   it('shows the five tools behind tabs a keyboard can walk, and the parts of a space in a row', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');

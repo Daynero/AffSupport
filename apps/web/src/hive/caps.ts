@@ -8,7 +8,7 @@
 export type HiveLang = 'uk' | 'en';
 
 /** A switch a feature waits behind; gates.ts says whether it is open. */
-export type HiveGate = 'studio' | 'landingEditor' | 'pilot';
+export type HiveGate = 'studio' | 'landingEditor' | 'endVideo' | 'pilot';
 
 export type HiveCapId =
   | 'compress'
@@ -76,7 +76,7 @@ export const HIVE_CAPS: readonly HiveCap[] = [
   cap(true, 'compress', 'Стиснення відео', 'Video compressor', [1, 0.55, 0.3]),
   cap(true, 'cover', 'Зашивка відео', 'Video stitcher', [0.93, 0.5, 0.75]),
   cap(true, 'embed', 'Зашиті картинки', 'Embedded images', [1, 0.6, 0.35]),
-  cap(true, 'ending', 'Відео у фіналі', 'Video ending', [0.9, 0.5, 0.75]),
+  cap(true, 'ending', 'Відео у фіналі', 'Video ending', [0.9, 0.5, 0.75], 'endVideo'),
   cap(true, 'transcribe', 'Транскрибація', 'Transcription', [0.75, 0.5, 1]),
   cap(true, 'subs', 'Файли субтитрів', 'Subtitle files', [0.5, 0.6, 1]),
   cap(true, 'landopt', 'Оптимізатор лендінгів', 'Landing optimizer', [0.4, 0.95, 0.7]),

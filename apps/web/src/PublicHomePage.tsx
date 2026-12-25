@@ -8,7 +8,7 @@ import { useBillingOpen } from './lib/billing-open';
 import { internalLink } from './lib/navigation';
 import { pluralRules } from './lib/plural-rules';
 import { CopyLinkButton } from './public/CopyLinkButton';
-import { PublicFaq, sharedFaq } from './public/PublicFaq';
+import { PublicFaq, useSharedFaq } from './public/PublicFaq';
 import { PublicShell } from './public/PublicShell';
 import { sectionLink } from './public/section-link';
 import './styles/hive-home.lazy.css';
@@ -23,6 +23,7 @@ export default function PublicHomePage() {
   const words = homeWords[language];
   const { gates, caps, counts } = useVisibleCaps();
   const paying = useBillingOpen();
+  const planFaq = useSharedFaq(['plan', paying ? 'getPaid' : 'get']);
   const mini = useRef<HTMLAnchorElement>(null);
 
   // An in-app move to "/#tools" arrives without the browser's own jump to the fragment.
@@ -82,7 +83,7 @@ export default function PublicHomePage() {
           { id: 'pay', question: words.faqPayQ, answer: words.faqPayA },
           { id: 'why-app', question: words.faqWhyAppQ, answer: words.faqWhyAppA },
           { id: 'windows', question: words.faqWindowsQ, answer: words.faqWindowsA },
-          ...sharedFaq(t, ['plan', paying ? 'getPaid' : 'get'])
+          ...planFaq
         ]}
       />
 

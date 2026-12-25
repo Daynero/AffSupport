@@ -134,7 +134,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const GATES: readonly HiveGate[] = ['studio', 'landingEditor', 'pilot'];
+const GATES: readonly HiveGate[] = ['studio', 'landingEditor', 'endVideo', 'pilot'];
 const everyGates = Array.from({ length: 2 ** GATES.length }, (_, mask) =>
   Object.fromEntries(GATES.map((name, bit) => [name, Boolean(mask & (1 << bit))]))
 ) as HiveGates[];
@@ -157,7 +157,8 @@ describe('what the home page shows of the product', () => {
 
   it('knows the same shows as the shows themselves', () => {
     expect(HOME_TOOLS).toEqual(TOOL_SHOWS);
-    expect(homeSections({ studio: true, landingEditor: true, pilot: true })).toEqual(SPACE_SHOWS);
+    const all: HiveGates = { studio: true, landingEditor: true, endVideo: true, pilot: true };
+    expect(homeSections(all)).toEqual(SPACE_SHOWS);
   });
 
   it.each([[[]], [['studio']], [['landingEditor']], [['studio', 'landingEditor']]])(

@@ -24,7 +24,9 @@ import type { WallOptions } from '../apps/web/src/hive/wall/types';
 
 const BOOLS = [false, true];
 const GATE_SETS = BOOLS.flatMap(studio =>
-  BOOLS.flatMap(landingEditor => BOOLS.map(pilot => ({ studio, landingEditor, pilot })))
+  BOOLS.flatMap(landingEditor =>
+    BOOLS.flatMap(endVideo => BOOLS.map(pilot => ({ studio, landingEditor, endVideo, pilot })))
+  )
 );
 
 /** Lets the frames of the pictures «load» in jsdom, which fetches nothing. */

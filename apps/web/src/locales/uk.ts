@@ -1331,6 +1331,7 @@ export const uk: Record<keyof typeof en, string> = {
   publicFaqTitle: 'Питання й відповіді',
   publicFaqPlanQ: 'Для чого тариф?',
   publicFaqPlanA: 'Для простору: сховище, учасники, Студія і дії зі штучним інтелектом.',
+  publicFaqPlanNoStudioA: 'Для простору: сховище, учасники і дії зі штучним інтелектом.',
   publicFaqCellsQ: 'Що таке чарунки?',
   publicFaqCellsA:
     'Одиниці для дій зі штучним інтелектом. Такі дії надсилають текст або кадри до Anthropic. Ціна дії завжди на кнопці, ще до натискання.',

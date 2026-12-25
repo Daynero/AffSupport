@@ -246,6 +246,7 @@ describe('the static public pages', () => {
     for (const cap of HIVE_CAPS)
       for (const name of [cap.uk, cap.en])
         expect(pages[0]!.html.includes(`<li>${name}</li>`), name).toBe(!cap.gate);
+    expect(pages[0]!.html).not.toMatch(/Відео у фіналі|Video ending|Студі|Studio/u);
     const pricing = pages[4]!.html;
     expect(pricing).toContain('<title>Pricing — Soty</title>');
     expect(pricing).toContain('<a href="/install">Install</a>');
