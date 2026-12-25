@@ -934,7 +934,6 @@ export const uk: Record<keyof typeof en, string> = {
   launchesAccountUnavailable: 'Вибраний РК більше недоступний. Оберіть інший.',
   launchesAccountBrowse: 'Обрати РК',
   launchesAccount: 'РК',
-  launchesFilterAccount: 'РК',
   launchesFilterAllAccounts: 'Усі',
   launchesAllOffers: 'Усі',
   launchesFilterClear: 'Очистити фільтр «{filter}»',
@@ -1952,7 +1951,7 @@ export const uk: Record<keyof typeof en, string> = {
   pageTitleTranscription: 'Транскрипція — Soty',
   pageTitleStitcher: 'Зашивка відео — Soty',
   growthRiskCodec:
-    'Це відео вже у більш ефективному форматі. Після конвертації воно може стати більшим — тоді залишимо оригінал.',
+    'Це відео вже у більш ефективному форматі. Результат збережеться, навіть якщо вийде більшим за оригінал.',
   growthRiskBitrate:
     'Обраний бітрейт не менший за вихідний. Зменште його, інакше результат може бути більшим за оригінал.',
   removeSelected: 'Видалити вибрані',

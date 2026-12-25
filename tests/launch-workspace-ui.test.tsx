@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
+import { translate } from '../apps/web/src/i18n';
 import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { quickRangeValue } from '../apps/web/src/team/tasks/useTasks';
@@ -1036,6 +1037,15 @@ it('keeps a launch’s own assignee out of the list’s filters', async () => {
   } finally {
     directory.mockRestore();
   }
+});
+
+it('names the social account filter after what it chooses', async () => {
+  seams.edit = true;
+  render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Filters' }));
+  expect(screen.getByRole('button', { name: 'Social account' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
+  expect(translate('uk', 'launchesSocial')).toBe('Соц');
 });
 
 it('does not show an assignee field in Launch settings', async () => {

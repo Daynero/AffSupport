@@ -87,3 +87,21 @@ describe('a codec the bundled FFmpeg cannot decode', () => {
     expect(screen.getByText('Оцінка недоступна')).toBeTruthy();
   });
 });
+
+describe('a video that may grow', () => {
+  it.each([
+    ['uk', 'Результат збережеться, навіть якщо вийде більшим за оригінал.'],
+    ['en', 'The result is kept even if it comes out larger than the original.']
+  ] as const)('is told the truth about its codec (%s)', (language, promise) => {
+    renderRow(makeJob('hevc', 'ready', { growthRisk: 'codec' }), language);
+    expect(screen.getByText(promise, { exact: false })).toBeTruthy();
+  });
+
+  it.each([
+    ['uk', 'результат може бути більшим за оригінал'],
+    ['en', 'the result may be larger than the original']
+  ] as const)('is warned about its bitrate (%s)', (language, warning) => {
+    renderRow(makeJob('bitrate', 'ready', { growthRisk: 'bitrate' }), language);
+    expect(screen.getByText(warning, { exact: false })).toBeTruthy();
+  });
+});

@@ -1432,7 +1432,7 @@ function LaunchSpaceContent({
                   {t('teamTasksFilterGroup')}
                 </span>
                 <LaunchListFilter
-                  label={t('launchesFilterAccount')}
+                  label={t('launchesSocial')}
                   allLabel={t('launchesFilterAllAccounts')}
                   value={accountFilter}
                   onChange={next => changeFilters(() => setAccountFilter(next))}

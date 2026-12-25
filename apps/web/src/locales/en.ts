@@ -939,7 +939,6 @@ export const en = {
   launchesAccountUnavailable: 'The selected ad account is no longer available. Choose another.',
   launchesAccountBrowse: 'Choose account',
   launchesAccount: 'Ad account',
-  launchesFilterAccount: 'Account',
   launchesFilterAllAccounts: 'All',
   launchesAllOffers: 'All',
   launchesFilterClear: 'Clear {filter} filter',
@@ -1966,7 +1965,7 @@ export const en = {
   pageTitleTranscription: 'Transcription — Soty',
   pageTitleStitcher: 'Video Stitcher — Soty',
   growthRiskCodec:
-    'This video already uses a more efficient format. Converting it may produce a larger file — the original will be kept if that happens.',
+    'This video already uses a more efficient format. The result is kept even if it comes out larger than the original.',
   growthRiskBitrate:
     'The chosen bitrate is at or above the source. Lower it, or the result may be larger than the original.',
   removeSelected: 'Remove selected',
