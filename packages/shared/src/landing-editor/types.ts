@@ -8,9 +8,13 @@
 /** Written into every project file; a file with another number is not opened as this version. */
 export const LANDING_PROJECT_VERSION = 1;
 export const LANDING_EDITOR_CAPABILITY = 'landing-editor-v1';
+/** Pictures and videos can be moved, aligned, removed, added, and changed into one another. */
+export const LANDING_LAYOUT_CAPABILITY = 'landing-layout-v1';
 
 export const LANDING_MAX_BLOCKS = 5_000;
 export const LANDING_MAX_MEDIA = 2_000;
+/** Fields a person added; they are counted apart from what the landing came with. */
+export const LANDING_MAX_ADDED = 200;
 export const LANDING_MAX_LINKS = 5_000;
 export const LANDING_MAX_BLOCK_CHARS = 5_000;
 export const LANDING_MAX_LANGUAGES = 20;
@@ -66,6 +70,8 @@ export interface LandingMedia {
   sprite: boolean;
   /** Every page it is seen on, when a stylesheet shares it among several. */
   pages?: string[];
+  /** It stands among the words of a text: a line of its own there would break the sentence. */
+  inline?: true;
 }
 
 export interface LandingPage {
@@ -115,6 +121,32 @@ export interface LandingMediaChange {
   scale?: number;
 }
 
+export const LANDING_SIDES = ['before', 'after', 'left', 'right'] as const;
+export type LandingSide = (typeof LANDING_SIDES)[number];
+export const LANDING_ALIGNS = ['left', 'center', 'right', 'full'] as const;
+export type LandingAlign = (typeof LANDING_ALIGNS)[number];
+
+/**
+ * Where a picture or a video stands now. `to` names the piece of the page it is put next to by the
+ * place of that piece's tag in the landing's own HTML. The HTML never changes, so the piece counts
+ * from its first place even when it was moved itself: nothing can go round in a circle.
+ */
+export interface LandingPlace {
+  to?: { at: number; side: LandingSide };
+  align?: LandingAlign;
+  /** Away from its place: `x` in per cent of the width there, `y` in pixels. */
+  free?: { x: number; y: number };
+  /** Taken off the page; its file and size are kept for when it comes back. */
+  gone?: true;
+}
+
+/** A piece of the page something can be put next to; `at` is where its tag begins. */
+export interface LandingSpot {
+  page: string;
+  at: number;
+  sides: LandingSide[];
+}
+
 /** A form's hidden field: ids, tokens, addresses and sums for a payment. It is never rewritten. */
 export interface LandingHiddenField {
   page: string;
@@ -143,6 +175,10 @@ export interface LandingEditState {
   pictures: Record<string, boolean>;
   /** New addresses, by link. */
   links: Record<string, string>;
+  /** By media. Of several next to one piece on one side, they stand in the order of these keys. */
+  places: Record<string, LandingPlace>;
+  /** Fields the landing did not have: `n1`, `n2`… Until one gets a file it is not in the export. */
+  added: Record<string, { page: string }>;
 }
 
 /** The language key edits are kept under while the landing's own language is unknown. */
@@ -167,6 +203,8 @@ export function emptyLandingState(): LandingEditState {
     },
     media: {},
     pictures: {},
-    links: {}
+    links: {},
+    places: {},
+    added: {}
   };
 }

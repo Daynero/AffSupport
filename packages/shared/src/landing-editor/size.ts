@@ -119,7 +119,7 @@ export function scaleLimit(box: LandingBox): number {
 const KINDS = [600, 1024] as const;
 
 /** The screens a size is written for: from the kind of the narrowest known to that of the widest. */
-function reach(boxes: readonly { v: number }[]): { from: number; to: number } {
+export function reach(boxes: readonly { v: number }[]): { from: number; to: number } {
   const widths = boxes.map(({ v }) => v);
   return {
     from: [...KINDS].reverse().find(edge => Math.min(...widths) >= edge) ?? 0,
@@ -134,7 +134,7 @@ export function sizeReaches(boxes: readonly LandingBox[], v: number): boolean {
   return known.length > 0 && v >= from && v < to;
 }
 
-const onScreens = (from: number, to: number, text: string) => {
+export const onScreens = (from: number, to: number, text: string) => {
   const parts = [
     ...(from ? [`(min-width:${from}px)`] : []),
     ...(to < Infinity ? [`(max-width:${to - 0.02}px)`] : [])
@@ -142,16 +142,22 @@ const onScreens = (from: number, to: number, text: string) => {
   return parts.length ? `@media ${parts.join(' and ')}{${text}}` : text;
 };
 
-const round = (value: number) => Number(value.toFixed(3));
+export const round = (value: number) => Number(value.toFixed(3));
 
 /** A length going evenly from `a` at screen width `from` to `b` at `to`. */
-function between(a: number, b: number, from: number, to: number): string {
+export function between(a: number, b: number, from: number, to: number): string {
   const slope = to === from ? 0 : (b - a) / (to - from);
   const px = round(a - slope * from);
   const vw = round(slope * 100);
   if (!vw) return `${px}px`;
   return `calc(${px}px + ${vw}vw)`;
 }
+
+/** A landing's own `!important` under its ids must not win: no page has an element with this one. */
+export const stronger = (selector: string) => selector + ':not(#_)'.repeat(4);
+
+/** In the layer for the pages that have layers, and plain for browsers that have none. */
+export const inBoth = (css: string) => css && `${css}@layer ${LANDING_SIZE_LAYER}{${css}}`;
 
 /**
  * The size as CSS, the same text for the preview and for the exported page. "Per cent of the
@@ -163,8 +169,6 @@ function between(a: number, b: number, from: number, to: number): string {
  *
  * `replaced`: another file stands there, and its height comes from its own proportions. A hundred is
  * then a size as well: the width of the original, which the file by itself need not have.
- *
- * Written twice: in the layer for the pages that have layers, and plain for browsers that have none.
  */
 export function scaleCss(
   selector: string,
@@ -178,8 +182,7 @@ export function scaleCss(
     .sort((a, b) => a.v - b.v);
   if ((scale === 100 && !replaced) || !boxes.length) return '';
   const sized = boxes.map(box => ({ v: box.v, a: box.a, ...scaledBox(box, scale) }));
-  // A landing's own `!important` under its ids must not win: no page has an element with this one.
-  const strong = selector + ':not(#_)'.repeat(4);
+  const strong = stronger(selector);
   const rule = (a: (typeof sized)[number], b: (typeof sized)[number]) => {
     // Known on one screen only: one a little narrower keeps its share of it and the proportions.
     const alone = a === b;
@@ -208,13 +211,12 @@ export function scaleCss(
   };
   const first = sized[0]!;
   const { from, to } = reach(sized);
-  const both = (css: string) => `${css}@layer ${LANDING_SIZE_LAYER}{${css}}`;
-  if (sized.length === 1) return both(onScreens(from, to, rule(first, first)));
+  if (sized.length === 1) return inBoth(onScreens(from, to, rule(first, first)));
   let css = '';
   for (let index = 0; index < sized.length - 1; index += 1) {
     const [a, b] = [sized[index]!, sized[index + 1]!];
     const text = rule(a, b);
     css += onScreens(index === 0 ? from : a.v, to, text);
   }
-  return both(css);
+  return inBoth(css);
 }

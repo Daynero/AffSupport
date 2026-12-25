@@ -4,6 +4,7 @@ export * from './edits.js';
 export * from './own.js';
 export * from './history.js';
 export * from './size.js';
+export * from './place.js';
 export * from './view.js';
 export * from './project.js';
 export * from './ask.js';

@@ -10,6 +10,7 @@ import {
   sourceLanguage
 } from './edits.js';
 import { findOwn, replaceOwn } from './own.js';
+import { isGone } from './place.js';
 import { parseTemplate, printTemplate, tokenValue, type LandingNode } from './template.js';
 import {
   LANDING_ENTITY_KEYS,
@@ -104,16 +105,17 @@ export function changedPages(state: LandingEditState, site: LandingSite): Set<st
   const ids = new Set([
     ...[...editedBlocks(state, site).values()].flatMap(blocks => [...blocks]),
     ...Object.keys(state.media),
+    ...Object.keys(state.places),
     ...Object.keys(state.links)
   ]);
-  const pages = new Set<string>();
+  const pages = new Set(Object.values(state.added).map(({ page }) => page));
   for (const one of [...site.blocks, ...site.links]) if (ids.has(one.id)) pages.add(one.page);
   for (const one of site.media)
     if (ids.has(one.id)) for (const page of [one.page, ...(one.pages ?? [])]) pages.add(page);
   return pages;
 }
 
-/** The page's own texts, files, sizes and addresses go back; names and prices stay as they are. */
+/** The page's own texts, media with their places, and addresses go back; added fields go away; names and prices stay as they are. */
 export function resetPage(
   state: LandingEditState,
   site: LandingSite,
@@ -129,19 +131,25 @@ export function resetPage(
       })
       .filter(([, texts]) => Object.keys(texts).length)
   );
-  const media = site.media.filter(item => onPage(item, page)).map(item => item.id);
+  const added = Object.keys(state.added).filter(id => state.added[id]!.page === page);
+  const media = new Set([
+    ...site.media.filter(item => onPage(item, page)).map(item => item.id),
+    ...added
+  ]);
   const links = site.links.filter(link => link.page === page).map(link => link.id);
   return {
     ...state,
     edits,
-    media: without(state.media, new Set(media)),
-    links: without(state.links, new Set(links))
+    media: without(state.media, media),
+    links: without(state.links, new Set(links)),
+    places: without(state.places, media),
+    added: without(state.added, new Set(added))
   };
 }
 
 /** Everything a person changed goes back, names and prices too. Translations were paid for: kept. */
 export function resetLanding(state: LandingEditState): LandingEditState {
-  return firstNames({ ...state, edits: {}, media: {}, links: {} });
+  return firstNames({ ...state, edits: {}, media: {}, links: {}, places: {}, added: {} });
 }
 
 const SCHEMES = new Set(['http', 'https', 'mailto', 'tel', 'sms', 'tg', 'viber', 'whatsapp']);
@@ -320,16 +328,27 @@ export function changeLink(
   return { ...state, links: next === link.href ? others : { ...others, [link.id]: next } };
 }
 
-/** The other places of the same file, which a new file may go to as well. */
-export function sameMedia(media: readonly LandingMedia[], id: string): LandingMedia[] {
+/**
+ * The other places of the same file, which a new file may go to as well: `kind` is the new file's
+ * (left out, it is taken to be of the old one's kind). A background can only be a picture, and what
+ * was removed by `state` is not offered.
+ */
+export function sameMedia(
+  media: readonly LandingMedia[],
+  id: string,
+  kind?: 'image' | 'video',
+  state?: LandingEditState
+): LandingMedia[] {
   const one = media.find(item => item.id === id);
   if (!one?.file || one.sprite) return [];
+  const video = kind ? kind === 'video' : one.kind === 'video';
   return media.filter(
     item =>
       item.id !== id &&
       item.file === one.file &&
       !item.sprite &&
-      (item.kind === 'video') === (one.kind === 'video')
+      !(video && item.kind === 'background') &&
+      !(state && isGone(state, item.id))
   );
 }
 
