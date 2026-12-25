@@ -347,7 +347,9 @@ describeRequiring(binaries, 'replacing media', () => {
     expect(html).toContain('src="img/a-2.png"');
     expect(html).toContain('srcset="img/a-2.png');
     expect(html).toContain('class="media-scale-');
-    expect(html.match(/<style>/gu)).toHaveLength(1);
+    // The layer is named before anything of the landing's own.
+    expect(html.match(/<style>/gu)).toHaveLength(2);
+    expect(html.indexOf('@layer soty-size;')).toBeLessThan(html.indexOf('</head>'));
     expect(made.get('img/a-2.png')).toEqual(png);
     expect(made.get('css/a.css')!.toString()).toBe('.hero{background:url("../img/bg-2.jpg")}\n');
     // The second page still shows the old picture; nothing asks for the old background.

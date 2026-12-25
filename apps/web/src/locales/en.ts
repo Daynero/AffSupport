@@ -6804,6 +6804,8 @@ export const en = {
   landingEditorDownload: 'Download',
   landingEditorReplace: 'Replace',
   landingEditorReset: 'Reset',
+  landingEditorResetSize: 'Reset size',
+  landingEditorTune: 'Edit picture',
   landingEditorSize: 'Size',
   landingEditorReplacements: 'Replacements',
   landingEditorHighlight: 'Highlight',

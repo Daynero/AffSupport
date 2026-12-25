@@ -189,8 +189,10 @@ export function Preview({
 
   const put = (item: LandingMedia, file: File | undefined) => {
     if (!file || busyMedia.has(item.id)) return;
-    if (fits(item, file)) onReplace(item, file);
-    else onDropRefused();
+    if (!fits(item, file)) return onDropRefused();
+    // The new file may be too small to keep its buttons by itself.
+    setSelected(item.id);
+    onReplace(item, file);
   };
   const [linkHeld, setLinkHeld] = useState(false);
   const linkRect = useLinger(active ? preview.link : null, linkHeld);
@@ -273,7 +275,8 @@ export function Preview({
       boxAt(boxes[id] ?? [], natural) ?? (own.current?.id === id ? own.current.box : undefined);
     if (!original) return { limit: undefined, seen: null };
     const now = preview.rects.find(one => one.id === id && one.visible && hasSize(one));
-    const sized = trial?.id === id || state.media[id]?.scale !== undefined;
+    // Another file by itself is as wide as it is, and a hundred means the original.
+    const sized = trial?.id === id || state.media[id] !== undefined;
     return {
       limit: scaleLimit(original),
       seen: now && sized ? { width: now.own ?? now.w, of: original.w } : null
@@ -351,7 +354,10 @@ export function Preview({
                     change={state.media[item.id]}
                     rect={rect}
                     held={held}
+                    onChoose={() => setSelected(item.id)}
                     onSizing={on => {
+                      // However small it gets, its buttons stay.
+                      if (on) setSelected(item.id);
                       setSizing(on ? { id: item.id, rect } : null);
                       if (!on) setTrial(null);
                     }}

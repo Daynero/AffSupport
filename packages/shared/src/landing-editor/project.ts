@@ -210,7 +210,9 @@ function readMediaChange(value: unknown): LandingMediaChange | null {
     return null;
   return {
     ...(file === undefined ? {} : { file: file as string }),
-    ...(scale === undefined || scale === 100 ? {} : { scale: scale as number })
+    ...(scale === undefined || (scale === 100 && file === undefined)
+      ? {}
+      : { scale: scale as number })
   };
 }
 

@@ -55,7 +55,7 @@ export function useMeasure(
   const guessed = useCallback(() => {
     const { media } = current();
     return view.media.filter(
-      item => measurable(item) && (media[item.id]?.scale ?? 100) !== 100 && unknown(item.id)
+      item => measurable(item) && media[item.id]?.scale !== undefined && unknown(item.id)
     );
   }, [current, unknown, view.media]);
 

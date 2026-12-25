@@ -6774,6 +6774,8 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorDownload: 'Скачати',
   landingEditorReplace: 'Замінити',
   landingEditorReset: 'Скинути',
+  landingEditorResetSize: 'Скинути розмір',
+  landingEditorTune: 'Змінити зображення',
   landingEditorSize: 'Розмір',
   landingEditorReplacements: 'Заміни',
   landingEditorHighlight: 'Підсвічувати',

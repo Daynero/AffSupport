@@ -3,6 +3,7 @@ import {
   LANDING_UNKNOWN_LANGUAGE,
   landingHref,
   renameFound,
+  LANDING_SIZE_LAYER,
   scaleCss,
   sourceLanguage,
   type LandingBox,
@@ -218,7 +219,10 @@ export function buildLanding(
         media.file ?? path.posix.basename(page.page)
       );
     const scale = state.media[media.id]?.scale;
-    const sized = scale && scaleCss('x', scale, boxes[media.id] ?? []) ? sizeClass(media.id) : null;
+    const sized =
+      scale && scaleCss('x', scale, boxes[media.id] ?? [], Boolean(change))
+        ? sizeClass(media.id)
+        : null;
 
     if (change && media.kind === 'embed') {
       const looks = new Map(media.looks.map(({ attribute, value }) => [attribute, value]));
@@ -322,12 +326,19 @@ export function buildLanding(
           state.media[id]?.scale ?? 100,
           boxes[id] ?? [],
           // As in the preview: another file is as high as its own proportions make it.
-          Boolean(fileFor(id))
+          state.media[id]?.scale !== undefined && Boolean(fileFor(id))
         )
       )
       .join('');
     if (sizes)
-      edits.push({ start: page.headEnd, end: page.headEnd, text: `<style>${sizes}</style>` });
+      edits.push(
+        {
+          start: page.headStart,
+          end: page.headStart,
+          text: `<style>@layer ${LANDING_SIZE_LAYER};</style>`
+        },
+        { start: page.headEnd, end: page.headEnd, text: `<style>${sizes}</style>` }
+      );
     if (foreign && page.lang && page.lang.value !== language) {
       const text = attributeText('lang', language);
       edits.push({ ...page.lang.span, text: page.lang.value === null ? ` ${text}` : text });

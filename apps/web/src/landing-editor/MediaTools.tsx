@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Download, Play, RefreshCw, Undo2 } from 'lucide-react';
+import { Download, Play, RefreshCw, RotateCcw, SlidersHorizontal, Undo2 } from 'lucide-react';
 import type { LandingMedia, LandingMediaChange } from '@video-compressor/shared';
 import { ICON_STROKE } from '../components/icons';
 import { Badge, Button, IconButton, Spinner } from '../components/ui/index';
 import { useI18n } from '../i18n';
-import { isRoomy, useVideoDuration, WORDS_WIDTH, type ScreenRect } from './media';
+import { bearsSign, isRoomy, useVideoDuration, WORDS_WIDTH, type ScreenRect } from './media';
 import { SizeSlider, type SeenSize } from './SizeSlider';
 
 const ICON = { size: 18, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
@@ -14,6 +14,8 @@ const BESIDE_WIDTH = 340;
 export const OUTSIDE_HEIGHT = 56;
 /** «Reset» joins the row once something is changed, and its word needs room too. */
 const RESET_WIDTH = 120;
+/** The sign of a small picture, with the air around it. */
+const SIGN_WIDTH = 60;
 
 const clock = (seconds: number) => {
   const whole = Math.round(seconds);
@@ -27,6 +29,8 @@ export interface MediaActions {
   reset: (media: LandingMedia) => void;
   live: (media: LandingMedia, scale: number) => void;
   scale: (media: LandingMedia, scale: number, run: string) => void;
+  /** Back to the size it comes with; the file stays. */
+  resetSize: (media: LandingMedia) => void;
   settle: () => void;
 }
 
@@ -47,6 +51,7 @@ export function MediaTools({
   over,
   videoUrl,
   actions,
+  onChoose,
   onSizing
 }: {
   media: LandingMedia;
@@ -71,6 +76,8 @@ export function MediaTools({
   over: boolean;
   videoUrl: string | null;
   actions: MediaActions;
+  /** Brings the buttons of a small picture. */
+  onChoose: () => void;
   onSizing: (sizing: boolean) => void;
 }) {
   const { t } = useI18n();
@@ -104,13 +111,46 @@ export function MediaTools({
 
   // A press on a player does not choose it, so its buttons cannot wait for that.
   const player = media.kind === 'embed' && !change?.file;
-  if (!roomy && !selected && !held && !busy && !focused && !player) return frame || null;
+  if (!roomy && !selected && !held && !busy && !focused && !player)
+    return (
+      <>
+        {frame}
+        {(change || bearsSign(rect)) && (
+          <div
+            className="landing-editor-tools"
+            data-place="corner"
+            style={
+              // Beside a picture it would cover, on it otherwise.
+              rect.width < 2 * SIGN_WIDTH
+                ? {
+                    left: Math.min(rect.left + rect.width, stage.width - SIGN_WIDTH),
+                    top: rect.top,
+                    width: SIGN_WIDTH
+                  }
+                : { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+            }
+          >
+            <div className="landing-editor-plate">
+              <IconButton
+                size="sm"
+                variant="ghost"
+                color="neutral"
+                label={t('landingEditorTune')}
+                onClick={onChoose}
+              >
+                <SlidersHorizontal {...ICON} />
+              </IconButton>
+            </div>
+          </div>
+        )}
+      </>
+    );
 
   // Text usually stands on a background: its buttons take as little of it as they can.
   const words =
     !outside &&
     roomy &&
-    place.width >= WORDS_WIDTH + (change ? RESET_WIDTH : 0) &&
+    place.width >= WORDS_WIDTH + (change?.file ? RESET_WIDTH : 0) &&
     media.kind !== 'background';
   const under = !roomy || (outside && media.kind === 'image');
   const beside = {
@@ -210,7 +250,7 @@ export function MediaTools({
           )}
           {(media.kind === 'image' || video) && (
             <SizeSlider
-              scale={change?.scale ?? 100}
+              scale={change?.scale ?? null}
               limit={limit}
               seen={seen}
               disabled={busy}
@@ -220,7 +260,19 @@ export function MediaTools({
               onDragging={onSizing}
             />
           )}
-          {change &&
+          {change?.scale !== undefined && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              label={t('landingEditorResetSize')}
+              disabled={busy}
+              onClick={() => actions.resetSize(media)}
+            >
+              <RotateCcw {...ICON} />
+            </IconButton>
+          )}
+          {change?.file &&
             button(t('landingEditorReset'), <Undo2 {...ICON} />, () => actions.reset(media))}
         </div>
       </div>

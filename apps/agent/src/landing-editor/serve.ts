@@ -3,6 +3,7 @@ import { open, readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { LANDING_SIZE_LAYER } from '@video-compressor/shared';
 import { LANDING_BRIDGE_SOURCE } from './bridge.js';
 import { cssEdits, inlineCssEdits, playerCss } from './css.js';
 import { LandingFiles, type Landing } from './landing.js';
@@ -135,7 +136,7 @@ export function annotatePage(
   const data = JSON.stringify(backgrounds).replace(/</gu, '\\u003c');
   at.set(
     parsed.headStart,
-    `<script src="${prefix}bridge.js"></script>` +
+    `<style>@layer ${LANDING_SIZE_LAYER};</style><script src="${prefix}bridge.js"></script>` +
       `<script type="application/json" data-soty-backgrounds>${data}</script>` +
       (at.get(parsed.headStart) ?? '')
   );

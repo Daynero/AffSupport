@@ -623,6 +623,11 @@ export function LandingEditor({
                       before => changeMedia(before, item.id, { scale }),
                       `scale:${item.id}:${move}`
                     ),
+                  resetSize: item =>
+                    change(
+                      before => changeMedia(before, item.id, { scale: undefined }),
+                      `size:${crypto.randomUUID()}`
+                    ),
                   settle
                 }}
               />

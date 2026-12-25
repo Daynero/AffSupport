@@ -15,6 +15,12 @@ const ROOMY_HEIGHT = 120;
 /** Narrower than this, the buttons are icons alone. */
 export const WORDS_WIDTH = 420;
 
+/** Smaller than this, a sign on each picture would hide a page full of icons. */
+const SIGN_SIDE = 48;
+
+/** Whether a picture without its buttons shows at least the sign that brings them. */
+export const bearsSign = (rect: ScreenRect) => Math.min(rect.width, rect.height) >= SIGN_SIDE;
+
 export const isRoomy = (rect: ScreenRect) =>
   rect.width >= ROOMY_WIDTH && rect.height >= ROOMY_HEIGHT;
 

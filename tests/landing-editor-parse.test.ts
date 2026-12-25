@@ -231,9 +231,11 @@ describe('the copy for the frame', () => {
   it('starts with the bridge and marks blocks without moving the text', () => {
     const framed = annotatePage(parse('<head></head><p>One <b>two</b></p>'), '/key/', {});
     expect(framed.indexOf('bridge.js')).toBeLessThan(framed.indexOf('<p'));
-    expect(framed.replace(/<script[\s\S]*?<\/script>| data-soty-[a-z]+(?:="[^"]*")?/gu, '')).toBe(
-      '<head></head><p>One <b>two</b></p>'
-    );
+    // Sizes win over the landing's own layers only when their layer is named first.
+    expect(framed).toContain('<head><style>@layer soty-size;</style>');
+    expect(
+      framed.replace(/<(script|style)[\s\S]*?<\/\1>| data-soty-[a-z]+(?:="[^"]*")?/gu, '')
+    ).toBe('<head></head><p>One <b>two</b></p>');
   });
 });
 

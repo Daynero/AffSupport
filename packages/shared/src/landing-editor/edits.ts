@@ -383,7 +383,8 @@ export function changeMedia(
   const scale = 'scale' in change ? change.scale : before.scale;
   const next: LandingMediaChange = {
     ...(file ? { file } : {}),
-    ...(scale !== undefined && scale !== 100 ? { scale } : {})
+    // Of another file a hundred is a size too: as wide as the original was.
+    ...(scale !== undefined && (scale !== 100 || file) ? { scale } : {})
   };
   if (next.file === before.file && next.scale === before.scale) return state;
   const others = without(state.media, mediaId);

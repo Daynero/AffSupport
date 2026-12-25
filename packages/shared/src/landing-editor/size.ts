@@ -60,10 +60,17 @@ export const hasSize = ({ w, h }: { w: number; h: number }) => w > 1 && h > 1;
 /**
  * The rules of a size, one text for the CSS and for the unseen twin that tries the sizes on.
  * `flex`: a slide has a basis of its own, or grows to fill the row, and would win over the width.
+ * The width is also its own least and most: a landing's script that keeps writing an important width
+ * into the style attribute beats every rule, but not these two.
  */
 export const LANDING_SIZE_RULES =
-  'box-sizing:border-box;width:{w};height:{h};min-width:0;max-width:none;min-height:0;' +
+  'box-sizing:border-box;width:{w};height:{h};min-width:{w};max-width:{w};min-height:0;' +
   'max-height:none;flex:0 0 auto;';
+/**
+ * Of important rules the first layer wins over the later ones and over what is in none, so the page
+ * has to name this one before anything of its own.
+ */
+export const LANDING_SIZE_LAYER = 'soty-size';
 /** By `a` of the box. The two margins and the width are always the width of the column. */
 export const LANDING_SIZE_MARGINS = [
   '',
@@ -154,7 +161,10 @@ function between(a: number, b: number, from: number, to: number): string {
  * It is written only for the kinds of screens it is known on and those between them: what the picture
  * is on the others nobody knows, and there it stays as the landing has it.
  *
- * `replaced`: another file stands there, and its height comes from its own proportions.
+ * `replaced`: another file stands there, and its height comes from its own proportions. A hundred is
+ * then a size as well: the width of the original, which the file by itself need not have.
+ *
+ * Written twice: in the layer for the pages that have layers, and plain for browsers that have none.
  */
 export function scaleCss(
   selector: string,
@@ -166,7 +176,7 @@ export function scaleCss(
     .filter(box => hasSize(box) && box.v > 0)
     .slice()
     .sort((a, b) => a.v - b.v);
-  if (scale === 100 || !boxes.length) return '';
+  if ((scale === 100 && !replaced) || !boxes.length) return '';
   const sized = boxes.map(box => ({ v: box.v, a: box.a, ...scaledBox(box, scale) }));
   // A landing's own `!important` under its ids must not win: no page has an element with this one.
   const strong = selector + ':not(#_)'.repeat(4);
@@ -198,12 +208,13 @@ export function scaleCss(
   };
   const first = sized[0]!;
   const { from, to } = reach(sized);
-  if (sized.length === 1) return onScreens(from, to, rule(first, first));
+  const both = (css: string) => `${css}@layer ${LANDING_SIZE_LAYER}{${css}}`;
+  if (sized.length === 1) return both(onScreens(from, to, rule(first, first)));
   let css = '';
   for (let index = 0; index < sized.length - 1; index += 1) {
     const [a, b] = [sized[index]!, sized[index + 1]!];
     const text = rule(a, b);
     css += onScreens(index === 0 ? from : a.v, to, text);
   }
-  return css;
+  return both(css);
 }
