@@ -316,9 +316,12 @@
   justify-content: space-between;
   gap: var(--space-3);
 }
-.knowledge-videos-head h4 {
+.knowledge-videos-card .knowledge-videos-head h4 {
   margin: 0;
+  color: var(--color-neutral-text);
   font-size: var(--text-label);
+  letter-spacing: normal;
+  text-transform: none;
 }
 .knowledge-videos-place {
   display: grid;
