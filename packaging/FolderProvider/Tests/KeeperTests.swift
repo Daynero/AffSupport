@@ -610,6 +610,15 @@ private struct Asked {
   }
 }
 
+/// The one in the extension.
+private func core(_ home: Home) throws -> SpaceFolder {
+  guard let passes = home.cupboard.passes(domain) else { throw Broken(description: "no pass") }
+  let client = SpaceFolderClient(base: FakeServer.base, passes: passes, hostHash: host, transport: home.space)
+  var world = SpaceFolder.World()
+  world.clock = { home.clock.now }
+  return try SpaceFolder(folder: home.shelf(), client: client, world: world)
+}
+
 private func livingTests() {
   test("the extension is started when its time has come") { place in
     let home = Home(place, [row("a")])
@@ -623,6 +632,82 @@ private func livingTests() {
     try same(signals(), before + 1)
     await home.later(1)
     try same(signals(), before + 1)
+  }
+  test("when the connection is there again, the system hears it once") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    func eased() -> Int { home.mac.count("resolved offline") }
+    func signals() -> Int { home.mac.count("signal \(domain)") }
+    try same(eased(), 0, "nothing was broken")
+    // Shorter than the app looks.
+    let core = try core(home)
+    home.space.lose = { _, _ in .request }
+    _ = try? await core.refresh()
+    try check(try home.board().state().brokeAt != nil)
+    home.space.lose = { _, _ in nil }
+    _ = try await core.refresh()
+    let before = signals()
+    await home.later(2)
+    try same(eased(), 1)
+    try same(signals(), before + 1)
+    try same(try home.board().state().brokeAt, nil)
+    await home.later(3600)
+    try same(eased(), 1)
+    // The server is there and has closed the folder for a while.
+    home.space.instead["/changes"] = [.refused(409, "SPACE_BLOCKED")]
+    _ = try? await core.refresh()
+    try same(try home.board().state().connection, .hold)
+    // The system does not start the extension again: the app asks.
+    await home.later(2)
+    try same(eased(), 1)
+    await home.later(61)
+    await home.later(2)
+    try same(try home.board().state().connection, .good)
+    try same(eased(), 2)
+  }
+  test("while the server is still down, or nobody is signed in, the system is left alone") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    func eased() -> Int { home.mac.count("resolved offline") }
+    home.space.lose = { _, _ in .request }
+    _ = try? await core(home).refresh()
+    for _ in 0..<20 { await home.later(61) }
+    try same(eased(), 0)
+    // The network is there, and the pass is over.
+    try home.board().change { $0.connection = .signIn }
+    await home.later(2)
+    try same(eased(), 0)
+    home.space.lose = { _, _ in nil }
+    _ = await home.ask(.prepare)
+    try same(await home.connect(), FolderReply())
+    await home.settle()
+    try same(eased(), 1)
+  }
+  test("a connection that breaks again and again is told of less and less often") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    func eased() -> Int { home.mac.count("resolved offline") }
+    func breaks() throws {
+      try home.board().change { ($0.connection, $0.brokeAt) = (.good, home.clock.now.timeIntervalSince1970) }
+    }
+    var times: [Int] = []
+    for second in 0..<1300 {
+      try breaks()
+      let before = eased()
+      await home.later(1, 1)
+      if eased() > before { times.append(second) }
+    }
+    try same(times, [0, 5, 15, 35, 75, 155, 315, 635, 1235])
+    try check(try home.board().state().brokeAt != nil, "it is told of when the pause is over")
+    await home.later(600)
+    try same(eased(), 10)
+    // After a long silence it is as it was at first.
+    await home.later(1201)
+    try breaks()
+    await home.later(1)
+    try breaks()
+    await home.later(5)
+    try same(eased(), 12)
   }
   test("the files are offered again when they look another way, and not for every new Soty") { place in
     let home = Home(place, [row("a")])

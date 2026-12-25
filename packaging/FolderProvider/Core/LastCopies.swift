@@ -10,6 +10,8 @@ extension Outbox {
       item text primary key, state integer not null, at integer not null, body blob
     ) without rowid
     """
+  /// Of a kept file and of the folders above it: where each lies. A new list does not name what was erased.
+  static let roadsTable = "create table if not exists roads(item text primary key, folder text not null) without rowid"
 
   enum Stay: Int {
     /// Its content was not on this disk when it was looked at: nothing to keep, and nothing to bring for the trash.
@@ -17,6 +19,11 @@ extension Outbox {
     case kept
     /// The space has it again. The row remains, for its number is a part of the version the system was told.
     case over
+    /// Nobody could see whether its content is here. It is kept, and looked for again.
+    case unseen
+    var isKept: Bool { self == .kept || self == .unseen }
+    /// It has to be looked at.
+    var isOpen: Bool { self == .over || self == .unseen }
   }
 
   func stays() throws -> [String: Stay] {
@@ -29,23 +36,21 @@ extension Outbox {
     try database.rows("select state, at from stays where item = ?", item) { (Stay(rawValue: $0.int(0)) ?? .kept, $0.int(1)) }
       .first
   }
-  /// The number is one of `pins`: the system hears of both in the same way.
-  func stay(_ kept: [SpaceItem], empty: [String], over: [String]) throws {
-    try database.transaction {
-      let next = try pins() + 1
-      func write(_ item: String, _ stay: Stay, at: Int, _ body: Data?) throws {
-        try database.run(
-          """
-          insert into stays values(?, ?, ?, ?)
-            on conflict(item) do update set state = excluded.state, at = max(at, excluded.at), body = excluded.body
-          """, item, stay.rawValue, at, body)
-      }
-      for row in kept { try write(row.id, .kept, at: next, try JSONEncoder().encode(row)) }
-      for item in empty { try write(item, .empty, at: 0, nil) }
-      for item in over { try write(item, .over, at: next, nil) }
+  /// Inside a transaction. `next` is one of `pins`: the system hears of both in the same way, and only of what is new.
+  fileprivate func write(_ item: String, _ stay: Stay, next: Int, _ row: SpaceItem? = nil, road: [String] = []) throws {
+    let was = try self.stay(of: item)?.stay.isKept ?? false
+    try database.run(
+      """
+      insert into stays values(?, ?, ?, ?)
+        on conflict(item) do update set state = excluded.state, at = max(at, excluded.at), body = excluded.body
+      """, item, stay.rawValue, was == stay.isKept ? 0 : next, try row.map { try JSONEncoder().encode($0) })
+    try database.run("delete from roads where item = ?", item)
+    for (place, folder) in zip(road, road.dropFirst()) {
+      try database.run(
+        "insert into roads values(?, ?) on conflict(item) do update set folder = excluded.folder", place, folder)
     }
   }
-  /// Its content has just come.
+  /// Its content has just come, or was written anew.
   func look(again item: String) throws {
     try database.run("update stays set state = ? where item = ? and state = ?", Stay.over.rawValue, item, Stay.empty.rawValue)
   }
@@ -58,61 +63,191 @@ extension Outbox {
       try row.data(0).map { try JSONDecoder().decode(SpaceItem.self, from: $0) }
     }.first ?? nil
   }
+  func folder(of item: String) throws -> String? {
+    try database.rows("select folder from roads where item = ?", item) { $0.text(0) }.first ?? nil
+  }
+  /// The files on this disk and those that are kept, for the working set.
+  func onDisk(after item: String, limit: Int) throws -> [String] {
+    try database.rows(
+      """
+      select item from bases where item > ?1 union select item from stays where state in (?2, ?3) and item > ?1
+      order by item limit ?4
+      """, item, Stay.kept.rawValue, Stay.unseen.rawValue, limit
+    ) { $0.text(0) }.compactMap { $0 }
+  }
+  /// The person has deleted it from the trash too. Its folder may lie there still.
+  func forget(copy item: String) throws {
+    try setBase(of: item, to: nil)
+    try database.run("update stays set state = ?, body = null where item = ?", Stay.over.rawValue, item)
+  }
+}
+
+/// When to look once more for a file that was not found.
+struct Absence {
+  var next: Date
+  var pause: TimeInterval
 }
 
 extension SpaceFolder {
+  private enum Sight {
+    case content(URL, Stillness.Look)
+    case empty
+    /// It is there, and nobody may look at it.
+    case hidden(URL)
+    /// It is not there, or the system was busy.
+    case nowhere
+  }
+  private func see(_ id: String) async -> Sight {
+    guard let place = await world.place(id) else { return .nowhere }
+    guard let look = Stillness.Look(place) else { return .hidden(place) }
+    return world.isHere(place) ? .content(place, look) : .empty
+  }
+
   /// Finds what is to be kept and what is not any more. It is asked before the system hears any news, the first of a new
-  /// process too, and before it hears that a file is in the trash: so it also finds what an older Soty has left.
+  /// process too: so it also finds what an older Soty has left.
   func keepLastCopies() async throws {
-    let here = try lastCopies()
+    // Without a list nobody knows what the space has, and what is kept stays so.
+    guard try mirror.cursor != nil else { return }
+    let here = try lastCopies().union(outbox.stays().filter { $0.value == .unseen }.keys)
+    absences.withLock { $0 = $0.filter { here.contains($0.key) } }
+    try await look(at: here)
+    let over = try outbox.stays().filter { $0.value == .unseen || $0.value != .over && !here.contains($0.key) }.keys
+    if over.isEmpty { return }
+    try outbox.database.transaction {
+      let next = try outbox.pins() + 1
+      for id in over where try !isLastCopy(id) { try outbox.write(id, .over, next: next) }
+    }
+  }
+
+  /// The same for what has just come into the trash: a moment after the answer the system could have emptied it. It hears
+  /// of a file with this very answer, and so one that cannot be found is kept as well.
+  func keepLastCopies(of id: String) async throws {
+    if try (mirror.item(id) ?? outbox.inBin(id))?.kind == .file {
+      try note([(id, await see(id))], isAsked: true)
+    } else {
+      try await look(at: downloaded(in: [id]))
+    }
+  }
+  /// Its content lies on this disk only after the answer that brings it, so nobody can look for it there yet.
+  func keepLastCopy(broughtNow item: SpaceItem) throws {
+    try outbox.look(again: item.id)
+    try outbox.database.transaction {
+      guard try isLastCopy(item.id) else { return }
+      try outbox.write(
+        item.id, .kept, next: try outbox.pins() + 1, try mirror.item(item.id) ?? outbox.inBin(item.id) ?? item,
+        road: try road(item.id))
+    }
+  }
+
+  private func look(at ids: Set<String>) async throws {
     let known = try outbox.stays()
-    let new = here.filter { known[$0] == nil || known[$0] == .over }.sorted()
-    let over = known.filter { $0.value != .over && !here.contains($0.key) }.map(\.key)
-    if new.isEmpty && over.isEmpty { return }
-    var kept: [SpaceItem] = []
-    var empty: [String] = []
-    for start in stride(from: 0, to: new.count, by: Self.looks) {
-      let places = await withTaskGroup(of: (String, URL?).self) { group in
-        for id in new[start..<min(start + Self.looks, new.count)] { group.addTask { (id, await self.world.place(id)) } }
-        return await group.reduce(into: [(String, URL?)]()) { $0.append($1) }
-      }
-      for (id, place) in places {
-        // Only a file that was seen without its content has none. Whatever cannot be found may be here.
-        let look = place.flatMap(Stillness.Look.init)
-        if let place, look != nil, !world.isHere(place) {
-          empty.append(id)
-        } else if let row = try mirror.item(id) ?? outbox.inBin(id) ?? erased(id, place, look) {
-          kept.append(row)
+    let now = world.clock()
+    let resting = absences.withLock { $0.filter { $0.value.next > now } }
+    let new = ids.filter { (known[$0] ?? .over).isOpen && resting[$0] == nil }.sorted()
+    try await each(new, see) { try note($0) }
+  }
+  private func each<T>(
+    _ ids: [String], _ look: @escaping (String) async -> T, then: ([(String, T)]) throws -> Void
+  ) async throws {
+    for start in stride(from: 0, to: ids.count, by: Self.looks) {
+      try then(
+        await withTaskGroup(of: (String, T).self) { group in
+          for id in ids[start..<min(start + Self.looks, ids.count)] { group.addTask { (id, await look(id)) } }
+          return await group.reduce(into: []) { $0.append($1) }
+        })
+    }
+  }
+
+  /// The person has taken it out of the trash, and the space does not know it yet. The news of a number would say where
+  /// it lay, and the system would put it back there. It is told about when it has arrived.
+  func comingBack(since pins: Int) async throws -> Set<String> {
+    let ids = try outbox.stayed(after: pins).filter { try !mirror.isLive($0) && !outbox.isBehind($0) }
+    var back: Set<String> = []
+    try await each(ids, world.place) { seen in
+      for (id, place) in seen { if let place, !place.pathComponents.contains(".Trash") { back.insert(id) } }
+    }
+    return back
+  }
+  private func note(_ seen: [(String, Sight)], isAsked: Bool = false) throws {
+    let now = world.clock()
+    try outbox.database.transaction {
+      let next = try outbox.pins() + 1
+      for (id, sight) in seen {
+        let old = try outbox.stay(of: id)?.stay
+        // While the disk was asked, its content may have come, or it has gone back to the space.
+        guard (old ?? .over).isOpen, try isLastCopy(id) else { continue }
+        func keep(_ stay: Outbox.Stay, _ place: URL?, _ look: Stillness.Look?) throws {
+          let road = try self.road(id)
+          guard let row = try mirror.item(id) ?? outbox.inBin(id) ?? erased(id, road, place, look) else { return }
+          try outbox.write(id, stay, next: next, row, road: road)
+        }
+        switch sight {
+        case .content(let place, let look): try keep(.kept, place, look)
+        case .empty: try outbox.write(id, .empty, next: next)
+        case .hidden(let place): try keep(.unseen, place, nil)
+        // Of what the space has refused there is no other copy for certain. Any other may have been emptied long ago, and
+        // the system would load all it cannot find.
+        case .nowhere: if try isAsked || outbox.isBehind(id) { try keep(.unseen, nil, nil) }
+        }
+        absences.withLock { all in
+          switch sight {
+          case .content, .empty: all[id] = nil
+          // The system looks for a file that is not there most of a second.
+          case .hidden, .nowhere:
+            let pause = min(Self.tidying, all[id].map { $0.pause * 2 } ?? Self.absent)
+            all[id] = Absence(next: now.addingTimeInterval(pause), pause: pause)
+          }
         }
       }
     }
-    try outbox.stay(kept, empty: empty, over: over)
   }
+  static let absent: TimeInterval = 10
+  /// When `keepLastCopies` is to be asked again although nothing has happened.
+  var nextLook: Date? { absences.withLock { $0.values.map(\.next).min() } }
 
-  /// Files whose content the space may not have: they lie in the trash of this Mac, by themselves or with a folder, or
-  /// the space has refused what was written last. A deletion the space has not heard of yet takes nothing from it.
+  /// The space may not have its content: it lies in the trash of this Mac, by itself or with a folder, or the space has
+  /// refused what was written last. A deletion the space has not heard of yet takes nothing from it.
+  private func isLastCopy(_ id: String) throws -> Bool {
+    if try outbox.isBehind(id) { return true }
+    if try mirror.isLive(id) { return false }
+    return try road(id).contains { try outbox.nameInBin($0) != nil && !mirror.isLive($0) }
+  }
+  /// All of them that the list of the space can lead to.
   private func lastCopies() throws -> Set<String> {
     var all = Set(try outbox.behind())
     let thrown = Set(try outbox.binned().filter { try !mirror.isLive($0) })
     if thrown.isEmpty { return all }
     for id in thrown where try (mirror.item(id) ?? outbox.inBin(id))?.kind == .file { all.insert(id) }
+    return try all.union(downloaded(in: thrown))
+  }
+  private func downloaded(in folders: Set<String>) throws -> Set<String> {
+    let inside = try mirror.inside(folders, alsoErased: true)
+    var all: Set<String> = []
     var last = ""
     while true {
       let some = try outbox.downloaded(after: last, limit: Self.page)
-      for id in some where try mirror.way(id).contains(where: thrown.contains) { all.insert(id) }
+      all.formUnion(some.filter(inside.contains))
       guard some.count == Self.page, let next = some.last else { return all }
       last = next
     }
   }
 
+  /// The row and every folder it lay in, also when a new list has come since they were erased.
+  func road(_ id: String) throws -> [String] {
+    var places = try mirror.way(id)
+    while places.count < Mirror.deepest, let next = try outbox.folder(of: places.last!) {
+      places += try mirror.way(next)
+    }
+    return places
+  }
+
   /// Soty has erased it with its folder before anybody wrote its row down. What the system has to hear can be read from
   /// the disk.
-  private func erased(_ id: String, _ place: URL?, _ look: Stillness.Look?) throws -> SpaceItem? {
-    guard let place, let look, let version = try outbox.base(of: id), let parent = try mirror.way(id).dropFirst().first
-    else { return nil }
+  private func erased(_ id: String, _ road: [String], _ place: URL?, _ look: Stillness.Look?) throws -> SpaceItem? {
+    guard let place, let version = try outbox.base(of: id), let parent = road.dropFirst().first else { return nil }
     let name = place.lastPathComponent
     return SpaceItem(
       id: id, parentId: parent, kind: .file, name: name, title: name, state: .active, contentV: version, metaV: 0,
-      seq: 0, size: look.size, modifiedAt: ISO8601DateFormatter().string(from: look.changed))
+      seq: 0, size: look?.size, modifiedAt: look.map { ISO8601DateFormatter().string(from: $0.changed) })
   }
 }

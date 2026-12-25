@@ -46,7 +46,7 @@ protocol FolderMac: AnyObject {
   func withdraw(_ notice: String) async
 }
 
-enum MacTrouble: Equatable { case signIn, held, room }
+enum MacTrouble: Equatable { case signIn, held, room, offline }
 struct MacEarly: Error {}
 
 struct MacDomain: Equatable {

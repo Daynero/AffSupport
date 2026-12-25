@@ -129,7 +129,8 @@ final class FakeSpace: Transport {
       let since = Int(asked.query["since"] ?? "") ?? 0
       return .ok(changesPage(new(since), prev: since, seq: seq, epoch: epoch, mayDelete: mayDelete))
     case "/download":
-      guard let row = rows[body["id"] as? String ?? ""], row["state"] as? String == "active" else {
+      // What lies in the trash of Soty can be loaded still.
+      guard let row = rows[body["id"] as? String ?? ""], row["state"] as? String != "gone" else {
         return .refused(404, "GONE")
       }
       return .ok(["item": row, "url": "https://storage.test/file", "expiresAt": "2027-01-15T10:00:00.123456+00:00"])

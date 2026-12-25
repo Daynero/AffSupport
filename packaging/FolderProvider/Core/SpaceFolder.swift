@@ -99,6 +99,7 @@ final class SpaceFolder {
   private let settling = Gate(1)
   /// Of this process.
   private var hasSettled = false
+  let absences = OSAllocatedUnfairLock(initialState: [String: Absence]())
 
   /// `folder` belongs to this space alone and is shared by the app and the extension.
   init(folder: URL, client: SpaceFolderClient, world: World = World()) throws {
@@ -172,6 +173,7 @@ final class SpaceFolder {
       edit.id, edit.home.name, lost: { try await self.lost(edit, isBack: isBack, progress) }
     ) {
       _ = try await self.epoch()
+      if edit.file != nil { try self.outbox.look(again: edit.id) }
       guard var row = try await self.known(edit.id) else { throw Ending.gone }
       var isPutBack = edit.parent != nil
       // Into the same folder under another name, while the deletion is on its way: the system tells only of the name.
@@ -190,9 +192,9 @@ final class SpaceFolder {
           isBack = true
           row = try await self.restore(row)
         }
-      } else if row.state == .trashed, edit.file == nil {
+      } else if edit.file == nil, try row.state == .trashed || self.isBesideItsFolder(row.id) {
         // The system gives files in its trash names of its own. What somebody else has thrown away goes from here.
-        return try self.outbox.nameInBin(row.id) == nil ? .noSuchItem : .item(row, fetch: false)
+        return try self.shown(row.id).map { .item($0, fetch: false) } ?? .noSuchItem
       }
 
       var fetch = false
@@ -292,6 +294,7 @@ final class SpaceFolder {
   /// of Soty would have the file without it.
   func bin(_ edit: Edit, progress: @escaping (Int64) -> Void = { _ in }) async throws -> Reply {
     var base = edit.base
+    if edit.file != nil { try outbox.look(again: edit.id) }
     if edit.file != nil, try mirror.isLive(edit.id) {
       let reply = try await modify(edit, progress: progress)
       switch reply {
@@ -369,6 +372,7 @@ final class SpaceFolder {
       if fromTrash {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
         try self.outbox.unbin(id)
+        try self.outbox.forget(copy: id)
         return .removed
       }
       // Out of the trash of this Mac too, should it have been there.
@@ -378,22 +382,25 @@ final class SpaceFolder {
         try self.outbox.forget(vanished: id)
         // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that.
         if how == .trash, let thrown = try self.outbox.inBin(id) {
-          try await self.keepLastCopies()
+          try await self.keepLastCopies(of: id)
           return .item(thrown, fetch: false)
         }
+        try self.outbox.forget(copy: id)
         return .removed
       }
       if try row.state == .trashed || !self.mirror.isLive(id) {
         try self.outbox.forget(vanished: id)
         // It went by itself, and its folder after it: the space knows only of the folder.
         if how == .trash, row.state == .active, let thrown = try self.outbox.inBin(id) {
-          try await self.keepLastCopies()
+          try await self.keepLastCopies(of: id)
           return .item(thrown, fetch: false)
         }
-        if how == .erase || row.state == .active { return .removed }
+        if how == .erase || row.state == .active {
+          try self.outbox.forget(copy: id)
+          return .removed
+        }
         try self.outbox.bin(row, as: name)
-        // The system hears it with this answer. A moment later it could have emptied the file.
-        try await self.keepLastCopies()
+        try await self.keepLastCopies(of: id)
         return .item(row, fetch: false)
       }
       if row.kind == .catalog {
@@ -539,6 +546,10 @@ final class SpaceFolder {
       try self.outbox.closeTrash(but: Array(self.deletions.entries().keys))
       try self.outbox.sweep(now: self.world.clock())
       try self.show(nil)
+      let told = try self.outbox.pins()
+      try await self.keepLastCopies()
+      if try self.outbox.pins() != told { settled.isNews = true }
+      if let next = self.nextLook { later(next) }
       let again = settled.again?.timeIntervalSince1970
       try self.board.change { $0.wake = again }
       return settled
@@ -819,9 +830,10 @@ final class SpaceFolder {
           return try await self.client.download(id, contentV: version).url
         }, progress: progress)
       try outbox.setBase(of: id, to: version)
-      try outbox.look(again: id)
-      if try !mirror.isLive(id) { try await keepLastCopies() }
-      return (file, first.item)
+      try keepLastCopy(broughtNow: first.item)
+      guard try isBesideItsFolder(id), var thrown = try outbox.inBin(id) else { return (file, first.item) }
+      thrown.contentV = version
+      return (file, thrown)
     } catch let refusal as Refusal where refusal.verdict.step == .noSuchItem {
       try await journal.catchUp()
       // It stays in the trash of this Mac, though nobody can bring its content.
@@ -1161,6 +1173,10 @@ final class SpaceFolder {
     }
     if connection != .good { waiting += try outbox.wantedBack().count }
     try board.change { state in
+      // The system hears of both that nobody answers, and waits with the file, up to twenty minutes.
+      if heard == .offline || heard == .hold, state.connection == .good || state.brokeAt == nil {
+        state.brokeAt = now.timeIntervalSince1970
+      }
       (state.connection, state.waiting, state.questions) = (connection, waiting, questions)
       state.isDown = connection == .offline && isDown ?? (state.isDown == true) ? true : nil
     }

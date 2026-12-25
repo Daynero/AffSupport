@@ -53,6 +53,7 @@ final class FolderSystem: NSObject, FolderMac {
     case .signIn: code = .notAuthenticated
     case .held: code = .cannotSynchronize
     case .room: code = .insufficientQuota
+    case .offline: code = .serverUnreachable
     }
     try? await manager(domain).signalErrorResolved(NSFileProviderError(code))
   }

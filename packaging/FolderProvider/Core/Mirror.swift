@@ -357,15 +357,15 @@ final class Mirror {
   }
 
   /// `ids` with all that lies in them: a folder is deleted as one row, and the system names every file of it.
-  func inside(_ ids: Set<String>) throws -> Set<String> {
+  func inside(_ ids: Set<String>, alsoErased: Bool = false) throws -> Set<String> {
     if ids.isEmpty { return [] }
     return Set(
       try database.rows(
         """
         with recursive inside(id) as (select value from json_each(?1)
-          union select i.id from items i join inside on i.parent = inside.id where i.state = 'active')
+          union select i.id from items i join inside on i.parent = inside.id where i.state = 'active' or ?2)
         select id from inside
-        """, String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        """, String(decoding: try JSONEncoder().encode(ids), as: UTF8.self), alsoErased ? 1 : 0
       ) { $0.text(0) }.compactMap { $0 })
   }
 

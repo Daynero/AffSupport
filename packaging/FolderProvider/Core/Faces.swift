@@ -34,7 +34,9 @@ struct Face: Equatable {
   var isLastCopy = false
 
   /// Whether the system may empty the file when it wants room.
-  enum Hold { case asFolder, mayGo, stays }
+  ///
+  /// The numbers are those of `NSFileProviderContentPolicy`: inherited, lazily, eagerly and kept.
+  enum Hold: Int { case asFolder = 0, mayGo = 1, stays = 3 }
   var hold: Hold {
     if isLastCopy || keep == true { return .stays }
     return keep == nil ? .asFolder : .mayGo
@@ -101,7 +103,7 @@ extension SpaceFolder {
       Face(
         item: row, version: mayGo ? version : "r\(version)", isHeld: isHeld, mayGo: mayGo, catalogs: catalogs,
         warning: warning, nameInBin: bin, keep: pin?.keep,
-        isLastCopy: stay?.stay == .kept)
+        isLastCopy: stay?.stay.isKept == true)
     }
     switch row.kind {
     case .catalog: return made(isHeld: true, catalogs: 0, warning: phrases.catalog)
@@ -118,21 +120,29 @@ extension SpaceFolder {
   /// nil: the space has no such file. Asked from the journal when the mirror does not know it.
   func face(of id: String, _ phrases: Phrases) async throws -> Face? {
     // Nobody but this Mac knows of it, and so it can be told without a connection.
-    if try isInBin(id), let row = try outbox.inBin(id) ?? outbox.kept(id) { return try face(row, phrases) }
+    if try mirror.item(id) == nil, let row = try shown(id) { return try face(row, phrases) }
     if try mirror.cursor == nil || mirror.item(id) == nil { _ = try await refresh() }
-    if try isInBin(id) {
-      guard let row = try outbox.inBin(id) ?? outbox.kept(id) else { throw Trouble.waits }
-      return try face(row, phrases)
-    }
-    guard let row = try mirror.item(id), try isShown(row) else { return nil }
-    return try face(row, phrases)
+    if let row = try shown(id) { return try face(row, phrases) }
+    if try isInBin(id) { throw Trouble.waits }
+    return nil
+  }
+  /// The row as the system is to hear it; nil: it is not here, or nobody knows more of it than that.
+  func shown(_ id: String) throws -> SpaceItem? {
+    if try isBesideItsFolder(id) { return try outbox.inBin(id) }
+    if let row = try mirror.item(id) { return try isShown(row) ? row : nil }
+    return try isInBin(id) ? outbox.inBin(id) ?? outbox.kept(id) : nil
+  }
+  /// It went to the trash of this Mac by itself, and its folder went after it, here or elsewhere: the space knows only
+  /// of the folder.
+  func isBesideItsFolder(_ id: String) throws -> Bool {
+    try mirror.item(id)?.state == .active && outbox.nameInBin(id) != nil && !mirror.isLive(id)
   }
 
   /// Soty has erased it, and it lies in the trash of this Mac still, by itself or with a folder: there it stays until
   /// the person empties the trash. The files of a folder may be erased before the folder is.
   func isInBin(_ id: String) throws -> Bool {
     if try mirror.item(id) != nil { return false }
-    return try mirror.way(id).contains { try outbox.nameInBin($0) != nil && mirror.item($0)?.state != .active }
+    return try road(id).contains { try outbox.nameInBin($0) != nil && mirror.item($0)?.state != .active }
   }
 
   /// In its folder, or in the trash of this Mac: by itself, or with a folder. What somebody else has thrown away is
@@ -154,14 +164,14 @@ extension SpaceFolder {
     return (try rows.map { try face($0, phrases) }, rows.count == Self.page ? rows.last?.id : nil)
   }
   func trash(_ phrases: Phrases) throws -> [Face] {
-    try outbox.binned().compactMap { try mirror.item($0) ?? outbox.inBin($0) }.filter { $0.state == .trashed }
+    try outbox.binned().compactMap(shown).filter { $0.state == .trashed }
       .map { try face($0, phrases) }
   }
-  /// What lies on this disk: the system keeps it up to date without a window that shows it.
+  /// What lies on this disk: the system keeps it up to date without a window that shows it. When it reads everything
+  /// anew, it hears only here of what is kept in the trash.
   func workingSet(after id: String, _ phrases: Phrases) throws -> (faces: [Face], next: String?) {
-    let ids = try outbox.downloaded(after: id, limit: Self.page)
-    let rows = try ids.compactMap { try mirror.item($0) }.filter { try mirror.isLive($0.id) }
-    return (try rows.map { try face($0, phrases) }, ids.count == Self.page ? ids.last : nil)
+    let ids = try outbox.onDisk(after: id, limit: Self.page)
+    return (try ids.compactMap(shown).map { try face($0, phrases) }, ids.count == Self.page ? ids.last : nil)
   }
 
   enum Shelved {
@@ -244,11 +254,14 @@ extension SpaceFolder {
       throw Journal.OtherHistory(epoch: epoch)
     }
     try await keepLastCopies()
-    return try news(since: text, phrases)
+    let back = try await comingBack(since: Anchor(text)?.pins ?? 0)
+    return try news(since: text, phrases, but: back)
   }
 
   /// nil: the anchor is of another history, or older than the list, and the system must read everything anew.
-  func news(since text: String, _ phrases: Phrases, limit: Int = SpaceFolder.page) throws -> News? {
+  func news(
+    since text: String, _ phrases: Phrases, but back: Set<String> = [], limit: Int = SpaceFolder.page
+  ) throws -> News? {
     guard let now = try anchor(), let since = Anchor(text), since.mayDelete == now.mayDelete,
       since.epoch == now.epoch, since.seq <= now.seq,
       since.seq >= (try mirror.floor)
@@ -268,7 +281,7 @@ extension SpaceFolder {
     let next = isMore ? now.at(rows.last?.mark ?? now.seq, pins: since.pins) : now
     var news = News(next: next, isMore: isMore)
     for (row, _) in rows {
-      if case .item(let item) = row, try isShown(item) {
+      if case .item = row, let item = try shown(row.id) {
         news.changed.append(try face(item, phrases))
       } else if try !isInBin(row.id) {
         news.gone.append(row.id)
@@ -278,12 +291,9 @@ extension SpaceFolder {
       let known = Set(news.changed.map(\.item.id))
       let chosen = try outbox.pinned(after: since.pins)
       // What lies in such a folder and on this disk wears the badge too.
-      for id in try Set(chosen + (chosen.isEmpty ? [] : onDisk(in: chosen))).sorted() where !known.contains(id) {
-        if let item = try mirror.item(id), try isShown(item) { news.changed.append(try face(item, phrases)) }
-      }
-      for id in try outbox.stayed(after: since.pins) where !known.contains(id) && !chosen.contains(id) {
-        let item = try isInBin(id) ? outbox.inBin(id) ?? outbox.kept(id) : mirror.item(id).flatMap { try isShown($0) ? $0 : nil }
-        if let item { news.changed.append(try face(item, phrases)) }
+      let worn = try Set(chosen + (chosen.isEmpty ? [] : onDisk(in: chosen))).union(outbox.stayed(after: since.pins))
+      for id in worn.sorted() where !known.contains(id) && !back.contains(id) {
+        if let item = try shown(id) { news.changed.append(try face(item, phrases)) }
       }
     }
     return news

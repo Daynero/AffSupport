@@ -22,6 +22,8 @@ actor FolderKeeper {
   static let counting: TimeInterval = 120
   static let waking: TimeInterval = 30
   static let checking: TimeInterval = 1800
+  /// Between two times the system hears that the connection is there again, at first and at most.
+  static let easing: (first: TimeInterval, last: TimeInterval) = (5, 600)
   /// A signal may still be on its way.
   static let late: TimeInterval = 10
   /// After a start and after a sleep: the network comes back, and what stood until then may be about to leave.
@@ -70,6 +72,9 @@ actor FolderKeeper {
     var tidyAt = Date.distantPast
     var wokenAt = Date.distantPast
     var isToSignal = false
+    /// When the system heard last that the connection is there again, and for how long it does not hear it once more.
+    var easedAt = Date.distantPast
+    var easing: TimeInterval = 0
     var channel: Journal.Channel?
     var heardAt = Date.distantPast
   }
@@ -486,6 +491,10 @@ actor FolderKeeper {
   private func serve(_ domain: String, _ core: SpaceFolder) async {
     guard let one = live[domain] else { return }
     let (record, state) = (one.record, one.state)
+    // The extension alone may have met the break, and the system leaves it at rest for many minutes after one.
+    if one.askAt == nil, state.connection == .offline || state.connection == .hold {
+      live[domain]?.askAt = now.addingTimeInterval(Self.again)
+    }
     if let askAt = one.askAt, now >= askAt { run("ask", domain) { await self.ask(domain, core) } }
     if let wake = state.wake, now.timeIntervalSince1970 > wake + Self.waking,
       now.timeIntervalSince(one.wokenAt) >= Self.waking
@@ -493,6 +502,7 @@ actor FolderKeeper {
       live[domain]?.wokenAt = now
       signal(domain)
     }
+    await ease(domain, core, state)
     if let address = try? core.board.toOpen(now: now), let site = site(domain), Self.isIn(site, address) {
       await mac.open(address)
     }
@@ -527,6 +537,20 @@ actor FolderKeeper {
       live[domain]?.countedAt = now
       run("count", domain) { await self.count(domain, core) }
     }
+  }
+
+  /// The connection is there again. The system waits longer after every break, and would send the files only then.
+  /// A server that answers and breaks down in turns would be asked about every file each time, so the pause grows.
+  private func ease(_ domain: String, _ core: SpaceFolder, _ state: Board.State) async {
+    guard state.connection == .good, let brokeAt = state.brokeAt, let one = live[domain] else { return }
+    let quiet = now.timeIntervalSince(one.easedAt)
+    guard quiet >= one.easing else { return }
+    live[domain]?.easing = quiet > 2 * Self.easing.last ? Self.easing.first : min(2 * one.easing, Self.easing.last)
+    live[domain]?.easedAt = now
+    // A break since then has a time of its own, and stays.
+    try? core.board.change { if $0.brokeAt == brokeAt { $0.brokeAt = nil } }
+    await mac.resolved(domain, .offline)
+    signal(domain)
   }
 
   /// The system believes that it has sent them. Once is enough: it writes the wish down.

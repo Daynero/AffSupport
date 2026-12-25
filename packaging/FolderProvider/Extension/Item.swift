@@ -55,11 +55,7 @@ final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
   var creationDate: Date? { contentModificationDate }
 
   var contentPolicy: NSFileProviderContentPolicy {
-    switch face.hold {
-    case .stays: return .downloadEagerlyAndKeepDownloaded
-    case .mayGo: return .downloadLazily
-    case .asFolder: return .inherited
-    }
+    NSFileProviderContentPolicy(rawValue: face.hold.rawValue) ?? .downloadEagerlyAndKeepDownloaded
   }
 
   var userInfo: [AnyHashable: Any]? { face.facts }
