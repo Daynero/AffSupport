@@ -31,9 +31,9 @@ function renderWithSocial(social: string) {
         materialId: config.materialId,
         catalogSettingsVersion: null
       }}
-      accounts={launchFixtureAccounts()}
+      accounts={launchFixtureAccounts().map(account => ({ ...account, name: social }))}
       offers={[]}
-      buyers={[]}
+      buyers={[{ id: config.buyerId, value: 'Роман', updatedAt: '2026-10-12T00:00:00Z' }]}
       disabled={false}
       submitted
       onChange={vi.fn()}
@@ -60,6 +60,7 @@ it('accepts a social named in Cyrillic: nothing to correct', () => {
     screen.getByRole('button', { name: /Fill values in the URL/u }).getAttribute('aria-expanded')
   ).toBe('false');
   expect(screen.queryByText(subProblem)).toBeNull();
+  expect(screen.getByText(/^Тест_Соц-/u)).toBeTruthy();
 });
 
 it('distinguishes equal account suffixes and updates campaign names without IO', () => {
