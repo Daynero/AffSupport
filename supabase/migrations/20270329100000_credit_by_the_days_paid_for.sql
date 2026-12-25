@@ -35,10 +35,11 @@ revoke all on function private.tariff_days_worth(date, numeric) from public, ano
 -- The window offers the days of the last press, or a month ahead, whatever the sum is. So a sum of twice its
 -- days or more, for a month ahead, or the price of a year for a shorter term, pays the days it names, then what
 -- an administrator gave before and nobody paid for (that part is not counted: a plan extended twice and paid
--- once). The rest is for days ahead, as many as it buys: they wait after the named ones. Several months ahead
--- were told by hand, and the whole sum is for them. Any other sum that big is only a price above the list: it
--- is worth its days, and nothing of it waits. A year costs ten months. A payment said to be for more than ten
--- years is a slip of the pen and is left to the guess.
+-- once). From the price of a year the rest is for days ahead, as many as it buys: they wait after the named
+-- ones. A smaller one is for the month it names: $60 is three months, or one dear month, and only the first
+-- would wait. Several months ahead were told by hand, and the whole sum is for them. Any other sum that big is
+-- only a price above the list: it is worth its days. A year costs ten months. A payment said to be for more
+-- than ten years is a slip of the pen and is left to the guess.
 create function private.tariff_payment_left(p_tariff uuid)
 returns table (payment_id uuid, cents integer, unused integer, ahead date[])
 language plpgsql
@@ -61,6 +62,9 @@ declare
   price integer;
   -- The price of what an administrator gave so far without the money recorded so far.
   unpaid numeric := 0;
+  -- What the last cut took off it below zero: the edit that puts the days back makes no debt of them.
+  cut numeric := 0;
+  worth numeric;
   -- Of one payment: what its days cost, what is over for days ahead, and how many those are.
   months integer;
   cost numeric;
@@ -118,7 +122,7 @@ begin
           -- Days the plan had are among those given.
           rest := greatest(0, step.amount - cost - greatest(0,
             unpaid - case when ahead_of_plan then 0 else cost end));
-          if rest > 0 then
+          if rest > 0 and step.amount >= 10 * price then
             days_more := greatest(0, private.tariff_days_worth(step.covers_from, (cost + rest) / price)
                                      - (step.covers_until - step.covers_from));
           end if;
@@ -152,11 +156,24 @@ begin
     end if;
     if step.kind in ('granted', 'extended', 'updated', 'ended_now', 'ended_today') and not step.promo then
       months := round((step.until - first_day) / 30.4375);
-      -- What is taken away is owed no more, and its money does not pay for what is given later.
-      unpaid := greatest(case when months < 0 then least(unpaid, 0) end,
-        unpaid + coalesce((months - months / 12 * 2)::bigint * private.billing_month_cents(
-          coalesce(step.plan_code, plan, tariff.plan_code), coalesce(step.extra_seats, seats, tariff.extra_seats),
-          tariff.helper_seats, tariff.extra_storage_gb), 0));
+      worth := coalesce((months - months / 12 * 2)::bigint * private.billing_month_cents(
+        coalesce(step.plan_code, plan, tariff.plan_code), coalesce(step.extra_seats, seats, tariff.extra_seats),
+        tariff.helper_seats, tariff.extra_storage_gb), 0);
+      -- What is taken away is owed no more, and its money does not pay for what is given later. A plan that
+      -- was ended has no money ahead either.
+      if step.kind in ('ended_now', 'ended_today') then
+        unpaid := greatest(0, unpaid + worth);
+        cut := 0;
+      elsif worth < 0 then
+        cut := cut + greatest(0, least(unpaid, 0) - unpaid - worth);
+        unpaid := greatest(least(unpaid, 0), unpaid + worth);
+      elsif step.kind = 'updated' then
+        unpaid := unpaid + greatest(0, worth - cut);
+        cut := greatest(0, cut - worth);
+      else
+        unpaid := unpaid + worth;
+        cut := 0;
+      end if;
     end if;
     if step.kind in ('ended_now', 'ended_today') then
       first_day := least(step.until, private.kyiv_today(step.happened));
