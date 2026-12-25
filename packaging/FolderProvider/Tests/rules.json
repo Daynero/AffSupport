@@ -11742,8 +11742,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": " != nil || mirror.isLive(edit.id)\n",
-        "replace": " != nil\n"
+        "find": " || mirror.isLive(edit.id)\n",
+        "replace": "\n"
       }
     ],
     "tests": ["what the person takes out of the trash and lays back into it does not come back"]
@@ -11757,6 +11757,28 @@
         "replace": "      try self.outbox.leave(taken: id)\n"
       }
     ],
+    "tests": ["what has gone to the space anew and is laid back into the trash does not stay there"]
+  },
+  {
+    "rule": "What was never on this disk is thrown away once more as well",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": " || outbox.restoring(edit.id) != nil ||",
+        "replace": " ||"
+      }
+    ],
     "tests": ["what the person takes out of the trash and lays back into it does not come back"]
+  },
+  {
+    "rule": "What has gone to the space anew is thrown away there once more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try outbox.taken(edit.id) != nil || outbox.restoring(edit.id)",
+        "replace": "try outbox.restoring(edit.id)"
+      }
+    ],
+    "tests": ["what has gone to the space anew and is laid back into the trash does not stay there"]
   }
 ]

@@ -314,7 +314,9 @@ final class SpaceFolder {
   /// may have it back already.
   private func staysInTrash(_ edit: Edit) async throws -> Reply? {
     // So does all that lives in the space, however often the system asks: it goes, or it has to come back from there.
-    let isAgain = try outbox.taken(edit.id) != nil || mirror.isLive(edit.id)
+    // What was never on this disk is not written down as taken: only the question to the space says that it was out.
+    let isAgain =
+      try outbox.taken(edit.id) != nil || outbox.restoring(edit.id) != nil || mirror.isLive(edit.id)
     guard edit.file == nil, let parent = edit.parent, try isAgain || isInTrash(edit.id), try isInTrash(parent)
     else { return nil }
     let place = try await place(of: parent)
