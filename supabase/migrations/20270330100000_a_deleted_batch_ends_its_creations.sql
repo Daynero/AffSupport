@@ -14,7 +14,23 @@
 --    for the clean-up, or it is never made.
 -- 3) A creation that gets there later — its sheet was refused after the delete — is ended by the
 --    recovery's own pass instead of being put off for another five minutes.
--- 4) The creations already left behind by deleted batches are ended once, here.
+-- 4) A sweep every five minutes takes what the delete could not: a creation it met in a deadlock,
+--    and one whose worker died after the delete in a state no lane lists.
+-- 5) The creations already left behind by deleted batches are ended once, here, by the same sweep.
+
+-- A sheet or a feed of this creation may exist: it is finished and cleaned, never just canceled.
+create or replace function private.quick_creation_made(p_operation uuid, p_checkpoint jsonb)
+returns boolean
+language sql
+stable
+security definer
+set search_path to ''
+as $function$
+  select coalesce(p_checkpoint ->> 'createStarted' = 'true', false)
+      or p_checkpoint ? 'providerFileId' or p_checkpoint ? 'materialId'
+      or exists (select 1 from public.team_operations o where o.id = p_operation and o.state = 'succeeded');
+$function$;
+revoke all on function private.quick_creation_made(uuid, jsonb) from public, anon, authenticated, service_role;
 
 create or replace function private.end_deleted_quick_creation(p_intent uuid)
 returns boolean
@@ -25,6 +41,7 @@ as $function$
 declare
   i private.catalog_generation_intents%rowtype;
   v_operation public.team_operations%rowtype;
+  v_deleted timestamptz;
   v_set uuid;
   v_variant record;
 begin
@@ -34,26 +51,25 @@ begin
     return false;
   end if;
   -- Only what the person deleted: the whole batch, or this row of it.
-  if not exists (
-       select 1 from private.quick_catalog_rows r
-         join private.quick_catalog_attempts a on a.id = r.attempt_id
-        where r.child_key = substring(i.request_key from 17)::uuid and r.team_id = i.team_id
-          and a.team_id = i.team_id and a.actor_id = i.actor_id
-          and (a.canceled_at is not null or r.canceled_at is not null)) then
-    return false;
-  end if;
+  select max(greatest(a.canceled_at, r.canceled_at)) into v_deleted
+    from private.quick_catalog_rows r
+    join private.quick_catalog_attempts a on a.id = r.attempt_id
+   where r.child_key = substring(i.request_key from 17)::uuid and r.team_id = i.team_id
+     and a.team_id = i.team_id and a.actor_id = i.actor_id;
+  if v_deleted is null then return false; end if;
 
   if i.operation_id is not null then
     select * into v_operation from public.team_operations where id = i.operation_id for update;
   end if;
   -- A sheet may exist, or the catalog does: it finishes on its own lane. A worker that holds it
-  -- keeps its lease and goes on; otherwise the lane takes it when the lease is over.
-  if v_operation.state = 'succeeded' or i.checkpoint ->> 'createStarted' = 'true'
-     or i.checkpoint ? 'providerFileId' or i.checkpoint ? 'materialId' then
-    if i.state <> 'interrupted' then
+  -- keeps its lease and goes on; otherwise the lane takes it when the lease is over. One the lane
+  -- had given up on before the delete is tried once more; a day after the delete, no more.
+  if private.quick_creation_made(i.operation_id, i.checkpoint) then
+    if i.state <> 'interrupted' or (i.next_attempt_at = 'infinity' and i.updated_at < v_deleted) then
       update private.catalog_generation_intents
-         set state = 'interrupted', next_attempt_at = clock_timestamp() + interval '30 seconds',
-             updated_at = clock_timestamp()
+         set state = 'interrupted', updated_at = clock_timestamp(),
+             next_attempt_at = case when v_deleted > clock_timestamp() - interval '24 hours'
+               then clock_timestamp() + interval '30 seconds' else 'infinity' end
        where id = i.id;
     end if;
     return false;
@@ -103,7 +119,7 @@ $function$;
 revoke all on function private.end_deleted_quick_creation(uuid) from public, anon, authenticated, service_role;
 
 -- The creations of a deleted batch (or of one deleted row), in one order. One that cannot be ended
--- now does not bring the delete back: the recovery's next pass ends it.
+-- now does not bring the delete back: the sweep below ends it.
 create or replace function private.end_deleted_quick_creations(p_attempt uuid, p_ordinal integer)
 returns integer
 language plpgsql
@@ -114,6 +130,22 @@ declare
   v_intent uuid;
   v_done integer := 0;
 begin
+  -- All of them before the first is written: a write takes the space's launch lock, and a worker's
+  -- checkpoint holds its creation while it waits for that lock.
+  begin
+    perform 1 from private.catalog_generation_intents i
+     where i.id in (
+       select x.id
+         from private.quick_catalog_attempts a
+         join private.quick_catalog_rows r on r.attempt_id = a.id
+         join private.catalog_generation_intents x
+           on x.team_id = a.team_id and x.actor_id = a.actor_id
+          and x.request_key = 'product-catalog:' || r.child_key
+        where a.id = p_attempt and (p_ordinal is null or r.ordinal = p_ordinal))
+     order by i.id for update;
+  exception when others then
+    raise warning 'end_deleted_quick_creations %: % %', p_attempt, sqlstate, sqlerrm;
+  end;
   for v_intent in
     select i.id
       from private.quick_catalog_attempts a
@@ -135,6 +167,49 @@ begin
 end;
 $function$;
 revoke all on function private.end_deleted_quick_creations(uuid, integer) from public, anon, authenticated, service_role;
+
+-- What a delete left behind. A creation a worker holds is left to it; one that must finish, and one
+-- the rule of a Drive space closes, are not listed, so they never crowd out the others. No lock is
+-- waited for longer than two seconds: the next pass is five minutes away.
+create or replace function private.sweep_deleted_quick_creations(p_limit integer default 50)
+returns integer
+language plpgsql
+security definer
+set search_path to ''
+as $function$
+declare
+  v_intent uuid;
+  v_done integer := 0;
+begin
+  perform pg_catalog.set_config('lock_timeout', '2s', true);
+  for v_intent in
+    select i.id
+      from private.quick_catalog_attempts a
+      join private.quick_catalog_rows r on r.attempt_id = a.id
+      join private.catalog_generation_intents i
+        on i.team_id = a.team_id and i.actor_id = a.actor_id
+       and i.request_key = 'product-catalog:' || r.child_key
+     where (a.canceled_at is not null or r.canceled_at is not null)
+       and i.state in ('reserved', 'planning', 'planned', 'interrupted')
+       and (i.lease_expires_at is null or i.lease_expires_at <= clock_timestamp())
+       and (i.state <> 'interrupted'
+         or (i.next_attempt_at = 'infinity' and i.updated_at < greatest(a.canceled_at, r.canceled_at))
+         or not (private.quick_creation_made(i.operation_id, i.checkpoint)
+           or exists (select 1 from private.catalog_video_sets s
+                       where s.catalog_intent_id = i.id and s.team_id = i.team_id)))
+     order by i.id
+     limit greatest(1, least(coalesce(p_limit, 50), 1000))
+  loop
+    begin
+      if private.end_deleted_quick_creation(v_intent) then v_done := v_done + 1; end if;
+    exception when others then
+      raise warning 'end_deleted_quick_creation %: % %', v_intent, sqlstate, sqlerrm;
+    end;
+  end loop;
+  return v_done;
+end;
+$function$;
+revoke all on function private.sweep_deleted_quick_creations(integer) from public, anon, authenticated, service_role;
 
 do $patch$
 declare
@@ -183,27 +258,11 @@ $new$)) as p(signature, old, new)
 end
 $patch$;
 
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('soty-deleted-quick-creations', '2-57/5 * * * *', $cron$select private.sweep_deleted_quick_creations()$cron$);
+  end if;
+end $$;
+
 -- Those already left behind. Every other creation is refused by the function itself.
-do $release$
-declare
-  v_intent uuid;
-begin
-  for v_intent in
-    select i.id
-      from private.quick_catalog_attempts a
-      join private.quick_catalog_rows r on r.attempt_id = a.id
-      join private.catalog_generation_intents i
-        on i.team_id = a.team_id and i.actor_id = a.actor_id
-       and i.request_key = 'product-catalog:' || r.child_key
-     where (a.canceled_at is not null or r.canceled_at is not null)
-       and i.state in ('reserved', 'planning', 'planned', 'interrupted')
-     order by i.id
-  loop
-    begin
-      perform private.end_deleted_quick_creation(v_intent);
-    exception when others then
-      raise warning 'end_deleted_quick_creation %: % %', v_intent, sqlstate, sqlerrm;
-    end;
-  end loop;
-end
-$release$;
+select private.sweep_deleted_quick_creations(1000);

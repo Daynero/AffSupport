@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   applyMigrationsAfter,
   createTeamTestDb,
@@ -313,4 +313,57 @@ it('the recovery ends a deleted creation that comes back empty, and only that on
   expect(await states(b.made)).toEqual(['canceled']);
   expect(await defer(live.made[0]!)).toBe('deferred');
   expect(await states(live.made)).toEqual(['interrupted']);
+});
+
+describe('the sweep of what a delete could not end', () => {
+  const sweep = async () =>
+    (await db.root<{ n: number }>('select private.sweep_deleted_quick_creations() n'))[0]!.n;
+  const nextTry = async (id: string) =>
+    (
+      await db.root<{ v: string }>(
+        `select case when next_attempt_at='infinity' then 'parked' when next_attempt_at>now() then 'soon' else 'due' end v
+           from private.catalog_generation_intents where id=$1`,
+        [id]
+      )
+    )[0]!.v;
+
+  it('ends what a deadlock left, reopens a made one its worker died with, leaves a held one', async () => {
+    const b = await batch([
+      {},
+      { state: 'planned', op: 'succeeded' },
+      { state: 'planned', leased: true }
+    ]);
+    const live = await batch([{}, { state: 'planned' }]);
+    // The batch is deleted and none of its creations could be ended at that moment.
+    await db.root('update private.quick_catalog_attempts set canceled_at=now() where id=$1', [
+      b.attempt
+    ]);
+    expect(await sweep()).toBe(1);
+    expect(await states(b.made)).toEqual(['canceled', 'interrupted', 'planned']);
+    expect(await nextTry(b.made[1]!.id)).toBe('soon');
+    expect(await states(live.made)).toEqual(['interrupted', 'planned']);
+    // Its worker is gone: the lease is over, and the next pass ends it.
+    await db.root(
+      "update private.catalog_generation_intents set lease_expires_at=now()-interval '1 second' where id=$1",
+      [b.made[2]!.id]
+    );
+    expect(await sweep()).toBe(1);
+    expect((await states(b.made))[2]).toBe('canceled');
+    expect(await sweep()).toBe(0);
+  });
+
+  it('a made catalog given up on before the delete is tried once more, and only once', async () => {
+    const b = await batch([{ op: 'succeeded' }]);
+    const park = () =>
+      db.root(
+        "update private.catalog_generation_intents set next_attempt_at='infinity',updated_at=clock_timestamp() where id=$1",
+        [b.made[0]!.id]
+      );
+    await park();
+    await remove(b.key);
+    expect(await nextTry(b.made[0]!.id)).toBe('soon');
+    await park();
+    await sweep();
+    expect(await nextTry(b.made[0]!.id)).toBe('parked');
+  });
 });

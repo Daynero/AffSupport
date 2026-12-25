@@ -137,6 +137,42 @@ describe.skipIf(!container)(
       expect(await outcome(one)).toBe('interrupted succeeded 1');
     }, 60_000);
 
+    it('a worker writing its step while the whole batch is deleted: no deadlock, both end', async () => {
+      const key = crypto.randomUUID();
+      const ids = lastLine(
+        await sql(`begin;
+          with a as (insert into private.quick_catalog_attempts(team_id,actor_id,attempt_key,command_digest)
+            values('${team}','${OWNER}','${key}',repeat('d',64)) returning id),
+          r as (insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,child_key,request,state)
+            select a.id,'${team}',n,gen_random_uuid(),'{}','failed' from a,generate_series(1,2) n returning child_key,ordinal),
+          i as (insert into private.catalog_generation_intents(team_id,actor_id,video_material_id,request_key,
+              request_digest,request_payload,variant,state,lease_owner,lease_expires_at)
+            select '${team}','${OWNER}','${video}','product-catalog:'||child_key,repeat('a',64),'{}',90+ordinal,
+              'planned',gen_random_uuid(),now()+interval '3 minutes' from r returning id)
+          select string_agg(id::text,' ' order by id) from i;
+          commit;`)
+      ).split(' ');
+      // The worker has the later creation, and its write then asks for the lock of the space.
+      const step = sql(`begin;
+        select 1 from private.catalog_generation_intents where id='${ids[1]}' for update;
+        select pg_sleep(2);
+        select public.service_checkpoint_catalog_intent('${team}','${ids[1]}','${OWNER}',i.lease_owner,i.fence::text,'planned','{}')
+          from private.catalog_generation_intents i where i.id='${ids[1]}';
+        commit;`);
+      await holding();
+      await sql(
+        `begin; ${signed} select public.cancel_quick_catalog_attempt('${team}','${key}','${OWNER}'); commit;`
+      );
+      await step;
+      expect(
+        lastLine(
+          await sql(
+            `select string_agg(state,' ') from private.catalog_generation_intents where id in ('${ids.join("','")}');`
+          )
+        )
+      ).toBe('canceled canceled');
+    }, 60_000);
+
     it('two deletes at once end it once', async () => {
       const one = await held(3);
       const first = sql(slowly(remove(one)));

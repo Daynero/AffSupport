@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(18);
 -- 20270330100000: a deleted quick batch ends the creations that have made nothing, frees their
 -- video, and touches no other creation. The two-session race is in
 -- tests/quick-catalog-delete-race-postgres.test.ts.
@@ -100,6 +100,12 @@ select is(pg_temp.states(4),'create_started registered','what may exist already 
 update private.catalog_generation_intents set state='interrupted' where request_key='product-catalog:'||pg_temp.child(4,1)::text;
 select is(public.service_defer_initial_catalog_recovery(pg_temp.team(),pg_temp.owner(),'product-catalog:'||pg_temp.child(4,1)::text,'UNKNOWN'),'canceled','refused after all, it ends with the recovery''s next pass');
 select is(has_function_privilege('service_role','private.end_deleted_quick_creation(uuid)','execute'),false,'nobody calls it from outside');
+
+select pg_temp.batch(5, array['interrupted','planned'], pg_temp.id('V'));
+update private.quick_catalog_attempts set canceled_at=clock_timestamp() where attempt_key=pg_temp.key(5);
+select is(private.sweep_deleted_quick_creations(),2,'what a delete could not end, the sweep ends');
+select is(pg_temp.states(5)||' '||pg_temp.states(2),'canceled canceled interrupted','and only that');
+select is((select count(*)::integer from cron.job where jobname='soty-deleted-quick-creations'),1,'it runs by itself');
 
 select * from finish();
 rollback;
