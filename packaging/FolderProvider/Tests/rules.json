@@ -2914,8 +2914,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      try await world.sleep(Self.look)\n    }\n",
-        "replace": "      return\n    }\n"
+        "find": "      try await world.sleep(Self.look)\n    }\n    return false\n",
+        "replace": "      return true\n    }\n    return false\n"
       }
     ],
     "tests": ["a file moved onto another one takes its name when that one is gone"]
@@ -10259,7 +10259,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      self.bears(.file(content.id))\n",
+        "find": "      self.bears(.file(content.id, but: new.old))\n",
         "replace": ""
       }
     ],
@@ -10273,7 +10273,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    bears(.file(erased.content.id))\n",
+        "find": "    bears(.file(erased.content.id, but: new.old))\n",
         "replace": ""
       }
     ],
@@ -10286,7 +10286,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        self.bears(.folder(ItemName.key(new.name)))\n",
+        "find": "        self.bears(.folder(ItemName.key(new.name), but: new.old))\n",
         "replace": ""
       }
     ],
@@ -10325,8 +10325,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "return id == known\n",
-        "replace": "return false\n"
+        "find": "(.file(_, let known), .gone(let id, _)): return id == known\n",
+        "replace": "(.file(_, let known), .gone(let id, _)): return false\n"
       }
     ],
     "tests": [
@@ -10432,8 +10432,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "let place = await world.place(id), Self.isOutside(place)",
-        "replace": "let place = await world.place(id)"
+        "find": "let place = try await place(of: id),\n      Self.isOutside(place)",
+        "replace": "let place = try await place(of: id)"
       }
     ],
     "tests": ["a file in a folder that lies in the trash still does not bring that back"]
@@ -10537,17 +10537,6 @@
     "tests": ["a folder that comes back is made once, also when it gets another name just then"]
   },
   {
-    "rule": "A folder has the name it got while it was made",
-    "file": "SpaceFolder.swift",
-    "edits": [
-      {
-        "find": "if !isFirst { return try await lost(edit, isBack: isBack, progress) }",
-        "replace": ""
-      }
-    ],
-    "tests": ["a folder that comes back is made once, also when it gets another name just then"]
-  },
-  {
     "rule": "What was in a folder that Soty has erased goes into the one that is made anew",
     "file": "SpaceFolder.swift",
     "edits": [
@@ -10640,7 +10629,10 @@
         "replace": "return .item(row, fetch: false)"
       }
     ],
-    "tests": ["a folder that comes back under another name after a lost answer is made once"]
+    "tests": [
+      "a folder that comes back under another name after a lost answer is made once",
+      "a folder that comes back is made once, also when it gets another name just then"
+    ]
   },
   {
     "rule": "Thrown away again, a folder that came back is found under its new number",
@@ -10694,11 +10686,11 @@
   },
   {
     "rule": "A file that is still looked for is not refused",
-    "file": "SpaceFolder.swift",
+    "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "if try isSought(edit.id) { throw Trouble.waits }",
-        "replace": "if try edit.id.isEmpty && isSought(edit.id) { throw Trouble.waits }"
+        "find": "leftBehind() + cameAnew().filter(isSought) {",
+        "replace": "leftBehind() {"
       }
     ],
     "tests": [
@@ -10725,8 +10717,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "if !anew.isEmpty {",
-        "replace": "if anew.contains(\"\") {"
+        "find": "    all.formUnion(try cameAnew())\n",
+        "replace": ""
       }
     ],
     "tests": [
@@ -10757,5 +10749,88 @@
     "tests": [
       "a file that nobody could find in the trash for long is looked for anew when its folder comes back"
     ]
+  },
+  {
+    "rule": "What the space has refused is held under the new number too",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          try self.outbox.fallsBehind(new)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what was written last stays held when the file is thrown away before its new number was heard"
+    ]
+  },
+  {
+    "rule": "The folders above a file that is given up are let go",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    for id in givenUp { try letGo(above: id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "the folders above a file that is still looked for are not said to be gone until that ends"
+    ]
+  },
+  {
+    "rule": "A file of a folder that is made anew is looked for from the beginning",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if new == nil { try looksAnew(in: id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a file that nobody could find for long is not given up while the answer about its folder comes"
+    ]
+  },
+  {
+    "rule": "Deleted for good, a folder that came back unheard goes from the space",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        guard let new = try await self.successor(of: id) else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: base)\n",
+        "replace": "        return .removed\n"
+      }
+    ],
+    "tests": ["a folder that came back unheard and is deleted for good does not stay in the space"]
+  },
+  {
+    "rule": "A folder that lies in the trash again is not made anew",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if let place = await world.place(id), !Self.isOutside(place) { throw Trouble.waits }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a folder that is thrown away again before it goes to the space is not made there"]
+  },
+  {
+    "rule": "A file that goes to the space anew is not gone while it is read",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if !edit.isFolder { bears(.anew(edit.id)) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that goes to the space anew is not said to be gone while it is still read"]
+  },
+  {
+    "rule": "What goes to the space anew does not go there a second time under its old number",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": " || isGoingAnew(new.template)",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that goes to the space anew is not said to be gone while it is still read"]
   }
 ]
