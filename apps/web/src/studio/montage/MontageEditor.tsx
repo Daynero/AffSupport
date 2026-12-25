@@ -42,24 +42,12 @@ import { Timeline, type TimelineProps } from '../timeline/Timeline';
 import type { CaptionFocus, CaptionListProps } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
 import { createClipDrag } from './clipDrag';
-import {
-  filesOf,
-  insertClipOf,
-  layFiles,
-  previewSourceOf,
-  type MontageContext
-} from './document';
+import { filesOf, insertClipOf, layFiles, previewSourceOf, type MontageContext } from './document';
 import { FILE_DRAG_CLIP, FILE_DRAG_KEY, useFileDrop } from './fileDrop';
 import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
-import type {
-  ClipFacts,
-  ClipThemes,
-  MontageDoc,
-  MontagePlayer,
-  MontageSelection
-} from './types';
+import type { ClipFacts, ClipThemes, MontageDoc, MontagePlayer, MontageSelection } from './types';
 import { UploadNote } from './UploadNote';
 import { useEditing } from './useEditing';
 import type { OutsideVideos } from './useOutsideVideos';
@@ -391,13 +379,12 @@ export function MontageEditor({
       if (!read.length) return;
       const now = latest.current;
       const before = now.montage.doc;
-      const { doc: next, target, laid, refused } = layFiles(
-        before,
-        read.map(insertClipOf),
-        over,
-        atMs,
-        now.context
-      );
+      const {
+        doc: next,
+        target,
+        laid,
+        refused
+      } = layFiles(before, read.map(insertClipOf), over, atMs, now.context);
       if (target !== null) {
         now.montage.edit(() => next);
         now.editing.select(target, next);
@@ -445,6 +432,12 @@ export function MontageEditor({
     onPanel: files => {
       setTab('clips');
       takeHere(files);
+    },
+    onStage: files => {
+      const atMs = player?.now() ?? 0;
+      const seen = doc.placements.find(item => atMs >= item.startMs && atMs < item.endMs);
+      const over = doc.hook && atMs < doc.hook.durationMs ? 'hook' : (seen?.slotIndex ?? null);
+      void takeFiles(files, over, atMs);
     },
     onMain: onMainFiles
   });
@@ -620,7 +613,9 @@ export function MontageEditor({
               replace: target => (target === 'music' ? onPickMusic?.() : setTab('clips')),
               clipOf: key => {
                 if (key === FILE_DRAG_KEY) return FILE_DRAG_CLIP;
-                const clip = [...own, ...pool.clips, ...pool.hooks].find(entry => entry.key === key);
+                const clip = [...own, ...pool.clips, ...pool.hooks].find(
+                  entry => entry.key === key
+                );
                 return clip ? insertClipOf(clip) : null;
               },
               dropClip: (clip, over, atMs) =>

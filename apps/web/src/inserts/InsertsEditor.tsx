@@ -272,6 +272,7 @@ export function InsertsEditor({
   /** The window the video is chosen in, made anew: what it was open for has been chosen. */
   const [pickers, setPickers] = useState(0);
   const { bring } = outside;
+  const bringAgain = useRef<(files: readonly File[]) => Promise<void>>(async () => undefined);
   const bringVideo = useCallback(
     async (files: readonly File[]) => {
       if (!files[0] || bringing) return;
@@ -284,7 +285,6 @@ export function InsertsEditor({
     },
     [bring, bringing]
   );
-  const bringAgain = useRef(bringVideo);
   bringAgain.current = bringVideo;
 
   // ------------------------------------------------------------ what it is doing

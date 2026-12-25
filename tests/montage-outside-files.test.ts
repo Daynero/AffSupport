@@ -55,13 +55,18 @@ const doc = (placements: InsertPlacement[], hook = false): MontageDoc => ({
   captionLayout: { scale: 1, y: null },
   tracks: { voiceMuted: false, insertsMuted: false, musicMuted: false, insertsHidden: false }
 });
-const at = (of: MontageDoc, slot: number) =>
-  of.placements.find(item => item.slotIndex === slot);
+const at = (of: MontageDoc, slot: number) => of.placements.find(item => item.slotIndex === slot);
 
 describe('layFiles', () => {
   it('replaces the very insert, in its place, as long as it was, with its volume and frame', () => {
     const old = { ...placement(1, 5_000, 8_000), volume: 0.4, frame: { x: 0.1, y: 0, scale: 0.5 } };
-    const laid = layFiles(doc([placement(0, 0, 3_000), old as InsertPlacement]), [LONG], 1, 6_000, context);
+    const laid = layFiles(
+      doc([placement(0, 0, 3_000), old as InsertPlacement]),
+      [LONG],
+      1,
+      6_000,
+      context
+    );
     expect(laid.target).toBe(1);
     expect(laid.refused).toEqual([]);
     expect(at(laid.doc, 1)).toMatchObject({
@@ -101,9 +106,9 @@ describe('layFiles', () => {
     expect(laid.laid).toHaveLength(3);
     expect(at(laid.doc, 1)).toEqual(placement(1, 9_000, 12_000));
     const sorted = [...laid.doc.placements].sort((a, b) => a.startMs - b.startMs);
-    sorted.slice(1).forEach((item, index) =>
-      expect(item.startMs).toBeGreaterThanOrEqual(sorted[index]!.endMs)
-    );
+    sorted
+      .slice(1)
+      .forEach((item, index) => expect(item.startMs).toBeGreaterThanOrEqual(sorted[index]!.endMs));
     expect(sorted.map(item => item.clipKey)).toEqual([LONG.key, 'b', 'clip-1', 'c']);
   });
 

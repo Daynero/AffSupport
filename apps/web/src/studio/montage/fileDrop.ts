@@ -20,8 +20,10 @@ export const FILE_DRAG_CLIP: InsertClip = {
 };
 /** A drag that left the window without a word (it was let go in another program). */
 const LOST_DRAG_MS = 700;
+/** The window the main video is chosen in: the only one that takes a file. */
+const CHOOSER = '[aria-modal="true"]:has(.team-task-picker-dialog)';
 
-type Zone = 'timeline' | 'panel' | 'main' | null;
+type Zone = 'timeline' | 'panel' | 'stage' | 'main' | null;
 
 export interface FileDropInput {
   /** Any element of the montage's window. */
@@ -38,6 +40,8 @@ export interface FileDropInput {
   /** Let go on the lane where there is no room. */
   onBlocked(): void;
   onPanel(files: File[]): void;
+  /** Let go on the picture: for what is seen there. */
+  onStage(files: File[]): void;
   onMain(files: File[]): void;
 }
 
@@ -60,19 +64,21 @@ export function useFileDrop(input: FileDropInput): void {
       const target = event.target instanceof Element ? event.target : null;
       if (!root || !target || live.current.covered) return null;
       // The window a video is chosen in stands over the montage: what falls there is chosen.
-      if (!root.contains(target)) return target.closest('[aria-modal="true"]') ? 'main' : null;
+      if (!root.contains(target)) return target.closest(CHOOSER) ? 'main' : null;
       if (!live.current.ready) return 'main';
       if (target.closest('.montage-timeline')) return 'timeline';
+      if (target.closest('.montage-stage')) return 'stage';
       return target.closest('.montage-panel') ? 'panel' : null;
     };
-    const mark = (zone: Zone) => {
-      const root = frame();
-      if (over && over !== root) delete over.dataset.files;
-      over = root;
-      if (!root) return;
-      if (zone === 'panel' || zone === 'main') root.dataset.files = zone;
-      else delete root.dataset.files;
+    const mark = (zone: Zone, event?: DragEvent) => {
+      const chooser =
+        event?.target instanceof Element && event.target.closest<HTMLElement>(CHOOSER);
+      const place = zone === null || zone === 'timeline' ? null : chooser || frame();
+      if (over && over !== place) delete over.dataset.files;
+      over = place;
+      if (place && zone) place.dataset.files = zone;
     };
+    const blocked = () => Boolean(frame()?.querySelector('.montage-timeline[data-drop="blocked"]'));
     const end = () => {
       window.clearTimeout(lost);
       mark(null);
@@ -83,8 +89,7 @@ export function useFileDrop(input: FileDropInput): void {
       if (!carries(event)) return;
       event.preventDefault();
       const zone = zoneOf(event);
-      if (event.dataTransfer) event.dataTransfer.dropEffect = zone ? 'copy' : 'none';
-      mark(zone);
+      mark(zone, event);
       const at = { x: event.clientX, y: event.clientY, alt: event.altKey };
       if (zone !== 'timeline') {
         if (held) drag.cancel();
@@ -94,6 +99,9 @@ export function useFileDrop(input: FileDropInput): void {
         held = true;
         drag.start(FILE_DRAG_KEY, null, at);
       }
+      // Past the lane the pointer promises nothing; where there is no room, letting go says so.
+      const takes = zone === 'timeline' ? drag.placed() || blocked() : zone !== null;
+      if (event.dataTransfer) event.dataTransfer.dropEffect = takes ? 'copy' : 'none';
       window.clearTimeout(lost);
       lost = window.setTimeout(end, LOST_DRAG_MS);
     };
@@ -108,15 +116,16 @@ export function useFileDrop(input: FileDropInput): void {
       const files = Array.from(event.dataTransfer?.files ?? []);
       const now = live.current;
       if (zone === 'timeline' && held && files.length) {
-        const blocked = frame()?.querySelector('.montage-timeline[data-drop="blocked"]');
+        const full = blocked();
         now.onHeld(files);
         drag.drop();
         held = false;
-        if (blocked) now.onBlocked();
+        if (full) now.onBlocked();
       }
       end();
       if (!files.length) return;
       if (zone === 'panel') now.onPanel(files);
+      else if (zone === 'stage') now.onStage(files);
       else if (zone === 'main') now.onMain(files);
     };
     window.addEventListener('dragenter', onOver);
