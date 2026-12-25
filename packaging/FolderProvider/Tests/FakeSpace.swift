@@ -30,6 +30,8 @@ final class FakeSpace: Transport {
   private(set) var mostAtOnce = 0
   private var atOnce = 0
   private var seq: Int
+  /// Of what this Mac has changed: the number that somebody else gave it last. Its own changes surprise nobody.
+  private var others: [String: Int] = [:]
   private var ops: [String: (body: Data, answer: Fields)] = [:]
   private var born = 0
 
@@ -85,14 +87,21 @@ final class FakeSpace: Transport {
   func change(_ id: String, _ edit: Fields) {
     locked {
       _ = write([id], edit)
+      others[id] = nil
       // Whoever has thrown it away last, it was not this Mac.
       if edit["state"] != nil { thrown[id] = nil }
     }
+  }
+  /// Somebody else has made these.
+  func make(_ new: [Fields]) {
+    locked { for row in new { rows[row["id"] as! String] = row } }
+    for row in new { change(row["id"] as! String, [:]) }
   }
   func erase(_ id: String) {
     locked {
       seq += 1
       rows[id] = gone(id, seq: seq)
+      others[id] = nil
     }
   }
   /// A day has gone by without a part.
@@ -159,7 +168,7 @@ final class FakeSpace: Transport {
     }
     if let done = ops[op] {
       guard done.body == bytes else { return .refused(409, "OP_REUSED") }
-      return .ok(done.answer.merging(["done": true, "repeat": true]) { $1 })
+      return again(done.answer)
     }
     if asked.path == "/uploads" { return open(op, bytes, body) }
     let answer: FakeServer.Answer
@@ -225,9 +234,14 @@ final class FakeSpace: Transport {
     arrivals[asked.path, default: 0] += 1
     return FakeServer.Answer()
   }
+  /// Of a file only the first answer says that it was there already.
+  private func again(_ answer: Fields) -> FakeServer.Answer {
+    let isFile = (answer["item"] as? Fields)?["kind"] as? String == "file"
+    return .ok(answer.filter { !isFile || $0.key != "existing" }.merging(["done": true, "repeat": true]) { $1 })
+  }
   private func complete(_ body: Fields) -> FakeServer.Answer {
     guard let id = body["id"] as? String, let upload = uploads[id] else { return .refused(404, "UPLOAD_GONE") }
-    if let done = ops[upload.op] { return .ok(done.answer.merging(["repeat": true]) { $1 }) }
+    if let done = ops[upload.op] { return again(done.answer) }
     if upload.isOver { return .refused(409, "UPLOAD_EXPIRED") }
     let md5s = upload.md5s.sorted { $0.key < $1.key }.map(\.value)
     guard md5s.count == (try! ContentId.partCount(upload.size)) else {
@@ -263,9 +277,11 @@ final class FakeSpace: Transport {
       return answer([copy], item: id, ["conflict": rows[copy]!])
     }
     if asks["mayAlreadyExist"] as? Bool == true, let twin = holder(of: name, in: parent),
-      rows[twin]!["contentV"] as? String == content
+      rows[twin]!["kind"] as? String == "file"
     {
-      return answer([], item: twin, ["existing": true])
+      if rows[twin]!["contentV"] as? String == content { return answer([], item: twin, ["existing": true]) }
+      let copy = create("file", in: parent, name, content)
+      return answer([copy], item: twin, ["conflict": rows[copy]!])
     }
     let id = create("file", in: parent, name, content)
     return answer([id], item: id)
@@ -275,13 +291,18 @@ final class FakeSpace: Transport {
 
   private func newFolder(_ body: Fields) -> FakeServer.Answer {
     guard isFolder(body["parent"]) else { return .refused(404, "PARENT_GONE") }
+    if let twin = holder(of: body["name"] as! String, in: body["parent"] as! String),
+      rows[twin]!["kind"] as? String == "folder"
+    {
+      return .ok(answer([], item: twin, ["existing": true]))
+    }
     let id = create("folder", in: body["parent"] as! String, body["name"] as! String, nil)
     return .ok(answer([id], item: id))
   }
   private func update(_ body: Fields) -> FakeServer.Answer {
-    guard let id = body["id"] as? String, let row = rows[id], row["state"] as? String == "active", isLive(row) else {
-      return .refused(404, "GONE")
-    }
+    guard let id = body["id"] as? String, let row = rows[id], state(id) != "gone" else { return .refused(404, "GONE") }
+    // What lies in the trash, by itself or with a folder, changes neither its name nor its place.
+    guard isLive(row) else { return .ok(answer([], item: id)) }
     if let base = body["baseMetaV"] as? Int, base != row["metaV"] as? Int {
       return .refused(409, "VERSION_CHANGED", ["item": row])
     }
@@ -312,7 +333,7 @@ final class FakeSpace: Transport {
       if !mayDelete {
         refused.append(["id": id, "error": "NO_DELETE", "item": id])
       } else if base != nil && base != row["contentV"] as? String
-        || inside.contains(where: { $0["seq"] as! Int > item["seen"] as! Int })
+        || inside.contains(where: { others[$0["id"] as! String] ?? $0["seq"] as! Int > item["seen"] as! Int })
       {
         refused.append(["id": id, "error": "CHANGED_SINCE", "item": row])
       } else {
@@ -363,11 +384,13 @@ final class FakeSpace: Transport {
     let ids =
       body["ids"] as? [String] ?? thrown.filter { $0.value.group == group && state($0.key) == "trashed" }.keys.sorted()
     let there = ids.filter { state($0) == "trashed" || state($0) == "active" }
+    // Also what went there with its folder, and with it all that is in it.
+    let isBack = Dictionary(uniqueKeysWithValues: there.map { ($0, !isLive(rows[$0]!)) })
     if there.isEmpty { return .refused(404, "GONE") }
     if isFull { return .refused(409, "QUOTA", ["need": 5, "free": 0]) }
     for id in there where !isFolder(rows[id]!["parentId"]) { rows[id]!["parentId"] = "root" }
     let refused = ids.filter { !there.contains($0) }.map { ["id": $0, "error": "GONE"] as Fields }
-    let back = there.filter { state($0) == "trashed" }
+    let back = there.filter { isBack[$0]! }
     return .ok(answer(write(back, ["state": "active"]), item: there.first, ["refused": refused]))
   }
 
@@ -380,6 +403,7 @@ final class FakeSpace: Transport {
   private func write(_ ids: [String], _ edit: Fields) -> [String] {
     for id in ids {
       seq += 1
+      others[id] = others[id] ?? rows[id]?["seq"] as? Int ?? 0
       rows[id, default: row(id)].merge(edit) { $1 }
       rows[id]!["seq"] = seq
     }

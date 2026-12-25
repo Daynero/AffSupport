@@ -165,7 +165,8 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
       var edit = SpaceFolder.Edit(
         id: id.rawValue, base: String(decoding: version.contentVersion, as: UTF8.self), savedAt: Self.savedAt(item),
         home: (parent: parent, name: isCatalog ? CatalogFile.inSoty(item.filename) : item.filename),
-        isFromTrash: Face.isFromTrash(String(decoding: version.metadataVersion, as: UTF8.self)))
+        isFromTrash: Face.isFromTrash(String(decoding: version.metadataVersion, as: UTF8.self)),
+        isFolder: item.contentType?.conforms(to: .directory) == true)
       // The rest, such as tags and the last opening, stays on this computer.
       if changedFields.contains(.contents) { edit.file = newContents }
       if isInTrash && isMoved { return try await connection.folder.bin(edit, progress: progress) }

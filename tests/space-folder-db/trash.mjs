@@ -1246,6 +1246,96 @@ async function returnProofs() {
     }
   });
 
+  // On the Mac the person drags a part of a folder out of the trash and leaves the rest there.
+  await proof('BACK-INSIDE', 'a folder taken out of one in the trash comes back with its files', {
+    old: { functions: { [BACK]: swap('and below.folder_trash_root = coming.root', 'and false') } },
+    check: async () => {
+      const s = await space();
+      const f = await folder(s, 'F');
+      const e = await folder(s, 'E', f);
+      const deep = await folder(s, 'deep', e);
+      const [a, , c, early] = [
+        await file(s, 'a.txt', f),
+        await file(s, 'b.txt', f),
+        await file(s, 'c.txt', deep),
+        await file(s, 'early.txt', e)
+      ];
+      const clip = await video(s, 'clip.mp4', e);
+      await transcript(s, 'clip.txt', clip, e);
+      const other = await folder(s, 'G');
+      const computer = await on(s);
+      for (const ids of [[early], [f]]) await throwAway(computer, ids);
+      for (const [id, left] of [
+        [e, 'F, a.txt, b.txt, early.txt'],
+        [a, 'F, b.txt, early.txt']
+      ]) {
+        const back = await bringBack(computer, { ids: [id] });
+        if (back.status !== 200) return `the answer: ${word(back, computer)}`;
+        if (back.item?.id !== id) return `the answer is about ${back.item?.id}`;
+        if ((await thrown(s)) !== left) return `in the trash: ${await thrown(s)}, not ${left}`;
+        const moved = await updateItem(computer.mounted, id, { parent: other });
+        if (moved.kind !== 'ok') return `it does not go on into its new folder: ${said(moved)}`;
+      }
+      const files = await filesOf(s);
+      if (files.get(c).parent !== deep) return 'a file came back outside its folder';
+      if (files.get(a).parent !== other) return 'the file is not in its new folder';
+      // The seven days of the trash are over: what the person has taken out stays, and the rest is erased.
+      await later(s, 7 * 86400);
+      await db.query('select public.service_expire_space_trash(1000)');
+      if ((await thrown(s)) !== 'nothing') return `after a week in the trash: ${await thrown(s)}`;
+      const kept = [...(await filesOf(s))].map(
+        ([id, row]) => `${row.name} ${row.state} ${row.parent === files.get(id).parent}`
+      );
+      const all = ['a.txt', 'c.txt', 'clip.mp4', 'clip.txt'].map(name => `${name} active true`);
+      if (!isDeepStrictEqual(kept.sort(), all)) return `after a week there is: ${kept.join(', ')}`;
+      return mirrors(s);
+    }
+  });
+
+  await proof(
+    'BACK-COMPANION',
+    'a video taken out of a folder in the trash brings its transcript',
+    {
+      old: { functions: { [BACK]: swap('and x.companion_of = coming.id', 'and false') } },
+      check: async () => {
+        const s = await space();
+        const f = await folder(s, 'F');
+        const e = await folder(s, 'E', f);
+        const texts = await folder(s, 'Texts', f);
+        const inside = await video(s, 'inside.mp4', e);
+        const alone = await video(s, 'alone.mp4', f);
+        const words = [
+          await transcript(s, 'inside.txt', inside, texts),
+          await transcript(s, 'alone.txt', alone, texts)
+        ];
+        await file(s, 'other.txt', texts);
+        const computer = await on(s);
+        await throwAway(computer, [f]);
+        for (const [id, left] of [
+          [e, 'F, Texts, alone.mp4, alone.txt, other.txt'],
+          [alone, 'F, Texts, other.txt']
+        ]) {
+          const back = await bringBack(computer, { ids: [id] });
+          if (back.status !== 200) return `the answer: ${word(back, computer)}`;
+          if ((await thrown(s)) !== left) return `in the trash: ${await thrown(s)}, not ${left}`;
+        }
+        // Its folder is in the trash still.
+        const files = await filesOf(s);
+        const lost = words.filter(id => [f, texts].includes(files.get(id).parent));
+        if (lost.length > 0)
+          return `${lost.length} transcripts lie in a folder that is in the trash`;
+        await later(s, 7 * 86400);
+        await db.query('select public.service_expire_space_trash(1000)');
+        const kept = [...(await filesOf(s)).values()].map(row => `${row.name} ${row.state}`).sort();
+        const all = ['alone.mp4', 'alone.txt', 'inside.mp4', 'inside.txt'].map(
+          name => `${name} active`
+        );
+        if (!isDeepStrictEqual(kept, all)) return `after a week there is: ${kept.join(', ')}`;
+        return mirrors(s);
+      }
+    }
+  );
+
   await proof(
     'BACK-SPACE',
     'a gesture can be taken back after the space itself was deleted and has come back',
