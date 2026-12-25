@@ -438,9 +438,9 @@ final class SpaceFolder {
     let template = "lost:\(id)"
     let key = Outbox.creation(template)
     var new = try outbox.created(template)
-    // Before the space has it: from then on, what nobody finds for long is given up.
-    if new == nil { try looksAnew(in: id) }
     if new == nil, try outbox.intent(key) == nil {
+      // Before the space has it: from then on, what nobody finds for long is given up.
+      try looksAnew(in: id)
       // Thrown away again before this has begun, and that has had its answer. Nobody would throw away what is made now.
       if let place = await world.place(id), !Self.isOutside(place) { throw Trouble.waits }
       try await journal.catchUp()
@@ -625,7 +625,7 @@ final class SpaceFolder {
         try self.forget(copy: id)
         // It had gone to the space anew before, and nobody has heard the answer. Nobody wants that one either.
         // The one it has gone into is not theirs: there may be more in it than they have seen.
-        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(id) else { return .removed }
+        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new) else { return .removed }
         return try await self.remove(new, named: name, .erase, base: base)
       }
       _ = try await self.epoch()
@@ -637,7 +637,7 @@ final class SpaceFolder {
       if let new = try await self.successor(of: id) {
         // The person does not know yet that it has gone into the folder of somebody else, and that one stays. They see
         // it in the place of theirs, and may throw it away then.
-        if try self.outbox.isGuest(id), let row = try self.mirror.item(new), try self.mirror.isLive(new) {
+        if try self.outbox.isGuest(new), let row = try self.mirror.item(new), try self.mirror.isLive(new) {
           return .back(row, how.comesBack)
         }
         // What was written last lies in the trash of this Mac only, and from now on under this number.
@@ -1088,6 +1088,7 @@ final class SpaceFolder {
     let change = try await deliver(intent)
     try outbox.close(intent.key)
     try await journal.absorb(change)
+    if row.kind == .folder { try looksAnew(in: row.id) }
     try outbox.unbin(row.id)
     try outbox.forget(vanished: row.id)
     guard let now = try mirror.item(row.id), now.state == .active else { throw Trouble.unreachable }

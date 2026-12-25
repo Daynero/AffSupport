@@ -2186,7 +2186,7 @@ private func vanishTests() {
         try same(desk.tree(), ["/d", "/d/e", "/d/e/f2", "/d/f0", "/d/f1", "/g"])
         continue
       }
-      for _ in 0..<12 {
+      for _ in 0..<26 {
         try check(!(try desk.folder.owed().contains("f0")))
         desk.clock.sleep(3601)
         _ = try await desk.folder.changes(since: since, words)
@@ -2268,7 +2268,7 @@ private func vanishTests() {
         try check(false, "\(isFirst): the system would hear that there is no such folder")
       } catch SpaceFolder.Trouble.waits {}
       var gone: Set<String> = []
-      for _ in 0..<12 {
+      for _ in 0..<26 {
         desk.clock.sleep(3601)
         gone.formUnion(try await news())
       }
