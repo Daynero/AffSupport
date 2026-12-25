@@ -1261,6 +1261,7 @@ export const en = {
   financeStatement: 'Top-up statement',
   appName: 'Soty',
   language: 'Language',
+  languageLoadFailed: 'The language did not load. Try again.',
   powerControl: 'Soty power limit',
   powerPanelTitle: 'Power',
   powerLimitAt: 'Using up to {percent}% of this computer',
@@ -6712,6 +6713,9 @@ export const en = {
   landingEditorMediaFailed: 'The file could not be replaced',
   landingEditorDownloadFailed: 'The file could not be downloaded',
   landingEditorExportFailed: 'The export failed',
+  landingEditorMeasuring: 'Measuring the pictures for other screens…',
+  landingEditorNotMeasured:
+    'Pictures not measured: {count}. Their new size works only on the kind of screen where you set it. On other screens they keep the original size. To fix it, export again.',
   landingEditorExportRunning: 'An export is already running',
   landingEditorNoSpace: 'Not enough space on the disk',
   landingEditorRevealFailed: 'The folder could not be opened',

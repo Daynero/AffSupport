@@ -66,7 +66,7 @@ window.addEventListener('vite:preloadError', event => {
 // other language is downloaded only if they switch to it. A failed load still renders — the
 // chunk-recovery above may already be reloading the page.
 const root = ReactDOM.createRoot(document.getElementById('root')!);
-void loadLanguage(initialLanguage())
+void loadLanguage(initialLanguage(), true)
   .catch(() => undefined)
   .then(() =>
     root.render(

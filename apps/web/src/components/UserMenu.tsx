@@ -23,6 +23,7 @@ import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 import { openWhatsNew } from '../updates/whats-new/open';
 import { behaviourFlag } from '../lib/feature-flags';
 import { useI18n } from '../i18n';
+import { LanguageFailure } from './LanguageFailure';
 import { navigateTo, useBrowserRoute } from '../lib/navigation';
 import { useHolidayEnabled } from '../lib/holiday-switch';
 import { analytics } from '../analytics/service';
@@ -256,6 +257,7 @@ export function UserMenu() {
 
   return (
     <div className="user-menu">
+      <LanguageFailure />
       <StatusPill
         ref={trigger}
         className="user-menu-trigger"

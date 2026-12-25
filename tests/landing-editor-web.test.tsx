@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   closeProject: vi.fn(),
   openings: vi.fn(() => 0),
   thumbnail: vi.fn(async (): Promise<Blob | null> => null),
+  startExport: vi.fn(),
   available: 1000
 }));
 
@@ -45,6 +46,10 @@ vi.mock('../apps/web/src/landing-editor/api', async importOriginal => ({
   readPicture: (...args: unknown[]) => mocks.picture(...args),
   readThumbnail: () => mocks.thumbnail(),
   openings: () => mocks.openings(),
+  startExport: (id: string, request: unknown) => mocks.startExport(id, request),
+  readExport: async () => {
+    throw new Error('LANDING_NOT_FOUND');
+  },
   recentProjects: async () => [],
   closeProject: async (id: string) => {
     mocks.closeProject(id);
@@ -786,6 +791,67 @@ describe('pictures', () => {
       LANDING_MEASURE_WIDTHS.map(width => [width, 300])
     );
   }, 20_000);
+
+  /** The unseen frame, once it is there. */
+  const twin = (but?: Element) =>
+    waitFor(
+      () => {
+        const found = document.querySelector<HTMLIFrameElement>('.landing-editor-measure');
+        expect(found && found !== but).toBeTruthy();
+        return found!;
+      },
+      { timeout: 5000 }
+    );
+  /** A size set and the export asked for, both before anything has been measured. */
+  const exportEarly = async () => {
+    mocks.startExport.mockResolvedValue({ running: false, items: [], folder: null });
+    const own = analysed();
+    const { load, say } = open(own, vi.fn(), { ...projectView(own), boxes: {} });
+    await load();
+    fireEvent.keyDown(slider(), { key: 'PageDown' });
+    drawn(say, 600);
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorExport') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: `${word('landingEditorExport')} 1` })
+    );
+  };
+
+  it('exports a size only after the picture is measured on every screen', async () => {
+    await exportEarly();
+    const unseen = await twin();
+    const { say, sent } = stand(unseen);
+    say({ type: 'ready' });
+    fireEvent.load(unseen);
+    for (const [index, width] of LANDING_MEASURE_WIDTHS.entries()) {
+      const asked = () => sent.filter(({ type }) => type === 'measure');
+      await waitFor(() => expect(asked()).toHaveLength(index + 1), { timeout: 5000 });
+      expect(mocks.startExport).not.toHaveBeenCalled();
+      say({ type: 'measured', width, boxes: [{ id: 'm1', w: 300, h: 100, x: 50 }] });
+    }
+    await waitFor(() => expect(mocks.startExport).toHaveBeenCalledOnce(), { timeout: 5000 });
+    // What was measured is on the disk by then: the export is made of it.
+    expect(saves().at(-1)!.boxes!.m1).toHaveLength(LANDING_MEASURE_WIDTHS.length);
+    expect(
+      screen.queryByText(translate('en', 'landingEditorNotMeasured', { count: 1 }))
+    ).toBeNull();
+  }, 30_000);
+
+  it('says so when a picture could not be measured, and exports all the same', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await exportEarly();
+      // The page never answers, whichever try it is.
+      for (let second = 0; second < 45; second += 1)
+        await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
+      await waitFor(() => expect(mocks.startExport).toHaveBeenCalledOnce());
+      expect(
+        await screen.findByText(translate('en', 'landingEditorNotMeasured', { count: 1 }))
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
 
   it('puts nothing over the landing without the outlines', async () => {
     const { load } = open();

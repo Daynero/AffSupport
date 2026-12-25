@@ -351,9 +351,13 @@ describe('size', () => {
     expect(scaleCss('.a', 300, boxes)).toContain('150vw)');
   });
 
-  it('keeps the proportions of a picture known on one screen only, on every other', () => {
+  it('writes a size known on one screen only for screens of that kind, and for no other', () => {
     const css = scaleCss('.a', 50, [{ v: 1440, w: 800, h: 400, x: 720 }]);
-    // Half of it here is half of the screen on a phone, where it was as wide as the screen.
+    // On a phone it may be as wide as the screen: 50 % of this one says nothing about that one.
+    expect(css.startsWith('@media (min-width:1024px){')).toBe(true);
+    const on = (v: number) => scaleCss('.a', 50, [{ v, w: 300, h: 150, x: 150 }]);
+    expect(on(390).startsWith('@media (max-width:599.98px){')).toBe(true);
+    expect(on(834).startsWith('@media (min-width:600px) and (max-width:1023.98px){')).toBe(true);
     expect(css).toContain('width:min(400px, 50vw)!important;height:auto!important');
     expect(css).toContain('aspect-ratio:400/200!important');
     expect(scaleCss('.a', 50, [{ v: 1440, w: 0, h: 0, x: 0 }])).toBe('');

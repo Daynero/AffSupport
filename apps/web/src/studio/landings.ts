@@ -60,24 +60,47 @@ async function keepPicture(id: string, picture: Blob, savedAt?: number): Promise
   await (await caches.open(PICTURES)).put(address(id), new Response(picture, { headers }));
 }
 
-/** Saves already asked about: one that cannot be drawn is not asked again until the next visit. */
-const asked = new Set<string>();
+/** Soty may be busy, or fail once: a picture that did not come is asked for again, ever later. */
+const AGAIN_MS = 15_000;
+const LATEST_MS = 10 * 60_000;
+/** Saves already asked about, and when they may be asked about again. */
+const asked = new Map<string, { times: number; again: number }>();
 
-/** The missing and outdated pictures of the list, one after another. */
+/** The missing and outdated pictures of the list, one after another, while the home is here. */
 async function drawCards(
   list: readonly LandingRecentProject[],
   stillHere: () => boolean,
   drawn: () => void
 ): Promise<void> {
-  for (const { id, savedAt } of list) {
-    if (!savedAt || typeof caches === 'undefined') continue;
-    if (asked.has(`${id}:${savedAt}`) || (await keptPicture(id))?.savedAt === String(savedAt))
-      continue;
+  if (typeof caches === 'undefined') return;
+  for (;;) {
+    let next = Infinity;
+    for (const { id, savedAt } of list) {
+      if (!savedAt || (await keptPicture(id))?.savedAt === String(savedAt)) continue;
+      if (!stillHere()) return;
+      const save = `${id}:${savedAt}`;
+      const before = asked.get(save);
+      if (!before || before.again <= Date.now()) {
+        const picture = await (await api()).readCardPicture(id);
+        const times = (before?.times ?? 0) + 1;
+        const wait = Math.min(LATEST_MS, AGAIN_MS * 2 ** (times - 1));
+        asked.set(save, { times, again: Date.now() + wait });
+        const kept =
+          picture !== null &&
+          (await keepPicture(id, picture, savedAt).then(
+            () => true,
+            () => false
+          ));
+        if (kept) {
+          drawn();
+          continue;
+        }
+      }
+      next = Math.min(next, asked.get(save)!.again);
+    }
+    if (next === Infinity || !stillHere()) return;
+    await new Promise(resolve => window.setTimeout(resolve, Math.max(0, next - Date.now())));
     if (!stillHere()) return;
-    const picture = await (await api()).readCardPicture(id);
-    asked.add(`${id}:${savedAt}`);
-    if (!picture) continue;
-    await keepPicture(id, picture, savedAt).then(drawn, () => {});
   }
 }
 

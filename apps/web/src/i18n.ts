@@ -257,10 +257,14 @@ export function initialLanguage(): Language {
   );
 }
 
+/** A language the person chose has not arrived; `LanguageFailure` says so. */
+export const LANGUAGE_FAILED_EVENT = 'soty-language-failed';
+export const sayLanguageFailed = () => window.dispatchEvent(new Event(LANGUAGE_FAILED_EVENT));
+
 /** Runs `apply` once `language` is here: at once when it already is, so a switch between two loaded languages stays synchronous. */
-function whenLoaded(language: Language, apply: () => void) {
+function whenLoaded(language: Language, apply: () => void, failed: () => void = () => undefined) {
   if (isLanguageLoaded(language)) apply();
-  else void loadLanguage(language).then(apply, () => undefined);
+  else void loadLanguage(language).then(apply, failed);
 }
 
 export function useI18n() {
@@ -292,7 +296,7 @@ export function useI18n() {
   const setLanguage = useCallback((next: Language) => {
     localStorage.setItem('language', next);
     if (languageRef.current === next) return;
-    whenLoaded(next, () => {
+    const apply = () => {
       // A second choice made while this one was loading wins.
       if (languageRef.current === next || localStorage.getItem('language') !== next) return;
       languageRef.current = next;
@@ -303,6 +307,12 @@ export function useI18n() {
       });
       analytics.setLocale(next);
       analytics.track('language_changed', { language: next });
+    };
+    whenLoaded(next, apply, () => {
+      if (languageRef.current === next || localStorage.getItem('language') !== next) return;
+      // The page stays in its language, and so does the next visit.
+      localStorage.setItem('language', languageRef.current);
+      sayLanguageFailed();
     });
   }, []);
   const t = useMemo(

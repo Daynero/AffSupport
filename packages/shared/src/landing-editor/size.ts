@@ -108,6 +108,18 @@ export function scaleLimit(box: LandingBox): number {
   return Math.min(LANDING_SCALE_MAX, Math.max(100, Math.floor((widest(box) / box.w) * 100)));
 }
 
+/** Where one kind of screen ends and the next begins: a phone, a tablet, a computer. */
+const KINDS = [600, 1024] as const;
+
+/** The screens of the same kind as one `v` wide. */
+function alike(v: number): string {
+  const from = [...KINDS].reverse().find(edge => v >= edge);
+  const to = KINDS.find(edge => v < edge);
+  return [from && `(min-width:${from}px)`, to && `(max-width:${to - 0.02}px)`]
+    .filter(Boolean)
+    .join(' and ');
+}
+
 const round = (value: number) => Number(value.toFixed(3));
 
 /** A length going evenly from `a` at screen width `from` to `b` at `to`. */
@@ -123,6 +135,9 @@ function between(a: number, b: number, from: number, to: number): string {
  * The size as CSS, the same text for the preview and for the exported page. "Per cent of the
  * original" has no CSS of its own (a picture can be `auto`, `50%` or `320px` wide, and each screen
  * its own), so the original box is measured at a few widths and the size runs evenly between them.
+ *
+ * Known on one screen only, it is written for screens of that kind: what the picture is on the others
+ * nobody knows, and there it stays as the landing has it.
  *
  * `replaced`: another file stands there, and its height comes from its own proportions.
  */
@@ -141,7 +156,7 @@ export function scaleCss(
   // A landing's own `!important` under its ids must not win: no page has an element with this one.
   const strong = selector + ':not(#_)'.repeat(4);
   const rule = (a: (typeof sized)[number], b: (typeof sized)[number]) => {
-    // Known on one screen only: a narrower one keeps the share of itself and the proportions.
+    // Known on one screen only: one a little narrower keeps its share of it and the proportions.
     const alone = a === b;
     // One drawn smaller by a transform is laid out wider than the screen, and may stay so.
     const share = alone
@@ -167,7 +182,7 @@ export function scaleCss(
     return `${strong}{${text}}`;
   };
   const first = sized[0]!;
-  if (sized.length === 1) return rule(first, first);
+  if (sized.length === 1) return `@media ${alike(first.v)}{${rule(first, first)}}`;
   let css = '';
   for (let index = 0; index < sized.length - 1; index += 1) {
     const [a, b] = [sized[index]!, sized[index + 1]!];

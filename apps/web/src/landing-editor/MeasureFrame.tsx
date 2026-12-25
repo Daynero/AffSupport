@@ -72,6 +72,8 @@ export function MeasureFrame({
       await Promise.race([isLoaded, pause(LOAD_MS)]);
       const result: Record<string, LandingBox[]> = {};
       for (const width of LANDING_MEASURE_WIDTHS) {
+        // Under another tab of the space nothing has a size: it goes on once the landing is back.
+        while (live && node?.closest('[hidden]')) await pause(SETTLE_MS);
         if (!live) return;
         setSize({ width, height: HEIGHT });
         await pause(SETTLE_MS);
@@ -91,7 +93,8 @@ export function MeasureFrame({
         for (const { id, ...box } of boxes)
           if (hasSize(box) && wanted.delete(id)) (result[id] ??= []).push({ v: width, ...box });
       }
-      done.current(result);
+      // Nothing has a size at any width: the page has not been drawn.
+      done.current(Object.keys(result).length ? result : null);
     })();
     return () => {
       live = false;

@@ -334,9 +334,17 @@
   transform-origin: 0 0;
 }
 
-.landing-editor-measure {
+/* As wide as any screen: cut off here, or the window would scroll. */
+.landing-editor-measuring {
   position: absolute;
   z-index: var(--layer-beneath);
+  overflow: hidden;
+  inset: 0;
+  pointer-events: none;
+}
+
+.landing-editor-measure {
+  position: absolute;
   top: 0;
   left: 0;
   border: 0;

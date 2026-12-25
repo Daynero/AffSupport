@@ -14,6 +14,8 @@ const hold = (event: Event) => {
  * being fetched behind their back. Here the import rejects, and the page stays as it was.
  */
 export async function quietImport<T>(load: () => Promise<T>): Promise<T> {
+  // Outside a browser no page recovers from anything.
+  if (typeof window === 'undefined') return load();
   // Captured: at the window itself the capturing listeners run before the page's recovery.
   if (pending++ === 0) window.addEventListener(FAILED, hold, true);
   try {

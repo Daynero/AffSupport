@@ -77,8 +77,7 @@ export function Preview({
   onOpenLink,
   onAddress,
   onBox,
-  actions,
-  children
+  actions
 }: {
   /** The page on the stage; another one waits unseen, scrolled as it was left. */
   active: boolean;
@@ -116,8 +115,6 @@ export function Preview({
   /** The original box of a picture the unseen frame has not measured, as it stands here. */
   onBox: (mediaId: string, box: LandingBox) => void;
   actions: Omit<MediaActions, 'live' | 'pick'>;
-  /** The unseen frame that measures. */
-  children?: React.ReactNode;
 }) {
   const { t } = useI18n();
   // A page out of sight takes in what changed when it comes back.
@@ -432,7 +429,6 @@ export function Preview({
         acceptedFileTypes={picking ? acceptedTypes(picking) : []}
         onSelect={([file]) => picking && put(picking, file)}
       />
-      {children}
     </div>
   );
 }

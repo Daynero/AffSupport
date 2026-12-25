@@ -75,6 +75,23 @@ describe('the pictures of the landing cards', () => {
     expect(shown).toHaveLength(2);
   });
 
+  it('are asked for again when Soty was busy, and not at once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.recent.mockResolvedValue([entry('busy', 1)]);
+      mocks.card.mockResolvedValueOnce(null).mockResolvedValueOnce(blob('later'));
+      const { result } = home();
+      await waitFor(() => expect(mocks.card).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(mocks.card).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await waitFor(() => expect(result.current[0]!.picture).not.toBeNull());
+      expect(mocks.card).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('are not asked of a Soty that does not say when a landing was saved', async () => {
     mocks.recent.mockResolvedValue([entry('c')]);
     const { result } = home();

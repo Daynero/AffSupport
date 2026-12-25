@@ -1255,6 +1255,7 @@ export const uk: Record<keyof typeof en, string> = {
   financeStatement: 'Виписка поповнень',
   appName: 'Soty',
   language: 'Мова',
+  languageLoadFailed: 'Мову не завантажено. Спробуйте ще раз.',
   powerControl: 'Ліміт потужності Soty',
   powerPanelTitle: 'Потужність',
   powerLimitAt: 'Використовує до {percent}% цього комп’ютера',
@@ -6679,6 +6680,9 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorMediaFailed: 'Не вдалося замінити файл',
   landingEditorDownloadFailed: 'Не вдалося скачати файл',
   landingEditorExportFailed: 'Не вдалося експортувати',
+  landingEditorMeasuring: 'Вимірюємо картинки для інших екранів…',
+  landingEditorNotMeasured:
+    'Не виміряно картинок: {count}. Новий розмір діє лише на тому типі екрана, де ви його задали. На інших екранах лишився початковий. Щоб виправити, експортуйте ще раз.',
   landingEditorExportRunning: 'Експорт уже триває',
   landingEditorNoSpace: 'На диску не вистачає місця',
   landingEditorRevealFailed: 'Не вдалося відкрити папку',

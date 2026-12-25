@@ -12,20 +12,36 @@ const ASK_MS = 500;
 const MISSES = 6;
 
 /** The export of an opened landing; it goes on when its dialog is closed (097). */
-export function useExport(
-  project: string,
-  flow: string,
-  flush: () => Promise<boolean>,
-  current: () => LandingEditState,
-  onFailure: (error: unknown) => void
-) {
+export function useExport({
+  project,
+  flow,
+  flush,
+  settleSizes,
+  current,
+  onFailure,
+  onGuessed
+}: {
+  project: string;
+  flow: string;
+  flush: () => Promise<boolean>;
+  /** Waits for the sizes being measured; how many pictures could not be. */
+  settleSizes: () => Promise<number>;
+  current: () => LandingEditState;
+  onFailure: (error: unknown) => void;
+  /** So many pictures went out with a size known on one screen only. */
+  onGuessed: (count: number) => void;
+}) {
   const [view, setView] = useState<LandingExportView | null>(null);
   const [starting, setStarting] = useState(false);
+  /** Stops an export that still waits for the sizes. */
+  const [halt, setHalt] = useState<(() => void) | null>(null);
   /** What the last export was made of; an edit after it makes another one worth it. */
   const [made, setMade] = useState<LandingEditState | null>(null);
   const attempt = useRef<EditorAttempt | null>(null);
   const failed = useRef(onFailure);
   failed.current = onFailure;
+  const guessed = useRef(onGuessed);
+  guessed.current = onGuessed;
 
   const take = useCallback((next: LandingExportView) => {
     setView(next);
@@ -89,28 +105,39 @@ export function useExport(
       try {
         // What is on the disk is what is exported.
         if (!(await flush())) throw new Error('LANDING_STATE_INVALID');
+        // A size known on one screen only is no size for the others.
+        const unmeasured = await Promise.race([
+          settleSizes(),
+          new Promise<null>(resolve => setHalt(() => () => resolve(null)))
+        ]);
+        setHalt(null);
+        if (unmeasured === null) return mine.canceled();
+        if (!(await flush())) throw new Error('LANDING_STATE_INVALID');
         const state = current();
         const next = await startExport(project, request);
         setMade(state);
         attempt.current = mine;
         take(next);
+        if (unmeasured) guessed.current(unmeasured);
       } catch (error) {
         mine.failed(error);
         failed.current(error);
       } finally {
+        setHalt(null);
         setStarting(false);
       }
     },
-    [current, flow, flush, project, take]
+    [current, flow, flush, project, settleSizes, take]
   );
 
   const cancel = useCallback(async () => {
+    if (halt) return halt();
     try {
       take(await cancelExport(project));
     } catch (error) {
       if (errorCode(error) !== 'LANDING_NOT_FOUND') failed.current(error);
     }
-  }, [project, take]);
+  }, [halt, project, take]);
 
   const items = view?.items ?? [];
   const progress =
@@ -123,6 +150,17 @@ export function useExport(
           ) / items.length
         )
       : null;
-  return { view, made, starting, running, progress, start, cancel, clear: () => setView(null) };
+  return {
+    view,
+    made,
+    starting,
+    /** Waiting for the sizes; it can still be stopped. */
+    measuring: halt !== null,
+    running,
+    progress,
+    start,
+    cancel,
+    clear: () => setView(null)
+  };
 }
 export type ExportHandle = ReturnType<typeof useExport>;
