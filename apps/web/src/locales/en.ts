@@ -6645,6 +6645,7 @@ export const en = {
   studioShadowSilent: 'No speech found',
   studioShadowSame: 'The video is already in this language',
   studioShadowRest: 'Translate the rest · {price}',
+  studioShadowPart: 'Translate a part · {price}',
   montageTimeline: 'Timeline',
   montageFit: 'Whole video',
   montageZoomIn: 'Closer',

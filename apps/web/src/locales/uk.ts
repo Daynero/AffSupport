@@ -6615,6 +6615,7 @@ export const uk: Record<keyof typeof en, string> = {
   studioShadowSilent: 'Мовлення не знайдено',
   studioShadowSame: 'Ролик уже цією мовою',
   studioShadowRest: 'Доперекласти · {price}',
+  studioShadowPart: 'Перекласти частину · {price}',
   montageTimeline: 'Таймлайн',
   montageFit: 'Весь монтаж',
   montageZoomIn: 'Ближче',

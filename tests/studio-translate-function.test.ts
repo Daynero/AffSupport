@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ShadowAsk } from '@video-compressor/shared';
 import { shadowAskPrice } from '@video-compressor/shared';
+import { createFakeClient } from '../supabase/functions/transcript-translate/fake-provider';
+import { userPrompt } from '../supabase/functions/transcript-translate/translate';
 import type { ClaudeClient, ClaudeRequest } from '../supabase/functions/_shared/claude';
 import {
   parseStudioTranslateJob,
@@ -165,5 +167,18 @@ describe('studio-translate', () => {
     const chunks = shadowChunks({ ...ask, lines: long, wanted: long.map((_, at) => at) });
     expect(chunks.map(chunk => chunk.length)).toEqual([5, 5, 5, 5, 5, 5]);
     expect(chunks.flat()).toEqual(long.map((_, at) => at));
+  });
+
+  it('is understood by the beta stand-in, scattered or not', async () => {
+    const client = createFakeClient('fake', 1);
+    const said = async (wanted: number[]) =>
+      (
+        await client.create(
+          { system: 'Ukrainian (uk)', user: userPrompt(ask.lines, wanted, null) } as ClaudeRequest,
+          new AbortController().signal
+        )
+      ).text;
+    expect(JSON.parse((await said([1, 4]))!)).toEqual({ translations: ['[uk] İki.', '[uk] Beş.'] });
+    expect(JSON.parse((await said([0, 1]))!).translations).toHaveLength(2);
   });
 });

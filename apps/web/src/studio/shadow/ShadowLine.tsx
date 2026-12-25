@@ -91,13 +91,17 @@ export default function ShadowLine({
     if (on && !same) void recallTranslations(target, texts);
   }, [on, same, texts, target]);
 
-  const { cues, ask, begun, recalled } = useMemo(() => {
+  const { cues, ask, begun, recalled, part } = useMemo(() => {
     const known = (text: string) => translationOf(target, text);
+    const ask = shadowAsk(sentences, text => known(text) !== undefined, language, target);
+    const missing = new Set(texts.filter(text => text && known(text) === undefined));
     return {
       // The price is not shown before it is known what was paid for already.
       recalled: translationsRecalled(target, texts),
       cues: shadowCues(sentences, known),
-      ask: shadowAsk(sentences, text => known(text) !== undefined, language, target),
+      ask,
+      // One press takes so much; when that is not all of it, the button says so.
+      part: ask !== null && ask.wanted.length < missing.size,
       begun: texts.some(text => known(text) !== undefined)
     };
     // `version`: a translation came in or was found.
@@ -113,6 +117,9 @@ export default function ShadowLine({
   const [repriced, setRepriced] = useState<{ ask: unknown; price: number } | null>(null);
   const price = ask && (repriced?.ask === ask ? repriced.price : shadowAskPrice(ask));
   const missing = useMissingCredits(price);
+  // Once told, the price stays in its place while a corrected phrase is looked up.
+  const [told, setTold] = useState<TranslationTargetLanguage | null>(null);
+  if (recalled && told !== target) setTold(target);
   const strip = useRef<HTMLDivElement>(null);
   const offer = useRef<HTMLDivElement>(null);
   const stripRef = useCallback((node: HTMLDivElement | null) => {
@@ -168,7 +175,7 @@ export default function ShadowLine({
         : null;
   // One translation at a time, so while one into another language is made it is that one's name.
   const busy = note === null && paid.running && ask !== null;
-  const offered = note === null && recalled && ask !== null && !busy;
+  const offered = note === null && (recalled || told === target) && ask !== null && !busy;
   const said = note === null && (begun || busy) ? cue : undefined;
   const problem = offered && asked === target ? paid.error : null;
   // It stands where the translation is missing and not over what is translated already.
@@ -225,18 +232,20 @@ export default function ShadowLine({
         {offered && (
           <div key="offer" ref={offerRef} className="montage-shadow-offer">
             <PaidButton
-              label={begun ? 'studioShadowRest' : 'textTranslatePrice'}
+              label={part ? 'studioShadowPart' : begun ? 'studioShadowRest' : 'textTranslatePrice'}
               price={price}
               missing={missing}
               quiet
               foot
+              disabled={!recalled}
               onPress={translate}
             />
           </div>
         )}
         {busy && begun && (
-          <span key="busy" ref={leaving} className="montage-shadow-offer" aria-hidden>
+          <span key="busy" ref={leaving} className="montage-shadow-offer montage-muted" aria-hidden>
             <Spinner />
+            {asked !== target && progress}
           </span>
         )}
       </div>

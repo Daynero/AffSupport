@@ -222,6 +222,36 @@ describe('the line', () => {
     expect(mocks.ask).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the price in its place while a corrected phrase is looked up', async () => {
+    const clock = clockAt();
+    const view = render(<Strip clock={clock} />);
+    fireEvent.click(toggle());
+    await offer();
+    const place = document.querySelector('.montage-shadow-offer');
+    view.rerender(
+      <Strip clock={clock} fixes={[{ startMs: 0, endMs: 2_000, text: 'Merhaba canlar' }]} />
+    );
+    expect(document.querySelector('.montage-shadow-offer')).toBe(place);
+    expect(place?.querySelector('button')?.disabled).toBe(true);
+    await waitFor(() => expect(place?.querySelector('button')?.disabled).toBe(false));
+  });
+
+  it('says so when one press is not all of it', async () => {
+    const long = Array.from({ length: 80 }, (_, at) => ({
+      text: `${at}${'a'.repeat(199)}`,
+      startMs: at * 2_000,
+      endMs: at * 2_000 + 1_900,
+      after: '.'
+    }));
+    render(<Strip clock={clockAt()} words={long} />);
+    fireEvent.click(toggle());
+    fireEvent.click(await screen.findByRole('button', { name: /^Translate a part · /u }));
+    // The second press takes what is left.
+    fireEvent.click(await screen.findByRole('button', { name: /^Translate the rest · /u }));
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(2));
+    expect([...askedFor(0), ...askedFor(1)]).toHaveLength(80);
+  });
+
   it('keeps a translation that came after it was switched off', async () => {
     let answer = () => {};
     mocks.ask.mockImplementation(async (fn: string, body: Record<string, unknown>) => {
