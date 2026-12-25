@@ -19,6 +19,15 @@ enum FolderRoom {
     var opened: Date?
   }
 
+  /// When the content of a file was last read, or was laid on this disk. The disk writes only the first reading after a
+  /// change down, so by that time alone all files of a folder are of one age, and the one that has just come would go.
+  static func opened(_ file: URL) -> Date? {
+    guard let times = try? file.resourceValues(forKeys: [.contentAccessDateKey, .attributeModificationDateKey]) else {
+      return nil
+    }
+    return [times.contentAccessDate, times.attributeModificationDate].compactMap { $0 }.max()
+  }
+
   /// Down to nine tenths, so that the next file does not start it all over. The longest not opened first; what was
   /// never opened is older than all. `evict` is false for a file that is open or was not sent: another one goes.
   /// Returns what lies on the disk after it.

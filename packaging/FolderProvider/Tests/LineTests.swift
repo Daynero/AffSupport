@@ -131,6 +131,36 @@ func lineTests() {
     }
     try same(gone, [])
   }
+  test("a file that has just come is not older than one that came before it") { place in
+    // The disk has not written down the reading of either, as with a file of the folder.
+    let long = Date().addingTimeInterval(-day)
+    func come(_ name: String, read: Date) throws -> FolderRoom.File {
+      var file = place.file(name)
+      try Data(name.utf8).write(to: file)
+      var times = URLResourceValues()
+      times.contentAccessDate = read
+      try file.setResourceValues(times)
+      return .init(id: name, size: 600_000_000, isKept: false, opened: FolderRoom.opened(place.file(name)))
+    }
+    func gone(_ files: [FolderRoom.File]) async -> [String] {
+      var gone: [String] = []
+      FolderRoom.gigabyte = 100_000_000
+      defer { FolderRoom.gigabyte = 1_000_000_000 }
+      _ = await FolderRoom.release(files, limit: 10) { id in
+        gone.append(id)
+        return true
+      }
+      return gone
+    }
+    let earlier = try come("b", read: long)
+    try await Task.sleep(nanoseconds: 20_000_000)
+    let later = try come("a", read: long)
+    try same(await gone([later, earlier]), ["b"])
+    let read = try come("c", read: Date().addingTimeInterval(day))
+    let last = try come("d", read: long)
+    try same(await gone([read, last]), ["d"], "a reading that the disk has written down counts")
+    try same(FolderRoom.opened(place.file("nobody")), nil)
+  }
   test("only a page of the space itself is opened for the extension") { _ in
     for (address, isIn) in [
       ("https://soty.test/team/one", true), ("https://soty.test/team/one?item=a", true),

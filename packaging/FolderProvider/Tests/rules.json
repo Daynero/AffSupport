@@ -5704,6 +5704,28 @@
     ]
   },
   {
+    "rule": "A file that has just come is not older than one that came before it",
+    "file": "App/FolderRoom.swift",
+    "edits": [
+      {
+        "find": "    return [times.contentAccessDate, times.attributeModificationDate].compactMap { $0 }.max()\n",
+        "replace": "    return times.contentAccessDate\n"
+      }
+    ],
+    "tests": ["a file that has just come is not older than one that came before it"]
+  },
+  {
+    "rule": "A reading that the disk has written down counts",
+    "file": "App/FolderRoom.swift",
+    "edits": [
+      {
+        "find": "    return [times.contentAccessDate, times.attributeModificationDate].compactMap { $0 }.max()\n",
+        "replace": "    return times.attributeModificationDate\n"
+      }
+    ],
+    "tests": ["a file that has just come is not older than one that came before it"]
+  },
+  {
     "rule": "«Звільнити» asks whether the space still has the files",
     "file": "App/FolderKeeper.swift",
     "edits": [

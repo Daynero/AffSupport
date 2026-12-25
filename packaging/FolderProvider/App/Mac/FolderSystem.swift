@@ -111,9 +111,8 @@ final class FolderSystem: NSObject, FolderMac {
   }
   /// The disk does not write down every reading, and the Finder does not know about every program.
   func opened(_ file: URL) -> Date? {
-    let read = (try? file.resourceValues(forKeys: [.contentAccessDateKey]))?.contentAccessDate
     let used = MDItemCreateWithURL(nil, file as CFURL).flatMap { MDItemCopyAttribute($0, kMDItemLastUsedDate) as? Date }
-    return [read, used].compactMap { $0 }.max()
+    return [FolderRoom.opened(file), used].compactMap { $0 }.max()
   }
   func evict(_ domain: String, _ item: String) async -> Bool {
     (try? await manager(domain).evictItem(identifier: .init(item))) != nil
