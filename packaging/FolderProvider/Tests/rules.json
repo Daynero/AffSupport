@@ -8866,6 +8866,28 @@
     "tests": ["when the connection is there again, the system hears it once"]
   },
   {
+    "rule": "so it does when the network was gone",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "if one.askAt == nil, state.connection == .offline || state.connection == .hold {",
+        "replace": "if one.askAt == nil, state.connection == .hold {"
+      }
+    ],
+    "tests": ["when the connection is there again, the system hears it once"]
+  },
+  {
+    "rule": "and when the folder was closed for a while",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "if one.askAt == nil, state.connection == .offline || state.connection == .hold {",
+        "replace": "if one.askAt == nil, state.connection == .offline {"
+      }
+    ],
+    "tests": ["when the connection is there again, the system hears it once"]
+  },
+  {
     "rule": "while the connection is broken the system is left alone",
     "file": "App/FolderKeeper.swift",
     "edits": [

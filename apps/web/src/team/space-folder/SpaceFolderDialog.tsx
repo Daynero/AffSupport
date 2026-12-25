@@ -248,6 +248,8 @@ export function SpaceFolderDialog({
   const asking = view === 'leave' || view === 'waiting';
   const leaving = view === 'leaving';
   const running = view === 'on' || leaving;
+  // Behind the closed block the button is back before a folder that goes opens it: the steps would flash there.
+  const stepping = starting || view === 'on';
   // What the window is now about is said at its top, wherever the reader had got to.
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -351,12 +353,12 @@ export function SpaceFolderDialog({
 
         <Collapse open={view === 'off' || starting}>
           <div className="sf-start">
-            <span className="sf-start-button" data-on={view === 'off'} inert={view !== 'off'}>
+            <span className="sf-start-button" data-on={!stepping} inert={view !== 'off'}>
               <Button size="lg" block onClick={onTurnOn}>
                 {t('teamSpaceFolderOpen')}
               </Button>
             </span>
-            <span className="sf-start-steps" data-on={view !== 'off'}>
+            <span className="sf-start-steps" data-on={stepping}>
               <StageProgress
                 stages={progress.stages}
                 label={progress.label}

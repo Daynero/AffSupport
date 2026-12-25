@@ -683,6 +683,16 @@ describe('turning the folder off', () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    ['on', 'true'],
+    ['leaving', 'false']
+  ] as const)('has the steps behind the closed block while it is %s: %s', async (phase, on) => {
+    // They would flash when it opens for the button of a folder that is off.
+    const window_ = await open({ phase });
+    expect(within(window_).queryByRole('button', { name: t('teamSpaceFolderOpen') })).toBeNull();
+    expect(window_.querySelector<HTMLElement>('.sf-start-steps')?.dataset.on).toBe(on);
+  });
+
   it('asks about files that have not gone up, and «Назад» changes nothing', async () => {
     const window_ = await open({ unsent: 2, files: [file('a', null, 0.4), file('b')] });
     await press(t('teamSpaceFolderTurnOff'));

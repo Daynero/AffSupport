@@ -735,19 +735,23 @@ private func livingTests() {
     try same(eased(), 1)
     try same(signals(), before + 1)
     try same(try home.board().state().easeAt, nil)
-    await home.later(3600)
-    try same(eased(), 1)
-    // The server is there and has closed the folder for a while.
-    home.space.instead["/changes"] = [.refused(409, "SPACE_BLOCKED")]
-    _ = try? await core.refresh()
-    try same(try home.board().state().connection, .hold)
-    // The system does not start the extension again: the app asks.
-    await home.later(2)
-    try same(eased(), 1)
-    await home.later(61)
-    await home.later(2)
-    try same(try home.board().state().connection, .good)
-    try same(eased(), 2)
+    // The network is gone, or the server is there and has closed the folder for a while.
+    for (count, isClosed) in [(1, false), (2, true)] {
+      await home.later(3600)
+      try same(eased(), count)
+      if isClosed { home.space.instead["/changes"] = [.refused(409, "SPACE_BLOCKED")] }
+      home.space.lose = { _, _ in isClosed ? nil : .request }
+      _ = try? await core.refresh()
+      home.space.lose = { _, _ in nil }
+      try same(try home.board().state().connection, isClosed ? .hold : .offline)
+      // The system does not start the extension again: the app asks.
+      await home.later(2)
+      try same(eased(), count)
+      await home.later(61)
+      await home.later(2)
+      try same(try home.board().state().connection, .good)
+      try same(eased(), count + 1)
+    }
   }
   test("what the system did not hear is said once more, and what is to come waits for its time") { place in
     let home = Home(place, [row("a")])
