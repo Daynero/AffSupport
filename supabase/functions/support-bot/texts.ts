@@ -297,6 +297,7 @@ const UNSEEN = folded(
     `(?<!\\p{L})(де|где) (діл\\p{L}* )?(мо(ї|я|є|и|е|й)|всі|все|наші|наши) (\\p{L}+ )?${FILE}`
   ),
   /(пап[кц]|прост[іо]р|пространств|провідник|тек[аи])\p{L}*[^.!?]{0,25}(порожн|пуст)|(порожн|пуст)\p{L}* (\p{L}+ ){0,2}(папк|прост[іо]р|пространств)|нічого не лишилось|ничего не осталось|(всередині|внутри|там|тут|сегодня|сьогодні) (\p{L}+ )?(нічого(?! не)|ничего(?! не)|пусто|порожньо)/u,
+  /(?<!\p{L})(каталог|запуск)(ів|ов) (\p{L}+ )?(нема|немає|нету?)(?!\p{L})|(?<!\p{L})(нема|немає|нету?) (\p{L}+ )?(каталог|запуск)(ів|ов)(?!\p{L})/u,
   /(can ?'?t|can ?not|don'?t|do not|couldn'?t|no longer) (see|find|open) (any of )?(my|our|the|any) (\w+ )?(files?|folders?|videos?|materials?|creatives?)|where (are|is|did) (all )?(my|our) (\w+ )?(files?|folders?|videos?|creatives?)|(space|folder) (is|looks|became) (\w+ )?empty/
 );
 const TODAY = folded(
@@ -318,7 +319,13 @@ const ASKED = folded(
   /(говорити|говорить|спілкуватис|общать?с)\p{L}* (з|с|із) |жив(а|у|ою|ої|ого|ой|ым|ий|ый) (людин|человек|чел|оператор)|(?<!\p{L})(оператор|менеджер)|(потрібн|нужен|нужн|хочу|дайте|треба|надо)\p{L}* (жив\p{L}* )?(людин|человек|спеціаліст|специалист)/u,
   /(talk|speak|chat|connect me) (to|with) (a |an |some)?(real |live |actual )?(human|person|someone|one|body|agent|operator|support|manager)|(real|live|actual) (human|person|agent)|call (a )?(human|person)|need (a )?(human|person|agent|operator|manager)|human (please|support|help)|(is|are) there (a |any)?(human|person|people|one|body)|(?<!\p{L})(є|есть) [^.!?]{0,12}(хтось|хто|кто|живий|живой|живі|живые)/u,
   // Whoever threatens or complains is not to be answered by a machine.
-  /шахра|мошен|обман|скарг|жалоб|(?<!\p{L})(поліці|полици|юрист|адвокат|кіберполі)|(?<!\p{L})(в|до|у) суд(у|а)?(?!\p{L})|\bscam|\bfraud|\blawyer|\bpolice\b|\bcomplain|\bsue\b|legal action/u
+  /шахра|мошен|обман|скарг|жалоб|(?<!\p{L})(поліці|полици|юрист|адвокат|кіберполі)|(?<!\p{L})(в|до|у) суд(у|а)?(?!\p{L})|\bscam|\bfraud|\blawyer|\bpolice\b|\bcomplain|\bsue\b|legal action/u,
+  /(?<!\p{L})кидал(ово|и|а)(?!\p{L})|(так|цього|этого) (\p{L}+ )?не (залишу|оставлю)|(напишу|розкажу|расскажу) (\p{L}+ ){0,3}(чат|канал|відгук|отзыв)|bad review/u
+);
+/** Whoever has emptied the trash and writes about it wants something back, and nothing brings it back. */
+const EMPTIED = folded(
+  /(очист|почист|вичист|вычист|спорожн)(ив|ил)\p{L}* (\p{L}+ ){0,3}(кошик|корзин)|(кошик|корзин)\p{L}* (\p{L}+ ){0,3}(очист|почист|вичист|вычист|спорожн)(ив|ил)/u,
+  /emptied (\w+ ){0,3}(trash|bin)\b|(видалил|видалив|удалил|стерла|стер)\p{L}* (\p{L}+ ){0,3}(назавжди|навсегда|насовсем)|deleted (\w+ ){0,4}(permanently|for good|forever)/u
 );
 /** «Give it back»: what exactly is told by the rest of the message, and money by its absence. */
 const BACK = folded(
@@ -334,6 +341,7 @@ export function sensitiveOf(raw: string): Sensitive | null {
   // Access first: «втратив доступ до простору» is not a lost file.
   if (ACCESS.test(text)) return 'access';
   const lost = (GONE.test(text) || BACK.test(text)) && THINGS.test(text);
+  if (EMPTIED.test(text)) return 'files';
   if (UNSEEN.test(text) || TODAY.test(text) || (lost && (!PART.test(text) || FILES.test(text))))
     return 'files';
   if (BACK.test(text)) return 'money';

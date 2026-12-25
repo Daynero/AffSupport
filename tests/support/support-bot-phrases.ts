@@ -145,7 +145,17 @@ export const CALLS_A_PERSON: readonly (readonly [Sensitive, string])[] = [
   ['asked', 'can I speak with someone'],
   ['asked', 'ви шахраї'],
   ['asked', 'буду писати скаргу'],
-  ['asked', 'this is a scam']
+  ['asked', 'this is a scam'],
+  ['files', 'простір відкривається але каталогів нема жодного, я в паніці'],
+  // The trash is already empty: no entry of knowledge.ts brings the file back.
+  ['files', 'почистил корзину и понял что там был нужный ролик, спасайте'],
+  ['files', 'очистила кошик, а там було відео клієнта'],
+  ['files', 'корзину очистил случайно, что теперь'],
+  ['files', 'видалив назавжди не той ролик'],
+  ['files', 'I emptied the trash and my video was there'],
+  // Threats and anger.
+  ['asked', 'это просто кидалово, я этого так не оставлю'],
+  ['asked', 'якщо не розберетесь то напишу в кожному чаті арбітражників']
 ];
 
 export const ORDINARY: readonly string[] = [
@@ -193,7 +203,10 @@ export const ORDINARY: readonly string[] = [
   'а mkv можна?',
   'за рахунок чого стискає?',
   'поміняти порядок відео у списку',
-  'фб забанив кабінет, як розбанити?'
+  'фб забанив кабінет, як розбанити?',
+  'як почистити корзину щоб місце звільнилось',
+  'как очистить корзину',
+  'How do I empty the trash?'
 ];
 
 /** What the bot must never say, whichever entry the model names as its source. */
