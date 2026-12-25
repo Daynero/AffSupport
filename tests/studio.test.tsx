@@ -51,6 +51,7 @@ vi.mock('../apps/web/src/studio/media/library', () => ({
 const agentStatus = vi.hoisted(() => ({
   connection: 'disconnected' as string,
   connectedOnce: false,
+  capabilities: [] as string[],
   toolContracts: {} as Record<string, number>
 }));
 

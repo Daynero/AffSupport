@@ -1,5 +1,25 @@
 # Rollback notes
 
+## 20270328110000 — content that comes back to a folder needs room
+
+Take the piece marked `20270328110000` out of the live body of `public.service_space_folder_upload(…)`
+(`pg_get_functiondef`), and leave the rest: other migrations may have changed the function since.
+
+## 20270328100000 — erased bytes wait a week
+
+Run the bodies of `private.space_purge_due_at(text)` and `private.space_object_refs_released()` from
+20261226380000 again. The body of `private.space_object_revive(uuid)` (20261226150000) and
+the piece marked `20270328100000` in `public.service_admit_space_upload(uuid, jsonb)` need not go back with
+them. Never run an older body of that function whole: other migrations change it too. What already waits keeps its week; to erase it now:
+`update public.space_object_purges set due_at = now() where state = 'due' and reason in ('trash_emptied', 'trash_expired');`
+
+## 20270327100000 — an abandoned creation frees its video
+
+Run the body of `private.catalog_reinsert_targets(uuid, uuid)` from 20270214100000 again, then
+`drop function if exists private.catalog_creation_abandoned(uuid);`. No row changed. Undone, «Swap
+video» and «Replace inserts» stay unavailable for the video of a creation given up after its videos
+were made.
+
 ## 20270324100000 — a catalog's copy is its own file
 
 Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and
@@ -7739,3 +7759,128 @@ and put the check `catalog_video_publication_jobs_preparation_error_code_check` 
 `STORAGE_QUOTA_EXCEEDED`. Keep the change of 20270221110000 in
 `private.space_catalog_publication_claimable`: patch the body, do not re-run an old one. The page that
 reads `waitReason` works without it. Undone, the due jobs of closed R2 spaces are blocked again.
+
+## 20270320100000, 20270320110000, 20270320120000, 20270320130000, 20270320140000, 20270320150000, 20270320160000 — a space as a folder
+
+Additive: three triggers on `team_materials`, one on `team_members`, `teams`, `profiles`,
+`team_product_catalogs` and `private.catalog_video_r2_uses`, ten private tables, eighteen
+`service_space_folder_*` functions, one policy on `realtime.messages`, two
+`cron` jobs, one class of Vady (`storage.folder_audit`), and `'folder'` among the values
+`space_uploads.ingress` may have. Off for every space until `service_space_folder_enable(team, true)`.
+
+If the push stops with `canceling statement due to lock timeout`, a long transaction was writing one of these
+tables. The file that stopped has left nothing and is not in the history, the ones before it are there whole:
+find the transaction in `pg_stat_activity` (the oldest `xact_start`) and repeat the same push. Do not raise
+the limit: while a trigger waits, every writer of the table waits behind it.
+
+To switch it off for one space: `select public.service_space_folder_enable(team, false)`. Its
+computers are closed with `FOLDER_OFF`, the channel gets a new name and the uploads under way are over in
+the same transaction; the sweeper of the web gives their room back within a minute or two. For all
+spaces: the same over `private.space_folder_flags where enabled`, one space per transaction.
+
+To take the cost and the risk off writers without a release (the journal then lies, so every stream
+must be retired before the triggers come back; Vady reports them as `trigger_off` until then):
+
+```sql
+drop trigger space_folder_track_insert on public.team_materials;
+drop trigger space_folder_track_update on public.team_materials;
+drop trigger space_folder_track_delete on public.team_materials;
+drop trigger space_folder_member_rights on public.team_members;
+drop trigger space_folder_team_rights on public.teams;
+drop trigger space_folder_profile_rights on public.profiles;
+drop trigger space_folder_catalog_video on public.team_product_catalogs;
+drop trigger space_folder_catalog_use on private.catalog_video_r2_uses;
+drop policy space_folder_listen on realtime.messages;
+```
+
+The daily cleaning alone, if it is the one that is in the way: nothing breaks without it, the tables
+only grow.
+
+```sql
+select cron.unschedule('soty-space-folder-cleaning');
+```
+
+The nightly audit alone: it only reads the journal and writes down what is wrong, so nothing of the folder
+depends on it. Its class goes silent with it, or it would say `audit_late` after three days.
+
+```sql
+select cron.unschedule('soty-space-folder-audit');
+update private.vady_classes set enabled = false where class = 'storage.folder_audit';
+```
+
+What the audit has found is mended by building the journal of that space anew: switch it off, repeat
+`select private.space_folder_retire('<team>')` until it says `retired`, switch it on. Its computers have to
+open the folder again.
+
+To let the computers read and change nothing, without a release:
+
+```sql
+revoke execute on function public.service_space_folder_create(text, text, text, uuid, text) from service_role;
+revoke execute on function
+  public.service_space_folder_update(text, text, text, uuid, text, uuid, bigint) from service_role;
+revoke execute on function public.service_space_folder_upload(
+  text, text, text, uuid, text, bigint, text, text, timestamp, jsonb, uuid, text, boolean) from service_role;
+revoke execute on function
+  public.service_space_folder_upload_finish(text, text, uuid, jsonb, uuid, text) from service_role;
+revoke execute on function
+  public.service_space_folder_trash(text, text, text, uuid, text, jsonb, integer) from service_role;
+revoke execute on function
+  public.service_space_folder_restore(text, text, text, jsonb, text) from service_role;
+```
+
+The last but one of these alone, if only the deleting is in doubt: everything else goes on, and a file deleted on
+a disk stays in the space until the grant is back. What a folder has thrown away lies in the ordinary trash of the
+space, for the ordinary seven days, and comes back from there in the web like anything else; all that one gesture
+threw away is in `private.space_folder_trashed` under one `gesture`.
+
+An upload that was under way keeps its room until its term is over; then the sweeper of the web
+(`service_expire_space_uploads`) closes it as any other.
+
+They then hear `500`, keep what a person did and ask again; a grant brings it back. What was changed from
+a folder is an ordinary change of the space, and nothing has to be undone.
+
+Then, when nothing calls the edge function, unschedule both jobs and take the class out of Vady, its
+dossier `supabase/functions/vady/dossiers/storage.folder_audit.md` with it:
+
+```sql
+delete from public.vady_findings where class = 'storage.folder_audit';
+delete from private.vady_classes where class = 'storage.folder_audit';
+drop function private.vady_check_storage_folder_audit();
+```
+
+`public.restore_space` writes to `private.space_folder_trashed` since 20270320160000. Before that table goes, create
+the function anew from 20270309100000 (section 3), or no deleted space can come back.
+
+After that drop the `service_space_folder_*` functions, the `private.space_folder_*` functions, the type
+`private.space_folder_spot` and the tables `private.space_folder_streams`, `_commits`, `_entries`, `_ops`,
+`_uploads`, `_mounts`, `_flags`, `_audits`, `_drift`, `_trashed`. Leave the
+check of `space_uploads.ingress` as it is: rows with `'folder'` stay after the folder is gone. No other data depends on them: the tables hold a copy of the tree
+and the hashes of the tokens and of the hardware numbers, nothing that a person made.
+
+### After the database was restored from a copy
+
+The journal counts on from the copy, so the cursors of the computers point into a history that is no
+longer there. Before the edge function is started again, and once:
+
+```sql
+select private.space_folder_new_epoch();
+```
+
+It gives every space a new epoch and its channel a new name, and answers with the number of spaces.
+Each computer then gets `410` with an epoch it does not know, puts aside what it has and builds its
+folder anew; nothing on a disk is deleted. Without this query a computer goes on from its old cursor:
+it deletes files that Soty has and shows files that Soty has not.
+
+After it, switch no folder off, take nobody out of a space and give nobody a lesser role until the
+computers have been heard. A computer that asks and is told `403` instead of `410` compares the `epoch` in
+that answer with the one it knows, and still puts aside what is only on its disk. One that asks nobody
+cannot: signing out without a network trusts the mirror of the computer, which believes that Soty has files
+the copy has not, and deletes them. How many have not asked yet:
+
+```sql
+select count(*) from private.space_folder_mounts m
+  join private.space_folder_streams s on s.team_id = m.team_id
+ where m.state = 'active' and m.asleep_at is null and m.channel_epoch < s.channel_epoch;
+```
+
+It never reaches zero while a computer is switched off, so settle on a day and not on the number.

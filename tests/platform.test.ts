@@ -115,6 +115,7 @@ describe('capabilities', () => {
       videoToolbox: true,
       nativeAppUpdates: false,
       loginItem: false,
+      spaceFolder: false,
       recoveryCredentials: true,
       nativeFilePicker: true,
       directoryIntake: true,
@@ -124,6 +125,21 @@ describe('capabilities', () => {
       fileManagerMediaActions: true,
       processPause: true
     });
+  });
+
+  it('has space folders only in a packaged Mac program whose launcher says so', () => {
+    setArch('arm64');
+    const has = (platform: NodeJS.Platform, packaged: string, launcher: string) => {
+      setPlatform(platform);
+      vi.stubEnv('PACKAGED_APP', packaged);
+      vi.stubEnv('AGENT_SPACE_FOLDER', launcher);
+      return capabilities().spaceFolder ?? false;
+    };
+    expect(has('darwin', '1', '1')).toBe(true);
+    expect(has('darwin', '1', '0')).toBe(false);
+    expect(has('darwin', '0', '1')).toBe(false);
+    expect(has('win32', '1', '1')).toBe(false);
+    expect(has('linux', '1', '1')).toBe(false);
   });
 
   it('keeps pickers, reveal and the file index on Windows', () => {

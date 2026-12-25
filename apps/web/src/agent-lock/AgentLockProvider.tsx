@@ -34,6 +34,11 @@ export interface AgentLockSubject {
   tool?: SotyToolId;
   /** The `AppAbility` the act needs, where an app that is otherwise ready may lack it (098). */
   ability?: string;
+  /**
+   * What a program must advertise for the act. Without it a program that is otherwise ready is
+   * answered with the update, and the window stays until the one that can has come.
+   */
+  capability?: string;
 }
 
 interface AgentLockContextValue {
@@ -43,7 +48,7 @@ interface AgentLockContextValue {
 const AgentLockContext = createContext<AgentLockContextValue | null>(null);
 
 export function AgentLockProvider({ children }: { children: ReactNode }) {
-  const { connection, toolAvailability } = useAgentStatus();
+  const { capabilities, connection, toolAvailability } = useAgentStatus();
   const updates = useUpdateCenter();
   const [asked, setAsked] = useState<AgentLockSubject | null>(null);
   /** An old app is answered by the update's own window, when an update is the answer (098). */
@@ -62,7 +67,8 @@ export function AgentLockProvider({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo(() => ({ explain }), [explain]);
   const tool = asked?.tool ?? 'teamWorkspace';
-  const answered = useAgentMode(tool) === 'ready';
+  const lacks = asked?.capability !== undefined && !capabilities.includes(asked.capability);
+  const answered = useAgentMode(tool) === 'ready' && !lacks;
   useEffect(() => {
     if (answered) setAsked(null);
   }, [answered, asked]);
@@ -74,6 +80,7 @@ export function AgentLockProvider({ children }: { children: ReactNode }) {
           tool={tool}
           connection={connection}
           subject={asked.subject}
+          capability={asked.capability}
           onClose={() => setAsked(null)}
         />
       )}

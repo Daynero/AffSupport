@@ -78,8 +78,8 @@ export function LoginPage() {
   }, [t]);
 
   useEffect(() => {
-    if (status === 'authenticated') navigateTo('/', true);
-  }, [status]);
+    if (status === 'authenticated') navigateTo(returnPath, true);
+  }, [returnPath, status]);
 
   if (status === 'initializing' || status === 'signing-out' || status === 'authenticated')
     return <AuthLoadingScreen />;

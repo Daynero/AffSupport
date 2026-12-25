@@ -7,6 +7,7 @@ import { AuthSessionMissingError, type Session, type User } from '@supabase/supa
 import type { Profile } from '../apps/web/src/lib/database.types';
 import { createTestAuthLocks } from './support/auth-mutation-locks';
 import { analytics } from '../apps/web/src/analytics/service';
+import { FOLDER_COMPUTER, registerSignOutGate } from '../apps/web/src/auth/sign-out-gate';
 import { WorkspaceOperationJournal } from '../apps/web/src/team/explorer/workspaceOperationJournal';
 
 const testState = vi.hoisted(() => ({
@@ -25,6 +26,7 @@ const testState = vi.hoisted(() => ({
   retireAgentActor: vi.fn(),
   retireServerRecovery: vi.fn(),
   refreshSession: vi.fn(),
+  invoke: vi.fn(),
   readProfile: vi.fn(),
   writeProfile: vi.fn(),
   pendingProfile: null as Promise<Profile> | null,
@@ -76,6 +78,7 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
       signInWithOAuth: vi.fn(),
       exchangeCodeForSession: vi.fn()
     },
+    functions: { invoke: (...args: unknown[]) => testState.invoke(...args) },
     from: (table: string) =>
       table === 'analytics_events'
         ? { insert: async () => ({ error: null }) }
@@ -217,6 +220,8 @@ beforeEach(() => {
   testState.retireServerRecovery.mockReset();
   testState.retireServerRecovery.mockResolvedValue('confirmed');
   testState.refreshSession.mockReset();
+  testState.invoke.mockReset();
+  testState.invoke.mockResolvedValue({ data: { ok: true }, error: null });
   testState.pendingProfile = null;
   testState.readProfile.mockReset();
   testState.readProfile.mockImplementation(async () => ({
@@ -307,6 +312,33 @@ describe('global Supabase auth provider', () => {
       later.mockRestore();
     }
     expect(testState.signOut).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['stays signed in when the person decides to stay', () => Promise.resolve(false), 0],
+    ['signs out once the answer is yes', () => Promise.resolve(true), 1],
+    ['signs out when the question itself broke', () => Promise.reject(new Error('broken')), 1]
+  ] as const)('%s before signing out', async (_, answer, times) => {
+    testState.session = session;
+    testState.profile = profile;
+    const gate = vi.fn(answer);
+    const forget = registerSignOutGate(gate);
+    try {
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+      await userEvent.click(screen.getByRole('button', { name: 'logout' }));
+      await act(async () => {
+        await testState.pendingSignOut;
+      });
+      expect(gate).toHaveBeenCalledExactlyOnceWith(user.id);
+      expect(testState.signOut).toHaveBeenCalledTimes(times);
+    } finally {
+      forget();
+    }
   });
 
   it('still finishes owned logout cleanup when the SDK emits SIGNED_OUT before resolving', async () => {
@@ -1023,6 +1055,139 @@ describe('global Supabase auth provider', () => {
     );
     await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
     expect(testState.refreshSession).toHaveBeenCalledOnce();
+  });
+});
+
+describe('signing out ends the folders of this person on this computer', () => {
+  const COMPUTER = { installation: 'mac-0001', hostHash: 'a'.repeat(64) };
+  const remember = () => localStorage.setItem(FOLDER_COMPUTER, JSON.stringify(COMPUTER));
+  /** A page where nothing stands in the way of «Вийти»: no program, or the question has not come. */
+  const page = async (status = 'authenticated') => {
+    testState.session = session;
+    testState.profile = profile;
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe(status));
+  };
+  const press = () => act(() => screen.getByRole('button', { name: 'logout' }).click());
+  const after = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const signedOut = () => waitFor(() => expect(testState.signOut).toHaveBeenCalledOnce());
+
+  it.each([
+    ['from the page', null, 'authenticated'],
+    ['from the screen of a sign-in that failed', { code: '500' }, 'error']
+  ])('asks the server %s, while the session is still good', async (_, broken, status) => {
+    remember();
+    testState.profileError = broken;
+    await page(status);
+    expect(testState.invoke).not.toHaveBeenCalled();
+    press();
+    await signedOut();
+    expect(testState.invoke).toHaveBeenCalledExactlyOnceWith('space-folder/sign-out', {
+      body: COMPUTER
+    });
+    expect(testState.invoke.mock.invocationCallOrder[0]).toBeLessThan(
+      testState.signOut.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it.each([
+    ['yes', 1],
+    ['stay', 0]
+  ] as const)('asks after the answer to the question, and once: %s', async (answer, times) => {
+    remember();
+    let decide: (go: boolean) => void = () => undefined;
+    const question = new Promise<boolean>(resolve => {
+      decide = resolve;
+    });
+    const forget = registerSignOutGate(() => question);
+    try {
+      await page();
+      press();
+      press();
+      await act(async () => undefined);
+      expect(testState.invoke).not.toHaveBeenCalled();
+      decide(answer === 'yes');
+      await act(async () => {
+        await testState.pendingSignOut;
+      });
+      expect(testState.invoke).toHaveBeenCalledTimes(times);
+    } finally {
+      forget();
+    }
+  });
+
+  it('asks once, however often it is pressed', async () => {
+    remember();
+    let answered: () => void = () => undefined;
+    testState.invoke.mockImplementation(() => new Promise<void>(resolve => (answered = resolve)));
+    await page();
+    press();
+    press();
+    await waitFor(() => expect(testState.invoke).toHaveBeenCalled());
+    answered();
+    await act(async () => {
+      await testState.pendingSignOut;
+    });
+    expect(testState.invoke).toHaveBeenCalledOnce();
+  });
+
+  // The question has had two of them for the program.
+  it.each([
+    [4_000, 'with nothing in the way', null],
+    [2_000, 'after a question', () => Promise.resolve(true)]
+  ] as const)('holds a person %i ms at most %s', async (ms, _, gate) => {
+    remember();
+    testState.invoke.mockImplementation(() => new Promise(() => undefined));
+    const forget = gate ? registerSignOutGate(gate) : () => undefined;
+    try {
+      await page();
+      vi.useFakeTimers();
+      press();
+      await after(ms - 100);
+      expect(testState.invoke).toHaveBeenCalledOnce();
+      expect(testState.signOut).not.toHaveBeenCalled();
+      await after(200);
+      vi.useRealTimers();
+      await signedOut();
+    } finally {
+      forget();
+    }
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['refuses', () => Promise.resolve({ data: null, error: new Error('INTERNAL') })],
+    ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))]
+  ])('lets a person go when the server %s', async (_, answer) => {
+    remember();
+    testState.invoke.mockImplementation(answer);
+    await page();
+    press();
+    await signedOut();
+    expect(testState.invoke).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['no folder has been', null],
+    ['nobody can read what is remembered', '{']
+  ])('asks nothing where %s', async (_, remembered) => {
+    if (remembered) localStorage.setItem(FOLDER_COMPUTER, remembered);
+    await page();
+    press();
+    await signedOut();
+    expect(testState.invoke).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing when the session is lost', async () => {
+    remember();
+    await page();
+    const lost = testState.onAuthStateChange.mock.calls[0]![0];
+    act(() => lost('SIGNED_OUT', null));
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    expect(testState.invoke).not.toHaveBeenCalled();
   });
 });
 

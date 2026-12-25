@@ -1,0 +1,131 @@
+{
+  "about": "content_id = SHA-256 over the MD5 of the parts. The same numbers for packages/shared, the Mac and Windows. `sizes`: part n of a file of this size has the MD5 of the text `soty:<size>:<n>`. `files`: `repeat` written again and again up to `size` bytes.",
+  "sizes": [
+    {
+      "size": 0,
+      "partBytes": 16777216,
+      "partCount": 1,
+      "lastPartStart": 0,
+      "lastPartBytes": 0,
+      "contentId": "fdc9502cfde68c3021e13deff1121988a924f9f598fd8110cea2248893c936e5"
+    },
+    {
+      "size": 1,
+      "partBytes": 16777216,
+      "partCount": 1,
+      "lastPartStart": 0,
+      "lastPartBytes": 1,
+      "contentId": "905bd1bb52f4442687afbd683b6fb54a27f0e7f4116e310214b8673de2e7b8ce"
+    },
+    {
+      "size": 16777215,
+      "partBytes": 16777216,
+      "partCount": 1,
+      "lastPartStart": 0,
+      "lastPartBytes": 16777215,
+      "contentId": "440ee06eb60322251998447545b8a3fa0213833ca72878a217e579f8607a15b5"
+    },
+    {
+      "size": 16777216,
+      "partBytes": 16777216,
+      "partCount": 1,
+      "lastPartStart": 0,
+      "lastPartBytes": 16777216,
+      "contentId": "78d3e28daecc3f6a51e155e29c8b97637b4a8c7d70622d9303724e8f44597ed9"
+    },
+    {
+      "size": 16777217,
+      "partBytes": 16777216,
+      "partCount": 2,
+      "lastPartStart": 16777216,
+      "lastPartBytes": 1,
+      "contentId": "70acaf0e6d51f26846489e2ebfb54bab2f334b0d13c92c20f68e1c5dc44a2b16"
+    },
+    {
+      "size": 53687091200,
+      "partBytes": 16777216,
+      "partCount": 3200,
+      "lastPartStart": 53670313984,
+      "lastPartBytes": 16777216,
+      "contentId": "0dc1c6e3baa2cd1b6d9f94cb474d7eddbd64a672ee29a7dfea165bc577484431"
+    },
+    {
+      "size": 53687091201,
+      "partBytes": 67108864,
+      "partCount": 801,
+      "lastPartStart": 53687091200,
+      "lastPartBytes": 1,
+      "contentId": "d9a156b46f216b4c389e09ac9cc5a1dcaf4988a209f5e10e1940c6be67544b34"
+    },
+    {
+      "size": 107374182400,
+      "partBytes": 67108864,
+      "partCount": 1600,
+      "lastPartStart": 107307073536,
+      "lastPartBytes": 67108864,
+      "contentId": "842b3209718ee0a5226dc42ecb2096bb9f198f110c038fe78ef59a2285edce1a"
+    }
+  ],
+  "files": [
+    {
+      "repeat": "",
+      "size": 0,
+      "md5s": ["d41d8cd98f00b204e9800998ecf8427e"],
+      "contentId": "ff85ce5c862fc3f2c4ca1fc1b3ef301e46e4c6fb5d173776ab889ee0f867583d"
+    },
+    {
+      "repeat": "Soty",
+      "size": 4,
+      "md5s": ["356898714478d569be697e40f07031c5"],
+      "contentId": "3aa0c7a73e4eae83f11d1aa57bd0e640df86ecf1913296a91963db201938193c"
+    },
+    {
+      "repeat": "Простір\n",
+      "size": 15,
+      "md5s": ["c984174d029f888a0960c88ff2bdbdcd"],
+      "contentId": "a36e336cba3c2966734958ca6fbde115bbe6ffad453b4d4664190d3b032cbf04"
+    },
+    {
+      "repeat": "0123456789abcdef",
+      "size": 16777216,
+      "md5s": ["6ecc41548d0ae592eca561af2e274024"],
+      "contentId": "9b70f17a7c59e047a6faf0455d481ce2987315fed8d2f56f8346aa4c959b0639"
+    },
+    {
+      "repeat": "0123456789abcdef",
+      "size": 16777217,
+      "md5s": ["6ecc41548d0ae592eca561af2e274024", "cfcd208495d565ef66e7dff9f98764da"],
+      "contentId": "34ee3e8fc8922ca94f1fb9c16944c0a3c775ed3b5bc687dee3feccd6c69cd9d6"
+    }
+  ],
+  "refused": [
+    {
+      "size": -1,
+      "why": "size"
+    },
+    {
+      "size": 107374182401,
+      "why": "size"
+    },
+    {
+      "size": 4,
+      "md5s": [],
+      "why": "part_count"
+    },
+    {
+      "size": 4,
+      "md5s": ["d41d8cd98f00b204e9800998ecf8427e", "d41d8cd98f00b204e9800998ecf8427e"],
+      "why": "part_count"
+    },
+    {
+      "size": 4,
+      "md5s": ["d41d8cd98f00b204e9800998ecf8427"],
+      "why": "md5"
+    },
+    {
+      "size": 4,
+      "md5s": ["d41d8cd98f00b204e9800998ecf8427e-1"],
+      "why": "md5"
+    }
+  ]
+}

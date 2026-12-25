@@ -57,6 +57,8 @@ import type { CatalogMaterialItem } from '@video-compressor/shared';
 import type { TaskAccountScope } from '../tasks/useTasks';
 import type { StorageChipClient } from '../storage/StorageChip';
 import { useStorageHealth, type StorageHealthClient } from '../storage/useStorageHealth';
+import type { SpaceFolderMenu } from '../space-folder/folder-menu';
+import { LazySpaceFolderEntry } from '../space-folder/LazySpaceFolderEntry';
 import { spaceOnR2 } from '../storage/spaceSignals';
 import { useSpriteRebuilder } from '../storage/useSpriteRebuilder';
 import type { SpaceSettingsClient } from './SpaceSettings';
@@ -1052,6 +1054,7 @@ export function WorkspaceShell({
     },
     [query, section, teamId]
   );
+  const [folderMenu, setFolderMenu] = useState<SpaceFolderMenu>();
 
   /*
    * The preview is in the address too (024, FR-050): `item` names the file and
@@ -1526,7 +1529,8 @@ export function WorkspaceShell({
                           ? () => moveTo(explorerRoute({ history: true }))
                           : undefined,
                       onTrash: () => moveTo(explorerRoute({ trash: true })),
-                      onShortcuts: () => setShortcutsOpen(true)
+                      onShortcuts: () => setShortcutsOpen(true),
+                      folder: folderMenu
                     }}
                   />
 
@@ -1545,6 +1549,15 @@ export function WorkspaceShell({
                     status={restitchPreparer.backgroundStatus}
                     errorCode={restitchPreparer.setupErrorCode}
                     onR2={spaceOnR2(teamId, activeTeam)}
+                  />
+                  <LazySpaceFolderEntry
+                    team={activeTeam?.id === teamId ? activeTeam : null}
+                    person={user?.id ?? null}
+                    open={Boolean(query?.spaceFolder)}
+                    onOpenChange={next => moveTo(hereRoute({ spaceFolder: next }))}
+                    onSpaceStorage={() => moveTo(hereRoute({ spaceFolder: false, storage: true }))}
+                    onGo={moveTo}
+                    onMenu={setFolderMenu}
                   />
 
                   {/* Real links, not toggles: middle-click, copy-link and Back all work,

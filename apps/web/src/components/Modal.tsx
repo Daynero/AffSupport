@@ -6,6 +6,7 @@ import {
   type RefObject
 } from 'react';
 import { createPortal } from 'react-dom';
+import { layerHost } from '../lib/layerHost';
 import { X } from 'lucide-react';
 import type { KnowledgePlaceId } from '@video-compressor/shared';
 import { useKnowledgePlace } from '../knowledge/useKnowledgePlace';
@@ -100,7 +101,7 @@ export interface ModalProps {
  */
 export function ModalBackdrop({ className = '' }: { className?: string }) {
   const classes = `modal-backdrop ${className}`.replace(/\s+/g, ' ').trim();
-  return createPortal(<div className={classes} aria-hidden="true" />, document.body);
+  return createPortal(<div className={classes} aria-hidden="true" />, layerHost());
 }
 
 /**
@@ -197,6 +198,6 @@ export function Modal({
         <RaisedLayer.Provider value={raised}>{children}</RaisedLayer.Provider>
       </div>
     </div>,
-    document.body
+    layerHost()
   );
 }

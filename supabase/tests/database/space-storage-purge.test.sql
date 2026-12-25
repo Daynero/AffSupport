@@ -1,5 +1,5 @@
 begin;
-select plan(62);
+select plan(63);
 -- 20270221100000: what was overdue on the day of the repair gets seven more days. Here the repair is
 -- long past, so the clock works as on any other day.
 create or replace function private.space_trash_repaired_at() returns timestamptz
@@ -39,7 +39,8 @@ create function pg_temp.mutate(p_action text, p_ids uuid[]) returns jsonb langua
   select public.service_mutate_space_materials(pg_temp.owner(), pg_temp.team(),
     jsonb_build_object('action',p_action,'materialIds',to_jsonb(p_ids))) $$;
 create function pg_temp.purge(p_object uuid) returns text language sql as $$
-  select reason||':'||state||':'||case when due_at<=now() then 'now' when due_at>=now()+interval '23 hours' then 'day' else 'other' end
+  select reason||':'||state||':'||case when due_at<=now() then 'now' when due_at=now()+interval '7 days' then 'week'
+    when due_at between now()+interval '23 hours' and now()+interval '25 hours' then 'day' else 'other' end
   from public.space_object_purges where object_id=p_object $$;
 
 insert into seen select 'space', public.service_create_r2_space(pg_temp.owner(),'Purge space','purge-space-key-0001');
@@ -53,7 +54,7 @@ select pg_temp.mutate('trash', array[(pg_temp.v('a')#>>'{}')::uuid]);
 select public.service_empty_space_trash(pg_temp.owner(), pg_temp.team(), null);
 select is(pg_temp.purge(pg_temp.object_of((pg_temp.v('a')#>>'{}')::uuid)), null, 'the emptied material''s object row is gone with it');
 select is((select pg_temp.purge(o.id) from public.space_objects o where o.team_id=pg_temp.team() and o.content_id=repeat('a',64)),
- 'trash_emptied:due:now','«Очистити кошик»: due at once');
+ 'trash_emptied:due:week','«Очистити кошик»: the bytes wait a week');
 -- No transaction named a reason (a path that just deleted the row): an orphan, due after a day.
 delete from public.team_materials where id=(pg_temp.v('b')#>>'{}')::uuid;
 select is((select pg_temp.purge(o.id) from public.space_objects o where o.team_id=pg_temp.team() and o.content_id=repeat('b',64)),
@@ -65,7 +66,7 @@ update public.team_materials set trashed_at=now()-interval '31 days' where id=(p
 select ok(private.space_storage_sweeper_has_work(), 'an expired trash is work for the sweeper');
 select is(public.service_expire_space_trash(200), 1, 'after thirty days it goes for good');
 select is((select pg_temp.purge(o.id) from public.space_objects o where o.team_id=pg_temp.team() and o.content_id=repeat('c',64)),
- 'trash_expired:due:now','due at once, with its reason');
+ 'trash_expired:due:week','it waits a week too, with its reason');
 
 -- 2. Shared stays, a repeat is a no-op -------------------------------------------------------------
 insert into seen select 'dcopy', pg_temp.mutate('copy', array[(pg_temp.v('d')#>>'{}')::uuid])->'materials'->0->'id';
@@ -95,6 +96,8 @@ select is((select state from public.space_objects where team_id=pg_temp.team() a
 update public.space_objects set state='purge_pending' where team_id=pg_temp.team() and content_id=repeat('5',64);
 insert into seen select 'open5', pg_temp.admit('e-open', repeat('7',64), 70);
 update public.space_uploads set declared_content_id=repeat('5',64) where id=(pg_temp.v('open5')->>'uploadId')::uuid;
+select is(public.service_claim_space_object_purges('sweeper-test-0', 50), '[]'::jsonb, 'before their week is over nothing is handed out');
+update public.space_object_purges set due_at=now() where team_id=pg_temp.team() and reason in ('trash_emptied','trash_expired');
 insert into seen select 'claim1', public.service_claim_space_object_purges('sweeper-test-1', 50);
 select is((select count(*)::integer from jsonb_array_elements(pg_temp.v('claim1')) c
   where c->>'key' like '%/o/'||repeat('5',64)), 0, 'an object with an open upload of its content is not handed out');

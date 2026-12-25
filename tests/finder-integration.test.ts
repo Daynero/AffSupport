@@ -179,6 +179,17 @@ describe('Soty Finder image conversion integration', () => {
     expect(development).toContain('Contents/MacOS/SotyDevAgent');
   });
 
+  it('offers nothing in the folder of a space, where the result would go to everybody', () => {
+    const selected = extension.slice(extension.indexOf('private func selectedFiles'));
+    expect(selected).toContain('if selected.contains(where: OurPlace.holds) { return nil }');
+    expect(selected.indexOf('OurPlace.holds')).toBeLessThan(
+      selected.indexOf('selectedFileKind(url)')
+    );
+    expect(readFileSync('scripts/build-finder-extension.sh', 'utf8')).toContain(
+      '"$generated_source" packaging/FolderProvider/Core/OurPlace.swift'
+    );
+  });
+
   it('marks the Soty root with the «Обідок» template from the extension bundle', () => {
     expect(extension).toContain('rootItem.image = rootMenuImage()');
     expect(extension).toContain('Bundle.main.image(forResource: "SotyMenuTemplate")');

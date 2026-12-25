@@ -17,11 +17,14 @@ import { useI18n } from '../../i18n';
 import { NARROW_SM_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { CatalogUpdaterChip } from '../catalog-updater/CatalogUpdaterChip';
 import { PALETTE_KEYS, SHEET_KEYS, formatShortcut } from '../palette/keys';
+import type { SpaceFolderMenu } from '../space-folder/folder-menu';
 import { SpaceHealth, type SpaceHealthProps } from './SpaceHealth';
 import { SpaceSwitcher } from './SpaceSwitcher';
 
 export interface SpaceHeaderMenu {
   onSettings: () => void;
+  /** Has rows only when the server says this person may have the space as a folder. */
+  folder?: SpaceFolderMenu;
   onUpdater: () => void;
   /** Present when the reader may process and the space can be browsed. */
   onProcessSpace?: () => void;
@@ -73,6 +76,10 @@ export function SpaceHeader({
     <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
   );
 
+  const { folder } = menu;
+  /** With the number of the folder's stuck files said aloud, when there are any. */
+  const counted = folder?.counted?.(t('teamSpaceMenu'));
+
   const items: MenuEntry[] = [
     {
       id: 'settings',
@@ -80,6 +87,7 @@ export function SpaceHeader({
       icon: icon(Settings),
       onSelect: menu.onSettings
     },
+    ...(folder?.rows ?? []),
     /* Grouped by what they are about (024): the space itself, the work it runs, its record and
        its bin, then help. */
     'separator',
@@ -181,35 +189,40 @@ export function SpaceHeader({
             {t('teamSpaceFind')}
           </Button>
         )}
-        {narrow ? (
-          <IconButton
-            ref={menuTrigger}
-            size="sm"
-            variant="ghost"
-            className="team-space-shell-menu"
-            label={t('teamSpaceMenu')}
-            title=""
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(true)}
-          >
-            <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </IconButton>
-        ) : (
-          <Button
-            ref={menuTrigger}
-            size="sm"
-            variant="outline"
-            color="neutral"
-            className="team-space-shell-menu team-space-shell-pill"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} />}
-            onClick={() => setMenuOpen(true)}
-          >
-            {t('teamSpaceMenu')}
-          </Button>
-        )}
+        {/* The number lies over the corner: the button keeps its place with it and without. */}
+        <span className="sf-counted">
+          {narrow ? (
+            <IconButton
+              ref={menuTrigger}
+              size="sm"
+              variant="ghost"
+              className="team-space-shell-menu"
+              label={counted ?? t('teamSpaceMenu')}
+              title=""
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(true)}
+            >
+              <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </IconButton>
+          ) : (
+            <Button
+              ref={menuTrigger}
+              size="sm"
+              variant="outline"
+              color="neutral"
+              className="team-space-shell-menu team-space-shell-pill"
+              aria-label={counted}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} />}
+              onClick={() => setMenuOpen(true)}
+            >
+              {t('teamSpaceMenu')}
+            </Button>
+          )}
+          {folder?.count}
+        </span>
         <DropdownMenu
           open={menuOpen}
           onClose={() => setMenuOpen(false)}

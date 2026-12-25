@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { lstat, mkdir, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { BrowserContext } from 'playwright-core';
 import { replaceFile } from '../files/replace-file.js';
@@ -56,11 +56,43 @@ export class LandingThumbnails {
 
   /** The picture's file; null when the page cannot be drawn. One page at a time. */
   read(project: Drawn, page: string): Promise<string | null> {
+    return this.inTurn(() => this.make(project, page));
+  }
+
+  /**
+   * A recent landing's card: its first page as last saved. `show` serves the landing, and is
+   * called only when there is no picture of this save yet.
+   */
+  card(
+    folder: string,
+    savedAt: number,
+    show: () => Promise<{ preview: { url: string; close(): Promise<void> }; page: string }>
+  ): Promise<string | null> {
+    return this.inTurn(async () => {
+      const name = `card-${savedAt}.jpg`;
+      const kept = await fileInside(folder, `${THUMBNAILS}/${name}`);
+      if (kept) return kept;
+      if (!(await this.prepare(folder))) return null;
+      const { preview, page } = await show();
+      try {
+        const target = await this.keep(folder, name, preview.url, page);
+        const own = path.join(folder, THUMBNAILS);
+        for (const other of await readdir(own))
+          if (other.startsWith('card-') && other !== name)
+            await rm(path.join(own, other), { force: true });
+        return target;
+      } finally {
+        await preview.close();
+      }
+    });
+  }
+
+  private inTurn(work: () => Promise<string | null>): Promise<string | null> {
     this.waiting += 1;
     clearTimeout(this.idle);
     const next = this.last
       .catch(() => {})
-      .then(() => this.make(project, page))
+      .then(work)
       .catch(() => null)
       .finally(() => {
         this.waiting -= 1;
@@ -83,13 +115,22 @@ export class LandingThumbnails {
     const name = `${createHash('sha256').update(page).digest('hex').slice(0, 32)}.jpg`;
     const kept = await fileInside(folder, `${THUMBNAILS}/${name}`);
     if (kept) return kept;
+    if (!(await this.prepare(folder))) return null;
+    return this.keep(folder, name, previewUrl, page);
+  }
+
+  /** The folder for the pictures and a browser to draw them; false when there is neither. */
+  private async prepare(folder: string): Promise<boolean> {
     // A link in the folder's place would take the picture out of the project.
     const own = path.join(folder, THUMBNAILS);
     await mkdir(own, { recursive: true });
-    if (!(await lstat(own)).isDirectory()) return null;
+    if (!(await lstat(own)).isDirectory()) return false;
     this.ready ??= this.renderer.init();
     await this.ready;
-    if (this.closed || !this.renderer.availability().available) return null;
+    return !this.closed && this.renderer.availability().available;
+  }
+
+  private async keep(folder: string, name: string, previewUrl: string, page: string) {
     const address = previewUrl + 'p/' + page.split('/').map(encodeURIComponent).join('/');
     const picture = await this.draw(address, previewUrl);
     const target = path.join(folder, THUMBNAILS, name);

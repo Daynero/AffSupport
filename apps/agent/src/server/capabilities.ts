@@ -22,7 +22,8 @@ const PLATFORM_REQUIREMENTS: Partial<Record<AgentCapability, keyof PlatformCapab
   'native-file-picker': 'nativeFilePicker',
   'directory-intake': 'directoryIntake',
   'native-app-updates-v1': 'nativeAppUpdates',
-  'login-item-v1': 'loginItem'
+  'login-item-v1': 'loginItem',
+  'space-folder-v1': 'spaceFolder'
 };
 
 /**

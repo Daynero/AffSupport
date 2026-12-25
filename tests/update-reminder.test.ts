@@ -49,6 +49,11 @@ describe('what an update brings (098)', () => {
     expect(ids(abilitiesGained(app, '1.8.5'))).not.toContain('reinsert');
   });
 
+  it('does not promise a folder in Finder: the server gives it to some spaces only', () => {
+    const app = { platform: 'macos', capabilities: [], toolContracts: {} };
+    expect(abilitiesGained(app, '99.0.0').map(ability => ability.id)).not.toContain('space-folder');
+  });
+
   it('says nothing about an app that has not announced itself', () => {
     const app = { platform: null, capabilities: [], toolContracts: null };
     expect(abilitiesGained(app, '1.8.5')).toEqual([]);

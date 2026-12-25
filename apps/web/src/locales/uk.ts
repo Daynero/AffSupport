@@ -1907,6 +1907,7 @@ export const uk: Record<keyof typeof en, string> = {
   pageDropCompressorRefusal: 'Потрібне відео: MP4, MOV, M4V, MKV, WebM…',
   pageDropStitcher: 'Відпустіть, щоб перезашити',
   pageDropStitcherRefusal: 'Потрібне відео: MP4 або MOV',
+  pageDropScreensElsewhere: 'Відпустіть зображення на «+» початку або кінця',
   pageDropTranscription: 'Відпустіть, щоб розшифрувати',
   pageDropTranscriptionRefusal: 'Потрібне аудіо чи відео: MP4, MOV, MP3, M4A…',
   pageDropLanding: 'Відпустіть, щоб оптимізувати',
@@ -6787,6 +6788,10 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorSameFiles: 'Замінити ще й тут: {count}',
   landingEditorNextMatch: 'Наступний збіг',
   landingEditorAllPages: 'Охоплює всі сторінки: {count}',
+  // «Відкрити як папку»: the space as a folder of this Mac.
+  teamSpaceFolderOpen: 'Відкрити як папку',
+  teamSpaceFolderTitle: 'Папка на цьому комп’ютері',
+  teamSpaceFolderStuck: '{name}, не надіслано {files}',
   billingGb: '{n}\u00a0ГБ',
   billingTb: '{n}\u00a0ТБ',
   billingBuyersOne: '{n} баєр',

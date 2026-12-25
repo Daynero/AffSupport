@@ -197,7 +197,7 @@ describe('right-clicking a row', () => {
     expect(await screen.findByRole('menu')).toBeTruthy();
     // The menu grows out of the click: a point in the page's coordinates under the body (a
     // fixed point has no offset parent, and the menu opened at the top of the window).
-    const point = [...document.body.children].find(
+    const point = [...document.querySelectorAll('[data-layer-host] > *')].find(
       element => element.tagName === 'SPAN' && element.getAttribute('aria-hidden') === 'true'
     ) as HTMLElement | undefined;
     expect(point?.style.position).toBe('absolute');

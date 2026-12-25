@@ -24,6 +24,7 @@ finder_binary="$finder_extension/Contents/MacOS/SotyFinderExtension"
 [[ -x "$finder_binary" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$finder_extension/Contents/Info.plist")" == "com.apple.FinderSync" ]]
 codesign --verify --strict "$finder_extension"
+zsh scripts/verify-folder-provider.sh "$app" "$macho" "${SOTY_FOLDER_TEAM_ID:-}"
 for binary in "$app/Contents/Resources/runtime/bin/ffmpeg" "$app/Contents/Resources/runtime/bin/ffprobe" "$app/Contents/Resources/runtime/node"; do [[ "$(file "$binary")" == *"$macho"* ]]; done
 if [[ "$arch" == x64 ]]; then
   codesign --verify --deep --strict "$app"

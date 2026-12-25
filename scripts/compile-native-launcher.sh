@@ -19,9 +19,13 @@ cp "$source_file" "${source_file:h}/main.swift"
 # strong link would abort the launcher in dyld before Soty starts. Those builds keep the
 # updater switched off; a Developer ID build loads it with the app's own Team ID.
 # packaging/MenuBar holds the «Обідок» menu-bar icon and the widget panel (WebKit).
-swiftc -j 1 "${swift_args[@]}" "${source_file:h}/main.swift" packaging/NativeUpdates/*.swift packaging/MenuBar/*.swift "$policy" "$object" \
+# packaging/FolderProvider holds the folder of a space: the core that its extension has too, and the app's side of it.
+swiftc -j 1 "${swift_args[@]}" "${source_file:h}/main.swift" packaging/NativeUpdates/*.swift packaging/MenuBar/*.swift \
+  packaging/FolderProvider/Core/*.swift packaging/FolderProvider/App/*.swift packaging/FolderProvider/App/Mac/*.swift \
+  "$policy" "$object" \
   -import-objc-header packaging/NativeUpdates/SparkleDriver.h \
   -o "$output" -target "$target" -F "$app/Contents/Frameworks" \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   -framework AppKit -framework FinderSync -framework Security -framework WebKit \
+  -framework FileProvider -framework UniformTypeIdentifiers -framework UserNotifications -framework IOKit \
   -Xlinker -weak_framework -Xlinker Sparkle

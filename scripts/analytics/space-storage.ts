@@ -203,6 +203,8 @@ function row(raw: Record<string, unknown>): SpaceStorageRow {
       used_by_category: categories(raw.used_by_category)
     },
     purge: {
+      // What was erased from the trash is in here for a week before its time: `oldest_due_at` says
+      // whether anything is late.
       due: count(raw.purges_due),
       in_flight: count(raw.purges_in_flight),
       failed: count(raw.purges_failed),

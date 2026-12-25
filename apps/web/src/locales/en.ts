@@ -1921,6 +1921,7 @@ export const en = {
   pageDropCompressorRefusal: 'A video is needed: MP4, MOV, M4V, MKV, WebM…',
   pageDropStitcher: 'Release to restitch',
   pageDropStitcherRefusal: 'A video is needed: MP4 or MOV',
+  pageDropScreensElsewhere: 'Drop the picture on the «+» of the start or the end',
   pageDropTranscription: 'Release to transcribe',
   pageDropTranscriptionRefusal: 'Audio or video is needed: MP4, MOV, MP3, M4A…',
   pageDropLanding: 'Release to optimize',
@@ -6820,6 +6821,10 @@ export const en = {
   landingEditorSameFiles: 'Replace here too: {count}',
   landingEditorNextMatch: 'Next match',
   landingEditorAllPages: 'Covers all pages: {count}',
+  // «Відкрити як папку»: the space as a folder of this Mac.
+  teamSpaceFolderOpen: 'Open as a folder',
+  teamSpaceFolderTitle: 'Folder on this computer',
+  teamSpaceFolderStuck: '{name}, {files} not sent',
   billingGb: '{n}\u00a0GB',
   billingTb: '{n}\u00a0TB',
   billingBuyersOne: '{n} buyer',

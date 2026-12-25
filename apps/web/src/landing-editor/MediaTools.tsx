@@ -39,7 +39,6 @@ export function MediaTools({
   hidden,
   selected,
   quiet,
-  sizable,
   busy,
   drawnWords,
   over,
@@ -58,8 +57,6 @@ export function MediaTools({
   selected: boolean;
   /** The stage is small: the buttons wait until the picture is chosen. */
   quiet: boolean;
-  /** Its original size is known, so it can be changed. */
-  sizable: boolean;
   busy: boolean;
   /** Text is drawn on the picture itself: no translation reaches it. */
   drawnWords: boolean;
@@ -201,7 +198,7 @@ export function MediaTools({
           {(media.kind === 'image' || video) && (
             <SizeSlider
               scale={change?.scale ?? 100}
-              disabled={!sizable || busy}
+              disabled={busy}
               onLive={scale => actions.live(media, scale)}
               onCommit={(scale, run) => actions.scale(media, scale, run)}
               onSettle={actions.settle}

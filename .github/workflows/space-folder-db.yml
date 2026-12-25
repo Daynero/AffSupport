@@ -1,0 +1,243 @@
+# The proofs of the space-as-a-folder journal (tests/space-folder-db) against a real Postgres and a real
+# Realtime. It has no secrets: the keys it uses are the ones the local Supabase prints inside this job.
+name: space-folder-db
+on:
+  push:
+    # Also the line of the release and `main`: whoever changes later what the folder stands on hears it there.
+    branches: ['feat/space-folder-db', 'feat/inserts-auto-broll', 'main']
+    paths: &paths
+      - '.github/workflows/space-folder-db.yml'
+      # All of them: a migration that comes with the line can break the folder too.
+      - 'supabase/migrations/**'
+      - 'supabase/functions/space-folder/**'
+      - 'supabase/tests/database/space-folder-*.sql'
+      - 'supabase/config.toml'
+      - 'tests/space-folder-db/**'
+      - 'tests/space-folder-function.test.ts'
+      # The window, and what it adds to the first screen of a space.
+      - 'packages/shared/src/space-folder.ts'
+      - 'apps/web/src/team/space-folder/**'
+      - 'apps/web/src/team/workspace/**'
+      - 'apps/web/src/locales/**'
+      - 'tests/performance-budgets.test.ts'
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: space-folder-db-${{ github.ref }}
+  cancel-in-progress: true
+# Every job has a database of its own; `verdict` says whether together they are the whole.
+jobs:
+  proofs:
+    name: proofs (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: rules
+            groups: journal,writers,epoch,rights,passes
+          - part: channel-and-races
+            groups: channel,races
+          - part: list-and-upkeep
+            groups: list,renewal,upkeep,audit
+          - part: items
+            groups: items
+          - part: uploads
+            groups: uploads,switch
+          - part: trash
+            groups: trash
+          - part: price
+            groups: price
+          # Lays the migrations of the folder by itself, as a release does.
+          - part: landing
+            groups: landing
+          # The only one that needs the runtime of the edge functions.
+          - part: http
+            groups: http
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+      WITHOUT: studio,imgproxy,logflare,vector,mailpit,storage-api,postgres-meta${{ matrix.part != 'http' && ',edge-runtime' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Keep the migrations of the folder aside
+        if: matrix.part == 'landing'
+        run: |
+          mkdir "$RUNNER_TEMP/folder-migrations"
+          mv -v supabase/migrations/202703*_space_folder_*.sql "$RUNNER_TEMP/folder-migrations"
+      - name: Start local database
+        run: |
+          npm run build -w @video-compressor/shared
+          npx supabase start -x "$WITHOUT"
+          npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
+      - name: The edge function against a fake database
+        if: matrix.part == 'http'
+        run: npx vitest run tests/space-folder-function.test.ts tests/edge-function-cors.test.ts
+      - name: Prove
+        env:
+          SPACE_FOLDER_ONLY: ${{ matrix.groups }}
+        run: |
+          export SPACE_FOLDER_RESULT="$RUNNER_TEMP/proofs-${{ matrix.part }}.json"
+          export SPACE_FOLDER_MIGRATIONS="$RUNNER_TEMP/folder-migrations"
+          node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env"
+      - name: Gates on these files
+        if: (success() || failure()) && matrix.part == 'price'
+        run: |
+          node scripts/check-migrations-additive.mjs
+          npx eslint tests/space-folder-db tests/space-folder-function.test.ts supabase/functions/space-folder
+          npx prettier --check tests/space-folder-db tests/space-folder-function.test.ts supabase/functions/space-folder
+          npx vitest run tests/migrations-no-retryable-business-errors.test.ts
+          # A group that does not exist and an empty choice must be errors, not a green run of nothing.
+          for choice in journal,no-such-group ''; do
+            code=0
+            SPACE_FOLDER_ONLY="$choice" node tests/space-folder-db/run.mjs --env="$RUNNER_TEMP/supabase.env" || code=$?
+            [ "$code" = 2 ] || { echo "SPACE_FOLDER_ONLY=\"$choice\" ended with $code, not 2"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v6
+        if: success() || failure()
+        with:
+          name: proofs-${{ matrix.part }}
+          path: ${{ runner.temp }}/proofs-${{ matrix.part }}.json
+          retention-days: 7
+      - name: Stop local database
+        if: always()
+        run: npx supabase stop
+  # What the window costs a person: the budgets of the repository, and the same build of the commit this
+  # branch grew from beside it.
+  web-budget:
+    name: web budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build this branch
+        run: |
+          npm run build:web
+          mkdir "$RUNNER_TEMP/sizes"
+          cp -R apps/web/dist "$RUNNER_TEMP/sizes/now"
+          cp tests/space-folder-db/web-size.mjs "$RUNNER_TEMP/sizes/web-size.mjs"
+      - name: The budgets of the repository
+        run: npx vitest run --project=unit tests/performance-budgets.test.ts --reporter=verbose
+      - name: The growth since the commit this branch grew from
+        if: success() || failure()
+        run: |
+          git fetch --quiet origin feat/inserts-auto-broll
+          git checkout --quiet --force --detach "$(git merge-base HEAD FETCH_HEAD)"
+          git log -1 --format='against %h'
+          npm ci
+          npm run build:web
+          node "$RUNNER_TEMP/sizes/web-size.mjs" "$RUNNER_TEMP/sizes/now" apps/web/dist | tee -a "$GITHUB_STEP_SUMMARY"
+  # Once for a finished piece of work: a commit asks for it in its message. It has to change one of the paths
+  # above as well: an empty commit starts nothing, whatever it says. Never after the proofs in one
+  # database: the spaces of 5 000 files they leave behind make one helper of these tests thirty times slower.
+  old-database-tests:
+    name: old database tests (${{ matrix.mode }})
+    if: contains(github.event.head_commit.message, '[old database tests]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [before, after, opened]
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # By name: other branches have migrations with numbers beside these. `before` never had the folder.
+      - name: Take the migrations of the folder away
+        if: matrix.mode == 'before'
+        run: rm -v supabase/migrations/202703*_space_folder_*.sql
+      - name: Start local database
+        run: |
+          npm run build -w @video-compressor/shared
+          npx supabase start -x studio,imgproxy,logflare,vector,mailpit,edge-runtime,storage-api,postgres-meta
+          npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
+      - name: The database tests that were here before
+        run: tests/space-folder-db/existing-tests.sh "$RUNNER_TEMP/supabase.env" ${{ matrix.mode }} "$RUNNER_TEMP/old-${{ matrix.mode }}.txt"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: old-${{ matrix.mode }}
+          path: ${{ runner.temp }}/old-${{ matrix.mode }}.txt
+          retention-days: 7
+      - name: Stop local database
+        if: always()
+        run: npx supabase stop
+  # Every file, not only those that know about R2 spaces. Asked for by a mark of its own.
+  all-database-tests:
+    name: all database tests (${{ matrix.mode }}, ${{ matrix.part }} of 5)
+    if: contains(github.event.head_commit.message, '[all database tests]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [before, after]
+        part: [1, 2, 3, 4, 5]
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Take the migrations of the folder away
+        if: matrix.mode == 'before'
+        run: rm -v supabase/migrations/202703*_space_folder_*.sql
+      - name: Start local database
+        run: |
+          npm run build -w @video-compressor/shared
+          npx supabase start -x studio,imgproxy,logflare,vector,mailpit,edge-runtime,postgres-meta
+          npx supabase status -o env > "$RUNNER_TEMP/supabase.env"
+      - name: Run this part, file by file
+        run: >-
+          node tests/space-folder-db/all-tests.mjs "$RUNNER_TEMP/supabase.env"
+          ${{ matrix.mode }} ${{ matrix.part }}/5 "$RUNNER_TEMP/all-${{ matrix.mode }}-${{ matrix.part }}.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: all-${{ matrix.mode }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/all-${{ matrix.mode }}-${{ matrix.part }}.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop local database
+        if: always()
+        run: npx supabase stop
+  verdict:
+    needs: [proofs, web-budget, old-database-tests, all-database-tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v7
+        with:
+          path: results
+      - run: >-
+          node tests/space-folder-db/verdict.mjs results
+          ${{ contains(github.event.head_commit.message, '[old database tests]') && '--old' || '' }}
+          ${{ contains(github.event.head_commit.message, '[all database tests]') && '--all' || '' }}
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

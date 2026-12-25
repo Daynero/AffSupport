@@ -26,6 +26,7 @@ import { AutoReload } from './updates/AutoReload';
 import { UpdateCenter } from './updates/UpdateCenter';
 import { TeamProvider } from './team/TeamContext';
 import { buildTeamRoute, LANDING_TOOL, parseTeamRoute } from './team/routes';
+import { FolderSignOut } from './team/space-folder/FolderSignOut';
 import { useActiveHoliday } from './lib/holiday-gate';
 
 const teamSpace = recoverableLazy(
@@ -112,6 +113,7 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
                 <Suspense fallback={null}>
                   <BackgroundReach listSpaces={listSpaces} />
                 </Suspense>
+                <FolderSignOut />
                 <ApplicationShell path={path} route={route} />
               </TeamProvider>
             </AgentLockProvider>

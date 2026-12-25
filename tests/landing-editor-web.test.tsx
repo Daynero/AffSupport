@@ -603,12 +603,28 @@ describe('pictures', () => {
     expect(within(tools()).getByText('125 %')).toBeTruthy();
   });
 
+  it.each([
+    ['not measured yet', {}],
+    ['measured before it was loaded', { m1: [{ v: 1440, w: 0, h: 0, x: 0 }] }]
+  ])('sizes a picture %s by what is in sight', async (_, boxes) => {
+    const own = analysed();
+    const { load, renders } = open(own, vi.fn(), { ...projectView(own), boxes });
+    await load();
+    expect(slider()).toHaveProperty('disabled', false);
+    fireEvent.keyDown(slider(), { key: 'PageDown' });
+    fireEvent.keyDown(slider(), { key: 'PageDown' });
+    expect(within(tools()).getByText('50 %')).toBeTruthy();
+    await waitFor(() => expect(renders().at(-1)!.css).toContain('width:min(400px, '));
+    await waitFor(() => expect(saves().at(-1)?.boxes).toBeTruthy(), { timeout: 3000 });
+    expect(saves().at(-1)!.boxes).toEqual({ m1: [{ v: 1440, w: 800, h: 400, x: 400 }] });
+  });
+
   it('gives a replaced picture the height of its own file', () => {
     const state = { ...analysed(), media: { m1: { file: 'new.png', scale: 50 } } };
     const content = {
       state,
       blocks,
-      boxes: projectView(state).boxes,
+      boxes: { m1: [360, 1440].map(v => ({ v, w: 300, h: 150, x: 150 })) },
       files: {},
       language: 'uk',
       query: '',
@@ -692,7 +708,9 @@ describe('pictures', () => {
 
   it('keeps one measured box a width, and only for pictures the page has', async () => {
     const own = analysed();
-    const { load } = open(own, vi.fn(), { ...projectView(own), boxes: {} });
+    // Nothing but emptiness was measured before: that is not a size, and it is asked again.
+    const nothing = { m1: [{ v: 360, w: 0, h: 0, x: 0 }] };
+    const { load } = open(own, vi.fn(), { ...projectView(own), boxes: nothing });
     await load();
     const unseen = await waitFor(
       () => {
@@ -708,8 +726,10 @@ describe('pictures', () => {
     for (const [index, width] of LANDING_MEASURE_WIDTHS.entries()) {
       const asked = () => sent.filter(({ type }) => type === 'measure');
       await waitFor(() => expect(asked()).toHaveLength(index + 1), { timeout: 5000 });
-      const box = (id: string, w: number) => ({ id, w, h: 100, x: 50 });
-      say({ type: 'measured', width, boxes: [box('m1', 300), box('m1', 999), box('m9', 300)] });
+      const box = (id: string, w: number) => ({ id, w, h: w && 100, x: 50 });
+      // The first copy in a carousel is hidden.
+      const all = [box('m1', 0), box('m1', 300), box('m1', 999), box('m9', 300)];
+      say({ type: 'measured', width, boxes: all });
     }
     await waitFor(() => expect(saves().at(-1)?.boxes).toBeTruthy(), { timeout: 5000 });
     const { boxes } = saves().at(-1)!;

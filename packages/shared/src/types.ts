@@ -1,6 +1,7 @@
 export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
 export * from './native-app-updates.js';
 export * from './login-item.js';
+export * from './space-folder.js';
 export {
   STITCH_ERROR_CODES,
   STITCH_FINAL_ERROR_CODES,
@@ -901,6 +902,12 @@ export interface HealthResponse {
 }
 
 /**
+ * A space as a folder of this computer. Here and not beside its contract (space-folder.ts): every
+ * page asks whether it is served, and only the window has to read what the program answers.
+ */
+export const SPACE_FOLDER_CAPABILITY = 'space-folder-v1';
+
+/**
  * Closed set of capabilities an agent may advertise. A given agent publishes a
  * *subset*: entries gated on what the host operating system can actually do are
  * omitted where it cannot (the agent derives its list from its platform layer),
@@ -962,6 +969,11 @@ export const AGENT_CAPABILITIES = [
    * the host passed the exchange files, so an older host is never offered a switch it ignores.
    */
   'login-item-v1',
+  /**
+   * A space as a folder of this computer (packages/shared/src/space-folder.ts). Advertised only
+   * where the native host has said that it serves folders.
+   */
+  SPACE_FOLDER_CAPABILITY,
   'transcription',
   /**
    * The compressor's final frame can be a video (086): the agent takes `/api/end-videos` and the

@@ -234,7 +234,7 @@ export async function runSpaceStorageSweeper(
     });
   });
 
-  // 4. The purge queue: the bytes nothing refers to any more (≤15 min, SC-014).
+  // 4. The purge queue: the bytes nothing refers to any more (≤15 min after they are due, SC-014).
   await step('purge', async () => {
     for (let round = 0; round < ROUNDS && open(); round += 1) {
       const due = list(

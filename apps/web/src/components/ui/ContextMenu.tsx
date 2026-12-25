@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { popupHost } from '../../lib/layerHost';
 import { useRef } from 'react';
 import { DropdownMenu, type DropdownMenuProps } from './Overlay';
 
@@ -27,22 +28,26 @@ export interface ContextMenuProps extends Pick<
  */
 export function ContextMenu({ at, onClose, placement = 'end-top', ...menu }: ContextMenuProps) {
   const point = useRef<HTMLSpanElement>(null);
+  const host = at ? popupHost() : null;
+  // On the full screen the page behind may stay scrolled, and the element in front does not move.
+  const page = host?.parentElement === document.body;
   return (
     <>
       {at &&
+        host &&
         createPortal(
           <span
             ref={point}
             aria-hidden="true"
             style={{
               position: 'absolute',
-              left: at.x + window.scrollX,
-              top: at.y + window.scrollY,
+              left: at.x + (page ? window.scrollX : 0),
+              top: at.y + (page ? window.scrollY : 0),
               width: 0,
               height: 0
             }}
           />,
-          document.body
+          host
         )}
       <DropdownMenu
         {...menu}

@@ -113,6 +113,11 @@ verify_jwt = false
 [functions.space-copy]
 verify_jwt = false
 
+# A space as a folder on a computer: the page's session and the token of the program are both checked
+# inside the function.
+[functions.space-folder]
+verify_jwt = false
+
 [functions.catalog-global-images]
 verify_jwt = false
 

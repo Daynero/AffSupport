@@ -29,6 +29,7 @@ import { beginGoogleSignIn, finishGoogleSignIn, isDirectGoogleCallback } from '.
 import { observeSessionLogout } from './session-mutation-analytics';
 import { confirmSessionAlive, SESSION_LIVENESS_ACTIVATION_MS } from './session-liveness';
 import { trustRefreshToken } from './refresh-guard';
+import { endFolders, signOutGate } from './sign-out-gate';
 import { beginReadProbe, readProbeClock } from '../lib/read-probe';
 import { observeProfileSync, seeProfileRead, type ProfileReadSeen } from './profile-sync-analytics';
 import { subscribeProfileInvalidation, type ProfileRefreshSource } from './profile-invalidation';
@@ -658,6 +659,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabaseClient();
     if (!supabase) return;
     const actorId = snapshotRef.current.user?.id;
+    const gate = signOutGate(actorId);
+    if (gate && (!(await gate) || snapshotRef.current.user?.id !== actorId)) return;
     const observation = observeSessionLogout(actorId);
     let expectedOwner: ReturnType<typeof captureAuthSessionOwner>;
     try {
@@ -680,7 +683,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (actorId) void retireAgentActor(actorId);
     setSnapshot(current => ({ ...current, status: 'signing-out', error: null }));
     // The server must see this while the actor's captured JWT is still available.
-    if (actorId) await retireServerRecovery(actorId);
+    // The gate has given the program two of the four seconds that folders may take.
+    if (actorId)
+      await Promise.all([
+        retireServerRecovery(actorId),
+        endFolders(supabase, gate ? 2_000 : 4_000)
+      ]);
     if (!stillOwnsLogout()) {
       observation.superseded();
       return;

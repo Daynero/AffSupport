@@ -118,8 +118,12 @@ jobs:
         env:
           VITE_GOOGLE_PICKER_API_KEY: ${{ vars.VITE_GOOGLE_PICKER_API_KEY }}
           VITE_GOOGLE_PROJECT_NUMBER: ${{ vars.VITE_GOOGLE_PROJECT_NUMBER }}
+          FOLDER_TEAM_ID: ${{ vars.SOTY_FOLDER_TEAM_ID }}
         run: |
           set -euo pipefail
+          # Not a secret either: it is in the signature of every Soty. Without it
+          # the app is built without the folder of a space (add-folder-provider.sh).
+          if [ -n "$FOLDER_TEAM_ID" ]; then echo "SOTY_FOLDER_TEAM_ID=$FOLDER_TEAM_ID" >> "$GITHUB_ENV"; fi
           for file in apps/web/.env.production config/production.env; do
             while IFS= read -r line; do
               case "$line" in

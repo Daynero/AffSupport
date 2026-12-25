@@ -34,6 +34,16 @@ describe('protected routing and safe OAuth returns', () => {
     }
   );
 
+  it('comes back to the address inside a space, and to nothing that only looks like one', () => {
+    // A catalog of the folder on the computer, opened in a browser without a session.
+    const catalog = '/team/68c0f741-970c-4de1-8e71-121d490b8a39?updater=1&catalog=c1';
+    expect(safeReturnPath(catalog)).toBe(catalog);
+    expect(safeReturnPath('/team')).toBe('/team');
+    expect(safeReturnPath('/teammate')).toBe('/');
+    expect(safeReturnPath('https://evil.example/team/1')).toBe('/');
+    expect(safeReturnPath('/team/..//evil.example')).toBe('/');
+  });
+
   it('gates protected content until session and profile checks finish', () => {
     expect(
       protectedRouteDecision({

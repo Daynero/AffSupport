@@ -292,6 +292,7 @@ final class SotyFinderSync: FIFinderSync {
       urls.count <= maximumSelectionCount
     else { return nil }
     let selected = urls.map { $0.standardizedFileURL }
+    if selected.contains(where: OurPlace.holds) { return nil }
     var actions = Set(FinderAction.allCases)
     for url in selected {
       guard let kind = selectedFileKind(url) else { return nil }

@@ -100,6 +100,17 @@ export async function readThumbnail(id: string, page: string): Promise<Blob | nu
   }
 }
 
+/** A recent landing's card: its first page as last saved. Null when Soty cannot draw it. */
+export async function readCardPicture(id: string): Promise<Blob | null> {
+  try {
+    const url = await ticketedUrl(`${ROOT}/recent/${encodeURIComponent(id)}/thumbnail`, {});
+    const picture = url ? await readFile(url) : null;
+    return picture?.size ? picture : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The browser's own download: the file as it was, or the one put in its place. */
 export async function downloadMedia(id: string, mediaId: string, file?: string): Promise<void> {
   const url = await mediaAddress(id, mediaId, file);

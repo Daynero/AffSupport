@@ -75,7 +75,9 @@ describe('the history table of a space', () => {
     ],
     ['another article of the atlas', { knowledge: '1' }, { knowledge: 'explorer' }, 'replace'],
     ['and another', { knowledge: 'explorer' }, { knowledge: 'launches' }, 'replace'],
-    ['the atlas closed', { knowledge: 'launches' }, {}, 'close']
+    ['the atlas closed', { knowledge: 'launches' }, {}, 'close'],
+    ['the folder on this computer opened', {}, { spaceFolder: true }, 'push'],
+    ['the folder on this computer closed', { spaceFolder: true }, {}, 'close']
   ])('%s', (_name, from, to, move) => {
     expect(spaceHistoryMove(at(from), at(to), ON)).toBe(move);
   });
@@ -98,6 +100,20 @@ describe('the history table of a space', () => {
     const here = at({ knowledge: 'explorer', folderId: 'a' });
     expect(closedParts(here.query, at({ folderId: 'a' }).query, ON)).toEqual(['knowledge']);
     expect(steppedBackTo(route('/team/space-1?folder=a'), here, ['knowledge'])).toBe(true);
+  });
+
+  it('reads and writes the folder on this computer by its own name in the address', () => {
+    const route = buildTeamRoute({
+      spaceId: 'space-1',
+      section: 'tasks',
+      query: { spaceFolder: true }
+    });
+    expect(route).toBe('/team/space-1/tasks?spaceFolder=1');
+    expect(parseTeamRoute(route)).toMatchObject({ query: { spaceFolder: true } });
+    // `folder` is the id of a folder in the space and never opens the window.
+    expect(parseTeamRoute('/team/space-1?folder=1')).not.toMatchObject({
+      query: { spaceFolder: true }
+    });
   });
 
   it('writes a folder in place while the switch is off', () => {

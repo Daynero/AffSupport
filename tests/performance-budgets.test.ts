@@ -318,6 +318,21 @@ const FEATURE_098_LAZY_ALLOWANCE = 14_100;
 // the exact number after the cut (2026-12-21). To be cut when the dictionaries are split.
 const FEATURE_093_LAZY_ALLOWANCE = 12_800;
 const FEATURE_093_FIRST_SCREEN_ALLOWANCE = 9_100;
+// «Відкрити як папку» (a space as a folder of a Mac), 2026-12-24. Allowed the same day by the
+// coordinator of this work; the 416 B the base had to spare under the ceiling stay to it. MEASURED in CI (run
+// 51588445155), this branch against 072ef87d3 of the line it grew from, gzip: +25 476 B in all,
+// 2 030 274 -> 2 055 750. Make-up:
+//   lazy, 24 155 B:
+//     SpaceFolderEntry 2 913, on a Mac only, after the first screen: it asks the server;
+//     SpaceFolderLayer 19 981 with css 3 228 and the words of both languages, fetched only where a
+//     program serves folders; SignOutGuard 1 209, the same
+//   not lazy, 1 321 B: code 1 170 (the lazy seams, the address, the room in the header, the gate of
+//     signing out; 387 of it are four icons of the window that ride in the shared `icons` chunk),
+//     space-shell.css 99, locale-uk 30, locale-en 22. It was 1 961 in the same run before
+//     `vite.config.ts` kept four shared modules from becoming chunks of their own.
+// tests/space-folder-db/web-size.mjs prints this table in every run of the job.
+const FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE = 24_300;
+const FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE = 1_370;
 
 // 099 «payments in the product» (2026-12-23), behind a switch on the server that is off. Two builds
 // of one job on GitHub's Linux runner, gzip, the line 4a45eb2c1 without this branch and with it:
@@ -341,6 +356,17 @@ const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
 // it on 2026-12-24 for the lazy part only: what is over and up to 384 B for a build's own spread.
 // The first screen got no new room: 734 174 B, inside what it had.
 const FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE = 2_470;
+// small-fixes-24, 2026-12-24: menus, tips, dialogs and toasts seen on the full screen, a picture held
+// over a tool, and the picture on a landing's card in the Studio (232 B of it). No new dependency.
+// MEASURED in CI, gzip, both trees in one job: 2b903ea30 -> 71eff78ac, +944 B; over the ratchets by
+// 384 B of shared code and 620 B of the total. The orchestrator (t10k) allowed 850 B on 2026-12-24:
+// the 620 that are over and 230 for a build's own spread.
+// The same day, defects 5 and 6: the landing viewer's stage holds the page on it until the next one
+// can be painted, crossfades, and the grid keeps its place. All of it is in the viewer's own lazy
+// chunk (LandingPreviewPage: +674 B of script, +97 B of styles), none in the first screen. MEASURED
+// in CI at 261a250fc: over the ratchets by 354 B of shared code and 618 B of the total. t10k allowed
+// 850 B more: the 618 and 232 for the spread.
+const FEATURE_SMALL_FIXES_24_ALLOWANCE = 850 + 850;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -716,6 +742,13 @@ interface Feature045Comparison {
   };
 }
 
+/**
+ * The window, its styles and what comes with them, over what a Mac already has of a space. 19 981 B in
+ * CI at first, under 20 000; 20 078 B (run 51703557883) since the window says «Soty не відповідає» apart
+ * from «Немає мережі». The coordinator allowed 20 200 on 2026-12-25; the ceiling of the whole stays.
+ */
+const SPACE_FOLDER_WINDOW_GZIP = 20_200;
+
 /** Gzipped size of every built asset, plus the entry the document loads first. */
 function measure() {
   const files = readdirSync(ASSETS).filter(name => /\.(?:js|css)$/u.test(name));
@@ -802,9 +835,12 @@ describeRequiring(
         FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
+        FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
         FEATURE_099_LAZY_ALLOWANCE +
         FEATURE_099_FIRST_SCREEN_ALLOWANCE +
         FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+        FEATURE_SMALL_FIXES_24_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -975,9 +1011,12 @@ describeRequiring(
             FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
+            FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
             FEATURE_099_LAZY_ALLOWANCE +
             FEATURE_099_FIRST_SCREEN_ALLOWANCE +
             FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+            FEATURE_SMALL_FIXES_24_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1057,9 +1096,12 @@ describeRequiring(
             FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
             FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+            FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
+            FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
             FEATURE_099_LAZY_ALLOWANCE +
             FEATURE_099_FIRST_SCREEN_ALLOWANCE +
             FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+            FEATURE_SMALL_FIXES_24_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1105,9 +1147,12 @@ describeRequiring(
         FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
         FEATURE_093_FIRST_SCREEN_ALLOWANCE +
+        FEATURE_SPACE_FOLDER_LAZY_ALLOWANCE +
+        FEATURE_SPACE_FOLDER_FIRST_SCREEN_ALLOWANCE +
         FEATURE_099_LAZY_ALLOWANCE +
         FEATURE_099_FIRST_SCREEN_ALLOWANCE +
         FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+        FEATURE_SMALL_FIXES_24_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(
@@ -1172,6 +1217,52 @@ describeRequiring(
         visit(root);
       }
       expect([...loaded]).not.toContain(own);
+    });
+
+    it('fetches the window of «Відкрити як папку» only where a program serves folders', () => {
+      const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<
+        string,
+        { file: string; css?: string[]; isEntry?: boolean; imports?: string[] }
+      >;
+      const reach = (roots: string[], before = new Set<string>()) => {
+        const seen = new Set<string>();
+        const visit = (key: string) => {
+          if (!seen.has(key) && !before.has(key)) {
+            seen.add(key);
+            manifest[key]?.imports?.forEach(visit);
+          }
+        };
+        roots.forEach(visit);
+        return seen;
+      };
+      const firstScreen = reach([
+        ...Object.keys(manifest).filter(key => manifest[key]!.isEntry),
+        'src/ProtectedSoty.tsx',
+        'src/team/TeamSpace.tsx',
+        'src/team/workspace/WorkspaceShell.tsx',
+        'src/team/explorer/ExplorerShell.tsx'
+      ]);
+      const entry = 'src/team/space-folder/SpaceFolderEntry.tsx';
+      const layer = 'src/team/space-folder/SpaceFolderLayer.tsx';
+      for (const part of [entry, layer, 'src/team/space-folder/SignOutGuard.tsx']) {
+        expect(manifest[part], `${part} is a chunk of its own`).toBeDefined();
+        expect([...firstScreen]).not.toContain(part);
+      }
+      const onMac = reach([entry], firstScreen);
+      expect([...onMac], 'the window waits for a program').not.toContain(layer);
+      const files = new Set(
+        [...reach([layer], new Set([...firstScreen, ...onMac]))].flatMap(key => [
+          manifest[key]!.file,
+          ...(manifest[key]!.css ?? [])
+        ])
+      );
+      const bytes = [...files].reduce(
+        (sum, file) => sum + gzipSync(readFileSync(path.join(DIST, file))).length,
+        0
+      );
+      expect(bytes, `the window comes with ${bytes} bytes of its own`).toBeLessThanOrEqual(
+        SPACE_FOLDER_WINDOW_GZIP
+      );
     });
 
     it("names the entry's static chunks in index.html, so the browser fetches them in parallel", () => {

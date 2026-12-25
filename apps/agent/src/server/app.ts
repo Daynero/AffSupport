@@ -27,6 +27,8 @@ import type { PowerGovernor } from '../power/governor.js';
 import { registerPowerRoutes, type PowerSamplerHandle } from '../power/routes.js';
 import { registerLoginItemRoutes } from '../login-item/routes.js';
 import type { LoginItemService } from '../login-item/service.js';
+import { isFreeOfEntitlement, registerSpaceFolderRoutes } from '../space-folder/routes.js';
+import type { SpaceFolderService } from '../space-folder/service.js';
 import type { ToolContext, ToolModule } from './tools.js';
 import { failureCode } from './failure-codes.js';
 import { DEFAULT_UPLOAD_BYTES } from './upload-limits.js';
@@ -68,7 +70,7 @@ const TICKETABLE_PREFIXES = [
  * «Скачати», the browser's own download of one picture or video, and a page drawn small.
  */
 const TICKETABLE_LANDING_FILE =
-  /^\/api\/landing-editor\/projects\/[a-f0-9]{32}\/(?:media\/[a-z]{1,3}\d{1,6}\/file|pages\/thumbnail)$/u;
+  /^\/api\/landing-editor\/(?:projects\/[a-f0-9]{32}\/(?:media\/[a-z]{1,3}\d{1,6}\/file|pages\/thumbnail)|recent\/[a-f0-9]{32}\/thumbnail)$/u;
 
 /** Pages whose answer carries the session token. */
 const TOKEN_PAGES = new Set(['/pair', '/pair/handshake', '/local', '/local/widget']);
@@ -149,6 +151,7 @@ export interface ServerDeps {
    * the routes are then not registered and a client sees the same 404 an older agent gives.
    */
   loginItem?: LoginItemService;
+  spaceFolder?: SpaceFolderService;
   /** Directory with the built web bundle served as the local fallback UI. */
   webRoot: string;
   /**
@@ -583,7 +586,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     if (
       !ENTITLEMENT_EXEMPT_ROUTES.has(route) &&
       entitlementGate.enforced &&
-      !entitlementGate.status().entitled
+      !entitlementGate.status().entitled &&
+      !isFreeOfEntitlement(route, request.body)
     ) {
       return reply.code(403).send({ error: 'ENTITLEMENT_REQUIRED' });
     }
@@ -786,6 +790,12 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   if (deps.loginItem)
     registerLoginItemRoutes(app, {
       service: deps.loginItem,
+      onError: (error, message) => app.log.error(error, message)
+    });
+  if (deps.spaceFolder)
+    registerSpaceFolderRoutes(app, {
+      service: deps.spaceFolder,
+      channelHub: deps.channelHub,
       onError: (error, message) => app.log.error(error, message)
     });
 

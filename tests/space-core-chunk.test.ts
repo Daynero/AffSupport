@@ -130,6 +130,8 @@ describeRequiring(
       { name: 'space-leaves', inEntry: false },
       { name: 'app-entry', inEntry: true },
       { name: 'first-leaves', inEntry: true },
+      // What the entry's lazy seams stand on; a lazy chunk that shares half of it must not split it.
+      { name: 'tool-registry', inEntry: true },
       // The signed-in page's own, not a space's: what it keeps awake for updates and news.
       { name: 'page-watch', inEntry: false, drawnBy: ['src/ProtectedSoty.tsx'] }
     ];
@@ -155,5 +157,17 @@ describeRequiring(
         expect(below.has(group!)).toBe(false);
       });
     }
+
+    it('what a space as a folder shares with the first screen is no chunk of its own', () => {
+      // Each one was, and cost everybody's first screen a request and its wrapping: 640 B in all.
+      const names = Object.values(read()).map(({ name }) => name);
+      for (const shared of [
+        'ChunkFailedWindow',
+        'recoverable-lazy',
+        'sign-out-gate',
+        'useFolderMac'
+      ])
+        expect(names, shared).not.toContain(shared);
+    });
   }
 );

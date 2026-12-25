@@ -97,6 +97,10 @@ await Promise.all([loadLanguage('en'), loadLanguage('uk')]);
 
 afterEach(() => {
   cleanup();
+  // The place for menus and dialogs (lib/layerHost.ts) outlives a render. In the app it stands after
+  // the page; left here, it would stand before the next test's page, and the order would lie.
+  if (typeof document !== 'undefined')
+    for (const host of document.querySelectorAll('[data-layer-host]')) host.remove();
   clearPreviewUrlCache();
   if (typeof window !== 'undefined' && window.location.pathname !== '/') {
     window.history.replaceState(null, '', '/');

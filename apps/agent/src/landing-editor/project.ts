@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { lstat, mkdir, open, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -32,6 +32,7 @@ import { isNotWritable, LandingFailure, saveFailure } from './errors.js';
 import { baseFile, readLanding, type Landing } from './landing.js';
 import { MEDIA_NAME, startPreview, type PreviewServer } from './serve.js';
 import { THUMBNAILS } from './thumbnail.js';
+import { buildLanding } from './build.js';
 import { copyLanding, listFolder, PROJECT_SUFFIX, unpackLanding } from './unpack.js';
 
 /**
@@ -468,6 +469,28 @@ function fitsLanding(
   );
 }
 
+/** What a project's folder holds, fitted to its landing as it reads now. Nothing is written. */
+async function readProject(folder: string) {
+  const file = await readProjectFile(folder);
+  await refuseLinks(folder, file);
+  const landing = await readLanding(path.join(folder, 'source', file.root));
+  if (!landing.pages.size)
+    throw new LandingFailure(landing.unread.length ? 'LANDING_UNREADABLE' : 'LANDING_NO_HTML');
+  const moved = followLanding(file, landing);
+  if (moved && !readLandingState(moved.state)) throw new LandingFailure('LANDING_UNREADABLE');
+  const next = { ...(moved ?? { ...file, links: storedLinks(landing) }) };
+  // What a model said of a picture is no loss; older apps kept it for pictures that are gone.
+  const shown = new Set(landing.media.map(({ id }) => id));
+  next.state = {
+    ...next.state,
+    pictures: Object.fromEntries(
+      Object.entries(next.state.pictures).filter(([id]) => shown.has(id))
+    )
+  };
+  if (!fitsLanding(landing, next.state, next.files)) throw new LandingFailure('LANDING_UNREADABLE');
+  return { file, landing, moved, next };
+}
+
 export class LandingProject {
   usedAt = Date.now();
   private last: Promise<unknown> = Promise.resolve();
@@ -487,27 +510,10 @@ export class LandingProject {
     frameAncestors: readonly string[],
     freshId = false
   ): Promise<LandingProject> {
-    let file = await readProjectFile(folder);
-    await refuseLinks(folder, file);
-    const landing = await readLanding(path.join(folder, 'source', file.root));
-    if (!landing.pages.size)
-      throw new LandingFailure(landing.unread.length ? 'LANDING_UNREADABLE' : 'LANDING_NO_HTML');
-    const moved = followLanding(file, landing);
-    if (moved && !readLandingState(moved.state)) throw new LandingFailure('LANDING_UNREADABLE');
-    const next = {
-      ...(moved ?? { ...file, links: storedLinks(landing) }),
-      ...(freshId ? { id: randomBytes(16).toString('hex') } : {})
-    };
-    // What a model said of a picture is no loss; older apps kept it for pictures that are gone.
-    const shown = new Set(landing.media.map(({ id }) => id));
-    next.state = {
-      ...next.state,
-      pictures: Object.fromEntries(
-        Object.entries(next.state.pictures).filter(([id]) => shown.has(id))
-      )
-    };
-    if (!fitsLanding(landing, next.state, next.files))
-      throw new LandingFailure('LANDING_UNREADABLE');
+    const read = await readProject(folder);
+    let { file } = read;
+    const { landing, moved } = read;
+    const next = freshId ? { ...read.next, id: randomBytes(16).toString('hex') } : read.next;
     if (moved || freshId) {
       const target = path.join(folder, PROJECT_FILE);
       try {
@@ -801,17 +807,20 @@ class RecentProjects {
     }
   }
 
-  async list(): Promise<RecentEntry[]> {
+  async list(): Promise<(RecentEntry & { savedAt: number })[]> {
     const entries = await this.read();
-    const there = await Promise.all(
+    const saved = await Promise.all(
       entries.map(({ folder }) =>
         stat(path.join(folder, PROJECT_FILE)).then(
-          info => info.isFile(),
-          () => false
+          info => (info.isFile() ? Math.round(info.mtimeMs) : null),
+          () => null
         )
       )
     );
-    return entries.filter((_, at) => there[at]);
+    return entries.flatMap((entry, at) => {
+      const savedAt = saved[at];
+      return savedAt == null ? [] : [{ ...entry, savedAt }];
+    });
   }
 
   add({ id, name, folder }: { id: string; name: string; folder: string }): Promise<void> {
@@ -855,7 +864,35 @@ export class LandingProjects {
   }
 
   async list(): Promise<LandingRecentProject[]> {
-    return (await this.recent.list()).map(({ id, name, openedAt }) => ({ id, name, openedAt }));
+    return (await this.recent.list()).map(({ id, name, openedAt, savedAt }) => ({
+      id,
+      name,
+      openedAt,
+      savedAt
+    }));
+  }
+
+  /** A landing of the list: its id there is the only way a folder is named from outside. */
+  async recentEntry(id: string) {
+    return (await this.recent.list()).find(one => one.id === id) ?? null;
+  }
+
+  /**
+   * The first page of a landing as it was last saved, served for its card alone: the project is
+   * not opened, nothing is written and the list keeps its order.
+   */
+  async show(folder: string): Promise<{ preview: PreviewServer; page: string }> {
+    const { landing, next } = await readProject(folder);
+    const changes = buildLanding(landing, next, sourceLanguage(next.state), false, name =>
+      readFileSync(path.join(landing.root, ...name.split('/')))
+    );
+    const preview = await startPreview({
+      landing,
+      mediaDir: path.join(folder, 'media'),
+      frameAncestors: this.frameAncestors,
+      changes
+    });
+    return { preview, page: landing.pages.keys().next().value! };
   }
 
   open(source: LandingSourceFile): Promise<LandingProject> {

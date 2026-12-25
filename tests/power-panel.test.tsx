@@ -135,7 +135,7 @@ describe('header control', () => {
     // A panel of its own markup appeared and vanished in one frame.
     const dialog = screen.getByRole('dialog');
     expect(dialog.classList.contains('ui-popover')).toBe(true);
-    expect(dialog.parentElement).toBe(document.body);
+    expect(dialog.parentElement?.parentElement).toBe(document.body);
     // Out of the header, it no longer inherits the live colour: it carries its own.
     const panel = document.getElementById(button.getAttribute('aria-controls') ?? '');
     expect(dialog.contains(panel)).toBe(true);
