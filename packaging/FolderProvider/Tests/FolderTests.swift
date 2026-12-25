@@ -3387,9 +3387,10 @@ private func vanishTests() {
   }
   test("a file of somebody else in the place of one that went anew stays when that one is thrown away") { _ in
     // Theirs holds something else, or what the person has written too. The system may not have heard of the new number.
-    let ways = [(false, false), (true, false), (false, true), (true, true)]
-    for ((isSame, isHeard), isEmptied) in ways.flatMap({ [($0, false), ($0, true)] }) {
-      let what = "\(isSame) \(isHeard) \(isEmptied)"
+    // Or it is busy and cannot say where theirs lies.
+    for way in 0..<16 {
+      let (isSame, isHeard, isEmptied, isBusy) = (way & 1 > 0, way & 2 > 0, way & 4 > 0, way & 8 > 0)
+      let what = "\(isSame) \(isHeard) \(isEmptied) \(isBusy)"
       let desk = try await Desk(try Place(), [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
       try desk.folder.outbox.setBase(of: "f0", to: "v1")
       try desk.folder.outbox.fallsBehind("f0")
@@ -3398,7 +3399,8 @@ private func vanishTests() {
       desk.space.change("f0", ["state": "trashed"])
       desk.space.make([row("e", in: "d", name: "f0", contentV: isSame ? try desk.place.content("last").id : "v7")])
       try await desk.hear()
-      desk.live["e"] = try desk.lies("e", "theirs")
+      _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, Phrases("en"))
+      if !isBusy { desk.live["e"] = try desk.lies("e", "theirs") }
       if !isHeard { desk.space.lose = cutAtTheEnd() }
       let sent = try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")
       if isHeard { _ = try shown(sent) } else { try same(sent, .trouble(.unreachable), what) }
@@ -3621,6 +3623,16 @@ private func vanishTests() {
     try same(try desk.folder.notGone(), [])
     let gone = try await desk.folder.changes(since: since, words)!.gone
     try same(Set(gone).intersection(ids(0..<2)), Set(ids(0..<2)), "the system would keep a place for them")
+
+    // The same when Soty had erased the folder too, and it had come back under a new number.
+    let other = try await awayDesk(isLost: true)
+    try other.putBackAll()
+    for id in ids(0..<3) { other.live[id] = nil }
+    let new = try await other.comesBack("d").id
+    try await other.throwAway(new)
+    try check(try other.folder.outbox.sought().contains("f0"))
+    try same(try await other.folder.remove(new, named: "d", .erase, base: "folder", fromTrash: true), .removed)
+    try same(try other.folder.outbox.sought().filter(["f0", "f1"].contains), [], "it would be looked for a whole day")
   }
   test("a folder the space does not take is not looked through anew each time") { _ in
     let words = Phrases("en")
@@ -3801,6 +3813,7 @@ private func vanishTests() {
       try await group.waitForAll()
     }
     try same(desk.tree(), ["/d", "/d/f0", "/d/f1", "/g"])
+    try check(looks.withLock({ $0 }) <= 5, "two have made it")
     let made = try desk.folder.outbox.created("lost:d") ?? ""
     try same(try desk.folder.outbox.isGuest(made), false, "deleted for good, it would stay in the space")
   }

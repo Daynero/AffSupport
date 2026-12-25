@@ -168,7 +168,7 @@ final class FakeSpace: Transport {
     }
     if let done = ops[op] {
       guard done.body == bytes else { return .refused(409, "OP_REUSED") }
-      return .ok(done.answer.merging(["done": true, "repeat": true]) { $1 })
+      return again(done.answer)
     }
     if asked.path == "/uploads" { return open(op, bytes, body) }
     let answer: FakeServer.Answer
@@ -234,9 +234,14 @@ final class FakeSpace: Transport {
     arrivals[asked.path, default: 0] += 1
     return FakeServer.Answer()
   }
+  /// Of a file only the first answer says that it was there already.
+  private func again(_ answer: Fields) -> FakeServer.Answer {
+    let isFile = (answer["item"] as? Fields)?["kind"] as? String == "file"
+    return .ok(answer.filter { !isFile || $0.key != "existing" }.merging(["done": true, "repeat": true]) { $1 })
+  }
   private func complete(_ body: Fields) -> FakeServer.Answer {
     guard let id = body["id"] as? String, let upload = uploads[id] else { return .refused(404, "UPLOAD_GONE") }
-    if let done = ops[upload.op] { return .ok(done.answer.merging(["repeat": true]) { $1 }) }
+    if let done = ops[upload.op] { return again(done.answer) }
     if upload.isOver { return .refused(409, "UPLOAD_EXPIRED") }
     let md5s = upload.md5s.sorted { $0.key < $1.key }.map(\.value)
     guard md5s.count == (try! ContentId.partCount(upload.size)) else {

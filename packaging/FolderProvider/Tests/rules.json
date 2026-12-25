@@ -10810,7 +10810,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new), await !self.isInPlace(new)\n        else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: ofHeir)\n",
+        "find": "        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new) else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: ofHeir)\n",
         "replace": "        return .removed\n"
       }
     ],
@@ -10929,17 +10929,6 @@
     "tests": ["a file is not given up by the first look after a long sleep, nor after few of them"]
   },
   {
-    "rule": "When its folder comes back again a file is looked for from the beginning",
-    "file": "LastCopies.swift",
-    "edits": [
-      {
-        "find": "outbox.seek(in: outbox.former(of: folder), mirror)",
-        "replace": "outbox.seek(in: [folder], mirror)"
-      }
-    ],
-    "tests": ["a file nobody finds is not given up while its folder lies in the trash again"]
-  },
-  {
     "rule": "How often a file was looked for before does not count once its folder is back",
     "file": "LastCopies.swift",
     "edits": [
@@ -10968,8 +10957,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "try !self.outbox.isGuest(new), await",
-        "replace": "await"
+        "find": ", try !self.outbox.isGuest(new) else { return .removed }",
+        "replace": " else { return .removed }"
       }
     ],
     "tests": ["a folder that came back into one of somebody else does not take that one along"]
@@ -10979,8 +10968,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if try self.outbox.isGuest(new), let row",
-        "replace": "if try id.isEmpty && self.outbox.isGuest(new), let row"
+        "find": "if isGuest, let row",
+        "replace": "if isGuest, id.isEmpty, let row"
       }
     ],
     "tests": ["a folder that came back into one of somebody else does not take that one along"]
@@ -10990,8 +10979,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if change.existing == true, row.kind",
-        "replace": "if change.existing == true, row.id.isEmpty, row.kind"
+        "find": "if isAnew && (change.existing == true || isKnown) {",
+        "replace": "if isAnew && (change.existing == true && row.kind == .file || isKnown) {"
       }
     ],
     "tests": ["a folder that came back into one of somebody else does not take that one along"]
@@ -11047,12 +11036,16 @@
     "tests": ["a file is not given up by the first look after a long sleep, nor after few of them"]
   },
   {
-    "rule": "While its folder lies in the trash nobody gives a file up",
+    "rule": "Nobody gives a file up while its folder lies in the trash, or it is looked for from the beginning after that",
     "file": "LastCopies.swift",
     "edits": [
       {
         "find": "try isInTrash(id) || road(id).dropFirst().contains(where: isNotBackYet)",
         "replace": "try road(id).dropFirst().contains(where: isNotBackYet)"
+      },
+      {
+        "find": "outbox.seek(in: outbox.former(of: folder), mirror)",
+        "replace": "outbox.seek(in: [folder], mirror)"
       }
     ],
     "tests": ["a file nobody finds is not given up while its folder lies in the trash again"]
@@ -11385,12 +11378,16 @@
     "tests": ["what somebody deletes from a folder that is back is not looked for"]
   },
   {
-    "rule": "With a hole in the list nobody knows whether a file was deleted from its folder",
+    "rule": "With a hole in the list nobody knows whether a file was deleted from its folder, or its folder is on its way back still",
     "file": "LastCopies.swift",
     "edits": [
       {
         "find": "guard try mirror.isWhole, let home = try way",
         "replace": "guard let home = try way"
+      },
+      {
+        "find": "return try isInTrash(id) || isTaken(id)",
+        "replace": "return try isInTrash(id)"
       }
     ],
     "tests": [
@@ -11467,19 +11464,6 @@
       }
     ],
     "tests": ["a file goes with the trash only when its folder lies there still"]
-  },
-  {
-    "rule": "Before a new list it is written down where the files of a folder on its way out lay",
-    "file": "LastCopies.swift",
-    "edits": [
-      {
-        "find": "Set(binned() + restoring() + allTaken())",
-        "replace": "Set(binned() + allTaken())"
-      }
-    ],
-    "tests": [
-      "where a file lay is known after a new list also when the trash it came from is empty"
-    ]
   },
   {
     "rule": "Before a new list it is written down where the files of a folder taken elsewhere lay",
@@ -11923,21 +11907,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if await !self.isInPlace(new) {",
-        "replace": "if true {"
-      }
-    ],
-    "tests": [
-      "a file of somebody else in the place of one that went anew stays when that one is thrown away"
-    ]
-  },
-  {
-    "rule": "Deleted for good, what somebody else has saved too stays with them",
-    "file": "SpaceFolder.swift",
-    "edits": [
-      {
-        "find": "try !self.outbox.isGuest(new), await !self.isInPlace(new)\n",
-        "replace": "try !self.outbox.isGuest(new)\n"
+        "find": "if !isGuest {",
+        "replace": "if !isGuest || !id.isEmpty {"
       }
     ],
     "tests": [
@@ -11964,6 +11935,19 @@
       {
         "find": "let ofHeir = base.flatMap(SpaceItem.Kind.init) == nil ? nil : base",
         "replace": "let ofHeir = base"
+      }
+    ],
+    "tests": [
+      "a file of somebody else in the place of one that went anew stays when that one is thrown away"
+    ]
+  },
+  {
+    "rule": "Asked once more, the space does not say that the file was there already",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if isAnew && (change.existing == true || isKnown) {",
+        "replace": "if isAnew && change.existing == true {"
       }
     ],
     "tests": [

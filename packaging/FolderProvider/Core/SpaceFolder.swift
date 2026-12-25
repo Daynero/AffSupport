@@ -668,9 +668,7 @@ final class SpaceFolder {
         try self.outbox.close("restore:\(id)")
         // It had gone to the space anew before, and nobody has heard the answer. Nobody wants that one either.
         // The one it has gone into is not theirs: there may be more in it than they have seen.
-        // Nor is one that lies here by itself what lay in the trash.
-        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new), await !self.isInPlace(new)
-        else { return .removed }
+        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new) else { return .removed }
         return try await self.remove(new, named: name, .erase, base: ofHeir)
       }
       _ = try await self.epoch()
@@ -682,11 +680,12 @@ final class SpaceFolder {
       if let new = try await self.successor(of: id) {
         // The person does not know yet that it has gone into the folder of somebody else, and that one stays. They see
         // it in the place of theirs, and may throw it away then.
-        if try self.outbox.isGuest(new), let row = try self.mirror.item(new), try self.mirror.isLive(new) {
+        let isGuest = try self.outbox.isGuest(new)
+        if isGuest, let row = try self.mirror.item(new), row.kind == .folder, try self.mirror.isLive(new) {
           return .back(row, how.comesBack)
         }
-        // One that lies here by itself is not what they have thrown away: somebody else has saved the same.
-        if await !self.isInPlace(new) {
+        // A file of somebody else with the same in it lies here by itself, and is not what they have thrown away.
+        if !isGuest {
           // What was written last lies in the trash of this Mac only, and from now on under this number.
           if try self.outbox.isBehind(id) {
             try self.outbox.fallsBehind(new)
@@ -1348,7 +1347,10 @@ final class SpaceFolder {
     default: throw Trouble.unreachable
     }
     if let content, row.contentV == content.id { try outbox.setBase(of: row.id, to: content.id) }
-    if change.existing == true, row.kind == .folder, isAnew {
+    // A file that the system has heard of by its own number did not go there with this. Only the first answer says so.
+    let known = try mirror.isLive(row.id) ? mirror.item(row.id)?.seq : nil
+    let isKnown = try row.kind == .file && known ?? .max <= mirror.told
+    if isAnew && (change.existing == true || isKnown) {
       // Somebody else had made it before this was asked, and only the space knew.
       try outbox.done(intent.key, asGuestIn: row.id, now: world.clock())
     } else {
