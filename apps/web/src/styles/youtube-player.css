@@ -21,9 +21,6 @@
   padding: 0;
   cursor: pointer;
 }
-.ui-youtube-poster:disabled {
-  cursor: default;
-}
 .ui-youtube-poster:focus-visible {
   outline: var(--ring-offset-width) solid var(--color-focus-ring);
   outline-offset: var(--ring-offset-width);
@@ -46,6 +43,14 @@
   color: var(--color-primary-on-solid);
   box-shadow: var(--shadow-sm);
   transition: transform var(--motion-fast) var(--ease-out-curve);
+}
+.ui-youtube-fallback {
+  animation: ui-youtube-in var(--motion-base) var(--ease-out-curve);
+}
+@keyframes ui-youtube-in {
+  from {
+    opacity: 0;
+  }
 }
 .ui-youtube-poster:is(:hover, :focus-visible) .ui-youtube-play {
   transform: scale(1.06);

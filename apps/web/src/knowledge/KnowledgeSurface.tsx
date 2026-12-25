@@ -490,6 +490,8 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
   const list = useKnowledgeList(userId);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [started, setStarted] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
 
   const offered = snapshot.videos.get(place);
   const listed = list.status === 'ready';
@@ -502,6 +504,12 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
     lessons.find(lesson => choice && lesson.id === choice.id) ??
     lessons.find(lesson => !lesson.watched) ??
     lessons[0];
+  // A video that ended took its player, and the focus in it, away: the next one's poster has it.
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    box.current?.querySelector<HTMLElement>('.ui-youtube-poster')?.focus();
+  }, [current?.id]);
   if (!current) return null;
 
   const placeTitle = t(titleKey(place));
@@ -524,11 +532,13 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
     trackEnded(current, 'atlas', ms, position);
     setStarted(false);
     const next = lessons[index + 1];
+    refocus.current =
+      !!next && !!box.current?.querySelector('.ui-youtube')?.contains(document.activeElement);
     setChoice(next ? { id: next.id, run: 0, play: false } : { id: current.id, run, play: false });
   };
 
   return (
-    <div className="kg-atlas-video">
+    <div ref={box} className="kg-atlas-video">
       <YouTubePlayer
         key={`${current.id}:${run}`}
         youtubeId={current.youtubeId}
@@ -589,6 +599,14 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
       )}
       {coming > 0 && (
         <LoadingState className="kg-lessons-coming" count={coming} label={t('knowledgeLessons')} />
+      )}
+      {list.status === 'error' && offered && offered.total > 1 && userId && (
+        <div className="kg-lessons-failed" role="status">
+          <span>{t('knowledgeListFailed')}</span>
+          <Button size="sm" variant="outline" onClick={() => void loadKnowledgeList(userId)}>
+            {t('tryAgain')}
+          </Button>
+        </div>
       )}
       <div className="kg-atlas-video-foot">
         {lessons.length === 1 && !coming && length && (

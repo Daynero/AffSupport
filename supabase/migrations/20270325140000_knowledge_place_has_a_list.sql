@@ -7,6 +7,8 @@
 --   single video's version. A new YouTube id anywhere in the place raises it; an order, a title,
 --   a length or a removal does not. It starts at the old video's version, so nobody's marks move.
 -- * knowledge_video_progress: which videos a person watched to the end.
+-- * knowledge_guide_progress.dismissed_by_person: «Більше не показувати» ticked by the person holds
+--   through new videos. The tick that watching to the end sets by itself ends with the next one.
 -- * The web already released keeps working on this database: knowledge_guide_state(),
 --   knowledge_guide_mark(), admin_set_knowledge_video() and admin_list_knowledge_videos() keep
 --   their names, arguments and fields. To them a place still has one video: the first the person
@@ -23,6 +25,13 @@ insert into public.knowledge_places (place) values
   ('landing-optimizer'), ('landing-preview'), ('landing-editor'), ('two-factor'), ('power'),
   ('trouble'), ('support')
 on conflict (place) do nothing;
+
+alter table public.knowledge_guide_progress
+  add column dismissed_by_person boolean not null default false;
+-- Until now watching to the end set both marks in one statement, at one instant. A dismissal at any
+-- other time counts as the person's: where it cannot be told, their choice wins.
+update public.knowledge_guide_progress set dismissed_by_person = true
+where dismissed_at is not null and dismissed_at is distinct from completed_at;
 
 alter table public.knowledge_places add column version integer not null default 0 check (version >= 0);
 update public.knowledge_places k set version = v.version
@@ -92,10 +101,17 @@ begin
         from private.knowledge_videos_for(v_user) f
         order by f.place, f.watched, f.sort, f.id) v
       join public.knowledge_places k on k.place = v.place), '[]'::jsonb),
-    'progress', coalesce((select jsonb_agg(jsonb_build_object('place', g.place, 'video_version', g.video_version,
-        'opened', g.opened_at is not null, 'completed', g.completed_at is not null,
+    -- A row the place has moved past says nothing, except a person's own «don't show»: that is read
+    -- at the current version, with nothing opened yet.
+    'progress', coalesce((select jsonb_agg(jsonb_build_object('place', g.place,
+        'video_version', case when d.kept then k.version else g.video_version end,
+        'opened', g.opened_at is not null and not d.kept,
+        'completed', g.completed_at is not null and not d.kept,
         'dismissed', g.dismissed_at is not null) order by g.place)
-      from public.knowledge_guide_progress g where g.user_id = v_user), '[]'::jsonb));
+      from public.knowledge_guide_progress g
+      join public.knowledge_places k on k.place = g.place
+      cross join lateral (select g.dismissed_by_person and g.video_version < k.version as kept) d
+      where g.user_id = v_user), '[]'::jsonb));
 end;
 $$;
 revoke all on function public.knowledge_guide_state() from public, anon;
@@ -126,7 +142,8 @@ begin
   insert into public.knowledge_guide_progress as g (user_id, place, video_version)
   values (p_user, p_place, p_version)
   on conflict (user_id, place) do update set
-    video_version = excluded.video_version, opened_at = null, completed_at = null, dismissed_at = null
+    video_version = excluded.video_version, opened_at = null, completed_at = null,
+    dismissed_at = case when g.dismissed_by_person then g.dismissed_at end
   where g.video_version < excluded.video_version;
 end;
 $$;
@@ -201,7 +218,11 @@ begin
       dismissed_at = case
         when p_event = 'dismissed' then coalesce(g.dismissed_at, now())
         when p_event = 'restored' then null
-        else g.dismissed_at end
+        else g.dismissed_at end,
+      dismissed_by_person = case
+        when p_event = 'dismissed' then true
+        when p_event = 'restored' then false
+        else g.dismissed_by_person end
     where g.user_id = v_user and g.place = p_place;
   end if;
   return private.knowledge_place_progress(v_user, p_place);
@@ -233,6 +254,25 @@ revoke all on function public.knowledge_video_watched(integer, integer) from pub
 grant execute on function public.knowledge_video_watched(integer, integer) to authenticated;
 
 -- The administrator ------------------------------------------------------------------------------
+
+-- A video left the place (removed, or its id taken away). Whoever has now watched everything that
+-- remains has finished the place, as if they had watched the last one just now.
+create function private.knowledge_place_settle(p_place text)
+returns void language sql security definer set search_path = '' as $$
+  update public.knowledge_guide_progress g set
+    video_version = k.version,
+    opened_at = coalesce(g.opened_at, now()),
+    completed_at = now(),
+    dismissed_at = coalesce(case when g.video_version = k.version or g.dismissed_by_person
+      then g.dismissed_at end, now())
+  from public.knowledge_places k
+  where k.place = p_place and g.place = p_place
+    and (g.video_version < k.version or g.completed_at is null)
+    and exists (select 1 from private.knowledge_videos_for(g.user_id) f where f.place = p_place)
+    and not exists (select 1 from private.knowledge_videos_for(g.user_id) f
+      where f.place = p_place and not f.watched);
+$$;
+revoke all on function private.knowledge_place_settle(text) from public, anon, authenticated;
 
 -- Adds a video to the end of its place (p_id null) or changes one. The place row is the lock, so
 -- two saves cannot take the same position.
@@ -280,6 +320,8 @@ begin
   end if;
   if p_youtube_id is not null and p_youtube_id is distinct from v_old.youtube_id then
     update public.knowledge_places k set version = k.version + 1 where k.place = p_place;
+  elsif p_youtube_id is null and v_old.youtube_id is not null then
+    perform private.knowledge_place_settle(p_place);
   end if;
   return v_row;
 end;
@@ -368,12 +410,18 @@ grant execute on function public.admin_save_knowledge_place_video(integer, text,
 -- People's marks on the video go with it; their marks on the place stay.
 create function public.admin_remove_knowledge_place_video(p_id integer)
 returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  v_place text;
 begin
   if not public.is_admin() then
     raise exception 'Administrator access required' using errcode = '42501';
   end if;
-  delete from public.knowledge_videos v where v.id = p_id;
-  return found;
+  delete from public.knowledge_videos v where v.id = p_id returning v.place into v_place;
+  if v_place is null then
+    return false;
+  end if;
+  perform private.knowledge_place_settle(v_place);
+  return true;
 end;
 $$;
 revoke all on function public.admin_remove_knowledge_place_video(integer) from public, anon;

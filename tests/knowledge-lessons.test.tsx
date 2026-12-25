@@ -250,6 +250,91 @@ describe('an article without a list', () => {
   });
 });
 
+describe('when the database or the keyboard needs care', () => {
+  it('sends a «watched» again, and once more at the next opening if it never arrived', async () => {
+    let calls = 0;
+    answers.knowledge_video_watched = () => {
+      calls += 1;
+      return failed('offline');
+    };
+    const user = userEvent.setup();
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(rows()[1]!);
+    await say(1);
+    vi.useFakeTimers();
+    try {
+      await say(0);
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      expect(calls).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+    cleanup();
+    answers.knowledge_video_watched = () => settled(stateOf(LIST[2]!, 3));
+    rpc.mockClear();
+    openAtlas();
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith('knowledge_video_watched', { p_video: 2, p_version: 1 })
+    );
+    await waitFor(() => expect(knowledgeSnapshot().videos.get('members')?.id).toBe(3));
+  });
+
+  it('keeps the mark of a place with one video too, and leaves an unticked box unticked', async () => {
+    const only = lesson(7, null);
+    answers.knowledge_guide_state = () => settled(stateOf(only, 1));
+    answers.knowledge_guide_list = () => settled([only]);
+    answers.knowledge_guide_mark = () => failed('offline');
+    const sent = (event: string) =>
+      rpc.mock.calls.filter(([, args]) => (args as { p_event?: string })?.p_event === event);
+    const user = userEvent.setup();
+    openAtlas();
+    await user.click(await screen.findByRole('button', { name: 'Відтворити: Учасники' }));
+    await say(1);
+    vi.useFakeTimers();
+    try {
+      await say(0);
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      expect(sent('completed')).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+    await user.click(screen.getByRole('checkbox', { name: 'Більше не показувати' }));
+    cleanup();
+    const done = { place: 'members', video_version: 4, opened: true, completed: true };
+    answers.knowledge_video_watched = () =>
+      settled(stateOf(only, 1, [{ ...done, dismissed: true }]));
+    answers.knowledge_guide_mark = () => settled(null);
+    rpc.mockClear();
+    openAtlas();
+    await waitFor(() => expect(sent('restored')).toHaveLength(1));
+    expect(rpc).toHaveBeenCalledWith('knowledge_video_watched', { p_video: 7, p_version: 1 });
+    expect(guideMarkState(knowledgeSnapshot(), 'members')).toBe('seen');
+  });
+
+  it('says that the list did not load and reads it again on the button', async () => {
+    answers.knowledge_guide_list = () => failed('offline');
+    const user = userEvent.setup();
+    openAtlas();
+    expect(await screen.findByText('Не вдалося завантажити список відео.')).toBeTruthy();
+    answers.knowledge_guide_list = () => settled(LIST);
+    await user.click(screen.getByRole('button', { name: 'Спробувати знову' }));
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(screen.queryByText('Не вдалося завантажити список відео.')).toBeNull();
+  });
+
+  it('keeps the focus in the player when a video ends and the next one takes its place', async () => {
+    const user = userEvent.setup();
+    openAtlas();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(rows()[1]!);
+    await say(1);
+    act(() => frame()!.focus());
+    await say(0);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Відтворити: Прибрати людину');
+  });
+});
+
 describe('the popover', () => {
   it('keeps the video it opened with and leads to all of them', async () => {
     answers.knowledge_video_watched = () => settled(stateOf(LIST[2]!, 3));

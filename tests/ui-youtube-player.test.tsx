@@ -16,6 +16,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const player = () => (
+  <YouTubePlayer
+    youtubeId={ID}
+    title="Explorer"
+    playLabel="Play: Explorer"
+    fallbackLabel="Open on YouTube"
+  />
+);
+
 describe('YouTubePlayer', () => {
   it('asks nothing of YouTube\u2019s player before the press: a poster and a button', () => {
     render(
@@ -93,18 +102,89 @@ describe('YouTubePlayer', () => {
     expect(ended).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to a link to YouTube when the poster cannot be fetched', () => {
-    render(
-      <YouTubePlayer
-        youtubeId={ID}
-        title="Explorer"
-        playLabel="Play: Explorer"
-        fallbackLabel="Open on YouTube"
-      />
-    );
+  it('still plays when only the poster cannot be fetched', () => {
+    render(player());
     fireEvent.error(document.querySelector('img')!);
-    const link = screen.getByRole('link');
-    expect(link.getAttribute('href')).toBe(`https://www.youtube.com/watch?v=${ID}`);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByRole('button'));
+    expect(document.querySelector('iframe')).not.toBeNull();
+  });
+});
+
+describe('a player that will not play', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const frame = () => document.querySelector('iframe');
+  const press = () => fireEvent.click(screen.getByRole('button'));
+
+  it('gives a slow frame its time: the wait for the player starts when it has loaded', () => {
+    render(player());
+    press();
+    pass(20_000);
+    expect(frame()).not.toBeNull();
+    fireEvent.load(frame()!);
+    pass(7_000);
+    expect(frame()).not.toBeNull();
+    pass(2_000);
+    expect(frame()).toBeNull();
+  });
+
+  it('is not waited for without end, and another press tries again', () => {
+    render(player());
+    press();
+    pass(31_000);
+    expect(frame()).toBeNull();
+    expect(screen.getByRole('link').getAttribute('href')).toBe(
+      `https://www.youtube.com/watch?v=${ID}`
+    );
+    press();
+    expect(frame()).not.toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('asks a loaded player again until it answers', () => {
+    render(player());
+    press();
+    const source = frame()!.contentWindow!;
+    const heard = vi.spyOn(source, 'postMessage').mockImplementation(() => {});
+    fireEvent.load(frame()!);
+    const asked = () => heard.mock.calls.filter(([text]) => String(text).includes('listening'));
+    pass(1_600);
+    expect(asked()).toHaveLength(4);
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: '{"event":"onReady"}',
+          origin: YOUTUBE_EMBED_ORIGIN,
+          source
+        })
+      );
+    });
+    pass(20_000);
+    expect(asked()).toHaveLength(4);
+    expect(frame()).not.toBeNull();
+  });
+
+  it('gives the link when YouTube refuses the video', () => {
+    render(player());
+    press();
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: '{"event":"onError","info":150}',
+          origin: YOUTUBE_EMBED_ORIGIN,
+          source: frame()!.contentWindow
+        })
+      );
+    });
+    expect(frame()).toBeNull();
+    expect(screen.getByRole('link')).toBeTruthy();
   });
 });
 
