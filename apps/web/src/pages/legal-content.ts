@@ -17,7 +17,7 @@ export const privacy: Record<Language, LegalSection[]> = {
     {
       heading: 'What Soty stores',
       paragraphs: [
-        'Soty uses Google Login through Supabase Auth. We store your Supabase user ID, email, display name, avatar URL, account and activity timestamps, language, plan, account status, onboarding choice and optional marketing consent.',
+        'Soty uses Google Login through Supabase Auth. We store your Supabase user ID, email, display name, avatar URL, account and activity timestamps, language, plan, account status, onboarding choice and optional marketing consent. Invitation and reminder emails are sent by Resend, which receives your email address.',
         'Soty does not create or store a Google password. Login tokens are handled by Supabase Auth and are separate from the optional Google Drive connection of a space.'
       ]
     },
@@ -41,26 +41,51 @@ export const privacy: Record<Language, LegalSection[]> = {
       ]
     },
     {
+      id: 'soty-storage',
+      heading: 'Soty storage',
+      paragraphs: [
+        'Files in Soty storage are kept in Cloudflare R2: what members add, what Soty creates in the space, and previews. Names, folders, sizes and dates, as well as tasks, accounts, launches, catalogs and the activity log, are stored in Supabase.',
+        'Members of a space see files according to their permissions. A member creates a public link to a file, and it can be closed. The table, video and pictures of a product catalog are available by link, so that the advertising platform can read them.',
+        'A deleted file stays in the trash for 7 days and can be restored. A file that a task, a launch or a catalog uses can stay there longer. After the trash, the file disappears from the space, and 7 days later it is erased from storage.',
+        'A deleted space can be restored within 7 days. Then it is erased with all its files.'
+      ]
+    },
+    {
+      id: 'ai',
+      heading: 'Artificial intelligence',
+      paragraphs: [
+        'Some Soty features run on Anthropic models. When you use them, Soty sends Anthropic the text, folder and file names or reduced frames and pictures they need. Videos are not sent. Conversations with the assistant are kept for up to 8 days. Soty also uses Anthropic to analyse data about failures, together with the name of the space.'
+      ]
+    },
+    {
       id: 'meta',
       heading: 'Facebook catalogs (Meta)',
       paragraphs: [
         'The owner of a space can connect a Facebook account to it to publish product catalogs. The connection uses Facebook Login for Business: Meta shows its own dialog, and the person chooses which business portfolios Soty may access. Soty asks Meta only for two permissions: business_management, to list the business portfolios the person granted, and catalog_management, to create product catalogs and product feeds in them.',
         'Soty stores the Meta user ID and name of the connected account, the access token, the ID of the business portfolio a catalog was published to, and the IDs of the catalogs and feeds Soty created. The access token is encrypted in Supabase Vault and used only by server-side Edge Functions. It is never sent to the browser, to other members of the space, to product analytics or to application logs. Only the owner who connected the account can use the connection.',
         'Soty uses Meta data only to publish and update the catalogs the owner asks for. It does not sell Meta data, does not use it for advertising or profiling, and does not use it to train artificial intelligence models. Catalogs and feeds Soty creates belong to the business portfolio they were created in; Soty never deletes them.',
-        '“Disconnect” in the Uploads tab deletes the stored access token at once. Deleting the social account or the space deletes the connection as well. Records of the catalogs and feeds Soty created stay with the space for its history and are deleted with the space or at your request to Soty support. You can also remove Soty’s access at any time in Facebook: Settings → Business integrations. How to request deletion: https://soty.pp.ua/data-deletion'
+        '“Disconnect” in the Uploads tab deletes the stored access token at once. Deleting the social account deletes the connection at once. The connection of a deleted space is erased together with the space, after 7 days. Records of the catalogs and feeds Soty created stay with the space for its history and are deleted with the space or at your request to Soty support. You can also remove Soty’s access at any time in Facebook: Settings → Business integrations. How to request deletion: https://soty.pp.ua/data-deletion'
       ]
     },
     {
       heading: 'Local media processing',
       paragraphs: [
-        'Videos and selected images are processed on your computer by Soty Agent. Private media files and thumbnails are not stored on Soty servers. When you explicitly publish catalog pictures, selected local or Google Drive images are copied to Cloudflare R2 and become publicly readable by link. The copies are retained until publication is revoked or the space is deleted; removing a source or leaving a space does not revoke issued catalog links. When a member turns on “Copy the video to R2” for a catalog, that catalog’s ready video is copied from Google Drive to Cloudflare R2 and the catalog links to the copy through a public link that contains no file name, folder or space details; only the active version is kept, the previous copy is deleted once the catalog is confirmed on a newer one, and the copy is removed when the option is turned off, the catalog is permanently deleted or the space is deleted. Previously downloaded copies and external caches cannot be recalled.',
+        'Videos and selected images are processed on your computer by Soty Agent. Files you process outside a space stay on your computer. When you explicitly publish catalog pictures, selected local or Google Drive images are copied to Cloudflare R2 and become publicly readable by link. The copies are retained until publication is revoked or the space is deleted; removing a source or leaving a space does not revoke issued catalog links. When a member turns on “Copy the video to R2” for a catalog, that catalog’s ready video is copied from Google Drive to Cloudflare R2 and the catalog links to the copy through a public link that contains no file name, folder or space details; only the active version is kept, the previous copy is deleted once the catalog is confirmed on a newer one, and the copy is removed when the option is turned off, the catalog is permanently deleted or the space is deleted. Previously downloaded copies and external caches cannot be recalled.',
         'Soty product analytics do not include filenames, local paths, FFmpeg commands with paths, transcription text or media contents.'
+      ]
+    },
+    {
+      id: 'youtube',
+      heading: 'Help videos',
+      paragraphs: [
+        'Help videos are hosted on YouTube. When you open help that has a video, Google receives your IP address and browser details, and after you start the video also data about the viewing. We do not pass your name, email or Soty account to Google. Soty stores which videos you finished.'
       ]
     },
     {
       heading: 'Limited product analytics',
       paragraphs: [
         'Soty records a small set of first-party events in Supabase to understand sign-ins, tool use, agent connectivity and aggregate compression outcomes. Examples include video counts, aggregate byte sizes, savings percentage, broad settings, duration, success category, app version, agent version, language and broad platform.',
+        'The Soty app sends technical records about its work, linked to your account.',
         'Soty does not add Google Analytics, advertising pixels, manual IP collection, device fingerprints or third-party marketing trackers at this stage.'
       ]
     },
@@ -74,7 +99,7 @@ export const privacy: Record<Language, LegalSection[]> = {
       heading: 'Your choices and deletion',
       paragraphs: [
         'You can change your name, language and marketing choice on the Account page. To permanently delete your account, contact Soty support at the email below.',
-        'Deleting the account removes the Auth user and profile. Product events may be retained only after their user ID is removed, so they can no longer be tied to the deleted account.'
+        'Deleting the account removes the Auth user and profile. Product events may be retained only after their user ID is removed, so they can no longer be tied to the deleted account. Your name may remain in the activity log of someone else’s space, next to the actions you took there.'
       ]
     },
     {
@@ -86,7 +111,7 @@ export const privacy: Record<Language, LegalSection[]> = {
     {
       heading: 'Які дані зберігає Soty',
       paragraphs: [
-        'Soty використовує Google Login через Supabase Auth. Ми зберігаємо ваш Supabase user ID, email, ім’я для відображення, URL аватара, час створення й активності, мову, план, статус акаунта, вибір onboarding та необов’язкову маркетингову згоду.',
+        'Soty використовує Google Login через Supabase Auth. Ми зберігаємо ваш Supabase user ID, email, ім’я для відображення, URL аватара, час створення й активності, мову, план, статус акаунта, вибір onboarding та необов’язкову маркетингову згоду. Листи із запрошеннями й нагадуваннями надсилає Resend, він отримує вашу email-адресу.',
         'Soty не створює і не зберігає пароль Google. Токени входу обробляє Supabase Auth; вони не пов’язані з необов’язковим підключенням Google Drive до простору.'
       ]
     },
@@ -110,26 +135,51 @@ export const privacy: Record<Language, LegalSection[]> = {
       ]
     },
     {
+      id: 'soty-storage',
+      heading: 'Сховище Soty',
+      paragraphs: [
+        'Файли у сховищі Soty лежать у Cloudflare R2: те, що додають учасники, те, що Soty створює в просторі, і прев’ю. Назви, папки, розміри й дати, а також завдання, акаунти, запуски, каталоги та журнал дій зберігаються в Supabase.',
+        'Файли бачать учасники простору відповідно до своїх дозволів. Публічне посилання на файл створює учасник, і його можна закрити. Таблиця, відео й картинки каталогу товарів доступні за посиланням, щоб їх могла прочитати рекламна платформа.',
+        'Видалений файл лежить у кошику 7 днів, його можна відновити. Файл, який використовує завдання, запуск або каталог, може лишатися там довше. Після кошика файл зникає з простору, а через 7 днів стирається зі сховища.',
+        'Видалений простір можна відновити протягом 7 днів. Потім він стирається разом з усіма файлами.'
+      ]
+    },
+    {
+      id: 'ai',
+      heading: 'Штучний інтелект',
+      paragraphs: [
+        'Деякі функції Soty працюють на моделях Anthropic. Коли ви ними користуєтеся, Soty надсилає до Anthropic потрібний для цього текст, назви папок і файлів або зменшені кадри й картинки. Відео не надсилаються. Діалоги з помічником зберігаються до 8 днів. Дані про збої, разом із назвою простору, Soty теж аналізує за допомогою Anthropic.'
+      ]
+    },
+    {
       id: 'meta',
       heading: 'Каталоги Facebook (Meta)',
       paragraphs: [
         'Власник простору може підключити до нього акаунт Facebook, щоб публікувати каталоги товарів. Підключення йде через Facebook Login for Business: Meta показує своє вікно, і людина сама обирає, до яких бізнес-портфоліо Soty матиме доступ. Soty просить у Meta лише два дозволи: business_management — щоб показати список бізнес-портфоліо, які людина надала, і catalog_management — щоб створювати в них каталоги товарів і фіди.',
         'Soty зберігає Meta user ID та ім’я підключеного акаунта, токен доступу, ID бізнес-портфоліо, куди опубліковано каталог, і ID каталогів та фідів, створених Soty. Токен доступу зашифрований у Supabase Vault і використовується лише серверними Edge Functions. Він ніколи не потрапляє в браузер, до інших учасників простору, у продуктову аналітику чи журнали застосунку. Користуватися підключенням може лише власник, який його зробив.',
         'Soty використовує дані Meta лише для публікації й оновлення каталогів, які просить власник. Soty не продає дані Meta, не використовує їх для реклами чи профілювання і не навчає на них моделі штучного інтелекту. Каталоги й фіди, створені Soty, належать бізнес-портфоліо, де їх створено; Soty їх не видаляє.',
-        '«Відключити» у вкладці «Заливи» одразу видаляє збережений токен. Видалення соца чи простору теж видаляє підключення. Записи про створені Soty каталоги й фіди лишаються з простором для історії й видаляються разом із простором або на запит до підтримки Soty. Також доступ Soty можна забрати будь-коли у Facebook: Налаштування → Бізнес-інтеграції. Як попросити видалення: https://soty.pp.ua/data-deletion'
+        '«Відключити» у вкладці «Заливи» одразу видаляє збережений токен. Видалення соца одразу видаляє підключення. Підключення видаленого простору стирається разом із простором, через 7 днів. Записи про створені Soty каталоги й фіди лишаються з простором для історії й видаляються разом із простором або на запит до підтримки Soty. Також доступ Soty можна забрати будь-коли у Facebook: Налаштування → Бізнес-інтеграції. Як попросити видалення: https://soty.pp.ua/data-deletion'
       ]
     },
     {
       heading: 'Локальна обробка медіа',
       paragraphs: [
-        'Відео й вибрані зображення обробляються на вашому комп’ютері через Soty Agent. Приватні медіафайли й thumbnails не зберігаються на серверах Soty. Коли ви явно публікуєте картинки каталогу, вибрані локальні або Google Drive зображення копіюються в Cloudflare R2 і стають публічно доступними за посиланням. Копії зберігаються до відкликання публікації або видалення простору; прибирання джерела чи вихід із простору не відкликають видані посилання каталогів. Коли учасник вмикає для каталогу «Копіювати відео в R2», готове відео цього каталогу копіюється з Google Drive у Cloudflare R2, і каталог посилається на копію за публічним посиланням, у якому немає назви файлу, папки чи даних простору; зберігається лише активна версія, попередня копія видаляється, щойно каталог підтверджено на новій, а копія прибирається, коли опцію вимкнено, каталог остаточно видалено або простір видалено. Уже завантажені копії та зовнішні кеші неможливо відкликати.',
+        'Відео й вибрані зображення обробляються на вашому комп’ютері через Soty Agent. Файли, які ви обробляєте поза простором, лишаються на вашому комп’ютері. Коли ви явно публікуєте картинки каталогу, вибрані локальні або Google Drive зображення копіюються в Cloudflare R2 і стають публічно доступними за посиланням. Копії зберігаються до відкликання публікації або видалення простору; прибирання джерела чи вихід із простору не відкликають видані посилання каталогів. Коли учасник вмикає для каталогу «Копіювати відео в R2», готове відео цього каталогу копіюється з Google Drive у Cloudflare R2, і каталог посилається на копію за публічним посиланням, у якому немає назви файлу, папки чи даних простору; зберігається лише активна версія, попередня копія видаляється, щойно каталог підтверджено на новій, а копія прибирається, коли опцію вимкнено, каталог остаточно видалено або простір видалено. Уже завантажені копії та зовнішні кеші неможливо відкликати.',
         'Продуктова аналітика Soty не містить назв файлів, локальних шляхів, FFmpeg-команд зі шляхами, тексту транскрипцій або вмісту медіа.'
+      ]
+    },
+    {
+      id: 'youtube',
+      heading: 'Відео в довідці',
+      paragraphs: [
+        'Відео в довідці розміщені на YouTube. Коли ви відкриваєте довідку з відео, Google отримує вашу IP-адресу й дані браузера, а після запуску відео також дані про перегляд. Ваше ім’я, email і акаунт Soty ми Google не передаємо. Soty зберігає, які відео ви додивилися.'
       ]
     },
     {
       heading: 'Обмежена продуктова аналітика',
       paragraphs: [
         'Soty записує невеликий набір first-party подій у Supabase, щоб розуміти входи, використання інструментів, підключення агента та агреговані результати стиснення. Це може бути кількість відео, сумарні розміри в байтах, відсоток економії, загальні налаштування, тривалість, категорія результату, версії застосунку й агента, мова та широка категорія платформи.',
+        'Програма Soty надсилає технічні записи про роботу, прив’язані до вашого акаунта.',
         'На цьому етапі Soty не додає Google Analytics, рекламні pixels, ручний збір IP, device fingerprint чи сторонні маркетингові trackers.'
       ]
     },
@@ -143,7 +193,7 @@ export const privacy: Record<Language, LegalSection[]> = {
       heading: 'Ваш вибір і видалення',
       paragraphs: [
         'На сторінці Акаунт можна змінити ім’я, мову та маркетинговий вибір. Щоб назавжди видалити акаунт, напишіть у підтримку Soty на пошту, вказану нижче.',
-        'Видалення прибирає Auth user і профіль. Продуктові події можуть залишатися лише після видалення user ID, тому їх більше не можна пов’язати з видаленим акаунтом.'
+        'Видалення прибирає Auth user і профіль. Продуктові події можуть залишатися лише після видалення user ID, тому їх більше не можна пов’язати з видаленим акаунтом. У журналі дій чужого простору може лишитися ваше ім’я біля дій, які ви там зробили.'
       ]
     },
     {
@@ -172,7 +222,7 @@ export const terms: Record<Language, LegalSection[]> = {
     {
       heading: 'Local processing and results',
       paragraphs: [
-        'Soty Agent processes videos and images locally on your computer. Soty does not persist private media on its servers. Explicitly published catalog pictures are an exception: copies are stored in Cloudflare R2 and publicly accessible by link until revoked or the space is deleted. Users must be authorized to publish selected images; removing an original does not remove issued copies. A catalog video is a second, per-catalog exception: when an authorized member turns on “Copy the video to R2”, the catalog’s ready video is stored in Cloudflare R2 and publicly accessible through a link that contains no file name, folder or space details; only the active version is retained, and the copy is deleted when it is replaced, when the option is turned off, or when the catalog or the space is deleted.',
+        'Soty Agent processes videos and images locally on your computer. Files you process outside a space stay on your computer. Explicitly published catalog pictures are an exception: copies are stored in Cloudflare R2 and publicly accessible by link until revoked or the space is deleted. Users must be authorized to publish selected images; removing an original does not remove issued copies. A catalog video is a second, per-catalog exception: when an authorized member turns on “Copy the video to R2”, the catalog’s ready video is stored in Cloudflare R2 and publicly accessible through a link that contains no file name, folder or space details; only the active version is retained, and the copy is deleted when it is replaced, when the option is turned off, or when the catalog or the space is deleted.',
         'Compression output depends on the source files, codecs, system environment and settings you select. Estimates are not guarantees. Review completed output before relying on it and keep your originals until you are satisfied.'
       ]
     },
@@ -203,7 +253,7 @@ export const terms: Record<Language, LegalSection[]> = {
     {
       heading: 'Локальна обробка та результати',
       paragraphs: [
-        'Soty Agent обробляє відео й зображення локально на вашому комп’ютері. Soty не зберігає приватні медіафайли на сервері. Виняток — явно опубліковані картинки каталогу: їхні копії зберігаються в Cloudflare R2 і публічно доступні за посиланням до відкликання або видалення простору. Користувач повинен мати право публікувати вибрані зображення; видалення оригіналу не видаляє видані копії. Другий виняток, окремо для кожного каталогу, — відео каталогу: коли уповноважений учасник вмикає «Копіювати відео в R2», готове відео каталогу зберігається в Cloudflare R2 і публічно доступне за посиланням, у якому немає назви файлу, папки чи даних простору; зберігається лише активна версія, а копія видаляється при заміні, при вимкненні опції або при видаленні каталогу чи простору.',
+        'Soty Agent обробляє відео й зображення локально на вашому комп’ютері. Файли, які ви обробляєте поза простором, лишаються на вашому комп’ютері. Виняток — явно опубліковані картинки каталогу: їхні копії зберігаються в Cloudflare R2 і публічно доступні за посиланням до відкликання або видалення простору. Користувач повинен мати право публікувати вибрані зображення; видалення оригіналу не видаляє видані копії. Другий виняток, окремо для кожного каталогу, — відео каталогу: коли уповноважений учасник вмикає «Копіювати відео в R2», готове відео каталогу зберігається в Cloudflare R2 і публічно доступне за посиланням, у якому немає назви файлу, папки чи даних простору; зберігається лише активна версія, а копія видаляється при заміні, при вимкненні опції або при видаленні каталогу чи простору.',
         'Результат стиснення залежить від вихідних файлів, кодеків, системного середовища й вибраних налаштувань. Оцінки не є гарантією. Перевіряйте готовий результат і зберігайте оригінали, доки не переконаєтеся в його якості.'
       ]
     },

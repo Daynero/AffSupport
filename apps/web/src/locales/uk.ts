@@ -2238,7 +2238,7 @@ export const uk: Record<keyof typeof en, string> = {
   privacyTitle: 'Політика конфіденційності',
   termsTitle: 'Умови використання',
   dataDeletionTitle: 'Видалення ваших даних',
-  lastUpdated: 'Оновлено: 18 грудня 2026 року',
+  lastUpdated: 'Оновлено: 25 грудня 2026 року',
   landingOptimizer: 'Оптимізатор лендінгів',
   landingGallery: 'Перегляд лендінгів',
   landingGalleryOpenFolder: 'Обрати папку',
