@@ -143,10 +143,7 @@ export function Transport({
   // strip moves whole where the line has a row of its own, and what fades on it goes with it.
   const before = useRef<DOMRect | null>(null);
   const switchShadow = () => {
-    rememberPlaces(
-      strip.current?.parentElement,
-      '.montage-transport, .montage-transport-play, .montage-time, .montage-transport-end > *'
-    );
+    rememberPlaces(strip.current?.parentElement, '.montage-transport, .montage-transport-play');
     before.current = picture.current?.getBoundingClientRect() ?? null;
     chooseShadow({ on: !shadow.on });
   };

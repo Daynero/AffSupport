@@ -815,12 +815,14 @@
     flex-wrap: wrap;
   }
 
-  /* Also when the strip is one row again: what fades there keeps its place. */
-  .montage-transport > .montage-shadow {
+  .montage-transport[data-shadow] > .montage-shadow {
     flex-basis: 100%;
     order: 1;
-    padding-block-end: var(--space-1-5);
-    box-sizing: content-box;
+  }
+
+  /* The row of the buttons is as tall with the line as without it: nothing on it shifts. */
+  .montage-transport-end {
+    min-height: var(--montage-transport-height);
   }
 }
 
