@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
 import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { quickRangeValue } from '../apps/web/src/team/tasks/useTasks';
+import { LaunchAccountSelector } from '../apps/web/src/team/launches/LaunchAccountSelector';
 import { launchConfig, launchSources } from './fixtures/launches';
 import {
   launchPreview,
@@ -34,6 +35,8 @@ const seams = vi.hoisted(() => ({
   revision: 0,
   accountsRevision: 0,
   accountsRead: vi.fn(),
+  /** The editor's stand-in shows the real account picker. */
+  picksAccount: false,
   view: true,
   edit: false,
   manage: false,
@@ -179,6 +182,7 @@ vi.mock('../apps/web/src/team/launches/useLaunchGeneration', async () => {
 });
 vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
   LaunchEditor: ({
+    accounts,
     config,
     onChange,
     disabled,
@@ -187,6 +191,7 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     keptFields,
     creativeUploads
   }: {
+    accounts: React.ComponentProps<typeof LaunchAccountSelector>['accounts'];
     creativeUploads?: {
       transferring: boolean;
       start: (files: Array<{ file: File; kind: 'video' }>) => void;
@@ -195,6 +200,7 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     accountAssignment?: React.ReactNode;
     sourceNotice?: React.ReactNode;
     config: {
+      agentRowId?: string;
       originalUrl: string;
       age: number;
       launchDate: string;
@@ -215,6 +221,15 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     }, []);
     return (
       <div>
+        {seams.picksAccount && (
+          <LaunchAccountSelector
+            id="account"
+            value={config.agentRowId ?? ''}
+            accounts={accounts}
+            disabled={disabled}
+            onChange={() => undefined}
+          />
+        )}
         {accountAssignment}
         {sourceNotice}
         {config.originalUrl}
@@ -343,6 +358,7 @@ function resetSeams() {
   seams.batchCancel.mockReset();
   seams.revision = 0;
   seams.accountsRevision = 0;
+  seams.picksAccount = false;
   seams.accountsRead.mockReset().mockResolvedValue(undefined);
   seams.view = true;
   seams.edit = false;
@@ -3700,4 +3716,102 @@ it('a restore keeps a colleague’s newer note next to the one not saved yet', a
   expect(screen.getByText('Age: 20')).toBeTruthy();
   expect(screen.getByText(/^Notes: .*COLLEAGUE_NOTE/u).textContent).toContain('SYNTHETIC_NOTE');
   vi.useRealTimers();
+});
+describe('the accounts a launch chooses from', () => {
+  const editor = detail('SYNTHETIC_ACCOUNTS_URL');
+  const kept = {
+    id: launchSources.accountId,
+    name: launchSources.social,
+    agents: [{ id: editor.draft.agentRowId, agentId: launchSources.agentId }]
+  };
+  const added = {
+    id: 'social-new',
+    name: 'New social',
+    agents: [{ id: 'rk-new', agentId: '777' }]
+  };
+  const picker = () => screen.findByRole('button', { name: /^Choose account: / });
+  const board = (shown = true) => <LaunchSpace teamId={TEAM} query={query} shown={shown} />;
+  const chosen = `${kept.name}-${launchSources.agentId.slice(-3)}`;
+  beforeEach(() => {
+    seams.edit = true;
+    seams.picksAccount = true;
+    seams.accounts = [kept];
+    seams.offers = [{ id: editor.draft.offerId, value: launchSources.offer }];
+    seams.buyers = [{ id: editor.draft.buyerId, value: launchSources.buyer }];
+    seams.selection.mockResolvedValue(launchSources);
+    seams.detail.mockResolvedValue(editor);
+  });
+
+  it('offers a social and its ad account added in Accounts without a page reload', async () => {
+    const view = render(board());
+    fireEvent.click(await picker());
+    expect(screen.queryByText('New social')).toBeNull();
+    seams.accounts = [kept, added];
+    seams.accountsRevision++;
+    view.rerender(board());
+    fireEvent.click(await screen.findByRole('button', { name: /New social/u }));
+    expect(await screen.findByText('ID 777')).toBeTruthy();
+  });
+
+  it('follows a rename and a deletion', async () => {
+    const view = render(board());
+    expect((await picker()).textContent).toBe(chosen);
+    seams.accounts = [{ ...kept, name: 'Renamed' }];
+    seams.accountsRevision++;
+    view.rerender(board());
+    await waitFor(async () => expect((await picker()).textContent).toMatch(/^Renamed-/u));
+    seams.accounts = [{ ...kept, agents: [] }];
+    seams.accountsRevision++;
+    view.rerender(board());
+    await waitFor(() => expect(screen.queryByText(/^Renamed-/u)).toBeNull());
+  });
+
+  it('reads again when the section comes back on screen', async () => {
+    const view = render(board());
+    await picker();
+    view.rerender(board(false));
+    seams.accounts = [{ ...kept, name: 'Renamed' }];
+    view.rerender(board());
+    await waitFor(async () => expect((await picker()).textContent).toMatch(/^Renamed-/u));
+  });
+
+  it('keeps the list when the read fails, and says nothing over the board', async () => {
+    const view = render(board());
+    await picker();
+    const reads = seams.accountsRead.mock.calls.length;
+    seams.accountsRead.mockRejectedValueOnce(new Error('offline'));
+    seams.accountsRevision++;
+    view.rerender(board());
+    await waitFor(() => expect(seams.accountsRead).toHaveBeenCalledTimes(reads + 1));
+    await act(async () => undefined);
+    expect((await picker()).textContent).toBe(chosen);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not let an older answer replace a newer one', async () => {
+    const view = render(board());
+    await picker();
+    // The mock reads its list when the answer is let go, so the older one carries the old name.
+    let releaseOld = () => {};
+    let old: unknown[] = [];
+    seams.accountsRead.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          releaseOld = () => {
+            old = seams.accounts;
+            seams.accounts = [kept];
+            resolve();
+          };
+        })
+    );
+    seams.accountsRevision++;
+    view.rerender(board());
+    seams.accounts = [{ ...kept, name: 'Renamed' }];
+    seams.accountsRevision++;
+    view.rerender(board());
+    await waitFor(async () => expect((await picker()).textContent).toMatch(/^Renamed-/u));
+    await act(async () => releaseOld());
+    seams.accounts = old;
+    expect((await picker()).textContent).toMatch(/^Renamed-/u);
+  });
 });

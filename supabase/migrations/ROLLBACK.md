@@ -1,5 +1,33 @@
 # Rollback notes
 
+## 20270330110000 — a buyer in any alphabet
+
+Turn the check of the buyer's name back in the live bodies (`pg_get_functiondef` and `replace`, the
+migration's `c_new` to its `c_old`) of `create_launch_dictionary` and `edit_launch_dictionary`, then:
+
+```sql
+alter table public.team_launch_buyers drop constraint if exists team_launch_buyers_value_check;
+alter table public.team_launch_buyers add constraint team_launch_buyers_value_check
+  check (char_length(value) between 1 and 80 and value ~ '^[A-Za-z0-9_-]+$') not valid;
+```
+
+`not valid`: buyers already named in another alphabet stay, and cannot be edited until renamed. The
+older web and `drive-ops` refuse a Launch with such a buyer (`LAUNCH_SUB_INVALID`), so rename them.
+
+## 20270330100000 — a deleted batch ends its creations
+
+Turn the three pieces its `$patch$` block lists back, each `new` text to its `old`, in the live bodies
+(`pg_get_functiondef` and `replace`) of `cancel_quick_catalog_attempt`, `cancel_quick_catalog_row` and
+`service_defer_initial_catalog_recovery`, then:
+
+```sql
+drop function if exists private.end_deleted_quick_creations(uuid, integer);
+drop function if exists private.end_deleted_quick_creation(uuid);
+```
+
+The creations it ended stay `canceled`: their batches were deleted and they had made nothing. Undone,
+a failed creation of a deleted batch is taken again every five minutes and keeps its video busy.
+
 ## 20270324100000 — a catalog's copy is its own file
 
 Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and
