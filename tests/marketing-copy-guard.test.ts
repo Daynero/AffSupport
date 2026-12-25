@@ -207,6 +207,7 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
 const TOOLS_ARE_FREE: ReadonlySet<string> = new Set([
   'home.faqPayA',
   'home.kindOpen',
+  'home.listOpen',
   'home.openFew',
   'home.openMany',
   'home.openOne',

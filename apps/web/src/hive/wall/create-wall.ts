@@ -26,6 +26,8 @@ function openContext(canvas: HTMLCanvasElement, deterministic: boolean) {
     antialias: true,
     alpha: false,
     powerPreference: 'high-performance',
+    // Without a graphics card one frame takes a second or more: the still page is better at once.
+    failIfMajorPerformanceCaveat: !deterministic,
     preserveDrawingBuffer: deterministic
   });
   return gl && !gl.isContextLost() ? gl : null;

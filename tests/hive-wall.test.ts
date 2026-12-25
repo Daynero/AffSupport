@@ -348,9 +348,14 @@ describe('a browser with no wall', () => {
 
   it('gets nothing, and no error, without WebGL2', () => {
     const { canvas, labels } = place();
-    vi.spyOn(canvas, 'getContext').mockReturnValue(null);
+    const asked = vi.spyOn(canvas, 'getContext').mockReturnValue(null);
     const onFail = vi.fn();
     expect(createWall(canvas, labels, options({ onFail }))).toBeNull();
+    // A browser that would draw it without a graphics card says no as well.
+    expect(asked).toHaveBeenCalledWith(
+      'webgl2',
+      expect.objectContaining({ failIfMajorPerformanceCaveat: true })
+    );
     expect(onFail).not.toHaveBeenCalled();
     expect(labels.childElementCount).toBe(0);
     expect(requested).toEqual([]);

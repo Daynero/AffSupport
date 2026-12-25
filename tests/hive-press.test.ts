@@ -42,7 +42,8 @@ beforeEach(() => {
     leads: () => true,
     onTravel: travelled,
     onWake() {},
-    onFail() {}
+    onFail() {},
+    onSlow() {}
   });
 });
 afterEach(() => scene?.dispose());
