@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  captionLines,
   heardLanguage,
   readableParts,
   readShadowAnswer,
@@ -53,6 +54,37 @@ describe('the speech as sentences', () => {
       'Merhaba canlar.',
       ...texts().slice(1)
     ]);
+  });
+
+  it('changes no other sentence, in speech nobody put a full stop in either', () => {
+    const endless = Array.from({ length: 300 }, (_, at) => ({
+      text: `kelime${at}`,
+      startMs: at * 300,
+      endMs: at * 300 + 290
+    }));
+    const before = texts(endless);
+    expect(before.length).toBeGreaterThan(5);
+    for (const line of captionLines(endless).slice(0, 40)) {
+      const fix = {
+        startMs: line[0]!.startMs,
+        endMs: line.at(-1)!.endMs,
+        text: 'bir iki üç dört beş altı yedi sekiz dokuz on'
+      };
+      const after = texts(endless, [fix]);
+      // Two when the line stood over the end of one: its words are said with the first.
+      const changed = after.filter(text => !before.includes(text));
+      expect(changed.length).toBeGreaterThan(0);
+      expect(changed.length).toBeLessThanOrEqual(2);
+      expect(before.filter(text => !after.includes(text)).length).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('ends a sentence at the marks of other scripts too', () => {
+    const hindi = [
+      { text: 'नमस्ते', startMs: 0, endMs: 1_300, after: '।' },
+      { text: 'दोस्तों', startMs: 1_400, endMs: 2_800, after: '।' }
+    ];
+    expect(texts(hindi)).toEqual(['नमस्ते।', 'दोस्तों।']);
   });
 
   it('still says what was taken off the screen', () => {

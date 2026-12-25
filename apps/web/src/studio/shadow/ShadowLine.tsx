@@ -3,7 +3,7 @@
  * picture. Outside the picture and in another voice than the captions, so one is never taken for
  * the other; and nothing here can write into the montage — it is given the words and the clock.
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   heardLanguage,
   isTranslationTargetLanguage,
@@ -23,6 +23,7 @@ import { useOptionalAuth } from '../../auth/AuthContext';
 import { Spinner } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { leaveCopy } from '../../lib/auto-crossfade';
+import { privateCacheActor } from '../../team/private-cache-scope';
 import { isRtlLanguage, languageDisplayName } from '../../transcription/language';
 import { LanguageCombobox } from '../../transcription/LanguageCombobox';
 import { PaidButton } from '../ai/PaidButton';
@@ -35,6 +36,7 @@ import {
   recallTranslations,
   subscribeTranslations,
   translationOf,
+  translationsRecalled,
   translationsVersion
 } from './translations';
 
@@ -84,29 +86,22 @@ export default function ShadowLine({
   const spoken = useMemo(() => language ?? heardLanguage(sentences), [language, sentences]);
   const same = sameTranslationLanguage(spoken, target);
 
-  // The price is not shown before it is known what was paid for already.
-  const [recalled, setRecalled] = useState<string | null>(null);
+  const texts = useMemo(() => sentences.map(sentence => sentence.text), [sentences]);
   useEffect(() => {
-    if (!on || same || !sentences.length) return;
-    let live = true;
-    void recallTranslations(
-      target,
-      sentences.map(sentence => sentence.text)
-    ).then(() => live && setRecalled(target));
-    return () => {
-      live = false;
-    };
-  }, [on, same, sentences, target]);
+    if (on && !same) void recallTranslations(target, texts);
+  }, [on, same, texts, target]);
 
-  const { cues, ask, begun } = useMemo(() => {
+  const { cues, ask, begun, recalled } = useMemo(() => {
     const known = (text: string) => translationOf(target, text);
     return {
+      // The price is not shown before it is known what was paid for already.
+      recalled: translationsRecalled(target, texts),
       cues: shadowCues(sentences, known),
       ask: shadowAsk(sentences, text => known(text) !== undefined, language, target),
-      begun: sentences.some(sentence => known(sentence.text) !== undefined)
+      begun: texts.some(text => known(text) !== undefined)
     };
     // `version`: a translation came in or was found.
-  }, [sentences, target, language, version]);
+  }, [sentences, texts, target, language, version]);
   const at = useClock(
     clock,
     useCallback(now => shadowCueAt(cues, now.now()), [cues])
@@ -118,9 +113,20 @@ export default function ShadowLine({
   const [repriced, setRepriced] = useState<{ ask: unknown; price: number } | null>(null);
   const price = ask && (repriced?.ask === ask ? repriced.price : shadowAskPrice(ask));
   const missing = useMissingCredits(price);
+  const strip = useRef<HTMLDivElement>(null);
+  const offer = useRef<HTMLDivElement>(null);
+  const stripRef = useCallback((node: HTMLDivElement | null) => {
+    strip.current = node;
+    return leaving(node);
+  }, []);
+  const offerRef = useCallback((node: HTMLDivElement | null) => {
+    offer.current = node;
+    return leaving(node);
+  }, []);
   const translate = () => {
     if (!ask || price === null) return;
-    const texts = ask.wanted.map(index => ask.lines[index]!);
+    const payer = privateCacheActor();
+    const wanted = ask.wanted.map(index => ask.lines[index]!);
     const started = paid.run({
       fn: 'studio-translate',
       body: { ...ask },
@@ -136,13 +142,18 @@ export default function ShadowLine({
       stands: () => true,
       done: made => {
         keepTranslations(
+          payer,
           ask.language,
-          texts.map((text, index) => [text, made[index]!] as const)
+          wanted.map((text, index) => [text, made[index]!] as const)
         );
       },
       repriced: next => setRepriced({ ask, price: next })
     });
-    if (started) setAsked(ask.language);
+    if (!started) return;
+    setAsked(ask.language);
+    // The button goes away with the press: the keyboard stays on the line it belongs to.
+    if (offer.current?.contains(document.activeElement))
+      strip.current?.focus({ preventScroll: true });
   };
 
   if (!on) return null;
@@ -155,29 +166,45 @@ export default function ShadowLine({
       : same
         ? t('studioShadowSame')
         : null;
-  const mine = note === null && asked === target;
-  const busy = mine && paid.running;
-  const offered = note === null && recalled === target && ask !== null && !busy;
+  // One translation at a time, so while one into another language is made it is that one's name.
+  const busy = note === null && paid.running && ask !== null;
+  const offered = note === null && recalled && ask !== null && !busy;
   const said = note === null && (begun || busy) ? cue : undefined;
+  const problem = offered && asked === target ? paid.error : null;
   // It stands where the translation is missing and not over what is translated already.
-  const failure = mine && !busy && ask !== null && (!said || said.original) ? paid.error : null;
+  const failure = !said || said.original ? problem : null;
   const spokenIn = said?.original ? (spoken ?? undefined) : target;
-  const progress = t('textTranslationInProgress', { language: languageDisplayName(target, ui) });
+  const progress = t('textTranslationInProgress', {
+    language: languageDisplayName(asked ?? target, ui)
+  });
 
   return (
     <>
-      <div ref={leaving} className="montage-shadow" role="group" aria-label={t('studioShadow')}>
+      <div
+        ref={stripRef}
+        className="montage-shadow"
+        role="group"
+        tabIndex={-1}
+        aria-label={t('studioShadow')}
+      >
+        {/* Said once each, whatever comes and goes under the picture while the video plays. */}
+        <span className="sr-only" role="status">
+          {note ?? (busy ? progress : '')}
+        </span>
+        <span className="sr-only" role="alert">
+          {problem}
+        </span>
         <div className="montage-shadow-said">
           {note !== null ? (
-            <p key={note} ref={leaving} className="montage-shadow-part montage-muted" role="status">
+            <p key={note} ref={leaving} className="montage-shadow-part montage-muted" aria-hidden>
               {note}
             </p>
           ) : failure ? (
-            <p key="error" ref={leaving} className="montage-shadow-part montage-muted" role="alert">
+            <p key="error" ref={leaving} className="montage-shadow-part montage-muted" aria-hidden>
               {failure}
             </p>
           ) : busy && !begun ? (
-            <p key="busy" ref={leaving} className="montage-shadow-busy montage-muted" role="status">
+            <p key="busy" ref={leaving} className="montage-shadow-busy montage-muted" aria-hidden>
               <Spinner />
               {progress}
             </p>
@@ -196,22 +223,20 @@ export default function ShadowLine({
           )}
         </div>
         {offered && (
-          <div key="offer" ref={leaving} className="montage-shadow-offer">
+          <div key="offer" ref={offerRef} className="montage-shadow-offer">
             <PaidButton
               label={begun ? 'studioShadowRest' : 'textTranslatePrice'}
               price={price}
               missing={missing}
               quiet
               foot
-              disabled={paid.running}
               onPress={translate}
             />
           </div>
         )}
         {busy && begun && (
-          <span key="busy" ref={leaving} className="montage-shadow-offer" role="status">
+          <span key="busy" ref={leaving} className="montage-shadow-offer" aria-hidden>
             <Spinner />
-            <span className="sr-only">{progress}</span>
           </span>
         )}
       </div>

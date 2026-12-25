@@ -7,10 +7,7 @@ import {
   type ShadowAsk
 } from '../../../packages/shared/dist/studio-shadow.js';
 // @deno-types="../../../packages/shared/dist/team/transcript-translation.d.ts"
-import {
-  chunkTranslationSegments,
-  type TranslationChunk
-} from '../../../packages/shared/dist/team/transcript-translation.js';
+import { TRANSLATION_CHUNK_UNITS } from '../../../packages/shared/dist/team/transcript-translation.js';
 import { requireBoughtSpace, requireSpaceMember } from '../_shared/bought-space.ts';
 import type { ClaudeRequest } from '../_shared/claude.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
@@ -64,18 +61,26 @@ export function parseStudioTranslateJob(body: unknown): StudioTranslateJob {
   };
 }
 
-/** The wanted lines cut into calls: lines that stand together are asked for together. */
-export function shadowChunks(ask: ShadowAsk): TranslationChunk[] {
-  const chunks: TranslationChunk[] = [];
-  for (let at = 0; at < ask.wanted.length;) {
-    const start = ask.wanted[at]!;
-    let end = start;
-    while (at < ask.wanted.length && ask.wanted[at] === end) {
-      at += 1;
-      end += 1;
+/** A function answers within 150 s; what is not translated by then is given back. */
+const BUDGET_MS = 120_000;
+/** All the calls of one press go at once (SHADOW_ASK_MAX_UNITS over a call's own size). */
+const CONCURRENCY = 8;
+
+/**
+ * The wanted lines, call by call. A call is filled up with lines that do not stand together too:
+ * the number of calls follows the size of what is paid for and not how it is scattered.
+ */
+export function shadowChunks(ask: ShadowAsk): number[][] {
+  const chunks: number[][] = [];
+  let units = Infinity;
+  for (const at of ask.wanted) {
+    const cost = [...ask.lines[at]!].length;
+    if (units + cost > TRANSLATION_CHUNK_UNITS) {
+      chunks.push([]);
+      units = 0;
     }
-    for (const chunk of chunkTranslationSegments(ask.lines.slice(start, end)))
-      chunks.push({ start: start + chunk.start, end: start + chunk.end });
+    chunks.at(-1)!.push(at);
+    units += cost;
   }
   return chunks;
 }
@@ -126,6 +131,8 @@ export async function studioTranslateJob(
           sourceLanguage: ask.source,
           targetLanguage: ask.language,
           controller,
+          budgetMs: BUDGET_MS,
+          concurrency: CONCURRENCY,
           ...(deps.now ? { now: deps.now } : {})
         });
         if (made.ok) return { ok: true, value: ask.wanted.map(at => made.segments[at]) };

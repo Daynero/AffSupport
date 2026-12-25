@@ -23,7 +23,7 @@ export interface SpeechSentence {
   text: string;
 }
 
-const ENDS_SENTENCE = /[.!?…。！？؟]["'»”’)\]]*$/u;
+const ENDS_SENTENCE = /[.!?…。！？؟।॥۔]["'»”’)\]]*$/u;
 /** A pause this long ends a sentence nobody put a full stop after. */
 const SENTENCE_PAUSE_MS = 1_200;
 /** «Так.» and «Oh!» are read together with what follows: alone they are gone before they are seen. */
@@ -39,46 +39,63 @@ const bounded = (text: string) => squeeze(squeeze(text).slice(0, LINE_MAX_CHARAC
  * The speech as whole sentences: words one by one translate into a word order nobody speaks.
  *
  * It is taken from what was said and not from what the captions show: a line taken off the screen
- * is still said, a line the person corrected is said the corrected way.
+ * is still said, a line the person corrected is said the corrected way. Where a sentence ends is
+ * told by the recognised words alone, so a correction changes its own sentence and no other: the
+ * rest was paid for.
  */
 export function speechSentences(
   words: readonly InsertWord[],
   fixes?: readonly CaptionFix[]
 ): SpeechSentence[] {
   const written = new Map((fixes ?? []).map(fix => [`${fix.startMs}:${fix.endMs}`, fix.text]));
-  const said: SpeechSentence[] = [];
-  for (const line of captionLines(words, fixes)) {
-    const startMs = line[0]!.startMs;
+  const lines = captionLines(words, fixes);
+  const heard = lines.flat();
+  const textOf = (word: InsertWord) => bounded(word.text + (word.after ?? ''));
+
+  /** The number of the sentence each word is in. */
+  const place: number[] = [];
+  let sentence = 0;
+  let from = 0;
+  let length = 0;
+  heard.forEach((word, at) => {
+    const text = textOf(word);
+    place.push(sentence);
+    length += text.length + 1;
+    const next = heard[at + 1];
+    if (!next) return;
+    const whole = ENDS_SENTENCE.test(text) && word.endMs - heard[from]!.startMs >= SENTENCE_MIN_MS;
+    const full = length + textOf(next).length > SENTENCE_MAX_CHARACTERS;
+    if (!whole && !full && next.startMs - word.endMs < SENTENCE_PAUSE_MS) return;
+    sentence += 1;
+    from = at + 1;
+    length = 0;
+  });
+
+  const sentences: SpeechSentence[] = [];
+  let open = -1;
+  const say = (number: number, startMs: number, endMs: number, text: string) => {
+    if (!text) return;
+    const last = sentences.at(-1);
+    if (last && open === number) {
+      last.endMs = Math.max(last.endMs, endMs);
+      last.text += ` ${text}`;
+    } else sentences.push({ startMs, endMs, text });
+    open = number;
+  };
+  let at = 0;
+  for (const line of lines) {
+    const first = line[0]!;
     const last = line.at(-1)!;
-    const text = squeeze(written.get(`${startMs}:${last.endMs}`) ?? '');
+    const text = squeeze(written.get(`${first.startMs}:${last.endMs}`) ?? '');
     if (text) {
       const mark = /[\p{P}]$/u.test(text) ? '' : (last.after ?? '');
-      said.push({ startMs, endMs: last.endMs, text: bounded(text + mark) });
+      say(place[at]!, first.startMs, last.endMs, bounded(text + mark));
     } else
-      for (const word of line)
-        said.push({
-          startMs: word.startMs,
-          endMs: word.endMs,
-          text: bounded(word.text + (word.after ?? ''))
-        });
+      line.forEach((word, index) =>
+        say(place[at + index]!, word.startMs, word.endMs, textOf(word))
+      );
+    at += line.length;
   }
-  const sentences: SpeechSentence[] = [];
-  let open: SpeechSentence | null = null;
-  said.forEach((part, at) => {
-    if (!part.text) return;
-    const joined: SpeechSentence = open
-      ? { ...open, endMs: Math.max(open.endMs, part.endMs), text: `${open.text} ${part.text}` }
-      : { ...part };
-    const next = said[at + 1];
-    const pause = next ? next.startMs - part.endMs : Infinity;
-    const whole = ENDS_SENTENCE.test(part.text) && joined.endMs - joined.startMs >= SENTENCE_MIN_MS;
-    const full = joined.text.length + 1 + (next?.text.length ?? 0) > SENTENCE_MAX_CHARACTERS;
-    if (whole || full || pause >= SENTENCE_PAUSE_MS) {
-      sentences.push(joined);
-      open = null;
-    } else open = joined;
-  });
-  if (open) sentences.push(open);
   return sentences;
 }
 
@@ -107,10 +124,13 @@ export function heardLanguage(sentences: readonly SpeechSentence[]): 'uk' | 'ru'
 
 // ---------------------------------------------------------------- the question
 
-/** How much is translated by one press; what is left keeps its own button. */
-export const SHADOW_ASK_MAX_UNITS = 30_000;
-const ASK_MAX_CHARACTERS = 60_000;
-const ASK_MAX_LINES = 2_000;
+/**
+ * How much is translated by one press: some ten minutes of speech, answered in one round of calls,
+ * well within the time a function has. What is left keeps its own button.
+ */
+export const SHADOW_ASK_MAX_UNITS = 9_000;
+const ASK_MAX_CHARACTERS = 24_000;
+const ASK_MAX_LINES = 1_000;
 /** How many sentences around a wanted one are sent for the model to understand it. */
 const CONTEXT = 3;
 const SOURCE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u;

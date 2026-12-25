@@ -14,8 +14,8 @@ const looked = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
 
-const keyOf = (language: string, text: string) =>
-  `${JSON.stringify([privateCacheActor(), language])}${text}`;
+const keyOf = (language: string, text: string, person = privateCacheActor()) =>
+  `${JSON.stringify([person, language])}${text}`;
 
 function changed() {
   version += 1;
@@ -32,7 +32,14 @@ export function subscribeTranslations(listener: () => void): () => void {
 export const translationOf = (language: string, text: string): string | undefined =>
   found.get(keyOf(language, text));
 
-/** Reads what storage has of these sentences. Storage that does not answer has nothing. */
+/** Whether it is known of every sentence if it was paid for: before that no price is shown. */
+export const translationsRecalled = (language: string, texts: readonly string[]): boolean =>
+  texts.every(text => {
+    const key = keyOf(language, text);
+    return looked.has(key) || found.has(key);
+  });
+
+/** Reads what storage has of these sentences. Storage that fails twice has nothing. */
 export async function recallTranslations(
   language: string,
   texts: readonly string[]
@@ -42,27 +49,31 @@ export async function recallTranslations(
   );
   if (!keys.length) return;
   const database = studioDatabase();
+  const read = (key: string) => database.get<string>('translations', key);
   const kept = await Promise.all(
-    keys.map(key => database.get<string>('translations', key).catch(() => undefined))
+    keys.map(key =>
+      read(key)
+        .catch(() => read(key))
+        .catch(() => undefined)
+    )
   );
-  let any = false;
   keys.forEach((key, at) => {
     looked.add(key);
     const text = kept[at];
-    if (typeof text !== 'string' || found.has(key)) return;
-    found.set(key, text);
-    any = true;
+    if (typeof text === 'string' && !found.has(key)) found.set(key, text);
   });
-  if (any) changed();
+  changed();
 }
 
+/** `person`: who paid for it; another may have signed in while it was on its way. */
 export function keepTranslations(
+  person: ReturnType<typeof privateCacheActor>,
   language: string,
   pairs: readonly (readonly [text: string, translated: string])[]
 ): void {
   const database = studioDatabase();
   for (const [text, translated] of pairs) {
-    const key = keyOf(language, text);
+    const key = keyOf(language, text, person);
     found.set(key, translated);
     // Not kept is not lost: the server still has the answer under the job's key.
     void database.update<string>('translations', key, () => translated).catch(() => undefined);

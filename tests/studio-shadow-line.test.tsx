@@ -26,11 +26,11 @@ vi.mock('../apps/web/src/lib/auto-crossfade', async original => ({
 
 import { primeCellsVisible } from '../apps/web/src/credits/access';
 import { loadLanguage } from '../apps/web/src/dictionaries';
-import { cuesOfDoc, previewSourceOf } from '../apps/web/src/studio/montage/document';
-import type { MontageClock, MontageDoc } from '../apps/web/src/studio/montage/types';
+import type { MontageClock } from '../apps/web/src/studio/montage/types';
 import { Transport } from '../apps/web/src/studio/preview/Transport';
 import { chooseShadow, forgetShadowChoice } from '../apps/web/src/studio/shadow/choice';
-import { forgetTranslations } from '../apps/web/src/studio/shadow/translations';
+import { forgetTranslations, translationOf } from '../apps/web/src/studio/shadow/translations';
+import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { MemoryStudioDatabase, replaceStudioDatabase } from '../apps/web/src/studio/store/db';
 
 function say(text: string, startMs: number, endMs: number): InsertWord[] {
@@ -107,6 +107,8 @@ const askedFor = (call: number) => {
 const toggle = () => screen.getByRole('button', { name: 'Shadow subtitles' });
 const offer = () => screen.findByRole('button', { name: /^Translate · 1 credit$/u });
 const line = () => document.querySelector('.montage-shadow-part');
+/** What a screen reader is told. */
+const told = (role: 'status' | 'alert') => screen.queryByRole(role)?.textContent ?? '';
 /** Whatever is on its way (storage, the lazy part) has come. */
 const settle = () => act(async () => void (await new Promise(done => setTimeout(done, 20))));
 
@@ -126,6 +128,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  setPrivateCacheScope(null, '');
   restore();
 });
 
@@ -227,8 +230,17 @@ describe('the line', () => {
     });
     render(<Strip clock={clockAt()} />);
     fireEvent.click(toggle());
+    (await offer()).focus();
     fireEvent.click(await offer());
-    await screen.findByText('Translating: Ukrainian');
+    await waitFor(() => expect(told('status')).toBe('Translating: Ukrainian'));
+    // The button went away under the keyboard; the line has it now.
+    expect(document.activeElement).toBe(document.querySelector('.montage-shadow'));
+    // Another language waits for this one, and it is said which.
+    act(() => chooseShadow({ language: 'es' }));
+    await settle();
+    expect(told('status')).toBe('Translating: Ukrainian');
+    expect(screen.queryByRole('button', { name: /^Translate/u })).toBeNull();
+    act(() => chooseShadow({ language: 'uk' }));
     await waitFor(() => expect(mocks.ask).toHaveBeenCalled());
     fireEvent.click(toggle());
     expect(document.querySelector('.montage-shadow')).toBeNull();
@@ -244,14 +256,44 @@ describe('the line', () => {
     render(<Strip clock={clockAt()} />);
     fireEvent.click(toggle());
     fireEvent.click(await offer());
-    expect((await screen.findByRole('alert')).textContent).not.toBe('');
+    await waitFor(() => expect(told('alert')).not.toBe(''));
+    expect(line()?.textContent).toBe(told('alert'));
     // It is about the language it was asked in.
     act(() => chooseShadow({ language: 'es' }));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(told('alert')).toBe('');
     act(() => chooseShadow({ language: 'uk' }));
     fireEvent.click(await offer());
     await waitFor(() => expect(line()?.textContent).toBe('UK Merhaba sevgili dostlar.'));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(told('alert')).toBe('');
+  });
+
+  it('shows no price when its storage failed once and has it after all', async () => {
+    const { view } = await translated();
+    view.unmount();
+    forgetTranslations();
+    vi.spyOn(database, 'get').mockRejectedValueOnce(new Error('STUDIO_STORAGE'));
+    render(<Strip clock={clockAt()} />);
+    await waitFor(() => expect(line()?.textContent).toBe('UK Merhaba sevgili dostlar.'));
+    expect(screen.queryByRole('button', { name: /^Translate/u })).toBeNull();
+  });
+
+  it('is kept for the person who paid, not for the one who signed in meanwhile', async () => {
+    let answer = () => {};
+    mocks.ask.mockImplementation(async (fn: string, body: Record<string, unknown>) => {
+      await new Promise<void>(done => (answer = done));
+      return answers(fn, body);
+    });
+    setPrivateCacheScope('payer', '');
+    render(<Strip clock={clockAt()} />);
+    fireEvent.click(toggle());
+    fireEvent.click(await offer());
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalled());
+    setPrivateCacheScope('other', '');
+    answer();
+    await settle();
+    expect(translationOf('uk', 'Merhaba sevgili dostlar.')).toBeUndefined();
+    setPrivateCacheScope('payer', '');
+    expect(translationOf('uk', 'Merhaba sevgili dostlar.')).toBe('UK Merhaba sevgili dostlar.');
   });
 
   it('cannot be asked for what there are no credits for', async () => {
@@ -268,47 +310,20 @@ describe('the line', () => {
   ])('says in short when the video %s, and offers nothing', async (_, props, said) => {
     chooseShadow({ on: true });
     render(<Strip clock={clockAt()} {...props} />);
-    await screen.findByText(said);
+    await waitFor(() => expect(told('status')).toBe(said));
+    expect(line()?.textContent).toBe(said);
     await settle();
     expect(screen.queryByRole('button', { name: /^Translate/u })).toBeNull();
   });
 });
 
-describe('what is made of the montage', () => {
-  it('knows nothing of the translation: the export, the preview and the saved project', async () => {
-    const doc: MontageDoc = {
-      placements: [],
-      hook: null,
-      hookText: '',
-      music: null,
-      voiceVolume: 1,
-      musicVolume: 1,
-      captions: 'bold',
-      captionLayout: { y: null, scale: 1 },
-      tracks: { voiceMuted: false, insertsMuted: false, musicMuted: false, insertsHidden: false }
-    };
-    const made = () =>
-      JSON.stringify([
-        doc,
-        words,
-        cuesOfDoc(doc, { words }),
-        previewSourceOf(doc, {
-          main: 'm',
-          totalMs: 6_000,
-          width: 720,
-          height: 1280,
-          words,
-          facts: () => null
-        })
-      ]);
-    const before = made();
+describe('where it is kept', () => {
+  it('is its own store alone: no project and nothing that is copied or exported', async () => {
+    const wrote = vi.spyOn(database, 'update');
     await translated();
     await settle();
-    expect(made()).toBe(before);
-    expect(before).not.toContain('UK ');
-    // On this computer it is in its own store, and in no project, copy or export.
     expect(await database.list('translations', '')).toHaveLength(3);
-    for (const store of ['projects', 'peaks'] as const)
-      expect(await database.list(store, '')).toEqual([]);
+    expect(new Set(wrote.mock.calls.map(([store]) => store))).toEqual(new Set(['translations']));
+    expect(JSON.stringify({ ...localStorage })).not.toContain('UK ');
   });
 });

@@ -8,7 +8,6 @@ import {
   chunkTranslationSegments,
   groupTranslationUnits,
   normalizeTranslationSegment,
-  type TranslationChunk,
   type TranslationFailureCode
 } from '../../../packages/shared/dist/team/transcript-translation.js';
 import {
@@ -68,22 +67,30 @@ export function systemPrompt(target: string): string {
   ].join('\n');
 }
 
+/** «Lines 4–9» or, when they do not stand together, each by its number. */
+function linesToTranslate(wanted: readonly number[]): string {
+  const first = wanted[0]!;
+  const count = `(${wanted.length} line${wanted.length === 1 ? '' : 's'})`;
+  return wanted.every((at, index) => at === first + index)
+    ? `Translate lines ${first + 1}–${first + wanted.length} ${count}.`
+    : `Translate only lines ${wanted.map(at => at + 1).join(', ')} ${count}.`;
+}
+
 export function userPrompt(
   segments: readonly string[],
-  chunk: TranslationChunk,
+  wanted: readonly number[],
   sourceLanguage: string | null
 ): string {
   const lines = segments.map(
     (segment, index) => `${index + 1}. ${normalizeTranslationSegment(segment)}`
   );
-  const count = chunk.end - chunk.start;
   return [
     `Source language: ${sourceLanguage ? languageName(sourceLanguage) : 'unknown — detect it'}.`,
     'Full transcript for context:',
     '<transcript>',
     ...lines,
     '</transcript>',
-    `Translate lines ${chunk.start + 1}–${chunk.end} (${count} line${count === 1 ? '' : 's'}).`
+    linesToTranslate(wanted)
   ].join('\n');
 }
 
@@ -123,14 +130,17 @@ export interface TranslateUnitsInput {
   ask: (request: ClaudeRequest) => Promise<StructuredOutcome>;
   /** Whole sentences: all of them are the context of each call. */
   texts: readonly string[];
-  /** Which of them to translate, cut into calls. */
-  chunks: readonly TranslationChunk[];
+  /** Which of them to translate, call by call. */
+  chunks: readonly (readonly number[])[];
   sourceLanguage: string | null;
   targetLanguage: string;
   /** Aborted here when a chunk cannot be translated: the rest would be paid for and thrown away. */
   controller: AbortController;
   onProgress?: (completed: number) => Promise<void>;
   now?: () => number;
+  /** How long all of it may take, and how many calls go at once. */
+  budgetMs?: number;
+  concurrency?: number;
 }
 
 /** The translation of every sentence of `chunks`; null for the others. */
@@ -141,16 +151,17 @@ export async function translateUnits(
   | { ok: false; code: TranslationFailureCode }
 > {
   const now = input.now ?? Date.now;
-  const deadline = now() + TRANSLATION_BUDGET_MS;
+  const { budgetMs = TRANSLATION_BUDGET_MS, concurrency = CONCURRENCY } = input;
+  const deadline = now() + budgetMs;
   const { controller, texts } = input;
-  const budget = setTimeout(() => controller.abort(), TRANSLATION_BUDGET_MS);
+  const budget = setTimeout(() => controller.abort(), budgetMs);
   const system = systemPrompt(input.targetLanguage);
   const output: (string | null)[] = texts.map(() => null);
   let usedModel: ClaudeModel = PRIMARY.model;
   let completed = 0;
 
-  const runChunk = async (chunk: TranslationChunk, depth: number): Promise<void> => {
-    const expected = chunk.end - chunk.start;
+  const runChunk = async (chunk: readonly number[], depth: number): Promise<void> => {
+    const expected = chunk.length;
     const ask = (tier: { model: ClaudeModel; effort: ClaudeEffort }) =>
       input.ask({
         model: tier.model,
@@ -168,7 +179,7 @@ export async function translateUnits(
         const lines = translationsOf(outcome.value, expected);
         if (lines) {
           lines.forEach((line, index) => {
-            const at = chunk.start + index;
+            const at = chunk[index]!;
             if (output[at] === null) completed += 1;
             output[at] = line;
           });
@@ -197,9 +208,9 @@ export async function translateUnits(
           );
         case 'truncated':
           if (depth === 0 && expected >= 2) {
-            const middle = chunk.start + Math.floor(expected / 2);
-            await runChunk({ start: chunk.start, end: middle }, 1);
-            await runChunk({ start: middle, end: chunk.end }, 1);
+            const middle = Math.floor(expected / 2);
+            await runChunk(chunk.slice(0, middle), 1);
+            await runChunk(chunk.slice(middle), 1);
             return;
           }
           throw new Stop('TRANSLATION_FAILED');
@@ -228,7 +239,7 @@ export async function translateUnits(
     }
   };
   try {
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pending.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, worker));
   } finally {
     clearTimeout(budget);
   }
@@ -249,7 +260,9 @@ export async function translateTranscript(input: TranslateInput): Promise<Transl
         now: input.now ?? Date.now
       }),
     texts,
-    chunks: chunkTranslationSegments(texts, input.chunkUnits),
+    chunks: chunkTranslationSegments(texts, input.chunkUnits).map(({ start, end }) =>
+      Array.from({ length: end - start }, (_, index) => start + index)
+    ),
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
     controller,

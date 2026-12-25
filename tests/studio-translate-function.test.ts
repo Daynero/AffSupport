@@ -26,9 +26,11 @@ const body = {
 
 /** Answers each wanted line with «UK» before it, as the prompt numbers them. */
 function translated(request: ClaudeRequest): string {
-  const [, from, to] = /Translate lines (\d+)–(\d+)/u.exec(request.user)!;
+  const [, asked] = /Translate (?:only )?lines ([\d–, ]+) \(/u.exec(request.user)!;
+  const [from, to] = asked!.split('–').map(Number);
+  const wanted = new Set(asked!.split(', ').map(Number));
   const lines = [...request.user.matchAll(/^(\d+)\. (.*)$/gmu)]
-    .filter(line => Number(line[1]) >= Number(from) && Number(line[1]) <= Number(to))
+    .filter(({ 1: at }) => (to ? Number(at) >= from! && Number(at) <= to : wanted.has(Number(at))))
     .map(line => `UK ${line[2]}`);
   return JSON.stringify({ translations: lines });
 }
@@ -90,8 +92,9 @@ describe('studio-translate', () => {
       price,
       reused: false
     });
-    expect(job.calls).toHaveLength(2);
-    for (const call of job.calls) expect(call.user).toContain('3. Üç.');
+    expect(job.calls).toHaveLength(1);
+    expect(job.calls[0]!.user).toContain('3. Üç.');
+    expect(job.calls[0]!.user).toContain('Translate only lines 2, 5 (2 lines).');
     expect(JSON.stringify(job.named('service_ai_job_claim'))).toContain('studio:shadow-0000001');
     // The result the server keeps is the whole of it: nothing goes to a transcript or a project.
     const names = new Set(job.rpcs.map(([name]) => name));
@@ -153,10 +156,14 @@ describe('studio-translate', () => {
       expect(() => parseStudioTranslateJob(wrong)).toThrow();
   });
 
-  it('asks for sentences that stand together in one call', () => {
-    expect(shadowChunks({ ...ask, wanted: [0, 1, 3] })).toEqual([
-      { start: 0, end: 2 },
-      { start: 3, end: 4 }
-    ]);
+  it('makes as many calls as the size of what is paid for, however it is scattered', () => {
+    expect(shadowChunks({ ...ask, wanted: [0, 1, 3] })).toEqual([[0, 1, 3]]);
+    const letters = Array.from({ length: 1_000 }, () => 'a');
+    const scattered = letters.map((_, at) => at).filter(at => at % 2 === 0);
+    expect(shadowChunks({ ...ask, lines: letters, wanted: scattered })).toHaveLength(1);
+    const long = Array.from({ length: 30 }, () => 'a'.repeat(299));
+    const chunks = shadowChunks({ ...ask, lines: long, wanted: long.map((_, at) => at) });
+    expect(chunks.map(chunk => chunk.length)).toEqual([5, 5, 5, 5, 5, 5]);
+    expect(chunks.flat()).toEqual(long.map((_, at) => at));
   });
 });
