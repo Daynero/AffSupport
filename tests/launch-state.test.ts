@@ -1311,7 +1311,7 @@ it('updates a published catalog manually and on schedule, reuses it, and preserv
   });
 });
 
-it('normalizes dictionary spaces while rejecting controls and Cyrillic before storage', async () => {
+it('normalizes dictionary spaces, keeps any alphabet and rejects controls before storage', async () => {
   for (const value of [' guru\u00a0roman ', 'guru\u2003roman']) {
     const rows = await db.asUser<{ v: { value: string } }>(
       ACTOR,
@@ -1320,14 +1320,20 @@ it('normalizes dictionary spaces while rejecting controls and Cyrillic before st
     );
     expect(rows[0].v.value).toBe('guru_roman');
   }
-  for (const value of ['guru\troman', 'guru\nroman', 'роман']) {
+  const cyrillic = await db.asUser<{ v: { value: string } }>(
+    ACTOR,
+    "select public.create_launch_dictionary($1,'buyers',$2,$3) v",
+    [team, 'Роман Кравчук', `dictionary-cyrillic-${++seq}`]
+  );
+  expect(cyrillic[0].v.value).toBe('Роман_Кравчук');
+  for (const value of ['guru\troman', 'guru\nroman']) {
     await expect(
       db.asUser(ACTOR, "select public.create_launch_dictionary($1,'buyers',$2,$3)", [
         team,
         value,
         `dictionary-invalid-${++seq}`
       ])
-    ).rejects.toThrow('LAUNCH_SUB_INVALID');
+    ).rejects.toThrow('INVALID_INPUT');
   }
 });
 

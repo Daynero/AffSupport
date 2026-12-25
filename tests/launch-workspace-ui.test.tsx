@@ -32,6 +32,8 @@ const seams = vi.hoisted(() => ({
   batchCancel: vi.fn(),
   actor: 'actor-a',
   revision: 0,
+  accountsRevision: 0,
+  accountsRead: vi.fn(),
   view: true,
   edit: false,
   manage: false,
@@ -88,6 +90,7 @@ vi.mock('../apps/web/src/team/TeamContext', () => ({
   useOptionalTeam: () => null,
   useTeam: () => ({
     revision: seams.revision,
+    accountsRevision: seams.accountsRevision,
     can: (permission: string) =>
       permission === 'view'
         ? seams.view
@@ -104,11 +107,13 @@ vi.mock('../apps/web/src/api/team', () => ({
   launchApi: {
     nameTemplates: async () => null,
     assignees: async () => seams.members,
-    accounts: async () =>
-      (seams.accounts as Array<{ agents: Array<Record<string, unknown>> }>).map(account => ({
+    accounts: async () => {
+      await seams.accountsRead();
+      return (seams.accounts as Array<{ agents: Array<Record<string, unknown>> }>).map(account => ({
         ...account,
         agents: account.agents.map(agent => ({ runs: [], labels: [], ...agent }))
-      })),
+      }));
+    },
     dictionaries: async () => ({ offers: seams.offers, buyers: seams.buyers }),
     defaults: seams.defaults,
     setDefaults: seams.setDefaults,
@@ -337,6 +342,8 @@ function resetSeams() {
   seams.batchList.mockReset().mockResolvedValue({ items: [], hasMore: false, nextCursor: null });
   seams.batchCancel.mockReset();
   seams.revision = 0;
+  seams.accountsRevision = 0;
+  seams.accountsRead.mockReset().mockResolvedValue(undefined);
   seams.view = true;
   seams.edit = false;
   seams.manage = false;
