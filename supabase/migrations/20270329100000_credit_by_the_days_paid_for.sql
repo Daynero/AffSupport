@@ -11,7 +11,7 @@
 --
 -- Rollback: supabase/rollback/20270329_credit_by_the_days_paid_for.sql, before the one of 20270326.
 
--- How many days from `p_from` the price of `p_prices` months buys: a year costs ten. Ten years at most.
+-- How many days from `p_from` the price of `p_prices` months buys: a year costs ten. Three years at most.
 create function private.tariff_days_worth(p_from date, p_prices numeric)
 returns integer
 language sql
@@ -20,7 +20,7 @@ set search_path = ''
 as $$
   select (p_from + make_interval(months => floor(m.months)::integer))::date - p_from
          + round((m.months - floor(m.months)) * 30.4375)::integer
-  from (select least(120, p_prices + 2 * floor(p_prices / 10)) as months) as m;
+  from (select least(36, p_prices + 2 * floor(p_prices / 10)) as months) as m;
 $$;
 revoke all on function private.tariff_days_worth(date, numeric) from public, anon, authenticated, service_role;
 
@@ -32,11 +32,13 @@ revoke all on function private.tariff_days_worth(date, numeric) from public, ano
 -- day. Days taken away are gone; an edit that puts the last day back returns them, an extension gives new
 -- ones. A plan an administrator ended keeps nothing waiting, as in `tariff_payment_days`.
 --
--- The window offers the days of the last press, or a month ahead, whatever the sum is. A sum of twice its days
--- or more pays them, then what an administrator gave before and nobody paid for (that part is not counted: a
--- plan extended twice and paid once). The rest is for days ahead, as many as it buys: they wait after the
--- named ones. A year costs ten months. A payment said to be for more than ten years is a slip of the pen and
--- is left to the guess.
+-- The window offers the days of the last press, or a month ahead, whatever the sum is. So a sum of twice its
+-- days or more, for a month ahead, or the price of a year for a shorter term, pays the days it names, then what
+-- an administrator gave before and nobody paid for (that part is not counted: a plan extended twice and paid
+-- once). The rest is for days ahead, as many as it buys: they wait after the named ones. Several months ahead
+-- were told by hand, and the whole sum is for them. Any other sum that big is only a price above the list: it
+-- is worth its days, and nothing of it waits. A year costs ten months. A payment said to be for more than ten
+-- years is a slip of the pen and is left to the guess.
 create function private.tariff_payment_left(p_tariff uuid)
 returns table (payment_id uuid, cents integer, unused integer, ahead date[])
 language plpgsql
@@ -64,6 +66,7 @@ declare
   cost numeric;
   rest numeric;
   days_more integer;
+  ahead_of_plan boolean;
   worths jsonb := '{}';
   first_day date;
   room integer;
@@ -78,22 +81,22 @@ begin
            e.kind, e.after ? 'promo' as promo, (e.before ->> 'endsOn')::date as was,
            (e.after ->> 'endsOn')::date as until, e.after ->> 'planCode' as plan_code,
            (e.after ->> 'extraSeats')::integer as extra_seats,
-           null::uuid as payment, null::integer as amount, false as counted,
+           null::uuid as payment, null::integer as amount, false as taken, false as counted,
            null::date as told_from, null::date as covers_from, null::date as covers_until
     from public.space_tariff_events as e
     where e.tariff_id = p_tariff and e.undone_at is null and e.after ? 'endsOn'
     union all
     select p.created_at, 1, row_number() over (order by p.created_at, p.id), null, null, null, null, null, null,
            p.id, round(p.amount_usd * 100)::integer,
-           p.covers_until - p.covers_from <= 3660
-             -- Already a part of a later purchase.
-             and not exists (select 1 from private.billing_credits as c
-                             where c.from_payment = p.id and c.closed_at is null),
+           used.taken, p.covers_until - p.covers_from <= 3660 and not used.taken,
            p.covers_from,
            -- No term begins before its money; money for days that were over by then is for those days.
            case when p.paid_on < p.covers_until then greatest(p.covers_from, p.paid_on) else p.covers_from end,
            p.covers_until
     from public.tariff_payments as p
+    -- Already a part of a later purchase.
+    cross join lateral (select exists (select 1 from private.billing_credits as c
+                                       where c.from_payment = p.id and c.closed_at is null) as taken) as used
     where p.tariff_id = p_tariff and p.billing_payment_id is null and p.voided_at is null
     order by happened, turn, place
   loop
@@ -107,10 +110,14 @@ begin
         cost := price * (months - months / 12 * 2);
         rest := 0;
         days_more := 0;
-        if step.amount >= 2 * cost then
+        ahead_of_plan := step.covers_until > coalesce(had, tariff.ends_on);
+        if step.amount >= 2 * cost and ahead_of_plan and months > 1 then
+          -- The window offers one month ahead: more of them were told by hand, for this very money.
+          rest := step.amount - cost;
+        elsif step.amount >= 2 * cost and (ahead_of_plan or (months < 12 and step.amount >= 10 * price)) then
           -- Days the plan had are among those given.
           rest := greatest(0, step.amount - cost - greatest(0,
-            unpaid - case when step.covers_until <= coalesce(had, tariff.ends_on) then cost else 0 end));
+            unpaid - case when ahead_of_plan then 0 else cost end));
           if rest > 0 then
             days_more := greatest(0, private.tariff_days_worth(step.covers_from, (cost + rest) / price)
                                      - (step.covers_until - step.covers_from));
@@ -132,7 +139,8 @@ begin
           from generate_series(0, days_more - 1) as n;
         end if;
       end if;
-      unpaid := unpaid - step.amount;
+      -- Money that a purchase took is not there for what is given later.
+      unpaid := greatest(case when step.taken then least(unpaid, 0) end, unpaid - step.amount);
       continue;
     end if;
 
@@ -144,9 +152,11 @@ begin
     end if;
     if step.kind in ('granted', 'extended', 'updated', 'ended_now', 'ended_today') and not step.promo then
       months := round((step.until - first_day) / 30.4375);
-      unpaid := unpaid + coalesce((months - months / 12 * 2) * private.billing_month_cents(
-        coalesce(step.plan_code, plan, tariff.plan_code), coalesce(step.extra_seats, seats, tariff.extra_seats),
-        tariff.helper_seats, tariff.extra_storage_gb), 0);
+      -- What is taken away is owed no more, and its money does not pay for what is given later.
+      unpaid := greatest(case when months < 0 then least(unpaid, 0) end,
+        unpaid + coalesce((months - months / 12 * 2)::bigint * private.billing_month_cents(
+          coalesce(step.plan_code, plan, tariff.plan_code), coalesce(step.extra_seats, seats, tariff.extra_seats),
+          tariff.helper_seats, tariff.extra_storage_gb), 0));
     end if;
     if step.kind in ('ended_now', 'ended_today') then
       first_day := least(step.until, private.kyiv_today(step.happened));
