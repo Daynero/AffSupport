@@ -341,6 +341,13 @@ const FEATURE_099_FIRST_SCREEN_ALLOWANCE = 4_700;
 // it on 2026-12-24 for the lazy part only: what is over and up to 384 B for a build's own spread.
 // The first screen got no new room: 734 174 B, inside what it had.
 const FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE = 2_470;
+// Money out of the referral program and the payments in the «Change plan» window, 2026-12-25. Two
+// release builds of one job on GitHub's Linux runner, gzip, the line a52a66153 without this branch and
+// with it (ed3b31bf9): total 2 023 386 -> 2 048 232, +24 846 B, all of it lazy: the partner's page, the
+// administrator's referrals and payments, the code at /billing, and the words. The first screen did not
+// grow: 734 160 -> 734 059. What is over the tightest of the four sums (the total) is 17 437 B, and up
+// to 384 B more for a build's own spread.
+const FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE = 17_820;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -805,6 +812,7 @@ describeRequiring(
         FEATURE_099_LAZY_ALLOWANCE +
         FEATURE_099_FIRST_SCREEN_ALLOWANCE +
         FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+        FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -978,6 +986,7 @@ describeRequiring(
             FEATURE_099_LAZY_ALLOWANCE +
             FEATURE_099_FIRST_SCREEN_ALLOWANCE +
             FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+            FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1060,6 +1069,7 @@ describeRequiring(
             FEATURE_099_LAZY_ALLOWANCE +
             FEATURE_099_FIRST_SCREEN_ALLOWANCE +
             FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+            FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1108,6 +1118,7 @@ describeRequiring(
         FEATURE_099_LAZY_ALLOWANCE +
         FEATURE_099_FIRST_SCREEN_ALLOWANCE +
         FEATURE_STUDIO_LANDINGS_LAZY_ALLOWANCE +
+        FEATURE_REFERRAL_CASH_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(
