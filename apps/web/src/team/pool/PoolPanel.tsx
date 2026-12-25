@@ -28,8 +28,9 @@ import { usePoolChanges, type TeamPoolAct } from './usePoolChanges';
 import { usePoolWords } from './usePoolWords';
 
 const UNDO_MS = 6_000;
-/** From four digits on the numbers need a wider column. */
+/** From four digits on the numbers need a wider column, from five a wider one still. */
 const WIDE_GB = 1_000;
+const HUGE_GB = 10_000;
 
 type Sought = Element | null | undefined;
 
@@ -366,6 +367,7 @@ export function PoolPanel({
   if (view.freeSeats > 0) freeSeats.current = view.freeSeats;
 
   const vacant = Math.max(0, (plan?.sells?.paid.buyers ?? 0) - people.length);
+  const widest = Math.max(0, ...people.map(person => person.gb));
 
   return (
     <Card
@@ -436,7 +438,7 @@ export function PoolPanel({
         </div>
         <ul
           className="pool-people"
-          data-wide={people.some(person => person.gb >= WIDE_GB) || undefined}
+          data-wide={widest >= HUGE_GB ? 'huge' : widest >= WIDE_GB ? 'true' : undefined}
         >
           {people.map(person => (
             <PoolPerson

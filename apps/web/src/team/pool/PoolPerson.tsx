@@ -62,8 +62,6 @@ export function PoolPerson({
       : asking
         ? t('poolWantsSeat')
         : null;
-  // Beside a badge there is no room for the request: it goes to the line of its buttons.
-  const crowded = Boolean(badge) || owner;
   // The words and the buttons stay while their line closes.
   const kept = useRef<{ wants: string | null; actions: ReactNode }>({ wants: null, actions: null });
   if (asking) kept.current = { wants, actions };
@@ -81,21 +79,21 @@ export function PoolPerson({
       <span className="pool-person-lit" aria-hidden="true" />
       <div className="pool-who">
         <i className="pool-dot" aria-hidden="true" />
-        <span className="pool-who-name" title={name}>
-          {name}
-        </span>
-        {you && <small className="pool-who-you">· {t('poolYou')}</small>}
-        {badge}
-        {owner && (
-          <Badge color="neutral" variant="soft" className="pool-owner">
-            {t('teamRoleOwner')}
-          </Badge>
-        )}
-        {!crowded && (
-          <span className="pool-wants" data-on={asking || undefined}>
-            {kept.current.wants}
+        {/* What is said about the person goes under the name when there is no room beside it. */}
+        <div className="pool-who-words">
+          <span className="pool-who-id">
+            <span className="pool-who-name" title={name}>
+              {name}
+            </span>
+            {you && <small className="pool-who-you">· {t('poolYou')}</small>}
           </span>
-        )}
+          {badge}
+          {owner && (
+            <Badge color="neutral" variant="soft" className="pool-owner">
+              {t('teamRoleOwner')}
+            </Badge>
+          )}
+        </div>
       </div>
       <div className="pool-track">
         <ShareSlider
@@ -149,7 +147,7 @@ export function PoolPerson({
       <PoolSeats person={person} canAdd={freeSeats > 0} onSeats={onSeats} ref={seatsRef} />
       <Collapse open={asking} className="pool-asked">
         <div className="pool-asked-line">
-          {crowded && <span className="pool-asked-words">{kept.current.wants}</span>}
+          <span className="pool-asked-words">{kept.current.wants}</span>
           <div className="pool-actions">{kept.current.actions}</div>
         </div>
       </Collapse>

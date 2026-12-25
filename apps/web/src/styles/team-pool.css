@@ -491,6 +491,9 @@
 .pool-people[data-wide] {
   --pool-number: 124px;
 }
+.pool-people[data-wide='huge'] {
+  --pool-number: 156px;
+}
 .pool-person {
   position: relative;
   isolation: isolate;
@@ -498,7 +501,7 @@
   grid-template-areas:
     'who track number seats'
     '. asked asked asked';
-  grid-template-rows: 51px auto;
+  grid-template-rows: minmax(51px, auto) auto;
   grid-template-columns: 226px minmax(0, 1fr) var(--pool-number) var(--pool-seats);
   align-items: center;
   column-gap: 22px;
@@ -531,28 +534,42 @@
 .pool-who {
   grid-area: who;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
+  padding-block: 1px;
 }
 .pool-who .pool-dot {
-  margin-right: 1px;
+  margin: 7px 1px 0 0;
+}
+.pool-who-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  min-width: 0;
+}
+/* Three lines before anything is cut: a name is read, not guessed. */
+.pool-who-id {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  min-width: 0;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 .pool-who-name {
-  flex: 0 1 auto;
-  overflow: hidden;
-  min-width: 2.5em;
   font-size: var(--text-body);
   font-weight: var(--weight-label);
-  line-height: 24px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .pool-who-you {
-  flex: none;
-  margin-left: calc(var(--space-1) * -1);
+  margin-left: var(--space-1);
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
+  white-space: nowrap;
 }
 .pool-who .pool-badge,
 .pool-who .pool-owner {
@@ -585,17 +602,6 @@
 .pool-who .pool-owner {
   color: var(--color-neutral-text-muted);
   animation: ui-fade-in var(--motion-slow) var(--ease-fade) both;
-}
-.pool-wants {
-  flex: none;
-  font-size: var(--text-caption);
-  line-height: 24px;
-  opacity: 0;
-  white-space: nowrap;
-  transition: opacity var(--motion-base) var(--ease-fade);
-}
-.pool-wants[data-on] {
-  opacity: 1;
 }
 .pool-track {
   grid-area: track;
@@ -794,6 +800,9 @@
   .pool-people[data-wide] {
     --pool-number: 120px;
   }
+  .pool-people[data-wide='huge'] {
+    --pool-number: 152px;
+  }
   .pool-counters {
     column-gap: 18px;
   }
@@ -810,12 +819,7 @@
     --pool-seats: 108px;
     --pool-seat: 28px;
     --pool-seat-gap: 12px;
-    /* The number with its «nearly full» sign: the name goes up to it, over the seats' column. */
-    --pool-number: 100px;
     --pool-inset: var(--space-2);
-  }
-  .pool-people[data-wide] {
-    --pool-number: 118px;
   }
   .pool-card .pool-button {
     min-height: 40px;
@@ -904,24 +908,48 @@
   .pool-above {
     margin-top: var(--space-1);
   }
+  /* Two lines that do not share columns: the name has all the number leaves it, and every
+     buyer's slider is the same length. */
   .pool-person {
-    grid-template-areas:
-      'who number'
-      'track seats'
-      'asked asked';
-    grid-template-rows: 26px 36px auto;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 22px;
     padding: 10px 0 var(--space-2);
   }
+  /* The smallest base that still sends the slider to the second line. */
   .pool-who {
-    margin-right: calc(var(--pool-number) - var(--pool-seats) - 18px);
+    flex: 1 1 88px;
+    align-self: flex-start;
+    order: 1;
+  }
+  .pool-number {
+    flex: none;
+    align-self: flex-start;
+    order: 2;
+    padding-top: 2px;
+  }
+  /* The sign stands to the left of the number: room for it, not against the name. */
+  .pool-number[data-near] {
+    padding-left: var(--space-1);
+  }
+  .pool-track {
+    flex: 0 0 calc(100% - var(--pool-seats) - 22px);
+    order: 3;
+  }
+  .pool-seats {
+    order: 4;
+    height: 36px;
+  }
+  .pool-asked {
+    flex: 0 0 100%;
+    order: 5;
   }
   .pool-seats {
     width: var(--pool-seats);
   }
   .pool-undo {
-    top: 10px;
+    top: 12px;
   }
   .pool-undo .ui-button {
     line-height: 16px;
@@ -945,8 +973,7 @@
     flex: 1 1 100%;
   }
   .pool-person.is-vacant {
-    grid-template-areas: 'who who';
-    grid-template-rows: 28px;
+    min-height: 28px;
   }
 }
 
