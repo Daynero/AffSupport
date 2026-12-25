@@ -27,7 +27,7 @@ it('the choice of whose helper is invited says that it did not load', async () =
 });
 
 it('the other pieces leave their screen as it is', async () => {
-  const { container } = render(<PoolNews {...({ teamId: 't' } as never)} />);
+  const { container } = render(<PoolNews teamId="t" settingsOpen={false} onAsking={() => {}} />);
   await vi.dynamicImportSettled();
   expect(container.textContent).toBe('');
 });
