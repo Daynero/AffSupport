@@ -87,6 +87,8 @@ final class Outbox {
       try database.run(Self.roadsTable)
       try database.run(Self.unsaidTable)
       try database.run(Self.takenTable)
+      try database.run(Self.soughtTable)
+      try database.run(Self.guestsTable)
       try database.setVersion(Self.version)
     }
   }
@@ -176,10 +178,33 @@ final class Outbox {
             at = excluded.at
           """,
           String(key.dropFirst(Self.creation("").count)), item, now.timeIntervalSince1970)
+        // What was to go into that folder goes into this one, and it is the same wish. Were it another one, its answer
+        // could be lost and the file would lie there twice.
+        let again = Self.creation("lost:")
+        if key.hasPrefix(again) {
+          let old = String(key.dropFirst(again.count))
+          try database.run(
+            "update intents set about = ? || substr(about, ?) where route = ? and substr(about, 1, ?) = ?",
+            "\(item)/", old.count + 2, Route.folder.rawValue, old.count + 1, "\(old)/")
+          try database.run(
+            "update intents set about = replace(about, ?, ?) where route = ?", " \(old)/", " \(item)/",
+            Route.upload.rawValue)
+        }
       }
       try database.run("delete from created where at < ?", now.timeIntervalSince1970 - Self.memory)
       try database.run("delete from intents where key = ?", key)
     }
+  }
+  /// The folder has come back into this one, which somebody else had made there.
+  func done(_ key: String, asGuestIn folder: String, now: Date) throws {
+    try stands(folder)
+    try done(key, item: folder, now: now)
+  }
+  /// By the old numbers.
+  func goneAnew() throws -> [String] {
+    try database.rows("select template from created where template like 'lost:%'") {
+      $0.text(0).map { String($0.dropFirst("lost:".count)) }
+    }.compactMap { $0 }
   }
   func created(_ template: String) throws -> String? {
     try database.rows("select item from created where template = ?", template) { $0.text(0) }.first ?? nil
@@ -395,6 +420,11 @@ extension Outbox {
     try intent(
       "restore:\(item.id)", .restore, about: String(item.seq), item: item.id, epoch: epoch, now: now
     ) { ["ids": [item.id]] as [String: [String]] }
+  }
+  /// Nobody has heard yet how that ended.
+  func restoring(_ item: String) throws -> Intent? { try intent("restore:\(item)") }
+  func restoring() throws -> [String] {
+    try intents("where route = ? and item is not null", Route.restore.rawValue).compactMap(\.item)
   }
   /// All that went under this name.
   func restore(group: String, epoch: String, now: Date) throws -> Intent {

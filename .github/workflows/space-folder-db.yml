@@ -4,7 +4,7 @@ name: space-folder-db
 on:
   push:
     # Also the line of the release and `main`: whoever changes later what the folder stands on hears it there.
-    branches: ['feat/space-folder-db', 'feat/inserts-auto-broll', 'main']
+    branches: ['feat/space-folder-db', 'integration/space-folder*', 'feat/inserts-auto-broll', 'main']
     paths: &paths
       - '.github/workflows/space-folder-db.yml'
       # All of them: a migration that comes with the line can break the folder too.

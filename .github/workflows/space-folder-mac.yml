@@ -7,7 +7,7 @@ name: space-folder-mac
 
 on:
   push:
-    branches: ['feat/space-folder*', 'feat/inserts-auto-broll', 'main']
+    branches: ['feat/space-folder*', 'integration/space-folder*', 'feat/inserts-auto-broll', 'main']
     paths: &paths
       - 'packaging/FolderProvider/**'
       - 'packaging/Launcher.swift'
