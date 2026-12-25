@@ -507,7 +507,8 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
   const length = formatVideoLength(current.durationSeconds);
   const index = lessons.indexOf(current);
   const position = listed ? index + 1 : undefined;
-  const run = choice?.id === current.id ? choice.run : 0;
+  const chosen = choice && choice.id === current.id ? choice : null;
+  const run = chosen?.run ?? 0;
 
   const play = (lesson: KnowledgeLesson) => {
     if (started && lesson.id === current.id) return;
@@ -529,12 +530,12 @@ function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: str
         title={title}
         playLabel={t('knowledgePlay', { title })}
         fallbackLabel={t('knowledgeOpenOnYouTube')}
-        startNow={choice?.id === current.id && choice.play}
+        startNow={chosen?.play}
         onStarted={() => {
           trackStarted(place, 'atlas', position);
           setStarted(true);
           // A fresh list that says «watched» must not take the player from what is playing.
-          setChoice(chosen => chosen ?? { id: current.id, run: 0, play: false });
+          setChoice(kept => kept ?? { id: current.id, run: 0, play: false });
         }}
         onEnded={ended}
       />

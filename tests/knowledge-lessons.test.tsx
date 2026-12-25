@@ -28,7 +28,7 @@ import { parseKnowledgeState } from '../apps/web/src/api/knowledge';
 import { YOUTUBE_EMBED_ORIGIN } from '../apps/web/src/components/ui/YouTubePlayer';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { KnowledgeAtlas, KnowledgePopover } from '../apps/web/src/knowledge/KnowledgeSurface';
-import { parseKnowledgeList } from '../apps/web/src/knowledge/knowledge-list';
+import { parseKnowledgeList, resetKnowledgeList } from '../apps/web/src/knowledge/knowledge-list';
 import {
   ensureKnowledgeLoaded,
   guideMarkState,
@@ -89,6 +89,7 @@ beforeEach(() => {
   };
   rpc.mockReset().mockImplementation((name: string) => answers[name]!());
   resetKnowledgeStore();
+  resetKnowledgeList();
 });
 afterEach(cleanup);
 
@@ -188,9 +189,7 @@ describe('an article without a list', () => {
     answers.knowledge_guide_list = () => failed('offline');
     openAtlas();
     await screen.findByRole('button', { name: 'Відтворити: Змінити роль' });
-    await waitFor(() =>
-      expect(screen.queryByRole('list', { name: 'Відео по кроках' })).toBeNull()
-    );
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Відео по кроках' })).toBeNull());
   });
 
   it('is text alone where a place has no video', async () => {

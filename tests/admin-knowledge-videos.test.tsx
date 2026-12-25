@@ -16,8 +16,22 @@ import { loadLanguage } from '../apps/web/src/i18n';
 import { KnowledgeVideosPanel } from '../apps/web/src/pages/admin/KnowledgeVideosPanel';
 
 const VIDEOS = [
-  { id: 4, place: 'members', youtubeId: 'aaaaaaaaaaa', durationSeconds: 45, titleUk: 'Запросити', titleEn: 'Invite' },
-  { id: 9, place: 'members', youtubeId: 'bbbbbbbbbbb', durationSeconds: 35, titleUk: 'Змінити роль', titleEn: '' }
+  {
+    id: 4,
+    place: 'members',
+    youtubeId: 'aaaaaaaaaaa',
+    durationSeconds: 45,
+    titleUk: 'Запросити',
+    titleEn: 'Invite'
+  },
+  {
+    id: 9,
+    place: 'members',
+    youtubeId: 'bbbbbbbbbbb',
+    durationSeconds: 35,
+    titleUk: 'Змінити роль',
+    titleEn: ''
+  }
 ];
 
 beforeAll(() => loadLanguage('uk'));
@@ -82,7 +96,7 @@ describe('the owner’s lists of videos', () => {
     const members = await place(/^Учасники/u);
     await user.click(members.getAllByRole('button', { name: /^Прибрати/u })[1]!);
     expect(admin.remove).not.toHaveBeenCalled();
-    const dialog = within(await screen.findByRole('alertdialog'));
+    const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/«Змінити роль»/u)).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Прибрати' }));
     await waitFor(() => expect(admin.remove).toHaveBeenCalledWith(9));

@@ -87,6 +87,11 @@ export async function loadKnowledgeList(userId: string): Promise<void> {
   }
 }
 
+/** For tests: the list outlives the atlas. */
+export function resetKnowledgeList() {
+  publish(NOTHING);
+}
+
 export function useKnowledgeList(userId: string | null): KnowledgeList {
   const current = useSyncExternalStore(
     subscribe,
