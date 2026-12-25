@@ -284,12 +284,17 @@ final class SpaceFolder {
     let isOpened = there?.startAccessingSecurityScopedResource() ?? false
     defer { if isOpened { there?.stopAccessingSecurityScopedResource() } }
     let file = edit.file ?? there.flatMap { world.isHere($0) ? $0 : nil }
-    // Nobody has its content any more, or it is a folder.
-    guard file != nil || isBegun else { throw Trouble.refused("GONE") }
-    let reply = try await create(
-      Newcomer(
-        template: template, parent: edit.parent ?? edit.home.parent, name: edit.name ?? edit.home.name, kind: .file,
-        file: file, savedAt: edit.savedAt), progress: progress)
+    let new = Newcomer(
+      template: template, parent: edit.parent ?? edit.home.parent, name: edit.name ?? edit.home.name, kind: .file,
+      file: file, savedAt: edit.savedAt)
+    let reply: Reply
+    if file == nil, try outbox.created(template) == nil, let erased = try erased(edit.id) {
+      reply = try await bringBack(erased, as: new)
+    } else {
+      // Nobody has its content any more, or it is a folder.
+      guard file != nil || isBegun else { throw Trouble.refused("GONE") }
+      reply = try await create(new, progress: progress)
+    }
     if case .item = reply {
       try outbox.unbin(edit.id)
       // It may have lain in a folder that is in the trash still. Under the old number there is nothing any more, and
@@ -298,6 +303,36 @@ final class SpaceFolder {
       try outbox.forget(copy: edit.id)
     }
     return reply
+  }
+
+  /// The row of a file in the trash of this Mac whose content only the space can have still, for seven days after it was
+  /// erased there. What the space has refused it never had, and an older version in its place would look like the last.
+  private func erased(_ id: String) throws -> (row: SpaceItem, content: FileContent)? {
+    guard let row = try outbox.inBin(id), let version = row.contentV, let size = row.size, try !outbox.isBehind(id)
+    else { return nil }
+    return (row, FileContent(id: version, size: size))
+  }
+  /// The person has taken it out of the trash, and its content is not on this disk. The space lays it where it is now
+  /// without a byte from here, and it is loaded like any other file.
+  private func bringBack(_ erased: (row: SpaceItem, content: FileContent), as new: Newcomer) async throws -> Reply {
+    let epoch = try await self.epoch()
+    try await waitForPlace(Outbox.creation(new.template), in: new.parent, named: new.name)
+    let intent = try outbox.newFile(
+      new.template, in: new.parent, named: new.name, content: erased.content, savedAt: WallClock.text(new.savedAt),
+      epoch: epoch, now: world.clock())
+    do {
+      return .item(try await finish(try await deliver(intent), of: intent), fetch: false)
+    } catch Ending.gone {
+      // The seven days are over. The system asks about it again and again, and the space is not to be asked each time.
+      var row = erased.row
+      if let name = try outbox.nameInBin(row.id) {
+        row.size = nil
+        try outbox.bin(row, as: name)
+      }
+      // The room that the space keeps for its parts.
+      _ = try? await courier.letGo()
+      throw Trouble.refused("GONE")
+    }
   }
 
   /// It went into the trash of the Mac, perhaps before what was written last had left. That goes first, or the trash

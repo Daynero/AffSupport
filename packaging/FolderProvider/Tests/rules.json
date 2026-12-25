@@ -2753,13 +2753,105 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    guard file != nil || isBegun else { throw Trouble.refused(\"GONE\") }\n",
-        "replace": "    guard file != nil || isBegun else { return .noSuchItem }\n"
+        "find": "      guard file != nil || isBegun else { throw Trouble.refused(\"GONE\") }\n",
+        "replace": "      guard file != nil || isBegun else { return .noSuchItem }\n"
       }
     ],
     "tests": [
       "what nobody has the content of any more stays with an error, and is never said to be gone"
     ]
+  },
+  {
+    "rule": "What Soty has erased and has still comes back out of it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let erased = try erased(edit.id) {",
+        "replace": "let erased = try erased(\"\") {"
+      }
+    ],
+    "tests": [
+      "what Soty has erased comes back out of it, without a byte from here",
+      "what comes back out of Soty comes once, though its answer was lost",
+      "what comes back out of Soty needs room there"
+    ]
+  },
+  {
+    "rule": "What has come back out of Soty does not come once more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if file == nil, try outbox.created(template) == nil, let erased",
+        "replace": "if file == nil, let erased"
+      }
+    ],
+    "tests": ["what Soty has erased comes back out of it, without a byte from here"]
+  },
+  {
+    "rule": "What the space has refused is not replaced by an older version",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let size = row.size, try !outbox.isBehind(id)\n",
+        "replace": "let size = row.size\n"
+      }
+    ],
+    "tests": ["an older version does not come out of Soty for the one it has refused"]
+  },
+  {
+    "rule": "What came back out of Soty is not on this disk yet",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "return .item(try await finish(try await deliver(intent), of: intent), fetch: false)",
+        "replace": "return .item(try await finish(try await deliver(intent), of: intent, content: erased.content), fetch: false)"
+      }
+    ],
+    "tests": ["what Soty has erased comes back out of it, without a byte from here"]
+  },
+  {
+    "rule": "What Soty has not any more is never «gone» for the system",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      _ = try? await courier.letGo()\n      throw Trouble.refused(\"GONE\")\n",
+        "replace": "      _ = try? await courier.letGo()\n      throw Ending.gone\n"
+      }
+    ],
+    "tests": ["what Soty has not any more is asked for once, and no room is kept for it"]
+  },
+  {
+    "rule": "Soty is asked once for what it has not any more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        row.size = nil\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what Soty has not any more is asked for once, and no room is kept for it"]
+  },
+  {
+    "rule": "The room kept for what nobody will send is given back at once",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      _ = try? await courier.letGo()\n      throw Trouble.refused",
+        "replace": "      throw Trouble.refused"
+      }
+    ],
+    "tests": ["what Soty has not any more is asked for once, and no room is kept for it"]
+  },
+  {
+    "rule": "An upload without a file is known as one to be ended",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "    guard let cargo else {\n      // Only the space could have had this content, and it waits for the parts of it. `letGo` tells it that none come.\n      try outbox.opened(plan.id, by: intent.op)\n",
+        "replace": "    guard let cargo else {\n"
+      }
+    ],
+    "tests": ["what Soty has not any more is asked for once, and no room is kept for it"]
   },
   {
     "rule": "What came as a new file is no longer in the trash of this Mac",

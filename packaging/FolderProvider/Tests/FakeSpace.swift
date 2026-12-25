@@ -45,6 +45,8 @@ final class FakeSpace: Transport {
   var tasks: [String: [String]] = [:]
   /// There is no room for what comes back from the trash.
   var isFull = false
+  /// The size of what was erased and lies in the storage still, by its version.
+  var erased: [String: Int64] = [:]
   /// So much room is left for what is being sent. What has come does not take any here.
   var room: Int64?
   var clock: () -> Date = { start }
@@ -174,6 +176,13 @@ final class FakeSpace: Transport {
       return upload.isOver ? .refused(409, "UPLOAD_EXPIRED") : plan(upload)
     }
     guard isFolder(body["parent"]) else { return .refused(404, "PARENT_GONE") }
+    if let size = erased[body["contentId"] as? String ?? ""] {
+      guard (body["size"] as? NSNumber)?.int64Value == size else { return .refused(400, "BAD_UPLOAD") }
+      if isFull { return .refused(409, "QUOTA", ["need": 5, "free": 0]) }
+      let answer = land(body, in: body["parent"] as! String)
+      ops[op] = (bytes, answer)
+      return .ok(answer)
+    }
     let upload = Upload(id: "u\(uploads.count + 1)", op: op, body: bytes)
     let kept = uploads.values.filter { !$0.isOver && ops[$0.op] == nil }.map(\.size).reduce(0, +)
     if let room, kept + upload.size > room { return .refused(409, "QUOTA", ["need": 5, "free": 0]) }

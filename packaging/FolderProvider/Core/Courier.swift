@@ -172,11 +172,16 @@ final class Courier {
   private func attempt(
     _ intent: Outbox.Intent, _ cargo: Cargo?, _ progress: @escaping (Int64) -> Void, arrived: () throws -> Void
   ) async throws -> SpaceChange {
-    guard intent.route == .upload, let cargo else { return try await client.change(intent) }
+    guard intent.route == .upload else { return try await client.change(intent) }
     let plan: UploadPlan
     switch try await client.upload(intent) {
     case .done(let change): return change
     case .plan(let answer): plan = answer
+    }
+    guard let cargo else {
+      // Only the space could have had this content, and it waits for the parts of it. `letGo` tells it that none come.
+      try outbox.opened(plan.id, by: intent.op)
+      throw Refusal(status: 404, code: "GONE")
     }
     let content = cargo.content
     // Parts of another size would make another content of the same bytes.

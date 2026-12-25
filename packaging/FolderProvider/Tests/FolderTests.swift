@@ -699,6 +699,17 @@ private func newTests() {
   }
 }
 
+/// `f0` lies in the trash of this Mac without its content, and Soty has erased it. Also the version it had.
+private func erasedDesk() async throws -> (Desk, String) {
+  let place = try Place()
+  let mine = try place.content("mine").id
+  let desk = try await Desk(place, files(9) + [row("f0", contentV: mine).merging(["size": 4]) { $1 }])
+  try await desk.throwAway("f0")
+  desk.space.erase("f0")
+  try await desk.hear()
+  return (desk, mine)
+}
+
 // What changes -----------------------------------------------------------------------------------------
 
 private func changeTests() {
@@ -809,6 +820,7 @@ private func changeTests() {
       desk.live["f0"] = file
       desk.distant = ["f0"]
       try same(try await desk.edit("f0", parent: "root"), .trouble(.refused("GONE")), "the system would ask for it")
+      try same(desk.space.count("/uploads"), 0, "without its size the space cannot be asked")
       try same(try desk.folder.board.state().problems.map(\.code), ["GONE"])
       desk.distant = []
       _ = try shown(try await desk.edit("f0", parent: "root"))
@@ -818,6 +830,77 @@ private func changeTests() {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try check(!Stillness.isHere(folder))
     try check(!Stillness.isHere(folder.appendingPathComponent("nothing")))
+  }
+  test("what Soty has erased comes back out of it, without a byte from here") { _ in
+    for isInFolder in [true, false] {
+      let (desk, mine) = try await erasedDesk()
+      desk.space.erased = [mine: 4]
+      if isInFolder {
+        desk.live["f0"] = try desk.lies("f0", "")
+        desk.distant = ["f0"]
+      }
+      try same(try shown(try await desk.edit("f0", home: "")).id, "f0")
+      try same(desk.space.count("/uploads"), 0, "in the trash nobody needs it")
+      guard let thrown = try desk.folder.outbox.inBin("f0") else { throw Broken(description: "no row") }
+      let reply = try await desk.edit("f0", name: "b.mp4", parent: "root")
+      let new = try shown(reply)
+      try same(reply, .item(new, fetch: false))
+      try check(new.id != "f0")
+      try same([new.contentV, new.name], [mine, "b.mp4"])
+      try same(desk.space.puts, 0)
+      try same(try desk.folder.outbox.base(of: new.id), nil, "it is not on this disk")
+      try same(try desk.folder.outbox.binned(), [])
+      try same(try desk.folder.board.state().problems, [])
+      // The system has not heard the answer, and the process ended before the file had left the trash.
+      for isEarly in [false, true] {
+        if isEarly { try desk.folder.outbox.bin(thrown, as: "f0") }
+        try await desk.open()
+        try same(try shown(try await desk.edit("f0", name: "b.mp4", parent: "root")).id, new.id)
+      }
+      try same(desk.space.live().count, 9)
+      try same(desk.space.count("/uploads"), 1)
+    }
+  }
+  test("what comes back out of Soty comes once, though its answer was lost") { _ in
+    let (desk, mine) = try await erasedDesk()
+    desk.space.erased = [mine: 4]
+    desk.space.lose = { _, asked in asked.path == "/uploads" ? .answer : nil }
+    try same(try await desk.edit("f0", parent: "root"), .trouble(.unreachable))
+    desk.space.lose = { _, _ in nil }
+    desk.clock.sleep(60)
+    try await desk.open()
+    try same(try shown(try await desk.edit("f0", parent: "root")).contentV, mine)
+    try same(desk.space.live().count, 9)
+  }
+  test("what comes back out of Soty needs room there") { _ in
+    let (desk, mine) = try await erasedDesk()
+    desk.space.erased = [mine: 4]
+    desk.space.isFull = true
+    try same(try await desk.edit("f0", parent: "root"), .trouble(.room))
+    try same(try desk.folder.board.state().problems.map(\.code), ["QUOTA"])
+    desk.space.isFull = false
+    _ = try await desk.folder.tidy()
+    try same(try shown(try await desk.edit("f0", parent: "root")).contentV, mine)
+    try same(try desk.folder.board.state().problems, [])
+  }
+  test("what Soty has not any more is asked for once, and no room is kept for it") { _ in
+    let (desk, _) = try await erasedDesk()
+    for _ in 0..<2 { try same(try await desk.edit("f0", parent: "root"), .trouble(.refused("GONE"))) }
+    try same(desk.space.uploads.values.map(\.isOver), [true])
+    try same(try desk.folder.outbox.count(), 0)
+    try same(try desk.folder.board.state().problems.map(\.code), ["GONE"])
+    try same(try desk.folder.outbox.binned(), ["f0"])
+    // It was on this disk after all.
+    desk.live["f0"] = try desk.lies("f0", "mine")
+    _ = try shown(try await desk.edit("f0", parent: "root"))
+    try same(desk.space.live().count, 9)
+  }
+  test("an older version does not come out of Soty for the one it has refused") { _ in
+    let (desk, mine) = try await erasedDesk()
+    desk.space.erased = [mine: 4]
+    try desk.folder.outbox.fallsBehind("f0")
+    try same(try await desk.edit("f0", parent: "root"), .trouble(.refused("GONE")))
+    try same(desk.space.count("/uploads"), 0)
   }
   test("a file that others threw away and Soty has erased is kept by whoever puts it somewhere") { place in
     let desk = try await Desk(place, files(9))

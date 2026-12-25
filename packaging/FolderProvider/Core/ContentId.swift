@@ -49,6 +49,9 @@ struct FileContent: Equatable {
   /// Of every part, in lowercase hex: each goes with its part to the storage.
   let md5s: [String]
 
+  /// Of a file that is not on this disk. Without the sums of its parts nothing can be sent.
+  init(id: String, size: Int64) { (self.id, self.size, md5s) = (id, size, []) }
+
   /// Reads the whole file. `progress` hears how many bytes are behind.
   init(of file: URL, progress: (Int64) -> Void = { _ in }) throws {
     let handle = try FileHandle(forReadingFrom: file)
