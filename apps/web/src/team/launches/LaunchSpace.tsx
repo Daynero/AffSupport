@@ -147,6 +147,8 @@ const DETAIL_WARM_MS = 8_000;
 const DETAIL_DWELL_MS = 110;
 /** The smallest card and the gap between cards (`--launch-card-min-width`, `.team-task-grid`). */
 const LAUNCH_TILE = { min: 280, gap: 12 };
+/** Every icon here: one size and stroke, and silent beside its word. */
+const GLYPH = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 /** The batch block's code: read on entry to restore server-owned batches, and again to start one. */
 const loadBatch = () => import('./LaunchBatch.js');
 export function LaunchSpace({
@@ -344,10 +346,8 @@ function LaunchSpaceContent({
             : null,
     [open, seed, query.launchMaterialId, query.launchMaterialName]
   );
-  const [campaignTemplate, setCampaignTemplate] =
-    useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign']>(null);
-  const [catalogTemplate, setCatalogTemplate] =
-    useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['catalog']>(null);
+  const [templates, setTemplates] =
+    useState<Partial<Awaited<ReturnType<typeof launchApi.nameTemplates>>>>(null);
   const nameRead = useRef(0);
   // The member's own catalog template names their launches' catalogs (1.8.2); read again
   // whenever the name settings were applied.
@@ -358,8 +358,7 @@ function LaunchSpaceContent({
   const [templateReadError, setTemplateReadError] = useState<unknown>();
   useEffect(() => {
     const read = ++nameRead.current;
-    setCampaignTemplate(null);
-    setCatalogTemplate(null);
+    setTemplates(null);
     setTemplateReadError(undefined);
     if (!open) return;
     const observation = observeLaunchDefaults('read', 'workspace_names');
@@ -367,10 +366,7 @@ function LaunchSpaceContent({
       .nameTemplates(teamId)
       .then(value => {
         observation.finish('success');
-        if (read === nameRead.current) {
-          setCampaignTemplate(value?.campaign ?? null);
-          setCatalogTemplate(value?.catalog ?? null);
-        }
+        if (read === nameRead.current) setTemplates(value);
       })
       .catch(cause => {
         observation.finish('failure', cause);
@@ -384,21 +380,12 @@ function LaunchSpaceContent({
   const sessionIdentity = useRef({ open, key: crypto.randomUUID() });
   if (sessionIdentity.current.open !== open)
     sessionIdentity.current = { open, key: crypto.randomUUID() };
-  const scope = useRef({
-    mounted: true,
-    teamId,
-    actorId,
-    open,
-    canDelete: can('delete'),
-    canEdit: can('edit')
-  });
+  // The space and the member are this component's key: they never change under it.
+  const now = { open, canDelete: can('delete'), canEdit: can('edit') };
+  const scope = useRef({ mounted: true, ...now });
+  Object.assign(scope.current, now);
   /** The open session's own way out, which saves first; none until there is a session to ask. */
   const closeRequestRef = useRef<(() => void) | null>(null);
-  scope.current.teamId = teamId;
-  scope.current.actorId = actorId;
-  scope.current.open = open;
-  scope.current.canDelete = can('delete');
-  scope.current.canEdit = can('edit');
   useEffect(() => {
     scope.current.mounted = true;
     return () => {
@@ -592,29 +579,24 @@ function LaunchSpaceContent({
     },
     [teamId, listSearch, accountFilter, offerFilter, dates]
   );
-  const refresh = useCallback(async () => {
-    await readList();
-  }, [readList]);
   /** An action's failure, said over the board. */
   const fail = (cause: unknown) => setError(teamErrorMessageFor(cause, t));
-  const refreshOrFail = () => void refresh().catch(fail);
+  const refreshOrFail = () => void readList().catch(fail);
   // Two effects read the accounts: an answer older than the one on screen is dropped.
-  const accountsRead = useRef({ asked: 0, shown: 0 });
+  const accountsAsked = useRef(0);
+  const accountsShown = useRef(0);
   const readAccounts = useCallback(async () => {
-    const read = ++accountsRead.current.asked;
+    const read = ++accountsAsked.current;
     const next = await launchApi.accounts(teamId);
-    return () => {
-      if (read < accountsRead.current.shown) return;
-      accountsRead.current.shown = read;
-      setAccounts(next);
-    };
+    if (read < accountsShown.current) return;
+    accountsShown.current = read;
+    setAccounts(next);
   }, [teamId]);
   useEffect(() => {
     let active = true;
-    void Promise.all([readAccounts(), launchApi.dictionaries(teamId), launchApi.defaults(teamId)])
-      .then(([showAccounts, d, defs]) => {
+    void Promise.all([launchApi.dictionaries(teamId), launchApi.defaults(teamId), readAccounts()])
+      .then(([d, defs]) => {
         if (!active) return;
-        showAccounts();
         setOffers(d.offers);
         setBuyers(d.buyers);
         setDefaults(defs);
@@ -631,20 +613,17 @@ function LaunchSpaceContent({
   // and this section stays mounted meanwhile: the picker kept the old list until a page reload.
   // Coming back reads too, for a signal that was missed. The first read is the setup's above; a
   // failed one leaves the list on screen as it is.
-  const accountsSeen = useRef({ accountsRevision, shown });
+  const accountsSeen = useRef([accountsRevision, shown]);
   useEffect(() => {
-    const seen = accountsSeen.current;
-    accountsSeen.current = { accountsRevision, shown };
-    if (seen.accountsRevision === accountsRevision && (seen.shown || !shown)) return;
-    void readAccounts().then(
-      showAccounts => showAccounts(),
-      () => undefined
-    );
+    const [seenRevision, wasShown] = accountsSeen.current;
+    accountsSeen.current = [accountsRevision, shown];
+    if (seenRevision !== accountsRevision || (shown && !wasShown))
+      void readAccounts().catch(() => undefined);
   }, [accountsRevision, shown, readAccounts]);
   useEffect(() => {
     // The read that answers the filter change waiting on it — not one already under way.
     const waiting = listAnswered.current;
-    void refresh()
+    void readList()
       .then(() => {
         setListFailed(false);
         setListError(null);
@@ -660,7 +639,7 @@ function LaunchSpaceContent({
           waiting();
         }
       });
-  }, [refresh, revision, t]);
+  }, [readList, revision, t]);
   const hasRunningLaunch =
     batchPending || items.some(item => ['running', 'queued'].includes(launchCardState(item)));
   useEffect(() => {
@@ -676,7 +655,7 @@ function LaunchSpaceContent({
       // Observe durable work with the existing workspace cadence, independent of list filters.
       setBatchPulse(value => value + 1);
       if (document.visibilityState === 'visible')
-        void refresh()
+        void readList()
           .then(() => setListError(null))
           .catch(() => undefined);
     };
@@ -690,7 +669,7 @@ function LaunchSpaceContent({
       window.removeEventListener('focus', reconcile);
       window.removeEventListener('online', reconcile);
     };
-  }, [hasRunningLaunch, refresh, shown]);
+  }, [hasRunningLaunch, readList, shown]);
   useEffect(() => {
     const seq = ++sessionRequest.current;
     if (!open || open === 'new') {
@@ -730,13 +709,7 @@ function LaunchSpaceContent({
       });
   }, [teamId, open, query.revisionId, revision, t, detailRetry]);
   const changed = (next: LaunchDetail, tab?: 'result' | 'settings') => {
-    if (
-      !scope.current.mounted ||
-      scope.current.teamId !== teamId ||
-      scope.current.actorId !== actorId ||
-      scope.current.open !== open
-    )
-      return;
+    if (!scope.current.mounted || scope.current.open !== open) return;
     // Adopting our just-saved draft is the same editing session. Copying or
     // opening another existing Launch gets a new session and fresh RAM state.
     if (open === 'new') {
@@ -759,7 +732,7 @@ function LaunchSpaceContent({
         undefined,
         open === 'new'
       );
-    void refresh();
+    void readList();
   };
   const executeArchive = (target: ArchiveTarget, suppressWarning: boolean) => {
     if (archiveRunning.current || !scope.current.mounted || !scope.current.canDelete) return;
@@ -785,7 +758,7 @@ function LaunchSpaceContent({
         // Beside its board the open launch can be archived from its own card.
         if (import.meta.env.VITE_SIDE_PANEL && target.items.some(item => item.id === open))
           backToList('launch');
-        void refresh().catch(e => {
+        void readList().catch(e => {
           if (scope.current.mounted) fail(e);
         });
       })
@@ -813,6 +786,7 @@ function LaunchSpaceContent({
    * so a selection longer than that keeps the launches that fit and says how many.
    */
   const [creatingTask, setCreatingTask] = useState(false);
+  const selectedRows = items.filter(item => selectedIds.has(item.id));
   /** A launch's name as its chip in a task reads it. */
   const chipName = (launch: { offer: string; social: string; creativeAlias: string }) =>
     launchChipLabel(
@@ -821,13 +795,13 @@ function LaunchSpaceContent({
     );
   const { create: createTaskForLaunch } = useCreateTaskForThing(teamId, 'launch');
   const createTaskFromSelected = async () => {
-    const chosen = items.filter(item => selectedIds.has(item.id));
+    const chosen = selectedRows;
     if (!chosen.length || creatingTask) return;
     rememberLaunchChipNames(teamId, chosen);
     let note = '';
     let fitted = 0;
     for (const launch of chosen) {
-      const next = note ? `${note}\n${launchUrl(teamId, launch.id)}` : launchUrl(teamId, launch.id);
+      const next = `${note && `${note}\n`}${launchUrl(teamId, launch.id)}`;
       if (next.length > TEAM_TASK_NOTE_MAX) break;
       note = next;
       fitted += 1;
@@ -846,13 +820,7 @@ function LaunchSpaceContent({
           text: t('launchesTaskNoteCut', { count: fitted, total: chosen.length })
         });
       setSelectedIds(new Set());
-      navigateTo(
-        buildTeamRoute({
-          spaceId: teamId,
-          section: 'tasks',
-          query: { ...emptyTeamRouteQuery(), taskId: created.id }
-        })
-      );
+      navigateTo(listPath({ taskId: created.id }, 'tasks'));
     } catch (cause) {
       fail(cause);
     } finally {
@@ -872,7 +840,7 @@ function LaunchSpaceContent({
   });
   const deleteSelected = () => {
     if (!can('delete') || archiveBusy) return;
-    const rows = items.filter(i => selectedIds.has(i.id));
+    const rows = selectedRows;
     if (rows.some(i => launchDeleteLocked(i.generationState)) || rows.length === 0) return;
     void Promise.all(rows.map(archiveCandidate)).then(requestArchive).catch(fail);
   };
@@ -893,7 +861,7 @@ function LaunchSpaceContent({
       return settled;
     }
   });
-  const eligible = items.filter(i => selectedIds.has(i.id) && batchEligible(i));
+  const eligible = selectedRows.filter(batchEligible);
   // A creative still on its way belongs to the launch: generating waits for it.
   const awaited = useSyncExternalStore(watchCarriedCreatives, () =>
     eligible.some(row => creativesCarried(teamId, row.id))
@@ -1047,12 +1015,11 @@ function LaunchSpaceContent({
     (rows: Array<{ launchId: string; version: string }>, key: string) => Promise<void>
   >(async () => {});
   assistantRun.current = async (rows, batchKey) => {
-    const known = new Map(items.map(item => [item.id, item.method]));
     const accepted = await submitBatch(
       rows.map(row => ({
         id: row.launchId,
         version: row.version,
-        method: known.get(row.launchId) ?? 'catalog'
+        method: items.find(item => item.id === row.launchId)?.method ?? 'catalog'
       })),
       batchKey
     );
@@ -1068,7 +1035,7 @@ function LaunchSpaceContent({
       onLaunchesChanged(changed => {
         if (changed === teamId) refreshOrFail();
       }),
-    [teamId, refresh, t]
+    [teamId, readList, t]
   );
   // The task each launch was made from (096): one read for the launches on the board.
   const [tasks, setTasks] = useState<ReadonlyMap<string, TeamWorkTask>>(new Map());
@@ -1131,7 +1098,7 @@ function LaunchSpaceContent({
       className="team-board-selection-act"
       aria-label={label}
       disabled={disabled}
-      leading={<Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+      leading={<Icon {...GLYPH} />}
       onClick={onClick}
       {...props}
     >
@@ -1170,7 +1137,7 @@ function LaunchSpaceContent({
       </div>
     ) : (
       <DeferredLaunchSession
-        key={`${teamId}:${actorId ?? 'preview'}:${sessionIdentity.current.key}`}
+        key={sessionIdentity.current.key}
         teamId={teamId}
         detail={open === 'new' ? null : visibleDetail}
         initialSeed={initialSeed}
@@ -1199,18 +1166,13 @@ function LaunchSpaceContent({
         onChange={changed}
         onClose={() => backToList('launch')}
         templateReadError={templateReadError}
-        campaignTemplate={campaignTemplate}
-        catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
+        campaignTemplate={templates?.campaign ?? null}
+        catalogTemplate={personalCatalogTemplate ?? templates?.catalog ?? null}
         onNameTemplate={() => setShowNameSettings('campaign')}
         closeRequestRef={closeRequestRef}
         onDictionaries={async () => {
           const d = await launchApi.dictionaries(teamId);
-          if (
-            !scope.current.mounted ||
-            scope.current.teamId !== teamId ||
-            scope.current.actorId !== actorId
-          )
-            return;
+          if (!scope.current.mounted) return;
           setOffers(d.offers);
           setBuyers(d.buyers);
         }}
@@ -1265,7 +1227,7 @@ function LaunchSpaceContent({
       {batchLoading && <LoadingState shape="block" count={1} label={t('launchesBusy')} />}
       {actorId && BatchComponent && (
         <BatchComponent
-          key={`${teamId}:${actorId}:${privateCacheActorEpoch()}`}
+          key={privateCacheActorEpoch()}
           teamId={teamId}
           actorId={actorId}
           command={batch}
@@ -1478,7 +1440,7 @@ function LaunchSpaceContent({
               label={t('launchNameSettings')}
               onClick={() => setShowNameSettings('campaign')}
             >
-              <Settings2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <Settings2 {...GLYPH} />
             </IconButton>
             {actorId && can('upload') ? (
               <>
@@ -1490,9 +1452,9 @@ function LaunchSpaceContent({
                   aria-expanded={createOpen}
                   onClick={() => setCreateOpen(value => !value)}
                 >
-                  <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <Plus {...GLYPH} />
                   {t('launchesNew')}
-                  <ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <ChevronDown {...GLYPH} />
                 </Button>
                 <DropdownMenu
                   open={createOpen}
@@ -1521,7 +1483,7 @@ function LaunchSpaceContent({
             ) : (
               can('edit') && (
                 <Button type="button" variant="primary" onClick={() => route('new', 'settings')}>
-                  <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <Plus {...GLYPH} />
                   {t('launchesNew')}
                 </Button>
               )
@@ -1563,10 +1525,7 @@ function LaunchSpaceContent({
                     t('launchesArchiveSelected', { count: selectedIds.size }),
                     Trash2,
                     deleteSelected,
-                    archiveBusy ||
-                      items.some(
-                        i => selectedIds.has(i.id) && launchDeleteLocked(i.generationState)
-                      ),
+                    archiveBusy || selectedRows.some(i => launchDeleteLocked(i.generationState)),
                     { color: 'error' }
                   )}
                 <IconButton
@@ -1578,7 +1537,7 @@ function LaunchSpaceContent({
                   aria-expanded={bulkOpen}
                   onClick={() => setBulkOpen(current => !current)}
                 >
-                  <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <MoreHorizontal {...GLYPH} />
                 </IconButton>
                 <DropdownMenu
                   open={bulkOpen}
@@ -1593,13 +1552,7 @@ function LaunchSpaceContent({
                           {
                             id: 'select-loaded',
                             label: t('launchesBulkSelectAll'),
-                            icon: (
-                              <ListChecks
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
-                            ),
+                            icon: <ListChecks {...GLYPH} />,
                             onSelect: () => {
                               setSelectedIds(new Set(items.map(i => i.id)));
                               setBulkOpen(false);
@@ -1612,13 +1565,7 @@ function LaunchSpaceContent({
                           {
                             id: 'create-task',
                             label: t('launchesCreateTask'),
-                            icon: (
-                              <ListTodo
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
-                            ),
+                            icon: <ListTodo {...GLYPH} />,
                             disabled: creatingTask,
                             onSelect: () => {
                               setBulkOpen(false);
@@ -1630,11 +1577,9 @@ function LaunchSpaceContent({
                     {
                       id: 'copy-links',
                       label: t('launchesCopySelectedLinks'),
-                      icon: <Link2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                      icon: <Link2 {...GLYPH} />,
                       onSelect: () => {
-                        const links = items
-                          .filter(item => selectedIds.has(item.id))
-                          .map(item => launchUrl(teamId, item.id));
+                        const links = selectedRows.map(item => launchUrl(teamId, item.id));
                         void navigator.clipboard.writeText(links.join('\n')).catch(() => {
                           setError(t('launchesCopyFailed'));
                         });
@@ -1751,7 +1696,7 @@ function LaunchSpaceContent({
             setNameTemplateRevision(revision => revision + 1);
             nameRead.current++;
             setTemplateReadError(undefined);
-            setCampaignTemplate(campaign);
+            setTemplates(current => ({ ...current, campaign }));
           }}
           teamId={teamId}
           actorId={actorId}

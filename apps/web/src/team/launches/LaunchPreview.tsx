@@ -15,7 +15,6 @@ export function LaunchPreview({
   const campaigns = value?.campaigns ?? rows;
   return (
     <Accordion
-      className="launch-preview-accordion"
       items={[
         {
           id: 'launch-preview',

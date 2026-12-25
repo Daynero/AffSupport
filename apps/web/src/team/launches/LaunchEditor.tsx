@@ -983,7 +983,7 @@ export function LaunchEditor({
           <Collapse open={config.method === 'catalog'} className="launch-editor-collapse">
             {config.catalog && (
               <section
-                className="launch-editor-section launch-editor-method"
+                className="launch-editor-section"
                 aria-labelledby={`${prefix}-method-heading`}
               >
                 <div className="launch-editor-section-heading">

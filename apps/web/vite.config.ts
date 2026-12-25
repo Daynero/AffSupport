@@ -373,6 +373,17 @@ export default defineConfig(({ mode }) => ({
               priority: 1
             },
             /*
+             * How a launch and a batch of launches read, one chunk: the batch's model stands on the
+             * presentation, the presentation on the stages, and nothing here on any other of ours. Who
+             * wants the first loads the rest anyway.
+             */
+            {
+              name: 'launch-reading',
+              test: /[\\/]src[\\/]team[\\/]launches[\\/](?:durableBatchModel|launchPresentation|progress)\.ts$/u,
+              includeDependenciesRecursively: false,
+              priority: 1
+            },
+            /*
              * What the queue tools share around their files (the free-tools redesign), one chunk:
              * each piece is wanted by a different two or three of the tools. Only these modules.
              */
