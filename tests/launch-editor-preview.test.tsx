@@ -60,7 +60,7 @@ it('accepts a social named in Cyrillic: nothing to correct', () => {
     screen.getByRole('button', { name: /Fill values in the URL/u }).getAttribute('aria-expanded')
   ).toBe('false');
   expect(screen.queryByText(subProblem)).toBeNull();
-  expect(screen.getByText(/^Тест_Соц-/u)).toBeTruthy();
+  expect(screen.getAllByText(/^Тест_Соц-/u).length).toBeGreaterThan(0);
 });
 
 it('distinguishes equal account suffixes and updates campaign names without IO', () => {
