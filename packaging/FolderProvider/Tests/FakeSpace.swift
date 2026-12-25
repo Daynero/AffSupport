@@ -272,9 +272,11 @@ final class FakeSpace: Transport {
       return answer([copy], item: id, ["conflict": rows[copy]!])
     }
     if asks["mayAlreadyExist"] as? Bool == true, let twin = holder(of: name, in: parent),
-      rows[twin]!["contentV"] as? String == content
+      rows[twin]!["kind"] as? String == "file"
     {
-      return answer([], item: twin, ["existing": true])
+      if rows[twin]!["contentV"] as? String == content { return answer([], item: twin, ["existing": true]) }
+      let copy = create("file", in: parent, name, content)
+      return answer([copy], item: twin, ["conflict": rows[copy]!])
     }
     let id = create("file", in: parent, name, content)
     return answer([id], item: id)

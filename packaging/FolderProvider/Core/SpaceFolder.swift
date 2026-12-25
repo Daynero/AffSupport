@@ -649,7 +649,9 @@ final class SpaceFolder {
   func remove(
     _ id: String, named name: String, _ how: Removal, base: String?, fromTrash: Bool = false
   ) async throws -> Reply {
-    try await answer(id, name) {
+    // The version of a file is one of the old number. The new one has another, and would come back for that.
+    let ofHeir = base.flatMap(SpaceItem.Kind.init) == nil ? nil : base
+    return try await answer(id, name) {
       // With all that was written into it.
       if fromTrash || how == .erase {
         try self.outbox.catchesUp(id)
@@ -666,8 +668,10 @@ final class SpaceFolder {
         try self.outbox.close("restore:\(id)")
         // It had gone to the space anew before, and nobody has heard the answer. Nobody wants that one either.
         // The one it has gone into is not theirs: there may be more in it than they have seen.
-        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new) else { return .removed }
-        return try await self.remove(new, named: name, .erase, base: base)
+        // Nor is one that lies here by itself what lay in the trash.
+        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new), await !self.isInPlace(new)
+        else { return .removed }
+        return try await self.remove(new, named: name, .erase, base: ofHeir)
       }
       _ = try await self.epoch()
       // It was taken out a moment ago, and the answer to that was lost: the space may have it back already.
@@ -681,12 +685,15 @@ final class SpaceFolder {
         if try self.outbox.isGuest(new), let row = try self.mirror.item(new), try self.mirror.isLive(new) {
           return .back(row, how.comesBack)
         }
-        // What was written last lies in the trash of this Mac only, and from now on under this number.
-        if try self.outbox.isBehind(id) {
-          try self.outbox.fallsBehind(new)
-          try self.outbox.catchesUp(id)
+        // One that lies here by itself is not what they have thrown away: somebody else has saved the same.
+        if await !self.isInPlace(new) {
+          // What was written last lies in the trash of this Mac only, and from now on under this number.
+          if try self.outbox.isBehind(id) {
+            try self.outbox.fallsBehind(new)
+            try self.outbox.catchesUp(id)
+          }
+          return try await self.remove(new, named: name, how, base: ofHeir)
         }
-        return try await self.remove(new, named: name, how, base: base)
       }
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
@@ -1320,7 +1327,16 @@ final class SpaceFolder {
     _ change: SpaceChange, of intent: Outbox.Intent, content: FileContent? = nil
   ) async throws -> SpaceItem {
     let row: SpaceItem
+    let isAnew = intent.key.hasPrefix(Outbox.creation("lost:"))
     switch (change.item, change.conflict) {
+    case (_, .item(let copy)?) where isAnew:
+      // Somebody else has a file of its name there, and what went anew lies beside that one.
+      row = copy
+    case (_, .gone?) where isAnew, (.gone?, nil) where isAnew || intent.route == .folder:
+      // It was made, nobody heard of it, and somebody has erased it since. Asked again under the same number, the space
+      // would say so for a month, and what lies in the folder here would wait as long.
+      try outbox.close(intent.key)
+      throw Trouble.unreachable
     case (.item(let item)?, _): row = item
     case (.gone(let id, _)?, .item(let copy)?):
       // Somebody has erased it, and what was written lies beside. Asked again, it is that one and not one more.
@@ -1329,15 +1345,10 @@ final class SpaceFolder {
       // Under the old number there is nothing any more, and nobody is to look for it.
       try outbox.catchesUp(id)
       try outbox.forget(copy: id)
-    case (.gone?, nil) where intent.route == .folder || intent.key.hasPrefix(Outbox.creation("lost:")):
-      // It was made, nobody heard of it, and somebody has erased it since. Asked again under the same number, the space
-      // would say so for a month, and what lies in the folder here would wait as long.
-      try outbox.close(intent.key)
-      throw Trouble.unreachable
     default: throw Trouble.unreachable
     }
     if let content, row.contentV == content.id { try outbox.setBase(of: row.id, to: content.id) }
-    if change.existing == true, row.kind == .folder, intent.key.hasPrefix(Outbox.creation("lost:")) {
+    if change.existing == true, row.kind == .folder, isAnew {
       // Somebody else had made it before this was asked, and only the space knew.
       try outbox.done(intent.key, asGuestIn: row.id, now: world.clock())
     } else {

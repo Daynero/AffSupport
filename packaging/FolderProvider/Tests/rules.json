@@ -10810,7 +10810,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new) else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: base)\n",
+        "find": "        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new), await !self.isInPlace(new)\n        else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: ofHeir)\n",
         "replace": "        return .removed\n"
       }
     ],
@@ -10968,8 +10968,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": ", try !self.outbox.isGuest(new) else { return .removed }",
-        "replace": " else { return .removed }"
+        "find": "try !self.outbox.isGuest(new), await",
+        "replace": "await"
       }
     ],
     "tests": ["a folder that came back into one of somebody else does not take that one along"]
@@ -11166,8 +11166,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      try outbox.close(intent.key)\n      throw Trouble.unreachable\n    default",
-        "replace": "      throw Trouble.unreachable\n    default"
+        "find": "(.gone?, nil) where isAnew || intent.route == .folder:",
+        "replace": "(.gone?, nil) where isAnew && intent.route != .folder:"
       }
     ],
     "tests": ["a folder that was made unheard and erased by somebody is made once more"]
@@ -11899,10 +11899,75 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "where intent.route == .folder || intent.key.hasPrefix(Outbox.creation(\"lost:\")):",
-        "replace": "where intent.route == .folder:"
+        "find": "(.gone?, nil) where isAnew || intent.route == .folder:",
+        "replace": "(.gone?, nil) where intent.route == .folder:"
       }
     ],
     "tests": ["what was written last goes to the trash as the new file it has become"]
+  },
+  {
+    "rule": "What went anew beside a file of somebody else is followed, not theirs",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "case (_, .item(let copy)?) where isAnew:",
+        "replace": "case (_, .item(let copy)?) where isAnew && copy.id.isEmpty:"
+      }
+    ],
+    "tests": [
+      "a file of somebody else in the place of one that went anew stays when that one is thrown away"
+    ]
+  },
+  {
+    "rule": "Thrown away, what somebody else has saved too stays with them",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if await !self.isInPlace(new) {",
+        "replace": "if true {"
+      }
+    ],
+    "tests": [
+      "a file of somebody else in the place of one that went anew stays when that one is thrown away"
+    ]
+  },
+  {
+    "rule": "Deleted for good, what somebody else has saved too stays with them",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try !self.outbox.isGuest(new), await !self.isInPlace(new)\n",
+        "replace": "try !self.outbox.isGuest(new)\n"
+      }
+    ],
+    "tests": [
+      "a file of somebody else in the place of one that went anew stays when that one is thrown away"
+    ]
+  },
+  {
+    "rule": "What lay beside a file of somebody else and is erased is not asked for once more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "case (_, .gone?) where isAnew, (.gone?, nil)",
+        "replace": "case (.gone?, nil)"
+      }
+    ],
+    "tests": [
+      "a new file beside one of somebody else that is erased unheard is not asked for once more"
+    ]
+  },
+  {
+    "rule": "A new file is not thrown away in the version of the old one",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let ofHeir = base.flatMap(SpaceItem.Kind.init) == nil ? nil : base",
+        "replace": "let ofHeir = base"
+      }
+    ],
+    "tests": [
+      "a file of somebody else in the place of one that went anew stays when that one is thrown away"
+    ]
   }
 ]

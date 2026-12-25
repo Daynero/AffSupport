@@ -3385,6 +3385,71 @@ private func vanishTests() {
       try same(desk.tree(), ["/d"], what)
     }
   }
+  test("a file of somebody else in the place of one that went anew stays when that one is thrown away") { _ in
+    // Theirs holds something else, or what the person has written too. The system may not have heard of the new number.
+    let ways = [(false, false), (true, false), (false, true), (true, true)]
+    for ((isSame, isHeard), isEmptied) in ways.flatMap({ [($0, false), ($0, true)] }) {
+      let what = "\(isSame) \(isHeard) \(isEmptied)"
+      let desk = try await Desk(try Place(), [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+      try desk.folder.outbox.setBase(of: "f0", to: "v1")
+      try desk.folder.outbox.fallsBehind("f0")
+      desk.live["f0"] = try desk.lies("f0", "last")
+      _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, Phrases("en"))
+      desk.space.change("f0", ["state": "trashed"])
+      desk.space.make([row("e", in: "d", name: "f0", contentV: isSame ? try desk.place.content("last").id : "v7")])
+      try await desk.hear()
+      desk.live["e"] = try desk.lies("e", "theirs")
+      if !isHeard { desk.space.lose = cutAtTheEnd() }
+      let sent = try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")
+      if isHeard { _ = try shown(sent) } else { try same(sent, .trouble(.unreachable), what) }
+      desk.space.lose = { _, _ in nil }
+      try same(desk.tree(), isSame ? ["/d", "/d/f0"] : ["/d", "/d/f0", "/d/f0 2"], what)
+      desk.clock.sleep(60)
+      if isEmptied { desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash") }
+      for turn in 0..<3 {
+        let reply = try await desk.folder.remove(
+          "f0", named: "f0", isEmptied ? .erase : .trash, base: "v1", fromTrash: isEmptied)
+        if case .back = reply { throw Broken(description: "\(what): \(reply)") }
+        // Theirs is not asked about, and so nothing waits for an answer.
+        if isSame || turn > 0, case .trouble = reply { throw Broken(description: "\(what) \(turn): \(reply)") }
+        try await desk.settle()
+        try await desk.hear()
+      }
+      try same(desk.tree(), ["/d", "/d/f0"], what)
+      try same(desk.space.live().contains { $0["id"] as? String == "e" }, true, what)
+      // Unheard, what was written last lies in the trash of this Mac only.
+      try same(try desk.folder.outbox.behind(), isHeard || isEmptied ? [] : [isSame ? "f0" : "new1"], what)
+    }
+  }
+  test("a new file beside one of somebody else that is erased unheard is not asked for once more") { _ in
+    // Theirs may have been erased too.
+    for isTheirsErased in [false, true] {
+      let desk = try await Desk(try Place(), [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+      try desk.folder.outbox.setBase(of: "f0", to: "v1")
+      try desk.folder.outbox.fallsBehind("f0")
+      desk.live["f0"] = try desk.lies("f0", "last")
+      _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, Phrases("en"))
+      desk.space.change("f0", ["state": "trashed"])
+      desk.space.make([row("e", in: "d", name: "f0", contentV: "v7")])
+      try await desk.hear()
+      desk.space.lose = cutAtTheEnd()
+      try same(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"), .trouble(.unreachable))
+      desk.space.lose = { _, _ in nil }
+      desk.clock.sleep(60)
+      let new = desk.space.live().first { $0["name"] as? String == "f0 2" }?["id"] as? String ?? ""
+      let theirs = desk.space.live().first { $0["id"] as? String == "e" } ?? [:]
+      desk.space.erase(new)
+      if isTheirsErased { desk.space.erase("e") }
+      try await desk.hear()
+      let answer = change([], prev: 0, seq: 0, epoch: epoch).merging([
+        "done": true, "repeat": true, "item": isTheirsErased ? gone("e", seq: 0) : theirs, "conflict": gone(new, seq: 0)
+      ]) { $1 }
+      desk.space.instead["/uploads"] = [.ok(answer), .ok(answer)]
+      try same(try await desk.remove(["f0"]), [.trouble(.unreachable)], "\(isTheirsErased)")
+      _ = try shown(try await desk.remove(["f0"])[0])
+      try same(desk.tree(), isTheirsErased ? ["/d"] : ["/d", "/d/f0"], "\(isTheirsErased)")
+    }
+  }
   test("what is laid into the trash again before the space has answered stays there") { _ in
     let desk = try await Desk(try Place(), files(1) + files(9, prefix: "h"))
     try desk.folder.outbox.setBase(of: "f0", to: "v1")
