@@ -101,6 +101,7 @@ export function HiveStage({
         return stage.current?.busy ?? false;
       },
       pick: (next, byPerson) => stage.current?.pick(next, byPerson),
+      prepare: () => stage.current?.prepare(),
       setOpen: (q, cell) => stage.current?.setOpen(q, cell),
       setHeads: share => stage.current?.setHeads(share),
       setShown: (shown, reachable) => stage.current?.setShown(shown, reachable),
@@ -180,3 +181,6 @@ export function HiveStage({
     </section>
   );
 }
+
+/** A chunk of its own (`livePart`), which is asked for again by its default export. */
+export default HiveStage;

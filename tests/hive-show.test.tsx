@@ -266,6 +266,15 @@ describe('the tools at work', () => {
     expect(stage.busy).toBe(false);
   });
 
+  it('gets its first show ready without choosing it', () => {
+    const { stage } = showStage({ pinned: true });
+    act(() => stage.prepare());
+    expect(stage.ready).toBe(false);
+    act(() => stage.pick('landopt'));
+    act(() => stage.prepare());
+    expect(stage.tool).toBe('landopt');
+  });
+
   it('is drawn and reachable only when the page says so', () => {
     const { container, stage } = showStage({ pinned: true });
     const section = container.querySelector('section')!;

@@ -172,6 +172,7 @@ function buildWall(
       textures.want(pictureId(cap), radius * (1 + state.big));
     }
     const phases = moveCells(time, dt, actor);
+    textures.plan(phases.size > 0);
     for (const cell of cells) {
       const phase = cell.cap ? (phases.get(cell.cap.id) ?? null) : null;
       cell.texture = textures.get(pictureId(cell.cap), phase);

@@ -18,6 +18,8 @@ export type StageHandle = {
   readonly busy: boolean;
   /** `byPerson` ends the automatic walk along the tabs. */
   pick(tool: ToolShowId, byPerson?: boolean): void;
+  /** Draws the first show ahead of its opening, without choosing it: that is still `pick`'s. */
+  prepare(): void;
   /** How far the current show is open, 0…1, and out of which cell. */
   setOpen(q: number, cell?: Cell | null): void;
   /** The title and the tabs over the show, 0…1. */
@@ -116,6 +118,11 @@ export function createStage(section: HTMLElement, options: StageOptions): Stage 
       cut();
       onPick(tool);
       onWake();
+    },
+    prepare() {
+      if (ready) return;
+      now().seek(0);
+      cut();
     },
     setOpen(q, cell) {
       open = q;

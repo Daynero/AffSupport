@@ -158,8 +158,8 @@ describe('the stylesheet entry', () => {
     expect(entry).not.toContain('public-landing.css');
   });
 
-  it.each(['start-page', 'start-scenes', 'start-showcase'])(
-    "keeps the start page's %s sheet in the soty layer through its wrapper",
+  it.each(['hive-home', 'hive-wall', 'hive-show'])(
+    "keeps the home page's %s sheet in the soty layer through its wrapper",
     sheet => {
       const lazy = readFileSync(path.join(root, `apps/web/src/styles/${sheet}.lazy.css`), 'utf8');
       expect(lazy).toContain(`@import './${sheet}.css' layer(soty);`);

@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { en } from '../apps/web/src/locales/en';
 import { uk } from '../apps/web/src/locales/uk';
 import { closeLinksWords } from '../apps/web/src/team/materials/close-links-words';
-import { homeWords } from '../apps/web/src/start/home-words';
-import { sceneWords } from '../apps/web/src/start/scene-words';
-import { showWords } from '../apps/web/src/start/showcase-words';
+import { HIVE_CAPS } from '../apps/web/src/hive/caps';
+import { homeWords } from '../apps/web/src/hive/home-words';
+import { showWords } from '../apps/web/src/hive/show/show-words';
 import { updateWords } from '../apps/web/src/updates/update-words';
 
 /**
@@ -24,7 +24,12 @@ const LOCALES = {
 
 /** The start page keeps its words in its own chunks; here their keys carry the file's name. */
 function startPage(language: 'uk' | 'en'): Record<string, string> {
-  const files = { home: homeWords, scene: sceneWords, show: showWords };
+  const caps = Object.fromEntries(HIVE_CAPS.map(cap => [cap.id, cap[language]]));
+  const files = {
+    home: homeWords,
+    show: showWords,
+    cap: { [language]: caps } as Record<'uk' | 'en', typeof caps>
+  };
   return Object.fromEntries(
     Object.entries(files).flatMap(([file, words]) =>
       Object.entries(words[language]).map(([key, value]) => [`${file}.${key}`, value])
@@ -76,7 +81,6 @@ const GOOGLE_ALLOWED: ReadonlySet<string> = new Set([
   'creativeLibraryShareUnavailable',
   'driveSpaceNotMoved',
   'googleDataUseLink',
-  'home.step1Text',
   'loginDescription',
   'materialLinkUnavailable',
   'oauthCancelled',
@@ -199,14 +203,17 @@ const FREE_ALLOWED: ReadonlySet<string> = new Set([
   'updateWindowNoSpace'
 ]);
 
-/** The start page's lines about the six tools, which cost nothing. Never about the space. */
+/** The start page's lines about the tools, which cost nothing. Never about the space. */
 const TOOLS_ARE_FREE: ReadonlySet<string> = new Set([
   'home.faqPayA',
-  'home.toolsFree',
-  'home.toolsTitle',
+  'home.kindOpen',
+  'home.openFew',
+  'home.openMany',
+  'home.openOne',
   'pageTitleHome',
   'publicHomeSignIn',
-  'publicHomeTitle'
+  'publicHomeTitle',
+  'show.toolsHead'
 ]);
 
 const PRICE_WORDS = /безкоштовн|безоплатн|без підписок|no subscriptions|subscription required/iu;

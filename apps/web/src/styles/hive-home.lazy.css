@@ -1,0 +1,2 @@
+/* The open home page, in the soty layer; ships with the page's lazy chunk. */
+@import './hive-home.css' layer(soty);

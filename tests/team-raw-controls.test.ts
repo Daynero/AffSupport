@@ -174,25 +174,6 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
     count: 1,
     reason: 'hundreds of lines of captions'
   },
-  // The live demos on the open start page (src/start). They are drawings of the tools and of the
-  // space, smaller than the real controls, redrawn on every frame of their story and copied as
-  // plain DOM when a tab changes: a copy of a React Aria control would repeat its ids. They also
-  // load before anyone signs in, so they carry no component library with them.
-  'apps/web/src/start/CatalogsScene.tsx': { count: 1, reason: 'start page demo: a tick' },
-  'apps/web/src/start/FilesScene.tsx': { count: 1, reason: 'start page demo: a task state' },
-  'apps/web/src/start/LandingScene.tsx': { count: 1, reason: 'start page demo: the headline' },
-  'apps/web/src/start/LaunchesScene.tsx': { count: 1, reason: 'start page demo: a creative' },
-  'apps/web/src/start/Showcase.tsx': { count: 2, reason: 'start page demo: the ticks of the list' },
-  'apps/web/src/start/ShowcasePreview.tsx': {
-    count: 6,
-    reason: 'start page demo: the previewer, its pages and its search'
-  },
-  'apps/web/src/start/SwapTabs.tsx': { count: 1, reason: 'start page demo: a tab over the stage' },
-  'apps/web/src/start/scene-kit.tsx': { count: 1, reason: 'start page demo: the scene button' },
-  'apps/web/src/start/showcase-kit.tsx': {
-    count: 3,
-    reason: "start page demo: the tools' button, icon button and drop zone"
-  },
   'apps/web/src/updates/whats-new/WhatsNew.tsx': {
     count: 1,
     reason: 'the dots beside the scenes: a 9px mark, with no label and no face of a button'

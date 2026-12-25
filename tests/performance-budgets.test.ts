@@ -1138,7 +1138,11 @@ describeRequiring(
         { file: string; css?: string[]; imports?: string[]; dynamicImports?: string[] }
       >;
       const guests = exclusiveLazyRouteAssets(manifest, 'src/PublicHomePage.tsx').files;
-      for (const demo of ['src/start/Showcase.tsx', 'src/start/SpaceScenes.tsx']) {
+      for (const demo of [
+        'src/hive/wall-scene.ts',
+        'src/hive/show/HiveStage.tsx',
+        'src/hive/show/HiveSpace.tsx'
+      ]) {
         const chunk = manifest[demo];
         expect(chunk, `${demo} is a chunk of its own`).toBeDefined();
         expect(guests).toEqual(expect.arrayContaining([chunk!.file, ...(chunk!.css ?? [])]));

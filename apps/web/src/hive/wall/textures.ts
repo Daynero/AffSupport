@@ -28,6 +28,8 @@ export interface WallTextures {
   beginFrame(now: number, dt: number, dpr: number): void;
   /** Says how large, in CSS pixels of radius, a picture is on the screen in this frame. */
   want(id: PictureId, radius: number): void;
+  /** Call it before the frame's first `get`: whether any picture is at play in it. */
+  plan(anyAtPlay: boolean): void;
   /** The picture at `phase` (at rest without one), painted if the frame has room for it. */
   get(id: PictureId, phase: number | null): CellTexture | null;
   bind(texture: CellTexture | null): void;
@@ -65,6 +67,13 @@ export function createTextures(
   let slack = true;
   /** Frames since a picture last changed its size. */
   let starved = 0;
+  /** Some picture is at play, so a frame of it is uploaded anyway. */
+  let playing = false;
+  /** A picture waits for its other size. */
+  let waiting = false;
+  /** This frame belongs to that size: the picture at play skips a step. */
+  let yielding = false;
+  const patience = () => (slack ? 1 : 5);
 
   const sizeFor = (radius: number) => {
     const pixels = radius * 2 * dpr;
@@ -153,6 +162,12 @@ export function createTextures(
     want(id, radius) {
       wanted.set(id, Math.max(wanted.get(id) ?? 0, radius));
     },
+    plan(anyAtPlay) {
+      playing = anyAtPlay;
+      yielding =
+        playing && waiting && !starting && !options.everyFrameComplete && starved > patience();
+      waiting = false;
+    },
     get(id, phase) {
       const wantedSize = sizeFor(wanted.get(id) ?? 0);
       let texture = cache.get(id);
@@ -178,12 +193,18 @@ export function createTextures(
       const lang = options.lang();
       const otherSize = wantedSize > texture.size || wantedSize * 2 < texture.size;
       // A new size is taken when the frame has time to spare, and more rarely on a slow machine,
-      // so that the motion does not break.
+      // so that the motion does not break. Beside a picture at play it takes turns with it: a slow
+      // machine has no time for two uploads in one frame.
+      const turn = playing ? starved > patience() : slack || starved > 5;
       const resize =
-        otherSize &&
-        (options.everyFrameComplete || (budget > 0 && (starting || slack || starved > 5)));
+        otherSize && (options.everyFrameComplete || (budget > 0 && (starting || turn)));
+      if (otherSize && !resize) waiting = true;
+      const skipped =
+        yielding && !resize && texture.size > 0 && texture.lang === lang && phase !== null;
       const moved =
-        Math.abs(texture.phase - nextPhase) > 1e-4 && (phase !== null || texture.moving);
+        !skipped &&
+        Math.abs(texture.phase - nextPhase) > 1e-4 &&
+        (phase !== null || texture.moving);
       if (!texture.size || texture.lang !== lang || resize || moved) {
         if (resize && texture.size) starved = 0;
         upload(id, texture, otherSize ? wantedSize : texture.size, nextPhase, lang);

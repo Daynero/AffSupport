@@ -1,2 +1,0 @@
-/* The tools' showcase on the start page, in the soty layer; ships with its own lazy chunk. */
-@import './start-showcase.css' layer(soty);

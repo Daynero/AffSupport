@@ -1,3 +1,4 @@
+import { HIVE_CAPS, type HiveLang } from './hive/caps';
 import { publicTariffPlans } from './lib/tariff-plans';
 import { en } from './locales/en';
 import { uk } from './locales/uk';
@@ -72,7 +73,12 @@ export function staticPublicPages(indexHtml: string, supportEmail: string): Stat
   // The page's own first screen, from its dictionaries: a copy kept here would drift from it.
   const firstScreen = (words: Record<'publicHomeTitle' | 'publicHomeDescription', string>) =>
     `${escapeHtml(words.publicHomeTitle)} ${escapeHtml(words.publicHomeDescription)}`;
-  const homepage = `<noscript><main><h1>Soty</h1><p>${firstScreen(en)} A plan is only for the space: storage, tasks and members.</p><p lang="uk">${firstScreen(uk)} Тариф потрібен лише для простору: сховища, завдань, учасників.</p>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
+  // What the wall of the home page shows, less what waits behind a switch.
+  const features = (language: HiveLang) =>
+    HIVE_CAPS.filter(cap => !cap.gate)
+      .map(cap => `<li>${escapeHtml(cap[language])}</li>`)
+      .join('');
+  const homepage = `<noscript><main><h1>Soty</h1><p>${firstScreen(en)} A plan is only for the space: storage, tasks and members.</p><ul>${features('en')}</ul><div lang="uk"><p>${firstScreen(uk)} Тариф потрібен лише для простору: сховища, завдань, учасників.</p><ul>${features('uk')}</ul></div>${PUBLIC_LINKS}${LEGAL_LINKS}</main></noscript>`;
   const plans = publicTariffPlans()
     .map(plan => {
       const each =

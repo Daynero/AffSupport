@@ -6,6 +6,7 @@ import { loginUrl, safeReturnPath } from '../apps/web/src/lib/redirects';
 import { protectedRouteDecision } from '../apps/web/src/Root';
 import { routeKind, webTools } from '../apps/web/src/lib/tool-registry';
 import { translate } from '../apps/web/src/i18n';
+import { homeWords } from '../apps/web/src/hive/home-words';
 
 describe('protected routing and safe OAuth returns', () => {
   it('preserves only known internal Soty routes', () => {
@@ -92,20 +93,30 @@ describe('protected routing and safe OAuth returns', () => {
   });
 
   it('keeps the public Soty purpose visible at the root before sign-in', async () => {
-    const [root, publicHome, publicShell] = await Promise.all([
+    const [root, publicHome, publicShell, staticPages] = await Promise.all([
       readFile('apps/web/src/Root.tsx', 'utf8'),
       readFile('apps/web/src/PublicHomePage.tsx', 'utf8'),
-      readFile('apps/web/src/public/PublicShell.tsx', 'utf8')
+      readFile('apps/web/src/public/PublicShell.tsx', 'utf8'),
+      readFile('apps/web/src/static-public-pages.ts', 'utf8')
     ]);
     expect(root).toContain(
       "path === '/' && (decision === 'configuration-error' || decision === 'login')"
     );
     expect(root).toContain('<PublicHomePage />');
-    expect(publicHome).toContain("t('publicHomeDescription')");
-    expect(publicHome).toContain("t('publicHomeTitle')");
+    // The first screen says what Soty is for in its own words, in both languages…
+    expect(publicHome).toContain('{words.title}');
+    expect(publicHome).toContain('{words.lead}');
     expect(publicHome).toContain("t('publicHomeSignIn')");
+    for (const words of [homeWords.uk, homeWords.en]) {
+      expect(words.title.replaceAll('\u00ad', '')).toMatch(/медіабаєра|media buyer/u);
+      expect(words.lead).toMatch(/Відео, ленди|Videos, landings/u);
+    }
+    // …and the page's description and its copy without scripts carry the longer promise.
+    expect(publicShell).toContain("description: 'publicHomeDescription'");
+    expect(staticPages).toContain('words.publicHomeTitle');
+    expect(staticPages).toContain('words.publicHomeDescription');
     // The home page is drawn inside the shared public shell, whose footer carries the legal links.
-    expect(publicHome).toContain('<PublicShell page="home">');
+    expect(publicHome).toContain('<PublicShell page="home"');
     expect(publicShell).toContain("t('publicHomeFooter')");
     expect(publicShell).toContain('href="/privacy"');
     expect(publicShell).toContain('href="/terms"');

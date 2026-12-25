@@ -1197,6 +1197,51 @@
   --hive-motion-panel: 800ms;
 }
 
+/* Hive home: page */
+/* The first screen, the bar and the end of the open home page (hive-home.css). Written on a
+   scroll into the one element that shows them, so they are not inherited: a change restyles
+   neither the neighbours nor the children. */
+@property --hive-gone {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+@property --hive-head {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+:root {
+  --hive-text-hero: clamp(44px, 5.7vw, 88px);
+  --hive-text-hero-phone: clamp(40px, 12vw, 54px);
+  --hive-text-hero-lead: clamp(17px, 1.4vw, 20px);
+
+  --hive-back: #070609;
+  --hive-hero-lead: #d5cbdc;
+  --hive-dot-open: #56d597;
+  --hive-dot-space: #bca7f7;
+  --hive-bar-back: linear-gradient(#070609 46%, rgba(7, 6, 9, 0.77) 68%, transparent);
+  --hive-shade-first:
+    radial-gradient(
+      56% 56% at 12% 51%,
+      rgba(7, 6, 9, 0.96),
+      rgba(7, 6, 9, 0.84) 38%,
+      rgba(7, 6, 9, 0.44) 66%,
+      rgba(7, 6, 9, 0)
+    ),
+    linear-gradient(rgba(7, 6, 9, 0) 80%, rgba(7, 6, 9, 0.53));
+  --hive-shade-first-phone: linear-gradient(
+    #070609 26%,
+    rgba(7, 6, 9, 0.88) 41%,
+    rgba(7, 6, 9, 0) 54%
+  );
+  --hive-net-mask: radial-gradient(46% 62% at 50% 50%, #000000, transparent);
+  --hive-start-glow: 0 0 90px rgba(255, 181, 27, 0.35);
+
+  /* hive/director.ts moves a cell into its show for the same time: change both together. */
+  --hive-travel: 950ms;
+}
+
 /* ---- Holiday decorations (lib/holiday-gate.ts) -----------------------------------------
    Only the lazy holiday sheets read these; outside a holiday's season nothing names them.
    Winter: settled snow and icicles, a garland's lights and falling flakes. */

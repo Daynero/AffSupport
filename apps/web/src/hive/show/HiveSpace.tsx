@@ -100,3 +100,6 @@ export function HiveSpace({
     </section>
   );
 }
+
+/** A chunk of its own (`livePart`), which is asked for again by its default export. */
+export default HiveSpace;
