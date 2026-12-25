@@ -309,11 +309,14 @@ final class SpaceFolder {
     }
   }
   /// From one folder in the trash of this Mac to another: that brings nothing back, and in the space it lies where it
-  /// lay. nil: it is out of there, or nobody can say so.
+  /// lay. nil: it is out of there, or Soty has erased it and nobody can say so: rather than wait for a busy system for
+  /// ever it goes there anew.
   private func staysInTrash(_ edit: Edit) async throws -> Reply? {
-    guard edit.file == nil, let parent = edit.parent, try isInTrash(edit.id), try isInTrash(parent),
-      let place = await world.place(parent), !Self.isOutside(place)
-    else { return nil }
+    guard edit.file == nil, let parent = edit.parent, try isInTrash(edit.id), try isInTrash(parent) else { return nil }
+    let isErased = try mirror.item(edit.id) == nil
+    let place = try await isErased ? world.place(parent) : place(of: parent)
+    if place == nil, !isErased { throw Trouble.waits }
+    if place == nil || Self.isOutside(place) { return nil }
     guard let row = try shown(edit.id) else { throw Trouble.waits }
     return .item(row, fetch: false)
   }
@@ -634,6 +637,7 @@ final class SpaceFolder {
       if fromTrash {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
         try self.forget(copy: id)
+        try self.outbox.close("restore:\(id)")
         // It had gone to the space anew before, and nobody has heard the answer. Nobody wants that one either.
         // The one it has gone into is not theirs: there may be more in it than they have seen.
         guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new) else { return .removed }
@@ -1095,8 +1099,13 @@ final class SpaceFolder {
 
   private func restore(_ row: SpaceItem) async throws -> SpaceItem {
     let intent = try outbox.restore(row, epoch: try await epoch(), now: world.clock())
-    let change = try await deliver(intent)
-    try await journal.absorb(change)
+    do {
+      let change = try await deliver(intent)
+      try await journal.absorb(change)
+    } catch Ending.takeItem {
+      // The answer was lost, and before it was asked for again the news have said that it is back.
+      try await journal.catchUp()
+    }
     if row.kind == .folder { try looksAnew(in: row.id) }
     // Not before that: when it is cut off, the open question says that nobody has looked through the folder yet.
     try outbox.close(intent.key)

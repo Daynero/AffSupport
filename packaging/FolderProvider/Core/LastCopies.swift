@@ -222,18 +222,12 @@ extension Outbox {
   }
 
   /// A new list does not name what was erased. In the trash of this Mac it may lie still, and nobody has found it there
-  /// yet: where it lay is written down first.
+  /// yet: where it lay is written down first. Or in a folder that the person has just taken out of there. The list knows
+  /// only where that lay before, and not under what number it has gone to the space since.
   func keepRoads(in mirror: Mirror) throws {
-    var roads: [String: String] = [:]
-    for id in try downloaded(in: Set(binned()), mirror) {
-      let way = try mirror.way(id)
-      for (place, folder) in zip(way, way.dropFirst()) { roads[place] = folder }
-    }
-    if roads.isEmpty { return }
-    try database.transaction {
-      // Where the person has taken it is written down already.
-      for (place, folder) in roads where try taken(place) == nil { try write(road: [place, folder]) }
-    }
+    let ids = try downloaded(in: Set(binned() + restoring() + allTaken()), mirror)
+    let roads = try ids.map { try road($0, mirror) }
+    try database.transaction { for road in roads { try write(road: road) } }
   }
   /// The files on this disk that lie in these folders, or lay there when Soty erased them.
   func downloaded(in folders: Set<String>, _ mirror: Mirror) throws -> Set<String> {
@@ -466,13 +460,20 @@ extension SpaceFolder {
     return try outbox.seeks(id)
       || road(id).dropFirst().contains { try outbox.heir(of: $0, mirror) != $0 || isNotBackYet($0) }
   }
-  /// Soty has erased it when its folder was back already: somebody did not want this very file. Nobody has touched the
-  /// folder since, or it could have been in the trash then. With a hole in the list nobody can tell.
+  /// Soty has erased it when its folder was back already: somebody did not want this very file, or a folder in there with
+  /// all that was in it. Nobody has touched the folders since, or it could have been in the trash then. With a hole in
+  /// the list nobody can tell.
   private func wasDeletedThere(_ id: String) throws -> Bool {
-    let way = try mirror.way(id)
-    guard way.count > 1, try mirror.isWhole, try mirror.isLive(way[1]) else { return false }
-    let last = try way.dropFirst().map(mirror.seq).max() ?? 0
+    let above = try mirror.way(id).dropFirst()
+    guard try mirror.isWhole, let home = try above.firstIndex(where: mirror.isLive),
+      try !above[..<home].contains(where: isTakenOut)
+    else { return false }
+    let last = try above.map(mirror.seq).max() ?? 0
     return try mirror.seq(of: id) > last
+  }
+  /// Soty has erased this folder, and here the person has taken it out of the trash.
+  private func isTakenOut(_ folder: String) throws -> Bool {
+    try outbox.taken(folder) != nil || outbox.heir(of: folder, mirror) != folder
   }
   /// It is out of the trash of this Mac, and the space has neither brought it back nor made it anew yet.
   private func isNotBackYet(_ folder: String) throws -> Bool {
@@ -531,6 +532,8 @@ extension SpaceFolder {
   /// thrown away. Until the files have gone to the space, the system must not hear that there is none of these: it
   /// would take the last copies away, with their folder too.
   func notGone() throws -> Set<String> {
+    // The list may say already that a folder is back, and whoever has written that has not looked through it yet.
+    try outbox.unbin(backIn: mirror)
     var all: Set<String> = []
     for id in try leftBehind() + cameAnew().filter(isSought) {
       all.formUnion(try road(id).filter { try !mirror.isLive($0) })
@@ -540,7 +543,8 @@ extension SpaceFolder {
   /// The person empties the trash of this folder, and what lay in it is nowhere then. But they may have taken a file out
   /// of it before, and the space has not heard of that: only the disk knows.
   func forgetCopies(in folder: String) async throws {
-    let ids = try outbox.kept(in: folder).filter { try !mirror.isLive($0) }
+    // Somebody may have moved the folder that one of them lies in, and then it is not in this one any more.
+    let ids = try outbox.kept(in: folder).filter { try !mirror.isLive($0) && road($0).contains(folder) }
     var outside: [String: URL] = [:]
     try await each(ids, world.place) { seen in
       for (id, place) in seen {

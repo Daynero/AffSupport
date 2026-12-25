@@ -210,8 +210,9 @@ extension Outbox {
   /// question about it says that it is back, when nobody has heard the answer.
   func unbin(backIn mirror: Mirror) throws {
     var folders: Set<String> = []
-    // In this order: between the two questions the space may hear of the deletion, and then neither would say so.
-    for item in try Set(binned() + restoring()) where try !isLeaving(item) && mirror.isLive(item) {
+    // At once, for there may be thousands. Then in this order: between the two questions the space may hear of the
+    // deletion, and neither would say so.
+    for item in try mirror.active(binned() + restoring()) where try !isLeaving(item) && mirror.isLive(item) {
       if try mirror.item(item)?.kind == .folder {
         folders.insert(item)
       } else {
@@ -219,6 +220,8 @@ extension Outbox {
         try close("restore:\(item)")
       }
     }
+    // Soty has erased it instead, and it has gone there anew: nobody asks for the old number any more.
+    for item in try restoring() where try created("lost:\(item)") != nil { try close("restore:\(item)") }
     if folders.isEmpty { return }
     // What was erased may lie there under the number the folder had before.
     try seek(in: folders.reduce(into: []) { try $0.formUnion(former(of: $1)) }, mirror)

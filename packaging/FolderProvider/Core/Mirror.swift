@@ -273,6 +273,13 @@ final class Mirror {
       String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
     ) { $0.text(0) }.compactMap { $0 }
   }
+  /// Those that are not in the trash themselves. A folder above them may be.
+  func active(_ ids: [String]) throws -> [String] {
+    try database.rows(
+      "select id from items where state = 'active' and id in (select value from json_each(?))",
+      String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+    ) { $0.text(0) }.compactMap { $0 }
+  }
 
   // Catalogues -------------------------------------------------------------------------------------
 

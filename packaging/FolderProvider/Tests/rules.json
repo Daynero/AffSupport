@@ -3375,7 +3375,7 @@
     "file": "Vanishing.swift",
     "edits": [
       {
-        "find": "for item in try Set(binned() + restoring()) where try !isLeaving(item) && mirror.isLive(item) {",
+        "find": "for item in try mirror.active(binned() + restoring()) where try !isLeaving(item) && mirror.isLive(item) {",
         "replace": "for item in try Set(binned() + restoring()) {"
       }
     ],
@@ -9491,8 +9491,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "let ids = try outbox.kept(in: folder).filter { try !mirror.isLive($0) }",
-        "replace": "let ids = try outbox.kept(in: folder).filter { try mirror.item($0) == nil }"
+        "find": "filter { try !mirror.isLive($0) && road($0).contains(folder) }",
+        "replace": "filter { try mirror.item($0) == nil && road($0).contains(folder) }"
       }
     ],
     "tests": ["nor of one that Soty erases after the trash of this Mac was emptied"]
@@ -11245,8 +11245,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "    try outbox.unbin(backIn: mirror)\n",
-        "replace": ""
+        "find": "    try outbox.unbin(backIn: mirror)\n    let known",
+        "replace": "    let known"
       }
     ],
     "tests": [
@@ -11293,8 +11293,8 @@
     "file": "Vanishing.swift",
     "edits": [
       {
-        "find": "Set(binned() + restoring())",
-        "replace": "binned()"
+        "find": "mirror.active(binned() + restoring())",
+        "replace": "mirror.active(binned())"
       }
     ],
     "tests": [
@@ -11319,8 +11319,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    try await journal.absorb(change)\n    if row.kind == .folder { try looksAnew(in: row.id) }\n",
-        "replace": "    try outbox.close(intent.key)\n    try await journal.absorb(change)\n    if row.kind == .folder { try looksAnew(in: row.id) }\n"
+        "find": "      try await journal.absorb(change)\n    } catch Ending.takeItem {",
+        "replace": "      try outbox.close(intent.key)\n      try await journal.absorb(change)\n    } catch Ending.takeItem {"
       }
     ],
     "tests": [
@@ -11354,8 +11354,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "let place = await world.place(parent), !Self.isOutside(place)\n",
-        "replace": "await world.place(parent) != nil\n"
+        "find": "    if place == nil || Self.isOutside(place) { return nil }\n",
+        "replace": "    if place == nil { return nil }\n"
       }
     ],
     "tests": ["from one folder in the trash to another nothing comes back"]
@@ -11387,8 +11387,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "guard way.count > 1, try mirror.isWhole, try",
-        "replace": "guard way.count > 1, try"
+        "find": "guard try mirror.isWhole, let home = try above",
+        "replace": "guard let home = try above"
       }
     ],
     "tests": [
@@ -11435,11 +11435,14 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "for (place, folder) in roads where try taken(place) == nil {",
-        "replace": "for (place, folder) in roads {"
+        "find": "let roads = try ids.map { try road($0, mirror) }",
+        "replace": "let roads = try ids.map { try mirror.way($0) }"
       }
     ],
-    "tests": ["a new list does not change where the person has taken a folder"]
+    "tests": [
+      "a new list does not change where the person has taken a folder",
+      "what has gone to the space anew does not lie in the trash again after a new list"
+    ]
   },
   {
     "rule": "The question about a file that is back is answered too",
@@ -11451,5 +11454,141 @@
       }
     ],
     "tests": ["a file that is back in the space does not wait to go there"]
+  },
+  {
+    "rule": "What lies in a folder that was moved does not go with the trash of the old one",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "try !mirror.isLive($0) && road($0).contains(folder)",
+        "replace": "try !mirror.isLive($0)"
+      }
+    ],
+    "tests": ["a file goes with the trash only when its folder lies there still"]
+  },
+  {
+    "rule": "Before a new list it is written down where the files of a folder on its way out lay",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "Set(binned() + restoring() + allTaken())",
+        "replace": "Set(binned() + allTaken())"
+      }
+    ],
+    "tests": [
+      "where a file lay is known after a new list also when the trash it came from is empty"
+    ]
+  },
+  {
+    "rule": "Before a new list it is written down where the files of a folder taken elsewhere lay",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "Set(binned() + restoring() + allTaken())",
+        "replace": "Set(binned() + restoring())"
+      }
+    ],
+    "tests": [
+      "where a file lay is known after a new list also when the trash it came from is empty"
+    ]
+  },
+  {
+    "rule": "Whoever reads that a folder is back looks through it first",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "    try outbox.unbin(backIn: mirror)\n    var all",
+        "replace": "    var all"
+      }
+    ],
+    "tests": ["the news do not take away what another process has just heard of"]
+  },
+  {
+    "rule": "What was deleted with a folder out of one that is back is not looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "let home = try above.firstIndex(where: mirror.isLive),",
+        "replace": "let home = try above.firstIndex(where: mirror.isLive), home == above.startIndex,"
+      }
+    ],
+    "tests": ["what somebody deletes with a folder in one that is back is not looked for"]
+  },
+  {
+    "rule": "What was erased with a folder that the person has taken out is looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "      try !above[..<home].contains(where: isTakenOut)\n",
+        "replace": "      home >= 0\n"
+      }
+    ],
+    "tests": ["what Soty has erased with its folder is looked for where the person has taken that"]
+  },
+  {
+    "rule": "In a folder the person has taken elsewhere its files are looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "try outbox.taken(folder) != nil || outbox.heir(of: folder, mirror) != folder",
+        "replace": "try outbox.heir(of: folder, mirror) != folder"
+      }
+    ],
+    "tests": ["what Soty has erased with its folder is looked for where the person has taken that"]
+  },
+  {
+    "rule": "In a folder that has gone to the space anew its files are looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "try outbox.taken(folder) != nil || outbox.heir(of: folder, mirror) != folder",
+        "replace": "try outbox.taken(folder) != nil"
+      }
+    ],
+    "tests": ["what Soty has erased with its folder is looked for where the person has taken that"]
+  },
+  {
+    "rule": "The news may answer a question of this Mac before the space does",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    } catch Ending.takeItem {\n      // The answer was lost, and",
+        "replace": "    } catch Ending.gone {\n      // The answer was lost, and"
+      }
+    ],
+    "tests": ["the news may answer the question whether a folder is back before the space does"]
+  },
+  {
+    "rule": "What has gone to the space anew is not asked for under its old number",
+    "file": "Vanishing.swift",
+    "edits": [
+      {
+        "find": "    for item in try restoring() where try created(\"lost:\\(item)\") != nil { try close(\"restore:\\(item)\") }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["nobody asks for ever whether something is back"]
+  },
+  {
+    "rule": "What was thrown away for good is not asked back",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        try self.outbox.close(\"restore:\\(id)\")\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["nobody asks for ever whether something is back"]
+  },
+  {
+    "rule": "While the system is busy nothing is brought back out of the trash",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if place == nil, !isErased { throw Trouble.waits }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["from one folder in the trash to another nothing comes back"]
   }
 ]
