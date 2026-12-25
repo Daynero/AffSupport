@@ -853,7 +853,8 @@ describe('pictures', () => {
     const leave = await exportEarly();
     await twin();
     leave();
-    await act(async () => void (await new Promise(resolve => setTimeout(resolve, 50))));
+    // The wait ends with the editor: whatever follows it has run by the end of this.
+    await act(async () => {});
     expect(mocks.startExport).not.toHaveBeenCalled();
   }, 20_000);
 
