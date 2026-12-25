@@ -237,7 +237,8 @@ as $$
 $$;
 
 -- All of the pool, for those who run it. The gigabytes add up: `paidGb` + `overGb` = shares +
--- `commonGb` + `freeGb`; `overGb` is what is held above what is paid for.
+-- `commonGb` + `freeGb`; `overGb` is what is held above what is paid for. Parts of a gigabyte that
+-- files took from one share to another are in `commonGb`: they are held, and nobody can be given them.
 create function private.pool_view(p_team uuid, p_user uuid)
 returns jsonb
 language sql
@@ -255,7 +256,8 @@ as $$
     from now as n limit 1
   ), sums as (
     select w.*, w.capacity / 1000000000 as paid_gb,
-      w.capacity / 1000000000 - floor((w.capacity - w.common)::numeric / 1000000000)::bigint as common_gb
+      greatest(w.capacity / 1000000000 - floor((w.capacity - w.common)::numeric / 1000000000)::bigint,
+        w.capacity / 1000000000 - w.given_gb - w.free_gb) as common_gb
     from whole as w
   ), people as materialized (
     select p.*, profile.display_name as name, coalesce(h.stored + h.coming, 0) as bytes

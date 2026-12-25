@@ -166,6 +166,7 @@ drop trigger catalog_feed_author_ledger on public.team_product_catalogs;
 
 drop function
   private.pool_people_changed(), private.pool_people_change(), private.pool_settle(uuid, jsonb),
+  private.pool_less(uuid, jsonb, jsonb),
   private.pool_stands(uuid), private.pool_patch_folder_upload(), private.pool_carry(uuid, uuid, uuid, bigint),
   private.pool_write_down(uuid, text), private.pool_keep(uuid, text, jsonb), private.pool_mark(uuid, text),
   private.pool_held(uuid), private.pool_back(bigint[], bigint[], bigint[], bigint, bigint),

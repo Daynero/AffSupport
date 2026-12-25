@@ -142,6 +142,7 @@ declare
   giver uuid;
   taker uuid;
   moves boolean;
+  before jsonb;
 begin
   select coalesce(r.charged_to, private.space_upload_payer(u.team_id, u.actor_id, u.ingress, u.idempotency_key))
     into payer
@@ -168,17 +169,29 @@ begin
   if not found then
     return;
   end if;
-  moves := p_moves and file.charged_to is not null and file.usage_category is not null
-    and exists (select 1 from private.space_pools as p where p.team_id = file.team_id and p.storage_by_hand);
+  moves := p_moves and file.charged_to is not null and file.usage_category is not null;
   if moves then
     giver := private.pool_head(file.team_id, file.charged_to);
     taker := private.pool_head(file.team_id, payer);
     moves := giver is distinct from taker;
   end if;
   if moves then
-    perform private.pool_write_down(file.team_id, 'storage');
+    perform 1 from private.space_pools as p where p.team_id = file.team_id for update;
+    if exists (select 1 from private.space_pools as p where p.team_id = file.team_id and p.storage_by_hand) then
+      perform private.pool_write_down(file.team_id, 'storage');
+    else
+      before := private.pool_stands(file.team_id) -> 'shares';
+    end if;
   end if;
   update public.space_objects as o set charged_to = payer where o.id = p_object;
+  -- Even shares stay even, unless somebody else's would be less for it: as in `pool_settle`.
+  if before is not null then
+    moves := private.pool_less(file.team_id, before,
+      jsonb_build_array(jsonb_build_object('giver', giver, 'bytes', file.byte_size)));
+    if moves then
+      perform private.pool_keep(file.team_id, 'storage', before);
+    end if;
+  end if;
   if moves then
     perform private.pool_carry(file.team_id, giver, taker, file.byte_size);
     perform private.pool_mark(file.team_id, 'storage');
@@ -471,11 +484,18 @@ security definer
 set search_path = ''
 as $$
   with split as (
-    select private.team_buyer_limit(p_team) is not null as seats
+    -- `kept`: shares given by hand outlive the plan. Whoever has one written is a buyer then, and the
+    -- others stay whose helpers they were: their files leave that share when they do.
+    select x.seats, not x.seats
+      and exists (select 1 from private.space_pools as p where p.team_id = p_team and p.storage_by_hand)
+      and not exists (select 1 from private.pool_plan(p_team)) as kept
+    from (select private.team_buyer_limit(p_team) is not null as seats) as x
   ), people as (
     select m.user_id, t.owner_id, staff.user_id is not null as staff,
       m.user_id = t.owner_id or (staff.user_id is null
-        and (m.base_role = 'admin' or m.seat_kind = 'buyer' or not split.seats)) as buyer
+        and (m.base_role = 'admin' or m.seat_kind = 'buyer' or not split.seats and (not split.kept or exists (
+          select 1 from private.space_pool_shares as s
+          where s.team_id = p_team and s.buyer_id = m.user_id and s.gb is not null)))) as buyer
     from public.team_members as m
     join public.teams as t on t.id = m.team_id
     cross join split
@@ -601,6 +621,9 @@ declare
   total bigint;
   left_gb bigint;
   fresh integer := 0;
+  carried bigint[];
+  held numeric;
+  whole_bytes numeric;
   gbs bigint[];
   places bigint[];
   total_seats bigint;
@@ -641,10 +664,11 @@ begin
     array_agg(ceil(coalesce(b.bytes, 0)::numeric / 1000000000)::bigint order by p.user_id),
     array_agg(s.gb::bigint order by p.user_id),
     array_agg(s.was_gb::bigint order by p.user_id),
+    array_agg(coalesce(s.carry_bytes, 0) order by p.user_id),
     array_agg(coalesce(k.seats, 0) order by p.user_id),
     array_agg(coalesce(s.helper_seats, 0)::bigint order by p.user_id),
     array_agg(s.was_seats::bigint order by p.user_id)
-    into buyers, bytes, floors, given, was, sitting, given_seats, was_seats
+    into buyers, bytes, floors, given, was, carried, sitting, given_seats, was_seats
   from people as p
   left join bytes_of as b on b.head = p.user_id
   left join seats_of as k on k.head = p.user_id
@@ -655,12 +679,13 @@ begin
   end if;
 
   -- What is paid for, without the space's own files.
-  total := floor((private.space_capacity_bytes(p_team) - private.space_used_bytes(p_team)
-    - private.space_reserved_bytes(p_team) + (select sum(x) from unnest(bytes) as x))::numeric / 1000000000)::bigint;
+  whole_bytes := private.space_capacity_bytes(p_team) - private.space_used_bytes(p_team)
+    - private.space_reserved_bytes(p_team) + (select sum(x) from unnest(bytes) as x);
+  total := floor(whole_bytes / 1000000000)::bigint;
   if coalesce(pool.storage_by_hand, false) then
     given := private.pool_back(given, was, floors, total, pool.storage_at);
     -- Someone new brings what their seat gives, or what is free.
-    left_gb := total;
+    left_gb := floor((whole_bytes - (select sum(x) from unnest(carried) as x)) / 1000000000)::bigint;
     for i in 1 .. array_length(buyers, 1) loop
       left_gb := left_gb - greatest(floors[i], coalesce(given[i], 0));
       if given[i] is null then fresh := fresh + 1; end if;
@@ -671,6 +696,10 @@ begin
       end if;
     end loop;
     gbs := private.pool_fit(given, floors, total, true);
+    -- Parts of a gigabyte that files brought are somebody's already, and not free.
+    select sum(case when x.gb < x.given then x.gb * 1000000000
+        else greatest(x.given * 1000000000 + x.carry, x.bytes) end) into held
+    from unnest(gbs, given, carried, bytes) as x(gb, given, carry, bytes);
   else
     gbs := private.pool_fit(array_fill(1::bigint, array[array_length(buyers, 1)]), floors, total, false);
   end if;
@@ -689,7 +718,8 @@ begin
     places := private.pool_fit(array_fill(1::bigint, array[array_length(buyers, 1)]), sitting, total_seats, false);
   end if;
   return query select buyers[i], bytes[i], gbs[i], sitting[i], places[i],
-      greatest(0, total - (select sum(x) from unnest(gbs) as x))::bigint,
+      greatest(0, least(total - (select sum(x) from unnest(gbs) as x),
+        floor((whole_bytes - held) / 1000000000)))::bigint,
       greatest(0, total_seats - (select sum(x) from unnest(places) as x))::bigint, total
     from generate_subscripts(buyers, 1) as i;
 end;
@@ -1152,6 +1182,24 @@ as $$
     'shares', coalesce((select jsonb_object_agg(n.buyer, n.share_gb) from private.pool_now(p_team) as n), '{}'));
 $$;
 
+-- Whether an even division leaves somebody less than `p_shares`, beyond the bytes that left their share:
+-- `p_moves` is a list of {giver, bytes}. Less by up to one is the rounding of whole gigabytes.
+create function private.pool_less(p_team uuid, p_shares jsonb, p_moves jsonb)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from private.pool_now(p_team) as n
+    join jsonb_each_text(p_shares) as b on b.key = n.buyer::text
+    left join lateral (
+      select sum(m.bytes) as bytes from jsonb_to_recordset(p_moves) as m(giver uuid, bytes bigint)
+      where m.giver = n.buyer) as gone on true
+    where n.share_gb < b.value::numeric - coalesce(gone.bytes, 0) / 1000000000.0 - 1);
+$$;
+
 -- After people came, left or changed their seat; `p_before` is `pool_stands` of a moment ago. The files
 -- of whoever uses another share now take their gigabytes along, with the uploads on their way. A new
 -- buyer's share is written; a gone one's goes back to the pool.
@@ -1181,14 +1229,7 @@ begin
 
   if not exists (select 1 from private.space_pools as p where p.team_id = p_team and p.storage_by_hand) and (
     exists (select 1 from private.pool_now(p_team) as n where not (p_before -> 'shares') ? n.buyer::text)
-    or not exists (
-      select 1 from private.pool_now(p_team) as n
-      join jsonb_each_text(p_before -> 'shares') as b on b.key = n.buyer::text
-      left join lateral (
-        select sum(m.bytes) as bytes from jsonb_to_recordset(moves) as m(giver uuid, bytes bigint)
-        where m.giver = n.buyer) as gone on true
-      -- Less by up to one is the rounding of whole gigabytes.
-      where n.share_gb < b.value::numeric - coalesce(gone.bytes, 0) / 1000000000.0 - 1)) then
+    or not private.pool_less(p_team, p_before -> 'shares', moves)) then
     delete from private.space_pool_shares as s where s.team_id = p_team and not exists (
       select 1 from private.pool_people(p_team) as p where p.user_id = s.buyer_id and p.head = p.user_id);
     return;
@@ -1223,6 +1264,8 @@ declare
 begin
   if not before ? team and (exists (select 1 from private.pool_plan(team::uuid))
     or exists (select 1 from private.space_pools as p where p.team_id = team::uuid)) then
+    -- The numbers are read behind the lock: an account that is removed comes here with no other.
+    perform 1 from private.space_pools as p where p.team_id = team::uuid for update;
     perform set_config('soty.pool_before',
       (before || jsonb_build_object(team, private.pool_stands(team::uuid)))::text, true);
   end if;
@@ -1278,7 +1321,7 @@ begin
     'pool_plan(uuid)', 'pool_people(uuid)', 'pool_head(uuid,uuid)', 'pool_fit(bigint[],bigint[],bigint,boolean)',
     'pool_back(bigint[],bigint[],bigint[],bigint,bigint)', 'pool_held(uuid)', 'pool_mark(uuid,text)',
     'pool_keep(uuid,text,jsonb)', 'pool_write_down(uuid,text)', 'pool_carry(uuid,uuid,uuid,bigint)',
-    'pool_patch_folder_upload()', 'pool_stands(uuid)', 'pool_settle(uuid,jsonb)', 'pool_people_change()',
+    'pool_patch_folder_upload()', 'pool_stands(uuid)', 'pool_less(uuid,jsonb,jsonb)', 'pool_settle(uuid,jsonb)', 'pool_people_change()',
     'pool_people_changed()', 'pool_now(uuid)', 'pool_room(uuid,uuid)', 'space_free_bytes_for(uuid,uuid)', 'space_reservation_payer()',
     'pool_nearly_full(uuid,uuid)', 'pool_asked(uuid,uuid)', 'pool_member_changed()'] loop
     execute format('revoke all on function private.%s from public, anon, authenticated, service_role', f);

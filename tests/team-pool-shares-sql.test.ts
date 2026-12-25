@@ -253,6 +253,50 @@ describe('whose it is', () => {
     await adds(t);
   });
 
+  it('a file that becomes somebody else’s costs a third buyer nothing, also of an even division', async () => {
+    const t = await p.team(3);
+    const second = await p.member(t, 'buyer');
+    const third = await p.member(t, 'buyer');
+    const content = p.hex();
+    const first = await p.store(t, t.owner, 25, content);
+    const folder = await p.one<string>(
+      `insert into public.team_materials (team_id, parent_folder_id, name, kind, placement_state)
+       values ($1, $2, 'Theirs', 'folder', 'ready') returning id as r`,
+      [t.id, t.root]
+    );
+    expect((await p.admit(t, second, 25, content, { parentMaterialId: folder })).kind).toBe(
+      'exists'
+    );
+    await p.store(t, second, 25);
+    await p.trash(t, first);
+    await p.empty(t, first);
+    expect(await p.shares(t)).toMatchObject({
+      [t.owner]: { used: 0, gb: 5 },
+      [second]: { used: 50, gb: 55 },
+      [third]: { used: 0, gb: 30 }
+    });
+    await adds(t);
+  });
+
+  it('parts of a gigabyte that files brought are not given a second time', async () => {
+    const t = await p.team(3);
+    const buyer = await p.member(t, 'buyer');
+    await p.give(t, { [t.owner]: 30, [buyer]: 30 });
+    const free = async () =>
+      Number(
+        await p.one<string>('select max(free_gb)::text as r from private.pool_now($1)', [t.id])
+      );
+    const carry = () =>
+      db.root('select private.pool_carry($1, $2, $3, 500000000)', [t.id, t.owner, buyer]);
+    expect(await free()).toBe(30);
+    await carry();
+    // 29.5 and 30.5: 30 are free, not 31.
+    expect(await free()).toBe(30);
+    await carry();
+    const now = await p.shares(t);
+    expect([now[t.owner]!.gb, now[buyer]!.gb, await free()]).toEqual([29, 31, 30]);
+  });
+
   it('the trash stays in the share until it is emptied', async () => {
     const t = await p.team(2);
     const file = await p.store(t, t.owner, 12);
@@ -457,6 +501,26 @@ describe('people come and go', () => {
       await adds(t);
     }
   );
+
+  it('a helper who leaves while the plan has run out takes the same out of the same share', async () => {
+    const t = await p.team(3, 1);
+    const second = await p.member(t, 'buyer');
+    const third = await p.member(t, 'buyer');
+    const helper = await p.member(t, 'helper', second);
+    await p.give(t, { [t.owner]: 30, [second]: 30, [third]: 30 });
+    await p.store(t, helper, 10);
+    const plan = (at: string | null) =>
+      db.root('update public.space_tariffs set revoked_at = $2::timestamptz where team_id = $1', [
+        t.id,
+        at
+      ]);
+    await plan('2020-01-01');
+    expect(await p.shares(t)).toEqual({});
+    await p.leave(t, helper);
+    await plan(null);
+    const now = await p.shares(t);
+    expect([t.owner, second, third].map(who => now[who]!.gb)).toEqual([30, 20, 30]);
+  });
 
   it('a helper whose buyer left brings the owner the gigabytes of their files', async () => {
     const t = await p.team(3, 1);

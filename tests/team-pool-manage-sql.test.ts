@@ -561,6 +561,20 @@ describe('a helper goes to another buyer', () => {
   });
 });
 
+it('parts of a gigabyte that files brought leave the four parts the whole', async () => {
+  const t = await p.team(3);
+  const b = await p.member(t, 'buyer');
+  const c = await p.member(t, 'buyer');
+  await p.give(t, { [t.owner]: 30, [b]: 30, [c]: 10 });
+  await db.root('select private.pool_carry($1, $2, $3, 500000000)', [t.id, t.owner, b]);
+  const view = whole(await read(t, t.owner));
+  // 29.5 and 30.5.
+  expect([of(view, t.owner).gb, of(view, b).gb, view.freeGb]).toEqual([29, 30, 20]);
+  await move(t, t.owner, c, 30, 10);
+  await expect(move(t, t.owner, c, 31, 30)).rejects.toThrow('POOL_EMPTY');
+  expect(whole(await read(t, t.owner)).freeGb).toBe(0);
+});
+
 describe('what a buyer sees', () => {
   let t: Team;
   let b: string;

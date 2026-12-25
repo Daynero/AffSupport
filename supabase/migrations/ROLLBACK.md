@@ -30,7 +30,8 @@ functions edited in place back word for word (`service_admit_space_upload`,
 four tables and five columns, and refuses while a function that stays names one of them. Lost: the shares
 and seats given by hand, who runs a pool, whose helper is whose. No file and no plan changes.
 Where the space is a folder on a computer (`20270320140000`), its `service_space_folder_upload` is the sixth
-function put back; that piece alone goes in again with `select private.pool_patch_folder_upload();`.
+function put back; that piece alone, while this migration stands, goes in again with
+`select private.pool_patch_folder_upload();`.
 `tests/team-pool-existing-sql.test.ts` applies it over a team with files, takes it back and compares;
 `tests/team-pool-folder-order.test.ts` does so with the folder, whichever came first.
 The pool holds only while paying is open: `update private.billing_settings set enabled = false` gives every
