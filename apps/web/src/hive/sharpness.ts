@@ -3,7 +3,7 @@ const WARM_UP = 90;
 /** Frames after a step that are not counted: the step itself costs one or two. */
 const SETTLE = 8;
 const SAMPLE = 30;
-/** A gap this long is a sleeping tab, not a slow machine. */
+/** One gap this long is a sleeping tab; one right after another is a slow machine. */
 const ASLEEP_MS = 250;
 const SLOW_MS = 21;
 const SMOOTH_MS = 18.5;
@@ -12,13 +12,29 @@ const UP = 1.07;
 /** With this share of a slow frame spent on the main thread it is the processor that is late. */
 const BUSY_SHARE = 0.6;
 
+/** Frames longer than this on average are no motion any more. */
+const HOPELESS_MS = 40;
+/** They are averaged over this much time, so a single hitch decides nothing. */
+const STRETCH_MS = 500;
+/** Slow for so long, the wall goes straight to its least sharpness: there is no time for steps. */
+const DROP_AFTER_MS = 900;
+/** Slow for so long all the same, the machine cannot carry the wall. */
+const GIVE_UP_MS = 2400;
+/** While pictures and shaders arrive, long frames are usual on a good machine too. */
+const GIVE_UP_LOADING_MS = 6000;
+/** The most one frame adds: a computer may wake for a moment and sleep again. */
+const LONGEST_MS = 1000;
+
 export interface Sharpness {
-  /** False while the start is not over: frames say nothing yet and need no timing. */
-  readonly counting: boolean;
+  /** True once the machine has proved too slow for the wall even at its least sharpness. */
+  readonly hopeless: boolean;
   /** Adds the time the main thread was taken by a frame. */
   busy(milliseconds: number): void;
-  /** Takes the length of a frame; returns the next number of pixels to a point, or null. */
-  frame(milliseconds: number, now: number): number | null;
+  /**
+   * Takes the length of a frame; returns the next number of pixels to a point, or null. `loading`
+   * says that the wall is still getting its pictures.
+   */
+  frame(milliseconds: number, now: number, loading?: boolean): number | null;
 }
 
 /**
@@ -29,6 +45,9 @@ export interface Sharpness {
  *
  * When the main thread itself fills most of a slow frame, no step is tried at all: fewer pixels
  * would not help it, and resizing the canvas alone stops the page for 30–100 ms.
+ *
+ * Steps are for a machine that is a little late. One that shows a slide show gets the least
+ * sharpness at once, and if that does not help either, it is `hopeless` within three seconds.
  */
 export function createSharpness(most: number, least: () => number): Sharpness {
   let warm = 0;
@@ -43,6 +62,34 @@ export function createSharpness(most: number, least: () => number): Sharpness {
   let hold = 20;
   let block = 0;
   let trial: { from: number; frame: number; left: number } | null = null;
+  let gap = false;
+  let stretch = { time: 0, frames: 0, own: 0 };
+  let crawling = 0;
+  let wasLoading = true;
+  let hopeless = false;
+
+  /** Watches for a slide show; returns the least sharpness when it is time to try it. */
+  const watch = (frame: number, now: number, loading: boolean): number | null => {
+    if (loading !== wasLoading) {
+      wasLoading = loading;
+      crawling = 0;
+      stretch = { time: 0, frames: 0, own: 0 };
+    }
+    stretch.time += Math.min(frame, LONGEST_MS);
+    stretch.frames++;
+    if (stretch.time < STRETCH_MS) return null;
+    const { time, frames, own } = stretch;
+    stretch = { time: 0, frames: 0, own: 0 };
+    if (time / frames <= HOPELESS_MS) {
+      crawling = 0;
+      return null;
+    }
+    crawling += time;
+    hopeless ||= crawling >= (loading ? GIVE_UP_LOADING_MS : GIVE_UP_MS);
+    const floor = Math.min(most, least());
+    const late = own > time * BUSY_SHARE;
+    return !loading && !late && crawling >= DROP_AFTER_MS && now > floor ? floor : null;
+  };
 
   const judge = (frame: number, own: number, now: number): number | null => {
     const floor = Math.min(most, least());
@@ -91,20 +138,33 @@ export function createSharpness(most: number, least: () => number): Sharpness {
   };
 
   return {
-    get counting() {
-      return warm > WARM_UP;
+    get hopeless() {
+      return hopeless;
     },
     busy(milliseconds) {
       taken += milliseconds;
+      stretch.own += milliseconds;
     },
-    frame(milliseconds, now) {
-      if (++warm <= WARM_UP) return null;
+    frame(milliseconds, now, loading = false) {
+      const first = milliseconds >= ASLEEP_MS && !gap;
+      gap = milliseconds >= ASLEEP_MS;
+      if (first) return null;
+      const least = watch(milliseconds, now, loading);
+      if (least !== null) {
+        trial = null;
+        sum = count = taken = slow = good = calm = 0;
+        skip = SETTLE;
+        return least;
+      }
+      if (++warm <= WARM_UP) {
+        taken = 0;
+        return null;
+      }
       if (skip > 0) {
         skip--;
         taken = 0;
         return null;
       }
-      if (milliseconds >= ASLEEP_MS) return null;
       sum += Math.min(milliseconds, 100);
       if (++count < SAMPLE) return null;
       const average = sum / count;

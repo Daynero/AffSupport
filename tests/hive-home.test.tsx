@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HiveGate } from '../apps/web/src/hive/caps';
 import { HIVE_CAPS } from '../apps/web/src/hive/caps';
 import { HOME_TOOLS, destinationOf, homeSections } from '../apps/web/src/hive/destinations';
-import { countCaps, visibleCaps, type HiveGates } from '../apps/web/src/hive/gates';
+import { countCaps, readGates, visibleCaps, type HiveGates } from '../apps/web/src/hive/gates';
 import { homeWords } from '../apps/web/src/hive/home-words';
 import { SPACE_SHOWS, TOOL_SHOWS } from '../apps/web/src/hive/show/stories';
 import type { SceneOptions } from '../apps/web/src/hive/wall-scene';
@@ -16,7 +16,12 @@ vi.mock('../apps/web/src/auth/AuthContext', () => ({ useAuth: () => ({ session: 
 
 const gate = vi.hoisted(() => ({
   shut: new Set<string>(),
-  walls: [] as Array<{ options: unknown; draws: number; disposed: boolean }>,
+  walls: [] as Array<{
+    options: unknown;
+    draws: number;
+    raws: Array<number | null>;
+    disposed: boolean;
+  }>,
   wallFetched: 0,
   noWall: false
 }));
@@ -34,12 +39,15 @@ vi.mock('../apps/web/src/hive/wall-scene', () => {
   return {
     createScene(options: SceneOptions) {
       if (gate.noWall) return null;
-      const wall = { options, draws: 0, disposed: false };
+      const wall = { options, draws: 0, raws: [] as Array<number | null>, disposed: false };
       gate.walls.push(wall);
       return {
         pending: false,
         cell: null,
-        draw: () => void (wall.draws += 1),
+        draw(_seconds: number, _dt: number, raw: number | null) {
+          wall.draws += 1;
+          wall.raws.push(raw);
+        },
         measure() {},
         filter() {},
         forget() {},
@@ -114,6 +122,7 @@ beforeEach(() => {
   Object.assign(gate, { shut: new Set(), walls: [], noWall: false });
   Watcher.all = [];
   localStorage.setItem('language', 'uk');
+  sessionStorage.clear();
   vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
@@ -290,6 +299,28 @@ describe('the wall at rest', () => {
     expect(drawn()).toBe(before + 1);
   });
 
+  it('halves its pace when nobody is there and takes it back at the first sign', async () => {
+    render(<PublicHomePage />);
+    await settle();
+    const drawnIn = (count: number) => {
+      const before = drawn();
+      for (let step = 0; step < count; step += 1) frame();
+      return drawn() - before;
+    };
+    expect(drawnIn(60)).toBe(60);
+    now += 10_000;
+    frame();
+    expect(drawnIn(60)).toBe(30);
+    // A frame held back on purpose is no slow frame.
+    expect(gate.walls[0]!.raws.slice(-10).every(raw => raw === null)).toBe(true);
+    for (const sign of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'scroll']) {
+      fireEvent(window, new Event(sign));
+      expect(drawnIn(10), sign).toBe(10);
+      now += 10_000;
+      frame();
+    }
+  });
+
   it('gets the first show ready, unseen, before a cell opens into it', async () => {
     const scrollTo = (y: number) => {
       Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
@@ -385,5 +416,119 @@ describe('a page without its wall', () => {
     const tabs = await screen.findAllByRole('tab');
     fireEvent.click(tabs[1]!);
     expect(tabs[1]!.getAttribute('aria-selected')).toBe('true');
+  }, 30_000);
+
+  describe('on a machine too slow for it', () => {
+    const slow = async () => {
+      act(() => void (gate.walls[0]!.options as SceneOptions).onSlow());
+      await settle();
+    };
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'startViewTransition');
+      Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+    });
+
+    it('melts into the still page once its picture is here, and stays there', async () => {
+      let arrive = () => {};
+      HTMLImageElement.prototype.decode = () => new Promise(done => (arrive = done));
+      let ended = () => {};
+      const melted: boolean[] = [];
+      const { container, unmount } = render(<PublicHomePage />);
+      Object.assign(document, {
+        startViewTransition(change: () => void) {
+          change();
+          // The browser takes its second picture right here: the page has to be ready.
+          melted.push(container.querySelector('.is-still') !== null);
+          return {
+            ready: Promise.resolve(),
+            finished: new Promise<void>(done => (ended = done))
+          };
+        }
+      });
+      await settle();
+      await slow();
+      expect(container.querySelector('.is-still')).toBeNull();
+      arrive();
+      await settle();
+      expect(melted).toEqual([true]);
+      isStill(container);
+      expect(gate.walls[0]!.disposed).toBe(true);
+      expect(document.documentElement.dataset.hiveMelt).toBe('');
+      ended();
+      await settle();
+      expect(document.documentElement.dataset.hiveMelt).toBeUndefined();
+
+      unmount();
+      const again = render(<PublicHomePage />);
+      await settle();
+      isStill(again.container);
+      expect(gate.walls).toHaveLength(1);
+    });
+
+    it('goes still at once where the browser has no transitions', async () => {
+      const { container } = render(<PublicHomePage />);
+      await settle();
+      await slow();
+      isStill(container);
+    });
+  });
+});
+
+describe('the wall in words', () => {
+  const lists = () => screen.getAllByRole('list').filter(list => list.closest('.hive-list'));
+  const said = () =>
+    lists().map(list => [...list.querySelectorAll('li')].map(item => item.textContent));
+
+  it.each([
+    ['uk', [], 'wall'],
+    ['en', [], 'wall'],
+    ['uk', ['studio', 'landingEditor'], 'wall'],
+    ['uk', ['studio'], 'still']
+  ] as const)(
+    'names in %s with %j shut every feature of the wall: %s',
+    async (lang, shut, kind) => {
+      localStorage.setItem('language', lang);
+      gate.shut = new Set(shut);
+      calm = kind === 'still';
+      render(<PublicHomePage />);
+      await settle();
+      const caps = visibleCaps();
+      expect(said()).toEqual([
+        caps.filter(cap => cap.open).map(cap => cap[lang]),
+        caps.filter(cap => !cap.open).map(cap => cap[lang])
+      ]);
+      for (const name of [homeWords[lang].listOpen, homeWords[lang].listSpace])
+        expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy();
+    }
+  );
+
+  it('has one link to each show the page has, and no other', () => {
+    render(<PublicHomePage />);
+    const links = lists().flatMap(list => [...list.querySelectorAll('a')]);
+    const sections = homeSections(readGates());
+    expect(links).toHaveLength(HOME_TOOLS.length + sections.length);
+  });
+
+  it('opens a tool by its name and leaves the focus at it', async () => {
+    const { container } = render(<PublicHomePage />);
+    await settle();
+    fireEvent.click(screen.getByRole('link', { name: 'Транскрибація' }));
+    await vi.waitFor(
+      () => expect(container.querySelector('[role="tablist"]')).not.toBeNull(),
+      CHUNK
+    );
+    expect(document.activeElement?.id).toBe('tools');
+    const tab = container.querySelector('[role="tab"][aria-selected="true"]');
+    expect(tab?.id).toBe('tab-transcribe');
+  }, 30_000);
+
+  it('opens a section of a space by its name and leaves the focus at it', async () => {
+    const { container } = render(<PublicHomePage />);
+    await settle();
+    fireEvent.click(screen.getByRole('link', { name: 'Каталоги товарів' }));
+    await vi.waitFor(() => expect(container.querySelector('article')).not.toBeNull(), CHUNK);
+    await vi.waitFor(() =>
+      expect((document.activeElement as HTMLElement).dataset.section).toBe('catalogs')
+    );
   }, 30_000);
 });

@@ -701,6 +701,7 @@
 .hs-section {
   margin-bottom: min(17vh, 170px);
   scroll-margin-top: 72px;
+  outline: none;
 }
 .hs-space .hs-head {
   margin-bottom: 26px;

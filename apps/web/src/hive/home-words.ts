@@ -26,7 +26,10 @@ const uk = {
 
   /** The second line of a name on the wall. */
   kindOpen: 'безкоштовно',
-  kindSpace: 'у просторі'
+  kindSpace: 'у просторі',
+  /** The same features as a list, for a screen reader. */
+  listOpen: 'Безкоштовні можливості',
+  listSpace: 'Можливості у просторі команди'
 };
 
 export type HomeWords = typeof uk;
@@ -52,7 +55,9 @@ const en: HomeWords = {
     'Yes, on 64-bit Windows 10 and 11. Windows shows a warning during setup; the Install page has the steps.',
 
   kindOpen: 'free',
-  kindSpace: 'in a space'
+  kindSpace: 'in a space',
+  listOpen: 'Free features',
+  listSpace: 'Features in a team space'
 };
 
 export const homeWords = { uk, en } as const;

@@ -86,6 +86,7 @@ export function HiveSpace({
               key={section}
               id={`${id}-${section}`}
               data-section={section}
+              tabIndex={-1}
               className="hs-section"
               style={glowOf(section)}
             >

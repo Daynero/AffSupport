@@ -50,6 +50,11 @@ describe('the features the home page shows', () => {
     expect(HIVE_CAPS.filter(cap => /[а-яіїєґ]/i.test(cap.en))).toEqual([]);
   });
 
+  it('says of the Finder menu that it is for a Mac only', () => {
+    const finder = HIVE_CAPS.find(cap => cap.id === 'finder')!;
+    expect([finder.uk, finder.en]).toEqual(['Меню у Finder (Mac)', 'Finder menu (Mac)']);
+  });
+
   it('hides behind each gate exactly what belongs to it', () => {
     expect(hiddenBy('studio').sort()).toEqual(['inserts', 'montage', 'reinsert']);
     expect(hiddenBy('landingEditor')).toEqual(['landedit']);

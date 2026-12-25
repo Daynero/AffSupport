@@ -235,6 +235,31 @@
   font-weight: 680;
 }
 
+/* The wall in words. Not seen, but for the link the keyboard stands on. */
+.hive-list :is(h2, li:not(:focus-within)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.hive-list li:focus-within {
+  position: absolute;
+  bottom: 28px;
+  left: clamp(20px, 5.4vw, 84px);
+  list-style: none;
+  animation: hive-wait var(--motion-base);
+}
+.hive-list a {
+  display: block;
+  padding: 12px 18px;
+  border-radius: var(--radius-hive-control);
+  background: var(--hive-back);
+  color: var(--color-neutral-text);
+  font-size: var(--hive-text-16);
+}
+
 /* ---------- The shows' places ---------- */
 
 .hive-shows {
@@ -405,6 +430,16 @@
 [data-hive-travel]::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
+}
+
+/* A wall too slow for its machine melts into the still page (hive/HiveScene.tsx). */
+[data-hive-melt]::view-transition-group(root),
+[data-hive-melt]::view-transition-old(root),
+[data-hive-melt]::view-transition-new(root) {
+  animation-duration: var(--hive-motion-reveal);
+}
+[data-hive-melt] .hive-poster {
+  transition: none;
 }
 
 /* ---------- Narrow ---------- */

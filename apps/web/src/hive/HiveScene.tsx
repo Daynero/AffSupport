@@ -8,6 +8,7 @@ import {
   type RefObject,
   type SyntheticEvent
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useI18n } from '../i18n';
 import { livePart } from '../start/Arrive';
 import { useCalm } from '../start/stage-clock';
@@ -16,6 +17,7 @@ import { HOME_TOOLS, destinationOf, homeSections } from './destinations';
 import { createDirector, type Director } from './director';
 import type { HiveGates } from './gates';
 import { homeWords } from './home-words';
+import { HiveList } from './HiveList';
 import type { HiveSpace } from './show/HiveSpace';
 import type { HiveStage } from './show/HiveStage';
 import type { SpaceHandle } from './show/space';
@@ -29,7 +31,20 @@ const Space = livePart<Props<typeof HiveSpace>>(() => import('./show/HiveSpace')
 
 /** Phones get smaller pictures on the wall. */
 const SMALL = 768;
-const canHaveWall = () => typeof WebGL2RenderingContext !== 'undefined';
+/** Set once the wall has proved too slow here: it does not come back while this tab is open. */
+const SLOW_KEY = 'soty-hive-still';
+/** The still picture is waited for this long, so that the wall does not melt into nothing. */
+const PICTURE_MS = 1500;
+const stillPicture = (language: string) => `/home/poster.${language}.webp`;
+
+function canHaveWall() {
+  try {
+    if (sessionStorage.getItem(SLOW_KEY)) return false;
+  } catch {
+    // Without storage the wall is simply tried again.
+  }
+  return typeof WebGL2RenderingContext !== 'undefined';
+}
 
 /** Runs once the first picture of the page is on screen: the wall never holds it back. */
 function afterPaint(run: () => void) {
@@ -176,6 +191,30 @@ export function HiveScene({
       else if (passed > window.innerHeight / 2) kept.current = 'tools';
       setLost(true);
     };
+    /** A slow wall melts into the still page: the layout under it changes behind the pictures. */
+    const melt = async () => {
+      try {
+        sessionStorage.setItem(SLOW_KEY, '1');
+      } catch {
+        // Only this visit will remember it.
+      }
+      const picture = new Image();
+      picture.src = stillPicture(latest.current.language);
+      await Promise.race([
+        picture.decode?.().catch(() => undefined),
+        new Promise(done => setTimeout(done, PICTURE_MS))
+      ]);
+      if (gone) return;
+      if (!document.startViewTransition) return lose();
+      const root = document.documentElement;
+      root.dataset.hiveMelt = '';
+      const transition = document.startViewTransition(() => flushSync(lose));
+      transition.ready.catch(() => undefined);
+      const done = () => {
+        delete root.dataset.hiveMelt;
+      };
+      transition.finished.then(done, done);
+    };
     const cancel = afterPaint(() => {
       import('./wall-scene').then(({ createScene }) => {
         if (gone) return;
@@ -195,7 +234,8 @@ export function HiveScene({
             if (to) director.current?.travel(to, cell);
           },
           onWake: wake,
-          onFail: lose
+          onFail: lose,
+          onSlow: melt
         });
         if (scene) director.current?.setScene(scene);
         else lose();
@@ -241,7 +281,7 @@ export function HiveScene({
         <div ref={stage} className="hive-stage">
           <img
             className="hive-poster"
-            src={still ? `/home/poster.${language}.webp` : '/home/poster-soft.jpg'}
+            src={still ? stillPicture(language) : '/home/poster-soft.jpg'}
             alt=""
             draggable={false}
           />
@@ -265,6 +305,12 @@ export function HiveScene({
             {children}
           </div>
           {!still && opened}
+          <HiveList
+            caps={caps}
+            language={language}
+            sections={sections}
+            onOpen={to => director.current?.travel(to)}
+          />
         </div>
       </section>
       {still && opened}

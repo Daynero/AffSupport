@@ -16,6 +16,12 @@ const REACHABLE = 0.6;
 const POSTER_LEAVES_MS = 1500;
 const TRAVEL_MS = 950;
 const LONGEST_STEP = 0.05;
+/** With no word from the person for this long, the wall is drawn at half the pace. */
+const IDLE_AFTER_MS = 10_000;
+/** Just under two frames of a usual screen: 30 pictures a second, enough for so slow a drift. */
+const IDLE_FRAME_MS = 30;
+/** What tells that somebody is here. A scroll has a listener of its own. */
+const SIGNS = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const;
 
 /** The corners of a cell of radius 1, as the wall draws them. */
 const HEXAGON = Array.from({ length: 6 }, (_, index) => {
@@ -59,8 +65,11 @@ export interface Director {
   arrived(): void;
   /** The words changed: they take another place. */
   measure(): void;
-  /** Opens the show a cell leads to, out of that cell. */
-  travel(to: ShowId, cell: Cell): void;
+  /**
+   * Opens the show a cell leads to, out of that cell. Without one it was asked for by its name:
+   * it opens out of the middle, and the next Tab goes on from it.
+   */
+  travel(to: ShowId, cell?: Cell): void;
   destroy(): void;
 }
 
@@ -90,15 +99,23 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
   /** Where a person was going while the code of the shows was still on its way. */
   let going: ShowId | null = null;
   let goingFrom = 0;
+  let byName = false;
   let seen = true;
   let lit = false;
   let frame = 0;
   let last = 0;
+  /** When the person last did anything, and whether a frame was held back since the last one. */
+  let active = 0;
+  let held = false;
   let posterTimer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
 
   const wake = () => {
     if (!frame && !gone && !document.hidden) frame = requestAnimationFrame(loop);
+  };
+
+  const sign = () => {
+    active = performance.now();
   };
 
   const measureSelf = () => {
@@ -132,6 +149,7 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
   };
 
   const scroll = () => {
+    sign();
     const passed = (window.scrollY - heroTop) / screen;
     const past = clamp(passed / TURN);
     approach = still ? 0 : past;
@@ -174,11 +192,16 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
   const loop = (now: number) => {
     frame = 0;
     const raw = now - last;
+    const drawn = !!scene && seen && open < 1;
+    if (drawn && lit && raw < IDLE_FRAME_MS && now - active > IDLE_AFTER_MS) {
+      held = true;
+      return wake();
+    }
     const dt = Math.min(LONGEST_STEP, raw / 1000 || 0.016);
     last = now;
     if (tools() !== known) tellShows();
-    const drawn = !!scene && seen && open < 1;
-    if (drawn) scene?.draw(now / 1000, dt, raw, approach, open);
+    if (drawn) scene?.draw(now / 1000, dt, held ? null : raw, approach, open);
+    held = false;
     // Drawing may have found the wall dead; the page then takes this director away.
     if (gone) return;
     if (open > 0 && open < 1) tools()?.setOpen(open, scene?.cell);
@@ -205,6 +228,7 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
     if (isTool(to)) {
       tools()?.pick(to, true);
       scrollToTools();
+      if (byName) toolsAnchor.focus({ preventScroll: true });
       return tools() !== null;
     }
     const block = space();
@@ -214,11 +238,13 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
       behavior: 'instant'
     });
     block?.seek(to, 0);
+    if (byName) (article ?? spaceBlock).focus({ preventScroll: true });
     return block !== null;
   };
 
   /** The cell grows over the whole screen, and the page under it is already where it leads. */
-  const travel = (to: ShowId, cell: Cell) => {
+  const travel = (to: ShowId, from?: Cell) => {
+    byName = !from;
     options.onNeed(isTool(to) ? 'tools' : 'space');
     const jump = () => {
       going = goTo(to) ? null : to;
@@ -227,6 +253,7 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
     };
     if (calm || !document.startViewTransition) return jump();
     const box = stage.getBoundingClientRect();
+    const cell = from ?? { x: box.width / 2, y: box.height / 2, rp: 100 };
     const x = box.left + cell.x;
     const y = box.top + cell.y;
     const whole = Math.hypot(window.innerWidth, window.innerHeight) * 1.25;
@@ -265,7 +292,8 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
     scroll();
   };
   const front = () => {
-    last = performance.now();
+    sign();
+    last = active;
     wake();
   };
   const watcher =
@@ -278,6 +306,7 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
   watcher?.observe(stage);
   window.addEventListener('scroll', scroll, { passive: true });
   window.addEventListener('resize', resize);
+  for (const name of SIGNS) window.addEventListener(name, sign, { passive: true });
   document.addEventListener('visibilitychange', front);
   last = performance.now();
   measureSelf();
@@ -319,6 +348,7 @@ export function createDirector(parts: DirectorParts, options: DirectorOptions): 
       watcher?.disconnect();
       window.removeEventListener('scroll', scroll);
       window.removeEventListener('resize', resize);
+      for (const name of SIGNS) window.removeEventListener(name, sign);
       document.removeEventListener('visibilitychange', front);
       hideWall();
       scene?.dispose();

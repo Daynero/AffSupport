@@ -68,7 +68,9 @@ export function createStage(section: HTMLElement, options: StageOptions): Stage 
   let open = standing ? 1 : (start?.open ?? 0);
   let from: Cell | null = null;
   let auto = true;
+  /** The pointer rests on the panel, or the keyboard is inside: the tabs do not walk on. */
   let over = false;
+  let inside = false;
   let seen = false;
   /** The panel's centre inside the section; forgotten when anything on the page moves. */
   let middle: readonly [number, number] | null = null;
@@ -139,10 +141,12 @@ export function createStage(section: HTMLElement, options: StageOptions): Stage 
     setShown(shown, reachable) {
       put(section, 'visibility', shown ? 'visible' : 'hidden');
       if (section.inert !== !reachable) section.inert = !reachable;
+      // What becomes inert loses the focus without a word.
+      if (!reachable) inside = false;
     },
     frame(seconds) {
       if (!stage.busy) return;
-      if (now().step(seconds) && auto && !over && panels.length > 1)
+      if (now().step(seconds) && auto && !over && !inside && panels.length > 1)
         stage.pick(panels[(current + 1) % panels.length]!.id as ToolShowId);
       now().draw();
       marks.forEach((mark, index) => fill(mark, index === current && auto ? now().t : 0));
@@ -166,6 +170,9 @@ export function createStage(section: HTMLElement, options: StageOptions): Stage 
       sizes?.disconnect();
       holder.removeEventListener('pointerenter', enter);
       holder.removeEventListener('pointerleave', leave);
+      holder.removeEventListener('pointerdown', touch);
+      section.removeEventListener('focusin', focusIn);
+      section.removeEventListener('focusout', focusOut);
       document.removeEventListener('visibilitychange', wake);
       for (const panel of panels) panel.destroy();
     }
@@ -177,8 +184,21 @@ export function createStage(section: HTMLElement, options: StageOptions): Stage 
   const leave = () => {
     over = false;
   };
+  // A finger never says that it has left, so its first touch ends the walk like a picked tab.
+  const touch = (event: PointerEvent) => {
+    if (event.pointerType === 'touch') auto = false;
+  };
+  const focusIn = () => {
+    inside = true;
+  };
+  const focusOut = (event: FocusEvent) => {
+    inside = section.contains(event.relatedTarget as Node | null);
+  };
   holder.addEventListener('pointerenter', enter);
   holder.addEventListener('pointerleave', leave);
+  holder.addEventListener('pointerdown', touch);
+  section.addEventListener('focusin', focusIn);
+  section.addEventListener('focusout', focusOut);
   // A hidden tab draws no frames; back in front, the story goes on.
   const wake = () => {
     if (stage.busy) onWake();

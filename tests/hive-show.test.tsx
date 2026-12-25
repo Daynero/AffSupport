@@ -288,6 +288,33 @@ describe('the tools at work', () => {
     expect(stage.tool).toBe('compress');
   });
 
+  it('waits while the keyboard is inside', () => {
+    const { container, stage } = showStage();
+    see(container.querySelector('section')!, '');
+    act(() => tabs()[0]!.focus());
+    act(() => stage.frame(STORIES.compress.seconds));
+    expect(stage.tool).toBe('compress');
+    act(() => tabs()[0]!.blur());
+    act(() => stage.frame(STORIES.compress.seconds));
+    expect(stage.tool).toBe('cover');
+  });
+
+  it('stays with the show a finger has touched', () => {
+    const { container, stage } = showStage();
+    see(container.querySelector('section')!, '');
+    const panel = panelOf(container, 'compress');
+    const touch = (type: string) => {
+      const event = new Event(type, { bubbles: type === 'pointerdown' });
+      Object.defineProperty(event, 'pointerType', { value: 'touch' });
+      (type === 'pointerdown' ? panel : container.querySelector('.hs-panels')!).dispatchEvent(
+        event
+      );
+    };
+    for (const type of ['pointerenter', 'pointerdown', 'pointerleave']) touch(type);
+    act(() => stage.frame(STORIES.compress.seconds));
+    expect(stage.tool).toBe('compress');
+  });
+
   it('keeps still off screen and while the panel is still a cell', () => {
     const { container, stage } = showStage({ pinned: true });
     const section = container.querySelector('section')!;

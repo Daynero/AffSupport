@@ -20,7 +20,7 @@ describe('the sharpness of the wall', () => {
     const steps: number[] = [];
     let dpr = 2;
     for (let index = 0; index < frames; index += 1) {
-      if (sharpness.counting) sharpness.busy(own);
+      sharpness.busy(own);
       const next = sharpness.frame(length, dpr);
       if (next !== null) steps.push((dpr = next));
     }
@@ -37,6 +37,73 @@ describe('the sharpness of the wall', () => {
 
   it('is left alone on a smooth machine', () => {
     expect(run(16.7, 14)).toEqual([]);
+  });
+});
+
+describe('a machine that cannot carry the wall', () => {
+  /**
+   * Gives frames until the wall is found hopeless or `seconds` are over. `length` may depend on
+   * the sharpness, as it does where the graphics card is what is late.
+   */
+  const watch = (
+    length: number | ((dpr: number, index: number) => number),
+    { own = 5, seconds = 30, loading = false, dpr = 2 } = {}
+  ) => {
+    const sharpness = createSharpness(2, () => 1);
+    const steps: number[] = [];
+    let time = 0;
+    for (let index = 0; time < seconds * 1000 && !sharpness.hopeless; index += 1) {
+      const frame = typeof length === 'number' ? length : length(dpr, index);
+      time += frame;
+      sharpness.busy(own);
+      const next = sharpness.frame(frame, dpr, loading);
+      if (next !== null) steps.push((dpr = next));
+    }
+    return { hopeless: sharpness.hopeless, seconds: time / 1000, steps };
+  };
+
+  it.each([45, 60, 100, 250, 400])('is known within three seconds at %i ms a frame', length => {
+    const { hopeless, seconds, steps } = watch(length);
+    expect(hopeless).toBe(true);
+    expect(seconds).toBeGreaterThan(2);
+    expect(seconds).toBeLessThanOrEqual(3.3);
+    // The least sharpness was tried first, and at once.
+    expect(steps).toEqual([1]);
+  });
+
+  it('is known when the processor is what is late, without a useless step', () => {
+    const { hopeless, seconds, steps } = watch(70, { own: 65 });
+    expect(hopeless).toBe(true);
+    expect(seconds).toBeLessThanOrEqual(3);
+    expect(steps).toEqual([]);
+  });
+
+  it('keeps the wall where the least sharpness is enough', () => {
+    const { hopeless, steps } = watch(dpr => (dpr > 1.2 ? 60 : 16.7), { seconds: 4 });
+    expect(hopeless).toBe(false);
+    expect(steps[0]).toBe(1);
+  });
+
+  it('is not a sleeping tab, a computer that wakes for a moment, or a hitch', () => {
+    expect(watch((_, index) => (index === 200 ? 600_000 : 16.7), { seconds: 640 }).hopeless).toBe(
+      false
+    );
+    expect(
+      watch((_, index) => (index === 200 || index === 201 ? 600_000 : 16.7), { seconds: 1240 })
+        .hopeless
+    ).toBe(false);
+    expect(watch((_, index) => (index % 60 ? 16.7 : 200)).hopeless).toBe(false);
+  });
+
+  it('is not a screen or a battery saver that gives thirty frames a second', () => {
+    expect(watch(33.4).hopeless).toBe(false);
+  });
+
+  it('is given longer while the pictures are still coming', () => {
+    const { hopeless, seconds } = watch(100, { loading: true });
+    expect(hopeless).toBe(true);
+    expect(seconds).toBeGreaterThan(5);
+    expect(seconds).toBeLessThan(7);
   });
 });
 

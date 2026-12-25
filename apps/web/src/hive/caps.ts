@@ -81,7 +81,7 @@ export const HIVE_CAPS: readonly HiveCap[] = [
   cap(true, 'subs', 'Файли субтитрів', 'Subtitle files', [0.5, 0.6, 1]),
   cap(true, 'landopt', 'Оптимізатор лендінгів', 'Landing optimizer', [0.4, 0.95, 0.7]),
   cap(true, 'landview', 'Перегляд лендінгів', 'Landing preview', [1, 0.75, 0.3]),
-  cap(true, 'finder', 'Меню у Finder', 'Finder menu', [1, 0.55, 0.3]),
+  cap(true, 'finder', 'Меню у Finder (Mac)', 'Finder menu (Mac)', [1, 0.55, 0.3]),
   cap(true, 'widget', 'Віджет прогресу', 'Progress widget', [0.45, 0.65, 1]),
   cap(true, 'strip', 'Чисті метадані', 'Clean metadata', [1, 0.6, 0.35]),
   cap(true, 'queue', 'Файли пачкою', 'Batch queue', [0.65, 0.5, 1]),

@@ -26,6 +26,8 @@ export interface SceneOptions {
   onTravel: (cap: HiveCapId, cell: Cell) => void;
   onWake: () => void;
   onFail: (error: Error) => void;
+  /** The machine cannot carry the wall. Said once; the wall goes on until it is taken away. */
+  onSlow: () => void;
 }
 
 export interface WallScene {
@@ -34,10 +36,11 @@ export interface WallScene {
   /** The cell that opens into a show, as it stood in the last frame. */
   readonly cell: Cell | null;
   /**
-   * Draws a frame. `raw` is its real length in milliseconds; `approach` turns the wall to face
+   * Draws a frame. `raw` is its real length in milliseconds, or null when the frame was held back
+   * on purpose and says nothing about the machine; `approach` turns the wall to face
    * the reader and `open` brings the chosen cell close, both 0…1.
    */
-  draw(seconds: number, dt: number, raw: number, approach: number, open: number): void;
+  draw(seconds: number, dt: number, raw: number | null, approach: number, open: number): void;
   /** Reads the sizes again. */
   measure(): void;
   filter(kind: WallFilter): void;
@@ -71,6 +74,7 @@ export function createScene(options: SceneOptions): WallScene | null {
   let dragging: number | null = null;
   let dragged = 0;
   let nextDpr: number | null = null;
+  let slow = false;
 
   /** 0 — the cell is under the page's words, 1 — it is clear of them. */
   const mask = (cell: WallCell) => {
@@ -283,7 +287,7 @@ export function createScene(options: SceneOptions): WallScene | null {
         wall.resize(true);
         nextDpr = null;
       }
-      if (sharpness.counting) {
+      if (raw !== null) {
         frameFrom = performance.now();
         afterFrame.port2.postMessage(0);
       }
@@ -301,7 +305,12 @@ export function createScene(options: SceneOptions): WallScene | null {
         const now = wall.cells.find(cell => cell.key === key);
         if (now) chosen.cell = placeOf(now);
       }
-      nextDpr = sharpness.frame(raw, wall.dpr);
+      if (raw === null) return;
+      nextDpr = sharpness.frame(raw, wall.dpr, wall.pending > 0);
+      if (sharpness.hopeless && !slow) {
+        slow = true;
+        options.onSlow();
+      }
     },
     measure,
     filter(kind) {
