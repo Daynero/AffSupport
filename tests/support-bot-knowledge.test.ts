@@ -25,6 +25,12 @@ describe('what the support bot knows', () => {
     }
   });
 
+  // The person reads an entry as it is written, so a `{time}` of the interface would stay a `{time}`.
+  it.each(KNOWLEDGE.map(entry => [entry.id, entry] as const))(
+    '%s leaves no placeholder in what the person reads',
+    (_id, entry) => expect(`${entry.uk} ${entry.en}`).not.toMatch(/[{}]/u)
+  );
+
   it.each(KNOWLEDGE.map(entry => [entry.id, entry] as const))(
     '%s quotes the interface word for word',
     (_id, entry) => {

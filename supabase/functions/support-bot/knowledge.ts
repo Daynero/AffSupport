@@ -153,8 +153,8 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
   {
     id: 'compress-time',
     asks: ['Скільки часу триває стискання?', 'Чи видно прогрес стискання?'],
-    uk: 'Прогрес видно: відсотки й «Триває {time}». Скільки це займе, залежить від відео й комп’ютера.',
-    en: 'You see the progress: percent and “Running {time}”. How long it takes depends on the video and the computer.',
+    uk: 'Прогрес видно: відсотки й «Триває» з часом, що минув. Скільки це займе, залежить від відео й комп’ютера.',
+    en: 'You see the progress: percent and “Running” with the time elapsed. How long it takes depends on the video and the computer.',
     keys: ['ongoingTimer']
   },
   {
