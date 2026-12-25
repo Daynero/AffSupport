@@ -2898,10 +2898,15 @@ private func vanishTests() {
     try same(try desk.folder.mirror.apply(epoch: epoch, prev: seq - 1, seq: seq, items: news), .gap)
     try check(
       try await desk.folder.changes(since: since, words)?.gone.contains("f1") != true, "the system would take it away")
+    // Meanwhile the search goes on.
+    desk.live["f1"] = try desk.lies("f1", "f1", in: "folder/d")
+    desk.clock.sleep(60)
+    _ = try await desk.folder.changes(since: since, words)
+    try same(try desk.folder.outbox.stay(of: "f1")?.stay, .kept, "nobody has looked for it")
     desk.space.change("d", ["state": "active"])
     desk.space.lose = { _, _ in nil }
     try same(try await desk.folder.changes(since: since, words)?.gone.contains("f1"), false)
-    try same(try await desk.edit("f1", name: "z", home: "d"), .trouble(.waits))
+    try same(try desk.folder.owed(), ["f1"])
   }
   test("what is not looked for any more is struck off at once") { _ in
     let desk = try await Desk(try Place(), files(2))
