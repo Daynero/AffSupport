@@ -669,12 +669,26 @@ describe('whose helper is invited', () => {
     );
   });
 
-  it('starts from the buyer a helper works for, and another can be chosen', async () => {
+  it('offers a helper only the buyer they work for', async () => {
     await invite(KATIA);
     const select = await field('Whose helper');
     expect(select.textContent).toContain('Zheka');
     fireEvent.click(select);
-    fireEvent.click(await screen.findByRole('option', { name: 'Maksym' }));
+    expect((await screen.findAllByRole('option')).map(item => item.textContent)).toEqual(['Zheka']);
+    fireEvent.click(screen.getByRole('option', { name: 'Zheka' }));
+    send();
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ helperOf: ZHEKA }))
+    );
+  });
+
+  it('lets who runs the pool choose any buyer', async () => {
+    server.as = 'pool';
+    await invite(OLENA);
+    fireEvent.click(await field('Whose helper'));
+    const names = (await screen.findAllByRole('option')).map(item => item.textContent);
+    expect(names.length).toBeGreaterThan(2);
+    fireEvent.click(screen.getByRole('option', { name: 'Максим' }));
     send();
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ helperOf: MAKSYM }))
@@ -682,16 +696,13 @@ describe('whose helper is invited', () => {
   });
 
   it('while a buyer’s seat is free invites a buyer unless a helper is chosen', async () => {
-    await invite(ROMA, seats(5));
+    await invite(ZHEKA, seats(5));
     const select = await field('Place');
     expect(select.textContent).toContain('Buyer');
     fireEvent.click(select);
     expect((await screen.findAllByRole('option')).map(item => item.textContent)).toEqual([
       'Buyer',
-      'Helper · Roma',
-      'Helper · Olena',
-      'Helper · Zheka',
-      'Helper · Maksym'
+      'Helper · Zheka'
     ]);
     fireEvent.click(screen.getByRole('option', { name: 'Buyer' }));
     send();
@@ -709,7 +720,7 @@ describe('whose helper is invited', () => {
     expect(alert.textContent).toBe('Олена: no helper’s place left, and none in the pool.');
   });
 
-  it('lets a buyer ask for a place right in the refusal, for their own helper only', async () => {
+  it('lets a buyer ask for a place right in the refusal', async () => {
     server.share = calmShare({ seats: 1 });
     await invite(ZHEKA);
     await field('Whose helper');
@@ -719,9 +730,16 @@ describe('whose helper is invited', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Ask for a place' }));
     await waitFor(() => expect(ask).toHaveBeenCalledWith(POOL_SPACE, 'seats', 1));
     expect(await within(alert).findByText('Asked for a place')).toBeTruthy();
-    fireEvent.click(await field('Whose helper'));
-    fireEvent.click(await screen.findByRole('option', { name: 'Maksym' }));
-    await waitFor(() => expect(alert.querySelector('.share-ask')).toBeNull());
+  });
+
+  it('offers no place to ask for to a helper: it is their buyer’s to ask', async () => {
+    server.share = calmShare({ seats: 1 });
+    await invite(KATIA);
+    await field('Whose helper');
+    create.mockRejectedValue(new TeamApiError('HELPER_SEATS_FULL', false));
+    send();
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('.share-ask')).toBeNull();
   });
 
   it('without a pool the form is the one it was', async () => {

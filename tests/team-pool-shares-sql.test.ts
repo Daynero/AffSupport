@@ -174,6 +174,32 @@ describe('an upload', () => {
   });
 });
 
+it('an overwrite on its way has taken those bytes: a second one of the same file counts in full', async () => {
+  const t = await p.team(2);
+  const buyer = await p.member(t, 'buyer');
+  const content = p.hex();
+  const mine = await p.store(t, buyer, 20, content);
+  const key = async () => {
+    const operation = await p.one<string>(
+      `insert into public.team_operations (team_id, actor_id, kind, state, source_material_id, idempotency_key, request_nonce)
+       values ($1, $2, 'process', 'running', $3, $4, $4) returning id::text as r`,
+      [t.id, buyer, mine, p.hex()]
+    );
+    await db.root(
+      `insert into private.team_operation_intents (operation_id, team_id, expected_name, version_of_material_id, expected_source_version)
+       values ($1, $2, 'Clip.mp4', $3, $4)`,
+      [operation, t.id, mine, content]
+    );
+    return { ingress: 'agent_output', idempotencyKey: `process_output_${operation}` };
+  };
+  const [first, second] = [await key(), await key()];
+  expect((await p.admit(t, buyer, 25, p.hex(), first)).kind).toBe('session');
+  expect(await p.admit(t, buyer, 12, p.hex(), second)).toMatchObject({
+    kind: 'quota',
+    share: true
+  });
+});
+
 describe('whose it is', () => {
   /** What the worker writes when a copy stands on its public address. */
   const publish = (copy: string) =>
@@ -200,6 +226,30 @@ describe('whose it is', () => {
     await p.empty(t, first);
     const now = await p.shares(t);
     expect([now[t.owner]!.used, now[buyer]!.used]).toEqual([0, 10]);
+    await adds(t);
+  });
+
+  it('a file that becomes somebody else’s takes its gigabytes along', async () => {
+    const t = await p.team(2);
+    const buyer = await p.member(t, 'buyer');
+    await p.give(t, { [t.owner]: 30, [buyer]: 30 });
+    const content = p.hex();
+    const first = await p.store(t, t.owner, 10, content);
+    await p.store(t, buyer, 30);
+    const folder = await p.one<string>(
+      `insert into public.team_materials (team_id, parent_folder_id, name, kind, placement_state)
+       values ($1, $2, 'Theirs', 'folder', 'ready') returning id as r`,
+      [t.id, t.root]
+    );
+    expect((await p.admit(t, buyer, 10, content, { parentMaterialId: folder })).kind).toBe(
+      'exists'
+    );
+    await p.trash(t, first);
+    await p.empty(t, first);
+    expect(await p.shares(t)).toMatchObject({
+      [t.owner]: { used: 0, gb: 20 },
+      [buyer]: { used: 40, gb: 40 }
+    });
     await adds(t);
   });
 
@@ -383,6 +433,40 @@ describe('people come and go', () => {
     const back = (await p.shares(t))[buyer]!;
     expect(back.used).toBe(20);
     expect(back.gb).toBeGreaterThanOrEqual(20);
+  });
+
+  it.each([
+    ['by hand', [31, 31, 30]],
+    ['evenly', [30, 30, 30]]
+  ])(
+    'a helper who leaves takes their files out of the share of their buyer alone, divided %s',
+    async (how, given) => {
+      const t = await p.team(3, 1);
+      const second = await p.member(t, 'buyer');
+      const third = await p.member(t, 'buyer');
+      const helper = await p.member(t, 'helper', second);
+      if (how === 'by hand') await p.give(t, { [t.owner]: 31, [second]: 31, [third]: 30 });
+      const gb = async () => {
+        const now = await p.shares(t);
+        return [t.owner, second, third].map(who => now[who]!.gb);
+      };
+      expect(await gb()).toEqual(given);
+      await p.store(t, helper, 20);
+      await p.leave(t, helper);
+      expect(await gb()).toEqual([given[0], given[1]! - 20, given[2]]);
+      await adds(t);
+    }
+  );
+
+  it('a helper whose buyer left brings the owner the gigabytes of their files', async () => {
+    const t = await p.team(3, 1);
+    const buyer = await p.member(t, 'buyer');
+    const helper = await p.member(t, 'helper', buyer);
+    await p.give(t, { [t.owner]: 30, [buyer]: 40 });
+    await p.store(t, t.owner, 30);
+    await p.store(t, helper, 7);
+    await p.leave(t, buyer);
+    expect((await p.shares(t))[t.owner]).toMatchObject({ used: 37, gb: 37 });
   });
 
   it('a helper whose buyer left is the owner’s', async () => {

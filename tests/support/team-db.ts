@@ -260,14 +260,17 @@ export async function applyMigrationsAfter(
   harness: TeamTestDb,
   afterMigration: string,
   /** Exclusive upper bound, to replay one feature's range without the ones after it. */
-  beforeMigration?: string
+  beforeMigration?: string,
+  /** Only these, when two features may land in either order. */
+  only: (file: string) => boolean = () => true
 ): Promise<{ file: string; ms: number }[]> {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter(
       name =>
         name.endsWith('.sql') &&
         name > afterMigration &&
-        (beforeMigration === undefined || name < beforeMigration)
+        (beforeMigration === undefined || name < beforeMigration) &&
+        only(name)
     )
     .sort();
   const applied: { file: string; ms: number }[] = [];

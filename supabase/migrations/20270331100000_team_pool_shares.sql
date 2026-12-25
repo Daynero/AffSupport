@@ -953,8 +953,12 @@ select pg_temp.edit('public.service_reserve_space_creative_image(uuid,uuid,uuid,
 select pg_temp.edit('public.service_admit_space_upload(uuid,jsonb)'::regprocedure,
   '  v_capacity bigint;' || chr(10) || '  v_free bigint;' || chr(10),
   '  v_payer uuid;' || chr(10) || '  v_refused jsonb;' || chr(10),
-  $a$  if found and not private.space_object_revive(v_object.id) then$a$,
-  $b$  -- team_pool (20270331100000): content whose last file is gone waits for its deletion and counts for
+  $a$ and content_id = v_content and kind = 'original' and state <> 'purged'
+   for update;
+$a$,
+  $b$ and content_id = v_content and kind = 'original' and state <> 'purged'
+   for update;
+  -- team_pool (20270331100000): content whose last file is gone waits for its deletion and counts for
   -- nobody; used again, its bytes are new ones. Asked before it is woken. (An assignment leaves FOUND.)
   v_payer := private.space_upload_payer(v_team, p_actor, v_ingress, v_key);
   if found and v_object.byte_size = v_bytes and v_object.usage_category is null
@@ -964,7 +968,7 @@ select pg_temp.edit('public.service_admit_space_upload(uuid,jsonb)'::regprocedur
       return v_refused;
     end if;
   end if;
-  if found and not private.space_object_revive(v_object.id) then$b$,
+$b$,
   $a$  v_capacity := private.space_capacity_bytes(v_team);
   -- An overwrite gives the original's bytes back when it commits: a full space can still be made
   -- smaller.
@@ -1004,8 +1008,10 @@ declare
     'public.service_space_folder_upload(text,text,text,uuid,text,bigint,text,text,timestamp,jsonb,uuid,text,boolean)');
   body text;
   pairs constant text[] := array[
-    $a$    if not private.space_object_revive(o.id) then return jsonb_build_object('kind', 'busy'); end if;$a$,
-    $b$    -- team_pool (20270331100000): content that counts for nobody is new to the share it comes to.
+    $a$    if o.byte_size <> p_bytes then return private.space_folder_refused('BAD_UPLOAD'); end if;
+$a$,
+    $b$    if o.byte_size <> p_bytes then return private.space_folder_refused('BAD_UPLOAD'); end if;
+    -- team_pool (20270331100000): content that counts for nobody is new to the share it comes to.
     if o.usage_category is null then
       declare
         v_refused constant jsonb := private.space_upload_refusal(m.team_id, m.user_id, p_bytes,
@@ -1017,7 +1023,23 @@ declare
         end if;
       end;
     end if;
-    if not private.space_object_revive(o.id) then return jsonb_build_object('kind', 'busy'); end if;$b$,
+$b$,
+    $a$    return private.space_folder_land(m, w, spot, o.id, p_file);$a$,
+    $b$    -- team_pool (20270331100000): no byte moves, and it is an upload of this person all the same: that is
+    -- how it is known who pays. `space_folder_land` closes it, as one that has just come.
+    with room as (
+      insert into public.space_storage_reservations (team_id, operation_id, bytes, purpose, expires_at, created_by, charged_to)
+      values (m.team_id, w.id, 0, 'upload', now(), m.user_id, m.user_id)
+      returning id
+    )
+    insert into public.space_uploads (
+      id, team_id, reservation_id, declared_content_id, declared_bytes, part_bytes, part_count, name,
+      content_type, parent_material_id, staging_key, ingress, actor_id, idempotency_key, expires_at)
+    select w.id, m.team_id, room.id, p_content_v, p_bytes, v_part,
+      greatest(1, pg_catalog.ceil(p_bytes::numeric / v_part)::integer), w.name, p_content_type, spot.parent,
+      't/' || m.team_id::text || '/u/' || w.id::text, 'folder', m.user_id, 'folder:' || w.id::text, now()
+      from room;
+    return private.space_folder_land(m, w, spot, o.id, p_file);$b$,
     $a$  insert into private.space_folder_uploads values (w.*);$a$,
     $b$  -- team_pool (20270331100000): the space has room; the share of this person may not.
   declare

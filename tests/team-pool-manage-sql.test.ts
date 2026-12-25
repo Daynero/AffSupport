@@ -421,6 +421,20 @@ describe('seats', () => {
     expect(of(moved, t.owner)).toMatchObject({ seatsTaken: 1, seats: 1 });
   });
 
+  it('nobody invites a helper into the share of another buyer, not even an admin', async () => {
+    const t = await p.team(3, 2);
+    const b = await p.member(t, 'buyer');
+    const c = await p.member(t, 'buyer');
+    await db.root(
+      `update public.team_members set base_role = 'admin' where team_id = $1 and user_id = $2`,
+      [t.id, b]
+    );
+    const start = await read(t, t.owner);
+    await move(t, t.owner, b, 1, of(start, b).seats, 'seats');
+    await expect(invite(t, b, c)).rejects.toThrow('PERMISSION_DENIED');
+    expect(await invite(t, b, b)).toBeTruthy();
+  });
+
   it('whoever accepts is the helper of the buyer the invitation named', async () => {
     const who = await p.person();
     const place = of(await read(t, t.owner), t.owner).invited[0]!.id;
@@ -482,6 +496,38 @@ describe('seats', () => {
     const view = whole(await read(t, t.owner));
     expect(of(view, t.owner).helpers.map(one => one.id)).toContain(who);
     expect(view.freeSeats).toBe(0);
+  });
+});
+
+describe('a smaller plan', () => {
+  it('presses the shares while it lasts: moving one leaves what the others were given', async () => {
+    const t = await p.team(2, 10);
+    const b = await p.member(t, 'buyer');
+    const plan = (extra: number, helpers: number) =>
+      db.root(
+        `update public.space_tariffs set extra_storage_gb = $2, extra_seats = extra_seats - helper_seats + $3, helper_seats = $3
+          where team_id = $1`,
+        [t.id, extra, helpers]
+      );
+    const seen = async () => {
+      const view = await read(t, t.owner);
+      return [t.owner, b].flatMap(who => [of(view, who).gb, of(view, who).seats]);
+    };
+    await plan(40, 10);
+    const start = await read(t, t.owner);
+    expect(start.paidGb).toBe(120);
+    await move(t, t.owner, b, 40, of(start, b).gb);
+    await move(t, t.owner, t.owner, 80, of(start, t.owner).gb);
+    await move(t, t.owner, b, 2, of(start, b).seats, 'seats');
+    await move(t, t.owner, t.owner, 8, of(start, t.owner).seats, 'seats');
+    expect(await seen()).toEqual([80, 8, 40, 2]);
+    await plan(20, 5);
+    expect(await seen()).toEqual([60, 4, 30, 1]);
+    await move(t, t.owner, t.owner, 50, 60);
+    await move(t, t.owner, t.owner, 1, 4, 'seats');
+    expect(await seen()).toEqual([50, 1, 30, 1]);
+    await plan(40, 10);
+    expect(await seen()).toEqual([50, 1, 40, 2]);
   });
 });
 

@@ -108,6 +108,21 @@ begin
       end;
     end if;
 $a$, '',
+      $a$    -- team_pool (20270331100000): no byte moves, and it is an upload of this person all the same: that is
+    -- how it is known who pays. `space_folder_land` closes it, as one that has just come.
+    with room as (
+      insert into public.space_storage_reservations (team_id, operation_id, bytes, purpose, expires_at, created_by, charged_to)
+      values (m.team_id, w.id, 0, 'upload', now(), m.user_id, m.user_id)
+      returning id
+    )
+    insert into public.space_uploads (
+      id, team_id, reservation_id, declared_content_id, declared_bytes, part_bytes, part_count, name,
+      content_type, parent_material_id, staging_key, ingress, actor_id, idempotency_key, expires_at)
+    select w.id, m.team_id, room.id, p_content_v, p_bytes, v_part,
+      greatest(1, pg_catalog.ceil(p_bytes::numeric / v_part)::integer), w.name, p_content_type, spot.parent,
+      't/' || m.team_id::text || '/u/' || w.id::text, 'folder', m.user_id, 'folder:' || w.id::text, now()
+      from room;
+$a$, '',
       $a$  -- team_pool (20270331100000): the space has room; the share of this person may not.
   declare
     v_refused constant jsonb := private.space_upload_refusal(m.team_id, m.user_id, p_bytes,
