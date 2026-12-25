@@ -310,12 +310,17 @@ final class SpaceFolder {
   }
   /// From one folder in the trash of this Mac to another: that brings nothing back, and in the space it lies where it
   /// lay. nil: it is out of there, or Soty has erased it and nobody can say so for a whole second: rather than wait for a
-  /// busy system for ever it goes there anew.
+  /// busy system for ever it goes there anew. What was out of the trash for a while is thrown away once more: the space
+  /// may have it back already.
   private func staysInTrash(_ edit: Edit) async throws -> Reply? {
-    guard edit.file == nil, let parent = edit.parent, try isInTrash(edit.id), try isInTrash(parent) else { return nil }
+    // So does all that lives in the space, however often the system asks: it goes, or it has to come back from there.
+    let isAgain = try outbox.taken(edit.id) != nil || mirror.isLive(edit.id)
+    guard edit.file == nil, let parent = edit.parent, try isAgain || isInTrash(edit.id), try isInTrash(parent)
+    else { return nil }
     let place = try await place(of: parent)
     if try place == nil && mirror.item(edit.id) != nil { throw Trouble.waits }
     if place == nil || Self.isOutside(place) { return nil }
+    if isAgain { return try await bin(edit) }
     guard let row = try shown(edit.id) else { throw Trouble.waits }
     return .item(row, fetch: false)
   }
@@ -636,7 +641,7 @@ final class SpaceFolder {
         try self.outbox.unbin(id)
       }
       // It lies in the trash once more, and no longer where it was taken.
-      try self.outbox.leave(taken: id)
+      if fromTrash || how == .erase { try self.outbox.leave(taken: id) }
       if fromTrash {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
         try self.forget(copy: id)
@@ -652,7 +657,10 @@ final class SpaceFolder {
         try await self.journal.catchUp()
         try self.outbox.close(restoring.key)
       }
-      if let new = try await self.successor(of: id) {
+      let new = try await self.successor(of: id)
+      // Not before the space has said what has become of it: asked once more, nobody would know that it was out of there.
+      try self.outbox.leave(taken: id)
+      if let new {
         // The person does not know yet that it has gone into the folder of somebody else, and that one stays. They see
         // it in the place of theirs, and may throw it away then.
         if try self.outbox.isGuest(new), let row = try self.mirror.item(new), try self.mirror.isLive(new) {

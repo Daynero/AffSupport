@@ -9682,8 +9682,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      try self.outbox.leave(taken: id)\n      if fromTrash {",
-        "replace": "      if fromTrash {"
+        "find": "      try self.outbox.leave(taken: id)\n      if let new {\n",
+        "replace": "      if let new {\n"
       }
     ],
     "tests": ["the folder is held that a last copy was moved to, by itself or in its own folder"]
@@ -10655,8 +10655,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if let new = try await self.successor(of: id) {",
-        "replace": "if id.isEmpty, let new = try await self.successor(of: id) {"
+        "find": "      if let new {\n",
+        "replace": "      if id.isEmpty, let new {\n"
       }
     ],
     "tests": [
@@ -11342,8 +11342,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "guard edit.file == nil, let parent = edit.parent, try isInTrash(edit.id)",
-        "replace": "guard let parent = edit.parent, try isInTrash(edit.id)"
+        "find": "guard edit.file == nil, let parent = edit.parent, try isAgain || isInTrash(edit.id)",
+        "replace": "guard let parent = edit.parent, try isAgain || isInTrash(edit.id)"
       }
     ],
     "tests": ["from one folder in the trash to another nothing comes back"]
@@ -11714,5 +11714,49 @@
       }
     ],
     "tests": ["from one folder in the trash to another nothing comes back"]
+  },
+  {
+    "rule": "What was taken out of the trash and is laid back there stays there",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try isAgain || isInTrash(edit.id)",
+        "replace": "try isInTrash(edit.id)"
+      }
+    ],
+    "tests": ["what the person takes out of the trash and lays back into it does not come back"]
+  },
+  {
+    "rule": "What is laid back into the trash is thrown away once more",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    if isAgain { return try await bin(edit) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what the person takes out of the trash and lays back into it does not come back"]
+  },
+  {
+    "rule": "What lives in the space and is laid into a folder in the trash goes to the trash too",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": " != nil || mirror.isLive(edit.id)\n",
+        "replace": " != nil\n"
+      }
+    ],
+    "tests": ["what the person takes out of the trash and lays back into it does not come back"]
+  },
+  {
+    "rule": "Without a connection nobody forgets that a thing was out of the trash",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if fromTrash || how == .erase { try self.outbox.leave(taken: id) }\n",
+        "replace": "      try self.outbox.leave(taken: id)\n"
+      }
+    ],
+    "tests": ["what the person takes out of the trash and lays back into it does not come back"]
   }
 ]

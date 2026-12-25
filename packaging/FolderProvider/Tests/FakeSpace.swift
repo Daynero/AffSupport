@@ -30,6 +30,8 @@ final class FakeSpace: Transport {
   private(set) var mostAtOnce = 0
   private var atOnce = 0
   private var seq: Int
+  /// Of what this Mac has changed: the number that somebody else gave it last. Its own changes surprise nobody.
+  private var others: [String: Int] = [:]
   private var ops: [String: (body: Data, answer: Fields)] = [:]
   private var born = 0
 
@@ -85,6 +87,7 @@ final class FakeSpace: Transport {
   func change(_ id: String, _ edit: Fields) {
     locked {
       _ = write([id], edit)
+      others[id] = nil
       // Whoever has thrown it away last, it was not this Mac.
       if edit["state"] != nil { thrown[id] = nil }
     }
@@ -98,6 +101,7 @@ final class FakeSpace: Transport {
     locked {
       seq += 1
       rows[id] = gone(id, seq: seq)
+      others[id] = nil
     }
   }
   /// A day has gone by without a part.
@@ -322,7 +326,7 @@ final class FakeSpace: Transport {
       if !mayDelete {
         refused.append(["id": id, "error": "NO_DELETE", "item": id])
       } else if base != nil && base != row["contentV"] as? String
-        || inside.contains(where: { $0["seq"] as! Int > item["seen"] as! Int })
+        || inside.contains(where: { others[$0["id"] as! String] ?? $0["seq"] as! Int > item["seen"] as! Int })
       {
         refused.append(["id": id, "error": "CHANGED_SINCE", "item": row])
       } else {
@@ -392,6 +396,7 @@ final class FakeSpace: Transport {
   private func write(_ ids: [String], _ edit: Fields) -> [String] {
     for id in ids {
       seq += 1
+      others[id] = others[id] ?? rows[id]?["seq"] as? Int ?? 0
       rows[id, default: row(id)].merge(edit) { $1 }
       rows[id]!["seq"] = seq
     }
