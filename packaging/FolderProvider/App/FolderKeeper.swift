@@ -440,7 +440,7 @@ actor FolderKeeper {
     let asked = one.state.questions.map(\.files)
     let queue = Queue(waiting: try? one.core?.outbox.waiting(now: now), asked: asked)
     let isDue = now.timeIntervalSince(one.newAt) >= Self.looking || one.newOf != queue
-    if isDue, let core = one.core, let vanished = try? core.leaving(live[domain]?.places ?? [:]),
+    if isDue, let core = one.core, let vanished = try? core.leaving(live[domain]?.places ?? [:]).union(core.left()),
       let rows = try? core.board.state().problems, let new = try? await core.uploading(but: vanished, rows)
     {
       let known = Set(live[domain]?.unsent.map(\.id) ?? [])
@@ -1043,7 +1043,8 @@ actor FolderKeeper {
     }
     return .init(
       team: record.team, person: record.person, name: record.name, phase: record.phase, listed: one.listed?.files ?? 0,
-      total: one.listed?.files, connection: connection, since: ms(record.since),
+      total: one.listed?.files, connection: connection,
+      down: connection == "offline" && state.isDown == true, since: ms(record.since),
       unsent: troubled.count + max(others.count, waiting), problems: troubled.count,
       files: Array(files.prefix(FolderBoard.files)), storage: storage, power: !one.missing.isEmpty && mac.isSparing(),
       questions: state.questions.map {

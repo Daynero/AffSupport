@@ -19,7 +19,7 @@ import {
 import { prefersReducedMotion } from '../../lib/navigation';
 import type { EventAct, FolderEvent } from './events';
 import { EnableArt, FolderArt } from './FolderArt';
-import { canWait, headline, type Line, type View } from './model';
+import { canWait, headline, STOPPED, type Line, type View } from './model';
 import {
   SpaceFolderEvents,
   SpaceFolderProblems,
@@ -113,9 +113,9 @@ function said(line: Line, folder: SpaceFolder | null, words: FolderWords): [Reac
   const { t, files, gb, waiting } = words;
   switch (line.id) {
     case 'offline':
-      return [<StoppedIcon why="offline" />, waiting(t('teamSpaceFolderOffline'), line.files)];
+    case 'down':
     case 'plan':
-      return [<StoppedIcon why="plan" />, waiting(t('teamSpaceFolderPlan'), line.files)];
+      return [<StoppedIcon why={line.id} />, waiting(t(STOPPED[line.id]), line.files)];
     case 'sending':
       return [ring(line.fraction), t('teamSpaceFolderSending', { files: files(line.files) })];
     case 'leave':

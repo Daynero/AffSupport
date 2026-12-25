@@ -46,6 +46,8 @@ final class Board {
   struct State: Codable, Equatable {
     var version = Board.version
     var connection = Connection.good
+    /// Of `offline`: the server has answered, and only with an error. Absent when nothing answers.
+    var isDown: Bool?
     /// Of `removed`: the reason the server gave.
     var why: String?
     /// With its refusal the server has named another history of the space than that of the list here. Once said, it

@@ -11,11 +11,17 @@ import type { FolderKey } from './folder-copy';
 export const OFFLINE_IS_LONG_MS = 60 * 60 * 1000;
 
 /** What stands in the way of every file at once. */
-export type Stopped = 'offline' | 'plan';
+export type Stopped = 'offline' | 'down' | 'plan';
+export const STOPPED: Record<Stopped, FolderKey> = {
+  offline: 'teamSpaceFolderOffline',
+  down: 'teamSpaceFolderDown',
+  plan: 'teamSpaceFolderPlan'
+};
 
 export function stoppedBy(folder: SpaceFolder): Stopped | null {
   if (folder.connection === 'hold') return 'plan';
-  return folder.connection === 'offline' ? 'offline' : null;
+  if (folder.connection !== 'offline') return null;
+  return folder.down ? 'down' : 'offline';
 }
 
 /**
@@ -56,7 +62,7 @@ export type View =
   'off' | 'connecting' | 'enable' | 'listing' | 'on' | 'leave' | 'waiting' | 'leaving';
 
 export type Line =
-  | { id: 'offline' | 'plan'; files: number }
+  | { id: Stopped; files: number }
   | { id: 'sending'; files: number; fraction: number }
   | { id: 'leave' | 'refused'; files: number }
   | { id: 'loading'; fraction: number }

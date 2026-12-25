@@ -435,8 +435,12 @@ final class SpaceFolder {
         if date < .distantFuture { settled.again = min(settled.again ?? date, date) }
       }
       for var file in try self.outbox.unfinished() {
-        guard let look = await self.look(at: file.item, in: file.parent, named: file.name) else {
-          // It is not there any more, or under another name: the system knows.
+        let place = await self.place(of: file.item, in: file.parent, named: file.name)
+        // It may have gone up while the disk was asked, and what is written back then would wait for ever.
+        guard try self.outbox.unfinished().contains(file) else { continue }
+        guard let place, let look = Stillness.Look(place), self.world.isHere(place) else {
+          // It is not there any more, or under another name: the system knows. And it lets go only of a content that
+          // the space has.
           try self.outbox.unwatch(file.item)
           try self.stillOpen(file, false)
           settled.isNews = true
@@ -1000,8 +1004,11 @@ final class SpaceFolder {
   }
   /// The file as it lies in the folder now.
   private func look(at item: String, in parent: String?, named name: String) async -> Stillness.Look? {
-    guard let parent else { return await world.place(item).flatMap(Stillness.Look.init) }
-    return await world.place(parent).flatMap { Stillness.Look($0.appendingPathComponent(name)) }
+    await place(of: item, in: parent, named: name).flatMap(Stillness.Look.init)
+  }
+  private func place(of item: String, in parent: String?, named name: String) async -> URL? {
+    guard let parent else { return await world.place(item) }
+    return await world.place(parent)?.appendingPathComponent(name)
   }
 
   /// A file that is moved onto another one replaces it: the system says so with a deletion and a new name, a moment
@@ -1107,14 +1114,15 @@ final class SpaceFolder {
       try show(.updateSoty)
       return .waits
     default:
-      try show(.offline)
+      try show(.offline, isDown: error is Refusal)
       return .unreachable
     }
   }
 
   /// nil: nobody has asked the server. Another history is not over with the next answer: the files here are of the old
   /// one until the app has put them aside and made the folder anew, with a new board.
-  private func show(_ heard: Board.Connection?) throws {
+  /// `isDown`: whether the server has answered; nil when that is not known, and then it stays as it was.
+  private func show(_ heard: Board.Connection?, isDown: Bool? = nil) throws {
     let now = world.clock()
     let known = try board.state().connection
     let connection = known == .otherHistory ? known : heard ?? known
@@ -1144,6 +1152,7 @@ final class SpaceFolder {
     if connection != .good { waiting += try outbox.wantedBack().count }
     try board.change { state in
       (state.connection, state.waiting, state.questions) = (connection, waiting, questions)
+      state.isDown = connection == .offline && isDown ?? (state.isDown == true) ? true : nil
     }
   }
 }

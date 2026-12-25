@@ -241,6 +241,8 @@ export interface SpaceFolder {
   /** null: not known yet. */
   total: number | null;
   connection: SpaceFolderConnection;
+  /** Of `offline`: there is a network, and the server answers only with an error. */
+  down: boolean;
   /** Since when the connection is what it is, in ms. */
   since: number;
   /** Everything that is not in the space yet, the files with a problem among them. */
@@ -482,6 +484,7 @@ function parseFolder(input: Fields): SpaceFolder | null {
     listed,
     total: isCount(total) ? total : null,
     connection,
+    down: input.down === true,
     since,
     // A list longer than its own number would say «Усе надіслано» above a file that is not sent.
     unsent: Math.max(unsent, files.length, problems),

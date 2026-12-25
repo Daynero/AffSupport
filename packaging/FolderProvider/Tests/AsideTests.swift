@@ -16,7 +16,8 @@ private let fullBoard: FolderBoard = {
   return FolderBoard(
     folders: [
       .init(
-        team: studio, person: anna, name: "Студія", phase: .on, listed: 12, total: 12, connection: "good", since: since,
+        team: studio, person: anna, name: "Студія", phase: .on, listed: 12, total: 12, connection: "good",
+        down: false, since: since,
         unsent: 3, problems: 1,
         files: [
           .init(id: "own-1", name: "a.mp4", fraction: nil, problem: "QUOTA"),
@@ -44,7 +45,7 @@ private let fullBoard: FolderBoard = {
         ]),
       .init(
         team: archive, person: anna, name: "Архів", phase: .connecting, listed: 0, total: nil, connection: "offline",
-        since: since, unsent: 0, problems: 0, files: [], storage: .init(), power: false, questions: [], notices: [])
+        down: true, since: since, unsent: 0, problems: 0, files: [], storage: .init(), power: false, questions: [], notices: [])
     ],
     aside: [.init(team: archive, person: anna, files: 4)],
     failed: .init(team: archive, person: anna, why: .noRoom))

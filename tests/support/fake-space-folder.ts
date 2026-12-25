@@ -34,6 +34,7 @@ export function aFolder(of: SpaceFolderPrepare, about: Partial<SpaceFolder> = {}
     listed: 40,
     total: 40,
     connection: 'good',
+    down: false,
     since: Date.now(),
     unsent: 0,
     problems: withProblem(about.files ?? []),

@@ -137,13 +137,15 @@ defaults: nothing to show. Codes the app does not know may come: they have a tex
 | Value          | What it is                                          | The app                                       |
 | -------------- | --------------------------------------------------- | --------------------------------------------- |
 | `good`         | the server has answered last time                   | «Усе надіслано» when `waiting` is 0           |
-| `offline`      | no connection, or the server is not well            | «Немає мережі, 3 файли чекають»               |
+| `offline`      | no connection, or the server is not well: `isDown`  | «Немає мережі, 3 файли чекають»               |
 | `signIn`       | the pass is over; files and queue stay              | «Увійдіть у Soty»                             |
 | `hold`         | the space is closed for changes: its plan has ended | «Тариф скінчився, 3 файли чекають»            |
 | `removed`      | the person no longer has this folder: `why`         | what was not sent is put aside, then turn off |
 | `updateSoty`   | this version is too old                             | the update                                    |
 | `otherHistory` | the space was brought back from a copy              | put aside all, and add the folder anew        |
 
+- `isDown`: `true` when the connection is `offline` and the server has answered, but only with an error: «Soty не
+  відповідає, 3 файли чекають». Absent otherwise.
 - `hasOtherHistory`: `true` when the server has named another history of the space with its refusal, whatever the
   connection is called: the list and the queue are not to be believed. Absent otherwise.
 - `why`: the reason of the server for `removed`, `SIGNED_OUT` and `UNMOUNTED` among them; absent when it gave none. A

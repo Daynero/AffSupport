@@ -27,6 +27,7 @@ const folder: SpaceFolder = {
   listed: 12,
   total: 12,
   connection: 'good',
+  down: false,
   since: 1_800_000_000_000,
   unsent: 1,
   problems: 1,

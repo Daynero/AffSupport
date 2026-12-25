@@ -122,6 +122,8 @@ struct FolderBoard: Encodable, Equatable {
     let listed: Int
     @OrNull var total: Int?
     let connection: String
+    /// Of `offline`: the server answers, and only with an error.
+    let down: Bool
     let since: Int
     let unsent: Int
     /// All of them, and `files` has the first fifty.

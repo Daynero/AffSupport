@@ -1,4 +1,4 @@
-import { CircleAlert, CloudUpload, CreditCard, WifiOff, X } from 'lucide-react';
+import { CircleAlert, CloudOff, CloudUpload, CreditCard, WifiOff, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { SpaceFolderFile } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -17,9 +17,10 @@ export interface FolderFixes {
   onSpaceStorage: () => void;
 }
 
+const STOPPED_ICON = { offline: WifiOff, down: CloudOff, plan: CreditCard } as const;
 /** The mark of what stands in the way of every file at once. */
 export function StoppedIcon({ why }: { why: Stopped }) {
-  const Icon = why === 'offline' ? WifiOff : CreditCard;
+  const Icon = STOPPED_ICON[why];
   return <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" data-tone="warning" />;
 }
 

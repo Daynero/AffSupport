@@ -561,6 +561,7 @@ describe('the window of a folder that works', () => {
     ['Надсилається 3 файли', { unsent: 3, files: [file('a', null, 0.5), file('b')] }],
     ['Немає мережі, 3 файли чекають', { connection: 'offline', unsent: 3 }],
     ['Немає мережі, 1 файл чекає', { connection: 'offline', unsent: 1 }],
+    ['Soty не відповідає, 3 файли чекають', { connection: 'offline', down: true, unsent: 3 }],
     ['Тариф скінчився', { connection: 'hold' }],
     ['Під’єднуємо папку', { connection: 'sign-in' }],
     ['Потрібна нова версія Soty', { connection: 'update' }],

@@ -565,6 +565,62 @@ private func newTests() {
     _ = try await desk.folder.settle()
     try same(try said(), [])
   }
+  test("a file that goes up while the list is looked through does not wait any more") { place in
+    let desk = try await Desk(place, [row("f", name: "old.mp4")])
+    try desk.folder.outbox.setBase(of: "f", to: "v1")
+    let live = try desk.lies("old.mp4", "whole", changed: start)
+    desk.live["f"] = live
+    try same(try await desk.edit("f", file: live), .trouble(.unfinished))
+    desk.clock.now = start.addingTimeInterval(10)
+    // The system hands it over while it is asked for its place.
+    var isSent = false
+    desk.seeks = { _ in
+      if isSent { return }
+      isSent = true
+      _ = try? await desk.edit("f", file: live)
+    }
+    _ = try await desk.folder.settle()
+    try same(desk.space.live().first?["contentV"] as? String, try FileContent(of: live).id)
+    try same(try desk.folder.outbox.unfinished(), [])
+    // Nobody asks for it again.
+    desk.clock.now.addTimeInterval(600)
+    try same(try await desk.folder.settle(), .init())
+    try same(try desk.folder.board.state().problems, [])
+  }
+  test("a file whose content is only in the space waits for nobody") { place in
+    let desk = try await Desk(place, [row("f", name: "old.mp4")])
+    let live = try desk.lies("old.mp4", "whole", changed: start)
+    desk.live["f"] = live
+    try desk.folder.outbox.watch(
+      .init(item: "f", parent: nil, name: "old.mp4", look: Stillness.Look(live)!, since: start))
+    desk.clock.now = start.addingTimeInterval(600)
+    _ = try await desk.folder.settle()
+    try same(try desk.folder.board.state().problems.map(\.code), ["STILL_OPEN"])
+    // The system has made room, and it does that only with what the space has.
+    desk.distant = ["old.mp4"]
+    try check(try await desk.folder.settle().isNews)
+    try same(try desk.folder.outbox.unfinished(), [])
+    try same(try desk.folder.board.state().problems, [])
+  }
+  test("a server that answers with an error is not a missing network") { place in
+    let desk = try await Desk(place, files(1))
+    func isDown() throws -> Bool? { try desk.folder.board.state().isDown }
+    desk.space.instead["/changes"] = [.refused(503, "BUSY", [:])]
+    _ = try? await desk.folder.refresh()
+    try same(try desk.folder.board.state().connection, .offline)
+    try same(try isDown(), true)
+    desk.space.lose = cut
+    _ = try? await desk.folder.refresh()
+    try same(try desk.folder.board.state().connection, .offline)
+    try same(try isDown(), nil, "nothing answers")
+    desk.space.instead["/changes"] = [.refused(500, "INTERNAL", [:])]
+    desk.space.lose = { _, _ in nil }
+    _ = try? await desk.folder.refresh()
+    try same(try isDown(), true)
+    _ = try await desk.folder.refresh()
+    try same(try desk.folder.board.state().connection, .good)
+    try same(try isDown(), nil)
+  }
   test("ten seconds without a change finish a file") { place in
     let desk = try await Desk(place, [row("f")])
     let live = try desk.lies("a.mp4", "whole", changed: start)

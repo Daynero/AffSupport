@@ -754,6 +754,38 @@ private func livingTests() {
     await home.later(FolderKeeper.late + FolderKeeper.looking)
     try same(try await home.folder().unsent, 60, "it still says so: then it is so")
   }
+  test("what comes back from the trash of Soty with an answer is not on its way") { place in
+    let home = Home(place, files(60))
+    try await home.turnOn()
+    let shelf = home.shelf()
+    let mirror = try Mirror(folder: shelf)
+    let deletions = try Deletions(folder: shelf.appendingPathComponent("deletions"), mirror: mirror)
+    let ids = (0..<60).map { "f\($0)" }
+    func delete(_ some: ArraySlice<String>) throws -> (group: String, stage: Deletions.Stage)? {
+      try deletions.add(some.map { Vanished(id: $0, seen: 1, baseContentV: nil) }, now: home.clock.now)
+      home.clock.now.addTimeInterval(Deletions.quiet)
+      return try deletions.decide(now: home.clock.now).last
+    }
+    // Eighteen are in the trash of Soty before there are enough of them to ask about.
+    try deletions.finish(try delete(ids[..<18])!.group, now: home.clock.now)
+    func hear(_ state: String) throws {
+      let cursor = try mirror.cursor!
+      let rows = try rows(ids[..<18].map { row($0, seq: cursor + 1, state: state) })
+      try same(try mirror.apply(epoch: epoch, prev: cursor, seq: cursor + 1, items: rows), .applied)
+    }
+    try hear("trashed")
+    let question = try delete(ids[18...])!
+    try same(question.stage, .ask(files: 60, gone: 18))
+    await home.later(FolderKeeper.late + FolderKeeper.looking)
+    _ = try deletions.answer(.putBack, to: question.group, shown: 60, now: home.clock.now)
+    try deletions.finish(question.group, now: home.clock.now)
+    try hear("active")
+    home.mac.pending[domain] = ids.map { .init(id: $0, name: $0) }
+    await home.later(FolderKeeper.looking)
+    try same(try await home.folder().unsent, 0, "the system has not looked again")
+    await home.later(FolderKeeper.late + FolderKeeper.looking)
+    try same(try await home.folder().unsent, 60, "it still says so: then it is so")
+  }
   test("what was written into a file that is put back is on its way at once") { place in
     let home = Home(place, files(3))
     try await home.turnOn()

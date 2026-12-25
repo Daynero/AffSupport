@@ -63,6 +63,12 @@ extension SpaceFolder {
     return try all.filter(leaves)
   }
 
+  /// What left before the question that stands: «Повернути» brings it back from the trash of Soty too.
+  func left() throws -> Set<String> {
+    let gone = try deletions.entries().keys.flatMap { try deletions.gone(before: $0) }
+    return try mirror.inside(Set(gone.flatMap { ($0.files ?? [:]).keys })).filter { try !mirror.isLive($0) }
+  }
+
   /// The queue without what was refused (`rows`) and what does not lie in the folder any more.
   func uploading(but leaving: Set<String>, _ rows: [Board.Problem]) async throws -> [Outbox.Upload] {
     var all: [Outbox.Upload] = []

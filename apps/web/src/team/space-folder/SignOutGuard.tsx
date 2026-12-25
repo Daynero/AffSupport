@@ -5,7 +5,7 @@ import { registerSignOutGate } from '../../auth/sign-out-gate';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, IconButton, Modal } from '../../components/ui/index';
 import { beginFolderFlow, type FolderFlow } from './analytics';
-import { canWait, stoppedBy } from './model';
+import { canWait, STOPPED, stoppedBy } from './model';
 import { codeOf, commandFolder, useFolderBoard } from './program';
 import { StoppedIcon, UnsentFiles } from './SpaceFolderRows';
 import { useFolderWords } from './words';
@@ -120,7 +120,7 @@ function SignOutQuestion({ person, answer }: Ask) {
         {stopped && (
           <p className="sf-stopped">
             <StoppedIcon why={stopped} />
-            {t(stopped === 'plan' ? 'teamSpaceFolderPlan' : 'teamSpaceFolderOffline')}
+            {t(STOPPED[stopped])}
           </p>
         )}
         <UnsentFiles files={folders.flatMap(folder => folder.files)} />
