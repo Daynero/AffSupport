@@ -435,7 +435,6 @@ final class SpaceFolder {
       // cannot be read names nobody. So a new process always says it once.
       var settled = Settled(isNews: !self.hasSettled)
       self.hasSettled = true
-      if try await self.keepLastCopies() { settled.isNews = true }
       try await self.takeBackWhatIsInPlace()
       let now = self.world.clock()
       func later(_ date: Date) {

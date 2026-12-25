@@ -1087,6 +1087,7 @@ private func vanishTests() {
       }
       desk.distant.insert("f1")
       let before = try desk.folder.anchor()!.text
+      let told = try await desk.folder.face(of: "f0", words)?.version
       try await desk.throwAway("d")
       let all = ["d", "e", "f0", "f1", "f2"]
       func holds(_ faces: [Face]?) -> [String] { (faces ?? []).filter { $0.hold == .stays }.map(\.item.id).sorted() }
@@ -1098,12 +1099,12 @@ private func vanishTests() {
       // An older Soty wrote none of this down.
       try desk.folder.outbox.database.run("delete from stays")
       try await desk.open()
-      try check(try await desk.folder.settle().isNews)
       let news = try await desk.folder.changes(since: before, words)
       try same(holds(news?.changed), ["f0"])
       let kept = news?.changed.first { $0.item.id == "f0" }
       try same(kept?.item.parentId, "e")
       try same(kept?.filename, "f0")
+      try check(kept?.version != told, "\(isErased): the system would not look at it")
       try same(kept?.contentVersion, isErased ? "v1" : try desk.folder.mirror.item("f0")?.contentV)
       try same(news?.gone.contains("f0"), false)
       try same(try await desk.folder.face(of: "f0", words)?.hold, .stays)

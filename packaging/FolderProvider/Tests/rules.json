@@ -2867,8 +2867,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      try outbox.setBase(of: id, to: version)\n      return (file, first.item)\n",
-        "replace": "      return (file, first.item)\n"
+        "find": "      try outbox.setBase(of: id, to: version)\n      try outbox.look",
+        "replace": "      try outbox.look"
       }
     ],
     "tests": ["the content of a file comes with the version it is"]
@@ -2889,8 +2889,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      try await journal.catchUp()\n      throw Ending.gone\n    }\n  }\n\n  /// Asks the server",
-        "replace": "      throw Ending.gone\n    }\n  }\n\n  /// Asks the server"
+        "find": "      try await journal.catchUp()\n      // It stays in the trash",
+        "replace": "      // It stays in the trash"
       }
     ],
     "tests": ["the content of a file comes with the version it is"]
@@ -3713,8 +3713,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "\"\\(try mirror.mark(of: row.id)).\\(pin?.at ?? 0)",
-        "replace": "\"\\(row.seq).\\(pin?.at ?? 0)"
+        "find": "\"\\(try mirror.mark(of: row.id)).\\(max(",
+        "replace": "\"\\(row.seq).\\(max("
       }
     ],
     "tests": ["a catalogue and its videos are held, and a folder says how many it has"]
@@ -3724,8 +3724,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": ".\\(pin?.at ?? 0)\\(bin",
-        "replace": ".0\\(bin"
+        "find": "max(pin?.at ?? 0, stay?.at ?? 0)",
+        "replace": "stay?.at ?? 0"
       }
     ],
     "tests": ["what is chosen on this computer is news for this computer"]
@@ -4069,7 +4069,11 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "      guard let row = try outbox.inBin(id) else { throw Trouble.waits }\n",
+        "find": "    if try isInBin(id), let row = try outbox.inBin(id) ?? outbox.kept(id) { return try face(row, phrases) }\n",
+        "replace": ""
+      },
+      {
+        "find": "      guard let row = try outbox.inBin(id) ?? outbox.kept(id) else { throw Trouble.waits }\n",
         "replace": "      guard let row = try mirror.item(id) else { return nil }\n"
       }
     ],
@@ -5644,14 +5648,11 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "try mirror.isLive(id) && !outbox",
-        "replace": "try !outbox"
+        "find": "guard try mirror.isLive(id), try !outbox",
+        "replace": "guard try !outbox"
       }
     ],
-    "tests": [
-      "no room is made of what the space no longer has, for the last copy may be this one",
-      "after a «not» only what the space can bring again goes from this disk"
-    ]
+    "tests": ["no room is made of what the space no longer has, for the last copy may be this one"]
   },
   {
     "rule": "The app looks at every file before it lets it go",
@@ -7210,8 +7211,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        if how == .trash, let thrown = try self.outbox.inBin(id) { return .item(thrown, fetch: false) }\n",
-        "replace": ""
+        "find": "        if how == .trash, let thrown = try self.outbox.inBin(id) {\n          try await self.keepLastCopies()\n          return .item(thrown, fetch: false)\n        }\n        return .removed\n",
+        "replace": "        return .removed\n"
       }
     ],
     "tests": [
@@ -7673,8 +7674,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": " && !outbox.isBehind(id)",
-        "replace": ""
+        "find": ", try !outbox.isBehind(id), let",
+        "replace": ", let"
       }
     ],
     "tests": [
@@ -8131,19 +8132,6 @@
     "tests": ["a file that is in the space again is like all the others, and the system hears it"]
   },
   {
-    "rule": "what an older Soty left is found at the start",
-    "file": "SpaceFolder.swift",
-    "edits": [
-      {
-        "find": "      if try await self.keepLastCopies() { settled.isNews = true }\n",
-        "replace": ""
-      }
-    ],
-    "tests": [
-      "in a folder that was thrown away only what lies on this disk is kept, also by an older Soty"
-    ]
-  },
-  {
     "rule": "the system hears of a file whose keeping has changed",
     "file": "Faces.swift",
     "edits": [
@@ -8165,7 +8153,9 @@
         "replace": "pin?.at ?? 0"
       }
     ],
-    "tests": ["a file that is in the space again is like all the others, and the system hears it"]
+    "tests": [
+      "in a folder that was thrown away only what lies on this disk is kept, also by an older Soty"
+    ]
   },
   {
     "rule": "what lies in the trash without its content is not loaded for it",

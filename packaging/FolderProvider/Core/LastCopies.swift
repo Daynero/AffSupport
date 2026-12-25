@@ -61,17 +61,14 @@ extension Outbox {
 }
 
 extension SpaceFolder {
-  /// Finds what is to be kept and what is not any more. True: the system has to hear of it.
-  ///
-  /// It is asked at the start, after every look at the server and before the system hears that a file is in the trash,
-  /// and so it also finds what an older Soty has left without this.
-  @discardableResult
-  func keepLastCopies() async throws -> Bool {
+  /// Finds what is to be kept and what is not any more. It is asked before the system hears any news, the first of a new
+  /// process too, and before it hears that a file is in the trash: so it also finds what an older Soty has left.
+  func keepLastCopies() async throws {
     let here = try lastCopies()
     let known = try outbox.stays()
     let new = here.filter { known[$0] == nil || known[$0] == .over }.sorted()
     let over = known.filter { $0.value != .over && !here.contains($0.key) }.map(\.key)
-    if new.isEmpty && over.isEmpty { return false }
+    if new.isEmpty && over.isEmpty { return }
     var kept: [SpaceItem] = []
     var empty: [String] = []
     for start in stride(from: 0, to: new.count, by: Self.looks) {
@@ -90,7 +87,6 @@ extension SpaceFolder {
       }
     }
     try outbox.stay(kept, empty: empty, over: over)
-    return !kept.isEmpty || known.contains { $0.value == .kept && !here.contains($0.key) }
   }
 
   /// Files whose content the space may not have: they lie in the trash of this Mac, by themselves or with a folder, or
