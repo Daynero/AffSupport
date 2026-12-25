@@ -396,6 +396,8 @@ extension Outbox {
       "restore:\(item.id)", .restore, about: String(item.seq), item: item.id, epoch: epoch, now: now
     ) { ["ids": [item.id]] as [String: [String]] }
   }
+  /// Nobody has heard yet how that ended.
+  func restoring(_ item: String) throws -> Intent? { try intent("restore:\(item)") }
   /// All that went under this name.
   func restore(group: String, epoch: String, now: Date) throws -> Intent {
     try intent("restore-group:\(group)", .restore, about: "", epoch: epoch, now: now) { ["group": group] }

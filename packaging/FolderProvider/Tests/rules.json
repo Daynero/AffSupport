@@ -10366,7 +10366,9 @@
         "replace": "new.parent = asked.parent"
       }
     ],
-    "tests": ["a new file laid into a folder under its old number goes into the one that has come back"]
+    "tests": [
+      "a new file laid into a folder under its old number goes into the one that has come back"
+    ]
   },
   {
     "rule": "What is made anew under an old number is there already",
@@ -10410,7 +10412,9 @@
         "replace": "!twin.id.isEmpty"
       }
     ],
-    "tests": ["a folder of that name that is on its way to the trash is not taken for the one that comes back"]
+    "tests": [
+      "a folder of that name that is on its way to the trash is not taken for the one that comes back"
+    ]
   },
   {
     "rule": "A folder comes back where the person has put it",
@@ -10443,7 +10447,9 @@
         "replace": ""
       }
     ],
-    "tests": ["the files of a folder that comes back are kept, also when nobody could find them in the trash"]
+    "tests": [
+      "the files of a folder that comes back are kept, also when nobody could find them in the trash"
+    ]
   },
   {
     "rule": "A folder leaves the trash also when its answer was lost",
@@ -10454,7 +10460,9 @@
         "replace": "if try outbox.folder(of: id) != new, try outbox.created(template) == nil {"
       }
     ],
-    "tests": ["a folder that has a new number is out of the trash also when the process ended before"]
+    "tests": [
+      "a folder that has a new number is out of the trash also when the process ended before"
+    ]
   },
   {
     "rule": "A file that waits is shown in the folder that has come back",
@@ -10465,7 +10473,9 @@
         "replace": "row.parentId.map { $0 }"
       }
     ],
-    "tests": ["the files of a folder that comes back are kept, also when nobody could find them in the trash"]
+    "tests": [
+      "the files of a folder that comes back are kept, also when nobody could find them in the trash"
+    ]
   },
   {
     "rule": "The road goes on with the new folder",
@@ -10476,7 +10486,9 @@
         "replace": "let heir: String? = nil"
       }
     ],
-    "tests": ["what has not gone yet when its folder is thrown away again stays with it in the trash"]
+    "tests": [
+      "what has not gone yet when its folder is thrown away again stays with it in the trash"
+    ]
   },
   {
     "rule": "The nearest folder is looked for from the new one",
@@ -10499,5 +10511,18 @@
       }
     ],
     "tests": ["a folder that comes back lies where the person has put it, whoever is first"]
+  },
+  {
+    "rule": "What is thrown back while nobody knows whether it came out of the trash is asked about first",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if let restoring = try self.outbox.restoring(id) {",
+        "replace": "if let restoring = try self.outbox.restoring(id), restoring.key.isEmpty {"
+      }
+    ],
+    "tests": [
+      "taken out of the trash and thrown back without a connection, nothing comes back to the space"
+    ]
   }
 ]

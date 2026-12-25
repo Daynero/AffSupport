@@ -3102,6 +3102,36 @@ private func vanishTests() {
     try await desk.settle()
     try same(desk.space.trashed, [["f1"]])
   }
+  test("taken out of the trash and thrown back without a connection, nothing comes back to the space") { _ in
+    // The space has not heard of it, or its answer was lost.
+    for (loss, id) in [(FakeSpace.Loss.request, "f0"), (.answer, "f0"), (.request, "d"), (.answer, "d")] {
+      let desk = try await Desk(try Place(), files(9) + [row("d", "folder"), row("g", in: "d")])
+      let file = id == "d" ? "g" : id
+      try desk.folder.outbox.setBase(of: file, to: "v1")
+      desk.live[file] = try desk.lies(file, "mine", in: ".Trash")
+      try await desk.throwAway(id)
+      try same(desk.space.state(id), "trashed")
+      desk.live[file] = try desk.lies(file, "mine")
+      desk.space.lose = { _, asked in asked.path == "/items/restore" ? loss : nil }
+      let taken = try await desk.edit(id, parent: "root", isFromTrash: true, isFolder: id == "d")
+      try same(taken, .trouble(.unreachable))
+      desk.space.lose = cut
+      desk.live[file] = try desk.lies(file, "mine", in: ".Trash")
+      // As the system does: again as long as it hears of an error, and never after an answer.
+      var thrown = try await desk.remove([id])[0]
+      desk.space.lose = { _, _ in nil }
+      for _ in 0..<4 {
+        try await desk.hear()
+        try await desk.settle()
+        if case .trouble = thrown { thrown = try await desk.remove([id])[0] }
+      }
+      try same(try shown(thrown).state, .trashed, "\(loss) \(id)")
+      try same(desk.space.state(id), "trashed", "\(loss) \(id)")
+      try same(try desk.folder.shown(id)?.state, .trashed, "\(loss) \(id)")
+      try same(try desk.folder.outbox.binned(), [id])
+      try check(try !desk.folder.mayLetGo(file), "the last copy is kept")
+    }
+  }
   test("a question goes when everything it is about is back in its place") { place in
     let desk = try await Desk(place, files(90))
     let ids = (0..<60).map { "f\($0)" }

@@ -556,6 +556,11 @@ final class SpaceFolder {
         return .removed
       }
       _ = try await self.epoch()
+      // It was taken out a moment ago, and the answer to that was lost: the space may have it back already.
+      if let restoring = try self.outbox.restoring(id) {
+        try await self.journal.catchUp()
+        try self.outbox.close(restoring.key)
+      }
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
         // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that. Nobody may know
