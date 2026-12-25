@@ -126,13 +126,15 @@ const WINDOWS_PICKER_TIMEOUT_MS = 120_000;
 export async function selectVideos(): Promise<string[]> {
   if (process.platform === 'win32') {
     return runWindowsPicker(
-      windowsOpenFileScript(say('pickVideos'), windowsFilter(say('filterVideos'), VIDEO_EXTENSIONS)),
+      windowsOpenFileScript(
+        say('pickVideos'),
+        windowsFilter(say('filterVideos'), VIDEO_EXTENSIONS)
+      ),
       'Could not open the native file picker.',
       'videos'
     );
   }
-  const script =
-    `set chosenFiles to choose file with prompt "${say('pickVideos')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
+  const script = `set chosenFiles to choose file with prompt "${say('pickVideos')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
   return runMultiplePicker(script, 'Could not open the native file picker.', 'videos');
 }
 
@@ -147,8 +149,7 @@ export async function selectTranscribeMedia(): Promise<string[]> {
       'media'
     );
   }
-  const script =
-    `set chosenFiles to choose file with prompt "${say('pickMedia')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
+  const script = `set chosenFiles to choose file with prompt "${say('pickMedia')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
   return runMultiplePicker(script, 'Could not open the native file picker.', 'media');
 }
 
@@ -160,8 +161,7 @@ export async function selectLandingZips(): Promise<string[]> {
       'archives'
     );
   }
-  const script =
-    `set chosenFiles to choose file with prompt "${say('pickLandingZips')}" of type {"zip", "public.zip-archive"} with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
+  const script = `set chosenFiles to choose file with prompt "${say('pickLandingZips')}" of type {"zip", "public.zip-archive"} with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
   return runMultiplePicker(script, 'Could not open the archive picker.', 'archives');
 }
 
@@ -176,8 +176,7 @@ export async function selectLandingFolders(): Promise<string[]> {
     );
     return folders.slice(0, 1);
   }
-  const script =
-    `set chosenFolders to choose folder with prompt "${say('pickLandingFolders')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFolders\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
+  const script = `set chosenFolders to choose folder with prompt "${say('pickLandingFolders')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFolders\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
   return runMultiplePicker(script, 'Could not open the folder picker.', 'landing_folders');
 }
 
@@ -191,8 +190,7 @@ export async function selectLandingPreviewFolder(): Promise<string | null> {
     );
     return folders[0] ?? null;
   }
-  const script =
-    `POSIX path of (choose folder with prompt "${say('pickLandingsRoot')}")`;
+  const script = `POSIX path of (choose folder with prompt "${say('pickLandingsRoot')}")`;
   return runFolderScript(script, 'Could not open the folder picker.', 'landing_preview_folder');
 }
 
@@ -206,8 +204,7 @@ export async function selectDirectoryIntakeFolder(): Promise<string | null> {
     );
     return folders[0] ?? null;
   }
-  const script =
-    `POSIX path of (choose folder with prompt "${say('pickIntakeFolder')}")`;
+  const script = `POSIX path of (choose folder with prompt "${say('pickIntakeFolder')}")`;
   return runFolderScript(script, 'Could not open the folder picker.', 'intake_folder');
 }
 

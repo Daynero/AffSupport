@@ -1,0 +1,95 @@
+# The words of the local app on a Mac and on Windows: both hosts and the Windows installer are
+# built and tested here and not on a laptop. It signs nothing, publishes nothing and has no secrets.
+name: native-language
+
+on:
+  push:
+    branches: ['feat/agent-language*', 'feat/inserts-auto-broll', 'main']
+    paths: &paths
+      - 'packaging/Launcher.swift'
+      - 'packaging/MenuBar/**'
+      - 'packaging/NativeUpdates/**'
+      - 'packaging/FinderExtension/**'
+      - 'packaging/*.lproj/**'
+      - 'packaging/windows/SotyAgentHost/**'
+      - 'packaging/windows-installer.iss'
+      - 'scripts/compile-native-launcher.sh'
+      - 'scripts/build-finder-extension.sh'
+      - 'tests/windows-language/**'
+      - '.github/workflows/native-language.yml'
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: native-language-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: mac
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: The language is chosen, and the Finder menu hears it
+        run: zsh packaging/MenuBar/Tests/Language/run.sh "$RUNNER_TEMP/language"
+      - if: ${{ !cancelled() }}
+        run: npm ci && npm run build -w packages/shared
+      - name: The app and its Finder menu are built, as a package builds them
+        if: ${{ !cancelled() }}
+        run: |
+          app="$RUNNER_TEMP/Soty.app"
+          mkdir -p "$app/Contents/MacOS"
+          node scripts/render-launcher.mjs packaging/Launcher.swift "$RUNNER_TEMP/Launcher.generated.swift" \
+            AGENT_PORT=1 APP_NAME=Soty INSTANCE_LOCK_NAME=test SUPPORT_DIRECTORY_NAME=test \
+            PUBLIC_SITE_ORIGIN=https://site.test APP_VERSION=1.2.3 BUILD_NUMBER=45 BUILD_ID=test API_VERSION=1 \
+            RELEASE_CHANNEL=stable SOURCE_REVISION=test AGENT_ENTITLEMENT_PUBLIC_KEY=test
+          target=$(node scripts/lib/macos-target.mjs swift production --arch=arm64)
+          zsh scripts/compile-native-launcher.sh "$RUNNER_TEMP/Launcher.generated.swift" \
+            "$app/Contents/MacOS/SotyAgent" "$target" "$app" arm64
+          plutil -lint "$app"/Contents/Resources/{en,uk}.lproj/InfoPlist.strings
+          zsh scripts/build-finder-extension.sh "$app" test.app.finder-extension "Soty Finder" "Soty Finder Action" \
+            1.2.3 45 "$RUNNER_TEMP/FinderSync.generated.swift" "" arm64
+      - name: The rules of the words
+        if: ${{ !cancelled() }}
+        run: npx vitest run --project=unit tests/native-words.test.ts tests/finder-integration.test.ts tests/launcher-menu-bar.test.ts tests/launcher-finder-extension-hint.test.ts tests/login-item.test.ts
+
+  windows:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - name: The language is chosen
+        run: dotnet run --project tests/windows-language
+      - name: The tray host is built
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/render-launcher.mjs packaging/windows/SotyAgentHost/HostConfig.template.cs \
+            packaging/windows/SotyAgentHost/HostConfig.cs \
+            AGENT_PORT=1 APP_NAME=Soty INSTANCE_LOCK_NAME=test SUPPORT_DIRECTORY_NAME=test \
+            PUBLIC_SITE_ORIGIN=https://site.test APP_VERSION=1.2.3 BUILD_NUMBER=45 BUILD_ID=test API_VERSION=1 \
+            RELEASE_CHANNEL=stable SOURCE_REVISION=test AGENT_ENTITLEMENT_PUBLIC_KEY=test
+          dotnet build packaging/windows/SotyAgentHost -c Release
+      # The files in it are stand-ins: what is proven is the script and its two languages.
+      - name: The installer is compiled
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p stage/package host/package
+          echo stand-in | tee stage/package/file.txt host/SotyAgentHost.exe > /dev/null
+          node scripts/render-launcher.mjs packaging/windows-installer.iss installer.generated.iss \
+            PRODUCT_VERSION=1.2.3 BUILD_ID=test AGENT_PORT=1
+          MSYS_NO_PATHCONV=1 iscc "/DStageDir=$(cygpath -w "$PWD/stage")" "/DHostDir=$(cygpath -w "$PWD/host")" installer.generated.iss

@@ -48,15 +48,11 @@ internal sealed class InterfaceLanguageSource
       if (stream.Length > MaxFileBytes) return false;
       using var reader = new StreamReader(stream);
       if (JsonNode.Parse(reader.ReadToEnd()) is not JsonObject node) return false;
-      chosen = Choice(node);
-    }
-    catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-    {
-      chosen = null;
+      chosen = Choice(node) ?? chosen;
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
     {
-      // Broken or half written: the last known language stays.
+      // Not there, broken or half written: the last known language stays.
     }
     return Current != before;
   }

@@ -45,11 +45,6 @@ const client = createActivityClient(session.token, undefined, session.renew);
 const container = document.getElementById('root');
 if (container) {
   ReactDOM.createRoot(container).render(
-    <WidgetApp
-      client={client}
-      language={language}
-      platform={platform}
-      initialMode={mode}
-    />
+    <WidgetApp client={client} language={language} platform={platform} initialMode={mode} />
   );
 }

@@ -797,6 +797,25 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   // remain the fallback, so an agent and an interface can be upgraded independently.
   const multiplexed = capabilities.includes('event-stream');
 
+  const speaksChosenLanguage =
+    connection === 'connected' && capabilities.includes('interface-language-v1');
+  useEffect(() => {
+    if (!speaksChosenLanguage) return;
+    let stop: (() => void) | null = null;
+    let gone = false;
+    import('./api/interface-language').then(
+      ({ keepLocalAppLanguage }) => {
+        if (!gone) stop = keepLocalAppLanguage();
+      },
+      // The menu keeps its language until the next connection; the page has nothing to say.
+      () => undefined
+    );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [speaksChosenLanguage]);
+
   useEffect(() => {
     if (!connectedOnce || !multiplexed) {
       streamClient.configure(null);

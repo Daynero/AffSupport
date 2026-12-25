@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest';
  */
 const HOST = 'packaging/windows/SotyAgentHost';
 const read = (file: string) =>
-  readFileSync(file, 'utf8').replace(/^\uFEFF/u, '').replace(/\r\n/gu, '\n');
+  readFileSync(file, 'utf8')
+    .replace(/^\uFEFF/u, '')
+    .replace(/\r\n/gu, '\n');
 
 interface Literal {
   start: number;

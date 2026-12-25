@@ -31,12 +31,14 @@ final class FolderMenu {
       let found = Self.shown(
         domains.filter { $0.userEnabled && !$0.isDisconnected }
           .map { Folder(id: $0.identifier.rawValue, name: $0.displayName) })
-      DispatchQueue.main.async {
-        guard let self, found != self.folders else { return }
-        self.folders = found
-        self.draw()
-      }
+      DispatchQueue.main.async { self?.show(found) }
     }
+  }
+
+  func show(_ found: [Folder]) {
+    guard found != folders else { return }
+    folders = found
+    draw()
   }
 
   static func shown(_ folders: [Folder]) -> [Folder] {
