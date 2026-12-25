@@ -327,7 +327,9 @@ final class SpaceFolder {
     let parent = try await landing(edit.parent ?? edit.home.parent)
     let name = edit.name ?? edit.home.name
     if edit.isFolder {
-      let id = try await renew(edit.id, in: parent, named: name)
+      let (id, isFirst) = try await renew(edit.id, in: parent, named: name)
+      // What lies in it was here just now, and brought it back as it was called before.
+      if !isFirst { return try await lost(edit, isBack: isBack, progress) }
       return try mirror.item(id).map { .item($0, fetch: false) } ?? .trouble(.waits)
     }
     let there = await edit.file == nil ? world.place(edit.id) : nil
@@ -370,21 +372,23 @@ final class SpaceFolder {
     let around = await world.holder(place.deletingLastPathComponent())
     guard let above = try around ?? road(id).dropFirst().first else { return id }
     let parent = try await landing(above, beneath: beneath.union([id]))
-    return try await renew(id, in: parent, named: place.lastPathComponent)
+    return try await renew(id, in: parent, named: place.lastPathComponent).id
   }
   /// Such a folder gets a number of its own, and what lay in it finds it by the old one. Several files of one folder
   /// come at once, and all wait for the same answer.
-  private func renew(_ id: String, in parent: String, named name: String) async throws -> String {
-    let task = renewals.withLock { all in
-      if let task = all[id] { return task }
+  private func renew(
+    _ id: String, in parent: String, named name: String
+  ) async throws -> (id: String, isFirst: Bool) {
+    let (task, isFirst) = renewals.withLock { all in
+      if let task = all[id] { return (task, false) }
       let task = Task {
         defer { self.renewals.withLock { $0[id] = nil } }
         return try await self.renewed(id, in: parent, named: name)
       }
       all[id] = task
-      return task
+      return (task, true)
     }
-    return try await task.value
+    return (try await task.value, isFirst)
   }
   private func renewed(_ id: String, in parent: String, named name: String) async throws -> String {
     let template = "lost:\(id)"

@@ -10524,5 +10524,27 @@
     "tests": [
       "taken out of the trash and thrown back without a connection, nothing comes back to the space"
     ]
+  },
+  {
+    "rule": "A folder that comes back is made by one call at a time",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if let task = all[id] { return (task, false) }",
+        "replace": "if let task = all[id], id.isEmpty { return (task, false) }"
+      }
+    ],
+    "tests": ["a folder that comes back is made once, also when it gets another name just then"]
+  },
+  {
+    "rule": "A folder has the name it got while it was made",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if !isFirst { return try await lost(edit, isBack: isBack, progress) }",
+        "replace": ""
+      }
+    ],
+    "tests": ["a folder that comes back is made once, also when it gets another name just then"]
   }
 ]

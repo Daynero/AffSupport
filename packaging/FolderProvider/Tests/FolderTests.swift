@@ -1826,6 +1826,23 @@ private func vanishTests() {
       try same(desk.tree(), ["/d", "/d/e", "/d/e/f2", "/d/f0", "/d/f1", "/g"], "\(isFolderToo)")
     }
   }
+  test("a folder that comes back is made once, also when it gets another name just then") { _ in
+    let desk = try await awayDesk()
+    try desk.putBackAll()
+    var other: Task<SpaceFolder.Reply, Error>?
+    desk.space.meanwhile = { asked in
+      guard other == nil, asked.path == "/folders" else { return }
+      other = Task {
+        try await desk.edit("d", name: "z", parent: "root", home: "root", isFromTrash: true, isFolder: true)
+      }
+      // It is as far as it can get meanwhile.
+      try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+    _ = try await desk.comesBack("f0")
+    guard let other else { throw Broken(description: "no folder was made") }
+    try same(try shown(try await other.value).name, "z")
+    try same(desk.tree(), ["/g", "/z", "/z/f0"])
+  }
   test("a folder that comes back is made once, though its answer was lost") { _ in
     for first in ["d", "f0"] {
       let desk = try await awayDesk()
