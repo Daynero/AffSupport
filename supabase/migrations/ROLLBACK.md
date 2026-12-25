@@ -1,5 +1,46 @@
 # Rollback notes
 
+## 20270325140000 — a place of the atlas has a list of videos
+
+Roll the web back first: a build with lists calls the new functions. The build before them works on
+this database as it is, so undoing is only for removing the feature. In one transaction, drop what is
+new, keep one video a place (its first), and give the table its old key back:
+
+```sql
+drop function if exists public.knowledge_guide_list();
+drop function if exists public.knowledge_video_watched(integer, integer);
+drop function if exists public.admin_list_knowledge_place_videos();
+drop function if exists public.admin_save_knowledge_place_video(integer, text, text, integer, text, text);
+drop function if exists public.admin_remove_knowledge_place_video(integer);
+drop function if exists public.admin_order_knowledge_place_videos(text, integer[]);
+drop table if exists public.knowledge_video_progress;
+delete from public.knowledge_videos v using public.knowledge_videos f
+ where f.place = v.place
+   and (f.youtube_id is null, f.position, f.id) < (v.youtube_id is null, v.position, v.id);
+update public.knowledge_videos v set version = greatest(k.version, 1)
+  from public.knowledge_places k where k.place = v.place;
+drop index public.knowledge_videos_place_youtube_key;
+alter table public.knowledge_videos drop constraint knowledge_videos_pkey;
+alter table public.knowledge_videos drop column id, drop column position,
+  drop column title_uk, drop column title_en;
+alter table public.knowledge_videos add primary key (place);
+```
+
+Then re-run the bodies of `knowledge_guide_state` and `knowledge_guide_mark` (20270129410000),
+`admin_set_knowledge_video` and `admin_list_knowledge_videos` (20270129400000), and:
+
+```sql
+drop function if exists private.save_knowledge_video(integer, text, text, integer, text, text);
+drop function if exists private.knowledge_place_progress(uuid, text);
+drop function if exists private.knowledge_watch(uuid, integer, integer);
+drop function if exists private.knowledge_place_row(uuid, text, integer);
+drop function if exists private.knowledge_videos_for(uuid);
+alter table public.knowledge_places drop column version;
+```
+
+What is lost: every video after a place's first, the titles, and who watched which video. The new
+places can stay: a place without a video is not shown to anyone.
+
 ## 20270324100000 — a catalog's copy is its own file
 
 Put back `service_admit_space_upload` (`20261231100000`, then its patch in `20261231400000`) and

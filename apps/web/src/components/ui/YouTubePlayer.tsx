@@ -72,6 +72,8 @@ export interface YouTubePlayerProps {
   playLabel: string;
   /** The link shown when YouTube cannot be reached, e.g. «Відкрити на YouTube». */
   fallbackLabel: string;
+  /** The press was made elsewhere (a row of a list): the video plays as soon as it is shown. */
+  startNow?: boolean;
   /** The first time the video plays. */
   onStarted?: () => void;
   /** The video reached its end; `watchedMs` is the time since it started. */
@@ -84,21 +86,24 @@ export function YouTubePlayer({
   title,
   playLabel,
   fallbackLabel,
+  startNow = false,
   onStarted,
   onEnded,
   className
 }: YouTubePlayerProps) {
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(startNow);
   const [unreachable, setUnreachable] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const callbacks = useRef({ onStarted, onEnded });
   callbacks.current = { onStarted, onEnded };
 
   // Another video in the same place starts from its poster again.
-  useEffect(() => {
-    setPlaying(false);
+  const [shown, setShown] = useState(youtubeId);
+  if (shown !== youtubeId) {
+    setShown(youtubeId);
+    setPlaying(startNow);
     setUnreachable(false);
-  }, [youtubeId]);
+  }
 
   useEffect(() => {
     if (!playing) return;

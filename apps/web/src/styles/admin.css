@@ -304,7 +304,22 @@
   flex: none;
 }
 
-/* 094 — the video hints table: a place with its id, a field with its error under it, a poster. */
+/* 094 — the atlas's videos: a place with its id and its list, a field with its error, a poster. */
+.knowledge-videos-section {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+}
+.knowledge-videos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.knowledge-videos-head h4 {
+  margin: 0;
+  font-size: var(--text-label);
+}
 .knowledge-videos-place {
   display: grid;
   gap: var(--space-0);
@@ -321,7 +336,7 @@
 }
 .knowledge-videos-poster {
   display: block;
-  width: calc(var(--control-height-xl) * 2);
+  width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;
   border-radius: var(--radius-sm);
@@ -329,5 +344,6 @@
 }
 .knowledge-videos-actions {
   display: inline-flex;
+  align-items: center;
   gap: var(--space-1);
 }

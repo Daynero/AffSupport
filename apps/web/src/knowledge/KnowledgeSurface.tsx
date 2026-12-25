@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Play, X } from 'lucide-react';
 import {
   KNOWLEDGE_GROUPS,
   KNOWLEDGE_PLACES,
@@ -10,7 +10,15 @@ import {
 import { analytics } from '../analytics/service';
 import { useOptionalAuth } from '../auth/AuthContext';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Button, Checkbox, IconButton, Modal, Popover, SearchField } from '../components/ui';
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  LoadingState,
+  Modal,
+  Popover,
+  SearchField
+} from '../components/ui';
 import { YouTubePlayer } from '../components/ui/YouTubePlayer';
 import { useI18n, type TranslationKey } from '../i18n';
 import { isInBuild } from '../lib/feature-flags';
@@ -30,6 +38,13 @@ import {
   markKnowledge,
   watchedToEnd
 } from './knowledge-marks';
+import {
+  lessonOf,
+  lessonWatched,
+  loadKnowledgeList,
+  useKnowledgeList,
+  type KnowledgeLesson
+} from './knowledge-list';
 import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
 import './knowledge-surface.css';
 
@@ -37,13 +52,14 @@ import './knowledge-surface.css';
  * 094 — what a press on a pin, or the way into the atlas, opens. One lazy chunk: nobody who
  * never presses downloads it.
  *
- * - The popover: the place's name and length, what it is in two sentences, its video (poster
- *   first), «Більше не показувати» for this pin alone, and «Відкрити в Атласі».
+ * - The popover: the place's name and length, what it is in two sentences, one video (poster
+ *   first) — the first of the place this person has not watched — «Більше не показувати» for this
+ *   pin alone, and the way to the article: «Усі 5 відео», or «Відкрити в Атласі» for one.
  * - The atlas: a reference, not a wall of videos. Contents on the left — search, «Нове» first,
  *   then the product's sections with their places, a quiet tick on what was watched to the
- *   end; on the right the place's article: the path to it, its name, what it is, its video
- *   when there is one, and the places next to it. Every place this build has; an article without a video
- *   is text alone.
+ *   end; on the right the place's article: the path to it, its name, what it is, the player with
+ *   the list of its videos under it, one action each, and the places next to it. One video has no
+ *   list; an article without a video is text alone.
  */
 
 /** The places this build has: the landing editor is only in some builds. */
@@ -52,6 +68,7 @@ const PLACES = KNOWLEDGE_PLACES.filter(
 );
 
 type Translate = ReturnType<typeof useI18n>['t'];
+type Language = ReturnType<typeof useI18n>['language'];
 
 const titleKey = (place: KnowledgePlaceId) => knowledgePlace(place).labelKey as TranslationKey;
 const summaryKey = (place: KnowledgePlaceId) =>
@@ -112,17 +129,34 @@ function placeRoute(place: KnowledgePlaceId, spaceId: string | null): string | n
   }
 }
 
-function trackStarted(place: KnowledgePlaceId, source: 'popover' | 'atlas') {
-  markKnowledge(place, 'opened');
-  analytics.track('knowledge_video_started', { feature_identifier: place, source_kind: source });
+/** The video's own title: in the interface's language, or in the other one; null when it has none. */
+function lessonTitle(lesson: KnowledgeLesson, language: Language): string | null {
+  const { titleUk, titleEn } = lesson;
+  return (language === 'uk' ? (titleUk ?? titleEn) : (titleEn ?? titleUk)) ?? null;
 }
 
-function trackEnded(place: KnowledgePlaceId, source: 'popover' | 'atlas', watchedMs: number) {
-  markKnowledge(place, 'completed');
-  analytics.track('knowledge_video_completed', {
+/** `position` is the video's number in the article's list, from 1; the popover has no list. */
+function trackStarted(place: KnowledgePlaceId, source: 'popover' | 'atlas', position?: number) {
+  markKnowledge(place, 'opened');
+  analytics.track('knowledge_video_started', {
     feature_identifier: place,
     source_kind: source,
-    duration_ms: Math.max(0, Math.round(watchedMs))
+    ...(position ? { result_position: position } : {})
+  });
+}
+
+function trackEnded(
+  lesson: KnowledgeLesson,
+  source: 'popover' | 'atlas',
+  watchedMs: number,
+  position?: number
+) {
+  void lessonWatched(lesson);
+  analytics.track('knowledge_video_completed', {
+    feature_identifier: lesson.place,
+    source_kind: source,
+    duration_ms: Math.max(0, Math.round(watchedMs)),
+    ...(position ? { result_position: position } : {})
   });
 }
 
@@ -135,10 +169,14 @@ export interface KnowledgePopoverProps {
 }
 
 export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const snapshot = useKnowledgeSnapshot();
-  const video = snapshot.videos.get(place);
+  // The video the popover opened with: watched to the end, it stays, and the next one is the
+  // next opening's.
+  const [video] = useState(() => snapshot.videos.get(place));
   const title = t(titleKey(place));
+  const lesson = video && lessonOf(video);
+  const own = lesson && lessonTitle(lesson, language);
   const length = formatVideoLength(video?.durationSeconds ?? null);
 
   // Opening the popover is «seen» for this version of the video: the pin turns quiet.
@@ -165,16 +203,17 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
         </IconButton>
       </div>
       <p className="kg-popover-summary">{t(summaryKey(place))}</p>
-      {video && (
+      {lesson && (
         <YouTubePlayer
-          youtubeId={video.youtubeId}
-          title={title}
-          playLabel={t('knowledgePlay', { title })}
+          youtubeId={lesson.youtubeId}
+          title={own ?? title}
+          playLabel={t('knowledgePlay', { title: own ?? title })}
           fallbackLabel={t('knowledgeOpenOnYouTube')}
           onStarted={() => trackStarted(place, 'popover')}
-          onEnded={ms => trackEnded(place, 'popover', ms)}
+          onEnded={ms => trackEnded(lesson, 'popover', ms)}
         />
       )}
+      {own && <p className="kg-popover-video">{own}</p>}
       <div className="kg-popover-foot">
         <Checkbox
           size="sm"
@@ -190,7 +229,9 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
             openKnowledgeAtlas({ place, source: 'popover' });
           }}
         >
-          {t('knowledgeOpenInAtlas')}
+          {video && video.total > 1
+            ? t('knowledgeAllVideos', { count: video.total })
+            : t('knowledgeOpenInAtlas')}
         </Button>
       </div>
     </Popover>
@@ -199,28 +240,46 @@ export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverPro
 
 /* ---- The atlas ------------------------------------------------------------------------- */
 
-function matchesSearch(t: Translate, place: KnowledgePlaceId, needle: string): boolean {
+function matchesSearch(
+  t: Translate,
+  place: KnowledgePlaceId,
+  needle: string,
+  videoTitles: ReadonlyMap<KnowledgePlaceId, string>
+): boolean {
   if (!needle) return true;
-  const haystack = `${t(titleKey(place))} ${t(pathKey(place))}`.toLocaleLowerCase();
-  return haystack.includes(needle);
+  const haystack = `${t(titleKey(place))} ${t(pathKey(place))} ${videoTitles.get(place) ?? ''}`;
+  return haystack.toLocaleLowerCase().includes(needle);
 }
 
 export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const auth = useOptionalAuth();
   const snapshot = useKnowledgeSnapshot();
   const [search, setSearch] = useState('');
   const article = useRef<HTMLElement>(null);
   const userId = auth?.user?.id ?? null;
+  const list = useKnowledgeList(userId);
 
   // The atlas cannot wait for idle time: it is open, and it draws from the state.
   useEffect(() => {
-    if (userId) ensureKnowledgeLoaded(userId, { immediate: true });
+    if (!userId) return;
+    ensureKnowledgeLoaded(userId, { immediate: true });
+    void loadKnowledgeList(userId);
   }, [userId]);
+
+  /** What the search reads besides a place's name and path. */
+  const videoTitles = useMemo(() => {
+    const titles = new Map<KnowledgePlaceId, string>();
+    for (const lesson of list.lessons) {
+      const own = lessonTitle(lesson, language);
+      if (own) titles.set(lesson.place, `${titles.get(lesson.place) ?? ''} ${own}`);
+    }
+    return titles;
+  }, [list.lessons, language]);
 
   const needle = search.trim().toLocaleLowerCase();
   const fresh = PLACES.filter(
-    place => isNewVideo(snapshot, place.id) && matchesSearch(t, place.id, needle)
+    place => isNewVideo(snapshot, place.id) && matchesSearch(t, place.id, needle, videoTitles)
   );
   const withVideo = PLACES.filter(place => snapshot.videos.has(place.id));
   const watched = withVideo.filter(place => watchedToEnd(snapshot, place.id)).length;
@@ -230,9 +289,11 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
     () =>
       KNOWLEDGE_GROUPS.map(group => ({
         group,
-        places: PLACES.filter(place => place.group === group && matchesSearch(t, place.id, needle))
+        places: PLACES.filter(
+          place => place.group === group && matchesSearch(t, place.id, needle, videoTitles)
+        )
       })).filter(entry => entry.places.length > 0),
-    [needle, t]
+    [needle, t, videoTitles]
   );
 
   const show = (place: KnowledgePlaceId) => {
@@ -320,7 +381,9 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
           )}
         </nav>
         <AtlasArticle
+          key={selected}
           place={selected}
+          userId={userId}
           spaceId={request.spaceId}
           articleRef={article}
           onShow={show}
@@ -335,21 +398,20 @@ const NEARBY = 4;
 
 function AtlasArticle({
   place,
+  userId,
   spaceId,
   articleRef,
   onShow
 }: {
   place: KnowledgePlaceId;
+  userId: string | null;
   spaceId: string | null;
   articleRef: RefObject<HTMLElement | null>;
   onShow: (place: KnowledgePlaceId) => void;
 }) {
   const { t } = useI18n();
-  const snapshot = useKnowledgeSnapshot();
-  const video = snapshot.videos.get(place);
   const title = t(titleKey(place));
   const route = placeRoute(place, spaceId);
-  const length = formatVideoLength(video?.durationSeconds ?? null);
   const segments = t(pathKey(place)).split(' → ');
   const path = segments.map((segment, index) => (
     <span
@@ -390,30 +452,7 @@ function AtlasArticle({
         {title}
       </h3>
       <p className="kg-atlas-summary">{t(summaryKey(place))}</p>
-      {video && (
-        <div className="kg-atlas-video">
-          <YouTubePlayer
-            youtubeId={video.youtubeId}
-            title={title}
-            playLabel={t('knowledgePlay', { title })}
-            fallbackLabel={t('knowledgeOpenOnYouTube')}
-            onStarted={() => trackStarted(place, 'atlas')}
-            onEnded={ms => trackEnded(place, 'atlas', ms)}
-          />
-          <div className="kg-atlas-video-foot">
-            {length && (
-              <span className="kg-atlas-length">{t('knowledgeVideoMeta', { length })}</span>
-            )}
-            {/* The way back after «Більше не показувати»: untick, and the pin returns. */}
-            <Checkbox
-              size="sm"
-              label={t('knowledgeDontShow')}
-              checked={isDismissed(snapshot, place)}
-              onChange={checked => markKnowledge(place, checked ? 'dismissed' : 'restored')}
-            />
-          </div>
-        </div>
-      )}
+      <ArticleVideos place={place} userId={userId} />
       {nearby.length > 0 && (
         <section className="kg-atlas-nearby" aria-labelledby="kg-atlas-nearby-title">
           <h4 id="kg-atlas-nearby-title" className="kg-atlas-group">
@@ -431,5 +470,134 @@ function AtlasArticle({
         </section>
       )}
     </article>
+  );
+}
+
+/** The video the person chose: `run` counts the presses, so the same row can play again. */
+type Choice = { id: number | null; run: number; play: boolean };
+
+/**
+ * The player and, for more than one video, their list: a press on a row plays it in the player
+ * above. It starts on the first video not watched yet; one watched to the end gets its tick and
+ * hands the player to the next, which waits on its poster.
+ */
+function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: string | null }) {
+  const { t, language } = useI18n();
+  const snapshot = useKnowledgeSnapshot();
+  const list = useKnowledgeList(userId);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [started, setStarted] = useState(false);
+
+  const offered = snapshot.videos.get(place);
+  const listed = list.status === 'ready';
+  const lessons = listed
+    ? list.lessons.filter(lesson => lesson.place === place)
+    : offered
+      ? [lessonOf(offered)]
+      : [];
+  const current =
+    lessons.find(lesson => choice && lesson.id === choice.id) ??
+    lessons.find(lesson => !lesson.watched) ??
+    lessons[0];
+  if (!current) return null;
+
+  const placeTitle = t(titleKey(place));
+  const own = lessonTitle(current, language);
+  const title = own ?? placeTitle;
+  const length = formatVideoLength(current.durationSeconds);
+  const index = lessons.indexOf(current);
+  const position = listed ? index + 1 : undefined;
+  const run = choice?.id === current.id ? choice.run : 0;
+
+  const play = (lesson: KnowledgeLesson) => {
+    if (started && lesson.id === current.id) return;
+    setStarted(false);
+    setChoice({ id: lesson.id, run: (choice?.run ?? 0) + 1, play: true });
+  };
+  const ended = (ms: number) => {
+    trackEnded(current, 'atlas', ms, position);
+    setStarted(false);
+    const next = lessons[index + 1];
+    setChoice(next ? { id: next.id, run: 0, play: false } : { id: current.id, run, play: false });
+  };
+
+  return (
+    <div className="kg-atlas-video">
+      <YouTubePlayer
+        key={`${current.id}:${run}`}
+        youtubeId={current.youtubeId}
+        title={title}
+        playLabel={t('knowledgePlay', { title })}
+        fallbackLabel={t('knowledgeOpenOnYouTube')}
+        startNow={choice?.id === current.id && choice.play}
+        onStarted={() => {
+          trackStarted(place, 'atlas', position);
+          setStarted(true);
+          // A fresh list that says «watched» must not take the player from what is playing.
+          setChoice(chosen => chosen ?? { id: current.id, run: 0, play: false });
+        }}
+        onEnded={ended}
+      />
+      {lessons.length > 1 && (
+        <ol className="kg-lessons" aria-label={t('knowledgeLessons')}>
+          {lessons.map((lesson, at) => {
+            const isCurrent = lesson === current;
+            const time = formatVideoLength(lesson.durationSeconds);
+            return (
+              <li key={lesson.id}>
+                <Button
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  block
+                  className="kg-lesson"
+                  aria-current={isCurrent ? 'true' : undefined}
+                  onClick={() => play(lesson)}
+                >
+                  <span
+                    className={['kg-lesson-mark', lesson.watched && !isCurrent && 'is-watched']
+                      .filter(Boolean)
+                      .join(' ')}
+                    aria-hidden="true"
+                  >
+                    {isCurrent ? (
+                      <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                    ) : lesson.watched ? (
+                      <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                    ) : (
+                      at + 1
+                    )}
+                  </span>
+                  <span className="kg-lesson-title">
+                    {lessonTitle(lesson, language) ?? placeTitle}
+                  </span>
+                  {lesson.watched && (
+                    <span className="visually-hidden">{t('knowledgeWatched')}</span>
+                  )}
+                  {time && <span className="kg-atlas-length">{time}</span>}
+                </Button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {list.status === 'loading' && offered && offered.total > 1 && (
+        <LoadingState count={offered.total} label={t('knowledgeLessons')} />
+      )}
+      <div className="kg-atlas-video-foot">
+        {lessons.length === 1 && length && (
+          <span className="kg-atlas-length">
+            {own ? `${own} · ${length}` : t('knowledgeVideoMeta', { length })}
+          </span>
+        )}
+        {/* The way back after «Більше не показувати»: untick, and the pin returns. */}
+        <Checkbox
+          size="sm"
+          label={t('knowledgeDontShow')}
+          checked={isDismissed(snapshot, place)}
+          onChange={checked => markKnowledge(place, checked ? 'dismissed' : 'restored')}
+        />
+      </div>
+    </div>
   );
 }

@@ -29,6 +29,11 @@
   line-height: 1.5;
   color: var(--color-neutral-text-muted);
 }
+.kg-popover-video {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
 .kg-popover-foot {
   display: flex;
   flex-wrap: wrap;
@@ -150,6 +155,57 @@
 .kg-atlas-length {
   font-size: var(--text-caption);
   color: var(--color-neutral-text-muted);
+}
+/* The videos of an article: one action, one row. */
+.kg-lessons {
+  display: grid;
+  gap: var(--space-0);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kg-lesson {
+  justify-content: flex-start;
+  height: auto;
+  min-height: var(--control-height-md);
+  font-weight: var(--weight-body);
+  white-space: normal;
+}
+.kg-lesson .ui-button-label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  text-align: start;
+}
+.kg-lesson-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kg-lesson[aria-current='true'] {
+  background: var(--color-primary-softer);
+  font-weight: var(--weight-label);
+}
+.kg-lesson-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-neutral-text-muted);
+}
+.kg-lesson-mark.is-watched {
+  background: none;
+}
+.kg-lesson[aria-current='true'] .kg-lesson-mark {
+  background: var(--color-primary-solid);
+  color: var(--color-primary-on-solid);
 }
 .kg-atlas-nearby {
   display: grid;

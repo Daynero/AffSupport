@@ -2131,7 +2131,7 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     ],
     producerStatus: 'emitted',
     source: 'events',
-    note: "094: knowledge_guide_shown once per place a session (source_kind = section or window), knowledge_guide_opened per popover (source_kind = mark), knowledge_video_started and knowledge_video_completed per video (source_kind = popover or atlas; duration_ms = time from start to end). The place is feature_identifier, always a KnowledgePlaceId from the code's own list."
+    note: "094: knowledge_guide_shown once per place a session (source_kind = section or window), knowledge_guide_opened per popover (source_kind = mark), knowledge_video_started and knowledge_video_completed per video (source_kind = popover or atlas; duration_ms = time from start to end; result_position = the video's number in the article's list, absent in the popover and while the list is unread). The place is feature_identifier, always a KnowledgePlaceId from the code's own list."
   },
   {
     id: 'onboarding.knowledge_atlas',

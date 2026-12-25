@@ -53,6 +53,19 @@ describe('YouTubePlayer', () => {
     expect(src.searchParams.get('origin')).toBe(window.location.origin);
   });
 
+  it('plays without a press of its own when the press was made on a list', () => {
+    render(
+      <YouTubePlayer
+        youtubeId={ID}
+        title="Explorer"
+        playLabel="Play: Explorer"
+        fallbackLabel="Open on YouTube"
+        startNow
+      />
+    );
+    expect(document.querySelector('iframe')?.getAttribute('src')).toContain(`/embed/${ID}`);
+  });
+
   it('reports the start and the end from the player\u2019s messages, and only from YouTube', () => {
     const started = vi.fn();
     const ended = vi.fn();
