@@ -643,14 +643,14 @@ private func livingTests() {
     let core = try core(home)
     home.space.lose = { _, _ in .request }
     _ = try? await core.refresh()
-    try check(try home.board().state().brokeAt != nil)
+    try check(try home.board().state().easeAt != nil)
     home.space.lose = { _, _ in nil }
     _ = try await core.refresh()
     let before = signals()
     await home.later(2)
     try same(eased(), 1)
     try same(signals(), before + 1)
-    try same(try home.board().state().brokeAt, nil)
+    try same(try home.board().state().easeAt, nil)
     await home.later(3600)
     try same(eased(), 1)
     // The server is there and has closed the folder for a while.
@@ -664,6 +664,26 @@ private func livingTests() {
     await home.later(2)
     try same(try home.board().state().connection, .good)
     try same(eased(), 2)
+  }
+  test("what the system did not hear is said once more, and what is to come waits for its time") { place in
+    let home = Home(place, [row("a")])
+    try await home.turnOn()
+    func eased() -> Int { home.mac.count("resolved offline") }
+    home.mac.isDeaf = true
+    try home.board().change { $0.easeAt = home.clock.now.timeIntervalSince1970 }
+    await home.later(2)
+    try same(eased(), 1)
+    try check(try home.board().state().easeAt != nil)
+    home.mac.isDeaf = false
+    await home.later(11)
+    try same(eased(), 2)
+    try same(try home.board().state().easeAt, nil)
+    await home.later(3600)
+    try home.board().change { $0.easeAt = home.clock.now.timeIntervalSince1970 + 40 }
+    await home.later(30)
+    try same(eased(), 2)
+    await home.later(12)
+    try same(eased(), 3)
   }
   test("while the server is still down, or nobody is signed in, the system is left alone") { place in
     let home = Home(place, [row("a")])
@@ -688,7 +708,7 @@ private func livingTests() {
     try await home.turnOn()
     func eased() -> Int { home.mac.count("resolved offline") }
     func breaks() throws {
-      try home.board().change { ($0.connection, $0.brokeAt) = (.good, home.clock.now.timeIntervalSince1970) }
+      try home.board().change { ($0.connection, $0.easeAt) = (.good, home.clock.now.timeIntervalSince1970) }
     }
     var times: [Int] = []
     for second in 0..<1300 {
@@ -698,7 +718,7 @@ private func livingTests() {
       if eased() > before { times.append(second) }
     }
     try same(times, [0, 5, 15, 35, 75, 155, 315, 635, 1235])
-    try check(try home.board().state().brokeAt != nil, "it is told of when the pause is over")
+    try check(try home.board().state().easeAt != nil, "it is told of when the pause is over")
     await home.later(600)
     try same(eased(), 10)
     // After a long silence it is as it was at first.

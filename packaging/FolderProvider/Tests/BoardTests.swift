@@ -328,7 +328,13 @@ private func faceTests() {
     }
     try same(row.state, .trashed)
     try same(try desk.folder.outbox.binned(), ["d", "f"])
-    try same(try await desk.remove(["h"]), [.removed], "it has gone with the folder")
+    guard case .item(let other, _) = try await desk.remove(["h"])[0] else {
+      throw Broken(description: "the person has laid it beside its folder")
+    }
+    try same(other.state, .trashed)
+    try same(try desk.folder.outbox.binned(), ["d", "f", "h"])
+    try same(try await desk.remove(["h"], .erase), [.removed])
+    try same(try desk.folder.outbox.binned(), ["d", "f"])
   }
   test("a folder in the trash of this Mac has everything in it still") { place in
     let rows = [row("d", "folder"), row("f", in: "d"), row("g", in: "d"), row("h", in: "d")]

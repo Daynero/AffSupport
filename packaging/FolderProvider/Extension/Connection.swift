@@ -159,7 +159,7 @@ final class Connection {
 
   private func heard(_ trouble: SpaceFolder.Trouble) -> Error {
     switch trouble {
-    case .unreachable: return NSFileProviderError(.serverUnreachable)
+    case .unreachable, .rests: return NSFileProviderError(.serverUnreachable)
     case .signIn: return NSFileProviderError(.notAuthenticated)
     case .room: return NSFileProviderError(.insufficientQuota)
     case .refused: return NSFileProviderError(.cannotSynchronize)

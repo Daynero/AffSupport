@@ -48,9 +48,10 @@ final class Board {
     var connection = Connection.good
     /// Of `offline`: the server has answered, and only with an error. Absent when nothing answers.
     var isDown: Bool?
-    /// When the connection broke last, in seconds since 1970, until the system has heard that it is there again. The
-    /// app looks every few seconds, and a short break would be over before that.
-    var brokeAt: Double?
+    /// Since when the system has to hear that it may ask again, in seconds since 1970, until it has heard it: when the
+    /// connection broke last, or when a file that waits for its time may leave. The app looks every few seconds, and a
+    /// short break would be over before that.
+    var easeAt: Double?
     /// Of `removed`: the reason the server gave.
     var why: String?
     /// With its refusal the server has named another history of the space than that of the list here. Once said, it

@@ -542,14 +542,16 @@ actor FolderKeeper {
   /// The connection is there again. The system waits longer after every break, and would send the files only then.
   /// A server that answers and breaks down in turns would be asked about every file each time, so the pause grows.
   private func ease(_ domain: String, _ core: SpaceFolder, _ state: Board.State) async {
-    guard state.connection == .good, let brokeAt = state.brokeAt, let one = live[domain] else { return }
+    guard state.connection == .good, let easeAt = state.easeAt, now.timeIntervalSince1970 >= easeAt,
+      let one = live[domain]
+    else { return }
     let quiet = now.timeIntervalSince(one.easedAt)
     guard quiet >= one.easing else { return }
     live[domain]?.easing = quiet > 2 * Self.easing.last ? Self.easing.first : min(2 * one.easing, Self.easing.last)
     live[domain]?.easedAt = now
+    guard await mac.resolved(domain, .offline) else { return }
     // A break since then has a time of its own, and stays.
-    try? core.board.change { if $0.brokeAt == brokeAt { $0.brokeAt = nil } }
-    await mac.resolved(domain, .offline)
+    try? core.board.change { if $0.easeAt == easeAt { $0.easeAt = nil } }
     signal(domain)
   }
 

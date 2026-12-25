@@ -26,6 +26,8 @@ final class SpaceFolder {
   enum Trouble: Error, Equatable {
     /// No connection, or the server is not well. It goes on by itself.
     case unreachable
+    /// Its time has not come, and nobody has asked the server. It says nothing about the connection.
+    case rests
     case signIn
     case room
     /// It waits for the person, or for `settle`. The system is quiet about it until it is told that it may ask again.
@@ -255,7 +257,7 @@ final class SpaceFolder {
     case let trouble as Trouble:
       switch trouble {
       case .room, .refused, .unfinished: return true
-      case .unreachable, .signIn, .waits: return false
+      case .unreachable, .rests, .signIn, .waits: return false
       }
     default: return false
     }
@@ -286,7 +288,11 @@ final class SpaceFolder {
       Newcomer(
         template: template, parent: edit.parent ?? edit.home.parent, name: edit.name ?? edit.home.name, kind: .file,
         file: file, savedAt: edit.savedAt), progress: progress)
-    if case .item = reply { try outbox.unbin(edit.id) }
+    if case .item = reply {
+      try outbox.unbin(edit.id)
+      // It may have lain in a folder that is in the trash still. Under the old number there is nothing any more.
+      try outbox.forget(copy: edit.id)
+    }
     return reply
   }
 
@@ -305,6 +311,9 @@ final class SpaceFolder {
       case .trouble(.room), .trouble(.refused): try outbox.fallsBehind(edit.id)
       default: return reply
       }
+    } else if edit.file != nil {
+      // It left the space, alone or with its folder, before this could: nobody else has what was written last.
+      try outbox.fallsBehind(edit.id)
     }
     return try await remove(edit.id, named: edit.home.name, .trash, base: base)
   }
@@ -381,7 +390,14 @@ final class SpaceFolder {
       guard let row = try self.mirror.item(id) else {
         try self.outbox.forget(vanished: id)
         // Soty has erased it meanwhile. In the trash of this Mac it stays until the person empties that.
-        if how == .trash, let thrown = try self.outbox.inBin(id) {
+        if how == .trash, try self.isInBin(id) || self.outbox.isBehind(id) {
+          // Or it lay there in its folder, and the person has laid it beside that: then nobody may know more of it than
+          // the system says.
+          let kind = base.flatMap(SpaceItem.Kind.init)
+          let thrown = try self.outbox.inBin(id) ?? self.lies(
+            self.outbox.kept(id) ?? .init(
+              id: id, kind: kind ?? .file, name: name, title: name, state: .trashed, contentV: kind == nil ? base : nil,
+              metaV: 0, seq: 0), as: name)
           try await self.keepLastCopies(of: id)
           return .item(thrown, fetch: false)
         }
@@ -390,18 +406,15 @@ final class SpaceFolder {
       }
       if try row.state == .trashed || !self.mirror.isLive(id) {
         try self.outbox.forget(vanished: id)
-        // It went by itself, and its folder after it: the space knows only of the folder.
-        if how == .trash, row.state == .active, let thrown = try self.outbox.inBin(id) {
-          try await self.keepLastCopies(of: id)
-          return .item(thrown, fetch: false)
-        }
-        if how == .erase || row.state == .active {
+        if how == .erase || row.state == .active && row.kind == .catalog {
           try self.outbox.forget(copy: id)
           return .removed
         }
-        try self.outbox.bin(row, as: name)
+        // Its folder went, before it or after it: the space knows only of the folder, and here it lies by itself.
+        let known = row.state == .active ? try self.outbox.inBin(id) : nil
+        let thrown = try known ?? self.lies(row, as: name)
         try await self.keepLastCopies(of: id)
-        return .item(row, fetch: false)
+        return .item(thrown, fetch: false)
       }
       if row.kind == .catalog {
         try self.board.add(.returned, .init(item: id, name: row.name, reason: .catalog))
@@ -413,18 +426,22 @@ final class SpaceFolder {
       }
       let now = self.world.clock()
       try self.outbox.vanishes(row, now: now)
-      if how == .trash {
-        // There it lies already. The space may take the deletion before the system asks again, and a file that is
-        // «gone» in between leaves the trash of this Mac as well: ⌘Z would have nothing to bring back.
-        var thrown = row
-        thrown.state = .trashed
-        try self.outbox.bin(thrown, as: name)
-      }
+      // There it lies already. The space may take the deletion before the system asks again, and a file that is «gone»
+      // in between leaves the trash of this Mac as well: ⌘Z would have nothing to bring back.
+      if how == .trash { _ = try self.lies(row, as: name) }
       let version = try row.kind == .file ? self.outbox.base(of: id) ?? base : nil
       try self.deletions.add([Vanished(id: id, seen: try self.mirror.told, baseContentV: version)], now: now)
       try self.wakes(now.addingTimeInterval(Deletions.quiet))
       return .trouble(.waits)
     }
+  }
+
+  /// By itself in the trash of this Mac, whatever has become of its folder.
+  private func lies(_ row: SpaceItem, as name: String) throws -> SpaceItem {
+    var thrown = row
+    thrown.state = .trashed
+    try outbox.bin(thrown, as: name)
+    return thrown
   }
 
   struct Settled: Equatable {
@@ -546,12 +563,17 @@ final class SpaceFolder {
       try self.outbox.closeTrash(but: Array(self.deletions.entries().keys))
       try self.outbox.sweep(now: self.world.clock())
       try self.show(nil)
-      let told = try self.outbox.pins()
-      try await self.keepLastCopies()
-      if try self.outbox.pins() != told { settled.isNews = true }
-      if let next = self.nextLook { later(next) }
       let again = settled.again?.timeIntervalSince1970
       try self.board.change { $0.wake = again }
+      let told = try self.outbox.pins()
+      do {
+        try await self.keepLastCopies()
+      } catch {
+        // What was decided above is written down, and the system still has to hear of it.
+        later(self.world.clock().addingTimeInterval(60))
+      }
+      if try self.outbox.pins() != told { settled.isNews = true }
+      if let next = self.nextLook { later(next) }
       return settled
     }
   }
@@ -600,7 +622,7 @@ final class SpaceFolder {
           try trouble(at: id, mirror.item(id)?.name ?? "", code ?? "UNKNOWN")
         }
         return try wait(for: ids, until: again ?? world.clock().addingTimeInterval(Outbox.hour))
-      case .later(let date): return try wait(for: ids, until: date)
+      case .later(let date), .rests(let date): return try wait(for: ids, until: date)
       case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
       }
       for row in refused { why[row.id] = Reason(row.error, row.catalogs?.map(\.name) ?? []) }
@@ -656,7 +678,7 @@ final class SpaceFolder {
       switch try await courier.send(intent) {
       case .done(let change): try await journal.absorb(change)
       case .closed, .told: try await journal.catchUp()
-      case .later(let date): return date
+      case .later(let date), .rests(let date): return date
       case .stopped(let refusal): throw refusal ?? Refusal.unauthorized
       }
       try outbox.close(intent.key)
@@ -929,6 +951,11 @@ final class SpaceFolder {
       try show(.good)
       return change
     case .later: throw Trouble.unreachable
+    case .rests(let date):
+      // The system waits longer after every such answer, and hears when it may ask again.
+      let at = date.timeIntervalSince1970
+      try board.change { $0.easeAt = min($0.easeAt ?? at, at) }
+      throw Trouble.rests
     case .told(let heard, _):
       // It is not asked again before its time, and what was wrong then is still on the board.
       let code = try heard ?? problem(of: intent)?.code
@@ -1174,8 +1201,8 @@ final class SpaceFolder {
     if connection != .good { waiting += try outbox.wantedBack().count }
     try board.change { state in
       // The system hears of both that nobody answers, and waits with the file, up to twenty minutes.
-      if heard == .offline || heard == .hold, state.connection == .good || state.brokeAt == nil {
-        state.brokeAt = now.timeIntervalSince1970
+      if heard == .offline || heard == .hold, state.connection == .good || state.easeAt == nil {
+        state.easeAt = now.timeIntervalSince1970
       }
       (state.connection, state.waiting, state.questions) = (connection, waiting, questions)
       state.isDown = connection == .offline && isDown ?? (state.isDown == true) ? true : nil

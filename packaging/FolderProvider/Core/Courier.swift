@@ -35,6 +35,8 @@ final class Courier {
     case told(code: String?, again: Date?)
     /// Not now. No error at the file.
     case later(Date)
+    /// The same, and nobody has asked the server: its time has not come.
+    case rests(Date)
     /// The whole queue stands, not this wish alone.
     case stopped(Refusal?)
   }
@@ -80,7 +82,7 @@ final class Courier {
     while true {
       try Task.checkCancellation()
       guard intent.nextAt <= clock() else {
-        guard intent.isTold else { return .later(intent.nextAt) }
+        guard intent.isTold else { return .rests(intent.nextAt) }
         return .told(code: nil, again: intent.nextAt == .distantFuture ? nil : intent.nextAt)
       }
       do {

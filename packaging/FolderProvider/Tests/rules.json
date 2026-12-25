@@ -2766,8 +2766,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    if case .item = reply { try outbox.unbin(edit.id) }\n",
-        "replace": ""
+        "find": "      try outbox.unbin(edit.id)\n      // It may have lain",
+        "replace": "      // It may have lain"
       }
     ],
     "tests": ["a file taken out of the trash after Soty has erased it comes as a new one"]
@@ -2922,8 +2922,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        try self.outbox.bin(row, as: name)\n",
-        "replace": ""
+        "find": "        let thrown = try known ?? self.lies(row, as: name)\n",
+        "replace": "        let thrown = known ?? row\n"
       }
     ],
     "tests": ["the trash of this Mac has what was thrown away here"]
@@ -3363,8 +3363,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      default: return reply\n      }\n    }\n    return try await remove(edit.id",
-        "replace": "      default: break\n      }\n    }\n    return try await remove(edit.id"
+        "find": "      default: return reply\n      }\n    } else if edit.file != nil {",
+        "replace": "      default: break\n      }\n    } else if edit.file != nil {"
       }
     ],
     "tests": ["a file is not thrown away before its last content has left"]
@@ -7140,7 +7140,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        try self.outbox.bin(thrown, as: name)\n",
+        "find": "      if how == .trash { _ = try self.lies(row, as: name) }\n",
         "replace": ""
       }
     ],
@@ -7153,7 +7153,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        thrown.state = .trashed\n",
+        "find": "    thrown.state = .trashed\n",
         "replace": ""
       }
     ],
@@ -7207,8 +7207,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        if how == .trash, let thrown = try self.outbox.inBin(id) {\n          try await self.keepLastCopies(of: id)\n          return .item(thrown, fetch: false)\n        }\n        try self.outbox.forget(copy: id)\n",
-        "replace": "        try self.outbox.forget(copy: id)\n"
+        "find": "if how == .trash, try self.isInBin(id) || self.outbox.isBehind(id) {",
+        "replace": "if how == .trash, try self.outbox.isBehind(id) {"
       }
     ],
     "tests": [
@@ -7524,8 +7524,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if how == .trash, row.state == .active, let thrown",
-        "replace": "if how == .trash, row.state != .active, let thrown"
+        "find": "let known = row.state == .active ? try self.outbox.inBin(id) : nil",
+        "replace": "let known: SpaceItem? = row"
       }
     ],
     "tests": ["a file that was thrown away before its folder stays in the trash of this Mac"]
@@ -8108,8 +8108,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        try self.outbox.bin(row, as: name)\n        try await self.keepLastCopies(of: id)\n",
-        "replace": "        try self.outbox.bin(row, as: name)\n"
+        "find": "        let thrown = try known ?? self.lies(row, as: name)\n        try await self.keepLastCopies(of: id)\n",
+        "replace": "        let thrown = try known ?? self.lies(row, as: name)\n"
       }
     ],
     "tests": ["a folder that somebody else has thrown away as well is looked into with the answer"]
@@ -8342,8 +8342,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        if how == .erase || row.state == .active {\n          try self.outbox.forget(copy: id)\n",
-        "replace": "        if how == .erase || row.state == .active {\n"
+        "find": "        if how == .erase || row.state == .active && row.kind == .catalog {\n          try self.outbox.forget(copy: id)\n",
+        "replace": "        if how == .erase || row.state == .active && row.kind == .catalog {\n"
       }
     ],
     "tests": ["a folder that somebody else has thrown away as well is looked into with the answer"]
@@ -8579,8 +8579,8 @@
     "file": "FolderKeeper.swift",
     "edits": [
       {
-        "find": "try? core.board.change { if $0.brokeAt == brokeAt { $0.brokeAt = nil } }",
-        "replace": "_ = brokeAt"
+        "find": "try? core.board.change { if $0.easeAt == easeAt { $0.easeAt = nil } }",
+        "replace": "_ = easeAt"
       }
     ],
     "tests": ["when the connection is there again, the system hears it once"]
@@ -8590,7 +8590,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "state.brokeAt = now.timeIntervalSince1970",
+        "find": "state.easeAt = now.timeIntervalSince1970",
         "replace": "_ = now"
       }
     ],
@@ -8623,8 +8623,8 @@
     "file": "FolderKeeper.swift",
     "edits": [
       {
-        "find": "guard state.connection == .good, let brokeAt = state.brokeAt, let one",
-        "replace": "guard let brokeAt = state.brokeAt, let one"
+        "find": "guard state.connection == .good, let easeAt = state.easeAt",
+        "replace": "guard let easeAt = state.easeAt"
       }
     ],
     "tests": ["while the server is still down, or nobody is signed in, the system is left alone"]
@@ -8634,12 +8634,12 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "state.connection == .good || state.brokeAt == nil {",
-        "replace": "state.connection == .good || state.brokeAt == nil || true {"
+        "find": "state.connection == .good || state.easeAt == nil {",
+        "replace": "state.connection == .good || state.easeAt == nil || true {"
       },
       {
         "find": "      (state.connection, state.waiting, state.questions) = (connection, waiting, questions)\n",
-        "replace": "      (state.connection, state.waiting, state.questions) = (connection, waiting, questions)\n      if connection != .good { state.brokeAt = nil }\n"
+        "replace": "      (state.connection, state.waiting, state.questions) = (connection, waiting, questions)\n      if connection != .good { state.easeAt = nil }\n"
       }
     ],
     "tests": ["while the server is still down, or nobody is signed in, the system is left alone"]
@@ -8699,6 +8699,190 @@
     ],
     "tests": [
       "a file that is kept and chosen for this computer is told of once, also when Soty has erased it"
+    ]
+  },
+  {
+    "rule": "what the system brings has no time to be looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "      absences.withLock { $0[item.id] = nil }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what has come for the trash is not looked for any more, and calls nobody"]
+  },
+  {
+    "rule": "neither has anything else that is kept",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "here.contains($0.key) && (known[$0.key] ?? .over).isOpen",
+        "replace": "here.contains($0.key)"
+      }
+    ],
+    "tests": ["what has come for the trash is not looked for any more, and calls nobody"]
+  },
+  {
+    "rule": "what the system has taken off this disk is not looked for",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "where try mirror.item(id) == nil { try outbox.setBase(of: id, to: nil) }",
+        "replace": "where try mirror.item(id) == nil { _ = id }"
+      }
+    ],
+    "tests": ["a file that is nowhere wakes nobody"]
+  },
+  {
+    "rule": "the app wakes nobody to look for a file",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if let next = self.nextLook { later(next) }\n      return settled\n",
+        "replace": "      if let next = self.nextLook { later(next) }\n      let late = settled.again?.timeIntervalSince1970\n      try self.board.change { $0.wake = late }\n      return settled\n"
+      }
+    ],
+    "tests": ["a file that is nowhere wakes nobody"]
+  },
+  {
+    "rule": "laid beside its folder in the trash, a file lies there by itself",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "row.state == .active && row.kind == .catalog {",
+        "replace": "row.state == .active {"
+      }
+    ],
+    "tests": ["taken out of its folder in the trash and laid beside it, a file stays there"]
+  },
+  {
+    "rule": "also when Soty has erased both",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if how == .trash, try self.isInBin(id) || self.outbox.isBehind(id) {",
+        "replace": "if how == .trash, try self.outbox.inBin(id) != nil {"
+      }
+    ],
+    "tests": ["taken out of its folder in the trash and laid beside it, a file stays there"]
+  },
+  {
+    "rule": "a folder stays a folder there",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "kind: kind ?? .file",
+        "replace": "kind: .file"
+      }
+    ],
+    "tests": ["so does a folder with all that is in it, and a file that nobody can find"]
+  },
+  {
+    "rule": "what was written into a file that has left the space is only here",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      // It left the space, alone or with its folder, before this could: nobody else has what was written last.\n      try outbox.fallsBehind(edit.id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "what was written before somebody else threw its folder away stays in the trash of this Mac"
+    ]
+  },
+  {
+    "rule": "erased by somebody else, it stays in the trash all the same",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try self.isInBin(id) || self.outbox.isBehind(id) {",
+        "replace": "try self.isInBin(id) {"
+      }
+    ],
+    "tests": [
+      "what was written before somebody else threw its folder away stays in the trash of this Mac"
+    ]
+  },
+  {
+    "rule": "a time that has not come is no broken connection",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      throw Trouble.rests\n",
+        "replace": "      throw Trouble.unreachable\n"
+      }
+    ],
+    "tests": ["a file whose time has not come says nothing about the connection"]
+  },
+  {
+    "rule": "the system hears when a file that waits may leave",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try board.change { $0.easeAt = min($0.easeAt ?? at, at) }\n",
+        "replace": "      _ = at\n"
+      }
+    ],
+    "tests": ["a file whose time has not come says nothing about the connection"]
+  },
+  {
+    "rule": "nobody has asked the server before the time",
+    "file": "Courier.swift",
+    "edits": [
+      {
+        "find": "return .rests(intent.nextAt)",
+        "replace": "return .later(intent.nextAt)"
+      }
+    ],
+    "tests": ["a call has only so much patience, and the next one waits for its time"]
+  },
+  {
+    "rule": "a new file leaves nothing under the old number",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      try outbox.forget(copy: edit.id)\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a file that came back as a new one leaves nothing under its old number"]
+  },
+  {
+    "rule": "a look that fails hides no news",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        later(self.world.clock().addingTimeInterval(60))\n      }\n      if try self.outbox.pins()",
+        "replace": "        throw error\n      }\n      if try self.outbox.pins()"
+      }
+    ],
+    "tests": ["what was decided is told of although nobody could look for the last copies"]
+  },
+  {
+    "rule": "what the system did not hear is said once more",
+    "file": "FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "guard await mac.resolved(domain, .offline) else { return }",
+        "replace": "_ = await mac.resolved(domain, .offline)"
+      }
+    ],
+    "tests": [
+      "what the system did not hear is said once more, and what is to come waits for its time"
+    ]
+  },
+  {
+    "rule": "the system hears of a time when it has come",
+    "file": "FolderKeeper.swift",
+    "edits": [
+      {
+        "find": ", now.timeIntervalSince1970 >= easeAt,",
+        "replace": ","
+      }
+    ],
+    "tests": [
+      "what the system did not hear is said once more, and what is to come waits for its time"
     ]
   }
 ]

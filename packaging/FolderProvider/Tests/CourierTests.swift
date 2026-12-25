@@ -139,7 +139,9 @@ func courierTests() {
     try same(clock.slept, [1, 2, 4, 8, 16])
     try same(date, clock.now.addingTimeInterval(32))
     try same(space.asked.count, 6)
-    try check(isLater(try await courier.send(place.ask(cargo, at: clock), cargo: cargo)))
+    guard case .rests(date) = try await courier.send(place.ask(cargo, at: clock), cargo: cargo) else {
+      throw Broken(description: "the server says nothing of it")
+    }
     try same(space.asked.count, 6, "asked before its time")
     clock.sleep(32)
     space.lose = { _, _ in nil }

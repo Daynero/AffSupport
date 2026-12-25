@@ -108,8 +108,10 @@ extension SpaceFolder {
   func keepLastCopies() async throws {
     // Without a list nobody knows what the space has, and what is kept stays so.
     guard try mirror.cursor != nil else { return }
-    let here = try lastCopies().union(outbox.stays().filter { $0.value == .unseen }.keys)
-    absences.withLock { $0 = $0.filter { here.contains($0.key) } }
+    let known = try outbox.stays()
+    let here = try lastCopies().union(known.filter { $0.value == .unseen }.keys)
+    // Whoever is not looked for any more has no time to be looked for either: a time that is over would call for ever.
+    absences.withLock { $0 = $0.filter { here.contains($0.key) && (known[$0.key] ?? .over).isOpen } }
     try await look(at: here)
     let over = try outbox.stays().filter { $0.value == .unseen || $0.value != .over && !here.contains($0.key) }.keys
     if over.isEmpty { return }
@@ -136,6 +138,7 @@ extension SpaceFolder {
       try outbox.write(
         item.id, .kept, next: try outbox.pins() + 1, try mirror.item(item.id) ?? outbox.inBin(item.id) ?? item,
         road: try road(item.id))
+      absences.withLock { $0[item.id] = nil }
     }
   }
 
@@ -202,7 +205,8 @@ extension SpaceFolder {
     }
   }
   static let absent: TimeInterval = 10
-  /// When `keepLastCopies` is to be asked again although nothing has happened.
+  /// When `keepLastCopies` is to be asked again although nothing has happened. Only this process comes back for it: a new
+  /// one looks by itself, and woken for a file that is nowhere it would begin anew each time.
   var nextLook: Date? { absences.withLock { $0.values.map(\.next).min() } }
 
   /// The space may not have its content: it lies in the trash of this Mac, by itself or with a folder, or the space has

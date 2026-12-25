@@ -10,7 +10,8 @@ protocol FolderMac: AnyObject {
   func remove(_ domain: String, keepsAll: Bool) async throws -> URL?
   /// The extension is to look what is new, and is started for it.
   func signal(_ domain: String) async
-  func resolved(_ domain: String, _ trouble: MacTrouble) async
+  /// Whether the system has heard it.
+  @discardableResult func resolved(_ domain: String, _ trouble: MacTrouble) async -> Bool
   /// Everything is offered to the extension once more.
   func offerAgain(_ domain: String) async throws
   /// The content of a file is given to the extension once more. False: it is not on this disk.

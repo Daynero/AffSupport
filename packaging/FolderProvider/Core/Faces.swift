@@ -255,7 +255,10 @@ extension SpaceFolder {
     }
     try await keepLastCopies()
     let back = try await comingBack(since: Anchor(text)?.pins ?? 0)
-    return try news(since: text, phrases, but: back)
+    let news = try news(since: text, phrases, but: back)
+    // Erased, and not in the trash of this Mac: it leaves this disk, and nobody is to look for it here later.
+    for id in news?.gone ?? [] where try mirror.item(id) == nil { try outbox.setBase(of: id, to: nil) }
+    return news
   }
 
   /// nil: the anchor is of another history, or older than the list, and the system must read everything anew.

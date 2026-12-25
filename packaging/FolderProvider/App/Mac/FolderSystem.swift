@@ -47,7 +47,7 @@ final class FolderSystem: NSObject, FolderMac {
       Self.domain(domain), mode: keepsAll ? .preserveDownloadedUserData : .preserveDirtyUserData)
   }
   func signal(_ domain: String) async { try? await manager(domain).signalEnumerator(for: .workingSet) }
-  func resolved(_ domain: String, _ trouble: MacTrouble) async {
+  func resolved(_ domain: String, _ trouble: MacTrouble) async -> Bool {
     let code: NSFileProviderError.Code
     switch trouble {
     case .signIn: code = .notAuthenticated
@@ -55,7 +55,7 @@ final class FolderSystem: NSObject, FolderMac {
     case .room: code = .insufficientQuota
     case .offline: code = .serverUnreachable
     }
-    try? await manager(domain).signalErrorResolved(NSFileProviderError(code))
+    return (try? await manager(domain).signalErrorResolved(NSFileProviderError(code))) != nil
   }
   func offerAgain(_ domain: String) async throws { try await manager(domain).reimportItems(below: .rootContainer) }
   func handOver(_ domain: String, _ item: String) async throws -> Bool {
