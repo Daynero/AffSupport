@@ -176,6 +176,7 @@ final class SpaceFolder {
     return try await answer(
       edit.id, edit.home.name, lost: { try await self.lost(edit, isBack: isBack, progress) }
     ) {
+      if let parent = edit.parent { try self.take(edit.id, to: parent) }
       _ = try await self.epoch()
       if edit.file != nil { try self.outbox.look(again: edit.id) }
       guard var row = try await self.known(edit.id) else { throw Ending.gone }
@@ -249,6 +250,7 @@ final class SpaceFolder {
         guard edit.file == nil else { throw refused }
         _ = try self.explain(refused, at: row.id, row.name)
       }
+      if try self.mirror.isLive(row.id) { try self.arrived(row.id) }
       return .item(row, fetch: fetch)
     }
   }
@@ -369,7 +371,7 @@ final class SpaceFolder {
   /// It came back without the system asking about it, out of the trash of Soty for one, and what was written last is
   /// here only. The system has to hand it over once more.
   func owed() throws -> Set<String> {
-    let owed = Set(try outbox.behind().filter(mirror.isLive)).union(try leftBehind())
+    let owed = Set(try outbox.behind().filter(mirror.isLive)).union(try leftBehind().filter { try mirror.item($0) == nil })
     return owed.isEmpty ? [] : owed.subtracting(try leaving())
   }
 
@@ -621,17 +623,11 @@ final class SpaceFolder {
       return settled
     }
   }
-  /// Neither do the folders have to wait any more that did so only for this file. Their numbers are past, nothing else
-  /// would name them, and they would lie there empty. The system is to ask.
   private func forget(copy id: String) throws {
-    if try isLeftBehind(id) {
-      let folders = try road(id).dropFirst().prefix { try !mirror.isLive($0) }
-      for folder in folders { try outbox.leave(unsaid: folder) }
-      if !folders.isEmpty { try wakes(world.clock()) }
-    }
+    if try isLeftBehind(id) { try letGo(above: id) }
     try outbox.forget(copy: id)
   }
-  private func wakes(_ date: Date) throws {
+  func wakes(_ date: Date) throws {
     let at = date.timeIntervalSince1970
     try board.change { $0.wake = min($0.wake ?? at, at) }
   }

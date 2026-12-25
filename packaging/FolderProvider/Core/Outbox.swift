@@ -86,6 +86,7 @@ final class Outbox {
       try database.run(Self.staysTable)
       try database.run(Self.roadsTable)
       try database.run(Self.unsaidTable)
+      try database.run(Self.takenTable)
       try database.setVersion(Self.version)
     }
   }

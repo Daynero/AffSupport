@@ -141,10 +141,7 @@ extension SpaceFolder {
   /// Soty has erased it, and it lies in the trash of this Mac still, by itself or with a folder: there it stays until
   /// the person empties the trash. The files of a folder may be erased before the folder is.
   func isInBin(_ id: String) throws -> Bool {
-    if try mirror.item(id) != nil { return false }
-    return try road(id).contains {
-      try outbox.nameInBin($0) != nil && (!mirror.isLive($0) || outbox.isLeaving($0))
-    }
+    try mirror.item(id) == nil && isInTrash(id)
   }
 
   /// In its folder, or in the trash of this Mac: by itself, or with a folder. What somebody else has thrown away is
