@@ -1,6 +1,7 @@
 export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
 export * from './native-app-updates.js';
 export * from './login-item.js';
+export * from './interface-language.js';
 export * from './space-folder.js';
 export {
   STITCH_ERROR_CODES,
@@ -971,6 +972,11 @@ export const AGENT_CAPABILITIES = [
    * the host passed the exchange files, so an older host is never offered a switch it ignores.
    */
   'login-item-v1',
+  /**
+   * `GET`/`POST /api/interface-language`: the page tells the local app the language the person
+   * chose (packages/shared/src/interface-language.ts). Only where the host reads the choice.
+   */
+  'interface-language-v1',
   /**
    * A space as a folder of this computer (packages/shared/src/space-folder.ts). Advertised only
    * where the native host has said that it serves folders.

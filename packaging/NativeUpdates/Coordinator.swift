@@ -180,13 +180,13 @@ final class NativeAppUpdateCoordinator {
     }
   }
 
-  func menuTitle() -> String {
+  func menuTitle() -> Phrase {
     switch state.stage {
-    case "offered", "prepared", "deferred": return "Update Soty…"
-    case "consented", "draining", "drained": return "Waiting for current tasks…"
-    case "install_committed", "replacement_started", "relaunch_requested": return "Updating Soty…"
-    case "unknown", "recovering", "failed": return "Soty update needs attention…"
-    default: return "Check for Soty updates…"
+    case "offered", "prepared", "deferred": return .updateOffered
+    case "consented", "draining", "drained": return .updateWaiting
+    case "install_committed", "replacement_started", "relaunch_requested": return .updateInstalling
+    case "unknown", "recovering", "failed": return .updateNeedsAttention
+    default: return .updateCheck
     }
   }
   func agentDidExit(_ exitCode: Int32) {

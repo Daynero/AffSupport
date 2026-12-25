@@ -29,3 +29,8 @@ swiftc -j 1 "${swift_args[@]}" "${source_file:h}/main.swift" packaging/NativeUpd
   -framework AppKit -framework FinderSync -framework Security -framework WebKit \
   -framework FileProvider -framework UniformTypeIdentifiers -framework UserNotifications -framework IOKit \
   -Xlinker -weak_framework -Xlinker Sparkle
+# What the system itself asks in the name of Soty (access to a folder): its own language decides there.
+for language in en uk; do
+  mkdir -p "$app/Contents/Resources/$language.lproj"
+  cp "packaging/$language.lproj/InfoPlist.strings" "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
+done

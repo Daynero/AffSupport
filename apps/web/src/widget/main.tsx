@@ -1,7 +1,7 @@
 import ReactDOM from 'react-dom/client';
 import { createActivityClient } from './activity-client';
 import { WidgetApp } from './WidgetApp';
-import { widgetLanguage, widgetTranslator } from './widget-i18n';
+import { widgetLanguage } from './widget-i18n';
 import { openWidgetSession } from './widget-session';
 import type { WidgetMode } from './model';
 // The widget's own cascade: the token layer, the reset and its two sheets — not the
@@ -47,7 +47,7 @@ if (container) {
   ReactDOM.createRoot(container).render(
     <WidgetApp
       client={client}
-      t={widgetTranslator(language)}
+      language={language}
       platform={platform}
       initialMode={mode}
     />
