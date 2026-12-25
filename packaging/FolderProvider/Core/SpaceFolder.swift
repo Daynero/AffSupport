@@ -427,6 +427,8 @@ final class SpaceFolder {
         // Out of the trash of this Mac too, should it have been there.
         try self.outbox.unbin(id)
       }
+      // It lies in the trash once more, and no longer where it was taken.
+      try self.outbox.leave(taken: id)
       if fromTrash {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
         try self.forget(copy: id)

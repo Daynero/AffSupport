@@ -9473,7 +9473,7 @@
         "replace": "if Self.isOutside(place), id == \"\" {\n          outside[id] = place"
       }
     ],
-    "tests": ["what was taken out of the trash is not forgotten when that is emptied"]
+    "tests": ["what was taken out of the trash is kept until the space has it in another folder"]
   },
   {
     "rule": "what the space is about to erase goes with the trash",
@@ -9670,11 +9670,11 @@
   },
   {
     "rule": "what is thrown away once more is taken nowhere",
-    "file": "Vanishing.swift",
+    "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    try leave(taken: row.id)\n",
-        "replace": ""
+        "find": "      try self.outbox.leave(taken: id)\n      if fromTrash {",
+        "replace": "      if fromTrash {"
       }
     ],
     "tests": ["the folder is held that a last copy was moved to, by itself or in its own folder"]
@@ -9711,5 +9711,16 @@
       }
     ],
     "tests": ["nor does it wait when the last copy was moved out of the trash before"]
+  },
+  {
+    "rule": "what lies in the emptied trash still goes with it",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "          try outbox.catchesUp(id)\n          try outbox.forget(copy: id)",
+        "replace": "          try outbox.catchesUp(id)"
+      }
+    ],
+    "tests": ["what was taken out of the trash is not forgotten when that is emptied"]
   }
 ]
