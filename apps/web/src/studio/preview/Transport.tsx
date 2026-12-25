@@ -53,28 +53,36 @@ const { Component: ShadowLine } = recoverableLazy(
 /** The picture's own move, told from any other that runs on it. */
 const GROW = 'grow';
 
-/** The picture comes to its new size from the one it had: a line under it takes from its height. */
+/**
+ * The picture comes to its new size from the one it had, and with it the box of the chosen clip
+ * that lies over it: a line under them takes from their height.
+ */
 function growFrom(node: HTMLElement | null, from: DOMRect | null, delay: number) {
-  if (!node || !from?.width || still()) return;
+  if (!node?.parentElement || !from?.width || still()) return;
+  const layers = [...node.parentElement.children];
   // Turned back halfway, it goes from where it is seen to where it now belongs.
-  for (const running of node.getAnimations()) if (running.id === GROW) running.cancel();
+  for (const layer of layers)
+    for (const running of layer.getAnimations()) if (running.id === GROW) running.cancel();
   const to = node.getBoundingClientRect();
-  if (!to.width || Math.abs(from.width - to.width) < MIN_SHIFT) return;
+  if (!to.width) return;
   const x = from.left + from.width / 2 - (to.left + to.width / 2);
   const y = from.top + from.height / 2 - (to.top + to.height / 2);
-  node.animate(
-    [
-      { translate: `${x}px ${y}px`, scale: `${from.width / to.width}` },
-      { translate: '0px 0px', scale: '1' }
-    ],
-    {
-      id: GROW,
-      duration: milliseconds(token('--motion-base'), 220),
-      easing: token('--ease-soft-out') || 'ease-out',
-      delay,
-      fill: 'backwards'
-    }
-  );
+  // A wide picture keeps its size and only stands elsewhere.
+  if (Math.max(Math.abs(from.width - to.width), Math.abs(x), Math.abs(y)) < MIN_SHIFT) return;
+  for (const layer of layers)
+    layer.animate(
+      [
+        { translate: `${x}px ${y}px`, scale: `${from.width / to.width}` },
+        { translate: '0px 0px', scale: '1' }
+      ],
+      {
+        id: GROW,
+        duration: milliseconds(token('--motion-base'), 220),
+        easing: token('--ease-soft-out') || 'ease-out',
+        delay,
+        fill: 'backwards'
+      }
+    );
 }
 
 export interface TransportProps {
@@ -135,7 +143,10 @@ export function Transport({
   // strip moves whole where the line has a row of its own, and what fades on it goes with it.
   const before = useRef<DOMRect | null>(null);
   const switchShadow = () => {
-    rememberPlaces(strip.current?.parentElement, '.montage-transport, .montage-transport-play');
+    rememberPlaces(
+      strip.current?.parentElement,
+      '.montage-transport, .montage-transport-play, .montage-time, .montage-transport-end > *'
+    );
     before.current = picture.current?.getBoundingClientRect() ?? null;
     chooseShadow({ on: !shadow.on });
   };

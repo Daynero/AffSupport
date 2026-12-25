@@ -815,7 +815,8 @@
     flex-wrap: wrap;
   }
 
-  .montage-transport[data-shadow] > .montage-shadow {
+  /* Also when the strip is one row again: what fades there keeps its place. */
+  .montage-transport > .montage-shadow {
     flex-basis: 100%;
     order: 1;
     padding-block-end: var(--space-1-5);
