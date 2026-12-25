@@ -675,23 +675,14 @@ begin
     return found;
   end if;
   if p_source = 'partner' and settings.partner_cells > 0 then
-    -- Taken back with a payment that is now written down again: what was not spent of it returns.
-    perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || p_user::text, 0));
-    update private.ai_credit_bonuses as b
-       set amount = settings.partner_cells,
-           expires_on = (private.kyiv_today() + make_interval(months => settings.cells_months))::date
-     where b.user_id = p_user and b.source = 'partner' and b.expires_on < private.kyiv_today()
-       and b.amount < settings.partner_cells;
-    if found then
-      return true;
-    end if;
     return private.ai_grant_bonus_cells(p_user, settings.partner_cells, 'partner', null, 'partner') is not null;
   end if;
   return false;
 end;
 $$;
 
--- The payment it came with went back whole, or was taken back. Cells already spent are spent.
+-- The payment it came with went back whole, or was taken back. Cells already spent are spent. A welcome
+-- that is over stays written down: it was given, and the next first payment brings no other.
 create function private.referral_take_welcome(p_user uuid)
 returns void
 language plpgsql
@@ -699,17 +690,20 @@ security definer
 set search_path = ''
 as $$
 begin
-  delete from private.ai_credit_boosts as b where b.user_id = p_user and b.reason = 'referral';
+  delete from private.ai_credit_boosts as b
+   where b.user_id = p_user and b.reason = 'referral' and b.ends_on > private.kyiv_today();
   perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || p_user::text, 0));
   delete from private.ai_credit_bonuses as b
    where b.user_id = p_user and b.source = 'partner'
+     and (b.expires_on is null or b.expires_on >= private.kyiv_today())
      and not exists (select 1 from private.ai_credit_bonus_uses as u where u.bonus_id = b.id);
   update private.ai_credit_bonuses as b
      -- Past its day too: a spend that comes back later does not bring the cells back with it.
      set amount = used.amount, expires_on = private.kyiv_today() - 1
     from (select u.bonus_id, sum(u.amount)::integer as amount
           from private.ai_credit_bonus_uses as u where u.user_id = p_user group by u.bonus_id) as used
-   where used.bonus_id = b.id and b.user_id = p_user and b.source = 'partner';
+   where used.bonus_id = b.id and b.user_id = p_user and b.source = 'partner'
+     and (b.expires_on is null or b.expires_on >= private.kyiv_today());
 end;
 $$;
 
@@ -781,7 +775,8 @@ begin
 
   if p_billing_payment is null then
     -- Money a purchase has taken stands in that purchase. The same sum of the same day, or for the same
-    -- days, is that money again, whatever days the window offers by now: it is not counted once more.
+    -- days, is that money again: it is not counted once more. With another day and other days it may be
+    -- other money as well; there the window warns before it is written down.
     select x.* into payment from public.tariff_payments as x
     where x.tariff_id = tariff.id and x.billing_payment_id is null and x.amount_usd = amount
       and (x.paid_on = p_paid_on or (x.covers_from = p_from and x.covers_until = p_until))
@@ -934,7 +929,8 @@ $$;
 
 -- The purchase a recorded payment is a part of by now: the first one that took it over, how much of it was
 -- taken, and how many days of the plan that is paid for last stand on it and have not gone by. No row: it
--- is in none, and what is left of it is counted on its own.
+-- is in none, and what is left of it is counted on its own. Days an administrator has cut off since
+-- count as these ones, so nobody is told to cut them off twice.
 create function private.payment_in_purchase(p_payment uuid)
 returns table (invoice_id uuid, cents integer, days integer)
 language sql
@@ -957,12 +953,18 @@ as $$
   )
   select f.to_invoice, f.cents::integer,
          greatest(0, coalesce(least(
-           round((i.period_to - i.period_from) * l.cents / nullif(private.billing_nominal(i.id), 0))::integer,
+           round((i.period_to - i.period_from) * l.cents / nullif(private.billing_nominal(i.id), 0))::integer
+             - greatest(0, sold.until - t.ends_on),
            least(i.period_to, t.ends_on) - greatest(i.period_from, private.kyiv_today())), 0))
   from first_one as f
   cross join last_one as l
   join private.billing_invoices as i on i.id = l.to_invoice
-  left join public.space_tariffs as t on t.id = i.tariff_id and t.revoked_at is null;
+  left join public.space_tariffs as t on t.id = i.tariff_id and t.revoked_at is null
+  -- The last day the purchases of this plan that stand were sold to.
+  left join lateral (
+    select max(x.period_to) as until from private.billing_invoices as x
+    where x.tariff_id = i.tariff_id and x.kind = 'plan' and x.given_at is not null and x.status <> 'refunded') as sold
+    on true;
 $$;
 
 -- 20270225200000, and the payments after the one taken back are looked at again. Money that is a part of a
@@ -1048,7 +1050,7 @@ begin
       'welcome', p.voided_at is null and p.billing_payment_id is null
         and private.plan_paid_since(p.payer_id, p.id) is null and (
           exists (select 1 from private.ai_credit_boosts as g
-                  where g.user_id = p.payer_id and g.reason = 'referral' and g.ends_on >= today)
+                  where g.user_id = p.payer_id and g.reason = 'referral' and g.ends_on > today)
           or exists (select 1 from private.ai_credit_bonuses as g
                      where g.user_id = p.payer_id and g.source = 'partner' and g.expires_on >= today
                        and g.amount > (select coalesce(sum(u.amount), 0) from private.ai_credit_bonus_uses as u

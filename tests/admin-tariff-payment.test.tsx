@@ -346,6 +346,42 @@ describe('the payments of the plan', () => {
     expect(screen.queryByRole('button', { name: /^Take back/u })).toBeNull();
   });
 
+  it('the days of a payment that was taken back are offered again', async () => {
+    kept = [PAYMENT];
+    edit();
+    await waitFor(() => expect(field('Paid from').value).toBe('2030-12-31'));
+    offer = () => ({ days: { from: '2030-01-01', until: '2030-12-31' }, paid: [] });
+    answering(null, () => {
+      kept = [{ ...PAYMENT, voided: true }];
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /^Take back/u }));
+    fireEvent.click(button('Yes, take back'));
+    await waitFor(() => expect(field('Paid from').value).toBe('2030-01-01'));
+  });
+
+  it('only the answer was lost: the payment is taken back, and nothing is refused', async () => {
+    kept = [PAYMENT];
+    answering('boom', () => {
+      kept = [{ ...PAYMENT, voided: true }];
+    });
+    edit();
+    fireEvent.click(await screen.findByRole('button', { name: /^Take back/u }));
+    fireEvent.click(button('Yes, take back'));
+    expect(await screen.findByText('Taken back')).toBeTruthy();
+    expect(screen.queryByText(/That did not work/u)).toBeNull();
+  });
+
+  it('the same sum as one in a purchase is warned about before it is written down', async () => {
+    kept = [{ ...PAYMENT, purchase: { on: '2030-06-01', creditUsd: 190, days: 0 } }];
+    edit();
+    expect(await screen.findByText(/None of its days are left/u)).toBeTruthy();
+    const warned = () => screen.queryByText(/already went into a purchase\. Record it only/u);
+    put('Payment amount, $', '150');
+    expect(warned()).toBeNull();
+    put('Payment amount, $', '200');
+    expect(warned()).not.toBeNull();
+  });
+
   it('a payment that is a part of a purchase says so, and what to do instead', async () => {
     kept = [
       { ...PAYMENT, purchase: { on: '2030-06-01', creditUsd: 190, days: 97 } },

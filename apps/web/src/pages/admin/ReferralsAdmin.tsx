@@ -140,10 +140,14 @@ function ReferredPayments({
   // What was asked about stays while the question leaves.
   const [asked, setAsked] = useState<{ id: string; title: string; body: string } | null>(null);
   const [asking, setAsking] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
   const said = useRef('');
-  if (failed) said.current = failed;
+  if (failed) said.current = failed.text;
   const paid = people.filter(person => person.payments.length > 0);
+  // Only the answer may have been lost: then the list says it is given back.
+  const stands =
+    failed !== null &&
+    !paid.some(person => person.payments.some(row => row.id === failed.id && row.voided));
   if (paid.length === 0) return null;
 
   const voidPayment = async (id: string) => {
@@ -155,7 +159,8 @@ function ReferredPayments({
       await onVoided();
     } catch (cause) {
       // The payment stays in the list as it was, with its button.
-      setFailed(voidFailureText(cause, t));
+      setFailed({ id, text: voidFailureText(cause, t) });
+      await onVoided();
     } finally {
       setBusy(null);
     }
@@ -166,7 +171,7 @@ function ReferredPayments({
       <div className="admin-card-heading">
         <h3 id={headingId}>{t('adminReferralsPayments')}</h3>
       </div>
-      <Collapse open={failed !== null}>
+      <Collapse open={stands}>
         {said.current && (
           <Alert color="error" live="alert">
             {said.current}
@@ -209,7 +214,8 @@ function ReferredPayments({
                               name: person.referrerName,
                               amount: usdExact(language, toCents(payment.accrualUsd))
                             })
-                          : ''
+                          : '',
+                        t('adminPaymentVoidAlso')
                       ]
                         .filter(Boolean)
                         .join('. ')

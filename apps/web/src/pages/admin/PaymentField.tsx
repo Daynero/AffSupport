@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { adminReferralsApi, type AdminPaidDays } from '../../api/referrals';
+import {
+  adminReferralsApi,
+  type AdminPaidDays,
+  type AdminTariffPayment
+} from '../../api/referrals';
 import { Alert, Collapse, FormField, Input } from '../../components/ui/index';
 import { useI18n, type Language } from '../../i18n';
 import { toCents, usd } from '../../referral/format';
@@ -29,14 +33,16 @@ export interface PaymentQuestion {
   endsOn: string | null;
   /** The plan or its seats are other ones. */
   changed: boolean;
+  /** Grows when a payment is taken back: the days it was for are free again. */
+  asked?: number;
 }
 
-export function usePayment({ tariffId, endsOn, changed }: PaymentQuestion) {
+export function usePayment({ tariffId, endsOn, changed, asked: again = 0 }: PaymentQuestion) {
   const [amount, setAmount] = useState('');
   const [days, setDays] = useState(NO_DAYS);
   const [paid, setPaid] = useState<AdminPaidDays[]>([]);
   // An answer is for its own question: after another choice in the form there is none yet.
-  const question = JSON.stringify([tariffId, endsOn, changed]);
+  const question = JSON.stringify([tariffId, endsOn, changed, again]);
   const [answered, setAnswered] = useState<string | null>(null);
   const asking = answered !== question;
   const [failed, setFailed] = useState(false);
@@ -227,6 +233,42 @@ export function PaidDaysWarning({
               {line}
             </span>
           ))}
+        </Alert>
+      )}
+    </Collapse>
+  );
+}
+
+/** The sum being typed is one a purchase has already taken: written down again, it would count twice. */
+export function CreditedSumWarning({
+  amount,
+  payments,
+  tariffToday
+}: {
+  amount: string;
+  payments: readonly AdminTariffPayment[];
+  tariffToday?: string;
+}) {
+  const { t, language } = useI18n();
+  const typed = parsePaymentAmount(amount);
+  const same = payments.find(
+    row =>
+      typed !== null && row.purchase && !row.online && toCents(row.amountUsd) === toCents(typed)
+  );
+  const said = same
+    ? t('adminPaymentSameCredited', {
+        amount: usd(language, toCents(same.amountUsd)),
+        day: formatTariffDay(same.paidOn, language, tariffToday)
+      })
+    : '';
+  // Folding away, it still says what it said.
+  const last = useRef('');
+  if (said) last.current = said;
+  return (
+    <Collapse open={said !== ''}>
+      {last.current && (
+        <Alert color="warning" variant="subtle">
+          {last.current}
         </Alert>
       )}
     </Collapse>

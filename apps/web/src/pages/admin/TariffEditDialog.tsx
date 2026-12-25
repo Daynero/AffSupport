@@ -1,8 +1,14 @@
 import { useEffect, useId, useState } from 'react';
 import { useOptionalToasts } from '../../components/toast';
-import { PaidDaysWarning, PaymentField, recordPaymentIfAny, usePayment } from './PaymentField';
+import {
+  CreditedSumWarning,
+  PaidDaysWarning,
+  PaymentField,
+  recordPaymentIfAny,
+  usePayment
+} from './PaymentField';
 import type { AdminTariffRow, TariffPlan } from '@video-compressor/shared';
-import type { AdminPaidDays } from '../../api/referrals';
+import type { AdminPaidDays, AdminTariffPayment } from '../../api/referrals';
 import type { AdminTariffClient, DriveApprovalPreview } from '../../api/team';
 import {
   Alert,
@@ -87,9 +93,12 @@ export function TariffEditDialog({
   const [seatsInUse, setSeatsInUse] = useState(false);
   const selected = plans.find(item => item.code === plan) ?? null;
   const seats = plan === 'solo' ? 0 : extraSeats;
+  const [payments, setPayments] = useState<readonly AdminTariffPayment[]>([]);
+  const [takenBack, setTakenBack] = useState(0);
   const payment = usePayment({
     tariffId: row.id,
     endsOn,
+    asked: takenBack,
     changed: plan !== row.planCode || seats !== row.extraSeats
   });
   const sooner = endsOn < row.endsOn;
@@ -203,7 +212,17 @@ export function TariffEditDialog({
           failed={sooner && payment.failed}
           tariffToday={row.tariffToday}
         />
-        <TariffPayments tariffId={row.id} tariffToday={row.tariffToday} />
+        <CreditedSumWarning
+          amount={payment.amount}
+          payments={payments}
+          tariffToday={row.tariffToday}
+        />
+        <TariffPayments
+          tariffId={row.id}
+          tariffToday={row.tariffToday}
+          onPayments={setPayments}
+          onTakenBack={() => setTakenBack(count => count + 1)}
+        />
         <FormField label={t('adminTariffNote')} htmlFor={noteId}>
           <Textarea
             id={noteId}

@@ -2045,7 +2045,26 @@ describe('a payment taken back', () => {
     const row = (await listed(who.tariff)).find(item => item.id === who.payment)!;
     expect(row).toMatchObject({ amountUsd: 200, online: false, voided: false });
     expect(row.purchase).toMatchObject({ on: await today(), creditUsd: 200 });
-    expect(row.purchase!.days).toBeGreaterThan(0);
+    // Its part of the year that was sold: $200 of all that the purchase is worth.
+    const sold = await one<{ days: number; worth: number }>(
+      `select i.period_to - i.period_from as days, private.billing_nominal(i.id) as worth
+         from private.billing_invoices as i
+         join private.billing_credits as c on c.to_invoice = i.id where c.from_payment = $1`,
+      [who.payment]
+    );
+    const share = Math.round((sold.days * 20000) / sold.worth);
+    expect(row.purchase!.days).toBe(share);
+
+    // The advice is followed: those days are gone, and nobody is told to take them once more.
+    const end = await lastDay(who.tariff);
+    const sooner = (days: number) =>
+      value<string>('select ($1::date - $2::int)::text as v', [end, days]);
+    const daysNow = async () =>
+      (await listed(who.tariff)).find(item => item.id === who.payment)!.purchase!.days;
+    await edit(who.tariff, await sooner(share - 10), 'lead');
+    expect(await daysNow()).toBe(10);
+    await edit(who.tariff, await sooner(share), 'lead');
+    expect(await daysNow()).toBe(0);
   });
 
   it('the same money written down again gives no second credit, whatever days are offered', async () => {
@@ -2087,7 +2106,7 @@ describe('a payment taken back', () => {
     expect(await write(who.tariff, 200, who.days)).not.toBe(who.payment);
   });
 
-  it('the partner’s welcome goes with the only payment, and comes back with it once', async () => {
+  it('the partner’s welcome goes with the only payment, and is given once', async () => {
     const school = await partner();
     const who = await paidByHand(school.user);
     await harness.root(
@@ -2111,8 +2130,9 @@ describe('a payment taken back', () => {
     await takeBack(first);
     expect(await balance(who.user)).toBe(0);
 
+    // Some of it was spent, so it was given: the next first payment brings no other.
     await write(who.tariff, 200, who.days);
-    expect(await balance(who.user)).toBe(900);
+    expect(await balance(who.user)).toBe(0);
   });
 
   it('a friend’s doubled cells go with the only payment', async () => {
@@ -2127,6 +2147,43 @@ describe('a payment taken back', () => {
     expect((await listed(who.tariff))[0]).toMatchObject({ welcome: true });
     await takeBack(who.payment);
     expect(await boosts(who.user)).toBe(0);
+
+    // One that is over was given: a sum put right later brings no other.
+    const again = await write(who.tariff, 200, who.days);
+    await harness.root(
+      `update private.ai_credit_boosts set starts_on = starts_on - 90, ends_on = ends_on - 90
+        where user_id = $1`,
+      [who.user]
+    );
+    await takeBack(again);
+    await write(who.tariff, 190, who.days);
+    expect(
+      await value<number>(
+        `select count(*)::int as v from private.ai_credit_boosts
+          where user_id = $1 and ends_on > private.kyiv_today()`,
+        [who.user]
+      )
+    ).toBe(0);
+  });
+
+  it('a partner’s welcome that burnt is not given again', async () => {
+    const school = await partner();
+    const who = await paidByHand();
+    await takeBack(who.payment);
+    await harness.root(
+      `insert into public.referral_attributions (referred_id, referrer_id, code, source)
+       values ($1, $2, 'TEST', 'partner')`,
+      [who.user, school.user]
+    );
+    const first = await write(who.tariff, 200, who.days);
+    expect(await balance(who.user)).toBe(1000);
+    await harness.root(
+      `update private.ai_credit_bonuses set expires_on = private.kyiv_today() - 1 where user_id = $1`,
+      [who.user]
+    );
+    await takeBack(first);
+    await write(who.tariff, 190, who.days);
+    expect(await balance(who.user)).toBe(0);
   });
 
   it('the list says what the referrer loses, and how much of it was paid out', async () => {

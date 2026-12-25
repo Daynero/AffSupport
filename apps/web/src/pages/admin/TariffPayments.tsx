@@ -34,11 +34,15 @@ function consequences(t: Translate, language: Language, payment: AdminTariffPaym
 export function TariffPayments({
   tariffId,
   tariffToday,
-  client = adminReferralsApi
+  client = adminReferralsApi,
+  onPayments,
+  onTakenBack
 }: {
   tariffId: string;
   tariffToday?: string;
   client?: AdminTariffPaymentsClient;
+  onPayments?: (payments: readonly AdminTariffPayment[]) => void;
+  onTakenBack?: () => void;
 }) {
   const { t, language } = useI18n();
   const id = useId();
@@ -49,6 +53,11 @@ export function TariffPayments({
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Folding away, a refusal still says what it said.
+  const said = useRef<{ id: string; text: string } | null>(null);
+  if (failed) said.current = failed;
+  const told = useRef({ onPayments, onTakenBack });
+  told.current = { onPayments, onTakenBack };
   const shown = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -66,9 +75,12 @@ export function TariffPayments({
       if (shown.current) crossfadePart(section.current, { brief: true });
       shown.current = next.length > 0;
       setPayments(next);
+      told.current.onPayments?.(next);
       setUnread(false);
+      return next;
     } catch {
       if (alive.current) setUnread(true);
+      return null;
     }
   }, [client, tariffId]);
   useEffect(() => {
@@ -89,12 +101,18 @@ export function TariffPayments({
         )
       );
       heading.current?.focus();
+      told.current.onTakenBack?.();
       await load();
     } catch (cause) {
       if (!alive.current) return;
-      setFailed({ id: payment.id, text: voidFailureText(cause, t) });
-      // It may have gone into a purchase meanwhile: then the row says which one.
-      await load();
+      // It may have gone into a purchase meanwhile, and then the row says which one; or it is taken
+      // back, and only the answer was lost.
+      const now = await load();
+      if (!alive.current) return;
+      if (now?.find(row => row.id === payment.id)?.voided) {
+        setAsked(null);
+        told.current.onTakenBack?.();
+      } else setFailed({ id: payment.id, text: voidFailureText(cause, t) });
     } finally {
       if (alive.current) setBusy(null);
     }
@@ -165,16 +183,22 @@ export function TariffPayments({
                     {t('adminPaymentInPurchase', {
                       day: day(purchase.on),
                       amount: money(purchase.creditUsd)
-                    })}
-                    {purchase.days > 0 &&
-                      ` ${t(
-                        pluralForm(language, purchase.days, {
-                          one: 'adminPaymentInsteadOne' as const,
-                          few: 'adminPaymentInsteadFew' as const,
-                          many: 'adminPaymentInsteadMany' as const
-                        }),
-                        { days: purchase.days }
-                      )}`}
+                    })}{' '}
+                    {purchase.days > 0
+                      ? t(
+                          pluralForm(language, purchase.days, {
+                            one: 'adminPaymentInsteadOne' as const,
+                            few: 'adminPaymentInsteadFew' as const,
+                            many: 'adminPaymentInsteadMany' as const
+                          }),
+                          { days: purchase.days }
+                        )
+                      : t('adminPaymentDaysGone')}
+                    {payment.share &&
+                      ` ${t('adminPaymentShareStays', {
+                        name: payment.share.name,
+                        amount: money(payment.share.amountUsd)
+                      })}`}
                   </p>
                 )}
                 <Collapse open={canVoid && asked === payment.id}>
@@ -202,9 +226,9 @@ export function TariffPayments({
                   </div>
                 </Collapse>
                 <Collapse open={failed?.id === payment.id}>
-                  {failed?.id === payment.id && (
+                  {said.current?.id === payment.id && (
                     <Alert color="error" live="alert">
-                      {failed.text}
+                      {said.current.text}
                     </Alert>
                   )}
                 </Collapse>

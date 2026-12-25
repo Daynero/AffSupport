@@ -5446,6 +5446,12 @@ export const en = {
   adminPaymentVoidPlanStays: 'The last day of the plan does not change',
   adminPaymentVoidInPurchase:
     'This payment already went into a card purchase, so it cannot be taken back. To take its days away, set an earlier “Last day” in the “Change plan” window.',
+  adminPaymentDaysGone: 'None of its days are left in the plan.',
+  adminPaymentShareStays: '{name} still has {amount} of accruals from it.',
+  adminPaymentSameCredited:
+    'The payment of {amount} from {day} already went into a purchase. Record it only if this is other money.',
+  adminPaymentVoidAlso:
+    'A share that is already paid out becomes a debt. If it is the buyer’s only payment, their welcome cells go too',
   adminTariffReferredBy: 'Brought by: {name}',
   adminReferralsReferrer: 'Brought by',
   adminReferralsPayments: 'Payments and accruals',

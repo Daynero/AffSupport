@@ -5413,6 +5413,12 @@ export const uk: Record<keyof typeof en, string> = {
   adminPaymentVoidPlanStays: 'Останній день тарифу не зміниться',
   adminPaymentVoidInPurchase:
     'Ця оплата вже увійшла в покупку карткою, тому скасувати її не можна. Щоб забрати її дні, поставте раніший «Останній день» у вікні «Змінити тариф».',
+  adminPaymentDaysGone: 'Її днів у тарифі вже не лишилося.',
+  adminPaymentShareStays: '{name} і далі має з неї {amount} нарахувань.',
+  adminPaymentSameCredited:
+    'Оплату {amount} від {day} вже зараховано в покупку. Записуйте, лише якщо це інші гроші.',
+  adminPaymentVoidAlso:
+    'Уже виплачена частка стане боргом. Якщо це єдина оплата покупця, зникнуть і його вітальні чарунки',
   adminTariffReferredBy: 'Привів: {name}',
   adminReferralsReferrer: 'Привів',
   adminReferralsPayments: 'Платежі й нарахування',
