@@ -1105,7 +1105,7 @@ final class SpaceFolder {
       // The answer was lost, and before it was asked for again the news have said that it is back. Or the person has laid
       // it into the trash again, and there it stays.
       try await journal.catchUp()
-      guard try mirror.isLive(row.id) else { throw Trouble.unreachable }
+      guard try mirror.isLive(row.id), try !outbox.isLeaving(row.id) else { throw Trouble.unreachable }
     }
     if row.kind == .folder { try looksAnew(in: row.id) }
     // Not before that: when it is cut off, the open question says that nobody has looked through the folder yet.

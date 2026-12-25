@@ -3343,7 +3343,8 @@
       }
     ],
     "tests": [
-      "what was erased in a folder is looked for from the very answer that says the folder is back"
+      "what was erased in a folder is looked for from the very answer that says the folder is back",
+      "a file that is back in the space does not wait to go there"
     ]
   },
   {
@@ -11659,8 +11660,19 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "      guard try mirror.isLive(row.id) else { throw Trouble.unreachable }\n",
+        "find": "      guard try mirror.isLive(row.id), try !outbox.isLeaving(row.id) else { throw Trouble.unreachable }\n",
         "replace": ""
+      }
+    ],
+    "tests": ["what is laid into the trash again before the space has answered stays there"]
+  },
+  {
+    "rule": "What is laid into the trash again stays there also before the space has heard of it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "mirror.isLive(row.id), try !outbox.isLeaving(row.id)",
+        "replace": "mirror.isLive(row.id)"
       }
     ],
     "tests": ["what is laid into the trash again before the space has answered stays there"]

@@ -1942,7 +1942,8 @@ private func vanishTests() {
       }
       _ = try await desk.comesBack("f0")
       try same(desk.tree(), isBusy ? ["/f0", "/g"] : ["/d", "/d/f0", "/g"], "\(isBusy)")
-      try same(looks, isBusy ? 4 : 2)
+      // Whether it is out of there, and then where the folder is.
+      try same(looks, isBusy ? 8 : 2)
     }
   }
   test("what went elsewhere before its folder was back is not sent twice when that answer was lost") { _ in
@@ -3146,25 +3147,30 @@ private func vanishTests() {
     }
   }
   test("what is laid into the trash again before the space has answered stays there") { _ in
-    let desk = try await Desk(try Place(), files(1) + files(9, prefix: "h"))
-    try desk.folder.outbox.setBase(of: "f0", to: "v1")
-    try await desk.throwAway("f0")
-    var isLost = false
-    desk.space.lose = { _, asked in
-      if isLost || asked.path != "/items/restore" { return nil }
-      isLost = true
-      return .answer
-    }
-    var isAgain = false
-    desk.meanwhile = {
-      if isAgain || !isLost { return }
-      isAgain = true
+    // The space has heard of that already, or it has not.
+    for isSent in [true, false] {
+      let desk = try await Desk(try Place(), files(1) + files(9, prefix: "h"))
+      try desk.folder.outbox.setBase(of: "f0", to: "v1")
       try await desk.throwAway("f0")
+      var isLost = false
+      desk.space.lose = { _, asked in
+        if isLost || asked.path != "/items/restore" { return nil }
+        isLost = true
+        return .answer
+      }
+      var isAgain = false
+      desk.meanwhile = {
+        if isAgain || !isLost { return }
+        isAgain = true
+        try await desk.remove(["f0"])
+        if isSent { try await desk.settle() }
+      }
+      try same(try await desk.edit("f0", parent: "root", isFromTrash: true), .trouble(.unreachable), "\(isSent)")
+      try check(isAgain, "nobody has asked again")
+      try same(try desk.folder.outbox.nameInBin("f0"), "f0", "\(isSent): nobody would hold it there")
+      try await desk.settle()
+      try same(desk.space.state("f0"), "trashed", "\(isSent)")
     }
-    try same(try await desk.edit("f0", parent: "root", isFromTrash: true), .trouble(.unreachable))
-    try check(isAgain, "nobody has asked again")
-    try same(desk.space.state("f0"), "trashed")
-    try check(try desk.folder.outbox.nameInBin("f0") != nil, "nobody would hold it there when Soty has erased it")
   }
   test("what Soty has erased with its folder is looked for where the person has taken that") { _ in
     let words = Phrases("en")
