@@ -158,6 +158,8 @@ export function useSights(options: {
   /** The space is told one turn of the switch after another, so the last one is what it keeps. */
   const telling = useRef<Promise<unknown>>(Promise.resolve());
   const turns = useRef(0);
+  /** Counts what was done here: an answer asked for before the last of it is an old one. */
+  const touched = useRef(0);
   /** What runs now was not pressed for. */
   const alone = useRef(false);
   /** Pressed again while what was on its way still ends, and what for. */
@@ -206,17 +208,20 @@ export function useSights(options: {
   useEffect(() => {
     if (!asked) return;
     let gone = false;
+    // Coming back says so twice, by `focus` and by `visibilitychange`: one question is enough.
+    let asking = false;
     const look = () => {
-      if (document.visibilityState === 'hidden' || running.current) return;
-      const turn = turns.current;
+      if (document.visibilityState === 'hidden' || running.current || asking) return;
+      asking = true;
+      const before = touched.current;
       void readClipSights(
         teamId,
         asked.map(({ id }) => id)
       )
         .catch(() => null)
         .then(found => {
-          // An answer older than what was done here meanwhile says nothing.
-          if (gone || !found || running.current || turns.current !== turn) return;
+          asking = false;
+          if (gone || !found || running.current || touched.current !== before) return;
           setKnown(new Map(found.map(folder => [folder.id, withMoves(folder)])));
         });
     };
@@ -389,6 +394,7 @@ export function useSights(options: {
           note ??= live.current.t('insertsLookHeld');
       } finally {
         running.current = null;
+        touched.current += 1;
         worked.current = [];
         // What was cut short was not tried: turned on again meanwhile, it goes on.
         if (signal.aborted) setKnown(now => now && new Map(now));
@@ -488,6 +494,7 @@ export function useSights(options: {
       tried.current = '';
     } else if (alone.current) running.current?.abort();
     wish.current = on;
+    touched.current += 1;
     setError(null);
     put(() => turned);
     const turn = (turns.current += 1);
@@ -498,6 +505,7 @@ export function useSights(options: {
         // Turned again since then: that turn says how it is.
         if (turns.current !== turn) return;
         wish.current = null;
+        touched.current += 1;
         if (live.current.teamId !== team) return;
         if (caught) setError(teamErrorMessageFor(caught, live.current.t));
         put(folder => (caught ? (before?.get(folder.id) ?? folder) : turned));

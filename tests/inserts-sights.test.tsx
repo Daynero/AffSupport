@@ -306,8 +306,18 @@ describe('the clips looked at', () => {
       await held;
       return before;
     });
-    act(() => void window.dispatchEvent(new Event('focus')));
-    await act(async () => view.result.current.setAuto(true));
+    // The turn is on its way when the person comes back, and kept before the answer arrives.
+    let keepIt = () => {};
+    const kept = new Promise<void>(resolve => (keepIt = resolve));
+    mocks.auto.mockImplementationOnce(() => kept);
+    mocks.read.mockClear();
+    act(() => view.result.current.setAuto(true));
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(mocks.read).toHaveBeenCalledTimes(1);
+    await act(async () => keepIt());
     await act(async () => letGo());
     expect(view.result.current.auto).toBe(true);
   });
