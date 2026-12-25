@@ -150,7 +150,9 @@ const panel = async (props: React.ComponentProps<typeof Panel> = {}) => {
       <Panel {...props} />
     </ToastProvider>
   );
-  return screen.findByRole('region', { name: 'Your files' });
+  // By its heading: the first query by role on a cold, busy machine takes most of a second.
+  const title = await screen.findByText('Your files');
+  return title.closest('section')!;
 };
 const number = () => document.querySelector<HTMLElement>('.share-card-number')!;
 /** What is said of a number, not the frame it passes through. */

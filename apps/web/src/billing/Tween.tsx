@@ -28,8 +28,9 @@ export function Tween({
     }
     const start = performance.now();
     let frame = 0;
-    const step = (now: number) => {
-      const part = Math.min(1, Math.max(0, (now - start) / DURATION_MS));
+    // One clock at both ends: a frame's own stamp may count from another zero.
+    const step = () => {
+      const part = Math.min(1, Math.max(0, (performance.now() - start) / DURATION_MS));
       at.current = part === 1 ? value : Math.round(from + (value - from) * (1 - (1 - part) ** 3));
       setShown(at.current);
       if (part < 1) frame = requestAnimationFrame(step);
