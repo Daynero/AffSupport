@@ -8365,8 +8365,8 @@
     "file": "Faces.swift",
     "edits": [
       {
-        "find": "    try await keepLastCopies()\n    let back",
-        "replace": "    let back"
+        "find": "      try await keepLastCopies()\n      let back",
+        "replace": "      let back"
       }
     ],
     "tests": [
@@ -10163,5 +10163,91 @@
       }
     ],
     "tests": ["a new name does not say that a file is in the folder it was moved to"]
+  },
+  {
+    "rule": "The news do not name a new file before the system has the answer that made it",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "guard let news, isBeingBorn(in: news), world.clock() < end else { break }",
+        "replace": "guard news == nil, world.clock() < end else { break }"
+      }
+    ],
+    "tests": [
+      "the news name what a call has made only when the system has the answer to it",
+      "news that wait for an answer go as soon as it is there"
+    ]
+  },
+  {
+    "rule": "A long upload holds the news back for two seconds and no longer",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "  static let birth: TimeInterval = 2\n",
+        "replace": "  static let birth: TimeInterval = 4\n"
+      }
+    ],
+    "tests": ["the news name what a call has made only when the system has the answer to it"]
+  },
+  {
+    "rule": "With the answer the news go on",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    births.withLock { $0[call] = nil }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the news name what a call has made only when the system has the answer to it"]
+  },
+  {
+    "rule": "The system has a moment for the answer before the news come",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "    try? await world.sleep(Self.look)\n    births",
+        "replace": "    births"
+      }
+    ],
+    "tests": [
+      "the news name what a call has made only when the system has the answer to it",
+      "news that wait for an answer go as soon as it is there"
+    ]
+  },
+  {
+    "rule": "A file that is sent as a new one waits in the news for its answer",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      self.bears(.file(content.id))\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "the news name what a call has made only when the system has the answer to it",
+      "news that wait for an answer go as soon as it is there"
+    ]
+  },
+  {
+    "rule": "So does one that comes out of Soty again",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    bears(.file(erased.content.id))\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the news name what a call has made only when the system has the answer to it"]
+  },
+  {
+    "rule": "So does a new folder",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        self.bears(.folder(ItemName.key(new.name)))\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["the news name what a call has made only when the system has the answer to it"]
   }
 ]

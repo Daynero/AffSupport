@@ -253,11 +253,48 @@ extension SpaceFolder {
       throw Journal.OtherHistory(epoch: epoch)
     }
     if let since = Anchor(text) { try forgetTaken(since) }
-    try await keepLastCopies()
-    let back = try await comingBack(since: Anchor(text)?.pins ?? 0)
-    let news = try news(since: text, phrases, but: back)
+    let end = world.clock().addingTimeInterval(Self.birth)
+    var news: News?
+    while true {
+      try await keepLastCopies()
+      let back = try await comingBack(since: Anchor(text)?.pins ?? 0)
+      news = try self.news(since: text, phrases, but: back)
+      guard let news, isBeingBorn(in: news), world.clock() < end else { break }
+      try await world.sleep(Self.look)
+    }
     if let news, !news.gone.isEmpty { taken.withLock { $0 = Taken(ids: news.gone, seq: news.next.seq) } }
     return news
+  }
+
+  /// Something that has no number yet which the system knows. A file is known by its content: the space may call it
+  /// otherwise, and lay it elsewhere.
+  enum Birth: Equatable {
+    case folder(String)
+    case file(String)
+  }
+  /// The longest that the news wait for an answer. A long upload of the same content must not hold them back.
+  static let birth: TimeInterval = 2
+
+  /// One call of the system, from its question until it has the answer. Does it hear of a new file in the news first,
+  /// it lays that beside the one it asked about, and then sends the one it asked about once more: two files in the space.
+  func answering(_ body: () async -> Void) async {
+    let call = UUID()
+    await Self.$call.withValue(call, operation: body)
+    guard births.withLock({ $0[call] }) != nil else { return }
+    // The answer and the news go to the system on two ways.
+    try? await world.sleep(Self.look)
+    births.withLock { $0[call] = nil }
+  }
+  func bears(_ birth: Birth) {
+    guard let call = Self.call else { return }
+    births.withLock { $0[call, default: []].append(birth) }
+  }
+  private func isBeingBorn(in news: News) -> Bool {
+    let born = births.withLock { $0.values.flatMap { $0 } }
+    if born.isEmpty { return false }
+    return news.changed.contains { face in
+      born.contains(face.item.kind == .folder ? .folder(ItemName.key(face.item.name)) : .file(face.contentVersion))
+    }
   }
 
   struct Taken {

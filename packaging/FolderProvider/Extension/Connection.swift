@@ -79,10 +79,10 @@ final class Connection {
 
   // ----------------------------------------------------------------------------------------------
 
-  /// The bell is not rung while a change waits for its answer.
+  /// The bell is not rung while a change waits for its answer, and the news do not come before it.
   func change(_ body: () async -> Void) async {
     bell.begins()
-    await body()
+    await folder.answering(body)
     bell.ends()
   }
 
