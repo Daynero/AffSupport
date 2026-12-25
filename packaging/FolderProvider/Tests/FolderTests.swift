@@ -1577,16 +1577,19 @@ private func vanishTests() {
     try same(try await desk.folder.changes(since: news!.next.text, words)?.gone, ["d"])
     try same(try await desk.edit("d", name: "d 2"), .noSuchItem)
   }
-  test("a folder that is back again before the last copies have gone is not named later") { _ in
-    let (desk, before) = try await leftDesk()
-    let words = Phrases("en")
-    desk.space.change("d", ["state": "trashed"])
-    let news = try await desk.folder.changes(since: before.next.text, words)
-    desk.space.change("d", ["state": "active"])
-    let back = try await desk.folder.changes(since: news!.next.text, words)
-    try same(back?.gone, [])
-    _ = try shown(try await desk.edit("f0", home: "d"))
-    try same(try await desk.folder.changes(since: back!.next.text, words)?.gone, [])
+  test("a folder that is back again before the system has asked is not said to be gone") { _ in
+    for isBackFirst in [false, true] {
+      let (desk, before) = try await leftDesk()
+      let words = Phrases("en")
+      desk.space.change("d", ["state": "trashed"])
+      let news = try await desk.folder.changes(since: before.next.text, words)
+      if isBackFirst { desk.space.change("d", ["state": "active"]) }
+      _ = try shown(try await desk.edit("f0", home: "d"))
+      if !isBackFirst { desk.space.change("d", ["state": "active"]) }
+      let back = try await desk.folder.changes(since: news!.next.text, words)
+      try same(back?.gone, [], "\(isBackFirst)")
+      try check(back!.changed.contains { $0.item.id == "d" }, "\(isBackFirst)")
+    }
   }
   test("a file is left behind also when nothing is left above it but the space itself") { _ in
     let desk = try await Desk(try Place(), [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "h"))

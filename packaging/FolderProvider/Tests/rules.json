@@ -9570,14 +9570,14 @@
     "tests": ["a file whose own folder was erased with it goes to the nearest one that is back"]
   },
   {
-    "rule": "only folders that are nowhere have waited",
-    "file": "SpaceFolder.swift",
+    "rule": "a folder that is there again is not named",
+    "file": "Faces.swift",
     "edits": [
       {
-        "find": "dropFirst().prefix { try !mirror.isLive($0) }",
-        "replace": "dropFirst().prefix { try $0 != mirror.root }"
+        "find": "!gone.contains($0) && shown($0) == nil && !isInBin($0)",
+        "replace": "!gone.contains($0) && !isInBin($0)"
       }
     ],
-    "tests": ["a folder that is back again before the last copies have gone is not named later"]
+    "tests": ["a folder that is back again before the system has asked is not said to be gone"]
   }
 ]
