@@ -10557,7 +10557,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if !new.isAnew { new.parent = try await self.landing(new.parent) }",
+        "find": "if !asked.isAnew { new.parent = try await self.landing(new.parent) }",
         "replace": ""
       }
     ],
@@ -10731,8 +10731,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "if try pause >= Self.tidying && isSought(id) {",
-        "replace": "if try pause < 0 && isSought(id) {"
+        "find": "guard isOld || pause >= Self.tidying else { break }",
+        "replace": "guard isOld && pause < 0 else { break }"
       }
     ],
     "tests": ["a file of a folder that comes back is kept, also when nobody can find it even then"]
@@ -10794,7 +10794,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        guard let new = try await self.successor(of: id) else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: base)\n",
+        "find": "        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(id) else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: base)\n",
         "replace": "        return .removed\n"
       }
     ],

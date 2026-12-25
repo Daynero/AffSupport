@@ -144,16 +144,17 @@ final class SpaceFolder {
       }
       let epoch = try await self.epoch()
       // Who sends it anew has looked for its folder.
-      if !new.isAnew { new.parent = try await self.landing(new.parent) }
+      if !asked.isAnew { new.parent = try await self.landing(new.parent) }
       let key = Outbox.creation(new.template)
       // The system asks for the same creation again when it has not heard the answer. Under its old number it asks for
       // what has gone to the space anew, when it has heard that this one is gone and there was a change here.
-      let made = try self.outbox.created(new.template) ?? self.outbox.created("lost:\(new.template)")
-      if let id = made, let row = try await self.known(id), try self.mirror.isLive(id)
-      {
+      func made() async throws -> Reply? {
+        let made = try self.outbox.created(new.template) ?? self.outbox.created("lost:\(new.template)")
+        guard let id = made, let row = try await self.known(id), try self.mirror.isLive(id) else { return nil }
         guard let file = new.file else { return .item(row, fetch: false) }
         return try await self.write(row, file, savedAt: new.savedAt, in: new.parent, progress)
       }
+      if let reply = try await made() { return reply }
       if new.mayExist, new.kind == .folder || new.file == nil || unwanted == .catalog {
         // The system has lost its state and offers what it finds. A folder is known by its name. A file without its
         // content came from the space or is nothing, and so is the file of a catalogue.
@@ -188,6 +189,8 @@ final class SpaceFolder {
         key, in: new.parent, named: ItemName.forServer(new.name), now: self.world.clock())
       let content = try await self.finished(file, of: new.template, in: new.parent, named: new.name)
       try await self.waitForPlace(key, in: new.parent, named: new.name)
+      // Another call about this file may have ended while this one was reading it.
+      if let reply = try await made() { return reply }
       let intent = try self.outbox.newFile(
         new.template, in: new.parent, named: new.name, content: content, savedAt: WallClock.text(new.savedAt),
         mayAlreadyExist: new.mayExist || new.isAnew, epoch: epoch, now: self.world.clock())
@@ -445,7 +448,7 @@ final class SpaceFolder {
       if let twin = try mirror.child(of: parent, named: ItemName.forServer(name)), twin.kind == .folder,
         try mirror.isLive(twin.id), try !deletions.isOnItsWay(twin.id, now: world.clock())
       {
-        try outbox.done(key, item: twin.id, now: world.clock())
+        try outbox.done(key, asGuestIn: twin.id, now: world.clock())
         new = twin.id
       }
     }
@@ -621,7 +624,8 @@ final class SpaceFolder {
         // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
         try self.forget(copy: id)
         // It had gone to the space anew before, and nobody has heard the answer. Nobody wants that one either.
-        guard let new = try await self.successor(of: id) else { return .removed }
+        // The one it has gone into is not theirs: there may be more in it than they have seen.
+        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(id) else { return .removed }
         return try await self.remove(new, named: name, .erase, base: base)
       }
       _ = try await self.epoch()
@@ -631,6 +635,11 @@ final class SpaceFolder {
         try self.outbox.close(restoring.key)
       }
       if let new = try await self.successor(of: id) {
+        // The person does not know yet that it has gone into the folder of somebody else, and that one stays. They see
+        // it in the place of theirs, and may throw it away then.
+        if try self.outbox.isGuest(id), let row = try self.mirror.item(new), try self.mirror.isLive(new) {
+          return .back(row, how.comesBack)
+        }
         // What was written last lies in the trash of this Mac only, and from now on under this number.
         if try self.outbox.isBehind(id) {
           try self.outbox.fallsBehind(new)

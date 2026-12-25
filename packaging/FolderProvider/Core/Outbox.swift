@@ -87,6 +87,8 @@ final class Outbox {
       try database.run(Self.roadsTable)
       try database.run(Self.unsaidTable)
       try database.run(Self.takenTable)
+      try database.run(Self.soughtTable)
+      try database.run(Self.guestsTable)
       try database.setVersion(Self.version)
     }
   }
@@ -192,6 +194,11 @@ final class Outbox {
       try database.run("delete from created where at < ?", now.timeIntervalSince1970 - Self.memory)
       try database.run("delete from intents where key = ?", key)
     }
+  }
+  /// The folder has come back into one that somebody else had made there.
+  func done(_ key: String, asGuestIn folder: String, now: Date) throws {
+    try database.run("insert or ignore into guests values(?)", String(key.dropFirst(Self.creation("lost:").count)))
+    try done(key, item: folder, now: now)
   }
   /// By the old numbers.
   func goneAnew() throws -> [String] {

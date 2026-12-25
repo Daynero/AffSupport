@@ -25,6 +25,14 @@ extension Outbox {
     ) without rowid
     """
 
+  /// Files that nobody finds, with the first time and how often: a process of the system may end after a minute, and
+  /// what it alone remembers would begin anew each time.
+  static let soughtTable = """
+    create table if not exists sought(item text primary key, since real not null, looks integer not null) without rowid
+    """
+  /// Old numbers of folders that have come back into one that somebody else had made there.
+  static let guestsTable = "create table if not exists guests(item text primary key) without rowid"
+
   enum Stay: Int {
     /// Its content was not on this disk when it was looked at: nothing to keep, and nothing to bring for the trash.
     case empty
@@ -72,6 +80,7 @@ extension Outbox {
   func landed() throws -> [String] {
     try database.rows("select item from taken where landed = 1") { $0.text(0) }.compactMap { $0 }
   }
+  func allTaken() throws -> [String] { try database.rows("select item from taken") { $0.text(0) }.compactMap { $0 } }
   func land(taken item: String) throws { try database.run("update taken set landed = 1 where item = ?", item) }
   /// The space has answered that it lies there.
   func land(taken item: String, in folder: String) throws {
@@ -156,6 +165,31 @@ extension Outbox {
   func unsaid() throws -> [String] {
     try database.rows("select item from unsaid order by item") { $0.text(0) }.compactMap { $0 }
   }
+  /// Once more nobody has found it.
+  func misses(_ item: String, now: Date) throws -> (since: Date, looks: Int) {
+    try database.run(
+      "insert into sought values(?, ?, 1) on conflict(item) do update set looks = looks + 1", item,
+      now.timeIntervalSince1970)
+    return try database.rows("select since, looks from sought where item = ?", item) {
+      (Date(timeIntervalSince1970: $0.double(0)), $0.int(1))
+    }.first ?? (now, 1)
+  }
+  func sought() throws -> [String] { try database.rows("select item from sought") { $0.text(0) }.compactMap { $0 } }
+  func forget(sought item: String) throws { try database.run("delete from sought where item = ?", item) }
+  /// The numbers under which this folder was in the space before.
+  func former(of folder: String) throws -> Set<String> {
+    var all: Set<String> = [folder]
+    var next = [folder]
+    while let item = next.popLast() {
+      let old = try database.rows(
+        "select substr(template, 6) from created where item = ? and template like 'lost:%'", item) { $0.text(0) }
+      for id in old.compactMap({ $0 }) where all.insert(id).inserted { next.append(id) }
+    }
+    return all
+  }
+  func isGuest(_ item: String) throws -> Bool {
+    try !database.rows("select 1 from guests where item = ?", item) { $0.int(0) }.isEmpty
+  }
   func leave(unsaid item: String) throws { try database.run("insert or ignore into unsaid values(?)", item) }
   func said(_ item: String) throws { try database.run("delete from unsaid where item = ?", item) }
   /// The person has deleted it from the trash too. Its folder may lie there still.
@@ -196,6 +230,7 @@ extension SpaceFolder {
     let here = try lastCopies().union(known.filter { $0.value == .unseen }.keys)
     // Whoever is not looked for any more has no time to be looked for either: a time that is over would call for ever.
     absences.withLock { $0 = $0.filter { here.contains($0.key) && (known[$0.key] ?? .over).isOpen } }
+    for id in try outbox.sought() where !here.contains(id) { try outbox.forget(sought: id) }
     try await look(at: here)
     // Of a list with a hole nobody knows what was erased in it, and what seems to be in the space may be gone.
     guard try mirror.isWhole else { return }
@@ -222,12 +257,14 @@ extension SpaceFolder {
   /// The same for what comes out of the trash with a folder that Soty has erased.
   func keepLastCopies(leaving folder: String) async throws {
     let known = try outbox.stays()
-    try await each(downloaded(in: [folder]).filter { (known[$0] ?? .over).isOpen }.sorted(), see) { try note($0) }
+    let inside = try downloaded(in: outbox.former(of: folder))
+    try await each(inside.filter { (known[$0] ?? .over).isOpen }.sorted(), see) { try note($0) }
   }
   /// In the trash nobody may have found its files for long. When it is back they are looked for as if for the first time.
   func looksAnew(in folder: String) throws {
-    let ids = try downloaded(in: [folder])
+    let ids = try downloaded(in: outbox.former(of: folder))
     absences.withLock { all in ids.forEach { all[$0] = nil } }
+    for id in ids { try outbox.forget(sought: id) }
   }
   /// Its content lies on this disk only after the answer that brings it, so nobody can look for it there yet.
   func keepLastCopy(broughtNow item: SpaceItem) throws {
@@ -295,8 +332,13 @@ extension SpaceFolder {
         case .nowhere:
           if try isAsked || outbox.isBehind(id) { try keep(.unseen, nil, nil) }
           let pause = absences.withLock { $0[id]?.pause } ?? 0
-          if try pause >= Self.tidying && isSought(id) {
+          if try isSought(id) {
+            let (since, looks) = try outbox.misses(id, now: now)
+            // The Mac may have slept all that time, and the system is busy when it wakes: one look is not enough then.
+            let isOld = looks > Self.manyLooks && pause > 0 && now.timeIntervalSince(since) >= Self.longSearch
+            guard isOld || pause >= Self.tidying else { break }
             try outbox.write(id, .empty, next: next)
+            try outbox.forget(sought: id)
             absences.withLock { $0[id] = nil }
             givenUp.append(id)
             continue
@@ -317,6 +359,9 @@ extension SpaceFolder {
     for id in givenUp { try letGo(above: id) }
   }
   static let absent: TimeInterval = 10
+  /// So long and so often a file is looked for when no process lives until the pauses are as long as they get.
+  static let longSearch: TimeInterval = 86_400
+  static let manyLooks = 10
   /// When `keepLastCopies` is to be asked again although nothing has happened. Only this process comes back for it: a new
   /// one looks by itself, and woken for a file that is nowhere it would begin anew each time.
   var nextLook: Date? { absences.withLock { $0.values.map(\.next).min() } }
@@ -329,13 +374,16 @@ extension SpaceFolder {
     if try mirror.isLive(id) { return false }
     return try isInTrash(id) || isTaken(id)
   }
-  /// It lay in a folder that has gone to the space anew, and nobody could find it here when that came back: the system
-  /// may have been busy. This may be the last copy, so it is looked for until the pauses are as long as they get.
+  /// It lay in a folder that has gone to the space anew, or that Soty has erased and the person has just taken out of
+  /// the trash, and nobody could find it here when that came back: the system may have been busy. This may be the last
+  /// copy, so it is looked for until the pauses are as long as they get.
   func isSought(_ id: String) throws -> Bool {
     guard try mirror.item(id) == nil, try outbox.base(of: id) != nil, try outbox.created("lost:\(id)") == nil,
       try (outbox.stay(of: id)?.stay ?? .over) == .over
     else { return false }
-    return try road(id).dropFirst().contains { try outbox.heir(of: $0, mirror) != $0 }
+    return try road(id).dropFirst().contains {
+      try outbox.heir(of: $0, mirror) != $0 || mirror.item($0) == nil && outbox.taken($0) != nil
+    }
   }
   /// The person has moved it, by itself or with a folder, and the space does not have it there yet.
   func isTaken(_ id: String) throws -> Bool { try road(id).contains { try outbox.taken($0) != nil } }
@@ -364,6 +412,7 @@ extension SpaceFolder {
     let held = try outbox.stay(of: id)?.stay.isKept == true ? [id] : outbox.kept(in: id)
     if held.isEmpty { return }
     if try held.contains(where: isLeftBehind) { try letGo(above: id) }
+    if try outbox.taken(id) == nil { try looksAnew(in: id) }
     try outbox.take(id, along: road(folder))
   }
   /// The space has it in a folder that lives.
@@ -426,9 +475,9 @@ extension SpaceFolder {
     for id in thrown where try (mirror.item(id) ?? outbox.inBin(id))?.kind == .file { all.insert(id) }
     return try all.union(downloaded(in: thrown))
   }
-  /// Of a folder that has gone to the space anew nobody has found all files, perhaps.
+  /// Of a folder that has gone to the space anew, or is about to, nobody has found all files, perhaps.
   private func cameAnew() throws -> Set<String> {
-    let anew = try Set(outbox.goneAnew().filter { try mirror.item($0) == nil })
+    let anew = try Set((outbox.goneAnew() + outbox.allTaken()).filter { try mirror.item($0) == nil })
     return anew.isEmpty ? [] : try downloaded(in: anew).filter { try mirror.item($0) == nil }
   }
   func leftBehind() throws -> [String] {
