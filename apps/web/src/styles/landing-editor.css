@@ -131,6 +131,8 @@
 }
 
 .landing-editor-alert {
+  /* The library's alert is as wide as its parent, and the margins would push it out. */
+  width: auto;
   flex: 0 0 auto;
   margin: var(--space-2) var(--space-3) 0;
 }
@@ -332,9 +334,17 @@
   transform-origin: 0 0;
 }
 
-.landing-editor-measure {
+/* As wide as any screen: cut off here, or the window would scroll. */
+.landing-editor-measuring {
   position: absolute;
   z-index: var(--layer-beneath);
+  overflow: hidden;
+  inset: 0;
+  pointer-events: none;
+}
+
+.landing-editor-measure {
+  position: absolute;
   top: 0;
   left: 0;
   border: 0;
@@ -448,6 +458,35 @@
 .landing-editor-size .ui-slider {
   width: 110px;
   flex: none;
+}
+
+/* On a narrow stage the slider gives way, never the buttons. */
+.landing-editor-tools[data-place='beside'] .landing-editor-plate {
+  max-width: 100%;
+}
+
+.landing-editor-tools[data-place='beside'] .landing-editor-size {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.landing-editor-tools[data-place='beside'] .ui-slider {
+  min-width: var(--control-height-lg);
+  flex: 0 1 110px;
+}
+
+@media (pointer: coarse) {
+  .landing-editor-plate :is(.ui-icon-button, .ui-button) {
+    min-width: var(--control-height-lg);
+    min-height: var(--control-height-lg);
+  }
+
+  /* As tall as the buttons beside it for a finger, and as thin as ever for the eye. */
+  .landing-editor-size .ui-slider-thumb::before {
+    position: absolute;
+    inset: calc((100% - var(--control-height-lg)) / 2);
+    content: '';
+  }
 }
 
 /* A picture narrower than the row: a shorter slider, and the row may stand out on both sides. */

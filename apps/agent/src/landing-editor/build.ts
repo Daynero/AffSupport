@@ -225,7 +225,8 @@ export function buildLanding(
       looks.set('class', [looks.get('class'), PLAYER, sized].filter(Boolean).join(' '));
       // An iframe nobody gave a width is 300 wide; a video would be as wide as its picture.
       if (!looks.has('width')) looks.set('width', '300');
-      looks.set('style', [looks.get('style'), PLAYER_STYLE].filter(Boolean).join(';'));
+      const style = sized ? looseStyle(looks.get('style') ?? '') : looks.get('style');
+      looks.set('style', [style, PLAYER_STYLE].filter(Boolean).join(';'));
       const attributes = [...looks].map(([key, value]) => ` ${attributeText(key, value)}`).join('');
       const src = attributeText('src', addressOf(put(change.file), here, ''));
       const poster = change.poster
@@ -245,6 +246,9 @@ export function buildLanding(
           ? { ...place.span, text: attributeText('class', `${place.value} ${sized}`.trim()) }
           : { start: name, end: name, text: ` class="${sized}"` }
       );
+      const style = media.looks.find(one => one.attribute === 'style');
+      if (style && looseStyle(style.value) !== style.value)
+        edits.push({ ...style.span, text: attributeText('style', looseStyle(style.value)) });
     }
     if (!change) {
       if (compress)
@@ -299,8 +303,14 @@ export function buildLanding(
     const replace = free
       ? (address: string) => local(address) ?? wholeAddress(page, landing.files, address)
       : local;
+    // One place, one edit: a style that lost its important words above gets its addresses here.
+    const loose = new Set(edits.filter(({ text }) => text.startsWith('style="')).map(e => e.start));
     for (const css of page.css) {
-      edits.push(...inlineCssEdits(css, replace, attributeText, free));
+      if (css.attribute && loose.has(css.span.start))
+        edits.unshift(
+          ...inlineCssEdits({ ...css, css: looseStyle(css.css) }, replace, attributeText, free)
+        );
+      else edits.push(...inlineCssEdits(css, replace, attributeText, free));
       if (players && !css.attribute)
         for (const { start, end, text } of playerCss(css.css))
           edits.push({ start: start + css.span.start, end: end + css.span.start, text });
@@ -365,6 +375,8 @@ export function buildLanding(
   return { texts, added: places.added, replaced };
 }
 
+/** An important word of the element's own would win over the size, wherever that is written. */
+const looseStyle = (style: string) => style.replace(/!\s*important/giu, '');
 const sizeClass = (mediaId: string) => `media-scale-${mediaId.replace(/\D/gu, '')}`;
 
 /** What the page says of its encoding has to be true of the file written now. */

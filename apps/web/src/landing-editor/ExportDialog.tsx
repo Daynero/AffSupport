@@ -54,7 +54,7 @@ export function ExportDialog({
   const [archive, setArchive] = useState(true);
   const [stripMetadata, setStrip] = useState(true);
   const [renameMedia, setRename] = useState(false);
-  const { view, running, starting, progress } = exporting;
+  const { view, running, starting, measuring, progress } = exporting;
   const chosen = languages.filter(code => !without.has(code));
   /** Texts that would leave in the language of the original. */
   const untranslated = useMemo(() => {
@@ -128,7 +128,7 @@ export function ExportDialog({
       title={t('landingEditorExportTitle')}
       size="md"
       footer={
-        running ? (
+        running || measuring ? (
           <Button variant="outline" color="neutral" onClick={() => void exporting.cancel()}>
             {t('cancel')}
           </Button>
@@ -223,6 +223,7 @@ export function ExportDialog({
         {tick(t('landingEditorArchive'), archive, setArchive)}
         {tick(t('landingEditorStrip'), stripMetadata, setStrip)}
         {tick(t('landingEditorRename'), renameMedia, setRename)}
+        {measuring && <Progress label={t('landingEditorMeasuring')} />}
         {progress !== null && <Progress value={progress} label={t('landingEditorExportTitle')} />}
       </div>
     </Modal>

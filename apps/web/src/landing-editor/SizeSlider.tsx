@@ -16,9 +16,17 @@ const REST_MS = 800;
 /** Page Up and Page Down. */
 const PAGE_STEP = 25;
 
-/** 10–100–300 %, a hundred in the middle (097). */
+/** The width of the picture as it stands on the stage, and the one it came with. */
+export interface SeenSize {
+  width: number;
+  of: number;
+}
+
+/** 10–100–300 %, a hundred in the middle (097). It ends where the picture has no more room. */
 export function SizeSlider({
-  scale,
+  scale: written,
+  limit = LANDING_SCALE_MAX,
+  seen,
   disabled,
   onLive,
   onCommit,
@@ -26,6 +34,8 @@ export function SizeSlider({
   onDragging
 }: {
   scale: number;
+  limit?: number;
+  seen: SeenSize | null;
   disabled: boolean;
   /** Shown at once, nothing written. */
   onLive: (scale: number) => void;
@@ -41,7 +51,17 @@ export function SizeSlider({
   const rest = useRef(0);
   const settle = useRef(onSettle);
   settle.current = onSettle;
-  const shown = position === null ? scale : sliderToScale(position);
+  const max = scaleToSlider(limit);
+  // The end of the slider is the end of the room, and not the hundred it would stick to near it.
+  const at = (next: number) => (next >= max ? limit : Math.min(limit, sliderToScale(next)));
+  // Another device may have given it more than there is room for on this one.
+  const scale = Math.min(written, limit);
+  const asked = position === null ? scale : at(position);
+  // The number is of the picture that is seen, whatever the landing's own rules make of it.
+  const shown =
+    seen && Math.abs(seen.width - (seen.of * asked) / 100) > Math.max(1.5, seen.of * 0.015)
+      ? Math.round((seen.width / seen.of) * 100)
+      : asked;
 
   useEffect(
     () => () => {
@@ -53,7 +73,9 @@ export function SizeSlider({
     []
   );
 
-  const write = (next: number, within: number) => {
+  const write = (next: number, within: number, reset = false) => {
+    // No more room here: the larger size another screen was given stays its own.
+    if (!reset && written > limit && next === limit) return;
     const now = performance.now();
     if (now - run.current.at > within) run.current.id = crypto.randomUUID();
     run.current.at = now;
@@ -74,27 +96,27 @@ export function SizeSlider({
       onDoubleClick={() => {
         setPosition(null);
         onDragging(false);
-        write(100, DOUBLE_MS);
+        write(100, DOUBLE_MS, true);
       }}
     >
       <Slider
         size="sm"
         min={-1}
-        max={1}
+        max={max}
         step={0.005}
-        value={position ?? scaleToSlider(scale)}
+        value={position ?? Math.min(max, scaleToSlider(shown))}
         disabled={disabled}
         aria-label={`${t('landingEditorSize')} · ${shown} %`}
         onChange={next => {
           if (position === null) onDragging(true);
           setPosition(next);
-          onLive(sliderToScale(next));
+          onLive(at(next));
         }}
         onChangeEnd={next => {
           setPosition(null);
           onDragging(false);
           // A press that moved nothing is not an edit.
-          if (position !== null) write(sliderToScale(next), 0);
+          if (position !== null) write(at(next), 0);
         }}
         onKeyDown={event => {
           const next =
@@ -109,12 +131,12 @@ export function SizeSlider({
                     : event.key === 'Home'
                       ? LANDING_SCALE_MIN
                       : event.key === 'End'
-                        ? LANDING_SCALE_MAX
+                        ? limit
                         : null;
           if (next === null || disabled) return;
           event.preventDefault();
           event.stopPropagation();
-          byKey(next);
+          byKey(Math.min(limit, next));
         }}
       />
       <output className="landing-editor-size-value">{shown} %</output>

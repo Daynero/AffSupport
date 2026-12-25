@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  changeMedia,
   applyAnalysis,
   applyTranslation,
   editBlock,
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   closeProject: vi.fn(),
   openings: vi.fn(() => 0),
   thumbnail: vi.fn(async (): Promise<Blob | null> => null),
+  startExport: vi.fn(),
   available: 1000
 }));
 
@@ -44,6 +46,10 @@ vi.mock('../apps/web/src/landing-editor/api', async importOriginal => ({
   readPicture: (...args: unknown[]) => mocks.picture(...args),
   readThumbnail: () => mocks.thumbnail(),
   openings: () => mocks.openings(),
+  startExport: (id: string, request: unknown) => mocks.startExport(id, request),
+  readExport: async () => {
+    throw new Error('LANDING_NOT_FOUND');
+  },
   recentProjects: async () => [],
   closeProject: async (id: string) => {
     mocks.closeProject(id);
@@ -135,7 +141,7 @@ const projectView = (state: LandingEditState, revision = 1): LandingProjectView 
   links: [],
   blocks,
   media,
-  boxes: { m1: [{ v: 1440, w: 800, h: 400, x: 400 }] },
+  boxes: { m1: [{ v: 1440, w: 800, h: 400, x: 400, m: 2400, a: 0 }] },
   files: {},
   state
 });
@@ -168,7 +174,12 @@ function stand(frame: HTMLIFrameElement) {
   return { frame, channel, sent, say, renders, type };
 }
 
-function open(state = analysed(), onReload = vi.fn(), view = projectView(state)) {
+function open(
+  state = analysed(),
+  onReload = vi.fn(),
+  view = projectView(state),
+  wrapper?: typeof ToastProvider
+) {
   const onLeave = vi.fn();
   const { unmount } = render(
     <LandingEditor
@@ -178,7 +189,8 @@ function open(state = analysed(), onReload = vi.fn(), view = projectView(state))
       connected
       onLeave={onLeave}
       onReload={onReload}
-    />
+    />,
+    { wrapper }
   );
   const frame = screen.getByLabelText(word('landingEditorFrame')) as HTMLIFrameElement;
   const { channel, sent, say, renders, type } = stand(frame);
@@ -535,9 +547,12 @@ describe('typing that is not finished', () => {
 describe('pictures', () => {
   const tools = () => screen.getByRole('group', { name: word('landingEditorPicture') });
   const slider = () => within(tools()).getByRole('slider');
+  /** The frame has drawn the picture this wide. */
+  const drawn = (say: (data: object) => void, w: number) =>
+    say({ type: 'rects', rects: [{ id: 'm1', x: 0, y: 0, w, h: w / 2, visible: true, own: w }] });
 
   it('changes the size as one step, and a double click gives the original back', async () => {
-    const { load, renders } = open();
+    const { load, renders, say } = open();
     await load();
     expect(within(tools()).queryByRole('button', { name: word('landingEditorReset') })).toBeNull();
 
@@ -548,9 +563,49 @@ describe('pictures', () => {
     await waitFor(() => expect(renders().at(-1)!.css).toBe(''));
 
     fireEvent.keyDown(slider(), { key: 'End' });
-    expect(within(tools()).getByText('300 %')).toBeTruthy();
+    drawn(say, 2400);
+    expect(await within(tools()).findByText('300 %')).toBeTruthy();
     fireEvent.doubleClick(slider());
-    expect(within(tools()).getByText('100 %')).toBeTruthy();
+    drawn(say, 800);
+    expect(await within(tools()).findByText('100 %')).toBeTruthy();
+  });
+
+  it('says the per cent that is seen, not the one that was asked for', async () => {
+    const { load, say } = open();
+    await load();
+    act(() => slider().focus());
+    fireEvent.keyDown(slider(), { key: 'Home' });
+    // The landing's own rules held the picture at its full width.
+    drawn(say, 800);
+    expect(await within(tools()).findByText('100 %')).toBeTruthy();
+    drawn(say, 80);
+    expect(await within(tools()).findByText('10 %')).toBeTruthy();
+  });
+
+  it('ends the slider where the picture has no more room', async () => {
+    const own = analysed();
+    const boxes = { m1: [{ v: 1440, w: 800, h: 400, x: 400, m: 1248, a: 0 }] };
+    const { load, say } = open(own, vi.fn(), { ...projectView(own), boxes });
+    await load();
+    fireEvent.keyDown(slider(), { key: 'End' });
+    drawn(say, 1248);
+    expect(await within(tools()).findByText('156 %')).toBeTruthy();
+    fireEvent.keyDown(slider(), { key: 'ArrowRight' });
+    expect(await within(tools()).findByText('156 %')).toBeTruthy();
+    expect(Number(slider().getAttribute('max'))).toBeCloseTo(0.28);
+  });
+
+  it('keeps the larger size of another screen where this one has no room for it', async () => {
+    const own = changeMedia(analysed(), 'm1', { scale: 200 });
+    const boxes = { m1: [{ v: 1440, w: 800, h: 400, x: 400, m: 880, a: 0 }] };
+    const { load, say } = open(own, vi.fn(), { ...projectView(own), boxes });
+    await load();
+    drawn(say, 880);
+    const undo = () => screen.getByRole('button', { name: word('landingEditorUndo') });
+    for (const key of ['ArrowRight', 'End']) fireEvent.keyDown(slider(), { key });
+    expect((undo() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
+    expect((undo() as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('gives a player no download and no size until a video takes its place', async () => {
@@ -588,19 +643,22 @@ describe('pictures', () => {
   });
 
   it('makes every move of the slider a step of its own, also by Page Up', async () => {
-    const { load } = open();
+    const { load, say } = open();
     await load();
     fireEvent.keyDown(slider(), { key: 'PageUp' });
-    expect(within(tools()).getByText('125 %')).toBeTruthy();
+    drawn(say, 1000);
+    expect(await within(tools()).findByText('125 %')).toBeTruthy();
     // The buttons are drawn anew: a move after that is another step.
     const outline = screen.getByRole('button', { name: word('landingEditorOutline') });
     fireEvent.click(outline);
     fireEvent.click(outline);
     fireEvent.keyDown(slider(), { key: 'PageUp' });
-    expect(within(tools()).getByText('150 %')).toBeTruthy();
+    drawn(say, 1200);
+    expect(await within(tools()).findByText('150 %')).toBeTruthy();
     // From the slider itself, which is an input too.
     fireEvent.keyDown(slider(), { key: 'z', metaKey: true });
-    expect(within(tools()).getByText('125 %')).toBeTruthy();
+    drawn(say, 1000);
+    expect(await within(tools()).findByText('125 %')).toBeTruthy();
   });
 
   it.each([
@@ -608,12 +666,13 @@ describe('pictures', () => {
     ['measured before it was loaded', { m1: [{ v: 1440, w: 0, h: 0, x: 0 }] }]
   ])('sizes a picture %s by what is in sight', async (_, boxes) => {
     const own = analysed();
-    const { load, renders } = open(own, vi.fn(), { ...projectView(own), boxes });
+    const { load, renders, say } = open(own, vi.fn(), { ...projectView(own), boxes });
     await load();
     expect(slider()).toHaveProperty('disabled', false);
     fireEvent.keyDown(slider(), { key: 'PageDown' });
     fireEvent.keyDown(slider(), { key: 'PageDown' });
-    expect(within(tools()).getByText('50 %')).toBeTruthy();
+    drawn(say, 400);
+    expect(await within(tools()).findByText('50 %')).toBeTruthy();
     await waitFor(() => expect(renders().at(-1)!.css).toContain('width:min(400px, '));
     await waitFor(() => expect(saves().at(-1)?.boxes).toBeTruthy(), { timeout: 3000 });
     expect(saves().at(-1)!.boxes).toEqual({ m1: [{ v: 1440, w: 800, h: 400, x: 400 }] });
@@ -739,6 +798,99 @@ describe('pictures', () => {
     );
   }, 20_000);
 
+  /** The unseen frame, once it is there. */
+  const twin = (but?: Element) =>
+    waitFor(
+      () => {
+        const found = document.querySelector<HTMLIFrameElement>('.landing-editor-measure');
+        expect(found && found !== but).toBeTruthy();
+        return found!;
+      },
+      { timeout: 5000 }
+    );
+  /** A size set and the export asked for, both before anything has been measured. */
+  const exportEarly = async () => {
+    mocks.startExport.mockResolvedValue({ running: false, items: [], folder: null });
+    const own = analysed();
+    const { load, say, unmount } = open(
+      own,
+      vi.fn(),
+      { ...projectView(own), boxes: {} },
+      ToastProvider
+    );
+    await load();
+    fireEvent.keyDown(slider(), { key: 'PageDown' });
+    drawn(say, 600);
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorExport') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: `${word('landingEditorExport')} 1` })
+    );
+    return unmount;
+  };
+
+  it('exports a size only after the picture is measured on every screen', async () => {
+    await exportEarly();
+    const unseen = await twin();
+    const { say, sent } = stand(unseen);
+    say({ type: 'ready' });
+    fireEvent.load(unseen);
+    for (const [index, width] of LANDING_MEASURE_WIDTHS.entries()) {
+      const asked = () => sent.filter(({ type }) => type === 'measure');
+      await waitFor(() => expect(asked()).toHaveLength(index + 1), { timeout: 5000 });
+      expect(mocks.startExport).not.toHaveBeenCalled();
+      say({ type: 'measured', width, boxes: [{ id: 'm1', w: 300, h: 100, x: 50 }] });
+    }
+    await waitFor(() => expect(mocks.startExport).toHaveBeenCalledOnce(), { timeout: 5000 });
+    // What was measured is on the disk by then: the export is made of it.
+    expect(saves().at(-1)!.boxes!.m1).toHaveLength(LANDING_MEASURE_WIDTHS.length);
+    expect(
+      screen.queryByText(translate('en', 'landingEditorNotMeasured', { count: 1 }))
+    ).toBeNull();
+  }, 30_000);
+
+  it('exports nothing once the editor is left while the export waits', async () => {
+    const leave = await exportEarly();
+    await twin();
+    leave();
+    // The wait ends with the editor: whatever follows it has run by the end of this.
+    await act(async () => {});
+    expect(mocks.startExport).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('moves a picture on a phone though its size is known on a computer only', () => {
+    const own = { ...analysed(), media: { m1: { scale: 50 } } };
+    const content = {
+      state: own,
+      blocks,
+      boxes: { m1: [{ v: 1440, w: 800, h: 400, x: 720 }] },
+      files: {},
+      language: 'uk',
+      query: '',
+      previewUrl: 'http://127.0.0.1:4999/secret/'
+    };
+    const box = { v: 390, w: 300, h: 150, x: 195 };
+    const css = new FrameDiff().next(content, { id: 'm1', scale: 50, box })!.css;
+    expect(css.startsWith('@media')).toBe(false);
+    expect(css).not.toBe(new FrameDiff().next(content)!.css);
+  });
+
+  it('says so when a picture could not be measured, and exports all the same', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await exportEarly();
+      // The page never answers, whichever try it is.
+      for (let second = 0; second < 45; second += 1)
+        await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
+      await waitFor(() => expect(mocks.startExport).toHaveBeenCalledOnce());
+      expect(
+        await screen.findByText(translate('en', 'landingEditorNotMeasured', { count: 1 }))
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
+
   it('puts nothing over the landing without the outlines', async () => {
     const { load } = open();
     await load();
@@ -776,7 +928,7 @@ describe('a small picture and a narrow window', () => {
     await waitFor(() => expect(picture()!.getAttribute('data-place')).toBe('beside'));
   });
 
-  it('folds the bar into a menu, shows a phone and waits for a picture to be chosen', async () => {
+  it('folds the bar into a menu, shows a phone and has every tool of a picture there', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 640px)',
       media: query,
@@ -794,10 +946,18 @@ describe('a small picture and a narrow window', () => {
         'phone'
       );
       expect(screen.queryByRole('button', { name: word('landingEditorRedo') })).toBeNull();
-      expect(picture()).toBeNull();
+      // Nothing has to be pressed first, and the buttons stand under the picture, not over it.
+      await waitFor(() => expect(picture()).toBeTruthy());
+      expect(picture()!.getAttribute('data-place')).toBe('beside');
+      expect(within(picture()!).getByRole('slider')).toBeTruthy();
+      for (const name of ['landingEditorDownload', 'landingEditorReplace'] as const)
+        expect(within(picture()!).getByRole('button', { name: word(name) })).toBeTruthy();
       act(() => frame.focus());
       say({ type: 'focus', blockId: null, mediaId: 'm1' });
-      await waitFor(() => expect(picture()).toBeTruthy());
+      fireEvent.keyDown(within(picture()!).getByRole('slider'), { key: 'PageDown' });
+      expect(
+        within(picture()!).getByRole('button', { name: word('landingEditorReset') })
+      ).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: word('landingEditorMore') }));
       expect(
         await screen.findByRole('menuitem', { name: word('landingEditorResetAll') })

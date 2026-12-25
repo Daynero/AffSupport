@@ -1,3 +1,4 @@
+import { quietImport } from './lib/quiet-import';
 import type { en } from './locales/en';
 
 type Language = 'en' | 'uk';
@@ -12,7 +13,7 @@ type Dictionary = Record<keyof typeof en, string>;
  * arrives only if they switch to it; `translate` stays synchronous, because by
  * the time anything renders its language is here.
  *
- * A module of its own, with no imports, so the test setup can load both
+ * A module of its own, with next to no imports, so the test setup can load both
  * dictionaries without pulling in what `i18n.ts` depends on (analytics, and
  * through it the Supabase client).
  */
@@ -23,15 +24,22 @@ export function isLanguageLoaded(language: Language): boolean {
   return dictionaries[language] !== undefined;
 }
 
-export function loadLanguage(language: Language): Promise<void> {
+const fetchers = {
+  en: () => import('./locales/en').then(module => module.en),
+  uk: () => import('./locales/uk').then(module => module.uk)
+};
+
+/**
+ * A dictionary that did not arrive only rejects: the page is readable without it, and a reload
+ * would take what is unsaved with it. `boot`: nothing is on the page yet, and the recovery of a
+ * broken chunk in `main.tsx` may reload it.
+ */
+export function loadLanguage(language: Language, boot = false): Promise<void> {
   if (dictionaries[language]) return Promise.resolve();
   let load = pending.get(language);
   if (!load) {
-    load = (
-      language === 'en'
-        ? import('./locales/en').then(module => module.en)
-        : import('./locales/uk').then(module => module.uk)
-    )
+    const fetcher = fetchers[language];
+    load = (boot ? fetcher() : quietImport<Dictionary>(fetcher))
       .then(dictionary => {
         dictionaries[language] = dictionary;
       })

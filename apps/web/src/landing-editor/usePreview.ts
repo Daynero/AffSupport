@@ -6,7 +6,8 @@ import {
   postToFrame,
   takeFrameMessage,
   type FrameContent,
-  type FrameMode
+  type FrameMode,
+  type SizeTrial
 } from './frame';
 
 /** How long a page that has loaded may say nothing. */
@@ -56,8 +57,6 @@ export interface PreviewHandle extends StageControl {
   /** The link under the pointer. */
   link: LandingRect | null;
   send: (message: LandingPageMessage) => void;
-  /** Draws the sizes as they are written, over the ones tried on. */
-  redraw: () => void;
 }
 
 /** Pictures that went somewhere, not the ones that only changed their size. */
@@ -72,6 +71,7 @@ function moved(before: readonly LandingRect[], after: readonly LandingRect[]): s
 /** One load of one page in the isolated frame: what it is told and what it says (097). */
 export function usePreview({
   content,
+  trial,
   page,
   mode,
   onEdit,
@@ -81,6 +81,8 @@ export function usePreview({
   returnFocus
 }: {
   content: FrameContent;
+  /** A size being tried on. */
+  trial: SizeTrial | null;
   page: string;
   mode: FrameMode;
   /**
@@ -231,9 +233,9 @@ export function usePreview({
 
   useEffect(() => {
     if (!loads) return;
-    const message = diff.next(content);
+    const message = diff.next(content, trial);
     if (message) send(message);
-  }, [loads, edits, content, diff, send]);
+  }, [loads, edits, content, trial, diff, send]);
 
   const editing = useCallback(() => typing.current !== null, []);
   const finish = useCallback(() => {
@@ -247,10 +249,6 @@ export function usePreview({
       handlers.current.returnFocus();
     });
   }, []);
-  const redraw = useCallback(() => {
-    diff.touch();
-    setEdits(count => count + 1);
-  }, [diff]);
 
   const src = useMemo(
     () => pageUrl(content.previewUrl, page, channel, still),
@@ -283,7 +281,6 @@ export function usePreview({
     link,
     send,
     editing,
-    finish,
-    redraw
+    finish
   };
 }

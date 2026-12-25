@@ -66,15 +66,12 @@ import { useExport } from './useExport';
 import { useLandingAi } from './useLandingAi';
 import { useLeaveGuard } from './useLeaveGuard';
 import { useRootMark } from '../lib/root-mark';
+import { useMeasure } from './useMeasure';
 import { useNarrow } from './useNarrow';
 import { usePages } from './usePages';
 import type { StageControl } from './usePreview';
 import { useProject } from './useProject';
 
-/** The page draws itself first; its unseen twin waits for that. */
-const MEASURE_AFTER_MS = 600;
-/** A page that did not answer is measured again, but not for ever. */
-const MEASURE_TRIES = 3;
 /** Kept in the browser once the note about other sites' scripts has been said. */
 const SCRIPTS_NOTED = 'soty.landingEditor.scriptsNoted';
 const ALL: readonly LandingHighlight[] = ['person', 'product', 'price', 'own'];
@@ -247,9 +244,26 @@ export function LandingEditor({
     await stage.current?.finish();
     return flush();
   }, [flush]);
-  const exporting = useExport(view.id, flow, saveAll, current, error =>
-    fail(error, 'landingEditorExportFailed')
-  );
+  const {
+    measuring,
+    measured,
+    visit,
+    settle: settleSizes
+  } = useMeasure(view, boxes, current, addBoxes);
+  const exporting = useExport({
+    project: view.id,
+    flow,
+    flush: saveAll,
+    settleSizes,
+    current,
+    onFailure: error => fail(error, 'landingEditorExportFailed'),
+    onGuessed: count =>
+      push?.({
+        tone: 'warning',
+        text: t('landingEditorNotMeasured', { count }),
+        sticky: true
+      })
+  });
 
   // The local app came back, maybe at another address: the same project is opened there again.
   const wasConnected = useRef(connected);
@@ -333,24 +347,6 @@ export function LandingEditor({
     [outline, shown]
   );
 
-  // The original sizes, once for each page of the project.
-  const [measuring, setMeasuring] = useState<string | null>(null);
-  const tried = useRef(new Map<string, number>());
-  const measureTimer = useRef(0);
-  useEffect(() => () => window.clearTimeout(measureTimer.current), [page]);
-  const measure = () => {
-    const missing = media.some(
-      // One box is what the stage itself told: the twin knows more.
-      item =>
-        !item.sprite &&
-        item.kind !== 'background' &&
-        (boxes[item.id]?.filter(hasSize).length ?? 0) < 2
-    );
-    if (!missing || (tried.current.get(page) ?? 0) >= MEASURE_TRIES) return;
-    window.clearTimeout(measureTimer.current);
-    measureTimer.current = window.setTimeout(() => setMeasuring(page), MEASURE_AFTER_MS);
-  };
-
   const replace = async (mediaId: string, file: File) => {
     // A file dropped on the window reaches even a stage that is shut.
     if (frozen || uploads.current.has(mediaId)) return;
@@ -406,7 +402,7 @@ export function LandingEditor({
   const working = () => ai.working() || uploads.current.size > 0;
   const close = () => {
     // An answer or a file on its way is still to be written.
-    if (exporting.running || working()) return;
+    if (exporting.running || exporting.starting || working()) return;
     // Soty draws the card's picture from an open landing only: closed after it is taken.
     const shut = () => void closeProject(view.id).catch(() => {});
     const picture = pictureOnItsWay(view.id);
@@ -603,7 +599,7 @@ export function LandingEditor({
                 covered={exportOpen || Boolean(review)}
                 target={path === page ? pages.target : null}
                 onTarget={pages.reached}
-                onReady={measure}
+                onReady={() => visit(path)}
                 onShown={() => setPainted(path)}
                 onReopen={reopen}
                 onEditing={setEditing}
@@ -615,7 +611,7 @@ export function LandingEditor({
                 onDropRefused={() => say(t('landingEditorMediaType'))}
                 onOpenLink={openLink}
                 onAddress={setAddress}
-                onBox={(id, box) => addBoxes({ [id]: [box] })}
+                onBox={(id, box) => addBoxes({ [id]: [...(boxes[id] ?? []).filter(hasSize), box] })}
                 actions={{
                   download: item =>
                     void downloadMedia(view.id, item.id, current().media[item.id]?.file).catch(
@@ -629,23 +625,19 @@ export function LandingEditor({
                     ),
                   settle
                 }}
-              >
-                {measuring === path && path === page && (
-                  <MeasureFrame
-                    previewUrl={previewUrl}
-                    page={path}
-                    media={media}
-                    onMeasured={found => {
-                      setMeasuring(null);
-                      const tries = (tried.current.get(path) ?? 0) + 1;
-                      tried.current.set(path, found ? MEASURE_TRIES : tries);
-                      if (found) addBoxes(found);
-                      else measure();
-                    }}
-                  />
-                )}
-              </Preview>
+              />
             ))}
+            {measuring && (
+              <div className="landing-editor-measuring">
+                <MeasureFrame
+                  key={`${measuring.turn} ${previewUrl}`}
+                  previewUrl={previewUrl}
+                  page={measuring.page}
+                  media={view.media.filter(item => onPage(item, measuring.page))}
+                  onMeasured={measured}
+                />
+              </div>
+            )}
           </div>
         </div>
         <SidePanel

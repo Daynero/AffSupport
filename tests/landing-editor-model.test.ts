@@ -27,7 +27,10 @@ import {
   resetMedia,
   sameTemplateShape,
   scaleCss,
+  sizeReaches,
   scaledBox,
+  scaleLimit,
+  boxAt,
   scaleToSlider,
   sliderToScale,
   startHistory,
@@ -309,13 +312,62 @@ describe('size', () => {
     // 200px at 400 and 400px at 1200: 100px + 25vw.
     expect(css).toContain('width:min(calc(100px + 25vw), 100vw)!important');
     // A slide of a carousel has a basis of its own, and it would win over the width.
-    expect(css).toContain('flex-basis:auto!important');
+    expect(css).toContain('flex:0 0 auto!important');
     expect(css).not.toContain('margin-left');
+    // The landing's own `!important` under an id loses too.
+    expect(css).toMatch(/^\.a(:not\(#_\)){4}\{/u);
   });
 
-  it('keeps the proportions of a picture known on one screen only, on every other', () => {
+  it('stops where the picture would be cut, and says so in per cent', () => {
+    // The owner's picture: 480 wide at the left of a block that cuts at 800.
+    const box = { v: 1440, w: 480, h: 240, x: 560, m: 800, a: 0 };
+    expect(scaledBox(box, 156)).toEqual({ w: 748.8, h: 374.4 });
+    expect(scaledBox(box, 300)).toEqual({ w: 800, h: 400 });
+    expect(scaleLimit(box)).toBe(166);
+    expect(scaleLimit({ ...box, m: 480 })).toBe(100);
+    // An old agent tells no room: the edge of the screen is all that is known.
+    expect(scaleLimit({ v: 390, w: 300, h: 150, x: 195 })).toBe(130);
+  });
+
+  it('knows the original between two measured screens, and not outside of them', () => {
+    const boxes = [
+      { v: 400, w: 300, h: 150, x: 200, m: 400, a: 1 },
+      { v: 800, w: 500, h: 250, x: 400, m: 800, a: 1 }
+    ];
+    expect(boxAt(boxes, 600)).toEqual({ v: 600, w: 400, h: 200, x: 300, m: 600, a: 1 });
+    expect(boxAt(boxes, 800)).toEqual(boxes[1]);
+    expect(boxAt(boxes, 1000)).toBeUndefined();
+  });
+
+  it('keeps in place what the landing keeps: nothing, the middle or the right side', () => {
+    const css = (a: number) =>
+      scaleCss('.a', 150, [{ v: 1440, w: 400, h: 200, x: 700, m: 800, a }]);
+    expect(css(0)).not.toContain('margin');
+    expect(css(1)).toContain('margin-left:calc((100% - min(600px, 100vw)) / 2)!important');
+    expect(css(2)).toContain('margin-right:0!important');
+  });
+
+  it('lets a picture drawn smaller than it is laid out stay wider than the screen', () => {
+    const boxes = [390, 1440].map(v => ({ v, w: v * 1.5, h: v, x: v / 2, m: v * 1.5, a: 1 }));
+    expect(scaleCss('.a', 300, boxes)).toContain('150vw)');
+  });
+
+  it('writes a size known on one screen only for screens of that kind, and for no other', () => {
     const css = scaleCss('.a', 50, [{ v: 1440, w: 800, h: 400, x: 720 }]);
-    // Half of it here is half of the screen on a phone, where it was as wide as the screen.
+    // On a phone it may be as wide as the screen: 50 % of this one says nothing about that one.
+    expect(css.startsWith('@media (min-width:1024px){')).toBe(true);
+    // Known on a tablet and a computer, it says nothing about a phone either.
+    const wide = [834, 1440].map(v => ({ v, w: v / 2, h: 200, x: v / 2 }));
+    expect(scaleCss('.a', 50, wide).startsWith('@media (min-width:600px){')).toBe(true);
+    expect([390, 834, 1200, 1920].map(v => sizeReaches(wide, v))).toEqual([
+      false,
+      true,
+      true,
+      true
+    ]);
+    const on = (v: number) => scaleCss('.a', 50, [{ v, w: 300, h: 150, x: 150 }]);
+    expect(on(390).startsWith('@media (max-width:599.98px){')).toBe(true);
+    expect(on(834).startsWith('@media (min-width:600px) and (max-width:1023.98px){')).toBe(true);
     expect(css).toContain('width:min(400px, 50vw)!important;height:auto!important');
     expect(css).toContain('aspect-ratio:400/200!important');
     expect(scaleCss('.a', 50, [{ v: 1440, w: 0, h: 0, x: 0 }])).toBe('');
