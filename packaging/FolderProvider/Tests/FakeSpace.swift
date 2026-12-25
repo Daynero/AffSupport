@@ -89,6 +89,11 @@ final class FakeSpace: Transport {
       if edit["state"] != nil { thrown[id] = nil }
     }
   }
+  /// Somebody else has made these.
+  func make(_ new: [Fields]) {
+    locked { for row in new { rows[row["id"] as! String] = row } }
+    for row in new { change(row["id"] as! String, [:]) }
+  }
   func erase(_ id: String) {
     locked {
       seq += 1

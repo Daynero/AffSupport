@@ -9341,8 +9341,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "|| isBegun || isLeftBehind(edit.id) else",
-        "replace": "|| isBegun else"
+        "find": "|| isBegun || isLeftBehind(edit.id) || isHeld(edit) else",
+        "replace": "|| isBegun || isHeld(edit) else"
       }
     ],
     "tests": ["what was left behind goes to the space under another name and in another folder too"]
@@ -9592,8 +9592,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "if let folder = try outbox.taken(place) {",
-        "replace": "if let folder = try outbox.taken(place), folder.isEmpty {"
+        "find": "if let folder = try heir == place ? outbox.taken(place) : heir ?? outbox.taken(place) {",
+        "replace": "if let folder = try heir == place ? outbox.taken(place) : heir ?? outbox.taken(place), folder.isEmpty {"
       }
     ],
     "tests": ["what was taken out of the trash is kept until the space has it in another folder"]
@@ -9775,8 +9775,8 @@
     "file": "LastCopies.swift",
     "edits": [
       {
-        "find": "if let folder = try outbox.taken(place) {",
-        "replace": "if let folder = try outbox.taken(place), try !mirror.isLive(place) {"
+        "find": "if let folder = try heir == place ? outbox.taken(place) : heir ?? outbox.taken(place) {",
+        "replace": "if let folder = try heir == place ? outbox.taken(place) : heir ?? outbox.taken(place), try !mirror.isLive(place) {"
       }
     ],
     "tests": ["the folder is held too that a living one was moved to with a last copy in it"]

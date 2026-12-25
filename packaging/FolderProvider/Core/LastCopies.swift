@@ -94,6 +94,23 @@ extension Outbox {
     }
   }
   func leave(taken item: String) throws { try database.run("delete from taken where item = ?", item) }
+  /// What Soty has erased and what has gone there anew has another number since.
+  func heir(of item: String, _ mirror: Mirror) throws -> String {
+    var item = item
+    for _ in 0..<Mirror.deepest {
+      guard try mirror.item(item) == nil, let new = try created("lost:\(item)") else { break }
+      item = new
+    }
+    return item
+  }
+  /// The folder has gone to the space under the first number of this road. What lay in it lies there now.
+  func follow(_ folder: String, to road: [String]) throws {
+    try database.transaction {
+      try unbin(folder)
+      try leave(taken: folder)
+      try write(road: [folder] + road)
+    }
+  }
   /// Its content has just come, or was written anew.
   func look(again item: String) throws {
     try database.run("update stays set state = ? where item = ? and state = ?", Stay.over.rawValue, item, Stay.empty.rawValue)
@@ -202,6 +219,12 @@ extension SpaceFolder {
       try await look(at: downloaded(in: [id]))
     }
   }
+  /// The same for what comes out of the trash with a folder that Soty has erased.
+  func keepLastCopies(leaving folder: String) async throws {
+    let known = try outbox.stays()
+    let ids = try downloaded(in: [folder]).filter { (known[$0] ?? .over).isOpen }
+    try await each(ids.sorted(), see) { try note($0) }
+  }
   /// Its content lies on this disk only after the answer that brings it, so nobody can look for it there yet.
   func keepLastCopy(broughtNow item: SpaceItem) throws {
     try outbox.look(again: item.id)
@@ -244,7 +267,7 @@ extension SpaceFolder {
     return back
   }
   /// It lies on this disk, and not in the trash.
-  private static func isOutside(_ place: URL?) -> Bool { place.map { !$0.pathComponents.contains(".Trash") } ?? false }
+  static func isOutside(_ place: URL?) -> Bool { place.map { !$0.pathComponents.contains(".Trash") } ?? false }
   private func note(_ seen: [(String, Sight)], isAsked: Bool = false) throws {
     let now = world.clock()
     try outbox.database.transaction {
@@ -400,8 +423,9 @@ extension SpaceFolder {
       next = nil
       for place in try mirror.way(start) {
         places.append(place)
-        // The space knows only where it lay before.
-        if let folder = try outbox.taken(place) {
+        // The space knows only where it lay before. Or this folder is another one there now.
+        let heir = try place == id ? nil : outbox.heir(of: place, mirror)
+        if let folder = try heir == place ? outbox.taken(place) : heir ?? outbox.taken(place) {
           next = folder
           break
         }

@@ -130,7 +130,9 @@ extension SpaceFolder {
   func shown(_ id: String) throws -> SpaceItem? {
     if try isBesideItsFolder(id) { return try outbox.inBin(id) }
     if let row = try mirror.item(id) { return try isShown(row) ? row : nil }
-    return try isInBin(id) || isLeftBehind(id) ? outbox.inBin(id) ?? outbox.kept(id) : nil
+    guard try isInBin(id) || isLeftBehind(id), var row = try outbox.inBin(id) ?? outbox.kept(id) else { return nil }
+    row.parentId = try row.parentId.map { try outbox.heir(of: $0, mirror) }
+    return row
   }
   /// It went to the trash of this Mac by itself, and its folder went after it, here or elsewhere: the space knows only
   /// of the folder.

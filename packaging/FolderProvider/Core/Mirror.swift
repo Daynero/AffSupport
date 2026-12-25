@@ -314,11 +314,13 @@ final class Mirror {
     return false
   }
 
-  /// Where a file goes when its folder is gone: the nearest folder above that is alive, or the root.
-  func nearestLive(_ folder: String) throws -> String? {
+  /// Where a file goes when its folder is gone: the nearest folder above that is alive, or the root. `heir`: the number
+  /// that a folder has now.
+  func nearestLive(_ folder: String, heir: (String) throws -> String = { $0 }) throws -> String? {
     guard let root = try root else { return nil }
     var place = folder
     for _ in 0..<Self.deepest {
+      place = try heir(place)
       if place == root { return root }
       guard let link = try link(place) else { return root }
       if link.kind == SpaceItem.Kind.folder.rawValue, try isLive(place) { return place }
