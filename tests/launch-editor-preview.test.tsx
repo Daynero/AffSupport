@@ -15,7 +15,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('reveals the failing SUB setting when generation rejects a non-Latin social value', () => {
+function renderWithSocial(social: string) {
   const config = launchConfig();
   render(
     <LaunchEditor
@@ -23,7 +23,7 @@ it('reveals the failing SUB setting when generation rejects a non-Latin social v
       config={config}
       sources={{
         ...launchSources,
-        social: 'Тест',
+        social,
         schemaVersion: 1,
         agentRowId: config.agentRowId,
         offerId: config.offerId,
@@ -40,15 +40,26 @@ it('reveals the failing SUB setting when generation rejects a non-Latin social v
       onRefreshSources={vi.fn()}
     />
   );
+}
+const subProblem = 'Use Latin letters, digits, underscores or hyphens for SUB values.';
+
+it('reveals the failing SUB setting when generation rejects a social value', () => {
+  renderWithSocial('g\u00071');
   expect(
     screen.getByRole('button', { name: /Fill values in the URL/u }).getAttribute('aria-expanded')
   ).toBe('true');
   expect(screen.getByRole('button', { name: 'SUB2' })).toBeTruthy();
-  expect(
-    screen.getByText('Use Latin letters, digits, underscores or hyphens for SUB values.')
-  ).toBeTruthy();
+  expect(screen.getByText(subProblem)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /Fill values in the URL/u }));
   expect(screen.getByRole('button', { name: 'SUB2' })).toBeTruthy();
+});
+
+it('accepts a social named in Cyrillic: nothing to correct', () => {
+  renderWithSocial('Тест Соц');
+  expect(
+    screen.getByRole('button', { name: /Fill values in the URL/u }).getAttribute('aria-expanded')
+  ).toBe('false');
+  expect(screen.queryByText(subProblem)).toBeNull();
 });
 
 it('distinguishes equal account suffixes and updates campaign names without IO', () => {

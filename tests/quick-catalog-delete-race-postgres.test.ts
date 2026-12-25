@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { assertDisposablePostgresContainer } from './support/disposable-postgres.js';
+import { waitFor } from './support/wait.js';
 
 /**
  * 20270330100000: a batch is deleted while a worker is writing one of its catalogs. The delete and
@@ -26,7 +27,16 @@ function sql(statement: string): Promise<string> {
   });
 }
 const lastLine = (output: string) => output.split('\n').at(-1) ?? '';
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** The first session has done its part and holds its locks: it is in the pause before its commit. */
+const holding = () =>
+  waitFor(
+    async () =>
+      lastLine(
+        await sql(
+          "select count(*) from pg_stat_activity where wait_event='PgSleep' and datname='postgres';"
+        )
+      ) === '1'
+  );
 const signed = `select set_config('request.jwt.claims','{"sub":"${OWNER}","role":"authenticated","aal":"aal2"}',true);`;
 
 describe.skipIf(!container)(
@@ -112,7 +122,7 @@ describe.skipIf(!container)(
     it('the delete first: the commit waits for it and is refused, no catalog is made', async () => {
       const one = await held(1);
       const deleting = sql(slowly(remove(one)));
-      await pause(700);
+      await holding();
       await expect(sql(commit(one))).rejects.toThrow('WRONG_STATE');
       await deleting;
       expect(await outcome(one)).toBe('canceled canceled 0');
@@ -121,7 +131,7 @@ describe.skipIf(!container)(
     it('the commit first: the delete waits for it and leaves the catalog to the clean-up', async () => {
       const one = await held(2);
       const committing = sql(slowly(commit(one)));
-      await pause(700);
+      await holding();
       expect(lastLine(await sql(`begin; ${remove(one)} commit;`))).toBe('true');
       await committing;
       expect(await outcome(one)).toBe('interrupted succeeded 1');
@@ -130,7 +140,7 @@ describe.skipIf(!container)(
     it('two deletes at once end it once', async () => {
       const one = await held(3);
       const first = sql(slowly(remove(one)));
-      await pause(300);
+      await holding();
       await Promise.all([first, sql(`begin; ${remove(one)} commit;`)]);
       expect(await outcome(one)).toBe('canceled canceled 0');
     }, 60_000);
