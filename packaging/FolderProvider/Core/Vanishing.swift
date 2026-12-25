@@ -208,7 +208,8 @@ extension Outbox {
   /// it be erased one day, the system has to hear it. What was thrown away just now lies there, though the space has not
   /// heard of it yet.
   func unbin(backIn mirror: Mirror) throws {
-    for item in try binned() where try mirror.isLive(item) && !isLeaving(item) { try unbin(item) }
+    // In this order: between the two questions the space may hear of the deletion, and then neither would say so.
+    for item in try binned() where try !isLeaving(item) && mirror.isLive(item) { try unbin(item) }
   }
   func isLeaving(_ item: String) throws -> Bool {
     try !database.rows("select 1 from vanished where item = ? and reason is null", item) { _ in }.isEmpty

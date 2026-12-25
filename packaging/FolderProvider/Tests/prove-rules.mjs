@@ -55,8 +55,14 @@ const build = folder =>
     folder,
     240_000
   );
+// All the tests together take a minute here and longer in CI; a few named ones take seconds, and a minute is a hang.
 const test = (folder, names = []) =>
-  run('./core-tests', [path.join(source, 'Examples'), ...names], folder, 60_000);
+  run(
+    './core-tests',
+    [path.join(source, 'Examples'), ...names],
+    folder,
+    names.length ? 60_000 : 300_000
+  );
 const seconds = since => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 
 /** null when every named test has fallen without the rule. */

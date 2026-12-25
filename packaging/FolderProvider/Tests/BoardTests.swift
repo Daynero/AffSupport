@@ -323,6 +323,7 @@ private func faceTests() {
     try same(desk.space.trashed, [["d"]], "the space hears only of the folder")
     desk.space.change("f5", ["name": "other"])
     try await desk.hear()
+    try same(try desk.folder.outbox.binned(), ["d", "f"])
     guard case .item(let row, _) = try await desk.folder.remove("f", named: "f", .trash, base: nil) else {
       throw Broken(description: "the system would take it out of the trash")
     }

@@ -776,8 +776,10 @@ private func changeTests() {
   test("what was written into a file that somebody erases at that moment comes once") { place in
     let desk = try await Desk(place, [row("f", name: "a.mp4")])
     try desk.folder.outbox.setBase(of: "f", to: "v1")
+    try desk.folder.outbox.fallsBehind("f")
     desk.space.erase("f")
     let reply = try await desk.edit("f", file: desk.file("mine"), base: "v1", home: "root")
+    try same(try desk.folder.outbox.behind(), [], "nobody is to look for it any more")
     let copy = try shown(reply)
     try same(copy.contentV, try place.content("mine").id)
     try same(reply, .item(copy, fetch: false))
@@ -1465,6 +1467,58 @@ private func vanishTests() {
       try await desk.folder.bin(
         .init(id: "c", base: "catalog", savedAt: start, home: (parent: "", name: "c" + CatalogFile.ending))))
     try same(try desk.folder.face(catalog, words).filename, "c" + CatalogFile.ending)
+  }
+  test("erased in a folder that went with the one above it, a file stays in the trash of this Mac") { place in
+    let rows = [row("p", "folder"), row("d", in: "p", "folder")] + files(1, in: "d")
+    let desk = try await Desk(place, rows)
+    let words = Phrases("en")
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    // Somebody else throws away the one above, and the person the one in it.
+    desk.space.change("p", ["state": "trashed"])
+    try await desk.hear()
+    try await desk.remove(["d"])
+    let since = try desk.folder.anchor()!.text
+    desk.space.erase("f0")
+    try same(try await desk.folder.changes(since: since, words)?.gone, [])
+    try same(try await desk.folder.face(of: "f0", words)?.hold, .stays)
+  }
+  test("erased while its folder was away, a file goes to the space again when the folder is back") { place in
+    let desk = try await Desk(place, [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "g"))
+    let words = Phrases("en")
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    try await desk.throwAway("d")
+    desk.space.erase("f0")
+    let since = try desk.folder.anchor()!.text
+    let away = try await desk.folder.changes(since: since, words)
+    try same(away?.gone, [])
+    try same(try desk.folder.owed(), [], "it lies in the trash still")
+    desk.live["f0"] = try desk.lies("f0", "last")
+    desk.space.change("d", ["state": "active"])
+    let back = try await desk.folder.changes(since: away!.next.text, words)
+    try same(back?.gone, [])
+    let face = try await desk.folder.face(of: "f0", words)
+    try same([face?.item.parentId, face?.nameInBin], ["d", nil], "the system would take it away")
+    try same(face?.hold, .stays)
+    try same(try desk.folder.owed(), ["f0"])
+    let new = try shown(try await desk.edit("f0", file: desk.file("last"), base: "v1", home: "d"))
+    try same(new.contentV, try place.content("last").id)
+    try same(new.parentId, "d")
+    try same(try desk.folder.owed(), [])
+  }
+  test("what goes to the trash here just after others threw it away is known there") { place in
+    let desk = try await Desk(place, files(9))
+    let words = Phrases("en")
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    let since = try desk.folder.anchor()!.text
+    desk.space.change("f0", ["state": "trashed"])
+    let news = try await desk.folder.changes(since: since, words)
+    try same(news?.gone, ["f0"])
+    try await desk.remove(["f0"])
+    _ = try await desk.folder.changes(since: news!.next.text, words)
+    try same(try desk.folder.outbox.base(of: "f0"), "v1", "a change of it would lie beside it")
   }
   test("taken out of its folder in the trash and laid beside it, a file stays there") { _ in
     for isErased in [false, true] {

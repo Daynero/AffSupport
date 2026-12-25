@@ -367,8 +367,8 @@ final class SpaceFolder {
   /// It came back without the system asking about it, out of the trash of Soty for one, and what was written last is
   /// here only. The system has to hand it over once more.
   func owed() throws -> Set<String> {
-    let behind = try outbox.behind()
-    return behind.isEmpty ? [] : Set(try behind.filter(mirror.isLive)).subtracting(try leaving())
+    let owed = Set(try outbox.behind().filter(mirror.isLive)).union(try leftBehind())
+    return owed.isEmpty ? [] : owed.subtracting(try leaving())
   }
 
   private func write(
@@ -1043,6 +1043,9 @@ final class SpaceFolder {
       // Somebody has erased it, and what was written lies beside. Asked again, it is that one and not one more.
       row = copy
       try outbox.done(Outbox.creation("lost:\(id)"), item: copy.id, now: world.clock())
+      // Under the old number there is nothing any more, and nobody is to look for it.
+      try outbox.catchesUp(id)
+      try outbox.forget(copy: id)
     default: throw Trouble.unreachable
     }
     if let content, row.contentV == content.id { try outbox.setBase(of: row.id, to: content.id) }

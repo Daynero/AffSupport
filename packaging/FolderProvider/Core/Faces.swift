@@ -130,7 +130,7 @@ extension SpaceFolder {
   func shown(_ id: String) throws -> SpaceItem? {
     if try isBesideItsFolder(id) { return try outbox.inBin(id) }
     if let row = try mirror.item(id) { return try isShown(row) ? row : nil }
-    return try isInBin(id) ? outbox.inBin(id) ?? outbox.kept(id) : nil
+    return try isInBin(id) || isLeftBehind(id) ? outbox.inBin(id) ?? outbox.kept(id) : nil
   }
   /// It went to the trash of this Mac by itself, and its folder went after it, here or elsewhere: the space knows only
   /// of the folder.
@@ -143,7 +143,7 @@ extension SpaceFolder {
   func isInBin(_ id: String) throws -> Bool {
     if try mirror.item(id) != nil { return false }
     return try road(id).contains {
-      try outbox.nameInBin($0) != nil && (mirror.item($0)?.state != .active || outbox.isLeaving($0))
+      try outbox.nameInBin($0) != nil && (!mirror.isLive($0) || outbox.isLeaving($0))
     }
   }
 
@@ -275,7 +275,8 @@ extension SpaceFolder {
       defer { taken = Taken() }
       return taken.ids
     }
-    for id in ids where try !mirror.isLive(id) && !isInBin(id) { try outbox.setBase(of: id, to: nil) }
+    // Meanwhile the person may have thrown it away here too, and then it lies in the trash of this Mac.
+    for id in ids where try shown(id) == nil { try outbox.setBase(of: id, to: nil) }
   }
 
   /// nil: the anchor is of another history, or older than the list, and the system must read everything anew.

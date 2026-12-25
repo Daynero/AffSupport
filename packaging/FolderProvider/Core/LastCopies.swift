@@ -212,9 +212,18 @@ extension SpaceFolder {
   /// The space may not have its content: it lies in the trash of this Mac, by itself or with a folder, or the space has
   /// refused what was written last. A deletion the space has not heard of yet takes nothing from it.
   private func isLastCopy(_ id: String) throws -> Bool {
-    if try outbox.isBehind(id) { return true }
+    if try outbox.isBehind(id) || isLeftBehind(id) { return true }
     if try mirror.isLive(id) { return false }
     return try road(id).contains { try outbox.nameInBin($0) != nil && (!mirror.isLive($0) || outbox.isLeaving($0)) }
+  }
+  /// Soty has erased it while its folder lay in the trash of this Mac, and the folder is back: the space brings the
+  /// folder without it, no news will ever name it, and it lies in there still. It is to go to the space as a new file.
+  func isLeftBehind(_ id: String) throws -> Bool {
+    guard try mirror.item(id) == nil, try outbox.stay(of: id)?.stay.isKept == true, try !outbox.isBehind(id),
+      // What was thrown away by itself has come back by itself, and then the news name it.
+      try outbox.kept(id)?.state == .active, let folder = try road(id).dropFirst().first
+    else { return false }
+    return try mirror.isLive(folder) && !isInBin(id)
   }
   /// All of them that the list of the space can lead to.
   private func lastCopies() throws -> Set<String> {
@@ -227,6 +236,9 @@ extension SpaceFolder {
     if thrown.isEmpty { return all }
     for id in thrown where try (mirror.item(id) ?? outbox.inBin(id))?.kind == .file { all.insert(id) }
     return try all.union(downloaded(in: thrown))
+  }
+  func leftBehind() throws -> [String] {
+    try outbox.stays().filter { $0.value.isKept }.keys.filter(isLeftBehind)
   }
   private func downloaded(in folders: Set<String>) throws -> Set<String> {
     let inside = try mirror.inside(folders, alsoErased: true)
