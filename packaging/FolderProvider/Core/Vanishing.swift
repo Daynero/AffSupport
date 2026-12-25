@@ -208,11 +208,15 @@ extension Outbox {
   /// it be erased one day, the system has to hear it. What was thrown away just now lies there, though the space has not
   /// heard of it yet.
   func unbin(backIn mirror: Mirror) throws {
+    var folders: Set<String> = []
     // In this order: between the two questions the space may hear of the deletion, and then neither would say so.
     for item in try binned() where try !isLeaving(item) && mirror.isLive(item) {
-      try seek(in: [item], mirror)
-      try unbin(item)
+      if try mirror.item(item)?.kind == .folder { folders.insert(item) } else { try unbin(item) }
     }
+    if folders.isEmpty { return }
+    // What was erased may lie there under the number the folder had before.
+    try seek(in: folders.reduce(into: []) { try $0.formUnion(former(of: $1)) }, mirror)
+    for folder in folders { try unbin(folder) }
   }
   func isLeaving(_ item: String) throws -> Bool {
     try !database.rows("select 1 from vanished where item = ? and reason is null", item) { _ in }.isEmpty

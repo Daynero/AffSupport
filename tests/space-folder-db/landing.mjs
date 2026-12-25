@@ -2,13 +2,22 @@
 // `supabase db push --include-all`. This group needs a database WITHOUT those migrations, so it has a job of
 // its own; SPACE_FOLDER_MIGRATIONS is the folder where the job has put them.
 import { spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect, databaseUrl, db, fact, proof, sleep, swap } from './lib.mjs';
 
 const JOURNAL = '20270320100000_space_folder_journal.sql';
 const ACCESS = '20270320110000_space_folder_access.sql';
+const BACK = '20270328120000_space_folder_back_out_of_a_trashed_folder.sql';
 const versionOf = file => file.split('_', 1)[0];
 /** The limit of the migrations is 5 s; the rest is the work of the CLI around it. */
 const LIMIT_S = 5;
@@ -123,6 +132,18 @@ async function underWriters({ files, file, table }) {
   }
 }
 
+/** The way back, word for word as the notes give it. */
+function undo(version) {
+  const notes = readFileSync('supabase/migrations/ROLLBACK.md', 'utf8');
+  const [note] = notes.split(/^## /mu).filter(part => part.startsWith(version));
+  return note.match(/```sql\n([\s\S]*?)```/u)[1];
+}
+const restoring = () =>
+  db.one(
+    `select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') from pg_proc p
+      where p.oid = 'public.service_space_folder_restore(text,text,text,jsonb,text)'::regprocedure`
+  );
+
 export async function landingProofs() {
   if (!process.env.SPACE_FOLDER_MIGRATIONS)
     throw new Error('The group landing needs the folder of migrations: SPACE_FOLDER_MIGRATIONS');
@@ -182,6 +203,60 @@ export async function landingProofs() {
         } finally {
           await writer.close();
           await run?.ended;
+        }
+      }
+    }
+  );
+
+  // Last: it leaves all the migrations of the folder in the database. Those with greater numbers from other branches
+  // are there already, as they are where a release has gone before this one.
+  await proof(
+    'LANDING-BACK',
+    'the piece for a folder out of the trash lands after greater numbers, twice as once, and goes away without a trace',
+    {
+      // Without a look at what is there the second run finds nothing to replace.
+      old: {
+        client: swap(
+          "if pg_catalog.strpos(v_body, '-- 20270328120000:') > 0 then return; end if;",
+          ''
+        )
+      },
+      check: async ({ rule = sql => sql }) => {
+        const all = readdirSync(process.env.SPACE_FOLDER_MIGRATIONS).filter(file =>
+          file.endsWith('.sql')
+        );
+        const others = Object.fromEntries(
+          all.filter(file => file !== BACK).map(file => [file, source(file)])
+        );
+        const before = push(others);
+        await before.ended;
+        if (before.code !== 0) return `the others did not land: ${tail(before)}`;
+        const was = await restoring();
+        const greater = await db.one(
+          'select count(*)::int from supabase_migrations.schema_migrations where version > $1',
+          [versionOf(BACK)]
+        );
+        fact('greater numbers in the database before 20270328120000', greater);
+        const sql = rule(source(BACK));
+        const it = push({ ...others, [BACK]: sql });
+        await it.ended;
+        if (it.code !== 0) return `it did not land: ${tail(it)}`;
+        try {
+          const is = await restoring();
+          if (is === was) return 'it landed and changed nothing';
+          await db.query(sql);
+          if ((await restoring()) !== is) return 'the second time it changes something';
+          await db.query(undo(versionOf(BACK)));
+          if ((await restoring()) !== was) return 'the way back leaves a trace';
+          await db.query(sql);
+          return (await restoring()) === is ? null : 'after the way back it lands otherwise';
+        } catch (error) {
+          return error.message;
+        } finally {
+          if ((await restoring()) !== was) await db.query(undo(versionOf(BACK)));
+          await db.query('delete from supabase_migrations.schema_migrations where version = $1', [
+            versionOf(BACK)
+          ]);
         }
       }
     }

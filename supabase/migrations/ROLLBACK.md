@@ -1,5 +1,31 @@
 # Rollback notes
 
+## 20270328120000 — a folder taken out of one in the trash comes back with its files
+
+Only the piece of this migration leaves the live body; what other migrations have changed there stays. No row
+changed. Undone, a folder taken out of one that lies in the trash of a Mac comes back empty again. Then take the
+version out of `supabase_migrations.schema_migrations`.
+
+```sql
+do $undo$
+declare
+  c_function constant regprocedure :=
+    'public.service_space_folder_restore(text,text,text,jsonb,text)'::regprocedure;
+  c_end constant text := 'select distinct coming.id from coming);';
+  v_body constant text := pg_catalog.pg_get_functiondef(c_function);
+  v_from constant integer := pg_catalog.strpos(v_body, '    -- 20270328120000:');
+  v_to constant integer := pg_catalog.strpos(v_body, c_end);
+begin
+  if v_from = 0 or v_to < v_from then
+    raise exception 'BACK_OUT_OF_FOLDER_PATCH_MISSING %', c_function using errcode = '55000';
+  end if;
+  execute pg_catalog.left(v_body, v_from - 1)
+    || '    v_ids := array(select distinct value::uuid from jsonb_array_elements_text(p_ids));'
+    || pg_catalog.substr(v_body, v_to + length(c_end));
+end;
+$undo$;
+```
+
 ## 20270328110000 — content that comes back to a folder needs room
 
 Take the piece marked `20270328110000` out of the live body of `public.service_space_folder_upload(…)`

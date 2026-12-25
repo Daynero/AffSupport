@@ -1279,6 +1279,13 @@ async function returnProofs() {
       const files = await filesOf(s);
       if (files.get(c).parent !== deep) return 'a file came back outside its folder';
       if (files.get(a).parent !== other) return 'the file is not in its new folder';
+      // The seven days of the trash are over: what the person has taken out stays, and the rest is erased.
+      await later(s, 7 * 86400);
+      await db.query('select public.service_expire_space_trash(1000)');
+      if ((await thrown(s)) !== 'nothing') return `after a week in the trash: ${await thrown(s)}`;
+      const kept = await filesOf(s);
+      for (const [id, row] of files)
+        if (kept.get(id)?.parent !== row.parent) return `after a week ${id} is not in its folder`;
       return mirrors(s);
     }
   });
