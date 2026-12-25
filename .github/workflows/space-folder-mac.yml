@@ -37,9 +37,14 @@ permissions:
 
 jobs:
   core:
-    name: core
+    # Every rule is a build of its own. Halves of them run beside each other, and each stays far from the limit.
+    name: core (${{ matrix.part }})
     runs-on: macos-15
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -50,7 +55,7 @@ jobs:
         run: xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0 packaging/FolderProvider/Core/*.swift
       # Machines with macOS are few: one run says all that is wrong, also when the core is.
       - name: The extension is built, unsigned
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == '1/2' }}
         run: |
           packaging/FolderProvider/build.sh "$RUNNER_TEMP" test.app.folder-provider test.app.folders 1.2.3 45
           built="$RUNNER_TEMP/SotyFolderProvider.appex/Contents"
@@ -60,7 +65,7 @@ jobs:
           nm "$built/MacOS/SotyFolderProvider" | grep -F 'OBJC_CLASS_$_FolderProvider'
       - name: The tests, and every rule taken away
         if: ${{ !cancelled() }}
-        run: node packaging/FolderProvider/Tests/prove-rules.mjs
+        run: node packaging/FolderProvider/Tests/prove-rules.mjs ${{ matrix.part }}
 
   launcher:
     name: launcher

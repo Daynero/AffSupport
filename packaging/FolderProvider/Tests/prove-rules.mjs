@@ -3,6 +3,7 @@
 // names is an error too, for nothing says that it can fall.
 //
 //   node prove-rules.mjs            macOS with the Xcode tools; CI runs it, see space-folder-mac.yml
+//   node prove-rules.mjs 2/2        all the tests, and the second half of the rules
 import { execFile } from 'node:child_process';
 import console from 'node:console';
 import {
@@ -22,6 +23,9 @@ import { fileURLToPath } from 'node:url';
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const work = mkdtempSync(path.join(os.tmpdir(), 'soty-rules-'));
 const rules = JSON.parse(readFileSync(path.join(source, 'Tests/rules.json'), 'utf8'));
+const [part, parts] = (process.argv[2] ?? '1/1').split('/').map(Number);
+if (!(Number.isInteger(part) && Number.isInteger(parts) && part >= 1 && part <= parts))
+  throw new Error(`Not a part of the rules: ${process.argv[2]}`);
 const files = ['Core', 'App', 'Tests'].flatMap(folder =>
   readdirSync(path.join(source, folder))
     .filter(name => name.endsWith('.swift'))
@@ -120,7 +124,8 @@ async function main() {
 
   since = Date.now();
   let unproven = 0;
-  const queue = [...rules.entries()];
+  const queue = [...rules.entries()].filter(([index]) => index % parts === part - 1);
+  const count = queue.length;
   const worker = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const [index, rule] = next;
@@ -130,7 +135,7 @@ async function main() {
     }
   };
   await Promise.all(Array.from({ length: os.availableParallelism() }, worker));
-  console.log(`${rules.length} rules, ${unproven} unproven, ${seconds(since)}`);
+  console.log(`${count} of ${rules.length} rules, ${unproven} unproven, ${seconds(since)}`);
   return unproven === 0;
 }
 
