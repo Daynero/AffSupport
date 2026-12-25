@@ -818,6 +818,20 @@ private func changeTests() {
     try same(try shown(try await desk.edit("f", file: desk.file("mine"), base: "v1")).id, copy.id)
     try same(desk.space.live().count, 1)
   }
+  test("what was laid beside an erased file comes once, also when the list has a hole just then") { place in
+    let desk = try await Desk(place, [row("f", name: "a.mp4")])
+    try desk.folder.outbox.setBase(of: "f", to: "v1")
+    desk.space.erase("f")
+    desk.space.instead["/changes"] = Array(repeating: .refused(503, "BUSY", [:]), count: 9)
+    let cutOff = try await desk.edit("f", file: desk.file("mine"), base: "v1", home: "root")
+    guard case .trouble = cutOff else { return try check(false, "\(cutOff)") }
+    try same(desk.space.live().count, 1, "the space has it")
+    desk.space.instead = [:]
+    desk.clock.now.addTimeInterval(60)
+    try await desk.hear()
+    let copy = try shown(try await desk.edit("f", file: desk.file("mine"), base: "v1", home: "root"))
+    try same(desk.space.live().compactMap { $0["id"] as? String }, [copy.id])
+  }
   test("a file taken out of the trash after Soty has erased it comes as a new one") { _ in
     // The journal has said it before, or the server says it only now.
     for isHeard in [true, false] {

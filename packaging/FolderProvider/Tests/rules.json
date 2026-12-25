@@ -2897,7 +2897,9 @@
         "replace": "      _ = id\n"
       }
     ],
-    "tests": ["what was written into a file that somebody erases at that moment comes once"]
+    "tests": [
+      "what was laid beside an erased file comes once, also when the list has a hole just then"
+    ]
   },
   {
     "rule": "The name of whoever was faster stays",
@@ -9704,12 +9706,16 @@
     "tests": ["what the space has refused and then erased is not gone when its folder is back"]
   },
   {
-    "rule": "also when nothing was left in the emptied one",
+    "rule": "also when the last copy was moved out of the emptied one before",
     "file": "LastCopies.swift",
     "edits": [
       {
         "find": "    try letGo(above: folder)\n",
         "replace": "    if !ids.isEmpty { try letGo(above: folder) }\n"
+      },
+      {
+        "find": "    if try held.contains(where: isLeftBehind) { try letGo(above: id) }\n",
+        "replace": ""
       }
     ],
     "tests": ["nor does it wait when the last copy was moved out of the trash before"]
