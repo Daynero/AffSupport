@@ -1,7 +1,7 @@
 import type { Ref } from 'react';
 import { IconButton } from '../components/ui';
-import { useI18n } from '../i18n';
 import { KnowledgeGlyph } from './KnowledgeGlyph';
+import { knowledgeNames, useWords } from './knowledge-names';
 import './guide-mark.css';
 
 export { formatVideoLength } from './knowledge-marks';
@@ -38,7 +38,7 @@ export function GuideMark({
   onPress,
   ref
 }: GuideMarkProps) {
-  const { t } = useI18n();
+  const { t } = useWords(knowledgeNames);
   const caption =
     state === 'new'
       ? length

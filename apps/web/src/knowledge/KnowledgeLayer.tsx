@@ -10,11 +10,11 @@ import {
 import { createPortal } from 'react-dom';
 import { isKnowledgePlace, knowledgePlace, type KnowledgePlaceId } from '@video-compressor/shared';
 import { analytics } from '../analytics/service';
-import { useI18n, type TranslationKey } from '../i18n';
 import { useBrowserRoute } from '../lib/navigation';
 import { parseTeamRoute, type TeamRouteQuery } from '../team/routes';
 import { SPACE_HISTORY_RULES } from '../team/workspace/history-rules';
 import { GuideMark, formatVideoLength } from './GuideMark';
+import { knowledgeNames, placeNameKey, useWords } from './knowledge-names';
 import { guideMarkState, useKnowledgeSnapshot, type GuideMarkState } from './knowledge-store';
 import { LazyKnowledgePopover } from './LazyKnowledge';
 import './knowledge-layer.css';
@@ -698,14 +698,14 @@ function PinPortal({
   onOpen: () => void;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t } = useWords(knowledgeNames);
   const layer = useLayerElement(spot);
   const button = useRef<HTMLButtonElement>(null);
   const [offset, setOffset] = useState<Offset>(() =>
     clampOffset(readOffsets()[spot.place] ?? { x: 0, y: 0 })
   );
   const dragged = useRef(false);
-  const label = t(knowledgePlace(spot.place).labelKey as TranslationKey);
+  const label = t(placeNameKey(knowledgePlace(spot.place).labelKey));
   const length = useKnowledgeSnapshot().videos.get(spot.place)?.durationSeconds;
 
   useEffect(() => {

@@ -20,7 +20,7 @@ import {
   SearchField
 } from '../components/ui';
 import { YouTubePlayer } from '../components/ui/YouTubePlayer';
-import { useI18n, type TranslationKey } from '../i18n';
+import type { Language } from '../i18n';
 import { isInBuild } from '../lib/feature-flags';
 import { navigateTo } from '../lib/navigation';
 import { buildTeamRoute, type TeamRouteQuery, type TeamSection } from '../team/routes';
@@ -45,7 +45,9 @@ import {
   useKnowledgeList,
   type KnowledgeLesson
 } from './knowledge-list';
+import { useWords } from './knowledge-names';
 import { ensureKnowledgeLoaded, useKnowledgeSnapshot } from './knowledge-store';
+import { knowledgeWords, type KnowledgeWord } from './knowledge-words';
 import './knowledge-surface.css';
 
 /**
@@ -67,16 +69,16 @@ const PLACES = KNOWLEDGE_PLACES.filter(
   place => place.id !== 'landing-editor' || isInBuild('landingEditor')
 );
 
-type Translate = ReturnType<typeof useI18n>['t'];
-type Language = ReturnType<typeof useI18n>['language'];
+const useKnowledgeWords = () => useWords(knowledgeWords);
+type Translate = ReturnType<typeof useKnowledgeWords>['t'];
 
-const titleKey = (place: KnowledgePlaceId) => knowledgePlace(place).labelKey as TranslationKey;
+const titleKey = (place: KnowledgePlaceId) => knowledgePlace(place).labelKey as KnowledgeWord;
 const summaryKey = (place: KnowledgePlaceId) =>
-  `${knowledgePlace(place).labelKey}Summary` as TranslationKey;
+  `${knowledgePlace(place).labelKey}Summary` as KnowledgeWord;
 const pathKey = (place: KnowledgePlaceId) =>
-  `${knowledgePlace(place).labelKey}Path` as TranslationKey;
+  `${knowledgePlace(place).labelKey}Path` as KnowledgeWord;
 
-const GROUP_KEY: Record<KnowledgeGroup, TranslationKey> = {
+const GROUP_KEY: Record<KnowledgeGroup, KnowledgeWord> = {
   start: 'knowledgeGroupStart',
   space: 'knowledgeGroupSpace',
   launches: 'knowledgeGroupLaunches',
@@ -169,7 +171,7 @@ export interface KnowledgePopoverProps {
 }
 
 export function KnowledgePopover({ place, anchor, onClose }: KnowledgePopoverProps) {
-  const { t, language } = useI18n();
+  const { t, language } = useKnowledgeWords();
   const snapshot = useKnowledgeSnapshot();
   // The video the popover opened with: watched to the end, it stays, and the next one is the
   // next opening's.
@@ -252,7 +254,7 @@ function matchesSearch(
 }
 
 export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
-  const { t, language } = useI18n();
+  const { t, language } = useKnowledgeWords();
   const auth = useOptionalAuth();
   const snapshot = useKnowledgeSnapshot();
   const [search, setSearch] = useState('');
@@ -409,7 +411,7 @@ function AtlasArticle({
   articleRef: RefObject<HTMLElement | null>;
   onShow: (place: KnowledgePlaceId) => void;
 }) {
-  const { t } = useI18n();
+  const { t } = useKnowledgeWords();
   const title = t(titleKey(place));
   const route = placeRoute(place, spaceId);
   const segments = t(pathKey(place)).split(' → ');
@@ -482,7 +484,7 @@ type Choice = { id: number | null; run: number; play: boolean };
  * hands the player to the next, which waits on its poster.
  */
 function ArticleVideos({ place, userId }: { place: KnowledgePlaceId; userId: string | null }) {
-  const { t, language } = useI18n();
+  const { t, language } = useKnowledgeWords();
   const snapshot = useKnowledgeSnapshot();
   const list = useKnowledgeList(userId);
   const [choice, setChoice] = useState<Choice | null>(null);

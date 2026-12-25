@@ -16,7 +16,8 @@ import {
   TableHeaderCell,
   TableRow
 } from '../../components/ui/index';
-import { useI18n, type TranslationKey } from '../../i18n';
+import { knowledgeNames, placeNameKey, useWords } from '../../knowledge/knowledge-names';
+import { knowledgeVideosWords } from './knowledge-videos-words';
 
 /**
  * 094 — the owner's lists of videos: each place of the atlas with its videos in the order people
@@ -52,7 +53,8 @@ const savedDraft = (video: AdminKnowledgeVideo): Draft => ({
 const newKey = (place: KnowledgePlaceId) => `new:${place}`;
 
 export function KnowledgeVideosPanel() {
-  const { t, language } = useI18n();
+  const { t, language } = useWords(knowledgeVideosWords);
+  const { t: placeName } = useWords(knowledgeNames);
   const headingId = useId();
   const [videos, setVideos] = useState<AdminKnowledgeVideo[] | null>(null);
   /** What was typed and not saved, by the video's id, or by `new:<place>` for one being added. */
@@ -305,7 +307,7 @@ export function KnowledgeVideosPanel() {
       )}
       {videos &&
         KNOWLEDGE_PLACES.map(({ id: place, labelKey }) => {
-          const placeTitle = t(labelKey as TranslationKey);
+          const placeTitle = placeName(placeNameKey(labelKey));
           const placeId = `${headingId}-${place}`;
           const list = videos.filter(video => video.place === place);
           const adding = newKey(place) in drafts;
