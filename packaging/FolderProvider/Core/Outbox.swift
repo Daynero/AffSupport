@@ -197,7 +197,7 @@ final class Outbox {
   }
   /// The folder has come back into this one, which somebody else had made there.
   func done(_ key: String, asGuestIn folder: String, now: Date) throws {
-    try database.run("insert or ignore into guests values(?)", folder)
+    try stands(folder)
     try done(key, item: folder, now: now)
   }
   /// By the old numbers.

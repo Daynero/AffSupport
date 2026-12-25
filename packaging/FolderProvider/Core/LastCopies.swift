@@ -30,7 +30,8 @@ extension Outbox {
   static let soughtTable = """
     create table if not exists sought(item text primary key, since real not null, looks integer not null) without rowid
     """
-  /// Old numbers of folders that have come back into one that somebody else had made there.
+  /// What has gone to the space anew under these numbers does not take them along when it is thrown away: somebody else
+  /// had made them there, or the system knows them by themselves.
   static let guestsTable = "create table if not exists guests(item text primary key) without rowid"
 
   enum Stay: Int {
@@ -103,11 +104,15 @@ extension Outbox {
     }
   }
   func leave(taken item: String) throws { try database.run("delete from taken where item = ?", item) }
-  /// What Soty has erased and what has gone there anew has another number since.
-  func heir(of item: String, _ mirror: Mirror) throws -> String {
+  /// What Soty has erased and what has gone there anew has another number since. `isOwn`: to throw it away. What
+  /// somebody else's file has become since is not theirs either, and a folder that comes back once more goes on from
+  /// there.
+  func heir(of item: String, _ mirror: Mirror, isOwn: Bool = false) throws -> String {
     var item = item
     for _ in 0..<Mirror.deepest {
-      guard try mirror.item(item) == nil, let new = try created("lost:\(item)") else { break }
+      guard try mirror.item(item) == nil, let new = try created("lost:\(item)"),
+        try !isOwn || !isGuest(item) || mirror.item(new)?.kind == .folder
+      else { break }
       item = new
     }
     return item
@@ -256,6 +261,17 @@ extension Outbox {
       for id in old.compactMap({ $0 }) where all.insert(id).inserted { next.append(id) }
     }
     return all
+  }
+  func stands(_ item: String) throws { try database.run("insert or ignore into guests values(?)", item) }
+  /// Those of the new numbers that lie here by themselves.
+  func stands(where isAlone: (String) throws -> Bool) throws {
+    let new = try database.rows(
+      """
+      select item from created where template >= 'lost:' and template < 'lost;'
+        and item not in (select item from guests)
+      """
+    ) { $0.text(0) }.compactMap { $0 }.filter(isAlone)
+    if !new.isEmpty { try database.transaction { for item in new { try stands(item) } } }
   }
   func isGuest(_ item: String) throws -> Bool {
     try !database.rows("select 1 from guests where item = ?", item) { $0.int(0) }.isEmpty

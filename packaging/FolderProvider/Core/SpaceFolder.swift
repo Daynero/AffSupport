@@ -62,6 +62,7 @@ final class SpaceFolder {
     var file: URL?
     var savedAt: Date
     var mayExist = false
+    var isFromTrash = false
     /// Soty has erased it before, and somebody may have brought the same back meanwhile.
     var isAnew: Bool { template.hasPrefix("lost:") }
     /// The number it had then.
@@ -152,6 +153,19 @@ final class SpaceFolder {
         let made = try self.outbox.created(new.template) ?? self.outbox.created("lost:\(new.template)")
         guard let id = made, let row = try await self.known(id), try self.mirror.isLive(id) else { return nil }
         guard let file = new.file else { return .item(row, fetch: false) }
+        // Nothing is written over what somebody else has there: it lies beside that. Unless it is the very content that
+        // has gone into it, and the answer to that was lost.
+        if try self.outbox.isGuest(id) {
+          let content = try FileContent(of: file).id
+          // It may have changed while this was being read.
+          let row = try self.mirror.item(id) ?? row
+          if row.contentV == content {
+            try self.outbox.setBase(of: id, to: content)
+            return .item(row, fetch: false)
+          }
+          let isSame = try !new.isFromTrash && self.outbox.base(of: id) == content
+          return isSame ? .item(row, fetch: true) : nil
+        }
         return try await self.write(row, file, savedAt: new.savedAt, in: new.parent, progress)
       }
       if let reply = try await made() { return reply }
@@ -391,7 +405,8 @@ final class SpaceFolder {
     defer { if isOpened { there?.stopAccessingSecurityScopedResource() } }
     let file = edit.file ?? there.flatMap { world.isHere($0) ? $0 : nil }
     let new = Newcomer(
-      template: template, parent: parent, name: name, kind: .file, file: file, savedAt: edit.savedAt)
+      template: template, parent: parent, name: name, kind: .file, file: file, savedAt: edit.savedAt,
+      isFromTrash: edit.isFromTrash)
     let reply: Reply
     if file == nil, try outbox.created(template) == nil, let erased = try erased(edit.id) {
       reply = try await bringBack(erased, as: new)
@@ -524,8 +539,7 @@ final class SpaceFolder {
         try outbox.close(key)
       }
     }
-    let new = try outbox.heir(of: outbox.created(anew) ?? id, mirror)
-    return new == id ? nil : new
+    return try outbox.created(anew).map { try outbox.heir(of: $0, mirror, isOwn: true) }
   }
 
   /// The row of a file in the trash of this Mac whose content only the space can have still, for seven days after it was
@@ -600,7 +614,10 @@ final class SpaceFolder {
   private func write(
     _ row: SpaceItem, _ file: URL, savedAt: Date, in parent: String, _ progress: @escaping (Int64) -> Void
   ) async throws -> Reply {
+    let base = try outbox.base(of: row.id)
     let content = try await finished(file, of: row.id)
+    // What somebody else has written came here while this was being read, and this was not made from that.
+    guard try outbox.base(of: row.id) == base else { throw Trouble.waits }
     // The answer to this very content was lost, or a program has saved the same bytes.
     if row.state == .active, row.contentV == content.id {
       try outbox.setBase(of: row.id, to: content.id)
@@ -668,7 +685,9 @@ final class SpaceFolder {
         try self.outbox.close("restore:\(id)")
         // It had gone to the space anew before, and nobody has heard the answer. Nobody wants that one either.
         // The one it has gone into is not theirs: there may be more in it than they have seen.
-        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new) else { return .removed }
+        // Nor is one that lies here by itself what lay in the trash.
+        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new), try await !self.liesAlone(new)
+        else { return .removed }
         return try await self.remove(new, named: name, .erase, base: ofHeir)
       }
       _ = try await self.epoch()
@@ -684,8 +703,8 @@ final class SpaceFolder {
         if isGuest, let row = try self.mirror.item(new), row.kind == .folder, try self.mirror.isLive(new) {
           return .back(row, how.comesBack)
         }
-        // A file of somebody else with the same in it lies here by itself, and is not what they have thrown away.
-        if !isGuest {
+        // One that lies here by itself is not what they have thrown away.
+        if !isGuest, try await !self.liesAlone(new) {
           // What was written last lies in the trash of this Mac only, and from now on under this number.
           if try self.outbox.isBehind(id) {
             try self.outbox.fallsBehind(new)
@@ -1129,6 +1148,17 @@ final class SpaceFolder {
   /// So many files are looked for at once.
   static let looks = 16
 
+  /// What went anew lies here under its new number too. A file is known by the news. A folder is not, and the system may
+  /// be too busy to say it the first time.
+  private func liesAlone(_ new: String) async throws -> Bool {
+    if try mirror.item(new)?.kind == .folder {
+      for _ in 0..<Self.askings {
+        if await isInPlace(new) { return true }
+        try await world.sleep(Self.look)
+      }
+    }
+    return await isInPlace(new)
+  }
   private func isInPlace(_ id: String) async -> Bool {
     guard let place = await world.place(id), !place.pathComponents.contains(".Trash"), Stillness.Look(place) != nil
     else { return false }

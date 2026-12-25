@@ -393,7 +393,14 @@ extension SpaceFolder {
   }
   /// The system has these changes, and so the person can see them.
   func heard(_ anchor: Anchor) throws {
-    if try mirror.epoch == anchor.epoch { try mirror.tell(anchor.seq) }
+    guard try mirror.epoch == anchor.epoch else { return }
+    // A file that went anew and came with the news lies here by itself, and does not go with the old one any more. The
+    // system may be too busy to say so later. Not written down now, it is with the next news.
+    try? outbox.stands { new in
+      guard let row = try mirror.item(new) else { return false }
+      return row.kind == .file && row.seq <= anchor.seq
+    }
+    try mirror.tell(anchor.seq)
   }
 }
 

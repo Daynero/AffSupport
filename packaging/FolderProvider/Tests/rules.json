@@ -10606,8 +10606,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "for _ in 0..<Self.askings {",
-        "replace": "for _ in 0..<(Self.askings - Self.askings) {"
+        "find": "for _ in 0..<Self.askings {\n      if let place = await world.place(folder)",
+        "replace": "for _ in 0..<(Self.askings - Self.askings) {\n      if let place = await world.place(folder)"
       }
     ],
     "tests": ["a folder that comes back is waited for while the system is busy, and not for ever"]
@@ -10810,7 +10810,7 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new) else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: ofHeir)\n",
+        "find": "        guard let new = try await self.successor(of: id), try !self.outbox.isGuest(new), try await !self.liesAlone(new)\n        else { return .removed }\n        return try await self.remove(new, named: name, .erase, base: ofHeir)\n",
         "replace": "        return .removed\n"
       }
     ],
@@ -10957,8 +10957,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": ", try !self.outbox.isGuest(new) else { return .removed }",
-        "replace": " else { return .removed }"
+        "find": ", try !self.outbox.isGuest(new), try await !self.liesAlone(new)",
+        "replace": ", try await !self.liesAlone(new)"
       }
     ],
     "tests": ["a folder that came back into one of somebody else does not take that one along"]
@@ -11148,8 +11148,8 @@
     "file": "Outbox.swift",
     "edits": [
       {
-        "find": "\"insert or ignore into guests values(?)\", folder)",
-        "replace": "\"insert or ignore into guests values(?)\", String(key.dropFirst(Self.creation(\"lost:\").count)))"
+        "find": "try stands(folder)",
+        "replace": "try stands(String(key.dropFirst(Self.creation(\"lost:\").count)))"
       }
     ],
     "tests": ["a guest is known by the folder it has come into"]
@@ -11872,8 +11872,8 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "heir(of: outbox.created(anew) ?? id, mirror)",
-        "replace": "heir(of: id, mirror)"
+        "find": "outbox.created(anew).map { try outbox.heir(of: $0, mirror, isOwn: true) }",
+        "replace": "outbox.created(anew).flatMap {\n      try mirror.item(id) == nil ? try outbox.heir(of: $0, mirror, isOwn: true) : nil\n    }"
       }
     ],
     "tests": ["what was written last goes to the trash as the new file it has become"]
@@ -11907,13 +11907,163 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "if !isGuest {",
-        "replace": "if !isGuest || !id.isEmpty {"
+        "find": "if !isGuest, try await",
+        "replace": "if !isGuest || !id.isEmpty, try await"
       }
     ],
     "tests": [
       "a file of somebody else in the place of one that went anew stays when that one is thrown away"
     ]
+  },
+  {
+    "rule": "What the news have named by itself does not go with the old one",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "return row.kind == .file && row.seq <= anchor.seq",
+        "replace": "return row.kind == .file && row.seq < 0"
+      }
+    ],
+    "tests": [
+      "what the news have named by itself is not thrown away with the old one, however busy the system is",
+      "a file of somebody else that they rename meanwhile stays when the old one is thrown away"
+    ]
+  },
+  {
+    "rule": "What became of somebody else's file later is not looked for",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "try !isOwn || !isGuest(item) || mirror.item(new)?.kind == .folder",
+        "replace": "try !isOwn || !isGuest(item) || !item.isEmpty"
+      }
+    ],
+    "tests": [
+      "what became of a file of somebody else later does not go with the one that had gone into it"
+    ]
+  },
+  {
+    "rule": "A folder that comes back once more is followed past a guest",
+    "file": "LastCopies.swift",
+    "edits": [
+      {
+        "find": "try !isOwn || !isGuest(item) || mirror.item(new)?.kind == .folder",
+        "replace": "try !isOwn || !isGuest(item)"
+      }
+    ],
+    "tests": ["a guest is known by the folder it has come into"]
+  },
+  {
+    "rule": "Deleted for good, one that lies here by itself stays",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "try !self.outbox.isGuest(new), try await !self.liesAlone(new)\n        else",
+        "replace": "try !self.outbox.isGuest(new)\n        else"
+      }
+    ],
+    "tests": ["a folder that lies here by itself does not go with the one it was"]
+  },
+  {
+    "rule": "Thrown away, one that lies here by itself stays",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if !isGuest, try await !self.liesAlone(new) {",
+        "replace": "if !isGuest {"
+      }
+    ],
+    "tests": ["a folder that lies here by itself does not go with the one it was"]
+  },
+  {
+    "rule": "Out of the trash, nothing is written over what somebody else has there",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "if try self.outbox.isGuest(id) {",
+        "replace": "if try self.outbox.isGuest(id), id.isEmpty {"
+      }
+    ],
+    "tests": [
+      "out of the trash, a file is not written over the one of somebody else it had gone into"
+    ]
+  },
+  {
+    "rule": "Only what the system has heard of lies here by itself",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "return row.kind == .file && row.seq <= anchor.seq",
+        "replace": "return row.kind == .file"
+      }
+    ],
+    "tests": ["what the system has not heard of goes to the trash with the old one"]
+  },
+  {
+    "rule": "A folder that lies here by itself is looked for more than once",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "        if await isInPlace(new) { return true }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["a folder that lies here by itself does not go with the one it was"]
+  },
+  {
+    "rule": "What has come while a file was being read is not written over",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    guard try outbox.base(of: row.id) == base else { throw Trouble.waits }\n",
+        "replace": "    _ = base\n"
+      }
+    ],
+    "tests": ["what comes from somebody else while a file is being read is not written over"]
+  },
+  {
+    "rule": "The content that has gone into a file of somebody else is known",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let isSame = try !new.isFromTrash && self.outbox.base(of: id) == content",
+        "replace": "let isSame = try !new.isFromTrash && self.outbox.base(of: id) == nil"
+      }
+    ],
+    "tests": ["the same content that comes once more is not laid beside the file it had gone into"]
+  },
+  {
+    "rule": "What has gone into a file of somebody else is not compared with what lies here",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "return isSame ? .item(row, fetch: true) : nil",
+        "replace": "if !isSame { return nil }"
+      }
+    ],
+    "tests": ["the same content that comes once more is not laid beside the file it had gone into"]
+  },
+  {
+    "rule": "Out of the trash, the content that has gone into a file of somebody else lies beside it",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "let isSame = try !new.isFromTrash && self.outbox.base(of: id) == content",
+        "replace": "let isSame = try self.outbox.base(of: id) == content"
+      }
+    ],
+    "tests": ["the same content that comes once more is not laid beside the file it had gone into"]
+  },
+  {
+    "rule": "What cannot be written down does not hold the news up",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "try? outbox.stands { new in",
+        "replace": "try outbox.stands { new in"
+      }
+    ],
+    "tests": ["the news count as heard even when nothing can be written down about them"]
   },
   {
     "rule": "What lay beside a file of somebody else and is erased is not asked for once more",

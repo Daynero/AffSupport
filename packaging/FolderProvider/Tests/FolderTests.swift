@@ -3423,6 +3423,177 @@ private func vanishTests() {
       try same(try desk.folder.outbox.behind(), isHeard || isEmptied ? [] : [isSame ? "f0" : "new1"], what)
     }
   }
+  /// f0 lies here with what the space has refused, and somebody else has thrown it away. With theirs, e, in its place.
+  func refusedDesk(theirs: String? = nil) async throws -> Desk {
+    let desk = try await Desk(try Place(), [row("d", "folder")] + files(1, in: "d") + files(9, prefix: "h"))
+    try desk.folder.outbox.setBase(of: "f0", to: "v1")
+    try desk.folder.outbox.fallsBehind("f0")
+    desk.live["f0"] = try desk.lies("f0", "last")
+    _ = try await desk.folder.changes(since: try desk.folder.anchor()!.text, Phrases("en"))
+    desk.space.change("f0", ["state": "trashed"])
+    if let theirs { desk.space.make([row("e", in: "d", name: "f0", contentV: theirs)]) }
+    try await desk.hear()
+    return desk
+  }
+  test("what the news have named by itself is not thrown away with the old one, however busy the system is") { _ in
+    // In the trash, or out of it for good.
+    for isEmptied in [false, true] {
+      let desk = try await refusedDesk()
+      // The system has not heard the answer, and then the new one comes with the news. Nobody says where it lies.
+      let new = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id
+      try await desk.hear()
+      if isEmptied { desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash") }
+      for turn in 0..<2 {
+        let reply = try await desk.folder.remove(
+          "f0", named: "f0", isEmptied ? .erase : .trash, base: "v1", fromTrash: isEmptied)
+        if case .trouble = reply { throw Broken(description: "\(isEmptied) \(turn): \(reply)") }
+        try await desk.settle()
+        try await desk.hear()
+      }
+      try same(desk.space.live().contains { $0["id"] as? String == new }, true, "\(isEmptied)")
+    }
+  }
+  test("the same content that comes once more is not laid beside the file it had gone into") { _ in
+    let place = try Place()
+    let desk = try await refusedDesk(theirs: try place.content("last").id)
+    try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, "e")
+    // The answer never came, and somebody else has written into theirs since. This Mac shows it as it was.
+    desk.live["e"] = try desk.lies("e", "much more than that")
+    desk.space.change("e", ["contentV": "v8"])
+    try await desk.hear()
+    try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, "e")
+    try same(desk.tree(), ["/d", "/d/f0"])
+    try same(desk.space.live().first { $0["id"] as? String == "e" }?["contentV"] as? String, "v8")
+    // Out of the trash it is what the person wants to have.
+    desk.space.erase("f0")
+    try await desk.hear()
+    desk.live["f0"] = try desk.lies("f0", "last")
+    let back = try shown(
+      try await desk.edit("f0", parent: "d", file: desk.live["f0"], base: "v1", home: "d", isFromTrash: true))
+    try same(back.contentV, try desk.place.content("last").id)
+    try same(desk.tree(), ["/d", "/d/f0", "/d/f0 2"])
+  }
+  test("what comes from somebody else while a file is being read is not written over") { _ in
+    let desk = try await refusedDesk()
+    let new = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id
+    // The answer never came, and the person has gone on writing.
+    desk.live["f0"] = try desk.lies("f0", "last and more")
+    var isRead = false
+    desk.seeks = { id in
+      guard id == new, !isRead else { return }
+      isRead = true
+      desk.space.change(new, ["contentV": "v8"])
+      _ = try? await desk.folder.refresh()
+      try? desk.folder.outbox.setBase(of: new, to: "v8")
+    }
+    try same(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"), .trouble(.waits))
+    try same(isRead, true)
+    try same(desk.space.live().first { $0["id"] as? String == new }?["contentV"] as? String, "v8")
+  }
+  test("the news count as heard even when nothing can be written down about them") { _ in
+    let desk = try await refusedDesk()
+    _ = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"))
+    desk.space.change("h0", ["name": "z"])
+    _ = try await desk.folder.refresh()
+    try Database(desk.place.folder.appendingPathComponent("outbox.sqlite")).run("drop table guests")
+    let anchor = try desk.folder.anchor()!
+    try desk.folder.heard(anchor)
+    try same(try Mirror(folder: desk.place.folder).told, anchor.seq)
+  }
+  test("what the system has not heard of goes to the trash with the old one") { _ in
+    let desk = try await refusedDesk()
+    let before = try desk.folder.anchor()!
+    // The answer never came, and the system has only got to where it had asked from.
+    let new = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id
+    _ = try await desk.folder.refresh()
+    try desk.folder.heard(before)
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    _ = try await desk.folder.remove("f0", named: "f0", .trash, base: "v1")
+    try await desk.settle()
+    try same(desk.space.state(new), "trashed")
+  }
+  test("a file of somebody else that they rename meanwhile stays when the old one is thrown away") { _ in
+    let place = try Place()
+    let desk = try await refusedDesk(theirs: try place.content("last").id)
+    desk.space.lose = cutAtTheEnd()
+    try same(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"), .trouble(.unreachable))
+    desk.space.lose = { _, _ in nil }
+    desk.clock.sleep(60)
+    // The journal knows it, and the system has not asked for the news yet.
+    desk.space.change("e", ["name": "z"])
+    _ = try await desk.folder.refresh()
+    for _ in 0..<3 {
+      try await desk.remove(["f0"])
+      try await desk.settle()
+      try same(desk.tree(), ["/d", "/d/z"])
+      try await desk.hear()
+    }
+    _ = try shown(try await desk.remove(["f0"])[0])
+  }
+  test("what became of a file of somebody else later does not go with the one that had gone into it") { _ in
+    let place = try Place()
+    let desk = try await refusedDesk(theirs: try place.content("last").id)
+    try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, "e")
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    _ = try shown(try await desk.remove(["f0"])[0])
+    // Theirs was erased while the person was writing into it.
+    desk.live["e"] = try desk.lies("e", "more")
+    desk.space.erase("e")
+    try await desk.hear()
+    let new = try shown(try await desk.edit("e", file: desk.live["e"], base: "v1", home: "d")).id
+    desk.live["e"] = nil
+    let reply = try await desk.folder.remove("f0", named: "f0", .erase, base: "v1", fromTrash: true)
+    try same(reply, .removed)
+    try await desk.settle()
+    try same(desk.space.live().contains { $0["id"] as? String == new }, true)
+  }
+  test("a folder that lies here by itself does not go with the one it was") { _ in
+    for isEmptied in [false, true] {
+      let desk = try await awayDesk()
+      try desk.putBackAll()
+      desk.space.lose = { _, asked in asked.path == "/folders" ? .answer : nil }
+      try same(try await desk.edit("d", parent: "root", isFromTrash: true, isFolder: true), .trouble(.unreachable))
+      desk.space.lose = { _, _ in nil }
+      desk.clock.sleep(60)
+      try await desk.hear()
+      let new = desk.space.live("folder").first { $0["name"] as? String == "d" }?["id"] as? String ?? ""
+      try desk.putBack([new: "d"], [:])
+      for id in ["d"] + ids(0..<3) { desk.live[id] = nil }
+      let there = desk.live[new]
+      for turn in 0..<2 {
+        // The system says it only when it has been asked for the fourth time.
+        var looks = 0
+        desk.live[new] = nil
+        desk.seeks = { id in
+          if id == new { looks += 1 }
+          if looks == 4 { desk.live[new] = there }
+        }
+        let reply = try await desk.folder.remove(
+          "d", named: "d", isEmptied ? .erase : .trash, base: "folder", fromTrash: isEmptied)
+        if case .trouble = reply { throw Broken(description: "\(isEmptied) \(turn): \(reply)") }
+        try await desk.settle()
+      }
+      try same(desk.space.live("folder").contains { $0["id"] as? String == new }, true, "\(isEmptied)")
+    }
+  }
+  test("out of the trash, a file is not written over the one of somebody else it had gone into") { _ in
+    let place = try Place()
+    let desk = try await refusedDesk(theirs: try place.content("last").id)
+    try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, "e")
+    desk.live["f0"] = try desk.lies("f0", "last", in: ".Trash")
+    _ = try shown(try await desk.remove(["f0"])[0])
+    // They have written into theirs since, and this Mac has that already.
+    desk.space.change("e", ["contentV": "v8"])
+    desk.space.erase("f0")
+    try await desk.hear()
+    try desk.folder.outbox.setBase(of: "e", to: "v8")
+    desk.live["f0"] = try desk.lies("f0", "last")
+    let back = try shown(
+      try await desk.edit("f0", parent: "d", file: desk.live["f0"], base: "v1", home: "d", isFromTrash: true))
+    try same(desk.space.live().first { $0["id"] as? String == "e" }?["contentV"] as? String, "v8")
+    try same(back.contentV, try desk.place.content("last").id)
+    try same(desk.tree(), ["/d", "/d/f0", "/d/f0 2"])
+  }
   test("a new file beside one of somebody else that is erased unheard is not asked for once more") { _ in
     // Theirs may have been erased too.
     for isTheirsErased in [false, true] {
