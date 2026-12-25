@@ -96,6 +96,10 @@ final class Journal {
   /// The answer to a change this computer has made. The system gets that change as the answer itself, so when it had
   /// everything before it, it has everything up to it.
   func absorb(_ change: SpaceChange) async throws {
+    // Before the list: with a hole in it this ends here, and somebody may have moved it again when that is closed.
+    for case .item(let item) in change.items where item.state == .active {
+      if let folder = item.parentId { try outbox?.land(taken: item.id, in: folder) }
+    }
     let told = try mirror.told
     let applied = try write {
       try $0.apply(

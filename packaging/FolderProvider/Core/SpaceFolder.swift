@@ -181,12 +181,15 @@ final class SpaceFolder {
       if edit.file != nil { try self.outbox.look(again: edit.id) }
       guard var row = try await self.known(edit.id) else { throw Ending.gone }
       var isPutBack = edit.parent != nil
-      // Somebody else has thrown it away, and what the space has refused before is here only: a new file, as if it had
-      // been erased. Asked again, it is that one and not one more.
-      if edit.file != nil, !isPutBack, try !self.mirror.isLive(row.id),
-        try self.isLeftBehind(row.id) || self.outbox.created("lost:\(row.id)") != nil
-      {
-        throw Ending.gone
+      if edit.file != nil, !isPutBack, try !self.mirror.isLive(row.id) {
+        let isLeft = try self.isLeftBehind(row.id)
+        // It is on its way out of the trash with its folder, and goes to the space when that is there.
+        if isLeft, try self.isTaken(row.id) { throw Trouble.waits }
+        // Somebody else has thrown it away, and what the space has refused before is here only: a new file, as if it had
+        // been erased. Asked again, it is that one and not one more. What is under way already has a number of its own.
+        if try isLeft && self.outbox.intent("content:\(row.id)") == nil || self.outbox.created("lost:\(row.id)") != nil {
+          throw Ending.gone
+        }
       }
       // Into the same folder under another name, while the deletion is on its way: the system tells only of the name.
       if !isPutBack, edit.name != nil, try self.deletions.entries().values.contains(where: { $0.contains(row.id) }) {
@@ -257,6 +260,7 @@ final class SpaceFolder {
         guard edit.file == nil else { throw refused }
         _ = try self.explain(refused, at: row.id, row.name)
       }
+      if edit.parent != nil { try self.outbox.land(taken: row.id) }
       if try self.mirror.isLive(row.id) { try self.arrived(row.id) }
       return .item(row, fetch: fetch)
     }
@@ -310,8 +314,8 @@ final class SpaceFolder {
       try outbox.unbin(edit.id)
       // It may have lain in a folder that is in the trash still. Under the old number there is nothing any more, and
       // what was written last has gone with the new one.
-      try outbox.catchesUp(edit.id)
       try forget(copy: edit.id)
+      try outbox.catchesUp(edit.id)
     }
     return reply
   }
@@ -379,7 +383,7 @@ final class SpaceFolder {
   /// here only. The system has to hand it over once more.
   func owed() throws -> Set<String> {
     // What was taken out of the trash the system hands over by itself, as long as the space has it there.
-    let left = try leftBehind().filter { try mirror.item($0) == nil || outbox.isBehind($0) && outbox.taken($0) == nil }
+    let left = try leftBehind().filter { try mirror.item($0) == nil || outbox.isBehind($0) && !isTaken($0) }
     let owed = Set(try outbox.behind().filter(mirror.isLive)).union(left)
     return owed.isEmpty ? [] : owed.subtracting(try leaving())
   }
@@ -401,6 +405,14 @@ final class SpaceFolder {
     let change = try await deliver(intent, Cargo(file: file, content: content), progress)
     let now = try await finish(change, of: intent, content: content)
     let isOurs = now.contentV == content.id
+    if case .item(let copy)? = change.conflict, try !mirror.isLive(row.id), try !isInTrash(row.id) {
+      // Somebody else has thrown it away, and what was written is a file of its own. It lies here as that one.
+      try outbox.done(Outbox.creation("lost:\(row.id)"), item: copy.id, now: world.clock())
+      try outbox.setBase(of: copy.id, to: content.id)
+      try forget(copy: row.id)
+      try outbox.catchesUp(row.id)
+      return .item(copy, fetch: false)
+    }
     // Until the content of somebody else has come, nobody knows what the next change on this disk is made from.
     if !isOurs {
       try outbox.setBase(of: row.id, to: nil)
@@ -637,6 +649,7 @@ final class SpaceFolder {
   private func forget(copy id: String) throws {
     if try isLeftBehind(id) { try letGo(above: id) }
     try outbox.forget(copy: id)
+    try outbox.said(id)
   }
   func wakes(_ date: Date) throws {
     let at = date.timeIntervalSince1970

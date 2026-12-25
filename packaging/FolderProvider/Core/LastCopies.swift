@@ -17,8 +17,13 @@ extension Outbox {
   static let unsaidTable = "create table if not exists unsaid(item text primary key) without rowid"
 
   /// Kept files, and folders with such files, that the person has taken elsewhere, with the folder they lie in now. The
-  /// space has not answered yet.
-  static let takenTable = "create table if not exists taken(item text primary key, folder text not null) without rowid"
+  /// space has not heard of it, or has refused it. `landed`: it has said yes, and
+  /// the list does not show it yet.
+  static let takenTable = """
+    create table if not exists taken(
+      item text primary key, folder text not null, landed integer not null default 0
+    ) without rowid
+    """
 
   enum Stay: Int {
     /// Its content was not on this disk when it was looked at: nothing to keep, and nothing to bring for the trash.
@@ -64,13 +69,27 @@ extension Outbox {
   func taken(_ item: String) throws -> String? {
     try database.rows("select folder from taken where item = ?", item) { $0.text(0) }.first ?? nil
   }
-  func taken() throws -> [String] {
-    try database.rows("select item from taken") { $0.text(0) }.compactMap { $0 }
+  func landed() throws -> [String] {
+    try database.rows("select item from taken where landed = 1") { $0.text(0) }.compactMap { $0 }
   }
+  func land(taken item: String) throws { try database.run("update taken set landed = 1 where item = ?", item) }
+  /// The space has answered that it lies there.
+  func land(taken item: String, in folder: String) throws {
+    try database.run("update taken set landed = 1 where item = ? and folder = ?", item, folder)
+  }
+  /// The files whose content has gone to the space under a new number.
+  func renewed() throws -> [String] {
+    try database.rows("select substr(template, 6) from created where template >= 'lost:' and template < 'lost;'") {
+      $0.text(0)
+    }.compactMap { $0 }
+  }
+  /// It is in the space again, and what is written into it from now on is not the content of the new one.
+  func forget(renewed item: String) throws { try database.run("delete from created where template = ?", "lost:\(item)") }
   func take(_ item: String, along road: [String]) throws {
     try database.transaction {
       try database.run(
-        "insert into taken values(?, ?) on conflict(item) do update set folder = excluded.folder", item, road.first ?? "")
+        "insert into taken(item, folder) values(?, ?) on conflict(item) do update set folder = excluded.folder, landed = 0",
+        item, road.first ?? "")
       try write(road: [item] + road)
     }
   }
@@ -163,9 +182,9 @@ extension SpaceFolder {
     try await look(at: here)
     // Of a list with a hole nobody knows what was erased in it, and what seems to be in the space may be gone.
     guard try mirror.isWhole else { return }
-    // The space has said where it is, and somebody may move it from there. Nothing else forgets where it was taken.
-    let moving = try outbox.changing()
-    for id in try outbox.taken() where try mirror.isLive(id) && !moving.contains(id) { try outbox.leave(taken: id) }
+    // The space has it where it was taken, and somebody may move it from there.
+    for id in try outbox.landed() where try mirror.isLive(id) { try outbox.leave(taken: id) }
+    for id in try outbox.renewed() where try mirror.isLive(id) { try outbox.forget(renewed: id) }
     let over = try outbox.stays().filter { $0.value == .unseen || $0.value != .over && !here.contains($0.key) }.keys
     if over.isEmpty { return }
     try outbox.database.transaction {
@@ -272,8 +291,8 @@ extension SpaceFolder {
     if try mirror.isLive(id) { return false }
     return try isInTrash(id) || isTaken(id)
   }
-  /// The person has moved it, by itself or with a folder, and the space has not answered yet.
-  private func isTaken(_ id: String) throws -> Bool { try road(id).contains { try outbox.taken($0) != nil } }
+  /// The person has moved it, by itself or with a folder, and the space does not have it there yet.
+  func isTaken(_ id: String) throws -> Bool { try road(id).contains { try outbox.taken($0) != nil } }
   /// By itself or with a folder, in that of this Mac.
   func isInTrash(_ id: String) throws -> Bool {
     try road(id).contains {
@@ -305,8 +324,10 @@ extension SpaceFolder {
   func arrived(_ id: String) throws {
     // With a hole in the list it only seems so.
     guard try mirror.isWhole else { return }
-    if try outbox.taken(id) != nil { try letGo(above: id) }
-    try outbox.leave(taken: id)
+    if try outbox.landed().contains(id) {
+      try letGo(above: id)
+      try outbox.leave(taken: id)
+    }
     guard try outbox.stay(of: id)?.stay.isKept == true, try !isLastCopy(id) else { return }
     try outbox.database.transaction { try outbox.write(id, .over, next: try outbox.pins() + 1) }
   }

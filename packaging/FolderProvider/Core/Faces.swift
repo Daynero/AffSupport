@@ -315,8 +315,8 @@ extension SpaceFolder {
     // Every kept file is looked at for this, so not without a reason.
     let left = gone.isEmpty ? [] : try notGone()
     news.gone = gone.filter { !left.contains($0) }
-    // The numbers of these folders are past, and nothing else would name them when they have no more to wait for.
-    for id in gone where try left.contains(id) && outbox.stay(of: id) == nil { try outbox.leave(unsaid: id) }
+    // Their numbers are past, and nothing else would name them when there is no more to wait for.
+    for id in gone where left.contains(id) { try outbox.leave(unsaid: id) }
     if !isMore {
       let known = Set(news.changed.map(\.item.id))
       let chosen = try outbox.pinned(after: since.pins)

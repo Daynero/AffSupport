@@ -82,7 +82,13 @@ final class FakeSpace: Transport {
   func name(_ id: String) -> String? { rows[id]?["name"] as? String }
 
   /// Somebody else has changed something.
-  func change(_ id: String, _ edit: Fields) { locked { _ = write([id], edit) } }
+  func change(_ id: String, _ edit: Fields) {
+    locked {
+      _ = write([id], edit)
+      // Whoever has thrown it away last, it was not this Mac.
+      if edit["state"] != nil { thrown[id] = nil }
+    }
+  }
   func erase(_ id: String) {
     locked {
       seq += 1
