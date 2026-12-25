@@ -711,7 +711,8 @@ grant execute on function public.service_space_clip_looks_blind(uuid, uuid, text
 -- Keeps the result of a paid job and gives back what it did not cost, in one step: a job is either
 -- done and charged `p_charge`, or still runs and is refunded whole by the stale refund
 -- (20270112100000). Once only: a ledger has one refund for a key, and a job that does not run any
--- more is not touched. The bonus part goes back first: the day's grant was spent first.
+-- more is not touched. The bonus part goes back first: the day's grant was spent first. The price of
+-- the row stays the one that was asked: a replay of the key is known by it.
 create function public.service_ai_job_finish_part(
   p_user uuid, p_op_key text, p_result jsonb, p_charge integer
 ) returns jsonb
@@ -724,7 +725,7 @@ begin
     raise exception 'INVALID_INPUT' using errcode = 'PT409';
   end if;
   update private.ai_jobs
-  set state = 'done', result = p_result, price = least(price, p_charge), updated_at = now()
+  set state = 'done', result = p_result, updated_at = now()
   where op_key = p_op_key and user_id = p_user and state = 'running';
   if found then
     perform pg_advisory_xact_lock(hashtextextended('ai_credits:' || p_user::text, 0));

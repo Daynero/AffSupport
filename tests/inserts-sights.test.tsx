@@ -173,6 +173,7 @@ describe('the clips looked at', () => {
 
   it('go on by themselves for nine of them a day, and the rest waits with its price', async () => {
     folder.auto = true;
+    folder.autoNew = false;
     folder.clips = Array.from({ length: 40 }, (_, n) => clip(n));
     const view = await open();
     await waitFor(() => expect(view.result.current.waiting).toBe(31));
@@ -317,7 +318,7 @@ describe('the clips looked at', () => {
     await waitFor(() => expect(looks()).toHaveLength(4));
     act(() => view.result.current.stop());
     expect(view.result.current.progress).toBeNull();
-    expect(mocks.auto).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.auto).toHaveBeenCalledTimes(1));
     expect(mocks.auto).toHaveBeenCalledWith('team', ['f'], false);
     await act(async () => letGo());
     await waitFor(() => expect(view.result.current.waiting).toBe(24));
@@ -402,8 +403,20 @@ describe('the clips looked at', () => {
   it('begin with what the day has, and say how many that is', async () => {
     folder.clips = Array.from({ length: 20 }, (_, n) => clip(n));
     mocks.available = 4;
+    const answer = mocks.invoke.getMockImplementation()!;
+    let left = 4;
+    mocks.invoke.mockImplementation(async (fn: string, body: Asked) => {
+      if (body.expectedPrice > left) throw new TeamApiError('INSUFFICIENT_CREDITS', false);
+      left -= body.expectedPrice;
+      return answer(fn, body);
+    });
     const view = await open();
-    expect(view.result.current).toMatchObject({ price: 7, missing: 0, today: 9 });
+    // Three for nine clips, and the one that is left for the last two.
+    expect(view.result.current).toMatchObject({ price: 7, missing: 0, today: 11, rest: 0 });
+    act(() => view.result.current.look());
+    await quiet(view);
+    expect(view.result.current.waiting).toBe(9);
+    expect(left).toBe(0);
   });
 
   it('are sorted for nothing when there is not enough to look at the rest', async () => {
