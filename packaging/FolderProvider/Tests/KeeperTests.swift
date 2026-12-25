@@ -18,6 +18,26 @@ private func sent() async throws -> Home {
   }
   return home
 }
+/// Two files were thrown away in the folder. Soty has erased one of them and has the other in its trash.
+private func thrown() async throws -> Home {
+  let place = try Place()
+  let home = Home(place, try ["still", "gone"].map { row("\($0).txt", contentV: try place.content($0).id) })
+  try await home.turnOn()
+  for id in ["still.txt", "gone.txt"] { home.space.change(id, ["state": "trashed"]) }
+  await home.keeper.awoke()
+  await home.settle()
+  for text in ["still", "gone"] {
+    let id = "\(text).txt"
+    try home.put(".Trash/\(id)", text)
+    try home.outbox().bin(try Mirror(folder: home.shelf()).item(id)!, as: id)
+    try home.outbox().setBase(of: id, to: place.content(text).id)
+    try home.outbox().database.run("insert into stays values(?, ?, 1, null)", id, Outbox.Stay.kept.rawValue)
+  }
+  home.space.erase("gone.txt")
+  await home.keeper.awoke()
+  await home.settle()
+  return home
+}
 private let both = ["Студія/new.txt": "new", "Студія/old.txt": "old"]
 
 private extension Dictionary where Key == String, Value == String {
@@ -354,6 +374,70 @@ private func leavingTests() {
     try same(home.space.count("/unmount"), 1)
     try same(FileManager.default.fileExists(atPath: home.shelf().path), false)
   }
+  test("whatever takes a folder away, the last copies in its trash are put aside before it") { _ in
+    let words = FolderWords("uk")
+    let ways: [(name: String, isNew: Bool, go: (Home) async throws -> Void)] = [
+      ("turned off", true, { home in _ = await home.ask(.turnOff) { $0.when = "aside" } }),
+      ("signed out", true, { home in _ = await home.ask(.signOut, anna, nil) }),
+      ("another person", true, { home in _ = await home.ask(.signedIn, boris, nil) }),
+      ("without a connection", false, { home in
+        home.space.lose = { _, _ in .request }
+        _ = await home.ask(.signedIn, boris, nil)
+      }),
+      ("the folders are switched off", true, { home in
+        try home.board().change { $0.connection = .removed }
+      })
+    ]
+    for way in ways {
+      let home = try await thrown()
+      var before: [String: String] = [:]
+      home.mac.beforeRemoval = { _ in before = home.aside().short }
+      try await way.go(home)
+      await home.keeper.rest()
+      await home.settle()
+      // What Soty has in its trash can be erased there while nobody hears of it.
+      let wanted = ["Студія/З кошика/gone.txt": "gone"]
+        .merging(way.isNew ? [:] : ["Студія/З кошика/still.txt": "still"]) { $1 }
+      try same(before, wanted, "\(way.name): not there before the folder went")
+      try same(home.mac.isKnown(domain), false, way.name)
+      let note = home.note() ?? "no note"
+      try check(note.contains("„З кошика“") && !note.contains("не встигли надіслатися"), "\(way.name): \(note)")
+      let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }?.body
+      let said = way.name == "turned off" ? nil : words.notSent(wanted.count, thrown: wanted.count)
+      try same(notice, said, way.name)
+      let board = await home.keeper.board()
+      try same(board.aside, [.init(team: studio, person: anna, files: wanted.count)], way.name)
+    }
+  }
+  test("last copies that Soty may not read are kept by the system, with all the rest") { _ in
+    // The folder is off in the settings, or its trash is closed.
+    for isOff in [true, false] {
+      for isLast in [true, false] {
+        let name = "off: \(isOff), last: \(isLast)"
+        let home = try await thrown()
+        try home.put("new.txt", "new")
+        let kept = home.place.file("Kept")
+        home.mac.kept = kept
+        let trash = home.mac.folder(domain).appendingPathComponent(".Trash")
+        if !isLast { try home.outbox().database.run("delete from stays where item = 'gone.txt'") }
+        if isOff { home.mac.set(domain, isEnabled: false) }
+        if !isOff { try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: trash.path) }
+        _ = await home.ask(.signOut, anna, nil)
+        await home.settle()
+        let lies = kept.appendingPathComponent(".Trash")
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: lies.path)
+        try same(home.mac.isKnown(domain), false, name)
+        let last = try? String(contentsOf: lies.appendingPathComponent("gone.txt"), encoding: .utf8)
+        try same(last, isLast ? "gone" : nil, name)
+        try same(home.aside().short, isOff ? [:] : ["Студія/new.txt": "new"], name)
+        if !isLast { continue }
+        let note = home.note() ?? "no note"
+        try check(note.contains(kept.path) && note.contains("У кошику могли бути"), "\(name): \(note)")
+        let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
+        try same(notice?.body, isOff ? FolderWords("uk").allKeptBySystem(false) : FolderWords("uk").notSent(1), name)
+      }
+    }
+  }
   test("what the system has laid aside by itself is told about") { place in
     let home = Home(place)
     try await home.turnOn()
@@ -413,7 +497,7 @@ private func leavingTests() {
     try same(home.aside(), [:], "it cannot be read")
     let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
     try same(notice?.click, .folder(kept))
-    try same(notice?.body, FolderWords("uk").allKeptBySystem)
+    try same(notice?.body, FolderWords("uk").allKeptBySystem(true))
     let note = home.note() ?? "no note"
     try check(note.contains(kept.path) && note.contains("відновили з копії"), note)
     try check(!note.contains("Тут лежить"), note)

@@ -18,6 +18,9 @@ struct FolderWords {
   /// Of all the files that were not sent, in the home folder.
   var aside: String { say("Soty – не надіслано", "Soty – not sent") }
 
+  /// In it: what was in the trash of the folder.
+  var thrown: String { say("З кошика", "From the trash") }
+
   func files(_ count: Int) -> String {
     isUkrainian
       ? "\(count) \(Phrases.plural(count, "файл", "файли", "файлів"))" : "\(count) \(count == 1 ? "file" : "files")"
@@ -26,9 +29,11 @@ struct FolderWords {
   private var copied: String { say("Простір відновили з копії.", "The space was restored from a copy.") }
 
   /// `kept`: where the system itself has laid what it had not handed over. `isAll`: nobody could say what was sent.
-  /// `isByMac`: Soty could not read the folder, and all of it lies where the system has laid it.
+  /// `isByMac`: Soty could not read the folder or its trash, and all of it lies where the system has laid it.
+  /// `isUnsent`, `isThrown`: what lies beside the note.
   func noteText(
-    _ why: FolderRecord.Farewell, space: String, kept: URL?, isAll: Bool = false, isByMac: Bool = false
+    _ why: FolderRecord.Farewell, space: String, kept: URL?, isAll: Bool = false, isByMac: Bool = false,
+    isUnsent: Bool = true, isThrown: Bool = false
   ) -> String {
     var reason: String
     switch why {
@@ -40,25 +45,41 @@ struct FolderWords {
     case .otherHistory: reason = copied
     }
     if isAll, why != .otherHistory { reason += " \(copied)" }
-    let what: String
+    var what: [String] = []
     switch (isAll, isByMac) {
     case (false, _):
-      what = say(
-        "Цих файлів немає у Soty: вони не встигли надіслатися. Вони лежать лише на цьому комп'ютері.",
-        "Soty does not have these files: they had not been sent. They are only on this computer.")
+      if isUnsent || !isThrown && !isByMac {
+        what.append(
+          say(
+            "Цих файлів немає у Soty: вони не встигли надіслатися. Вони лежать лише на цьому комп'ютері.",
+            "Soty does not have these files: they had not been sent. They are only on this computer."))
+      }
+      if isThrown {
+        what.append(
+          say(
+            "У теці „\(thrown)“ те, що ви видалили. У Soty цих файлів уже може не бути.",
+            "“\(thrown)” has what you deleted. Soty may not have these files any more."))
+      }
+      if isByMac {
+        what.append(
+          say(
+            "У кошику могли бути файли, яких у Soty вже немає. Soty не змогла їх прочитати, і все відклала macOS.",
+            "The trash may have had files that Soty has erased. Soty could not read them, and macOS put everything aside."))
+      }
     case (true, false):
-      what = say(
-        "У Soty може не бути й того, що вже надіслалося. Тут лежить усе, що було на цьому комп'ютері.",
-        "Soty may not have even what was sent before. Here is all that was on this computer.")
+      what.append(
+        say(
+          "У Soty може не бути й того, що вже надіслалося. Тут лежить усе, що було на цьому комп'ютері.",
+          "Soty may not have even what was sent before. Here is all that was on this computer."))
     case (true, true):
-      what = say(
-        "У Soty може не бути й того, що вже надіслалося. Теку вимкнули в налаштуваннях Mac, і файли відклала macOS.",
-        "Soty may not have even what was sent before. The folder was off on this Mac, and macOS put the files aside.")
+      what.append(
+        say(
+          "У Soty може не бути й того, що вже надіслалося. Теку вимкнули в налаштуваннях Mac, і файли відклала macOS.",
+          "Soty may not have even what was sent before. The folder was off on this Mac, and macOS put the files aside."))
     }
-    var lines = [
-      say("Простір: \(space)", "Space: \(space)"), reason, what,
-      say("Soty їх ніколи не видаляє.", "Soty never deletes them.")
-    ]
+    var lines =
+      [say("Простір: \(space)", "Space: \(space)"), reason] + what
+      + [say("Soty їх ніколи не видаляє.", "Soty never deletes them.")]
     if let kept {
       lines.append(
         isByMac
@@ -71,8 +92,16 @@ struct FolderWords {
   // Notices --------------------------------------------------------------------------------------
 
   var showButton: String { say("Показати", "Show") }
-  func notSent(_ count: Int) -> String {
-    say(
+  /// `thrown`: so many of them come from the trash of the folder.
+  func notSent(_ count: Int, thrown: Int = 0) -> String {
+    if thrown > 0, thrown < count {
+      return say("\(files(count)) відкладено на цьому Mac", "\(files(count)) put aside on this Mac")
+    }
+    if thrown > 0 {
+      return say(
+        "\(files(count)) з кошика відкладено на цьому Mac", "\(files(count)) from the trash put aside on this Mac")
+    }
+    return say(
       "\(files(count)) не надіслано, вони на цьому Mac",
       "\(files(count)) not sent; \(count == 1 ? "it is" : "they are") on this Mac")
   }
@@ -84,8 +113,9 @@ struct FolderWords {
   var keptBySystem: String {
     say("Не все встигло надіслатися. macOS відклала ці файли", "Not everything was sent. macOS has put these files aside")
   }
-  var allKeptBySystem: String {
-    "\(copied) " + say("macOS відклала все, що було на цьому Mac", "macOS has put aside all that was on this Mac")
+  func allKeptBySystem(_ isCopied: Bool) -> String {
+    (isCopied ? "\(copied) " : "")
+      + say("macOS відклала все, що було на цьому Mac", "macOS has put aside all that was on this Mac")
   }
   /// The folder stays until there is room.
   var noRoomAside: String {

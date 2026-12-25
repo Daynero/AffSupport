@@ -19,6 +19,8 @@ struct FolderAside {
   let suspects: Set<String>?
   /// To read it brings nothing from the server.
   let isHere: (URL) -> Bool
+  /// The space has answered now. What lay in the trash of Soty when it was last asked may be erased by this time.
+  var isListNew = true
 
   /// What lies in the folder and is in no list of the space was never sent: a new file, a program, a link. A file of
   /// the space is one of them when its content is not the version that came from there.
@@ -26,6 +28,44 @@ struct FolderAside {
     var found: [Found] = []
     try walk(ground, try mirror?.root, [], &found)
     return found
+  }
+
+  /// The trash of this folder goes with the folder, and Soty may have erased what lies in it. `folder`: where it is put
+  /// aside. nil: Soty may not look into it.
+  func findThrown(in ground: URL, as folder: String) throws -> [Found]? {
+    let trash = ground.appendingPathComponent(".Trash")
+    let names: [String]
+    do {
+      names = try FileManager.default.contentsOfDirectory(atPath: trash.path).sorted()
+    } catch CocoaError.fileReadNoSuchFile {
+      return []
+    } catch { return nil }
+    var known: [String: String] = [:]
+    for id in try outbox?.binned() ?? [] { if let name = try outbox?.nameInBin(id) { known[ItemName.key(name)] = id } }
+    var found: [Found] = []
+    for name in names where Unwanted(name, isLink: false, isFolder: false) != .service {
+      let file = trash.appendingPathComponent(name)
+      guard let what = Self.kind(file), isHere(file) else { continue }
+      let id = try known[ItemName.key(name)].flatMap { try isInSpace($0) ? $0 : nil }
+      if what == .folder {
+        try walk(file, id, [folder, name], &found)
+      } else if try isUnsent(file, id.flatMap { try mirror?.item($0) }, isRead: true) {
+        found.append(Found(file: file, path: [folder, name]))
+      }
+    }
+    return found
+  }
+  /// Of what lies in the trash and cannot be read: may there be a file that the space does not have?
+  func hasLastCopies() throws -> Bool {
+    guard let outbox else { return true }
+    return try outbox.stays().contains { try $0.value.isKept && !isInSpace($0.key) }
+  }
+  /// In its folder, or in the trash of Soty with all that was above it.
+  private func isInSpace(_ id: String) throws -> Bool {
+    guard let mirror, try outbox?.isBehind(id) != true else { return false }
+    if try mirror.isLive(id) { return true }
+    let way = try mirror.way(id)
+    return try isListNew && way.last == mirror.root && way.dropLast().allSatisfy { try mirror.item($0) != nil }
   }
 
   private func walk(_ place: URL, _ id: String?, _ path: [String], _ found: inout [Found]) throws {
@@ -42,12 +82,13 @@ struct FolderAside {
       }
     }
   }
-  private func isUnsent(_ file: URL, _ row: SpaceItem?) throws -> Bool {
+  /// `isRead`: only its name says which file it is, and another one may have come to it.
+  private func isUnsent(_ file: URL, _ row: SpaceItem?, isRead: Bool = false) throws -> Bool {
     guard let row, row.kind != .folder else { return true }
     // A file of its own can have the name of a catalogue and its ending.
     if row.kind == .catalog { return CatalogFile.id(in: file) != row.id }
     let base = try outbox?.base(of: row.id)
-    let isSuspect = suspects?.contains(row.id) ?? true
+    let isSuspect = try isRead || suspects?.contains(row.id) ?? true
     if !isSuspect, base == row.contentV, Stillness.Look(file)?.size == row.size { return false }
     // What cannot be read is not known to be sent.
     return (try? FileContent(of: file).id) != (base ?? row.contentV)

@@ -88,6 +88,55 @@ func asideTests() {
     try same(try found([]), all.filter { $0 != "sly.txt" })
     try same(try found(["sly.txt"]), all)
   }
+  test("what was thrown away here is found when the space may not have it") { place in
+    let ground = place.file("ground")
+    func thrown(_ id: String, _ text: String, in parent: String = "root", state: String = "trashed") throws -> Fields {
+      row(id, in: parent, state: state, contentV: try place.content(text).id).merging(["size": text.utf8.count]) { $1 }
+    }
+    let mirror = try place.mirror([
+      try thrown("still.txt", "one"), try thrown("other.txt", "two"), try thrown("behind.txt", "last"),
+      row("dir", "folder", state: "trashed"), try thrown("in.txt", "three", in: "dir", state: "active"),
+      try thrown("asked.txt", "five", state: "active"),
+      row("old", "folder", state: "trashed"), try thrown("a.txt", "a", in: "old", state: "active")
+    ])
+    let outbox = try place.outbox()
+    for id in ["still.txt", "other.txt", "behind.txt", "dir", "old", "asked.txt"] { try outbox.bin(try mirror.item(id)!, as: id) }
+    // Two files of one name have come to the trash. Of what Soty has erased there is no row but this one.
+    try outbox.bin(try mirror.item("still.txt")!, as: "still 2.txt")
+    for id in ["gone.txt", "far.txt"] {
+      var lost = try mirror.item("still.txt")!
+      lost.id = id
+      try outbox.bin(lost, as: id)
+    }
+    // The folder is erased, and its file is not yet.
+    let seq = try mirror.cursor!
+    try same(try mirror.apply(epoch: epoch, prev: seq, seq: seq + 1, items: try rows([gone("old", seq: seq + 1)])), .applied)
+    try outbox.fallsBehind("behind.txt")
+    // It has the size that it had in the space, and nobody has said anything about it.
+    try outbox.setBase(of: "other.txt", to: try mirror.item("other.txt")?.contentV)
+    for (name, text) in [
+      ("still 2.txt", "one"), ("other.txt", "TWO"), ("behind.txt", "last"), ("dir/in.txt", "three"), ("dir/new.txt", "x"),
+      ("asked.txt", "five"), ("gone.txt", "one"), ("far.txt", ""), ("old/a.txt", "a"), ("never.txt", "n"), (".DS_Store", "x")
+    ] { try write(text, ground.appendingPathComponent(".Trash/\(name)")) }
+    func found(_ mirror: Mirror?, isListNew: Bool = true) throws -> [String]? {
+      let aside = FolderAside(
+        mirror: mirror, outbox: mirror == nil ? nil : outbox, suspects: [],
+        isHere: { $0.lastPathComponent != "far.txt" }, isListNew: isListNew)
+      try same(try aside.find(in: ground), [], "the trash is not the folder")
+      return try aside.findThrown(in: ground, as: "Bin")?.map { $0.path.joined(separator: "/") }.sorted()
+    }
+    let lost = ["Bin/behind.txt", "Bin/dir/new.txt", "Bin/gone.txt", "Bin/never.txt", "Bin/old/a.txt", "Bin/other.txt"]
+    try same(try found(mirror), lost)
+    // It may have been erased since.
+    try same(try found(mirror, isListNew: false), (lost + ["Bin/dir/in.txt", "Bin/still 2.txt"]).sorted())
+    try same(try found(nil), (lost + ["Bin/asked.txt", "Bin/dir/in.txt", "Bin/still 2.txt"]).sorted())
+    let trash = ground.appendingPathComponent(".Trash")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: trash.path)
+    try same(try found(mirror), nil, "nobody may look at it")
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: trash.path)
+    try FileManager.default.removeItem(at: trash)
+    try same(try found(mirror), [], "there is none")
+  }
   test("a copy is compared to the last byte, and a second attempt saves nothing twice") { place in
     let (ground, aside) = (place.file("ground"), place.file("aside"))
     let file = ground.appendingPathComponent("sub/a.txt")
@@ -153,6 +202,10 @@ func asideTests() {
     try check(whole.contains("/copy") && whole.contains("відновили з копії") && !whole.contains("Тут лежить"), whole)
     try same(words.notSent(3), "3 файли не надіслано, вони на цьому Mac")
     try same(FolderWords("en").notSent(1), "1 file not sent; it is on this Mac")
+    try same(words.notSent(1, thrown: 1), "1 файл з кошика відкладено на цьому Mac")
+    try same(words.notSent(3, thrown: 1), "3 файли відкладено на цьому Mac")
+    let mixed = words.noteText(.turnedOff, space: "Студія", kept: nil, isThrown: true)
+    try check(mixed.contains("не встигли надіслатися") && mixed.contains("„З кошика“"), mixed)
   }
   test("a secret waits an hour for the server's yes and is used once") { place in
     let cupboard = FolderCupboard(group: place.file("group"), hostHash: host)

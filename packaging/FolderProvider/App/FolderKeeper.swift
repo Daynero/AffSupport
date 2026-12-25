@@ -670,20 +670,26 @@ actor FolderKeeper {
       // The space may have been brought back from a copy since it was last asked, and then the list here calls files
       // sent that it no longer has. Without a connection the list is all there is, and whom the server has shown the
       // door it has told so with the same answer.
-      if state(domain).connection != .removed { _ = try? await core?.refresh() }
+      var isListNew = false
+      if state(domain).connection != .removed { isListNew = (try? await core?.refresh()) != nil }
+      if state(domain).connection == .removed { isListNew = true }
       if isSetBack(record), leaving.hasOtherHistory != true {
         try edit(domain) { $0.leaving?.hasOtherHistory = true }
         record = live[domain]?.record ?? record
       }
       if let mine = try await mac.domains().first(where: { $0.id == domain }) {
-        if mine.isEnabled { try await putAside(domain, record, core) }
-        // One that is not let in cannot be read. The system itself lays aside what it has not handed over, and of a
-        // space that was brought back from a copy everything: what was handed over may be nowhere but here.
-        let isByMac = !mine.isEnabled && isSetBack(record)
-        if let kept = try await mac.remove(domain, keepsAll: isByMac), Self.isThere(kept) {
+        let aside = await self.aside(domain, record, core, isListNew)
+        let isRead = mine.isEnabled ? try await putAside(domain, record, aside) : false
+        // One that is not let in cannot be read. The system itself lays aside what it has not handed over, and all of
+        // it when something of that may be nowhere but here: the space was brought back from a copy, or has erased what
+        // lies in the trash.
+        let isAll = isSetBack(record)
+        let keepsAll = !isRead && (isAll || (try? aside.hasLastCopies()) ?? true)
+        if let kept = try await mac.remove(domain, keepsAll: keepsAll), Self.isThere(kept) {
+          let isByMac = keepsAll && !(isAll && mine.isEnabled)
           try? note(record, kept: kept, isByMac: isByMac)
           if FolderAside.count(in: leaving.aside) == 0 {
-            await say(record, isByMac ? words.allKeptBySystem : words.keptBySystem, kept)
+            await say(record, isByMac ? words.allKeptBySystem(isAll) : words.keptBySystem, kept)
           }
         }
       }
@@ -698,7 +704,8 @@ actor FolderKeeper {
       if count > 0, leaving.isToShow {
         await mac.show(leaving.aside)
       } else if count > 0 {
-        await say(record, isAll ? words.laidAside(count) : words.notSent(count), leaving.aside)
+        let thrown = FolderAside.count(in: leaving.aside.appendingPathComponent(words.thrown))
+        await say(record, isAll ? words.laidAside(count) : words.notSent(count, thrown: thrown), leaving.aside)
       }
       left.at = .distantPast
     } catch {
@@ -727,10 +734,9 @@ actor FolderKeeper {
         button: .init(title: words.showButton, click: .folder(folder))))
   }
 
-  private func putAside(_ domain: String, _ record: FolderRecord, _ core: SpaceFolder?) async throws {
-    guard let leaving = record.leaving, let ground = await mac.place(domain, nil) else {
-      throw FolderAside.Unfinished(isRoom: false)
-    }
+  private func aside(
+    _ domain: String, _ record: FolderRecord, _ core: SpaceFolder?, _ isListNew: Bool
+  ) async -> FolderAside {
     // The list and the queue are of the history before the copy: what they call sent may be nowhere but here.
     let core = isSetBack(record) ? nil : core
     var suspects: Set<String>?
@@ -739,23 +745,35 @@ actor FolderKeeper {
     {
       suspects = Set(system.map(\.id) + outbox + state.problems.map(\.item))
     }
-    let aside = FolderAside(mirror: core?.mirror, outbox: core?.outbox, suspects: suspects, isHere: mac.isHere)
+    return FolderAside(
+      mirror: core?.mirror, outbox: core?.outbox, suspects: suspects, isHere: mac.isHere, isListNew: isListNew)
+  }
+  /// False: Soty may not look into the trash of the folder.
+  private func putAside(_ domain: String, _ record: FolderRecord, _ aside: FolderAside) async throws -> Bool {
+    guard let leaving = record.leaving, let ground = await mac.place(domain, nil) else {
+      throw FolderAside.Unfinished(isRoom: false)
+    }
+    let folder = words.thrown
     // It may take minutes, and the page is answered meanwhile.
-    let isAny = try await Task.detached { () throws -> Bool in
-      let found = try aside.find(in: ground)
+    let (isAny, isRead) = try await Task.detached { () throws -> (Bool, Bool) in
+      let thrown = try aside.findThrown(in: ground, as: folder)
+      let found = try aside.find(in: ground) + (thrown ?? [])
       try FolderAside.save(found, into: leaving.aside)
-      return !found.isEmpty
+      return (!found.isEmpty, thrown != nil)
     }.value
     if isAny {
       try cupboard.remember(.init(team: record.team, person: record.person, folder: leaving.aside))
       try note(record, kept: nil)
     }
+    return isRead
   }
   private func note(_ record: FolderRecord, kept: URL?, isByMac: Bool = false) throws {
     guard let leaving = record.leaving else { return }
     try FileManager.default.createDirectory(at: leaving.aside, withIntermediateDirectories: true)
+    let thrown = FolderAside.count(in: leaving.aside.appendingPathComponent(words.thrown))
     let text = words.noteText(
-      leaving.why, space: record.name, kept: kept, isAll: isSetBack(record), isByMac: isByMac)
+      leaving.why, space: record.name, kept: kept, isAll: isSetBack(record), isByMac: isByMac,
+      isUnsent: FolderAside.count(in: leaving.aside) > thrown, isThrown: thrown > 0)
     try Data(text.utf8).write(to: leaving.aside.appendingPathComponent(words.noteName), options: .atomic)
   }
 

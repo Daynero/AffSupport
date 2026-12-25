@@ -4719,8 +4719,8 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "        if mine.isEnabled { try await putAside(domain, record, core) }\n",
-        "replace": "        _ = mine\n"
+        "find": "mine.isEnabled ? try await putAside(domain, record, aside) : false\n",
+        "replace": "mine.isEnabled\n"
       }
     ],
     "tests": [
@@ -4731,6 +4731,150 @@
       "a folder of the system that Soty knows nothing about is not simply taken away",
       "a space with a new history gets a new folder with the same pass"
     ]
+  },
+  {
+    "rule": "The trash of a folder is put aside with it",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "aside.find(in: ground) + (thrown ?? [])",
+        "replace": "aside.find(in: ground)"
+      }
+    ],
+    "tests": ["whatever takes a folder away, the last copies in its trash are put aside before it"]
+  },
+  {
+    "rule": "What lies in the trash of Soty is not a last copy",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "try isInSpace($0) ? $0 : nil }",
+        "replace": "try isInSpace($0) ? nil : nil as String? }"
+      }
+    ],
+    "tests": [
+      "what was thrown away here is found when the space may not have it",
+      "whatever takes a folder away, the last copies in its trash are put aside before it"
+    ]
+  },
+  {
+    "rule": "What Soty has erased is a last copy",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "way.dropLast().allSatisfy { try mirror.item($0) != nil }",
+        "replace": "true"
+      }
+    ],
+    "tests": [
+      "what was thrown away here is found when the space may not have it",
+      "last copies that Soty may not read are kept by the system, with all the rest"
+    ]
+  },
+  {
+    "rule": "What Soty had in its trash may be erased when it does not answer",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "return try isListNew && way.last",
+        "replace": "return try way.last"
+      }
+    ],
+    "tests": [
+      "what was thrown away here is found when the space may not have it",
+      "whatever takes a folder away, the last copies in its trash are put aside before it"
+    ]
+  },
+  {
+    "rule": "Whoever has lost the space has no last copies of what it has",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      if state(domain).connection == .removed { isListNew = true }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["whatever takes a folder away, the last copies in its trash are put aside before it"]
+  },
+  {
+    "rule": "What the space has refused lies only here, in the trash too",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "guard let mirror, try outbox?.isBehind(id) != true else",
+        "replace": "guard let mirror else"
+      }
+    ],
+    "tests": ["what was thrown away here is found when the space may not have it"]
+  },
+  {
+    "rule": "A name in the trash does not say that the file is the same",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "try mirror?.item($0) }, isRead: true)",
+        "replace": "try mirror?.item($0) })"
+      }
+    ],
+    "tests": ["what was thrown away here is found when the space may not have it"]
+  },
+  {
+    "rule": "A trash that Soty may not look into is not an empty one",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "    } catch { return nil }\n    var known",
+        "replace": "    } catch { return [] }\n    var known"
+      }
+    ],
+    "tests": [
+      "what was thrown away here is found when the space may not have it",
+      "last copies that Soty may not read are kept by the system, with all the rest"
+    ]
+  },
+  {
+    "rule": "Last copies that Soty cannot read are kept by the system",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "(isAll || (try? aside.hasLastCopies()) ?? true)",
+        "replace": "isAll"
+      }
+    ],
+    "tests": ["last copies that Soty may not read are kept by the system, with all the rest"]
+  },
+  {
+    "rule": "The system does not keep a whole folder for what the space has",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "$0.value.isKept && !isInSpace($0.key)",
+        "replace": "$0.value.isKept"
+      }
+    ],
+    "tests": ["last copies that Soty may not read are kept by the system, with all the rest"]
+  },
+  {
+    "rule": "The note says what comes from the trash",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "isThrown: thrown > 0)",
+        "replace": "isThrown: false)"
+      }
+    ],
+    "tests": ["whatever takes a folder away, the last copies in its trash are put aside before it"]
+  },
+  {
+    "rule": "The notice says what comes from the trash",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "words.notSent(count, thrown: thrown)",
+        "replace": "words.notSent(count)"
+      }
+    ],
+    "tests": ["whatever takes a folder away, the last copies in its trash are put aside before it"]
   },
   {
     "rule": "What could not be put aside keeps the folder",
@@ -4806,11 +4950,22 @@
     "file": "App/FolderAside.swift",
     "edits": [
       {
-        "find": "guard let what = Self.kind(file), isHere(file) else { continue }",
-        "replace": "guard let what = Self.kind(file) else { continue }"
+        "find": "      let file = place.appendingPathComponent(name)\n      guard let what = Self.kind(file), isHere(file) else { continue }",
+        "replace": "      let file = place.appendingPathComponent(name)\n      guard let what = Self.kind(file) else { continue }"
       }
     ],
     "tests": ["what the space does not have is found, and what it has is not"]
+  },
+  {
+    "rule": "What lies in the trash without its content is not put aside",
+    "file": "App/FolderAside.swift",
+    "edits": [
+      {
+        "find": "      let file = trash.appendingPathComponent(name)\n      guard let what = Self.kind(file), isHere(file) else { continue }",
+        "replace": "      let file = trash.appendingPathComponent(name)\n      guard let what = Self.kind(file) else { continue }"
+      }
+    ],
+    "tests": ["what was thrown away here is found when the space may not have it"]
   },
   {
     "rule": "The file of a catalogue is in the space",
@@ -5093,8 +5248,8 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "      if state(domain).connection != .removed { _ = try? await core?.refresh() }\n",
-        "replace": ""
+        "find": "{ isListNew = (try? await core?.refresh()) != nil }",
+        "replace": "{ isListNew = true }"
       }
     ],
     "tests": ["a space that went back to a copy: what was sent after the copy is put aside too"]
@@ -5104,8 +5259,8 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "if state(domain).connection != .removed { _ = try?",
-        "replace": "do { _ = try?"
+        "find": "if state(domain).connection != .removed { isListNew =",
+        "replace": "do { isListNew ="
       }
     ],
     "tests": ["a signal starts the extension, and an old one does not"]
@@ -5155,7 +5310,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "            await say(record, isByMac ? words.allKeptBySystem : words.keptBySystem, kept)\n",
+        "find": "            await say(record, isByMac ? words.allKeptBySystem(isAll) : words.keptBySystem, kept)\n",
         "replace": ""
       }
     ],
@@ -5191,8 +5346,8 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "mac.remove(domain, keepsAll: isByMac)",
-        "replace": "mac.remove(domain, keepsAll: false)"
+        "find": "(isAll || (try? aside.hasLastCopies()) ?? true)",
+        "replace": "((try? aside.hasLastCopies()) ?? true) && !isAll"
       }
     ],
     "tests": [
@@ -5204,7 +5359,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "mac.remove(domain, keepsAll: isByMac)",
+        "find": "mac.remove(domain, keepsAll: keepsAll)",
         "replace": "mac.remove(domain, keepsAll: true)"
       }
     ],
@@ -5215,8 +5370,8 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "isAll: isSetBack(record), isByMac: isByMac)",
-        "replace": "isAll: isSetBack(record))"
+        "find": "kept: kept, isAll: isSetBack(record), isByMac: isByMac,",
+        "replace": "kept: kept, isAll: isSetBack(record),"
       }
     ],
     "tests": [
