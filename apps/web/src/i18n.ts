@@ -158,6 +158,11 @@ export function creditsCountKey(language: Language, count: number): TranslationK
   return category === 'few' ? 'creditsCountFew' : 'creditsCountMany';
 }
 
+/** The same count after «до»: «до 1 чарунки», «до 3 чарунок», «до 21 чарунки». */
+export function creditsUpToKey(language: Language, count: number): TranslationKey {
+  return pluralCategory(language, count) === 'one' ? 'creditsUpToOne' : 'creditsCountMany';
+}
+
 /** 071 — «1 хвилина», «54 хвилини», «45 хвилин»: an exact final-picture length, read aloud. */
 export function restitchMinutesKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

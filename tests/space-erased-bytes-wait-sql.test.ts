@@ -378,6 +378,8 @@ it('the piece of the pool goes into the upload of a folder when the pool came fi
     'utf8'
   );
   const call = file.slice(file.indexOf('do $pool$'));
+  // The pool's own function (20270331100000) steps aside: here only who is asked, and when, counts.
+  await db.root('alter function private.pool_patch_folder_upload() rename to pool_patch_aside');
   await db.root(call);
   await db.root('create sequence private.pool_calls');
   await db.root(
@@ -391,5 +393,6 @@ it('the piece of the pool goes into the upload of a folder when the pool came fi
   } finally {
     await db.root('drop function private.pool_patch_folder_upload()');
     await db.root('drop sequence private.pool_calls');
+    await db.root('alter function private.pool_patch_aside() rename to pool_patch_folder_upload');
   }
 });

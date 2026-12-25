@@ -8109,6 +8109,15 @@ that applied the migration, and before `20270331110000`. One transaction: it put
 functions and the view `analytics_team_pools`, and refuses while a function that stays names one of them.
 Nothing written is lost. The edge may stay ahead: it only passes on numbers a refusal may carry.
 
+## 20270403100000 — чарунки for a watched video never burn
+
+One check on `private.ai_credit_bonuses`; nothing reads it. Without it the atlas still gives its cells
+with no last day.
+
+```sql
+alter table private.ai_credit_bonuses drop constraint if exists ai_credit_bonuses_watched_stay_check;
+```
+
 ## 20270401100000 — чарунки for a watched video
 
 To stop paying, nothing is rolled back: `update private.ai_settings set knowledge_reward_enabled =

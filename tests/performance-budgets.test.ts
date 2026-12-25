@@ -296,8 +296,9 @@ const FEATURE_090_LAZY_ALLOWANCE = 4_800;
 // this feature's to cover.
 // The same day, the reward for a watched video (6275b0144), measured in CI against the line
 // 4a0e905df, gzip: total 2 032 125 -> 2 037 861, of it lazy 5 630 (the badge, the flight of the
-// cells, what was played), so 24 779 -> 30 409. The first screen's 106 B take no allowance.
-const FEATURE_094_LAZY_ALLOWANCE = 30_409;
+// cells, what was played), in an allowance of its own. The first screen's 106 B take none.
+const FEATURE_094_LAZY_ALLOWANCE = 24_779;
+const FEATURE_WATCH_BONUS_LAZY_ALLOWANCE = 5_630;
 const FEATURE_094_FIRST_SCREEN_ALLOWANCE = 1_800;
 // 098 (the header's update button, its window and reminders), 2026-12-23. An owner-approved
 // feature; the allowance is the orchestrator's decision of the same day: what CI measured and at
@@ -536,7 +537,8 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 // Added: 18 515, and 150 for a build's own spread. The orchestrator (t10k) allowed up to 20 000 on
 // 2026-12-25. The 649 B the line itself is over this ceiling in the same local build are the
 // line's own debt and are not covered here.
-const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973 + 18_665;
+const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
+const FEATURE_HIVE_HOME_SHARED_ALLOWANCE = 18_515 + 150;
 // "What's new" (whats-new/): six live scenes after an update, off until a build turns them on.
 // Measured in Linux CI (run 51458418780), two builds on each side, on the line with the start page:
 // shared 1,810,407 -> 1,838,387 = +27,980. The first screen pays 462 B of it:
@@ -863,6 +865,7 @@ describeRequiring(
         FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_HIVE_HOME_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
         FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
         FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
@@ -877,6 +880,7 @@ describeRequiring(
         FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
+        FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
         FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +
@@ -1045,6 +1049,7 @@ describeRequiring(
             FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_HIVE_HOME_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
             FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
             FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
@@ -1059,6 +1064,7 @@ describeRequiring(
             FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
+            FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
             FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
@@ -1133,6 +1139,7 @@ describeRequiring(
             FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
             FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
             FEATURE_START_PAGE_SHARED_ALLOWANCE +
+            FEATURE_HIVE_HOME_SHARED_ALLOWANCE +
             FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
             FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
             FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
@@ -1147,6 +1154,7 @@ describeRequiring(
             FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
+            FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
             FEATURE_094_FIRST_SCREEN_ALLOWANCE +
             FEATURE_098_LAZY_ALLOWANCE +
             FEATURE_093_LAZY_ALLOWANCE +
@@ -1187,6 +1195,7 @@ describeRequiring(
         FEATURE_INSERTS_UNDO_SHARED_ALLOWANCE +
         FEATURE_FREE_TOOLS_SHARED_ALLOWANCE +
         FEATURE_START_PAGE_SHARED_ALLOWANCE +
+        FEATURE_HIVE_HOME_SHARED_ALLOWANCE +
         FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE +
         FEATURE_WHATS_NEW_LAZY_ALLOWANCE +
         FEATURE_STUDIO_LIMITS_SHARED_ALLOWANCE +
@@ -1201,6 +1210,7 @@ describeRequiring(
         FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
+        FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
         FEATURE_094_FIRST_SCREEN_ALLOWANCE +
         FEATURE_098_LAZY_ALLOWANCE +
         FEATURE_093_LAZY_ALLOWANCE +

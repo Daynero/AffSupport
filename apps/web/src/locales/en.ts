@@ -5925,6 +5925,7 @@ export const en = {
   creditsCountOne: '{count} credit',
   creditsCountFew: '{count} credits',
   creditsCountMany: '{count} credits',
+  creditsUpToOne: '{count} credit',
   creditsDaily: 'Daily',
   creditsOf: '{value} of {grant}',
   creditsBonus: 'Bonus',

@@ -38,6 +38,10 @@ export const edits =
   source =>
     all.reduce((text, edit) => edit(text), source);
 
+/** How the team's pool asks whether the share of a person has room, in the upload of a folder. */
+const SHARE_ASKS =
+  '    v_refused constant jsonb := private.space_upload_refusal(m.team_id, m.user_id,';
+
 /** The files of the space, whatever their state: {id: {name, parent, state, content}}. */
 export const filesOf = async s =>
   new Map(
@@ -525,7 +529,18 @@ export async function uploadProofs() {
   });
 
   await proof('UP-REFUSED', 'what cannot be taken is refused before a byte moves', {
-    old: { functions: { [START]: swap('if p_bytes > v_free then', 'if false then') } },
+    old: {
+      functions: {
+        // The share of a person in the team's pool (20270331100000) asks for the same room after it.
+        [START]: edits(
+          swap('if p_bytes > v_free then', 'if false then'),
+          swap(
+            `may not.\n  declare\n${SHARE_ASKS} p_bytes,`,
+            `may not.\n  declare\n${SHARE_ASKS} 0::bigint,`
+          )
+        )
+      }
+    },
     check: async () => {
       const s = await space();
       await capacity(s, 50 * MIB);
@@ -575,7 +590,11 @@ export async function uploadProofs() {
   await proof('UP-RETURN-ROOM', 'a file that comes back after it was erased needs room too', {
     old: {
       functions: {
-        [START]: swap("if o.state <> 'committed' then", 'if false then')
+        // Both the folder and the share of a person (20270331100000) ask about erased content.
+        [START]: edits(
+          swap("if o.state <> 'committed' then", 'if false then'),
+          swap('if o.usage_category is null then', 'if false then')
+        )
       }
     },
     check: async () => {

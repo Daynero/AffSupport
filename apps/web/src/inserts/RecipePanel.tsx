@@ -37,6 +37,7 @@ import {
 } from '../components/ui/index';
 import {
   creditsCountKey,
+  creditsUpToKey,
   montageAddKey,
   reinsertFoundKey,
   useI18n,
@@ -537,7 +538,7 @@ function Sights({ sights, root }: { sights: SightsModel; root: RefObject<HTMLEle
               label={
                 cells
                   ? `${t('insertsAuto')} · ${t('insertsAutoPrice', {
-                      price: t(creditsCountKey(language, sights.autoPrice), {
+                      price: t(creditsUpToKey(language, sights.autoPrice), {
                         count: sights.autoPrice
                       })
                     })}`

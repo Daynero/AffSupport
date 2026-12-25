@@ -1014,6 +1014,12 @@ describe('RecipePanel', () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
+  it('prices the automatic look with the right word after «up to»', () => {
+    primeCellsVisible(true);
+    panel(model().recipe, { sights: { ...NO_SIGHTS, begun: true, auto: true, autoPrice: 3 } });
+    expect(screen.getByRole('switch', { name: /up to 3 credits a day/u })).toBeTruthy();
+  });
+
   it('says how many clips are left when the work stopped before the end', () => {
     primeCellsVisible(true);
     panel(model().recipe, {

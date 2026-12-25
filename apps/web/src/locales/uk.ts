@@ -5891,6 +5891,7 @@ export const uk: Record<keyof typeof en, string> = {
   creditsCountOne: '{count} чарунка',
   creditsCountFew: '{count} чарунки',
   creditsCountMany: '{count} чарунок',
+  creditsUpToOne: '{count} чарунки',
   creditsDaily: 'Щоденні',
   creditsOf: '{value} з {grant}',
   creditsBonus: 'Бонусні',
