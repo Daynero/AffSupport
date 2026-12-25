@@ -398,9 +398,10 @@ const FEATURE_BETA_2512_LAZY_ALLOWANCE = 7_248 + 384;
 // (it grew by 29 903 B and asked for 22 708) and by the first batch, which had used them. The rest is the
 // 649 B the line was over when the hive home was weighed, the reward's 106 B on the first screen, which
 // took no allowance, 56 B of fix/beta-oddities as measured, and the fixes and new words of the small
-// branches. t10k allowed one named allowance, the measure and 384 B for a build's own spread, 10 900 B
-// at the most, for lazy code: the first screen and the Launch graph keep their limits.
-const FEATURE_BETA_2512_2_LAZY_ALLOWANCE = 10_148 + 384;
+// branches. The same web code built at another commit (0f2eade86) is over by 10 542 B in the 053 sum:
+// the build carries its commit, and that alone moved the figure by 394 B. So t10k set the allowance at
+// 11 150 B, for lazy code: the first screen and the Launch graph keep their limits.
+const FEATURE_BETA_2512_2_LAZY_ALLOWANCE = 11_150;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
