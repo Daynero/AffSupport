@@ -664,6 +664,7 @@
   background: var(--color-neutral-surface-raised);
 }
 .launch-result-campaign-ordinal {
+  white-space: nowrap;
   color: var(--color-text-muted);
 }
 .launch-result-campaign-budget {
@@ -5391,6 +5392,8 @@
    re-stitching notice, and its two buttons wrap under the sentence instead of over it. */
 .catalog-manager-dialog > .catalog-command-notice {
   flex-shrink: 0;
+  /* An alert is as wide as its box; with these margins its second button ran out of the window. */
+  width: auto;
   margin: 0 var(--space-6) var(--space-2);
 }
 .catalog-command-notice-actions {

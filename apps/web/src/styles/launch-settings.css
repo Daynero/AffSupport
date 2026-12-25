@@ -540,7 +540,9 @@
 /* A field stretched to the height of a neighbour that shows an error keeps its label and
    control at the top: as a grid it spread the extra height between them, and «Кількість
    кампаній» dropped by half the error beside «Кількість оголошень» (next QA 2026-11-21). */
+/* The track gives way, not the neighbour: a long РК name ran under «Офер» beside it. */
 .launch-editor-compact .ui-field {
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
 }
 .launch-editor-compact .launch-editor-counts {
