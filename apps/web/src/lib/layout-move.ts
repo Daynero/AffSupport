@@ -89,9 +89,10 @@ export function rememberPlaces(scope: HTMLElement | null | undefined, selector: 
 /**
  * Starts everything remembered in `scope` from where it stood, on its way to
  * where it stands now. Call it once the change is in the page and before the
- * frame is painted (a layout effect). Returns how many things moved.
+ * frame is painted (a layout effect). Returns how many things moved. `delay` holds
+ * them where they stood for so long: what fades in their way goes first.
  */
-export function moveFromPlaces(scope: HTMLElement | null | undefined): number {
+export function moveFromPlaces(scope: HTMLElement | null | undefined, delay = 0): number {
   if (!scope) return 0;
   const places = remembered.get(scope);
   remembered.delete(scope);
@@ -128,7 +129,9 @@ export function moveFromPlaces(scope: HTMLElement | null | undefined): number {
     // `translate`, not `transform`: a tile's own press and hover are written in `transform`.
     const animation = node.animate([{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }], {
       duration,
-      easing
+      easing,
+      delay,
+      fill: 'backwards'
     });
     moving.set(node, animation);
     const done = () => {

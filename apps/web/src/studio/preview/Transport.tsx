@@ -50,9 +50,14 @@ const { Component: ShadowLine } = recoverableLazy(
     )
 );
 
+/** The picture's own move, told from any other that runs on it. */
+const GROW = 'grow';
+
 /** The picture comes to its new size from the one it had: a line under it takes from its height. */
-function growFrom(node: HTMLElement | null, from: DOMRect | null) {
+function growFrom(node: HTMLElement | null, from: DOMRect | null, delay: number) {
   if (!node || !from?.width || still()) return;
+  // Turned back halfway, it goes from where it is seen to where it now belongs.
+  for (const running of node.getAnimations()) if (running.id === GROW) running.cancel();
   const to = node.getBoundingClientRect();
   if (!to.width || Math.abs(from.width - to.width) < MIN_SHIFT) return;
   const x = from.left + from.width / 2 - (to.left + to.width / 2);
@@ -63,8 +68,11 @@ function growFrom(node: HTMLElement | null, from: DOMRect | null) {
       { translate: '0px 0px', scale: '1' }
     ],
     {
+      id: GROW,
       duration: milliseconds(token('--motion-base'), 220),
-      easing: token('--ease-soft-out') || 'ease-out'
+      easing: token('--ease-soft-out') || 'ease-out',
+      delay,
+      fill: 'backwards'
     }
   );
 }
@@ -123,16 +131,19 @@ export function Transport({
   // It stays once it was on: a translation on its way still arrives and is kept.
   const [asked, setAsked] = useState(reads);
   if (reads && !asked) setAsked(true);
-  // Play gives its place in the middle up to the line and goes there and back in one move.
+  // Play gives its place in the middle up to the line and goes there and back in one move. The
+  // strip moves whole where the line has a row of its own, and what fades on it goes with it.
   const before = useRef<DOMRect | null>(null);
   const switchShadow = () => {
-    rememberPlaces(strip.current, '.montage-transport-play');
+    rememberPlaces(strip.current?.parentElement, '.montage-transport, .montage-transport-play');
     before.current = picture.current?.getBoundingClientRect() ?? null;
     chooseShadow({ on: !shadow.on });
   };
   useLayoutEffect(() => {
-    moveFromPlaces(strip.current);
-    growFrom(picture.current, before.current);
+    // Back to the middle is across the line: it is gone first.
+    const delay = reads ? 0 : milliseconds(token('--motion-fast'), 150);
+    moveFromPlaces(strip.current?.parentElement, delay);
+    growFrom(picture.current, before.current, delay);
     before.current = null;
   }, [reads, picture]);
 
