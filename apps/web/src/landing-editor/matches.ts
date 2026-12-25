@@ -16,6 +16,8 @@ export interface Review {
   rows: readonly ReviewRow[];
   /** `leaveOut`: the places the person unticked. */
   apply: (leaveOut: ReadonlySet<string>) => void;
+  /** What the whole change costs, the same as on the button it began from. */
+  cost?: string | undefined;
   /** The change in the one place it began from. */
   only?: () => void;
 }

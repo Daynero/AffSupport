@@ -649,6 +649,39 @@
   color: var(--color-text-muted);
 }
 
+.landing-editor-working,
+.landing-editor-outcome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-md);
+  color: var(--color-text-muted);
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+.landing-editor-working > [role='status'] {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.landing-editor-failed {
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+.landing-editor-step {
+  align-self: flex-start;
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+/* What the change costs stands apart from the number of its places. */
+.landing-editor-whole {
+  margin-right: auto;
+  align-self: center;
+  color: var(--color-text-muted);
+}
+
 /* Export ------------------------------------------------------------------- */
 
 .landing-editor-export {

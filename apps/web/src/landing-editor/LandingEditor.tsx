@@ -448,18 +448,19 @@ export function LandingEditor({
   /** Looks the places over with the person first, unless the only one is in front of them. */
   const replaceAll = (
     wanted: LandingReplace,
-    apply: (leaveOut: ReadonlySet<string>) => void,
-    only?: () => void
+    apply: (leaveOut: ReadonlySet<string>, count: number) => void,
+    { only, cost }: { only?: () => void; cost?: string | undefined } = {}
   ) => {
     const rows = findMatches(current(), view, wanted);
     const inSight = [null, language, sourceLanguage(current())];
     if (!rows.length || (rows.length === 1 && rows[0]!.page === page)) {
-      if (rows.every(row => inSight.includes(row.language))) return apply(new Set());
+      if (rows.every(row => inSight.includes(row.language))) return apply(new Set(), rows.length);
     }
     lookOver({
       title: t('landingEditorReplaceAll'),
       rows,
-      apply,
+      apply: leaveOut => apply(leaveOut, rows.length - leaveOut.size),
+      ...(cost ? { cost } : {}),
       ...(only ? { only } : {})
     });
   };
@@ -470,7 +471,7 @@ export function LandingEditor({
     replaceAll(
       wanted,
       leaveOut => change(before => replaceEverywhere(before, view, wanted, leaveOut)),
-      here
+      { only: here }
     );
   };
 

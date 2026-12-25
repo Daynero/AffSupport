@@ -10,9 +10,10 @@ import {
   landingFormsAsk,
   landingPicturesPrice,
   landingTranslateAsks,
+  landingTypedForms,
   LANDING_PICTURES_PER_ASK,
+  replaceEntity,
   replaceEverywhere,
-  sourceLanguage,
   type LandingAsk,
   type LandingBlock,
   type LandingEditState,
@@ -24,7 +25,13 @@ import { useOptionalAuth } from '../auth/AuthContext';
 import { refreshCredits, useCredits } from '../credits/store';
 import { useCellsVisible } from '../credits/useCellsVisible';
 import { useI18n } from '../i18n';
-import { askPaid, paidFailure, paidJobKey, type PaidAnswer } from '../studio/ai/paidStep';
+import {
+  askPaid,
+  paidFailure,
+  paidJobKey,
+  type PaidAnswer,
+  type PaidJob
+} from '../studio/ai/paidStep';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
 import { readPicture } from './api';
 import { editorAttempt } from './diagnostics';
@@ -43,6 +50,26 @@ export interface AiRun {
   /** «Stop» was pressed: the part already asked is the last. */
   stopping?: boolean;
 }
+
+/** What did not work out, said where it was pressed until the next press. */
+export interface AiFailure {
+  action: LandingAsk['action'];
+  subject: string | null;
+  text: string;
+}
+
+/**
+ * How long an answer is waited for. The model takes seconds; a request that was lost on its way
+ * never ends by itself.
+ */
+const PATIENCE_MS: Record<LandingAsk['action'], number> = {
+  forms: 45_000,
+  analyze: 60_000,
+  pictures: 60_000,
+  translate: 90_000
+};
+/** The server is still at the same question: asked again this often, and not paid for again. */
+const ASK_AGAIN_MS = 3_000;
 
 /** Another part would fail the same way: no money, no session, no connection. */
 const STOPS = new Set<string>([...AI_CREDIT_REFUSALS, 'AUTH_REQUIRED', 'BACKEND_UNREACHABLE']);
@@ -90,9 +117,61 @@ function renewKey(job: string): void {
   }
 }
 
+const codeOf = (caught: unknown) =>
+  teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
+
+/** Waits, or fails as soon as nobody waits any more. */
+const until = (signal: AbortSignal, ms?: number) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = ms === undefined ? undefined : setTimeout(resolve, ms);
+    const end = () => {
+      clearTimeout(timer);
+      reject(new Error('CANCELED'));
+    };
+    if (signal.aborted) end();
+    else signal.addEventListener('abort', end, { once: true });
+  });
+
+/** The answer within its time. Late is a failure like any other: said, and free to repeat. */
+async function askInTime(
+  job: PaidJob,
+  salt: string | undefined,
+  patience: number,
+  stopped: AbortSignal
+): Promise<PaidAnswer> {
+  const waiting = new AbortController();
+  const end = () => waiting.abort();
+  const timer = setTimeout(end, patience);
+  stopped.addEventListener('abort', end, { once: true });
+  if (stopped.aborted) end();
+  const { signal } = waiting;
+  try {
+    for (;;) {
+      try {
+        return await Promise.race([askPaid(job, salt, signal), until(signal) as Promise<never>]);
+      } catch (caught) {
+        if (signal.aborted || codeOf(caught) !== 'IDEMPOTENCY_CONFLICT') throw caught;
+      }
+      await until(signal, ASK_AGAIN_MS);
+    }
+  } catch (caught) {
+    if (signal.aborted && !stopped.aborted)
+      throw Object.assign(new Error('MODEL_UNAVAILABLE'), { late: true });
+    throw caught;
+  } finally {
+    clearTimeout(timer);
+    stopped.removeEventListener('abort', end);
+    end();
+  }
+}
+
 /** One press. `from`: the landing as it was then; `said`: the failures it has told of. */
 interface Work {
+  action: LandingAsk['action'];
+  subject: string | null;
   stopped: boolean;
+  /** Ends the waiting for the answer on its way. */
+  waiting: AbortController;
   /** No further part is asked; the one on its way is paid for, and is still laid down. */
   halted: boolean;
   from: LandingEditState;
@@ -110,7 +189,7 @@ function partFailures(): { worked: () => void; again: (caught: unknown) => boole
       last = null;
     },
     again: caught => {
-      const code = teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
+      const code = codeOf(caught);
       if (STOPS.has(code)) return true;
       if (code === 'KEY_REUSED') return false;
       const twice = code === last;
@@ -137,8 +216,42 @@ export const translatePrice = (
   to: string
 ) => asksPrice(landingTranslateAsks(state, blocks, to));
 
-export const namePrice = (state: LandingEditState, key: NameKey, value: string) =>
-  asksPrice([landingFormsAsk(state, { [key]: value })]);
+/** The forms the name still lacks, for the whole landing; null when it stands as it should. */
+export const formsPrice = (
+  state: LandingEditState,
+  blocks: readonly LandingBlock[],
+  key: NameKey
+) => asksPrice([landingFormsAsk(state, blocks, key)]);
+
+/** The same for a name not put in yet. `typedIn`: the language it is typed over. */
+export const namePrice = (
+  state: LandingEditState,
+  blocks: readonly LandingBlock[],
+  key: NameKey,
+  value: string,
+  typedIn: string
+) => formsPrice(replaceEntity(state, key, value, landingTypedForms(typedIn, value)), blocks, key);
+
+/** The answer over the name it was asked about. What came without cases stands as it is typed. */
+function withForms(
+  state: LandingEditState,
+  key: NameKey,
+  { value, languages }: { value: string; languages: readonly string[] },
+  answer: LandingTextAnswers['forms']['forms']
+): LandingEditState {
+  const entity = state.entities[key];
+  const lacking = languages.filter(language => !entity.forms[language]);
+  if (entity.value !== value || !lacking.length) return state;
+  const forms: Record<string, LandingForms> = { ...entity.forms };
+  const short: Record<string, LandingForms> =
+    key === 'person' ? { ...state.entities.person.short } : {};
+  for (const language of lacking) {
+    const found = answer[language];
+    forms[language] = found?.[key]?.forms ?? { n: value };
+    if (key === 'person' && found?.person) short[language] = found.person.short;
+  }
+  return replaceEntity(state, key, value, forms, short);
+}
 
 /** The paid steps of the editor (097): one at a time, each answer laid down as it comes. */
 export function useLandingAi(
@@ -160,13 +273,14 @@ export function useLandingAi(
   // server refuses such an ask on its own. Editing by hand and export stay.
   const offered = useCellsVisible();
   const [run, setRun] = useState<AiRun | null>(null);
+  const [failed, setFailed] = useState<AiFailure | null>(null);
   const work = useRef<Work | null>(null);
   const live = useRef(true);
   /** Pictures that no browser can draw. */
   const [unread, setUnread] = useState<ReadonlySet<string>>(() => new Set());
   const tell = useRef({ t, onLanguage, onFailure, person });
   tell.current = { t, onLanguage, onFailure, person };
-  const { current, change, view } = project;
+  const { current, change, learn, view } = project;
   const { blocks } = view;
 
   useEffect(() => {
@@ -174,6 +288,12 @@ export function useLandingAi(
     return () => {
       live.current = false;
     };
+  }, []);
+
+  /** Beside the button that was pressed; of a translation, whose menu is closed, in a toast. */
+  const tellFailure = useCallback(({ action, subject }: Work, text: string) => {
+    if (action === 'translate') tell.current.onFailure(text);
+    else setFailed({ action, subject, text });
   }, []);
 
   const ask = useCallback(
@@ -194,33 +314,55 @@ export function useLandingAi(
       };
       const name = await paidJobKey(job);
       try {
-        const answer = await askPaid(job, freshKey(name));
+        const inTime = () =>
+          askInTime(job, freshKey(name), PATIENCE_MS[question.action], mine.waiting.signal);
+        const answer = await inTime().catch(caught => {
+          // The key of a question that failed out of sight, its money back: the same press goes on
+          // under a new one.
+          if (codeOf(caught) !== 'KEY_REUSED' || mine.stopped) throw caught;
+          renewKey(name);
+          return inTime();
+        });
         return readAnswer(question.action, answer);
       } catch (caught) {
         const details = (caught as { details?: Record<string, unknown> } | null)?.details;
         const { copy, freshKey: spent } = paidFailure(teamErrorCodeOf(caught), details);
         if (spent) renewKey(name);
         const say = tell.current;
-        const sentence = copy ? say.t(copy) : teamErrorMessageFor(caught, say.t);
+        const late = (caught as { late?: boolean } | null)?.late === true;
+        const sentence = late
+          ? say.t('landingEditorAiLate')
+          : copy
+            ? say.t(copy)
+            : teamErrorMessageFor(caught, say.t);
         // Several parts that fail alike are told of once.
         if (live.current && !mine.stopped && !mine.said.has(sentence)) {
           mine.said.add(sentence);
-          say.onFailure(sentence);
+          tellFailure(mine, sentence);
         }
         throw caught;
       } finally {
         void refreshCredits();
       }
     },
-    [teamId]
+    [teamId, tellFailure]
   );
 
   /** Closed before anything is awaited: a second press does nothing. */
   const start = useCallback(
     (first: AiRun, job: (mine: Work) => Promise<void>) => {
       if (work.current) return;
-      const mine: Work = { stopped: false, halted: false, from: current(), said: new Set() };
+      const mine: Work = {
+        action: first.action,
+        subject: first.subject,
+        stopped: false,
+        waiting: new AbortController(),
+        halted: false,
+        from: current(),
+        said: new Set()
+      };
       work.current = mine;
+      setFailed(null);
       setRun(first);
       void job(mine).finally(() => {
         if (work.current !== mine) return;
@@ -239,6 +381,7 @@ export function useLandingAi(
     const mine = work.current;
     if (!mine) return null;
     mine.stopped = true;
+    mine.waiting.abort();
     work.current = null;
     setRun(null);
     return mine.from;
@@ -247,9 +390,10 @@ export function useLandingAi(
   /** The person's «Stop»: what is done stays, and nothing is charged beyond it. */
   const halt = useCallback(() => {
     if (!work.current) return;
+    if (work.current.action !== 'translate') return void stop();
     work.current.halted = true;
     setRun(before => before && { ...before, stopping: true });
-  }, []);
+  }, [stop]);
 
   const analyze = useCallback(() => {
     const question = landingAnalyzeAsk(blocks);
@@ -341,71 +485,73 @@ export function useLandingAi(
     [ask, blocks, change, current, flow, start]
   );
 
+  /** Asks for the forms a name lacks. They belong to the step that put it in: none of their own. */
+  const makeForms = useCallback(
+    async (key: NameKey, mine: Work) => {
+      const question = landingFormsAsk(current(), blocks, key);
+      if (!question) return;
+      const { value } = current().entities[key];
+      const attempt = editorAttempt('forms', flow);
+      try {
+        const { forms } = await ask(question, mine);
+        if (mine.stopped) return attempt.canceled();
+        learn(state => withForms(state, key, { value, languages: question.languages }, forms));
+        attempt.done();
+        // Paid for, but a language came back without the cases of this name: said, not hidden.
+        if (live.current && question.languages.some(language => !forms[language]?.[key]))
+          tell.current.onFailure(tell.current.t('landingEditorNoCases'));
+      } catch (caught) {
+        if (mine.stopped) attempt.canceled();
+        else attempt.failed(caught);
+      }
+    },
+    [ask, blocks, current, flow, learn]
+  );
+  const addForms = useCallback(
+    (key: NameKey) => {
+      if (landingFormsAsk(current(), blocks, key))
+        start({ action: 'forms', subject: key, done: 0, total: 1 }, mine => makeForms(key, mine));
+    },
+    [blocks, current, makeForms, start]
+  );
+
   /**
-   * Another person or product everywhere, with its case forms in every language there is.
-   * `plain`: with nothing to pay with, the name goes in as it is typed. `leaveOut`: the matches
-   * that keep the old one. `failed`: the forms could not be made, and nothing was changed.
+   * Another person or product everywhere, at once; the forms it lacks come after it. `typedIn`:
+   * the language it is typed over. `plain`: nothing is asked, there is not enough to pay with.
+   * `leaveOut`: the matches that keep the old one.
    */
   const rename = useCallback(
     (
       key: NameKey,
       value: string,
-      plain: boolean,
-      done: () => void,
-      leaveOut?: ReadonlySet<string>,
-      failed?: () => void
+      {
+        typedIn,
+        plain,
+        leaveOut
+      }: { typedIn: string; plain: boolean; leaveOut: ReadonlySet<string> }
     ) => {
-      const put = (
-        state: LandingEditState,
-        forms?: Record<string, LandingForms>,
-        short?: Record<string, LandingForms>
-      ) =>
+      const forms = landingTypedForms(typedIn, value);
+      const put = (state: LandingEditState) =>
         replaceEverywhere(
           state,
           view,
-          {
-            kind: 'entity',
-            language: sourceLanguage(state),
-            key,
-            value,
-            ...(forms ? { forms } : {}),
-            ...(short ? { short } : {})
-          },
+          { kind: 'entity', language: typedIn, key, value, forms },
           leaveOut
         );
-      const question = plain || !offered ? null : landingFormsAsk(current(), { [key]: value });
-      if (!question) {
-        change(state => put(state));
-        done();
+      const asked = offered && !plain && landingFormsAsk(put(current()), blocks, key) !== null;
+      // Other work goes on: the name goes in now, and its forms are offered once that has ended.
+      if (!asked || work.current) {
+        setFailed(null);
+        change(put);
         return;
       }
-      start({ action: 'forms', subject: key, done: 0, total: 1 }, async mine => {
-        const attempt = editorAttempt('forms', flow);
-        try {
-          const { forms } = await ask(question, mine);
-          if (mine.stopped) return attempt.canceled();
-          const cases: Record<string, LandingForms> = {};
-          const short: Record<string, LandingForms> = {};
-          for (const [language, found] of Object.entries(forms)) {
-            const name = found[key];
-            if (name) cases[language] = name.forms;
-            if (key === 'person' && found.person) short[language] = found.person.short;
-          }
-          change(state => put(state, cases, short));
-          attempt.done();
-          if (!live.current) return;
-          done();
-          // Paid for, but a language came back without the cases of this name: said, not hidden.
-          if (question.languages.some(language => !cases[language]))
-            tell.current.onFailure(tell.current.t('landingEditorNoCases'));
-        } catch (caught) {
-          if (mine.stopped) return attempt.canceled();
-          attempt.failed(caught);
-          if (live.current) failed?.();
-        }
+      // Put in once the work has begun: Undo then stops the work and takes the name back.
+      start({ action: 'forms', subject: key, done: 0, total: 1 }, mine => {
+        change(put);
+        return makeForms(key, mine);
       });
     },
-    [ask, change, current, flow, start, view, offered]
+    [blocks, change, current, makeForms, offered, start, view]
   );
 
   const left = useMemo(
@@ -431,7 +577,7 @@ export function useLandingAi(
           blob = await readPicture(view.id, ids[0]!);
         } catch (caught) {
           failure = caught;
-          if (!gone()) tell.current.onFailure(tell.current.t(failureKey(caught, 'aiUnavailable')));
+          if (!gone()) tellFailure(mine, tell.current.t(failureKey(caught, 'aiUnavailable')));
           break;
         }
         const jpeg = blob && (await pictureJpeg(blob));
@@ -465,7 +611,7 @@ export function useLandingAi(
       else if (failure) attempt.failed(failure);
       else attempt.done(total);
     });
-  }, [ask, change, flow, left, start, view.id]);
+  }, [ask, change, flow, left, start, tellFailure, view.id]);
 
   /** How many чарунки a price is short of; 0 when there are enough or it cannot be told. */
   const missing = (price: number | null) =>
@@ -474,6 +620,7 @@ export function useLandingAi(
   return {
     offered,
     run,
+    failed,
     working,
     stop,
     halt,
@@ -481,6 +628,7 @@ export function useLandingAi(
     analyze,
     translate,
     rename,
+    addForms,
     lookAtPictures,
     /** null when every picture has been looked at. */
     picturesPrice: landingPicturesPrice(left.length) || null

@@ -149,6 +149,9 @@ const projectView = (state: LandingEditState, revision = 1): LandingProjectView 
 const word = (key: Parameters<typeof translate>[1]) => translate('en', key);
 const cost = (count: number) => translate('en', creditsCountKey('en', count), { count });
 
+const places = (count: number) =>
+  translate('en', count === 1 ? 'landingEditorReplaceOne' : 'landingEditorReplaceMany', { count });
+
 /** One page in its frame: what the editor tells it, and a voice for it. */
 function stand(frame: HTMLIFrameElement) {
   const channel = new URL(frame.src).searchParams.get('soty-channel')!;
@@ -173,6 +176,21 @@ function stand(frame: HTMLIFrameElement) {
   };
   return { frame, channel, sent, say, renders, type };
 }
+
+/** Text that has the names in a case, so another name needs the AI. */
+const cased = [
+  block('b1', 'Порада Олени Вигаданої'),
+  block('b2', 'Засіб Вигадин за 499 грн'),
+  block('b3', 'Лише сьогодні')
+];
+const casedState = () =>
+  applyAnalysis(emptyLandingState(), cased, {
+    ...analysis,
+    person: {
+      ...analysis.person,
+      forms: { n: 'Олена Вигадана', g: 'Олени Вигаданої' }
+    }
+  });
 
 function open(
   state = analysed(),
@@ -1139,17 +1157,146 @@ describe('paid steps', () => {
     expect(mocks.ask).not.toHaveBeenCalled();
   }, 20_000);
 
-  it('puts a name in without its cases when they could not be made', async () => {
-    mocks.ask.mockRejectedValue(new Error('BACKEND_UNREACHABLE'));
-    const { load, renders } = open();
-    await load();
+  const typeName = (value: string) => {
+    const field = screen.getByLabelText(word('landingEditorNewPerson'));
+    fireEvent.change(field, { target: { value } });
+    return field.closest('form')!;
+  };
+  const openCased = () => {
+    const state = casedState();
+    return open(state, vi.fn(), { ...projectView(state), blocks: cased });
+  };
+  const forms = (n: string, g: string) => ({
+    forms: { uk: { person: { forms: { n, g }, short: {} } } }
+  });
+  const shows = (editor: ReturnType<typeof open>, text: string) =>
+    waitFor(() => expect(JSON.stringify(editor.renders().at(-1)!.blocks)).toContain(text));
+  const oncePaid = `${word('landingEditorReplace')} · ${cost(1)}`;
+  const again = () =>
+    screen.findByRole('button', { name: `${word('landingEditorRedo')} · ${cost(1)}` });
+
+  it('puts a name in at once, and its cases when they come, as one step of Undo', async () => {
+    let answer!: (value: unknown) => void;
+    mocks.ask.mockReturnValue(new Promise(resolve => (answer = resolve)));
+    const editor = openCased();
+    await editor.load();
+    const form = typeName('Марія Казкова');
+    expect(within(form).getByRole('button', { name: oncePaid })).toBeTruthy();
+    fireEvent.submit(form);
+    await shows(editor, 'Порада Марія Казкова');
+    expect(screen.getByText(word('landingEditorMakingForms'))).toBeTruthy();
+    expect(
+      screen.getByText(translate('en', 'landingEditorReplacedOne', { count: 1 }))
+    ).toBeTruthy();
+    await act(async () => answer(forms('Марія Казкова', 'Марії Казкової')));
+    await shows(editor, 'Порада Марії Казкової');
+    expect(screen.queryByText(word('landingEditorMakingForms'))).toBeNull();
+    fireEvent.click(undoButton());
+    await shows(editor, 'Порада Олени Вигаданої');
+    expect(undoButton()).toHaveProperty('disabled', true);
+    // It is no longer so, and is not said.
+    expect(
+      screen.queryByText(translate('en', 'landingEditorReplacedOne', { count: 1 }))
+    ).toBeNull();
+  });
+
+  it('asks and charges nothing for a name that needs no other forms', async () => {
+    const editor = open();
+    await editor.load();
     const field = screen.getByLabelText(word('landingEditorNewProduct'));
-    fireEvent.change(field, { target: { value: 'Казкин' } });
-    expect(screen.queryByRole('button', { name: word('landingEditorReplacePlain') })).toBeNull();
-    fireEvent.submit(field.closest('form')!);
-    fireEvent.click(await screen.findByRole('button', { name: word('landingEditorReplacePlain') }));
-    await waitFor(() => expect(JSON.stringify(renders().at(-1)!.blocks)).toContain('Казкин'));
+    fireEvent.change(field, { target: { value: 'Kazkin' } });
+    const form = field.closest('form')!;
+    expect(within(form).getByRole('button', { name: word('landingEditorReplace') })).toBeTruthy();
+    fireEvent.submit(form);
+    await shows(editor, 'Kazkin');
+    expect(mocks.ask).not.toHaveBeenCalled();
     expect(field).toHaveProperty('value', '');
+  });
+
+  it.each([
+    ['a lost connection', new Error('TEAM_TRANSPORT_UNAVAILABLE')],
+    ['a refusal', new Error('MODEL_UNAVAILABLE')]
+  ])('keeps the name after %s, says so, and repeats the same question', async (_, failure) => {
+    mocks.ask.mockRejectedValueOnce(failure);
+    const editor = openCased();
+    await editor.load();
+    fireEvent.submit(typeName('Марія Казкова'));
+    expect((await screen.findByRole('alert')).textContent).toBeTruthy();
+    await shows(editor, 'Порада Марія Казкова');
+    mocks.ask.mockResolvedValueOnce(forms('Марія Казкова', 'Марії Казкової'));
+    fireEvent.click(await again());
+    await shows(editor, 'Порада Марії Казкової');
+    expect(screen.queryByRole('alert')).toBeNull();
+    const [first, second] = mocks.ask.mock.calls;
+    // The same job under the same key: the server charges it once.
+    expect(second![0]).toEqual(first![0]);
+    expect(second![1]).toBe(first![1]);
+  });
+
+  it('says so when the answer is empty, and keeps the name', async () => {
+    mocks.ask.mockResolvedValue({});
+    const editor = openCased();
+    await editor.load();
+    fireEvent.submit(typeName('Марія Казкова'));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(await again()).toBeTruthy();
+    await shows(editor, 'Порада Марія Казкова');
+  });
+
+  it('takes a new key by itself when the old one is spent', async () => {
+    mocks.ask
+      .mockRejectedValueOnce(new Error('KEY_REUSED'))
+      .mockResolvedValueOnce(forms('Марія Нова', 'Марії Нової'));
+    const editor = openCased();
+    await editor.load();
+    fireEvent.submit(typeName('Марія Нова'));
+    await shows(editor, 'Порада Марії Нової');
+    const [first, second] = mocks.ask.mock.calls;
+    expect(second![1]).toBeTruthy();
+    expect(second![1]).not.toBe(first![1]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('waits no longer than it says, asks again while the server is busy, and can be stopped', async () => {
+    const editor = openCased();
+    await editor.load();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.ask.mockRejectedValueOnce(new Error('IDEMPOTENCY_CONFLICT'));
+      mocks.ask.mockReturnValue(new Promise(() => {}));
+      fireEvent.submit(typeName('Марія Казкова'));
+      await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(1));
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(mocks.ask).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(45_000));
+      expect(screen.getByRole('alert').textContent).toBe(word('landingEditorAiLate'));
+      expect((mocks.ask.mock.calls[1]![2] as AbortSignal).aborted).toBe(true);
+
+      fireEvent.click(await again());
+      await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(3));
+      fireEvent.click(screen.getByRole('button', { name: word('landingEditorStop') }));
+      expect(screen.queryByText(word('landingEditorMakingForms'))).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect((mocks.ask.mock.calls[2]![2] as AbortSignal).aborted).toBe(true);
+      // The name stays, and its forms are offered.
+      expect(
+        screen.getByRole('button', { name: `${word('landingEditorAddForms')} · ${cost(1)}` })
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says no word of the AI or of cells to a person without them', async () => {
+    primeCellsVisible(false);
+    const editor = openCased();
+    await editor.load();
+    fireEvent.submit(typeName('Марія Казкова'));
+    await shows(editor, 'Порада Марія Казкова');
+    expect(mocks.ask).not.toHaveBeenCalled();
+    expect(screen.queryByText(new RegExp(word('landingEditorAddForms'), 'u'))).toBeNull();
+    expect(document.body.textContent).not.toMatch(/credit/iu);
   });
 
   /** Starts a translation whose parts are answered by hand. */
@@ -1379,9 +1526,7 @@ describe('a landing of several pages', () => {
     // A page and its one place, three times.
     expect(within(dialog).getAllByRole('checkbox')).toHaveLength(6);
     fireEvent.click(within(dialog).getAllByRole('checkbox').at(-1)!);
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 2` })
-    );
+    fireEvent.click(within(dialog).getByRole('button', { name: places(2) }));
     await waitFor(() => expect(JSON.stringify(first.renders().at(-1))).toContain('Казкин'));
     await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
     const { edits } = saves()[0]!.state;
@@ -1408,9 +1553,7 @@ describe('a landing of several pages', () => {
     const dialog = await screen.findByRole('dialog');
     // The window took the pointer: the buttons of the link must not stay behind it.
     expect(document.querySelector('.landing-editor-link')).toBeNull();
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 2` })
-    );
+    fireEvent.click(within(dialog).getByRole('button', { name: places(2) }));
     await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
     expect(saves()[0]!.state.links).toEqual({ l4: '{offer}', l5: '{offer}' });
   }, 20_000);
@@ -1477,9 +1620,7 @@ describe('a landing of several pages', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getAllByRole('checkbox')).toHaveLength(3);
     fireEvent.click(within(dialog).getAllByRole('checkbox')[1]!);
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 1` })
-    );
+    fireEvent.click(within(dialog).getByRole('button', { name: places(1) }));
     await waitFor(() =>
       expect(JSON.stringify(first.renders().at(-1)!.blocks)).toContain('Ціна, цінна вартість')
     );
@@ -1512,12 +1653,10 @@ describe('a landing of several pages', () => {
     await act(async () => answer({ file: 'new.png', kind: 'image', poster: null, size: 10 }));
     const title = translate('en', 'landingEditorSameFiles', { count: 1 });
     expect(screen.queryByText(title)).toBeNull();
-    fireEvent.click(
-      within(words).getByRole('button', { name: `${word('landingEditorReplace')} · 2` })
-    );
+    fireEvent.click(within(words).getByRole('button', { name: places(2) }));
     await screen.findByText(title);
     // Its own ticks, all there.
-    fireEvent.click(screen.getByRole('button', { name: `${word('landingEditorReplace')} · 1` }));
+    fireEvent.click(screen.getByRole('button', { name: places(1) }));
     await waitFor(() => expect(saves().at(-1)?.state.media.m2).toEqual({ file: 'new.png' }), {
       timeout: 3000
     });
@@ -1561,9 +1700,7 @@ describe('a landing of several pages', () => {
     Object.assign(drop, { clientX: 50, clientY: 50, dataTransfer });
     act(() => void window.dispatchEvent(drop));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: `${word('landingEditorReplace')} · 1` })
-    );
+    fireEvent.click(within(dialog).getByRole('button', { name: places(1) }));
     await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
     expect(saves()[0]!.state.media).toEqual({ m1: { file: 'new.png' }, m2: { file: 'new.png' } });
     fireEvent.click(undoButton());
