@@ -155,6 +155,8 @@ export interface MontageEditorProps {
   onPickMusic: (() => void) | null;
   /** Listens to the video anew when its words came from elsewhere; null when it cannot. */
   onListenAgain: (() => void) | null;
+  /** The space it is open in and the visit, for what the editor itself asks the model. */
+  asks: { teamId: string; flow: string };
   /** Told of every settled edit. Opening a montage is not one. */
   onKeep(kept: KeptMontage): void;
 }
@@ -181,6 +183,7 @@ export function MontageEditor({
   exporting,
   onPickMusic,
   onListenAgain,
+  asks,
   onKeep
 }: MontageEditorProps) {
   const { t } = useI18n();
@@ -453,6 +456,12 @@ export function MontageEditor({
                 totalMs={totalMs}
                 picture={picture}
                 disabled={!(totalMs > 0)}
+                speech={{
+                  ...asks,
+                  words: heard?.words ?? null,
+                  fixes: doc.captionFixes,
+                  language
+                }}
               />
             </>
           )

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   heardLanguage,
+  isTranslationTargetLanguage,
   readShadowAnswer,
   sameTranslationLanguage,
   shadowAsk,
@@ -13,6 +14,7 @@ import {
   shadowCueAt,
   shadowCues,
   speechSentences,
+  TRANSLATION_TARGET_LANGUAGES,
   type CaptionFix,
   type InsertWord,
   type TranslationTargetLanguage
@@ -22,10 +24,12 @@ import { Spinner } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { leaveCopy } from '../../lib/auto-crossfade';
 import { isRtlLanguage, languageDisplayName } from '../../transcription/language';
+import { LanguageCombobox } from '../../transcription/LanguageCombobox';
 import { PaidButton } from '../ai/PaidButton';
 import { useMissingCredits, usePaidStep } from '../ai/usePaidStep';
 import { useClock } from '../montage/clock';
 import type { MontageClock } from '../montage/types';
+import { chooseShadow } from './choice';
 import {
   keepTranslations,
   recallTranslations,
@@ -54,6 +58,8 @@ export interface ShadowLineProps extends ShadowSpeech {
 }
 
 const NO_WORDS: readonly InsertWord[] = [];
+/** Those most asked for here stand first in the list of languages. */
+const PINNED = ['uk', 'en', 'ru'];
 /** What goes fades where it stood while the next thing comes in. */
 const leaving = (node: HTMLElement | null) => () => leaveCopy(node, 'is-leaving');
 
@@ -107,7 +113,8 @@ export default function ShadowLine({
   );
 
   const paid = usePaidStep('translate', flow);
-  const [running, setRunning] = useState<TranslationTargetLanguage | null>(null);
+  /** The language that was asked for last: how it goes, and what went wrong, is about it alone. */
+  const [asked, setAsked] = useState<TranslationTargetLanguage | null>(null);
   const [repriced, setRepriced] = useState<{ ask: unknown; price: number } | null>(null);
   const price = ask && (repriced?.ask === ask ? repriced.price : shadowAskPrice(ask));
   const missing = useMissingCredits(price);
@@ -132,12 +139,10 @@ export default function ShadowLine({
           ask.language,
           texts.map((text, index) => [text, made[index]!] as const)
         );
-        setRunning(null);
       },
-      failed: () => setRunning(null),
       repriced: next => setRepriced({ ask, price: next })
     });
-    if (started) setRunning(ask.language);
+    if (started) setAsked(ask.language);
   };
 
   if (!on) return null;
@@ -150,62 +155,80 @@ export default function ShadowLine({
       : same
         ? t('studioShadowSame')
         : null;
-  // Of another language's translation only its own strip speaks.
-  const busy = paid.running && running === target;
+  const mine = note === null && asked === target;
+  const busy = mine && paid.running;
   const offered = note === null && recalled === target && ask !== null && !busy;
   const said = note === null && (begun || busy) ? cue : undefined;
-  const words_ = said?.original ? (spoken ?? undefined) : target;
+  // It stands where the translation is missing and not over what is translated already.
+  const failure = mine && !busy && ask !== null && (!said || said.original) ? paid.error : null;
+  const spokenIn = said?.original ? (spoken ?? undefined) : target;
+  const progress = t('textTranslationInProgress', { language: languageDisplayName(target, ui) });
 
   return (
-    <div className="montage-shadow" role="group" aria-label={t('studioShadow')}>
-      <div className="montage-shadow-said">
-        {note !== null ? (
-          <p key={note} ref={leaving} className="montage-shadow-part montage-muted" role="status">
-            {note}
-          </p>
-        ) : paid.error && !busy ? (
-          <p key="error" ref={leaving} className="montage-shadow-part montage-muted" role="alert">
-            {paid.error}
-          </p>
-        ) : busy && !begun ? (
-          <p key="busy" ref={leaving} className="montage-shadow-part montage-muted" role="status">
-            <Spinner /> {t('textTranslationInProgress', { language: languageDisplayName(target, ui) })}
-          </p>
-        ) : (
-          said && (
-            <p
-              key={`${target}:${said.startMs}:${said.text}`}
-              ref={leaving}
-              className={`montage-shadow-part${said.original ? ' montage-muted' : ''}`}
-              lang={words_}
-              dir={words_ ? (isRtlLanguage(words_) ? 'rtl' : 'ltr') : 'auto'}
-            >
-              {said.text}
+    <>
+      <div ref={leaving} className="montage-shadow" role="group" aria-label={t('studioShadow')}>
+        <div className="montage-shadow-said">
+          {note !== null ? (
+            <p key={note} ref={leaving} className="montage-shadow-part montage-muted" role="status">
+              {note}
             </p>
-          )
+          ) : failure ? (
+            <p key="error" ref={leaving} className="montage-shadow-part montage-muted" role="alert">
+              {failure}
+            </p>
+          ) : busy && !begun ? (
+            <p key="busy" ref={leaving} className="montage-shadow-busy montage-muted" role="status">
+              <Spinner />
+              {progress}
+            </p>
+          ) : (
+            said && (
+              <p
+                key={`${target}:${said.startMs}:${said.text}`}
+                ref={leaving}
+                className={`montage-shadow-part${said.original ? ' montage-muted' : ''}`}
+                lang={spokenIn}
+                dir={spokenIn ? (isRtlLanguage(spokenIn) ? 'rtl' : 'ltr') : 'auto'}
+              >
+                {said.text}
+              </p>
+            )
+          )}
+        </div>
+        {offered && (
+          <div key="offer" ref={leaving} className="montage-shadow-offer">
+            <PaidButton
+              label={begun ? 'studioShadowRest' : 'textTranslatePrice'}
+              price={price}
+              missing={missing}
+              quiet
+              foot
+              disabled={paid.running}
+              onPress={translate}
+            />
+          </div>
+        )}
+        {busy && begun && (
+          <span key="busy" ref={leaving} className="montage-shadow-offer" role="status">
+            <Spinner />
+            <span className="sr-only">{progress}</span>
+          </span>
         )}
       </div>
-      {offered && (
-        <div key="offer" ref={leaving} className="montage-shadow-offer">
-          <PaidButton
-            label={begun ? 'studioShadowRest' : 'textTranslatePrice'}
-            price={price}
-            missing={missing}
-            quiet
-            foot
-            disabled={paid.running}
-            onPress={translate}
-          />
-        </div>
-      )}
-      {busy && begun && (
-        <span ref={leaving} className="montage-shadow-offer" role="status">
-          <Spinner />
-          <span className="sr-only">
-            {t('textTranslationInProgress', { language: languageDisplayName(target, ui) })}
-          </span>
-        </span>
-      )}
-    </div>
+      <div ref={leaving} className="montage-shadow-language">
+        <LanguageCombobox
+          compact
+          value={target}
+          codes={TRANSLATION_TARGET_LANGUAGES}
+          pinned={PINNED}
+          language={ui}
+          label={t('textTranslationLanguageLabel')}
+          emptyLabel={t('textTranslationSearchEmpty')}
+          onChange={code => {
+            if (isTranslationTargetLanguage(code)) chooseShadow({ language: code });
+          }}
+        />
+      </div>
+    </>
   );
 }

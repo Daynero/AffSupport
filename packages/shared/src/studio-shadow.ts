@@ -6,11 +6,7 @@
  * The page asks and the function `studio-translate` answers; both take the question, its price
  * and its bounds from here, so the number on the button is the number that is charged.
  */
-import {
-  captionLines,
-  CAPTION_BRIDGE_MS,
-  type CaptionFix
-} from './inserts-captions.js';
+import { captionLines, CAPTION_BRIDGE_MS, type CaptionFix } from './inserts-captions.js';
 import type { InsertWord } from './inserts.js';
 import { translationPrice } from './team/ai-credits.js';
 import {
@@ -75,10 +71,8 @@ export function speechSentences(
       : { ...part };
     const next = said[at + 1];
     const pause = next ? next.startMs - part.endMs : Infinity;
-    const whole =
-      ENDS_SENTENCE.test(part.text) && joined.endMs - joined.startMs >= SENTENCE_MIN_MS;
-    const full =
-      joined.text.length + 1 + (next?.text.length ?? 0) > SENTENCE_MAX_CHARACTERS;
+    const whole = ENDS_SENTENCE.test(part.text) && joined.endMs - joined.startMs >= SENTENCE_MIN_MS;
+    const full = joined.text.length + 1 + (next?.text.length ?? 0) > SENTENCE_MAX_CHARACTERS;
     if (whole || full || pause >= SENTENCE_PAUSE_MS) {
       sentences.push(joined);
       open = null;
@@ -269,7 +263,10 @@ export function readableParts(text: string): string[] {
     if (width && width + more > CUE_MAX_WIDTH + 1) close();
     part += piece;
     width += more;
-    if (width >= target || (width >= target * 0.7 && /[,;:—–、，；：.!?…。！？؟،؛]\s*$/u.test(part)))
+    if (
+      width >= target ||
+      (width >= target * 0.7 && /[,;:—–、，；：.!?…。！？؟،؛]\s*$/u.test(part))
+    )
       close();
   }
   close();

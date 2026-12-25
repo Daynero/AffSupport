@@ -67,7 +67,7 @@ export function parseStudioTranslateJob(body: unknown): StudioTranslateJob {
 /** The wanted lines cut into calls: lines that stand together are asked for together. */
 export function shadowChunks(ask: ShadowAsk): TranslationChunk[] {
   const chunks: TranslationChunk[] = [];
-  for (let at = 0; at < ask.wanted.length; ) {
+  for (let at = 0; at < ask.wanted.length;) {
     const start = ask.wanted[at]!;
     let end = start;
     while (at < ask.wanted.length && ask.wanted[at] === end) {
@@ -129,8 +129,7 @@ export async function studioTranslateJob(
           ...(deps.now ? { now: deps.now } : {})
         });
         if (made.ok) return { ok: true, value: ask.wanted.map(at => made.segments[at]) };
-        const down =
-          made.code === 'TRANSLATION_UNAVAILABLE' || made.code === 'TRANSLATION_TIMEOUT';
+        const down = made.code === 'TRANSLATION_UNAVAILABLE' || made.code === 'TRANSLATION_TIMEOUT';
         return {
           ok: false,
           reason: down

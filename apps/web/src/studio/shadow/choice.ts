@@ -3,7 +3,10 @@
  * project's: another video opens the same way, and nobody else is given it.
  */
 import { useSyncExternalStore } from 'react';
-import { isTranslationTargetLanguage, type TranslationTargetLanguage } from '@video-compressor/shared';
+import {
+  isTranslationTargetLanguage,
+  type TranslationTargetLanguage
+} from '@video-compressor/shared';
 
 export interface ShadowChoice {
   on: boolean;
@@ -43,7 +46,8 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export const useShadowChoice = (): ShadowChoice => useSyncExternalStore(subscribe, current, current);
+export const useShadowChoice = (): ShadowChoice =>
+  useSyncExternalStore(subscribe, current, current);
 
 /** For tests: the choice as a page opened anew reads it. */
 export function forgetShadowChoice(): void {

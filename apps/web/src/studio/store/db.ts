@@ -66,8 +66,7 @@ class BrowserStudioDatabase implements StudioDatabase {
       const request = indexedDB.open(name, VERSION);
       request.onupgradeneeded = () => {
         for (const own of storesOf(name))
-          if (!request.result.objectStoreNames.contains(own))
-            request.result.createObjectStore(own);
+          if (!request.result.objectStoreNames.contains(own)) request.result.createObjectStore(own);
       };
       request.onsuccess = () => {
         const database = request.result;

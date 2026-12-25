@@ -564,7 +564,8 @@
 .montage-stage {
   grid-area: stage;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) var(--montage-transport-height);
+  container-type: inline-size;
+  grid-template-rows: minmax(0, 1fr) auto;
   background: var(--color-neutral-surface-subtle);
 }
 
@@ -706,14 +707,120 @@
 }
 
 .montage-transport {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  position: relative;
+  display: flex;
   align-items: center;
+  gap: 0 var(--space-3);
+  min-height: var(--montage-transport-height);
   padding-inline: var(--space-3);
 }
 
-.montage-transport > :last-child {
-  justify-self: end;
+/* Play stands in the middle; with a line to read there it stands by the time instead. */
+.montage-transport:not([data-shadow]) > :is(.montage-time, .montage-transport-end) {
+  flex: 1 1 0;
+}
+
+.montage-transport > :not(.montage-shadow) {
+  flex-shrink: 0;
+}
+
+.montage-transport-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+
+/* ---- Shadow subtitles ---- */
+
+/* As tall as two lines whatever is said, so nothing around it moves while the video plays. */
+.montage-shadow {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  height: var(--montage-shadow-height);
+}
+
+.montage-shadow-said {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+}
+
+.montage-shadow-part {
+  display: -webkit-box;
+  grid-area: 1 / 1;
+  overflow: hidden;
+  margin: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--text-label);
+  line-height: var(--leading-caption);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.montage-shadow-busy {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.montage-shadow-offer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.montage-shadow-language {
+  margin-inline-start: auto;
+}
+
+.montage-shadow-language + .montage-transport-end {
+  margin-inline-start: 0;
+}
+
+.montage-shadow,
+.montage-shadow-part,
+.montage-shadow-busy,
+.montage-shadow-offer,
+.montage-shadow-language {
+  animation: montage-part-arrive var(--motion-base) var(--ease-fade) backwards;
+}
+
+:is(
+  .montage-shadow,
+  .montage-shadow-part,
+  .montage-shadow-busy,
+  .montage-shadow-offer,
+  .montage-shadow-language
+).is-leaving {
+  margin: 0;
+  animation: ui-fade-out var(--motion-fast) var(--ease-fade) both;
+}
+
+/* Beside the buttons there would be room for a word or two: the line takes a row of its own. */
+@container (max-width: 700px) {
+  .montage-transport[data-shadow] {
+    flex-wrap: wrap;
+  }
+
+  .montage-transport[data-shadow] > .montage-shadow {
+    flex-basis: 100%;
+    order: 1;
+    padding-block-end: var(--space-1-5);
+    box-sizing: content-box;
+  }
 }
 
 .montage-time {
