@@ -185,6 +185,7 @@ create function private.pool_places(p_team uuid)
 returns table (buyer uuid, place integer)
 language sql
 stable
+rows 20
 security definer
 set search_path = ''
 as $$
@@ -238,6 +239,7 @@ create function private.pool_wanted(p_team uuid)
 returns table (person uuid, kind text, amount bigint, asked_by uuid, asked_at timestamptz)
 language sql
 stable
+rows 20
 security definer
 set search_path = ''
 as $$
@@ -259,6 +261,7 @@ create function private.pool_held(p_team uuid)
 returns table (user_id uuid, stored bigint, coming bigint)
 language sql
 stable
+rows 20
 security definer
 set search_path = ''
 as $$

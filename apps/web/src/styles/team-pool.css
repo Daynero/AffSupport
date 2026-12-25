@@ -933,8 +933,9 @@
   .pool-seats button.pool-seat::after {
     inset: -6px;
   }
+  /* Up as well: the row of the first buyer is over whatever goes below. */
   .pool-above .pool-files::after {
-    inset: -11px calc(var(--space-2) * -1);
+    inset: -18px calc(var(--space-2) * -1) -4px;
   }
   .pool-asked-line {
     padding-block: var(--space-1);

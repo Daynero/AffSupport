@@ -384,11 +384,16 @@ create trigger catalog_feed_author_ledger after delete or update of feed_bytes, 
 
 -- 3. Who has a share -----------------------------------------------------------------------------
 
+-- Every function here that returns rows says how many: a team is a few dozen people at most. Unsaid,
+-- the server counts on a thousand from each, takes a read of the pool for work worth compiling (jit),
+-- and spends more on that than on the read.
+--
 -- The team's plan a space lives on now, with the seats of helpers it gives. No row: no pool.
 create function private.pool_plan(p_team uuid)
 returns table (tariff_id uuid, seat_gb integer, helper_seats integer)
 language sql
 stable
+rows 1
 security definer
 set search_path = ''
 as $$
@@ -413,6 +418,7 @@ create function private.pool_people(p_team uuid)
 returns table (user_id uuid, head uuid, helper boolean)
 language sql
 stable
+rows 20
 security definer
 set search_path = ''
 as $$
@@ -498,6 +504,7 @@ returns table (
 )
 language plpgsql
 stable
+rows 20
 security definer
 set search_path = ''
 as $$
@@ -795,6 +802,7 @@ create function private.pool_asked(p_team uuid, p_user uuid)
 returns table (buyer uuid, live boolean)
 language sql
 stable
+rows 1
 security definer
 set search_path = ''
 as $$

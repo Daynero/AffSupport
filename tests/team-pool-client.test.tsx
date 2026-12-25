@@ -291,6 +291,67 @@ describe('useTeamPool', () => {
     await waitFor(() => expect(freeOf(hook.result.current.view)).toBe(6));
   });
 
+  it('reads again after every refusal: it was made of newer numbers', async () => {
+    let free = 3;
+    const read = vi.fn(async () => view(free));
+    const source = client(read);
+    const hook = renderHook(() => useTeamPool(TEAM, { client: source }));
+    await waitFor(() => expect(freeOf(hook.result.current.view)).toBe(3));
+    for (const code of ['POOL_EMPTY', 'SHARE_IN_USE', 'PERMISSION_DENIED']) {
+      free += 1;
+      rpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: code } });
+      await act(async () => {
+        await expect(
+          hook.result.current.act(api => api.move(TEAM, id(1), 'storage', 41, 40))
+        ).rejects.toMatchObject({ code });
+      });
+      await waitFor(() => expect(freeOf(hook.result.current.view)).toBe(free));
+    }
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it('reads a crowd of signals together: the first at once, the rest in one', async () => {
+    let free = 3;
+    const read = vi.fn(async () => view(free));
+    const source = client(read);
+    const hook = renderHook(() => useTeamPool(TEAM, { client: source }));
+    await waitFor(() => expect(freeOf(hook.result.current.view)).toBe(3));
+    vi.useFakeTimers();
+    try {
+      for (let file = 0; file < 100; file += 1) await usage();
+      expect(read).toHaveBeenCalledTimes(2);
+      free = 9;
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(freeOf(hook.result.current.view)).toBe(9);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opened again asks anew, though an action had overtaken the read before', async () => {
+    const early = deferred<TeamPool>();
+    const read = vi
+      .fn<TeamPoolClient['read']>()
+      .mockResolvedValueOnce(view(3))
+      .mockReturnValueOnce(early.promise)
+      .mockResolvedValue(view(8));
+    const source = client(read);
+    const first = renderHook(() => useTeamPool(TEAM, { client: source }));
+    await waitFor(() => expect(freeOf(first.result.current.view)).toBe(3));
+    first.unmount();
+    const second = renderHook(() => useTeamPool(TEAM, { client: source }));
+    await act(async () => {
+      await second.result.current.act(async () => view(5));
+    });
+    second.unmount();
+    await act(async () => early.resolve(view(3)));
+    const third = renderHook(() => useTeamPool(TEAM, { client: source }));
+    await waitFor(() => expect(freeOf(third.result.current.view)).toBe(8));
+  });
+
   it('forgets everything with the private cache', async () => {
     let free = 3;
     const source = client(async () => view(free));

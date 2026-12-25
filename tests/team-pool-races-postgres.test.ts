@@ -65,6 +65,25 @@ async function stands(at: Side, over: () => boolean): Promise<boolean> {
   throw new Error('neither done nor waiting');
 }
 
+/** The crowd is through in seconds. Past half a minute: who stands, and behind whom. */
+async function inTime(work: Promise<unknown>): Promise<void> {
+  const over = new AbortController();
+  const late = async () => {
+    await delay(30_000, undefined, { signal: over.signal });
+    const rows = await db.root<{ said: string }>(
+      `select concat_ws(' ', pid, state, wait_event_type, wait_event, 'behind', pg_blocking_pids(pid)::text,
+                round(extract(epoch from clock_timestamp() - query_start)::numeric, 1), left(query, 90)) as said
+         from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()`
+    );
+    throw new Error(['not through in 30 s', ...rows.map(row => row.said)].join('\n'));
+  };
+  try {
+    await Promise.race([work, late()]);
+  } finally {
+    over.abort();
+  }
+}
+
 /** `first` is done and not committed when `second` starts. */
 async function meet<A, B>(first: (s: Side) => Promise<A>, second: (s: Side) => Promise<B>) {
   let over = false;
@@ -320,6 +339,44 @@ describeRequiring(localPostgres, 'two people at the same moment', () => {
     }
   });
 
+  it('no read or change of the pool is worth a compiler to the server', async () => {
+    const t = await p.team(3, 3);
+    const buyer = await p.member(t, 'buyer');
+    const helper = await p.member(t, 'helper', t.owner);
+    const has = of(await view(t), buyer).gb;
+    const s = await side(9);
+    // What the server expects of every statement inside, from its own log.
+    await s.db.root("load 'auto_explain'");
+    await s.db.root('set auto_explain.log_min_duration = 0');
+    await s.db.root('set auto_explain.log_nested_statements = on');
+    await s.db.root("set auto_explain.log_format = 'json'");
+    const log = "current_setting('data_directory') || '/../log'";
+    const look = (who: string) => (at: Side) =>
+      ask<Pool>(at, who, 'select public.get_team_pool($1) as r', [t.id]);
+    const acts: Record<string, (at: Side) => Promise<unknown>> = {
+      owner: look(t.owner),
+      buyer: look(buyer),
+      slider: move(t, t.owner, buyer, has - 5, has),
+      helper: helps(t, buyer, helper),
+      upload: upload(t, buyer, 3)
+    };
+    for (const [name, act] of Object.entries(acts)) {
+      const [from] = await s.db.root<{ size: number }>(`select size from pg_stat_file(${log})`);
+      expect((await settled(act(s))).error, name).toBeUndefined();
+      const [said] = await s.db.root<{ text: string }>(
+        `select pg_read_file(${log}, $1, (size - $1)::bigint) as text from pg_stat_file(${log})`,
+        [from!.size]
+      );
+      const costs = said!.text
+        .split(/duration: [\d.]+ ms\s+plan:/u)
+        .slice(1)
+        .map(plan => Number(/"Total Cost": ([\d.]+)/u.exec(plan)?.[1]));
+      expect(costs.length, name).toBeGreaterThan(5);
+      // The server compiles from a hundred thousand on (jit_above_cost).
+      expect(Math.max(...costs), name).toBeLessThan(20_000);
+    }
+  });
+
   it('everybody at once: nobody stops anybody for good, and the numbers hold', async () => {
     const t = await p.team(3, 3);
     const buyers = [t.owner, await p.member(t, 'buyer'), await p.member(t, 'buyer')];
@@ -400,7 +457,7 @@ describeRequiring(localPostgres, 'two people at the same moment', () => {
         if (error && !EXPECTED.test(error)) strange.push(key);
       }
     }
-    await Promise.all([3, 4, 5, 6, 7, 8].map(worker));
+    await inTime(Promise.all([3, 4, 5, 6, 7, 8].map(worker)));
     expect(strange).toEqual([]);
     // It was a crowd and not a queue of refusals.
     for (const name of ['upload', 'finish', 'delete', 'slider', 'helper'])

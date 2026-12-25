@@ -263,6 +263,18 @@ describe('who sees what', () => {
     expect(pool.read).not.toHaveBeenCalled();
   });
 
+  it('a word and «Повторити» for a buyer whose share could not be read', async () => {
+    const pool = fakePool(calmPool({ pays: false }));
+    const { read } = pool;
+    pool.read = vi.fn().mockRejectedValue(new Error('offline'));
+    open(pool);
+    expect(await screen.findByText('Не вдалося прочитати сховище.')).toBeTruthy();
+    pool.read = read;
+    fireEvent.click(button('Повторити')!);
+    expect(await screen.findByRole('heading', { name: 'Пул' })).toBeTruthy();
+    expect(screen.queryByText('Не вдалося прочитати сховище.')).toBeNull();
+  });
+
   it('nothing at all for a member of a space without a pool', async () => {
     const pool = fakePool(calmPool({ pays: false }));
     pool.read = async () => ({ pool: false });
@@ -330,6 +342,34 @@ describe('a share', () => {
     expect(undoOf('Олена')).toBeTruthy();
     await act(async () => vi.advanceTimersByTimeAsync(1_100));
     expect(undoOf('Олена')).toBeNull();
+  });
+
+  it('keeps «Повернути» through a press that moves nothing', async () => {
+    const { pool } = open();
+    await screen.findByRole('heading', { name: 'Пул' });
+    press('Олена', 'ArrowRight');
+    await waitFor(() => expect(undoOf('Олена')).toBeTruthy());
+    const mouse = { bubbles: true, button: 0, pointerId: 1, pointerType: 'mouse' } as const;
+    act(() => {
+      slider('Жека').dispatchEvent(new PointerEvent('pointerdown', { ...mouse, buttons: 1 }));
+    });
+    act(() => {
+      window.dispatchEvent(new PointerEvent('pointerup', { ...mouse, buttons: 0 }));
+    });
+    expect(undoOf('Олена')).toBeTruthy();
+    expect(pool.calls).toHaveLength(1);
+  });
+
+  it('shows the numbers of the server when whoever is being moved has left', async () => {
+    const { pool } = open();
+    await screen.findByRole('heading', { name: 'Пул' });
+    slider('Олена').focus();
+    fireEvent.keyDown(slider('Олена'), { key: 'ArrowRight' });
+    expect(free()).toBe('23 ГБ');
+    const calm = calmPool();
+    await outside(pool, { ...calm, people: calm.people.filter(person => person.id !== OLENA) });
+    await waitFor(() => expect(names()).not.toContain('Олена'));
+    expect(free()).toBe('69 ГБ');
   });
 
   it('stays under the hand while the others are renewed', async () => {
@@ -435,6 +475,95 @@ describe('buying more', () => {
     await waitFor(() => expect(pay()?.textContent).toContain('$1,40'));
     await act(async () => late[0]!());
     expect(pay()?.textContent).toContain('$1,40');
+  });
+
+  it('dims the sum of the choice before while the server counts this one', async () => {
+    const billing = poolBilling();
+    const { quote } = billing;
+    let release = () => {};
+    billing.quote = async (space, order) => {
+      const answer = await quote(space, order);
+      if (order.kind === 'adjust' && order.storageGb === 80)
+        await new Promise<void>(done => (release = done));
+      return answer;
+    };
+    const stale = () => pay()?.querySelector('.pool-pay-words')?.hasAttribute('data-stale');
+    open(calmPool(), { billing });
+    const more = await screen.findByRole('button', { name: 'Більше сховища' });
+    fireEvent.click(more);
+    await waitFor(() => expect(pay()?.textContent).toContain('$0,70'));
+    expect(stale()).toBe(false);
+    fireEvent.click(more);
+    expect(stale()).toBe(true);
+    await waitFor(() => expect(billing.quote).toBeTruthy());
+    await act(async () => new Promise<void>(done => setTimeout(done, 300)));
+    expect(stale()).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(stale()).toBe(false));
+    expect(pay()?.textContent).toContain('$1,40');
+  });
+
+  it('tells nobody a price the server has not named', async () => {
+    const billing = poolBilling();
+    billing.quote = async () => {
+      throw new Error('offline');
+    };
+    open(shortPool(), { billing });
+    const buy = await screen.findByRole('button', { name: /^Докупити 20\s?ГБ$/u });
+    await act(async () => new Promise<void>(done => setTimeout(done, 300)));
+    expect(buy.querySelector('.pool-buy-price')?.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Докупити 20\s?ГБ$/u })).toBe(buy);
+  });
+
+  it('reads the plan again when it could not be read, and what is paid is not to pay', async () => {
+    const { pool, billing } = open(shortPool());
+    fireEvent.click(await screen.findByRole('button', { name: /^Докупити 20/u }));
+    await waitFor(() => expect(pay()?.textContent).toContain('$'));
+    const { overview } = billing;
+    let down = true;
+    billing.overview = async () => {
+      if (down) throw new Error('offline');
+      return overview();
+    };
+    billing.overviewNow = poolBilling({ storageGb: 80 }).overviewNow;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await outside(pool, shortPool({ paidGb: 212 }));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(free()).toBe('28 ГБ');
+    down = false;
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    await waitFor(() => expect(pay()).toBeUndefined());
+    expect(document.querySelector('.pool-left > .pool-unpaid')).toBeNull();
+  });
+
+  it('says that the plan has no more where only «Відхилити» is left', async () => {
+    // Six thousand gigabytes are the last step of the price list; nothing of the pool is left.
+    const most = poolBilling({ storageGb: 6_000 });
+    open(poolWith({ [ZHEKA]: { used: 6_000, gb: 6_024, wantsGb: 50 } }, { paidGb: 6_132 }), {
+      billing: most
+    });
+    expect(await screen.findByText('Тариф більшого не дає')).toBeTruthy();
+    expect(button('Відхилити', row('Жека'))).toBeTruthy();
+    expect(button(/^Докупити/u, row('Жека'))).toBeNull();
+  });
+
+  it('lets the manager ask the owner for more than before, and take it back', async () => {
+    const asked = { managerId: OLENA, pays: false, buy: { gb: 10, by: OLENA } };
+    const { pool } = open(
+      poolWith(
+        { [OLENA]: { gb: 55 }, [ZHEKA]: { used: 57, wantsGb: 90 }, [MAKSYM]: { gb: 36 } },
+        asked
+      )
+    );
+    const more = await screen.findByRole('button', { name: /^Попросити докупити/u });
+    const gb = Number(/(\d+)\s?ГБ/u.exec(more.textContent!)![1]);
+    expect(gb).toBeGreaterThan(10);
+    fireEvent.click(more);
+    expect(await screen.findByText('Попрошено: Рома')).toBeTruthy();
+    expect(pool.calls).toEqual([['ask', 'buy', gb]]);
+    fireEvent.click(button('Скасувати')!);
+    await waitFor(() => expect(pool.calls.at(-1)).toEqual(['ask', 'buy', 0]));
+    expect(await screen.findByRole('button', { name: /^Попросити докупити/u })).toBeTruthy();
   });
 
   it('takes the choice off when the payment has come', async () => {

@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
-import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import React, { useState } from 'react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { TeamPool, TeamTariff } from '@video-compressor/shared';
 import {
@@ -18,8 +27,15 @@ import {
   type InvitationPanelClient
 } from '../apps/web/src/team/members/InvitationPanel';
 import type { SeatControls } from '../apps/web/src/team/members/seats';
+import { roomForUpload } from '../apps/web/src/team/explorer/uploadRoom';
+import { useCatalogRoom } from '../apps/web/src/team/pool/CatalogRoom';
 import { MySharePanel } from '../apps/web/src/team/pool/MySharePanel';
-import { pushFailure, shortageGb } from '../apps/web/src/team/pool/quotaRefusal';
+import {
+  ownLeft,
+  pushFailure,
+  quotaRefusalText,
+  shortageGb
+} from '../apps/web/src/team/pool/quotaRefusal';
 import { RefusalAlert } from '../apps/web/src/team/pool/RefusalAlert';
 import { clearTeamPoolReads, useTeamPool } from '../apps/web/src/team/pool/useTeamPool';
 import { publishSpaceStorageSignal } from '../apps/web/src/team/storage/spaceSignals';
@@ -36,8 +52,10 @@ import {
   OLENA,
   POOL_SPACE,
   poolView,
+  poolWith,
   ROMA,
-  ZHEKA
+  ZHEKA,
+  type FakePoolState
 } from './fixtures/team-pool';
 import { calmShare, GB, gb, shareSummary, shareView, type FakeShare } from './fixtures/team-share';
 
@@ -56,13 +74,15 @@ const now = (): TeamPool =>
   server.as === 'none'
     ? { pool: false }
     : server.as === 'pool'
-      ? poolView(calmPool())
+      ? poolView(pool)
       : shareView(server.share);
 const usage = () =>
   act(async () =>
     publishSpaceStorageSignal({ teamId: POOL_SPACE, kind: 'usage', folderId: null, revision: 2 })
   );
 
+/** What `pool` reads. */
+let pool: FakePoolState;
 let read: MockInstance<typeof teamPoolApi.read>;
 let ask: MockInstance<typeof teamPoolApi.ask>;
 let items: MockInstance<typeof spaceStorageApi.storageItems>;
@@ -74,6 +94,7 @@ beforeEach(() => {
   clearTeamPoolReads();
   rememberSpaceBackend(POOL_SPACE, 'r2');
   server = { as: 'share', share: calm, refuse: null };
+  pool = calmPool();
   read = vi.spyOn(teamPoolApi, 'read').mockImplementation(async () => now());
   ask = vi.spyOn(teamPoolApi, 'ask').mockImplementation(async (_team, kind, amount) => {
     if (server.refuse) throw new TeamApiError(server.refuse as never, false);
@@ -357,6 +378,73 @@ const refused = (details?: object) =>
   new TeamApiError('STORAGE_QUOTA_EXCEEDED', false, details as never);
 const NUMBERS = { needBytes: gb(84), freeBytes: gb(14) };
 
+describe('a drop on the explorer', () => {
+  function Dropping({ addGb }: { addGb: number }) {
+    const words = useStorageWords();
+    const { push } = useToasts();
+    const [told, setTold] = useState('');
+    const drop = async () =>
+      setTold(String(await roomForUpload(POOL_SPACE, addGb * GB, words, push)));
+    return (
+      <button onClick={() => void drop()}>
+        drop<output>{told}</output>
+      </button>
+    );
+  }
+  const drop = async (answer: 'true' | 'false') => {
+    fireEvent.click(screen.getByRole('button', { name: /^drop/u }));
+    await waitFor(() => expect(screen.getByText(answer)).toBeTruthy());
+  };
+
+  it('is held back for the shortage, and goes as soon as more was given', async () => {
+    server.share = { ...calm, used: [58, 0, 0, 0, 0, 0] };
+    const summary = vi.mocked(spaceStorageApi.storageSummary);
+    render(
+      <ToastProvider>
+        <Dropping addGb={7} />
+      </ToastProvider>
+    );
+    await drop('false');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask for 10 GB more' }));
+    await screen.findByText('Asked for 10 GB');
+    // No screen reads the storage here, so nobody has heard that more was given.
+    server.share = { ...server.share, gb: 100, wantsGb: 0 };
+    summary.mockClear();
+    await drop('true');
+    expect(summary).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a catalog that does not fit, for who runs the pool', () => {
+  const room = (addGb: number, cause: unknown) =>
+    renderHook(() => useCatalogRoom(POOL_SPACE, { addBytes: addGb * GB, cause }));
+
+  it('is counted against their own share before the start', async () => {
+    server.as = 'pool';
+    pool = poolWith({ [ROMA]: { used: 12, gb: 24 } });
+    const tight = room(84, null);
+    await waitFor(() => expect(tight.result.current?.freeBytes).toBe(12n * 1_000_000_000n));
+    expect(tight.result.current?.needBytes).toBe(84n * 1_000_000_000n);
+    const fits = room(5, null);
+    await usage();
+    expect(fits.result.current).toBeNull();
+  });
+
+  it('opens again after a refusal once they have given themselves more', async () => {
+    server.as = 'pool';
+    pool = poolWith({ [ROMA]: { used: 10, gb: 24 } });
+    const cause = refused({ ...NUMBERS, share: true });
+    const { result } = room(84, cause);
+    await waitFor(() => expect(result.current?.freeBytes).toBe(14n * 1_000_000_000n));
+    pool = poolWith({ [ROMA]: { used: 10, gb: 44 } });
+    await usage();
+    await waitFor(() => expect(result.current?.freeBytes).toBe(34n * 1_000_000_000n));
+    pool = poolWith({ [ROMA]: { used: 10, gb: 100 } }, { paidGb: 300 });
+    await usage();
+    await waitFor(() => expect(result.current).toBeNull(), { timeout: 4_000 });
+  });
+});
+
 describe('a refusal for room', () => {
   it('counts what to ask for up to the next ten', () => {
     const count = (need: number, free: number) =>
@@ -446,6 +534,43 @@ describe('a refusal for room', () => {
   it('says a share with nothing left in gigabytes', async () => {
     fail(refused({ ...NUMBERS, freeBytes: '0', share: true }));
     expect(await screen.findByText(/Needs 84 GB, 0 GB left/u)).toBeTruthy();
+  });
+
+  it('on a toast never makes less of what is already asked for', async () => {
+    fail(refused({ ...NUMBERS, share: true }));
+    const button = await screen.findByRole('button', { name: 'Ask for 70 GB more' });
+    // Meanwhile more was asked for in another window.
+    server.share = { ...calm, wantsGb: 90 };
+    fireEvent.click(button);
+    await screen.findByText('Asked for 90 GB');
+    expect(ask).not.toHaveBeenCalled();
+    expect(server.share.wantsGb).toBe(90);
+  });
+
+  it('tells who runs the pool of their own share, where it is the share that ran out', async () => {
+    const words = { t: (key: string) => key, bytes: (value: unknown) => String(value) } as never;
+    const own = (used: number) => poolView(poolWith({ [ROMA]: { used, gb: 24 } }));
+    const bare = { needBytes: null, freeBytes: null, share: false };
+    expect(ownLeft(own(12))).toBe(12n * 1_000_000_000n);
+    expect(ownLeft(own(30))).toBe(0n);
+    // A bare code: a share with nothing left is what ran out, one with room is not.
+    expect(quotaRefusalText(bare, own(24), words)).toBe('shareErrorQuota');
+    expect(quotaRefusalText(bare, own(12), words)).toBeNull();
+    server.as = 'pool';
+    alert(refused({ ...NUMBERS, share: true }));
+    expect(
+      await screen.findByText('Doesn’t fit your share. Needs 84 GB, 14 GB left.')
+    ).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Space settings' })).toBeTruthy();
+  });
+
+  it('says that there is room now, once more was given', async () => {
+    alert(refused({ ...NUMBERS, share: true }));
+    await screen.findByText('Doesn’t fit your share. Needs 84 GB, 14 GB left.');
+    server.share = { ...calm, gb: 140 };
+    await usage();
+    expect(await screen.findByText('There is enough room now. Try again.')).toBeTruthy();
+    expect(document.querySelector('.share-ask')).toBeNull();
   });
 
   it('on a toast without a pool is the old one, with nothing to press for the pool', async () => {
