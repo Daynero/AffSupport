@@ -12,8 +12,9 @@ let db: TeamTestDb, team: string;
 
 /**
  * The keys that go without an index on purpose. On prod, 2026-12-25, each of these tables was under
- * 2 MB (the largest: `space_catalog_variant_sets`, 1.7 MB), and an index on all of them together
- * saved 1 ms of the 8 ms a file costs. A new key belongs here only if its table stays small.
+ * 2 MB (the largest: `space_catalog_variant_sets`, 1.7 MB) or not there yet (`space_share_links`,
+ * `catalog_reinsert_candidates`). At those sizes an index on every one of them saved about 1 ms of
+ * the 8 ms a file costs. A new key belongs here only if its table stays small.
  */
 const SMALL = [
   'private.catalog_name_aliases.material_id',
@@ -106,15 +107,17 @@ it('a foreign key onto team_materials has an index, or its table is known to be 
        from pg_catalog.pg_constraint con
        join pg_catalog.pg_class rel on rel.oid = con.conrelid
        join pg_catalog.pg_namespace ns on ns.oid = rel.relnamespace
-       join pg_catalog.pg_attribute att on att.attrelid = con.conrelid and att.attnum = con.conkey[1]
+       join pg_catalog.pg_attribute att on att.attrelid = con.conrelid and att.attnum = con.conkey[pg_catalog.array_position(con.confkey, (
+              select id.attnum from pg_catalog.pg_attribute id
+               where id.attrelid = con.confrelid and id.attname = 'id'))]
       where con.contype = 'f' and con.confrelid = 'public.team_materials'::regclass
         and not exists (
           select 1 from pg_catalog.pg_index ix
            where ix.indrelid = con.conrelid and ix.indisvalid
              and (ix.indpred is null
                or pg_catalog.pg_get_expr(ix.indpred, ix.indrelid) = '(' || att.attname || ' IS NOT NULL)')
-             and (ix.indkey[0] = con.conkey[1]
-               or (ix.indkey[0] = any(con.conkey) and ix.indkey[1] = con.conkey[1])))
+             and (ix.indkey[0] = att.attnum
+               or (ix.indkey[0] = any(con.conkey) and ix.indkey[1] = att.attnum)))
       order by 1`
   );
   expect(bare.map(row => row.key).filter(key => !SMALL.includes(key))).toEqual([]);
