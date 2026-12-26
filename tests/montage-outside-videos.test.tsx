@@ -8,6 +8,7 @@ import { blankDoc } from '../apps/web/src/inserts/plan';
 import {
   layFiles,
   splitInsert,
+  withBlur,
   type MontageContext
 } from '../apps/web/src/studio/montage/document';
 import type { ClipFacts, MontageDoc, SpaceMedia } from '../apps/web/src/studio/montage/types';
@@ -124,13 +125,14 @@ function open(docs: MontageDoc[]) {
   };
   const again = vi.fn();
   /** What the editor does with a file let go over an insert. */
-  const drop = async (name: string, over: number) => {
+  const drop = async (name: string, over: number | null, file = video(name)) => {
     let key = '';
     await act(async () => {
-      const [clip] = await result.current.outside.read([video(name)]);
+      const [clip] = await result.current.outside.read([file]);
       const { montage, outside } = result.current;
-      const { doc } = layFiles(montage.doc, [clip!], over, 0, context);
-      outside.into(clip!.key, montage.doc, montage.index);
+      const before = montage.snapshot()[montage.index]!;
+      const { doc } = layFiles(before, [clip!], over, over === null ? 8000 : 0, context);
+      outside.into(clip!.key, before, montage.index);
       montage.edit(() => doc);
       outside.keep(clip!, again);
       key = clip!.key;
@@ -230,6 +232,57 @@ describe('a file on its way into the space', () => {
       { clipKey: 'a', startMs: 0, endMs: 2_000, clipOffsetMs: 0 },
       { clipKey: 'a', startMs: 2_000, endMs: 6_000, clipOffsetMs: 2_000 }
     ]);
+  });
+
+  it('is hidden again by «retry», and when it is let go over the video once more', async () => {
+    const { result, drop, upload, again } = open([docOf(placement(0, 1000, 4000, 'old'))]);
+    const key = await drop('one.mp4', null);
+    const slot = () =>
+      result.current.montage.doc.placements.find(item => item.clipKey.startsWith('local:'));
+    act(() => result.current.montage.edit(doc => withBlur(doc, [slot()!.slotIndex], 90)));
+    await act(async () => (await upload('one.mp4')).fail());
+    expect(slot()).toBeUndefined();
+    // «Retry» hands the same file back; it is laid under another key.
+    act(() => state.toasts.at(-1)!.action!.run());
+    await drop('one.mp4', null, again.mock.calls[0]![0] as File);
+    expect(slot()!.clipKey).not.toBe(key);
+    expect(slot()!.blur).toBe(90);
+    // The second time it gets there, and is hidden under the space's key.
+    await waitFor(() => expect(state.uploads).toHaveLength(2));
+    await act(async () => state.uploads[1]!.done('space-1'));
+    expect(result.current.montage.doc.placements.at(-1)).toMatchObject({
+      clipKey: 'space-1',
+      blur: 90
+    });
+  });
+
+  it('is hidden again after a second failure, and open once the person uncovers it', async () => {
+    const { result, drop, upload } = open([docOf(placement(0, 1000, 4000, 'old'))]);
+    const blur = (percent: number) =>
+      act(() =>
+        result.current.montage.edit(doc =>
+          withBlur(doc, [doc.placements.at(-1)!.slotIndex], percent)
+        )
+      );
+    await drop('one.mp4', null);
+    blur(90);
+    await act(async () => (await upload('one.mp4')).fail());
+    await drop('two.mp4', null);
+    expect(result.current.montage.doc.placements.at(-1)!.blur).toBeUndefined();
+    act(() => result.current.montage.undo());
+    await drop('one.mp4', null);
+    await waitFor(() => expect(state.uploads.length).toBeGreaterThan(1));
+    const last = () => state.uploads.filter(entry => entry.name === 'one.mp4').at(-1)!;
+    await act(async () => state.uploads.find(entry => entry.name === 'two.mp4')!.done('space-2'));
+    await waitFor(() => expect(state.uploads).toHaveLength(3));
+    await act(async () => last().fail());
+    await drop('one.mp4', null);
+    expect(result.current.montage.doc.placements.at(-1)!.blur).toBe(90);
+    blur(0);
+    await waitFor(() => expect(state.uploads).toHaveLength(4));
+    await act(async () => last().fail());
+    await drop('one.mp4', null);
+    expect(result.current.montage.doc.placements.at(-1)!.blur).toBeUndefined();
   });
 
   it('is sent once from two places, and both ask for it again', async () => {

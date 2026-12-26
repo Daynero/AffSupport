@@ -33,6 +33,7 @@ import type { TranslationKey } from '../i18n';
 import {
   blurredAs,
   hiddenHookOf,
+  hiddenIn,
   insertClipOf,
   laidIn,
   without,
@@ -371,8 +372,12 @@ export function composedDocs(
       const own = current[standing.length + index];
       const was = own ? [own] : current;
       const placements = was.flatMap(entry => entry.placements);
-      const hidden = was.flatMap(entry => entry.hidden ?? []);
-      return laidIn({ ...doc, placements, hidden }, blurredAs(placements, inserts[index]!, hidden));
+      const hidden = hiddenIn(was);
+      return laidIn(
+        { ...doc, placements: [], hook: null, hidden },
+        blurredAs(placements, inserts[index]!, hidden),
+        doc.hook
+      );
     })
   ];
 }

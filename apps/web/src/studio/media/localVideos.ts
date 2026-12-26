@@ -47,7 +47,7 @@ export interface LocalVideos {
   dispose(): void;
 }
 
-const sameFile = (a: File, b: File) =>
+export const sameFile = (a: File, b: File) =>
   a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 
 export function createLocalVideos(space: SpaceMedia): LocalVideos {

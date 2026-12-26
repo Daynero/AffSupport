@@ -76,9 +76,12 @@ export interface MontageDoc {
   /** Lines the person wrote over the recognised ones; absent in a project made before. */
   captionFixes?: readonly CaptionFix[];
   tracks: MontageTracks;
-  /** The clips the person blurred that are not laid now: one that comes back is hidden again. */
+  /**
+   * The clips the person blurred, inserts and hooks alike, of which no copy that blurred is laid
+   * now: one that comes back is hidden again (`laidIn`).
+   */
   hidden?: readonly HiddenClip[];
-  /** The same of a hook taken out, percent. */
+  /** How blurred the hook taken out was, percent: the next one is so too, whichever its clip. */
   hiddenHook?: number;
 }
 

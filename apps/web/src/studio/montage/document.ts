@@ -188,29 +188,77 @@ const clipOf = (context: MontageContext, key: string): InsertClip | null => {
   return facts ? insertClipOf(facts) : null;
 };
 
-/** These inserts in the document, with what of the person's blur is not laid now remembered. */
-export function laidIn(doc: MontageDoc, placements: readonly InsertPlacement[]): MontageDoc {
-  const was = new Set(doc.placements.map(item => item.clipKey));
-  const here = new Set(placements.map(item => item.clipKey));
-  const gone = new Map<string, HiddenClip>();
-  for (const item of [
-    ...(doc.hidden ?? []).filter(entry => !was.has(entry.clipKey)),
-    ...doc.placements
-  ]) {
-    const { clipKey, folder } = item;
-    const blur = Math.max(ownBlur(item), gone.get(clipKey)?.blur ?? 0);
-    if (blur && !here.has(clipKey)) gone.set(clipKey, { clipKey, folder, blur });
-  }
-  if (!gone.size && !doc.hidden) return { ...doc, placements };
-  return { ...doc, placements, hidden: gone.size ? [...gone.values()] : undefined };
+/** What the person hid in these documents, laid now or not: each clip as strongly as it ever was. */
+export function hiddenIn(docs: readonly MontageDoc[]): HiddenClip[] {
+  const known = new Map<string, HiddenClip>();
+  for (const { hidden = [], placements, hook } of docs)
+    // The hook's clip is of no folder here: it says nothing of the folder's others.
+    for (const item of [...hidden, ...placements, ...(hook ? [{ ...hook, folder: '' }] : [])]) {
+      const { clipKey } = item;
+      const was = known.get(clipKey);
+      const blur = Math.max(ownBlur(item), was?.blur ?? 0);
+      if (blur) known.set(clipKey, { clipKey, folder: was?.folder || item.folder, blur });
+    }
+  return [...known.values()];
 }
 
+/** The list with these changes, or the very same one when there are none. */
+const mapped = <T>(list: readonly T[], change: (item: T) => T): readonly T[] => {
+  const next = list.map(change);
+  return next.every((item, at) => item === list[at]) ? list : next;
+};
+
 /**
- * The second and later showings of one clip are marked as repeats, in time order; one the person
- * hid before it was taken out is hidden again.
+ * The one way a clip comes onto the timeline or leaves it, as an insert or as the hook. What the
+ * person hid is remembered by its clip for as long as no copy of it that is laid says so, and a
+ * clip that comes is hidden as strongly as it ever was; only the person's own hand on that clip
+ * (`withBlur`) ends it. What stays where it was is as open as it was. `copied`: the new inserts are
+ * parts and copies of those there are, hidden as these are.
  */
-function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[]): MontageDoc {
-  if (placements === doc.placements) return doc;
+export function laidIn(
+  doc: MontageDoc,
+  placements: readonly InsertPlacement[],
+  hook: MontageHook | null = doc.hook,
+  copied = false
+): MontageDoc {
+  const known = new Map(hiddenIn([doc]).map(item => [item.clipKey, item]));
+  const was = new Map(doc.placements.map(item => [item.slotIndex, item]));
+  const next: MontageDoc = {
+    ...doc,
+    placements: mapped(placements, item => {
+      const old = was.get(item.slotIndex);
+      const like = old?.clipKey === item.clipKey ? old : known.get(item.clipKey);
+      return copied || !like ? item : blurredLike(item, item, { blur: ownBlur(like) });
+    }),
+    // Another clip for the hook hides what the one before it hid.
+    hook:
+      hook &&
+      blurredLike(
+        hook,
+        hook,
+        hook.clipKey === doc.hook?.clipKey
+          ? { blur: ownBlur(doc.hook) }
+          : hiddenHookOf(doc, hook.clipKey)
+      )
+  };
+  if (doc.hook && !hook) {
+    const blur = ownBlur(doc.hook);
+    if (blur || doc.hiddenHook) next.hiddenHook = blur;
+  }
+  const laid = new Map(hiddenIn([{ ...next, hidden: [] }]).map(item => [item.clipKey, item.blur]));
+  const hidden = [...known.values()].filter(item => item.blur! > (laid.get(item.clipKey) ?? 0));
+  if (hidden.length || doc.hidden) next.hidden = hidden.length ? hidden : undefined;
+  return next;
+}
+
+/** The second and later showings of one clip are marked as repeats, in time order. */
+function withPlacements(
+  doc: MontageDoc,
+  placements: readonly InsertPlacement[],
+  hook = doc.hook,
+  copied?: boolean
+): MontageDoc {
+  if (placements === doc.placements && hook === doc.hook) return doc;
   const seen = new Set<string>();
   const repeats = new Map<number, boolean>();
   for (const item of [...placements].sort((a, b) => a.startMs - b.startMs)) {
@@ -219,13 +267,13 @@ function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[])
   }
   return laidIn(
     doc,
-    placements.map(item => {
-      const hidden = doc.hidden?.find(entry => entry.clipKey === item.clipKey);
-      const next = hidden ? blurredLike(item, item, hidden) : item;
-      return next.reused === repeats.get(item.slotIndex)
-        ? next
-        : { ...next, reused: Boolean(repeats.get(item.slotIndex)) };
-    })
+    mapped(placements, item =>
+      item.reused === repeats.get(item.slotIndex)
+        ? item
+        : { ...item, reused: Boolean(repeats.get(item.slotIndex)) }
+    ),
+    hook,
+    copied
   );
 }
 
@@ -306,7 +354,7 @@ export function blurredAs(
  * beside it, or is not laid when that is too short for an insert to be seen.
  */
 export function laidAround(doc: MontageDoc, anew: readonly InsertPlacement[]): MontageDoc {
-  const laid = blurredAs(doc.placements, anew, doc.hidden);
+  const laid = blurredAs(doc.placements, anew, hiddenIn([doc]));
   const own = doc.placements.filter(item => item.byHand).sort((a, b) => a.startMs - b.startMs);
   if (!own.length) return laidIn(doc, laid);
   const taken = new Set(own.map(item => item.slotIndex));
@@ -471,7 +519,9 @@ export function splitInsert(
               { ...item, slotIndex: slot, startMs: at, clipOffsetMs }
             ]
           : [entry]
-      )
+      ),
+      doc.hook,
+      true
     )
   };
 }
@@ -506,10 +556,15 @@ export function duplicateInsert(
   const copy = freeSlot(doc.placements);
   return {
     slot: copy,
-    doc: withPlacements(doc, [
-      ...doc.placements,
-      { ...item, slotIndex: copy, startMs: room.from, endMs: room.from + length }
-    ])
+    doc: withPlacements(
+      doc,
+      [
+        ...doc.placements,
+        { ...item, slotIndex: copy, startMs: room.from, endMs: room.from + length }
+      ],
+      doc.hook,
+      true
+    )
   };
 }
 
@@ -660,12 +715,10 @@ const freeAt = (doc: MontageDoc, atMs: number) =>
 export function withClipKey(doc: MontageDoc, from: string, to: string): MontageDoc {
   const renamed = <T extends { clipKey: string }>(item: T) =>
     item.clipKey === from ? { ...item, clipKey: to } : item;
-  const hidden = doc.hidden?.map(renamed);
-  if (!filesOf(null, [doc]).includes(from))
-    return doc.hidden?.some(entry => entry.clipKey === from) ? { ...doc, hidden } : doc;
-  const next = withPlacements(doc, doc.placements.map(renamed));
-  if (next.hidden) next.hidden = hidden;
-  return next.hook?.clipKey === from ? { ...next, hook: { ...next.hook, clipKey: to } } : next;
+  if (![doc.hook, ...doc.placements, ...(doc.hidden ?? [])].some(item => item?.clipKey === from))
+    return doc;
+  const next = withPlacements(doc, doc.placements.map(renamed), doc.hook && renamed(doc.hook));
+  return next.hidden ? { ...next, hidden: next.hidden.map(renamed) } : next;
 }
 
 /**
@@ -684,82 +737,66 @@ export function withClipReturned(
   const mine = new Set(
     doc.placements.filter(item => item.clipKey === key).map(item => item.slotIndex)
   );
-  const next = withPlacements(
-    doc,
-    doc.placements.flatMap(item => {
-      if (item.clipKey !== key) return [item];
-      const own = stood.filter(entry => entry.slotIndex === item.slotIndex).at(-1);
-      // Cut off from the insert that took the place: the old one goes on through the cut.
-      const old =
-        own ??
-        stood
-          .filter(
-            entry =>
-              mine.has(entry.slotIndex) &&
-              item.startMs > entry.startMs &&
-              item.startMs < entry.endMs
-          )
-          .at(-1);
-      if (!old) return [];
-      const into = own ? 0 : item.startMs - old.startMs;
-      const span = Math.min(item.endMs - item.startMs, old.endMs - old.startMs - into);
-      const cut = old.endMs - item.endMs;
-      // The file may have ended a frame sooner; the old one has its end back if it is still free.
-      const whole =
-        cut === 0 ||
-        (cut > 0 &&
-          cut <= SHORTER_BY_MS &&
-          !doc.placements.some(
-            entry => entry.startMs >= item.endMs && entry.startMs < old.endMs && entry !== item
-          ));
-      // Not moved since: the very insert that stood there, with what was set on it meanwhile.
-      if (item.startMs === old.startMs && whole)
-        return [
-          blurredLike(
-            { ...old, volume: item.volume, zoom: item.zoom, frame: item.frame },
-            old,
-            item
-          )
-        ];
-      return [
-        blurredLike(
-          {
-            ...item,
-            clipKey: old.clipKey,
-            folder: old.folder,
-            also: old.also,
-            clipOffsetMs: old.clipOffsetMs + into,
-            loop: old.loop,
-            endMs: item.startMs + span
-          },
-          old,
-          item
+  const placements = doc.placements.flatMap(item => {
+    if (item.clipKey !== key) return [item];
+    const own = stood.filter(entry => entry.slotIndex === item.slotIndex).at(-1);
+    // Cut off from the insert that took the place: the old one goes on through the cut.
+    const old =
+      own ??
+      stood
+        .filter(
+          entry =>
+            mine.has(entry.slotIndex) && item.startMs > entry.startMs && item.startMs < entry.endMs
         )
+        .at(-1);
+    if (!old) return [];
+    const into = own ? 0 : item.startMs - old.startMs;
+    const span = Math.min(item.endMs - item.startMs, old.endMs - old.startMs - into);
+    const cut = old.endMs - item.endMs;
+    // The file may have ended a frame sooner; the old one has its end back if it is still free.
+    const whole =
+      cut === 0 ||
+      (cut > 0 &&
+        cut <= SHORTER_BY_MS &&
+        !doc.placements.some(
+          entry => entry.startMs >= item.endMs && entry.startMs < old.endMs && entry !== item
+        ));
+    // Not moved since: the very insert that stood there, with what was set on it meanwhile.
+    if (item.startMs === old.startMs && whole)
+      return [
+        blurredLike({ ...old, volume: item.volume, zoom: item.zoom, frame: item.frame }, old, item)
       ];
-    })
-  );
-  const { hook } = next;
-  if (hook?.clipKey !== key) return next;
+    return [
+      blurredLike(
+        {
+          ...item,
+          clipKey: old.clipKey,
+          folder: old.folder,
+          also: old.also,
+          clipOffsetMs: old.clipOffsetMs + into,
+          loop: old.loop,
+          endMs: item.startMs + span
+        },
+        old,
+        item
+      )
+    ];
+  });
+  const { hook } = doc;
+  if (hook?.clipKey !== key) return withPlacements(doc, placements);
   const old = before.filter(entry => entry.hook && entry.hook.clipKey !== key).at(-1)?.hook;
-  if (!old) return { ...next, hook: null };
+  if (!old) return withPlacements(doc, placements, null);
   // What was set on it meanwhile is kept, its length too: the inserts stand where it ends.
-  const first = Math.min(Infinity, ...next.placements.map(item => item.startMs));
+  const first = Math.min(Infinity, ...placements.map(item => item.startMs));
   const cut = old.durationMs - hook.durationMs;
   const whole = cut >= 0 && cut <= SHORTER_BY_MS && old.durationMs <= first;
   const room = Math.max(old.durationMs, (facts(old.clipKey)?.durationMs ?? 0) - old.offsetMs);
-  return {
-    ...next,
-    hook: blurredLike(
-      {
-        ...old,
-        durationMs: whole ? old.durationMs : Math.min(hook.durationMs, room),
-        volume: hook.volume,
-        frame: hook.frame
-      },
-      old,
-      hook
-    )
-  };
+  return withPlacements(doc, placements, {
+    ...old,
+    durationMs: whole ? old.durationMs : Math.min(hook.durationMs, room),
+    volume: hook.volume,
+    frame: hook.frame
+  });
 }
 
 /** The folder's least seen other clip in an insert's place; the same document when none is left. */
@@ -842,12 +879,13 @@ export function withHook(
   { hookGapMs }: Pick<MontageContext, 'hookGapMs'>
 ): MontageDoc {
   if (!hook) return without(doc, 'hook');
-  if (hook.durationMs === doc.hook?.durationMs) return { ...doc, hook };
-  const next = {
-    ...doc,
-    hook: doc.hook ? hook : blurredLike(hook, hook, hiddenHookOf(doc, hook.clipKey))
-  };
-  return withPlacements(next, clearOfHook(doc.placements, hook.durationMs, hookGapMs));
+  return withPlacements(
+    doc,
+    hook.durationMs === doc.hook?.durationMs
+      ? doc.placements
+      : clearOfHook(doc.placements, hook.durationMs, hookGapMs),
+    hook
+  );
 }
 
 /** This clip for the hook, from its usable start; the hook keeps its length where the clip allows. */
@@ -859,7 +897,7 @@ export function withHookClip(
   const { hook } = doc;
   if (!hook || hook.clipKey === clip.key) return doc;
   const offsetMs = usableWindow(clip).startMs;
-  const next = blurredLike({ ...hook, clipKey: clip.key, offsetMs }, hiddenHookOf(doc, clip.key));
+  const next = { ...hook, clipKey: clip.key, offsetMs };
   const room = hookRoomMs(next, context.totalMs, clip);
   return withHook(doc, { ...next, durationMs: Math.min(hook.durationMs, room) }, context);
 }
@@ -896,11 +934,7 @@ export function rerollHook(doc: MontageDoc, context: MontageContext, seed: numbe
 
 /** The selected thing taken out; nothing else is touched. */
 export function without(doc: MontageDoc, target: MontageSelection): MontageDoc {
-  if (target === 'hook') {
-    if (!doc.hook) return doc;
-    const blur = ownBlur(doc.hook);
-    return { ...doc, hook: null, ...(blur || doc.hiddenHook ? { hiddenHook: blur } : {}) };
-  }
+  if (target === 'hook') return withPlacements(doc, doc.placements, null);
   if (target === 'music') return doc.music ? { ...doc, music: null } : doc;
   if (typeof target !== 'number') return doc;
   const placements = doc.placements.filter(item => item.slotIndex !== target);
@@ -957,7 +991,7 @@ export function withFrame(
   };
 }
 
-/** One blur for all of these at once, percent; 0 takes it off. */
+/** One blur for all of these at once, percent; 0 takes it off, and what is remembered of the clip. */
 export function withBlur(
   doc: MontageDoc,
   targets: readonly MontageBlock[],
@@ -967,8 +1001,14 @@ export function withBlur(
     targets.includes(item.slotIndex) ? withBlurOf(item, percent) : item
   );
   const hook = doc.hook && targets.includes('hook') ? withBlurOf(doc.hook, percent) : doc.hook;
-  const same = hook === doc.hook && placements.every((item, at) => item === doc.placements[at]);
-  return same ? doc : { ...doc, hook, placements };
+  const held = new Set([
+    hook !== doc.hook && hook?.clipKey,
+    ...placements.map((item, at) => item !== doc.placements[at] && item.clipKey)
+  ]);
+  if (![...held].some(Boolean)) return doc;
+  const next = { ...doc, hook, placements };
+  if (doc.hidden) next.hidden = doc.hidden.filter(item => !held.has(item.clipKey));
+  return next;
 }
 
 /** The blur of each of these, percent, 0 for none. */

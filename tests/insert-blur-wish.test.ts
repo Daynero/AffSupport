@@ -379,7 +379,10 @@ describe('what is hidden is remembered', () => {
       hook: { ...setup('').hook, source: 'none' }
     });
     expect(made.placements.some(item => item.blur)).toBe(false);
-    expect(made.hidden).toEqual([{ clipKey: 'clip-0', folder: 'Природа', blur: 60 }]);
+    expect(made.hidden).toEqual([
+      { clipKey: 'clip-0', folder: 'Природа', blur: 60 },
+      { clipKey: 'old', folder: '', blur: 70 }
+    ]);
     expect([made.hook, made.hiddenHook]).toEqual([null, 70]);
     // The next montage lays the clip and a hook again.
     const [next] = composedDocs({

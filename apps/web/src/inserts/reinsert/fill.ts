@@ -13,7 +13,7 @@ import {
   type InsertsAnswer,
   type InsertWord
 } from '@video-compressor/shared';
-import { insertClipOf } from '../../studio/montage/document';
+import { insertClipOf, laidIn } from '../../studio/montage/document';
 import type { ClipFacts, MontageDoc } from '../../studio/montage/types';
 import type { InsertsSetup } from '../job';
 import { insertsOf } from '../plan';
@@ -64,5 +64,5 @@ export function filledDocs(source: FillSource, base: readonly MontageDoc[]): Mon
     },
     Array.from({ length: count }, () => ({ hook: null }))
   );
-  return inserts.map((placements, index) => ({ ...(base[index] ?? base[0]), placements }));
+  return inserts.map((placements, index) => laidIn((base[index] ?? base[0])!, placements));
 }

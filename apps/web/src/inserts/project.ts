@@ -546,7 +546,8 @@ function steadyBlurs(entry: MontageDoc): MontageDoc {
   const placements = entry.placements.map(steady);
   const hook = entry.hook && steady(entry.hook);
   const same = hook === entry.hook && placements.every((item, at) => item === entry.placements[at]);
-  const next = same ? entry : { ...entry, placements, hook };
+  const next = same ? { ...entry } : { ...entry, placements, hook };
+  if (entry.hiddenHook !== undefined) next.hiddenHook = steady({ blur: entry.hiddenHook }).blur;
   if (!entry.hidden) return next;
   const hidden = Array.isArray(entry.hidden)
     ? entry.hidden.filter(item => isObj(item) && isStr(item.clipKey) && isStr(item.folder))

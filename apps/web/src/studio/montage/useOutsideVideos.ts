@@ -12,7 +12,7 @@ import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../team/errors';
 import { studioAttempt } from '../diagnostics';
 import { browserVideoFacts } from '../media/browserFacts';
-import { createLocalVideos, isLocalKey } from '../media/localVideos';
+import { createLocalVideos, isLocalKey, sameFile } from '../media/localVideos';
 import { filesOf, withClipKey, withClipReturned } from './document';
 import type { ClipFacts, MontageDoc, SpaceMedia } from './types';
 import type { MontageHandle } from './useMontage';
@@ -92,6 +92,8 @@ export function useOutsideVideos({
     };
   }, [locals]);
   const taken = useRef(new Map<string, File>());
+  /** The keys of the files let go of, for when one is taken again. */
+  const former = useRef(new Map<File, string>());
   /** The documents a file was put into, as they stood before it, the latest last. */
   const before = useRef(new Map<string, readonly Stood[]>());
   /** What puts a file back where it was, everywhere it was, when it is sent once more. */
@@ -115,6 +117,30 @@ export function useOutsideVideos({
     [rewrite]
   );
 
+  /** A file under a new key; what is remembered of it under the one it had goes on under this. */
+  const take = useCallback(
+    (file: File, facts: Parameters<typeof locals.add>[1]) => {
+      const clip = locals.add(file, facts);
+      taken.current.set(clip.key, file);
+      for (const [other, key] of former.current)
+        if (sameFile(other, file)) {
+          former.current.delete(other);
+          change(doc => withClipKey(doc, key, clip.key));
+        }
+      return clip;
+    },
+    [change, locals]
+  );
+  const letGo = useCallback(
+    (key: string) => {
+      const file = taken.current.get(key);
+      if (file) former.current.set(file, key);
+      taken.current.delete(key);
+      locals.drop(key);
+    },
+    [locals]
+  );
+
   const read = useCallback(
     async (files: readonly File[], ready?: () => Promise<void>) => {
       const { t: say, push: tell } = said.current;
@@ -135,15 +161,13 @@ export function useOutsideVideos({
           // Taken by another drop while it was being read.
           const twice = locals.find(file);
           if (twice) return twice;
-          const clip = locals.add(file, {
+          return take(file, {
             name: file.name,
             folder: SPACE_TASK_DROP_FOLDER_NAME,
             durationMs: Math.round(seen.durationMs),
             width: seen.width,
             height: seen.height
           });
-          taken.current.set(clip.key, file);
-          return clip;
         })
       );
       await ready?.();
@@ -153,12 +177,10 @@ export function useOutsideVideos({
         const file = videos[index]!;
         const now = locals.find(file);
         if (now) return [now];
-        const anew = locals.add(file, clip);
-        taken.current.set(anew.key, file);
-        return [anew];
+        return [take(file, clip)];
       });
     },
-    [locals]
+    [locals, take]
   );
 
   const failure = useCallback((name: string, cause: unknown, again: () => void) => {
@@ -225,8 +247,7 @@ export function useOutsideVideos({
           );
           setClips(now => now.filter(item => item.key !== clip.key));
           if (alive.current) failure(clip.name, cause, () => runs.forEach(run => run(file)));
-          locals.drop(clip.key);
-          taken.current.delete(clip.key);
+          letGo(clip.key);
           return null;
         }
       });
@@ -234,7 +255,7 @@ export function useOutsideVideos({
       sent.current.set(clip.key, work);
       return work;
     },
-    [change, failure, flow, locals, space, teamId]
+    [change, failure, flow, letGo, locals, space, teamId]
   );
 
   const keep = useCallback<OutsideVideos['keep']>(
@@ -253,10 +274,9 @@ export function useOutsideVideos({
   const forget = useCallback<OutsideVideos['forget']>(
     clip => {
       if (!isLocalKey(clip.key) || sent.current.has(clip.key)) return;
-      locals.drop(clip.key);
-      taken.current.delete(clip.key);
+      letGo(clip.key);
     },
-    [locals]
+    [letGo]
   );
 
   const bring = useCallback<OutsideVideos['bring']>(
