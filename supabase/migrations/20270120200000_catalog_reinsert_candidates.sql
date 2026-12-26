@@ -27,7 +27,7 @@
 -- neighbours' tables do). Reverse steps in ROLLBACK.md.
 
 -- 1. Candidates ---------------------------------------------------------------------------------
-set local lock_timeout = '2s';
+set local lock_timeout = '400ms';
 
 create table private.catalog_reinsert_candidates (
   id uuid primary key default gen_random_uuid(),

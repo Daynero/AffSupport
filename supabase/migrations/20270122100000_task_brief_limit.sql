@@ -7,7 +7,7 @@
 -- (both bodies are the ones production runs, read back with pg_get_functiondef).
 --
 
-set local lock_timeout = '2s';
+set local lock_timeout = '1950ms';
 
 alter table public.team_tasks
   drop constraint team_tasks_note_check,

@@ -23,7 +23,7 @@
 -- The order of the locks: teams, the material, the upload, the object, and the stream row last. A request that
 -- leaves an upload open takes the row of its computer at the very end and no lock after it.
 
-set local lock_timeout = '2s';
+set local lock_timeout = '1900ms';
 alter table public.space_uploads drop constraint space_uploads_ingress_check;
 alter table public.space_uploads add constraint space_uploads_ingress_check
   check (ingress in ('explorer', 'agent_output', 'inbox', 'mobile', 'share_target', 'folder'));

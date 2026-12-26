@@ -16,6 +16,8 @@
 --    made the same catalog a second time. They are canceled with the rest.
 --
 -- Bodies are patched by anchor on what is live, not rewritten. Rollback: ROLLBACK.md.
+set local lock_timeout = '1950ms';
+
 create table if not exists private.space_openings (
   team_id uuid primary key references public.teams(id) on delete cascade,
   opened_at timestamptz not null default clock_timestamp()

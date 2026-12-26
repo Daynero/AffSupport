@@ -4,6 +4,8 @@
 -- importance of a release is set without a web deploy and without touching the
 -- signed release manifest. Additive only. Two columns, no jsonb.
 
+set local lock_timeout = '1950ms';
+
 create table if not exists public.app_update_settings (
   id boolean primary key default true check (id),
   -- Apps older than this are reminded every day; null: nobody by version.

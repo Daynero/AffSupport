@@ -11,6 +11,8 @@
 -- ---------------------------------------------------------------------------------------------
 -- Settings
 
+set local lock_timeout = '150ms';
+
 create table private.billing_providers (
   code text primary key,
   -- How the person pays. Card and crypto stand side by side (owner, 2026-12-23).

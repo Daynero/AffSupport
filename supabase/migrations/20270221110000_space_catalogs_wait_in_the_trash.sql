@@ -23,7 +23,7 @@
 -- Drive spaces see no change: every step looks only at rows without a connection.
 -- Additive; reverse steps in ROLLBACK.md.
 
-set lock_timeout = '2s';
+set lock_timeout = '1900ms';
 
 -- 1. A trashed catalog keeps what its address is made of ------------------------------------------
 

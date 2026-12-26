@@ -14,6 +14,8 @@
 --   when they open the atlas with a tariff.
 -- * The size and the switch are private.ai_settings.knowledge_reward_cells / _enabled.
 
+set local lock_timeout = '950ms';
+
 alter table private.ai_settings
   add column if not exists knowledge_reward_enabled boolean not null default true,
   add column if not exists knowledge_reward_cells integer not null default 20

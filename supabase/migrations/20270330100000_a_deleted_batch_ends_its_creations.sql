@@ -19,6 +19,8 @@
 -- 5) The creations already left behind by deleted batches are ended once, here, by the same sweep.
 
 -- A sheet or a feed of this creation may exist: it is finished and cleaned, never just canceled.
+set local lock_timeout = '1900ms';
+
 create or replace function private.quick_creation_made(p_operation uuid, p_checkpoint jsonb)
 returns boolean
 language sql

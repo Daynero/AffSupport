@@ -7,6 +7,7 @@
 -- silently nor loses its products to a deletion made by mistake. 20270309110000 erases the rest.
 
 begin;
+set local lock_timeout = '950ms';
 
 -- ---------------------------------------------------------------------------------------------
 -- 1. The trash of spaces, and the journal of what became of each.

@@ -27,6 +27,7 @@
 -- server or a page from before it goes on as it was. Reverse steps in ROLLBACK.md.
 
 begin;
+set local lock_timeout = '600ms';
 
 alter table private.catalog_reinsert_candidates
   add column if not exists undo_of uuid references private.catalog_reinsert_candidates(id) on delete cascade;

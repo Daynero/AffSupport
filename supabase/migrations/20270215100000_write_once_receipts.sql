@@ -6,6 +6,7 @@
 --
 -- The two functions the pages in use call today stay as they are: these stand beside them.
 begin;
+set local lock_timeout = '950ms';
 
 -- Not named `team_*` and with no jsonb: it holds no reference to a material, so it is not part of
 -- the attachment-cleanup inventory (`private.task_cleanup_reference_tables`).

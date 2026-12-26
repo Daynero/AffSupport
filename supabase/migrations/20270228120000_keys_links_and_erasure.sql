@@ -13,6 +13,7 @@
 -- page open since before this keeps working: an editor's is as it was, others lose the code button
 -- until they reload. Reverse steps are in ROLLBACK.md.
 begin;
+set local lock_timeout = '1900ms';
 
 -- 1. The key stays here, the code goes out ---------------------------------------------------
 

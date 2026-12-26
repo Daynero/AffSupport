@@ -7,6 +7,8 @@
 -- Additive: one table, two functions, a one-time fill from the person's own scheduled
 -- publications so that nobody who already picked a time loses it.
 
+set local lock_timeout = '1850ms';
+
 create table public.user_catalog_publication_time (
   user_id uuid primary key references auth.users(id) on delete cascade,
   remember boolean not null,

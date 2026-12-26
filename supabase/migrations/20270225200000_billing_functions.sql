@@ -20,6 +20,8 @@
 -- A. Recording a payment against a tariff: the body of `admin_record_tariff_payment`
 -- (20270201600000), now shared by the administrator and the provider.
 
+set local lock_timeout = '250ms';
+
 create function private.record_tariff_payment(
   p_tariff uuid,
   p_amount numeric,

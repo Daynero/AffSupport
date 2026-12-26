@@ -27,7 +27,7 @@
 -- Rollback: ROLLBACK.md.
 
 begin;
-set local lock_timeout = '2s';
+set local lock_timeout = '1850ms';
 -- service_list_space_catalog_creations: the unfinished creations.
 create index if not exists catalog_generation_intents_open_idx
   on private.catalog_generation_intents (next_attempt_at, id)
@@ -35,7 +35,7 @@ create index if not exists catalog_generation_intents_open_idx
 commit;
 
 begin;
-set local lock_timeout = '2s';
+set local lock_timeout = '1850ms';
 -- service_list_initial_catalog_recovery: catalogs registered in the last seven days.
 create index if not exists catalog_generation_intents_registered_recent_idx
   on private.catalog_generation_intents (created_at)
@@ -43,7 +43,7 @@ create index if not exists catalog_generation_intents_registered_recent_idx
 commit;
 
 begin;
-set local lock_timeout = '2s';
+set local lock_timeout = '1850ms';
 -- service_list_space_catalog_completions: the sets still waiting for their videos.
 create index if not exists space_catalog_variant_sets_preparing_idx
   on private.space_catalog_variant_sets (catalog_intent_id)
@@ -51,7 +51,7 @@ create index if not exists space_catalog_variant_sets_preparing_idx
 commit;
 
 begin;
-set local lock_timeout = '2s';
+set local lock_timeout = '1850ms';
 -- launch_catalog_recovery_due_before_quick_wake: sets whose cancel is not carried out yet.
 create index if not exists catalog_video_sets_cancel_requested_idx
   on private.catalog_video_sets (id)
@@ -59,7 +59,7 @@ create index if not exists catalog_video_sets_cancel_requested_idx
 commit;
 
 begin;
-set local lock_timeout = '2s';
+set local lock_timeout = '1850ms';
 -- process_output_cleanup_due: uploads that have not become a published file.
 create index if not exists process_upload_ownership_unpublished_idx
   on private.process_upload_ownership (operation_id)
@@ -67,7 +67,7 @@ create index if not exists process_upload_ownership_unpublished_idx
 commit;
 
 begin;
-set local lock_timeout = '2s';
+set local lock_timeout = '1850ms';
 
 -- A body somebody changed since is not overwritten: the file stops instead.
 do $guard$

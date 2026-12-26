@@ -6,7 +6,7 @@
 --    gets the same plan back for free, and a key whose money came back can never run again
 --    (a debit replayed under a refunded key would otherwise be a free call).
 
-set local lock_timeout = '2s';
+set local lock_timeout = '950ms';
 
 alter table private.ai_credit_ledger drop constraint ai_credit_ledger_feature_check;
 alter table private.ai_credit_ledger add constraint ai_credit_ledger_feature_check

@@ -20,6 +20,7 @@
 -- Additive; space_share_link_get_or_create and service_space_share_resolve are not touched.
 -- Reverse steps are in ROLLBACK.md.
 begin;
+set local lock_timeout = '950ms';
 
 alter table public.space_share_links
   add column if not exists revoked_by uuid,

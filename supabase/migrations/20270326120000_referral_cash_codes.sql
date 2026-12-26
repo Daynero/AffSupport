@@ -7,7 +7,7 @@
 -- * One cabinet, two states (decision 19): a partner's one has their codes too.
 
 -- It changes tables people pay through: rather fail and be run again than hold everyone up behind one lock.
-set lock_timeout = '2s';
+set lock_timeout = '600ms';
 
 alter table public.referral_settings
   add column student_months smallint not null default 2,

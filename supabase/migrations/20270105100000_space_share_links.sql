@@ -5,7 +5,7 @@
 -- the material is trashed/deleted, or the space stops being an active R2 space.
 -- The table is reachable only through the two functions below.
 
-set local lock_timeout = '2s';
+set local lock_timeout = '950ms';
 
 create table public.space_share_links (
   id uuid primary key default gen_random_uuid(),

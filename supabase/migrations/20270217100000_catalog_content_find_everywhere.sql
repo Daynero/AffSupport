@@ -16,6 +16,8 @@
 --
 -- Bodies are edited in place, on lines that each occur once; a moved body refuses the migration.
 
+set local lock_timeout = '1900ms';
+
 create function pg_temp.swap_line(p_function regprocedure, p_old text, p_new text)
 returns void language plpgsql as $swap$
 declare d text := pg_catalog.pg_get_functiondef(p_function);

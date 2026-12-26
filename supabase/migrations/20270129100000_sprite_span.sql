@@ -15,7 +15,7 @@
 -- `create or replace` cannot do: it is dropped and made again with the same grants.
 -- Reverse step in ROLLBACK.md.
 
-set local lock_timeout = '2s';
+set local lock_timeout = '900ms';
 
 alter table public.space_objects
   add column sprite_span_ms bigint check (sprite_span_ms is null or sprite_span_ms between 0 and 604800000);

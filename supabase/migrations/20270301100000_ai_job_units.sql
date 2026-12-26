@@ -13,6 +13,8 @@
 --
 -- Additive: two empty columns, one check, one index, one function. Reverse step in ROLLBACK.md.
 
+set local lock_timeout = '950ms';
+
 alter table private.ai_jobs add column subject text;
 alter table private.ai_jobs add column units integer;
 alter table private.ai_jobs add constraint ai_jobs_units_check check (

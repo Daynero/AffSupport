@@ -10,6 +10,8 @@
 -- storage_gb_per_seat x (base_seats + extra_seats) x 1e9. Without a tariff 25 GB as before, an
 -- administrator's override first, a Drive space unchanged.
 
+set local lock_timeout = '1950ms';
+
 alter table private.ai_settings
   add column if not exists no_plan_daily_grant integer not null default 5
     check (no_plan_daily_grant between 0 and 100000),

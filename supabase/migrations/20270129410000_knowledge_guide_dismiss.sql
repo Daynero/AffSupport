@@ -8,6 +8,7 @@
 -- create or replace keeps the existing grants; they are repeated below anyway.
 
 begin;
+set local lock_timeout = '1950ms';
 
 alter table public.knowledge_guide_progress add column dismissed_at timestamptz;
 

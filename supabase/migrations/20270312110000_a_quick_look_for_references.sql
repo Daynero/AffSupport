@@ -21,7 +21,7 @@
 -- The indexes are built under a lock that stops writes to their tables. On a large database make the
 -- function and then the indexes beforehand, `concurrently` and under the same names: they are skipped here.
 
-set local lock_timeout = '2s';
+set local lock_timeout = '350ms';
 
 create or replace function private.uuids_in(p_value jsonb) returns uuid[]
 language sql immutable strict parallel safe cost 10000 set search_path = '' as $$

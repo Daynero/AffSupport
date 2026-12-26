@@ -10,7 +10,7 @@
 -- takes a request has to know about messages. The edge function `referral-notices` sends them.
 
 -- It changes tables people pay through: rather fail and be run again than hold everyone up behind one lock.
-set lock_timeout = '2s';
+set lock_timeout = '450ms';
 
 create table private.referral_notices (
   id uuid primary key default gen_random_uuid(),

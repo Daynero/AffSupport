@@ -10,7 +10,7 @@
 -- puts them into the trash. The order of the locks is the one of 20270320130000: teams, the materials by id,
 -- and the stream row last.
 
-set local lock_timeout = '2s';
+set local lock_timeout = '600ms';
 
 -- 1. What is remembered ------------------------------------------------------------------------
 
