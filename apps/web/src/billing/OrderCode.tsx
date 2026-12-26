@@ -65,9 +65,10 @@ export interface OrderCodeHandle {
 const activationWords = (why: string): TranslationKey =>
   why === 'PROMO_RATE_LIMITED'
     ? refusalKey(why)
-    : PROMO_FAILURE_COPY[
-        why in PROMO_FAILURE_COPY && why !== 'CODE_AT_PAYMENT' ? (why as PromoErrorCode) : 'FAILED'
-      ];
+    : // A friend's code, refused by the order already: the program is off, and nothing takes it.
+      why === 'CODE_AT_PAYMENT'
+      ? 'codeNotApplicable'
+      : PROMO_FAILURE_COPY[why in PROMO_FAILURE_COPY ? (why as PromoErrorCode) : 'FAILED'];
 
 /** What the sign-in left: its refusal with the code in the field, else the code of a link. */
 function startingField(): { value: string; failure: TranslationKey | null } {
