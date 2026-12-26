@@ -302,12 +302,15 @@ describe('montage player', () => {
     const amount = () => Number(layer.style.getPropertyValue('--montage-blur'));
     expect(layer.style.visibility).toBe('hidden');
     expect(layer.dataset).toMatchObject({ blur: 'true' });
+    // The filter itself waits for the clip to be seen.
+    expect(layer.dataset.shown).toBeUndefined();
     expect(layer.dataset.glide).toBeUndefined();
     const half = amount();
     expect(half).toBeGreaterThan(1);
 
     player.seek(5000);
     expect(layer.style.visibility).toBe('visible');
+    expect(layer.dataset.shown).toBe('true');
     expect(layer.dataset.glide).toBeUndefined();
     player.load(sourceOf(blurred(100)));
     expect(layer.dataset.glide).toBe('true');

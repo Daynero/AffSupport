@@ -20,7 +20,7 @@ export const INSERT_BLUR_DEFAULT = 50;
 /** The deviation at 100 %, as a share of the short side of the clip's box. */
 const REACH = 0.25;
 /** The eye reads blur by ratios: every step of the slider makes it stronger by about as much. */
-const CURVE = 3.6;
+const CURVE = 2.8;
 
 /** A blur as a document holds it: a whole percent from 1 to 100; undefined is none. */
 export function insertBlur(value: unknown): number | undefined {
@@ -31,7 +31,7 @@ export function insertBlur(value: unknown): number | undefined {
 
 /**
  * The Gaussian's standard deviation as a share of the short side of the clip's box:
- * 25 % about a hundredth, 50 % about 1/28, 75 % about a tenth, 100 % a quarter.
+ * 25 % about 1/60, 50 % about 1/20, 75 % about 1/9, 100 % a quarter.
  */
 export function insertBlurShare(percent: number | undefined): number {
   const part = (insertBlur(percent) ?? 0) / INSERT_BLUR_MAX;

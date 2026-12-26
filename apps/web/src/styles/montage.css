@@ -364,12 +364,9 @@
   min-width: 0;
 }
 
-.montage-row-blur .ui-input-number {
-  width: var(--montage-blur-width);
-}
-
 .montage-row-wide {
   min-width: 0;
+  padding-block-start: var(--space-1);
 }
 
 /* The library's field is wider than the column; narrowed, minus, number and plus fit it. */
@@ -638,9 +635,11 @@
 }
 
 /* The blur is measured by the picture's short side, so it hides as much on a phone's screen as in
-   the file; the second filter gives the edges back what the first took (player.ts). */
-.montage-layer[data-blur] {
+   the file; the second filter gives the edges back what the first took (player.ts). It is only on
+   the clip that is seen: of a hidden one, a browser without a graphics card makes a black square. */
+.montage-layer[data-blur][data-shown] {
   filter: blur(calc(var(--montage-blur) * 1cqmin)) var(--montage-edges);
+  clip-path: inset(-0.5px);
 }
 
 .montage-layer[data-glide] {

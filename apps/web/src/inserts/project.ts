@@ -118,9 +118,10 @@ export const RESULTS_LIMIT = 50;
 
 /**
  * What the montage is paid for: the video, the folders that are on with their descriptions, the
- * wish without its words of blur, which are carried out for nothing. The rhythm, the motion, the hook, the music, «do not repeat» and where to save are not
- * in it: changing them never asks for a new montage. Nor is the number of variations: fewer are
- * fewer of the ones there are, and more are paid for by themselves.
+ * wish without its words of blur, which are carried out for nothing. The rhythm, the motion, the
+ * hook, the music, «do not repeat» and where to save are not in it: changing them never asks for
+ * a new montage. Nor is the number of variations: fewer are fewer of the ones there are, and more
+ * are paid for by themselves.
  */
 export function composeKey(setup: InsertsSetup): string {
   const folders = activeGroups(setup.folders)

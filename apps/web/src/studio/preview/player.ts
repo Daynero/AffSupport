@@ -114,8 +114,10 @@ const SAME_PLACE_MS = 120;
 
 /**
  * The second half of a clip's blur. The browser fades a blurred picture out at its edges, for
- * beyond them there is nothing; this divides it by what is left there, so the edges are whole,
- * and cuts what came out of the box. The export does the same (`blurFilter` of the agent).
+ * beyond them there is nothing; this divides it by what is left there, so the edges are whole.
+ * It goes a hair beyond the box, and the style cuts it there: cut at the box itself, a box that
+ * ends inside a pixel would leave that pixel to the video under it. The export does the same
+ * (`blurFilter` of the agent).
  */
 function makeEdges(id: string): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg';
@@ -123,10 +125,10 @@ function makeEdges(id: string): SVGSVGElement {
   svg.setAttribute('class', 'montage-layer-edges');
   svg.setAttribute('aria-hidden', 'true');
   const filter = document.createElementNS(NS, 'filter');
-  const whole = { x: '0', y: '0', width: '1', height: '1' };
+  const region = { x: '-0.01', y: '-0.01', width: '1.02', height: '1.02' };
   for (const [name, value] of Object.entries({
     id,
-    ...whole,
+    ...region,
     'color-interpolation-filters': 'sRGB'
   }))
     filter.setAttribute(name, value);
@@ -611,6 +613,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       if (!item || !current) {
         write(layer, 'wrap', 'hidden', () => {
           layer.wrap.style.visibility = 'hidden';
+          delete layer.wrap.dataset.shown;
         });
         if (layer.shown || (item && !video.paused)) {
           // It was on screen (or running) and is not any more: back to its first frame.
@@ -646,6 +649,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       }
       write(layer, 'wrap', 'visible', () => {
         layer.wrap.style.visibility = 'visible';
+        layer.wrap.dataset.shown = 'true';
       });
       write(layer, 'scale', scale.toFixed(4), () => {
         layer.inside.style.transform = scale === 1 ? '' : `scale(${scale})`;
