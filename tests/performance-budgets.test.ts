@@ -410,13 +410,15 @@ const FEATURE_BETA_2512_2_LAZY_ALLOWANCE = 11_150;
 // 640 B for a build's own spread (about 400 B), and no more than 7 000 B: the spread is left 621 B.
 const FEATURE_BETA_2512_3_LAZY_ALLOWANCE = 7_000;
 // The fourth batch of 2026-12-25 (integration/beta-2512-4): videos dropped from the computer onto the
-// Studio, pictures and videos replaced in the landing editor, the local app in the language of Soty, and
-// the fixes that followed the third batch. Measured in CI on the merged tree b10a8b4cd (two builds, the
-// same figure), gzip: the total is over by 8 366 B, 053 by 8 355 B, growth by 6 681 B, shared by 6 527 B.
-// It is lazy code: the first screen had grown by 736 B, three blocks of the Studio's styles went to the
-// Studio's own sheets, and it weighs 5 B less than before the batch. The brief allows the measure and
-// 640 B for a build's own spread: the spread is left 634 B.
-const FEATURE_BETA_2512_4_LAZY_ALLOWANCE = 9_000;
+// Studio, pictures and videos replaced in the landing editor, the local app in the language of Soty, the
+// ninth package of the space's folder, media laid out by hand in the landing editor, and the fixes that
+// followed the third batch. Measured in CI on the merged tree da7f17dd4 (two builds, the same figure),
+// gzip, before any allowance: the total is over by 9 090 B, 053 by 9 049 B. Five branches took 8 366 B
+// of the total (b10a8b4cd). The landing editor itself is not in the weighed build
+// (VITE_LANDING_EDITOR): of its media only the words weigh here. It is lazy code: the first screen had
+// grown by 736 B, three blocks of the Studio's styles went to the Studio's own sheets, and it is within
+// 30 B of what it was. t10k allowed the measure and 610 B for a build's own spread (about 400 B).
+const FEATURE_BETA_2512_4_LAZY_ALLOWANCE = 9_700;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
