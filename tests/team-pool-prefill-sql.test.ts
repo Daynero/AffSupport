@@ -128,9 +128,10 @@ it('ends in the same rows with it and without it, whatever happened in between',
   await p.trash(t, files.shared);
   await p.empty(t, files.shared);
   // Erased for good, a copy that went, one whose catalog is another's now, and one without a catalog.
-  await db.root(`update public.space_objects set state = 'purged' where id = $1`, [
-    await objectOf(files.erased)
-  ]);
+  await db.root(
+    `update public.space_objects set state = 'purged', purged_at = now() where id = $1`,
+    [await objectOf(files.erased)]
+  );
   await db.root(`update private.catalog_video_r2_copies set state = 'deleted' where id = $1`, [
     copies[0]
   ]);
