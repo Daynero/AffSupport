@@ -9,9 +9,13 @@
 -- * One statement turns the three back on, or off again:
 --     select private.set_bonus_programs(true);
 --   What was watched meanwhile is paid at the next opening of the atlas. A payment that came while
---   accruals were off brings no share later.
+--   accruals were off brings no share later, and the welcome, which is for the first payment only,
+--   does not come later either. Money out by USDT needs `cash_open` as well, which this leaves alone.
 -- * `accruals_enabled` also covers the welcome of the person who was brought: until now they got
 --   their cells while the one who brought them got nothing.
+-- * A friend's code is not taken while the programme is off: the payment screen would promise cells
+--   that nobody gives. Nor is a request to spend what was earned: it is a payout too. What is on the
+--   bonus account still pays a tariff at the checkout.
 -- * `billing_open()` says whether the friend programme is on, so the web does not offer it on the
 --   day payments open and the programme does not.
 begin;
@@ -72,6 +76,75 @@ begin
     return private.ai_grant_bonus_cells(p_user, settings.partner_cells, 'partner', null, 'partner') is not null;
   end if;
   return false;
+end;
+$$;
+
+-- As 20270326120000, and nothing is taken while accruals are off.
+create or replace function private.referral_code_refused(p_user uuid, p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  refusal text;
+begin
+  if not private.referral_cash_open()
+     or not coalesce((select s.accruals_enabled from public.referral_settings as s where s.id), false) then
+    return jsonb_build_object('ok', false, 'code', 'REFERRAL_OFF');
+  end if;
+  if (select count(*) from public.promo_attempts as a
+      where a.user_id = p_user and a.created_at > now() - interval '1 hour') >= 5 then
+    return jsonb_build_object('ok', false, 'code', 'PROMO_RATE_LIMITED');
+  end if;
+  refusal := private.referral_code_refusal(p_user, p_code);
+  if refusal = 'PROMO_NOT_FOUND' then
+    if exists (select 1 from public.promo_codes as c where private.code_look(c.code) = private.code_look(p_code)) then
+      -- A code with a plan in it is not a wrong one: `redeem_promo_code` takes it, and counts it.
+      return jsonb_build_object('ok', false, 'code', 'CODE_IS_PLAN');
+    end if;
+    return private.promo_reject(p_user, refusal);
+  end if;
+  return case when refusal is not null then jsonb_build_object('ok', false, 'code', refusal) end;
+end;
+$$;
+
+-- As 20270202200000, and refused while payouts are off.
+create or replace function public.request_referral_spend(p_amount numeric, p_purpose text, p_note text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+  note text := nullif(btrim(coalesce(p_note, '')), '');
+  created public.referral_requests%rowtype;
+begin
+  if uid is null or not private.team_profile_active(uid) then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  if p_amount is null or p_amount < 1 or p_amount > 100000 or p_amount <> round(p_amount, 2)
+     or p_purpose is null or p_purpose not in ('plan', 'cells', 'storage')
+     or (note is not null and char_length(note) > 200) then
+    raise exception 'REFERRAL_AMOUNT_INVALID' using errcode = 'P0001';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('referral_payer:' || uid::text, 717));
+  if not coalesce((select s.payouts_enabled from public.referral_settings as s where s.id), false) then
+    raise exception 'PAYOUT_DISABLED' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.referral_requests as r
+             where r.user_id = uid and r.kind = 'soty' and r.status = 'requested') then
+    raise exception 'REFERRAL_REQUEST_OPEN' using errcode = 'P0001';
+  end if;
+  if p_amount > private.referral_available(uid) then
+    raise exception 'REFERRAL_BALANCE_LOW' using errcode = 'P0001';
+  end if;
+  insert into public.referral_requests (user_id, kind, amount_usd, purpose, user_note)
+  values (uid, 'soty', p_amount, p_purpose, note)
+  returning * into created;
+  return jsonb_build_object('id', created.id, 'amountUsd', created.amount_usd,
+                            'requestedAt', created.requested_at);
 end;
 $$;
 

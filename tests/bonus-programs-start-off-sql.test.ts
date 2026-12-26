@@ -122,6 +122,34 @@ describe('the bonus programmes', () => {
     }
   });
 
+  it('a friend’s code is not taken and a spend is refused while they are off', async () => {
+    const buyer = await person();
+    const code = (
+      await harness.asUser<{ c: string }>(earlier.referrer, 'select public.my_referral_code() as c')
+    )[0]!.c;
+    const check = async () =>
+      (
+        await harness.asUser<{ r: { ok: boolean; code: string } }>(
+          buyer,
+          'select public.referral_code_check($1) as r',
+          [code]
+        )
+      )[0]!.r;
+    const spend = () =>
+      harness.asUser(earlier.referrer, "select public.request_referral_spend(90000, 'plan', null)");
+    await harness.root('update public.referral_settings set cash_open = true');
+    try {
+      expect(await check()).toEqual({ ok: false, code: 'REFERRAL_OFF' });
+      await expect(spend()).rejects.toThrow('PAYOUT_DISABLED');
+      await programs(true);
+      expect(await check()).toMatchObject({ ok: true, code });
+      await expect(spend()).rejects.toThrow('REFERRAL_BALANCE_LOW');
+    } finally {
+      await programs(false);
+      await harness.root('update public.referral_settings set cash_open = false');
+    }
+  });
+
   it('a watched video promises nothing while they are off and is paid once on', async () => {
     const viewer = earlier.user;
     const clip = await value<number>(

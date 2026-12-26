@@ -8,7 +8,7 @@ import {
 
 /**
  * Whether paying is open (099), from the one switch on the server — `billing_open()`. The payment
- * screens, their entries, the bonus account and «Приведи друга» all read this and nothing else.
+ * screens, their entries and «Приведи друга» all read this and nothing else.
  *
  * Asked once for a page load, and only by a page that has something to show. The last answer is
  * kept, so an entry is on its place in the first frame; a failed request changes nothing.
@@ -16,7 +16,7 @@ import {
 const KEY = 'soty.billing-open.v1';
 
 let catalog: BillingCatalog | null = null;
-/** «Приведи друга» is on with it; a server from before 20270405100000 does not say, and it was. */
+/** «Приведи друга» is on with it. A server that does not say so gives nothing for a friend. */
 let referral = false;
 let read = false;
 let asked = false;
@@ -37,7 +37,7 @@ function settle(): void {
 
 function keep(reply: unknown): void {
   catalog = parseBillingOpen(reply);
-  referral = catalog !== null && (reply as { referral?: unknown }).referral !== false;
+  referral = catalog !== null && (reply as { referral?: unknown }).referral === true;
 }
 
 function current(): BillingCatalog | null {
@@ -119,11 +119,11 @@ export function planFromUsd(list: BillingCatalog | null, code: string): number |
 
 export const useBillingOpen = (): boolean => useBillingCatalog() !== null;
 
-/** Whether «closed» can be believed: before the first answer it only means «not known yet». */
+/** Whether «closed» can be believed: before the first answer it is only what was kept last time. */
 export const useBillingSettled = (): boolean =>
   useSyncExternalStore(
     listen,
-    () => settled || current() !== null,
+    () => settled,
     () => false
   );
 

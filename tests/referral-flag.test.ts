@@ -17,7 +17,7 @@ it('offers «Приведи друга» only while paying is open and the progr
   expect(seen({ ...open, referral: true })).toEqual([true, true]);
   // The switch alone turns while the price list stays the same.
   expect(seen({ ...open, referral: false })).toEqual([true, false]);
-  // A server from before the switch.
-  expect(seen(open)).toEqual([true, true]);
+  // A server without the switch.
+  expect(seen(open)).toEqual([true, false]);
   expect(seen(null)).toEqual([false, false]);
 });

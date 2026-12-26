@@ -2,13 +2,16 @@
 
 ## 20270405100000 — the friend programme and the cells for a watched video start off
 
-To switch them on, nothing is rolled back: `select private.set_bonus_programs(true);` (the beta does this),
-and `false` switches them off again. The web reads the friend programme from `billing_open()`, the atlas
-reads the reward from its own answer; both follow at the next opening of the page.
+To switch them on, nothing is rolled back: `select private.set_bonus_programs(true);`, by hand, on
+the beta too, and `false` switches them off again. USDT payouts need `cash_open` as well. The web reads the
+friend programme from `billing_open()`, the atlas reads the reward from its own answer; both follow at the
+next opening of the page.
 
 `supabase/rollback/20270405_bonus_programs_start_off.sql` with `psql -v ON_ERROR_STOP=1` puts the older
-`private.referral_give_welcome` and `public.billing_open` and the older column defaults back. It leaves the
-three switches as they stand. It goes before the rollbacks of 20270326 and 20270225.
+`private.referral_give_welcome`, `private.referral_code_refused`, `public.request_referral_spend` and
+`public.billing_open` and the older column defaults back. It leaves the three switches as they stand, and the
+web, no longer told that the programme is on, does not offer it. It goes before the rollbacks of 20270326
+and 20270225.
 
 ## 20270404100000 — one sum for the months of a deal
 

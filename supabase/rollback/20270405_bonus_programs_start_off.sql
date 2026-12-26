@@ -33,6 +33,69 @@ begin
 end;
 $$;
 
+create or replace function private.referral_code_refused(p_user uuid, p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  refusal text;
+begin
+  if not private.referral_cash_open() then
+    return jsonb_build_object('ok', false, 'code', 'REFERRAL_OFF');
+  end if;
+  if (select count(*) from public.promo_attempts as a
+      where a.user_id = p_user and a.created_at > now() - interval '1 hour') >= 5 then
+    return jsonb_build_object('ok', false, 'code', 'PROMO_RATE_LIMITED');
+  end if;
+  refusal := private.referral_code_refusal(p_user, p_code);
+  if refusal = 'PROMO_NOT_FOUND' then
+    if exists (select 1 from public.promo_codes as c where private.code_look(c.code) = private.code_look(p_code)) then
+      -- A code with a plan in it is not a wrong one: `redeem_promo_code` takes it, and counts it.
+      return jsonb_build_object('ok', false, 'code', 'CODE_IS_PLAN');
+    end if;
+    return private.promo_reject(p_user, refusal);
+  end if;
+  return case when refusal is not null then jsonb_build_object('ok', false, 'code', refusal) end;
+end;
+$$;
+
+create or replace function public.request_referral_spend(p_amount numeric, p_purpose text, p_note text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+  note text := nullif(btrim(coalesce(p_note, '')), '');
+  created public.referral_requests%rowtype;
+begin
+  if uid is null or not private.team_profile_active(uid) then
+    raise exception 'PERMISSION_DENIED' using errcode = '42501';
+  end if;
+  if p_amount is null or p_amount < 1 or p_amount > 100000 or p_amount <> round(p_amount, 2)
+     or p_purpose is null or p_purpose not in ('plan', 'cells', 'storage')
+     or (note is not null and char_length(note) > 200) then
+    raise exception 'REFERRAL_AMOUNT_INVALID' using errcode = 'P0001';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('referral_payer:' || uid::text, 717));
+  if exists (select 1 from public.referral_requests as r
+             where r.user_id = uid and r.kind = 'soty' and r.status = 'requested') then
+    raise exception 'REFERRAL_REQUEST_OPEN' using errcode = 'P0001';
+  end if;
+  if p_amount > private.referral_available(uid) then
+    raise exception 'REFERRAL_BALANCE_LOW' using errcode = 'P0001';
+  end if;
+  insert into public.referral_requests (user_id, kind, amount_usd, purpose, user_note)
+  values (uid, 'soty', p_amount, p_purpose, note)
+  returning * into created;
+  return jsonb_build_object('id', created.id, 'amountUsd', created.amount_usd,
+                            'requestedAt', created.requested_at);
+end;
+$$;
+
 create or replace function public.billing_open()
 returns jsonb
 language sql
