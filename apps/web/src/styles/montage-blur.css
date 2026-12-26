@@ -17,6 +17,17 @@
   min-width: 0;
 }
 
+/* In the narrow column the field gives way: as wide as ever, it lay under the switch and the
+   per cent. Its padding too, so that "25–100" of a mixed choice still fits. */
+.montage-row-blur :is(.ui-input-with-suffix, .ui-input-number, .ui-input-number-group) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.montage-row-blur .ui-input-number-group input {
+  padding-inline: var(--space-1);
+}
+
 .montage-row-wide {
   min-width: 0;
   padding-block-start: var(--space-1);
