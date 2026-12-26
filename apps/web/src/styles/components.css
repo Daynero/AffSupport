@@ -1308,10 +1308,20 @@
   align-items: flex-start;
   gap: var(--space-2);
 }
-.launch-sub-field > .ui-field-control > .ui-button {
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
+/* As wide as its column and one line high: a button has one height, so a second line ran over
+   the name above and the value below. What does not fit is in the hint. */
+.launch-sub-pick {
+  width: 100%;
+  min-width: 0;
+}
+.launch-sub-pick > .ui-button {
+  justify-content: flex-start;
+}
+.launch-sub-pick > .ui-button > .ui-button-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .launch-sub-preview {
   display: block;

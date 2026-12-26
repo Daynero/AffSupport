@@ -50,6 +50,7 @@ export function SubBuilder({
     [next[index], next[target]] = [next[target], next[index]];
     changed(next);
   };
+  const chosen = selected.map((v, i) => `${order[i]} ${t(labels[v])}`).join(' · ');
   return (
     <FormField
       className="launch-sub-field"
@@ -61,20 +62,22 @@ export function SubBuilder({
           : undefined
       }
     >
-      <Button
-        id={id}
-        ref={anchor}
-        variant="secondary"
-        disabled={disabled}
-        aria-label={slot.toUpperCase()}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(v => !v)}
-      >
-        {selected.length
-          ? selected.map((v, i) => `${order[i]} ${t(labels[v])}`).join(' · ')
-          : t('launchesSelect')}
-      </Button>
+      {/* The hint hangs on the box: a disabled button takes no pointer, and its words are cut too. */}
+      <div className="launch-sub-pick" title={chosen || undefined}>
+        <Button
+          id={id}
+          ref={anchor}
+          variant="secondary"
+          block
+          disabled={disabled}
+          aria-label={slot.toUpperCase()}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(v => !v)}
+        >
+          {chosen || t('launchesSelect')}
+        </Button>
+      </div>
       <Popover
         open={open && !disabled}
         anchor={anchor}

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import React, { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -8,6 +9,7 @@ import { SubBuilder } from '../apps/web/src/team/launches/SubBuilder';
 import { LaunchCard } from '../apps/web/src/team/launches/LaunchCard';
 import { LaunchChangeReview } from '../apps/web/src/team/launches/LaunchChangeReview';
 import type { LaunchSummary } from '../packages/shared/src/team/launches';
+import type { LaunchSubVariable } from '@video-compressor/shared';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -432,4 +434,40 @@ it('offers the catalog variable and explains its deferred version without a vali
       .getAllByRole('button', { name: /Catalog name/ })
       .some(button => button.getAttribute('aria-pressed') === 'true')
   ).toBe(true);
+});
+
+it('keeps the chosen SUB values on one line inside their button, with the full list in the hint', () => {
+  const sheet = document.createElement('style');
+  sheet.textContent = readFileSync('apps/web/src/styles/components.css', 'utf8');
+  document.head.append(sheet);
+  try {
+    const field = (selected: LaunchSubVariable[]) => (
+      // The Launch window lets its other buttons wrap; this one has the height of one line.
+      <div className="launch-detail">
+        <SubBuilder slot="sub3" selected={selected} onChange={vi.fn()} preview={null} />
+      </div>
+    );
+    const view = render(field(['catalogName', 'creative']));
+    const button = screen.getByRole('button', { name: 'SUB3' });
+    const label = button.querySelector('.ui-button-label')!;
+    const style = getComputedStyle(label);
+    expect(style.whiteSpace).toBe('nowrap');
+    expect(style.overflow).toBe('hidden');
+    expect(style.textOverflow).toBe('ellipsis');
+    // An ellipsis is drawn by a block, never by a flex box.
+    expect(style.display).toBe('block');
+    expect(getComputedStyle(button).width).toBe('100%');
+    expect(label.textContent).toBe('① Catalog name · ② Creative');
+    // Not on the button: a disabled one takes no pointer, and a closed launch is read there.
+    const hinted = button.closest('[title]')!;
+    expect(hinted).not.toBe(button);
+    expect(hinted.getAttribute('title')).toBe('① Catalog name · ② Creative');
+    // The box is as wide as the column, or the words would widen it instead of being cut.
+    expect(getComputedStyle(hinted).width).toBe('100%');
+
+    view.rerender(field([]));
+    expect(button.closest('[title]')).toBeNull();
+  } finally {
+    sheet.remove();
+  }
 });
