@@ -426,6 +426,8 @@ export interface InsertPlacement extends InsertPool {
   volume?: number;
   /** Where the clip stands in the picture; absent, it fills the frame. */
   frame?: InsertFrame;
+  /** How blurred it is, a whole percent from 1 to 100 (see `insertBlurShare`); absent, it is not. */
+  blur?: number;
   /** The person moved it, or chose something of it: another rhythm lays the others around it. */
   byHand?: true;
 }

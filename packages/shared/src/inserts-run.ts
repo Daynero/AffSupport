@@ -24,6 +24,7 @@ import {
   type InsertFrame,
   type InsertPlacement
 } from './inserts.js';
+import { INSERT_BLUR_MAX, insertBlur } from './inserts-blur.js';
 import { AGENT_TOOL_CONTRACTS } from './release.js';
 import { parseBurnedCaptions, type BurnedCaptions } from './reinsert/types.js';
 import { parseTeamTransferGrant, type TeamTransferGrant } from './team/transport.js';
@@ -77,6 +78,7 @@ export interface InsertsRunOptions {
     offsetMs: number;
     volume?: number;
     frame?: InsertFrame;
+    blur?: number;
   } | null;
   music: { clipKey: string; offsetMs: number } | null;
   voiceVolume: number;
@@ -141,6 +143,8 @@ function placementOf(value: unknown): InsertPlacement | null {
   if (gain === null) return null;
   const frame = frameOf(row.frame);
   if (frame === false) return null;
+  const blur = blurOf(row.blur);
+  if (blur === false) return null;
   return {
     slotIndex,
     startMs,
@@ -153,7 +157,8 @@ function placementOf(value: unknown): InsertPlacement | null {
     reused: row.reused,
     zoom: row.zoom,
     ...(gain === undefined ? {} : { volume: gain }),
-    ...(frame ? { frame } : {})
+    ...(frame ? { frame } : {}),
+    ...(blur ? { blur } : {})
   };
 }
 
@@ -198,6 +203,28 @@ function frameOf(value: unknown): InsertFrame | null | false {
   )
     return false;
   return insertFrame(row);
+}
+
+/**
+ * A blur as sent: absent or 0 gives undefined, and false when it is no percent. A clip that was
+ * to be hidden is never rendered plain because its blur could not be read.
+ */
+function blurOf(value: unknown): number | undefined | false {
+  if (value === undefined) return undefined;
+  return typeof value === 'number' && value >= 0 && value <= INSERT_BLUR_MAX
+    ? insertBlur(value)
+    : false;
+}
+
+/** Whether a run, or a montage about to be one, blurs anything (see `insertBlurSupported`). */
+export function runBlurs({
+  placements,
+  hook
+}: {
+  placements: readonly { blur?: number }[];
+  hook: { blur?: number } | null;
+}): boolean {
+  return Boolean(hook?.blur) || placements.some(item => Boolean(item.blur));
 }
 
 /**
@@ -247,12 +274,15 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
     if (hookGain === null) return null;
     const hookFrame = frameOf(h.frame);
     if (hookFrame === false) return null;
+    const hookBlur = blurOf(h.blur);
+    if (hookBlur === false) return null;
     hook = {
       clipKey: h.clipKey,
       durationMs,
       offsetMs,
       ...(hookGain === undefined ? {} : { volume: hookGain }),
-      ...(hookFrame ? { frame: hookFrame } : {})
+      ...(hookFrame ? { frame: hookFrame } : {}),
+      ...(hookBlur ? { blur: hookBlur } : {})
     };
   }
   let music: InsertsRunOptions['music'] = null;

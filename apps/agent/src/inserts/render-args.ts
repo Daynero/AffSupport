@@ -24,7 +24,7 @@ import type {
   InsertFrame,
   InsertPlacement
 } from '@video-compressor/shared';
-import { insertZoomExpression } from '@video-compressor/shared';
+import { insertBlurShare, insertZoomExpression } from '@video-compressor/shared';
 import { threadArgs } from '../ffmpeg/presets.js';
 
 export interface InsertRenderInput extends InsertPlacement {
@@ -116,6 +116,8 @@ export interface InsertRenderHook {
   durationMs: number;
   /** Where the hook stands in the picture; absent, it fills the frame. */
   frame?: InsertFrame;
+  /** How blurred it is, percent (see `insertBlurShare`). */
+  blur?: number;
   /** Where in the hook clip to start; hooks usually start at 0. */
   offsetMs: number;
 }
@@ -171,6 +173,7 @@ interface Laid {
   endMs: number;
   zoom?: InsertPlacement['zoom'];
   frame?: InsertFrame;
+  blur?: number;
 }
 
 /** The first frame of the output at or after a moment: the one a picture is first seen on. */
@@ -179,6 +182,37 @@ export const frameAt = (ms: number, fps: number) => Math.ceil((ms * fps) / 1000 
 /** The size of the box a clip fills: the frame's, or the frame's scaled, and even either way. */
 function boxOf(width: number, height: number, frame?: InsertFrame): [number, number] {
   return frame ? [even(width * frame.scale), even(height * frame.scale)] : [width, height];
+}
+
+/** The deviation FFmpeg blurs with, pixels: a stronger blur is made on a smaller picture. */
+const BLUR_WORKING_SIGMA = 4;
+
+/**
+ * The blur of a clip already cut to its box (`insertBlurShare` of the box's short side), the same
+ * as the preview's. `gblur` alone repeats the edge pixels and a browser fades them out; here the
+ * clip is blurred with clear space round it and divided by what of it is left, as the preview's
+ * filter does, so the edges are whole and equal in both. In YUV with 16 bits: nothing is
+ * converted, and a wide blur has no steps.
+ */
+function blurFilter(width: number, height: number, percent: number | undefined): string[] {
+  const sigma = insertBlurShare(percent) * Math.min(width, height);
+  if (sigma <= 0) return [];
+  const factor = Math.min(1, BLUR_WORKING_SIGMA / sigma);
+  const small = factor < 1;
+  const [w, h] = small
+    ? [Math.max(2, Math.round(width * factor)), Math.max(2, Math.round(height * factor))]
+    : [width, height];
+  const [across, down] = [(sigma * w) / width, (sigma * h) / height];
+  const pad = Math.ceil(3.5 * Math.max(across, down)) + 1;
+  return [
+    ...(small ? [`scale=${w}:${h}:flags=area`] : []),
+    'format=yuva444p16le',
+    `pad=${w + 2 * pad}:${h + 2 * pad}:${pad}:${pad}:color=black@0`,
+    `gblur=sigma=${across.toFixed(4)}:sigmaV=${down.toFixed(4)}:steps=5`,
+    'unpremultiply=inplace=1',
+    `crop=${w}:${h}:${pad}:${pad}`,
+    ...(small ? [`scale=${width}:${height}:flags=bicubic`] : [])
+  ];
 }
 
 /** A clip moved to its time, its frames those of the output, and fitted to the output's size. */
@@ -196,6 +230,7 @@ function laidChain(width: number, height: number, fps: number, laid: Laid): stri
     // of the graph the output dimensions always.
     zoomFilter(zoom, boxWidth, boxHeight, endMs - startMs, startMs) ??
       `scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=increase,crop=${boxWidth}:${boxHeight}`,
+    ...blurFilter(boxWidth, boxHeight, laid.blur),
     'setsar=1',
     'format=yuv420p'
   ].join(',');
@@ -530,7 +565,8 @@ export function buildInsertsFilterGraph(
     lay(hookInput(options), 'hookv', {
       startMs: 0,
       endMs: hook.durationMs,
-      frame: hook.frame
+      frame: hook.frame,
+      blur: hook.blur
     });
 
   const audio = piece

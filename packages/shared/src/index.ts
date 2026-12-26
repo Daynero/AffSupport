@@ -5,6 +5,7 @@ export * from './release.js';
 export * from './release-runner.js';
 export * from './inserts.js';
 export * from './inserts-ask.js';
+export * from './inserts-blur.js';
 export * from './inserts-captions.js';
 export * from './inserts-plan.js';
 export * from './inserts-run.js';
