@@ -21,7 +21,9 @@ import {
   rerollInsertPlacement,
   usableWindow,
   blurredLike,
+  ownBlur,
   withBlurOf,
+  type Blurred,
   type InsertClip,
   type InsertFrame,
   type InsertPlacement,
@@ -37,6 +39,7 @@ import {
 } from './placements';
 import type {
   ClipFacts,
+  HiddenClip,
   MontageBlock,
   MontageDoc,
   MontageHook,
@@ -169,6 +172,8 @@ export interface MontageContext {
   hookGapMs: number;
   /** How an insert put in by hand moves; as its neighbour when it is not said. */
   zoom?: InsertZoom;
+  /** The blur the words of the wish ask for, for each of these inserts. */
+  wishBlur?: (placements: readonly InsertPlacement[]) => readonly (number | undefined)[];
 }
 
 export const insertClipOf = (facts: ClipFacts): InsertClip => ({
@@ -183,7 +188,27 @@ const clipOf = (context: MontageContext, key: string): InsertClip | null => {
   return facts ? insertClipOf(facts) : null;
 };
 
-/** The second and later showings of one clip are marked as repeats, in time order. */
+/** These inserts in the document, with what of the person's blur is not laid now remembered. */
+function laidIn(doc: MontageDoc, placements: readonly InsertPlacement[]): MontageDoc {
+  const was = new Set(doc.placements.map(item => item.clipKey));
+  const here = new Set(placements.map(item => item.clipKey));
+  const gone = new Map<string, HiddenClip>();
+  for (const item of [
+    ...(doc.hidden ?? []).filter(entry => !was.has(entry.clipKey)),
+    ...doc.placements
+  ]) {
+    const { clipKey, folder } = item;
+    const blur = Math.max(ownBlur(item), gone.get(clipKey)?.blur ?? 0);
+    if (blur && !here.has(clipKey)) gone.set(clipKey, { clipKey, folder, blur });
+  }
+  if (!gone.size && !doc.hidden) return { ...doc, placements };
+  return { ...doc, placements, hidden: gone.size ? [...gone.values()] : undefined };
+}
+
+/**
+ * The second and later showings of one clip are marked as repeats, in time order; one the person
+ * hid before it was taken out is hidden again.
+ */
 function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[]): MontageDoc {
   if (placements === doc.placements) return doc;
   const seen = new Set<string>();
@@ -192,12 +217,26 @@ function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[])
     repeats.set(item.slotIndex, seen.has(item.clipKey));
     seen.add(item.clipKey);
   }
+  return laidIn(
+    doc,
+    placements.map(item => {
+      const hidden = doc.hidden?.find(entry => entry.clipKey === item.clipKey);
+      const next = hidden ? blurredLike(item, item, hidden) : item;
+      return next.reused === repeats.get(item.slotIndex)
+        ? next
+        : { ...next, reused: Boolean(repeats.get(item.slotIndex)) };
+    })
+  );
+}
+
+/** An insert whose clip was just chosen, hidden also as the words of the wish ask. */
+function asWished(doc: MontageDoc, slot: number, context?: MontageContext): MontageDoc {
+  const said = context?.wishBlur?.(doc.placements);
+  if (!said) return doc;
   return {
     ...doc,
-    placements: placements.map(item =>
-      item.reused === repeats.get(item.slotIndex)
-        ? item
-        : { ...item, reused: Boolean(repeats.get(item.slotIndex)) }
+    placements: doc.placements.map((item, at) =>
+      item.slotIndex === slot ? blurredLike(item, item, { blur: said[at], blurOwn: 0 }) : item
     )
   };
 }
@@ -238,15 +277,17 @@ export function byHand(before: MontageDoc, after: MontageDoc): MontageDoc {
  */
 export function blurredAs(
   before: readonly InsertPlacement[],
-  laid: readonly InsertPlacement[]
+  laid: readonly InsertPlacement[],
+  hidden: readonly HiddenClip[] = []
 ): readonly InsertPlacement[] {
-  const whole = (items: readonly InsertPlacement[]) =>
+  const whole = (items: readonly HiddenClip[]) =>
     items.length && items.every(item => item.blur) ? items : null;
+  const known = [...before, ...hidden];
   const items = laid.map(item => {
-    const same = before.filter(entry => entry.clipKey === item.clipKey);
+    const same = known.filter(entry => entry.clipKey === item.clipKey);
     const like = same.length
       ? same
-      : (whole(before.filter(entry => entry.folder === item.folder)) ?? whole(before) ?? []);
+      : (whole(known.filter(entry => entry.folder === item.folder)) ?? whole(before) ?? []);
     return blurredLike(item, item, ...like);
   });
   return items.every((item, at) => item === laid[at]) ? laid : items;
@@ -258,9 +299,9 @@ export function blurredAs(
  * beside it, or is not laid when that is too short for an insert to be seen.
  */
 export function laidAround(doc: MontageDoc, anew: readonly InsertPlacement[]): MontageDoc {
-  const laid = blurredAs(doc.placements, anew);
+  const laid = blurredAs(doc.placements, anew, doc.hidden);
   const own = doc.placements.filter(item => item.byHand).sort((a, b) => a.startMs - b.startMs);
-  if (!own.length) return { ...doc, placements: laid };
+  if (!own.length) return laidIn(doc, laid);
   const taken = new Set(own.map(item => item.slotIndex));
   let slot = -1;
   const around = laid.flatMap(item => {
@@ -351,9 +392,14 @@ export function dragInsert(
 }
 
 /** Another clip in an insert's place, from its usable start; a shorter one ends it sooner. */
-export function replaceClip(doc: MontageDoc, slot: number, clip: InsertClip): MontageDoc {
+export function replaceClip(
+  doc: MontageDoc,
+  slot: number,
+  clip: InsertClip,
+  context?: MontageContext
+): MontageDoc {
   const window = usableWindow(clip);
-  return withPlacements(
+  const next = withPlacements(
     doc,
     doc.placements.map(item =>
       item.slotIndex !== slot
@@ -369,6 +415,7 @@ export function replaceClip(doc: MontageDoc, slot: number, clip: InsertClip): Mo
           }
     )
   );
+  return asWished(next, slot, context);
 }
 
 /**
@@ -474,7 +521,8 @@ export function putClip(
 ): { doc: MontageDoc; slot: number } | null {
   const ordered = [...doc.placements].sort((a, b) => a.startMs - b.startMs);
   const under = ordered.find(item => atMs >= item.startMs && atMs < item.endMs);
-  if (under) return { doc: replaceClip(doc, under.slotIndex, clip), slot: under.slotIndex };
+  if (under)
+    return { doc: replaceClip(doc, under.slotIndex, clip, context), slot: under.slotIndex };
   const before = ordered.filter(item => item.endMs <= atMs).at(-1);
   const after = ordered.find(item => item.startMs > atMs);
   const floor = Math.max(doc.hook?.durationMs ?? 0, before?.endMs ?? 0);
@@ -489,7 +537,7 @@ export function putClip(
   if (length < INSERTS_MIN_SLOT_MS) return null;
   const startMs = Math.round(Math.min(Math.max(atMs, floor), ceiling - length));
   const slot = freeSlot(doc.placements);
-  const laid = withPlacements(doc, [
+  const put = withPlacements(doc, [
     ...doc.placements,
     {
       slotIndex: slot,
@@ -504,6 +552,7 @@ export function putClip(
       zoom: (before ?? after)?.zoom ?? 'combo'
     }
   ]);
+  const laid = asWished(put, slot, context);
   return { slot, doc: context.zoom ? withZoom(laid, context.zoom, slot) : laid };
 }
 
@@ -559,7 +608,7 @@ export function layFiles(
       next =
         place === 'hook'
           ? withHookClip(next, clip, context)
-          : replaceClip(next, place, { ...clip, folder: before?.folder ?? clip.folder });
+          : replaceClip(next, place, { ...clip, folder: before?.folder ?? clip.folder }, context);
       slot = place;
     } else {
       const put =
@@ -602,11 +651,13 @@ const freeAt = (doc: MontageDoc, atMs: number) =>
 
 /** The same clip under another key: its file has been uploaded. */
 export function withClipKey(doc: MontageDoc, from: string, to: string): MontageDoc {
-  if (!filesOf(null, [doc]).includes(from)) return doc;
-  const next = withPlacements(
-    doc,
-    doc.placements.map(item => (item.clipKey === from ? { ...item, clipKey: to } : item))
-  );
+  const renamed = <T extends { clipKey: string }>(item: T) =>
+    item.clipKey === from ? { ...item, clipKey: to } : item;
+  const hidden = doc.hidden?.map(renamed);
+  if (!filesOf(null, [doc]).includes(from))
+    return doc.hidden?.some(entry => entry.clipKey === from) ? { ...doc, hidden } : doc;
+  const next = withPlacements(doc, doc.placements.map(renamed));
+  if (next.hidden) next.hidden = hidden;
   return next.hook?.clipKey === from ? { ...next, hook: { ...next.hook, clipKey: to } } : next;
 }
 
@@ -766,6 +817,10 @@ export function withHookLength(
   );
 }
 
+/** The blur of the hook, or of the one taken out: another in its place is hidden as it was. */
+export const hiddenHookOf = ({ hook, hiddenHook }: MontageDoc): Blurred =>
+  hook ?? { blur: hiddenHook };
+
 /**
  * A hook put in, changed or (null) taken out. Where its end moves, the inserts it would cover
  * make room; a hook as long as the one before touches nothing.
@@ -775,8 +830,10 @@ export function withHook(
   hook: MontageHook | null,
   { hookGapMs }: Pick<MontageContext, 'hookGapMs'>
 ): MontageDoc {
-  if (!hook || hook.durationMs === doc.hook?.durationMs) return { ...doc, hook };
-  return withPlacements({ ...doc, hook }, clearOfHook(doc.placements, hook.durationMs, hookGapMs));
+  if (!hook) return without(doc, 'hook');
+  if (hook.durationMs === doc.hook?.durationMs) return { ...doc, hook };
+  const next = { ...doc, hook: doc.hook ? hook : blurredLike(hook, hook, hiddenHookOf(doc)) };
+  return withPlacements(next, clearOfHook(doc.placements, hook.durationMs, hookGapMs));
 }
 
 /** This clip for the hook, from its usable start; the hook keeps its length where the clip allows. */
@@ -825,7 +882,11 @@ export function rerollHook(doc: MontageDoc, context: MontageContext, seed: numbe
 
 /** The selected thing taken out; nothing else is touched. */
 export function without(doc: MontageDoc, target: MontageSelection): MontageDoc {
-  if (target === 'hook') return doc.hook ? { ...doc, hook: null } : doc;
+  if (target === 'hook') {
+    if (!doc.hook) return doc;
+    const blur = ownBlur(doc.hook);
+    return { ...doc, hook: null, ...(blur || doc.hiddenHook ? { hiddenHook: blur } : {}) };
+  }
   if (target === 'music') return doc.music ? { ...doc, music: null } : doc;
   if (typeof target !== 'number') return doc;
   const placements = doc.placements.filter(item => item.slotIndex !== target);

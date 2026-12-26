@@ -27,6 +27,7 @@ import {
 } from '@video-compressor/shared';
 import { readBlurWish, wishedBlurs, wishedHookBlur, type BlurRule } from './blur-wish';
 import {
+  hiddenHookOf,
   insertClipOf,
   laidAround,
   withHook,
@@ -274,7 +275,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
               withBlurSaid(
                 next.hook,
                 wishedHookBlur(rules, next.hook.durationMs),
-                doc.hook ?? undefined
+                hiddenHookOf(doc)
               ),
             hookText: setup.hook.text
           };

@@ -87,6 +87,65 @@ describe('the phrases the review found', () => {
   ])('a plain «no» about what is known does: %s', (wish, expected) => {
     expect(blurs(wish as string)).toEqual(expected);
   });
+
+  const UK = ['Адалт', 'Місто', 'Природа'];
+  const RU = ['Адалт', 'Город', 'Природа'];
+  const EN = ['Adult', 'City', 'Nature'];
+  it.each([
+    ['розмий не тільки адалт, а й місто', UK, [50, 50, 0]],
+    ['размой не только адалт, но и город', RU, [50, 50, 0]],
+    ['blur not only adult but city', EN, [50, 50, 0]],
+    ['блюр не на місто, а на адалт', UK, [50, 0, 50]],
+    ['розмий усе. Зніми блюр з міста і постав на адалт', UK, [50, 0, 50]],
+    ['зніми блюр з міста, додай на адалт і природу', UK, [50, 0, 50]],
+    ['сними блюр с города и поставь на адалт', RU, [50, 0, 0]],
+    ['remove blur from city and add it to adult', EN, [50, 0, 0]],
+    ['не розмивай місто, тільки адалт', UK, [50, 0, 0]],
+    ['не размывай город, только адалт', RU, [50, 0, 0]],
+    ["don't blur city, only adult", EN, [50, 0, 0]],
+    ['не розмивай тільки місто', UK, [50, 0, 50]],
+    ['адалт без блюру заборонено', UK, [50, 0, 0]],
+    ['адалт без блюра запрещено показывать', RU, [50, 0, 0]],
+    ["adult can't be shown without blur", EN, [50, 0, 0]],
+    ['блюрим адалт', RU, [50, 0, 0]],
+    ['make adult blury', EN, [50, 0, 0]],
+    ['без блюру, додай міста частіше', UK, [0, 0, 0]],
+    ['зніми блюр і додай природи', UK, [0, 0, 0]]
+  ])('a refusal of one is no refusal of the other: %s', (wish, names, expected) => {
+    const folders = names.map(name => ({ name }));
+    const items = names.map((folder, at) => ({ startMs: at * 5e3, endMs: at * 5e3 + 4e3, folder }));
+    const got = wishedBlurs(items, readBlurWish(wish).rules, { folders, totalMs: 15_000 });
+    expect(got.map(blur => blur ?? 0)).toEqual(expected);
+  });
+
+  it.each(['Знімки', 'Знижки', 'Прибирання', 'Ставки', 'Додатки', 'Показ', 'Фонтани', 'Software'])(
+    'a folder is not taken for a word of the order: %s',
+    name => {
+      const folders = [{ name: 'Адалт' }, { name }];
+      const items = folders.map((one, at) => ({
+        startMs: at * 5e3,
+        endMs: at * 5e3 + 4e3,
+        folder: one.name
+      }));
+      const got = (wish: string) =>
+        wishedBlurs(items, readBlurWish(wish).rules, { folders, totalMs: 10_000 });
+      expect(got(`розмий ${name}`)).toEqual([undefined, 50]);
+      expect(got(`розмий усі, ${name} без блюру`)).toEqual([50, undefined]);
+    }
+  );
+
+  it.each([
+    ['розмий адалт, їжу', 'Їжа', 50],
+    ['размой адалт, еду', 'Еда', 50],
+    ['розмий адалт, кішок', 'Кішки', 50],
+    ['розмий адалт, музика весела', 'Місто', undefined]
+  ])('a folder in passing is known in another form: %s', (wish, name, expected) => {
+    const items = [{ startMs: 0, endMs: 4_000, folder: name }];
+    const folders = [{ name: 'Адалт' }, { name }];
+    expect(wishedBlurs(items, readBlurWish(wish).rules, { folders, totalMs: 9_000 })).toEqual([
+      expected
+    ]);
+  });
 });
 
 const LANGUAGES = [

@@ -63,14 +63,17 @@ const WORDS = (
   [
     [
       'B',
-      'розмий*|розмити|розмива[йєюм]*|размо[йю]*|размыть|размыва[йею]*|блюр(?:и|ь|ни|ити|ить|нути|нуть)(?:те)?|(?:за|по|роз|раз)блюр(?!ен)*|зам[иы]л(?:и|ь|ити|ить|юй)(?:те)?'
+      'розмий*|розмити|розмива[йєюм]*|размо[йю]*|размыть|размыва[йею]*|блюр(?:и|ь|ю|им|имо|ять|ят|ни|ити|ить|нути|нуть)(?:те)?|(?:за|по|роз|раз)блюр(?!ен)*|зам[иы]л(?:и|ь|ити|ить|юй)(?:те)?'
     ],
-    ['L', 'розмит(?![нт])*|размыт(?!и[еяю])*|(?:за|роз|раз)?блюрен*|зам[иы]лен*|blurr(?:ed|y)'],
-    ['N', 'блюр(?:а|у|ом|і|е)?|розмитт*|розмиван*|размыти*|размыван*|blur(?:s|ring)?'],
-    ['X', 'не|not|don.?t'],
+    ['L', 'розмит(?![нт])*|размыт(?!и[еяю])*|(?:за|роз|раз)?блюрен*|зам[иы]лен*|blurr?(?:ed|y)'],
+    ['N', 'блюр(?:а|у|ом|і|е)?|розмитт*|розмиван*|размыти*|размыван*|blur(?:s|r?ing)?'],
+    [
+      'X',
+      'не|not|cannot|(?:do|ca|wo|is|does|must|should)n?.?t|заборон*|запре[тщ]*|н[еі]припустим*|недопустим*|forbidden|prohibited'
+    ],
     [
       'U',
-      'без|нема*|жодн*|ніколи|никогда|нельзя|приб*|убери|зн[іяи]*|сними|снять|вимкн*|выключ*|no|without|never|remove|off'
+      'без|немає?|жодн*|ніколи|никогда|нельзя|прибер(?:и|іть)|прибрати|прибирай(?:те)?|убер(?:и|ите)|убрать|убирай(?:те)?|зн(?:іми|іміть|яти|імай|імайте|імати)|сним(?:и|ите|ай|айте|ать)|снять|вимкн(?:и|іть|ути)|вимикай(?:те)?|выключ(?:и|ите|ить|ай|айте)|no|without|never|remove|off'
     ],
     ['E', 'о?крім|кроме|except|but|винятком|исключением'],
     ['J', 'і|й|та|и|and'],
@@ -97,17 +100,22 @@ const WORDS = (
     ['R', 'інш*|решт*|остальн*|others?|rest'],
     ['H', 'хук*|гачок|гачк*|hook'],
     ['I', 'встав[коц]*|кліп*|клип*|відео|видео|кадр*|фрагмент*|inserts?|clips?|videos?|shots?|one'],
-    ['Q100', 'повн*|полн*|максим*|full*|max*|сто|hundred'],
-    ['Q75', 'сильн*|strong*|heav*'],
-    ['Q25', 'легк*|легеньк*|слаб*|трохи|чуть|light|lightly|slight*|soft*'],
+    ['Q100', 'повн*|полн*|максим(?:ум|альн)*|full(?:y)?|max(?:imum|imal)?|сто|hundred'],
+    ['Q75', 'сильн*|strong(?:ly|er)?|heav(?:y|ily)'],
+    ['Q25', 'легк*|легеньк*|слаб*|трохи|чуть|light|lightly|slight(?:ly)?|soft(?:ly)?'],
     [
       'D',
-      'пока[зж]*|част[оі]|част[іе]ш*|чаще|більш*|больше|менш*|меньше|рідш*|реже|далі|дальше|потім|потом|show|more|less|often|then'
+      'пока(?:жи|жіть|жите|зать|зати|зуй*|зува*|зыва*)|част[оі]|част[іе]ш*|чаще|більш*|больше|менш*|меньше|рідш*|реже|далі|дальше|потім|потом|show|shown|more|less|often|then'
     ],
-    ['C', 'фон*|тло*|тлі|світло*|background|backdrop|bokeh|lights'],
+    ['C', 'фон(?:|і|у|а|ом|е)|тло|тлі|тлом|світл(?:о|ом|а)|background|backdrop|bokeh|lights'],
     [
       '_',
-      'the|an?|в|у|in|on|for|для|за|їх|их|them|it|is|are|be|тільки|лише|только|only|just|будь|ласка|пожалуйста|please|дуже|очень|зроб*|сдела*|роб[ил]*|дела*|дода*|добав*|став*|постав*|накла*|увімкн*|включ*|хай|нехай|буде|треба|потрібн*|потрібен|надо|нуж*|needed|make|add|put|apply|use|використ*|использ*|папк*|folders?|ефект*|эффект*|effect'
+      '(?:не|not)\\s.+|the|an?|в|у|in|on|for|для|за|їх|их|them|it|is|are|be|будь|ласка|пожалуйста|please|дуже|очень|хай|нехай|буде|треба|потрібн*|потрібен|надо|нужн*|needed|папк*|folders?|ефект(?:ом|у)?|эффект(?:ом|а)?|effect'
+    ],
+    ['_1', 'тільки|лише|лиш|только|лишь|only|just'],
+    [
+      '_2',
+      'зроб(?:и|іть|ити)|сдела(?:й|йте|ть)|роб(?:и|іть|ити)|дела(?:й|йте|ть)|дода(?:й|йте|ти|вай|вайте|вати)|добав(?:ь|ьте|ити|ить|ляй|ляйте|лять)|(?:по)?став(?:|те|ити|ь|ьте|ить)|накла(?:ди|діть|сти|дай|дайте|дати)|на(?:лож(?:и|ите|ить)|кладывай(?:те)?)|увімкн(?:и|іть|ути)|вмикай(?:те)?|включ(?:и|ите|ить|ай|айте)|make|add|put|apply|use|використ(?:ай|айте|ати|овуй|овуйте|овувати)|использ(?:уй|уйте|овать)'
     ]
   ] as const
 ).map(
@@ -122,10 +130,12 @@ interface Token {
   from: number;
   to: number;
   part?: Part;
+  /** After «тільки» (1) or «постав», «додай» (2): beside a refusal it goes the other way. */
+  turn?: number;
 }
 
 const TOKEN =
-  /18\+|\d+(?:-\p{L}{1,3}|st|nd|rd|th)(?!\p{L})|\d+(?:[.,]\d+)?|(?:не|un)(?=розм|размы|блюр|blur)|[\p{L}'’ʼ]+|\s[-–—]\s|[-–—%.,;!?…\n]/giu;
+  /(?:не|not)\s+(?:тільки|лише|только|лишь|only|just)(?!\p{L})|18\+|\d+(?:-\p{L}{1,3}|st|nd|rd|th)(?!\p{L})|\d+(?:[.,]\d+)?|(?:не|un)(?=розм|размы|блюр|blur)|[\p{L}'’ʼ]+|\s[-–—]\s|[-–—%.,;!?…\n]/giu;
 
 function tokenOf({ 0: word, index: from }: RegExpExecArray): Token {
   let kind = 'W';
@@ -154,6 +164,7 @@ function joined(
     next.push(...tokens.slice(at, match.index), {
       ...run[0]!,
       ...make(run),
+      turn: run.find(token => token.turn)?.turn,
       to: run.at(-1)!.to
     });
     at = match.index + run.length;
@@ -173,7 +184,21 @@ const END_MS = 1e9;
 
 /** The text as letters: words that say nothing left out, numbers read. */
 function read(text: string): Token[] {
-  let tokens = [...text.matchAll(TOKEN)].map(tokenOf).filter(token => token.kind !== '_');
+  let turn = 0;
+  let both = false;
+  let tokens = [...text.matchAll(TOKEN)].map(tokenOf).flatMap(token => {
+    if (token.kind === '_') {
+      turn = token.n || turn;
+      both ||= /\s/u.test(token.word);
+      return [];
+    }
+    // «Not only adult but city» leaves nothing out.
+    if (both && token.kind === 'E') token.kind = 'J';
+    if (/[JKE.]/u.test(token.kind)) both = false;
+    const next = turn ? { ...token, turn } : token;
+    turn = 0;
+    return [next];
+  });
   const join = (pattern: RegExp, make: Parameters<typeof joined>[2]) => {
     tokens = joined(tokens, pattern, make);
   };
@@ -290,7 +315,7 @@ function pieces(tokens: readonly Token[], length: number): Said[] {
 /** Which inserts these words name. */
 function scopeOf(tokens: readonly Token[], percent: number, loose = false): BlurRule {
   const letters = lettersOf(tokens);
-  const words = tokens.filter(token => token.kind === 'W').map(token => token.word);
+  const words = tokens.filter(token => /[WC]/u.test(token.kind)).map(token => token.word);
   const parts = tokens.flatMap(token => token.part ?? []);
   const others = letters.includes('R');
   const named = letters.includes('H');
@@ -353,9 +378,10 @@ export function readBlurWish(text: string): BlurWish {
       spare(said, alone && !denied ? undefined : strongest(said));
       return [...some.slice(0, match.index), ...some.slice(end)];
     };
-    const main = [...kept(before, /E[^AYRDQ]*/u), ...kept(after, /E[^AYRD]*|X[WZHI]+/u)].filter(
-      token => token.kind !== 'Q'
-    );
+    const main = [
+      ...kept(before, /E[^AYRDQ]*/u),
+      ...kept(after, /E[^AYRD]*|X[FPT]*[WZHI]+/u)
+    ].filter(token => token.kind !== 'Q');
     const bare = !SCOPE.test(lettersOf(main));
 
     /** Each thing named, and the strength said with it. */
@@ -382,6 +408,7 @@ export function readBlurWish(text: string): BlurWish {
 
     // And after it.
     let sparing = false;
+    let turning = false;
     while (index + 1 < all.length) {
       const piece = all[index + 1]!;
       const { mark } = piece;
@@ -389,6 +416,19 @@ export function readBlurWish(text: string): BlurWish {
       if (piece.phrase || letters.includes('D')) break;
       const list = mark === 'J';
       const strong = strongest(piece.tokens);
+      // «Зніми блюр з міста і постав на адалт», «не розмивай місто, тільки адалт».
+      const turned = piece.tokens.find(token => token.turn)?.turn;
+      const onto = /^[PT]/u.test(letters);
+      turning ||= Boolean(
+        denied && turned && SCOPE.test(letters) && (turned === 1 || onto || (mark !== '.' && !bare))
+      );
+      if (turning && (list || turned || mark === ',')) {
+        const loose = turned === 2 && !onto;
+        spared.push(scopeOf(piece.tokens, strong ?? INSERT_BLUR_DEFAULT, loose));
+        cuts.push(piece);
+        index += 1;
+        continue;
+      }
       const more = letters.includes('M');
       if (mark !== '.' && (/E|^X/u.test(letters) || (sparing && list && strong === undefined))) {
         spare(piece.tokens, strong);
@@ -415,6 +455,10 @@ export function readBlurWish(text: string): BlurWish {
       index += 1;
     }
     free = index + 1;
+
+    // «Не розмивай тільки місто» hides everything else.
+    if (denied && main.some(token => token.turn === 1))
+      rules.push(scopeOf([], INSERT_BLUR_DEFAULT));
 
     // «Першу на 20, другу і третю на 60»: what has no number takes the stronger of those beside it.
     named.forEach(({ rule, strong }, at) => {
@@ -454,13 +498,13 @@ const ADULT = /^(?:[ае]далт|adult|18\+?$|nsfw|xxx|ню$|nude|[еэ]рот�
 const wordsOf = (text: string) => text.toLocaleLowerCase('uk').match(/[\p{L}\p{N}+]+/gu) ?? [];
 
 /** «Міста» is «Місто»: the same word but for its ending. */
-function sameWord(a: string, b: string): boolean {
+function sameWord(a: string, b: string, loosely = false): boolean {
   if (a === b || (ADULT.test(a) && ADULT.test(b))) return true;
   const short = Math.min(a.length, b.length);
-  if (short < 4 || Math.abs(a.length - b.length) > 3) return false;
+  if (short < (loosely ? 3 : 4) || Math.abs(a.length - b.length) > 3) return false;
   let same = 0;
   while (same < short && a[same] === b[same]) same += 1;
-  return same >= Math.max(3, short - (short > 5 ? 2 : 1));
+  return same >= (loosely ? Math.min(3, short - 1) : Math.max(3, short - (short > 5 ? 2 : 1)));
 }
 
 /** A folder the wish may name: by its own name, or by what the person wrote about it. */
@@ -483,10 +527,15 @@ export function wishedBlurs(
   for (const { percent, words, parts, hookOnly, others, loose } of rules) {
     if (hookOnly) continue;
     const found = words.flatMap(wordsOf).map(word => {
-      const by = (text: (folder: BlurFolder) => string | undefined) =>
-        folders.filter(folder => wordsOf(text(folder) ?? '').some(own => sameWord(word, own)));
+      const by = (text: (folder: BlurFolder) => string | undefined, loosely?: boolean) =>
+        folders.filter(folder =>
+          wordsOf(text(folder) ?? '').some(own => sameWord(word, own, loosely))
+        );
       const named = by(folder => folder.name);
-      return named.length ? named : by(folder => folder.description);
+      if (named.length) return named;
+      const told = by(folder => folder.description);
+      // A name in passing that is nearly a folder's, «їжу», is hidden and not passed over.
+      return told.length || !loose || !percent ? told : by(folder => folder.name, true);
     });
     const named = found.flat();
     const known = named.length > 0;

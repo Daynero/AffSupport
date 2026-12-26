@@ -76,7 +76,13 @@ export interface MontageDoc {
   /** Lines the person wrote over the recognised ones; absent in a project made before. */
   captionFixes?: readonly CaptionFix[];
   tracks: MontageTracks;
+  /** The clips the person blurred that are not laid now: one that comes back is hidden again. */
+  hidden?: readonly HiddenClip[];
+  /** The same of a hook taken out, percent. */
+  hiddenHook?: number;
 }
+
+export type HiddenClip = Pick<InsertPlacement, 'clipKey' | 'folder' | 'blur'>;
 
 /** What the person has taken hold of: an insert by its slot, or one of the single things. */
 export type MontageSelection = number | 'hook' | 'music' | 'captions' | null;

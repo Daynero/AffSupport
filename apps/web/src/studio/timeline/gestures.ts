@@ -243,6 +243,8 @@ export function useGestures(input: GestureInput) {
         if (!h.moved) {
           if (Math.hypot(h.lastX - h.x, h.lastY - h.y) < DRAG_THRESHOLD_PX) return;
           h.moved = true;
+          // Not the one at the press: letting go of a field may have put its number into it since.
+          h.origin = latest.current.doc;
           setDragging(true);
           if (h.grip !== 'volume')
             startLoop(

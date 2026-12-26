@@ -28,7 +28,12 @@ import {
 import { readBlurWish, wishedBlurs, wishedHookBlur } from './blur-wish';
 import { teamErrorMessageFor } from '../team/errors';
 import type { TranslationKey } from '../i18n';
-import { blurredAs, insertClipOf } from '../studio/montage/document';
+import {
+  blurredAs,
+  hiddenHookOf,
+  insertClipOf,
+  type MontageContext
+} from '../studio/montage/document';
 import type { ClipFacts, MontageDoc, MontageHook, MontageTracks } from '../studio/montage/types';
 import {
   activeGroups,
@@ -249,17 +254,15 @@ export function blurFoldersOf(
   return [...read, ...[...themes].map(name => ({ name }))];
 }
 
-/** Inserts just laid, blurred as the wish says. */
-function blurredByWish(
-  placements: InsertPlacement[],
+/** The blur the wish asks for, for each of the inserts given; null when it says nothing of it. */
+export function wishBlurOf(
   setup: Pick<InsertsSetup, 'wish' | 'folders'>,
   totalMs: number
-): InsertPlacement[] {
+): NonNullable<MontageContext['wishBlur']> | null {
   const { rules } = readBlurWish(setup.wish ?? '');
-  if (!rules.length) return placements;
-  const folders = blurFoldersOf(setup, placements);
-  const blurs = wishedBlurs(placements, rules, { folders, totalMs });
-  return placements.map((item, at) => withBlurSaid(item, blurs[at]));
+  if (!rules.length) return null;
+  return placements =>
+    wishedBlurs(placements, rules, { folders: blurFoldersOf(setup, placements), totalMs });
 }
 
 /** The inserts of every document, around the hook it has. */
@@ -286,7 +289,12 @@ export function insertsOf(
     },
     docs.map(doc => doc.hook)
   );
-  return cut.map(placements => blurredByWish(placements, setup, durationMs));
+  const wishBlur = wishBlurOf(setup, durationMs);
+  if (!wishBlur) return cut;
+  return cut.map(placements => {
+    const blurs = wishBlur(placements);
+    return placements.map((item, at) => withBlurSaid(item, blurs[at]));
+  });
 }
 
 /**
@@ -329,7 +337,7 @@ export function composedDocs(
           withBlurSaid<MontageHook>(
             hook,
             wishedHookBlur(rules, hook.durationMs),
-            base.hook ?? undefined
+            hiddenHookOf(base)
           ),
         hookText: hook ? setup.hook.text : '',
         music
@@ -343,7 +351,13 @@ export function composedDocs(
       ...doc,
       // The clips are new, and what the person hid stays hidden.
       placements: [
-        ...blurredAs(current[standing.length + index]?.placements ?? [], inserts[index]!)
+        // A new variation hides what is hidden in any of the others.
+        ...blurredAs(
+          current[standing.length + index]?.placements ??
+            current.flatMap(entry => entry.placements),
+          inserts[index]!,
+          doc.hidden
+        )
       ]
     }))
   ];

@@ -137,6 +137,8 @@ export interface MontageEditorProps {
   pool: ClipPool;
   /** The gap kept between the hook's end and the first insert. */
   hookGapMs: number;
+  /** The blur the words of the recipe ask for: a clip put in by hand is hidden by them too. */
+  wishBlur?: MontageContext['wishBlur'];
   /** The motion of a clip that is put in by hand. */
   zoom: InsertZoom;
   /** Where the tool would put inserts, drawn on the lane while it is empty; null for nothing. */
@@ -182,6 +184,7 @@ export function MontageEditor({
   video,
   pool,
   hookGapMs,
+  wishBlur,
   zoom,
   places,
   panel,
@@ -276,9 +279,10 @@ export function MontageEditor({
       hooks: insertHookPool(pool.hooks.map(insertClipOf), clips),
       music: pool.music.map(insertClipOf),
       hookGapMs,
-      zoom
+      zoom,
+      wishBlur
     };
-  }, [totalMs, facts, media, pool.clips, pool.hooks, pool.music, hookGapMs, zoom]);
+  }, [totalMs, facts, media, pool.clips, pool.hooks, pool.music, hookGapMs, zoom, wishBlur]);
 
   const source = useMemo(
     () =>

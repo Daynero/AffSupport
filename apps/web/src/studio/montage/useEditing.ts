@@ -161,7 +161,7 @@ export function useEditing({
 
   const put = (clip: InsertClip) => {
     if (typeof selection === 'number')
-      return edit(current => replaceClip(current, selection, clip));
+      return edit(current => replaceClip(current, selection, clip, context));
     if (selection === 'hook') return edit(current => withHookClip(current, clip, context));
     const laid = putClip(doc, clip, clock?.now() ?? 0, context);
     if (!laid) return push({ tone: 'info', text: t('montageNoRoom') });
@@ -187,8 +187,8 @@ export function useEditing({
   const drop = (clip: InsertClip, over: 'hook' | number | null, atMs: number) => {
     if (over === 'hook') return edit(current => withHookClip(current, clip, context));
     if (typeof over === 'number') {
-      edit(current => replaceClip(current, over, clip));
-      return select(over, replaceClip(doc, over, clip));
+      edit(current => replaceClip(current, over, clip, context));
+      return select(over, replaceClip(doc, over, clip, context));
     }
     const laid = putClip(doc, clip, atMs, context);
     if (!laid) return push({ tone: 'info', text: t('montageNoRoom') });

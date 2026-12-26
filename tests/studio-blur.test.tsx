@@ -13,13 +13,17 @@ import {
   historyOf,
   laidAround,
   previewSourceOf,
+  putClip,
   replaceClip,
   rerollInsert,
   settled,
   splitInsert,
   undone,
   withBlur,
+  withClipKey,
   withClipReturned,
+  withHook,
+  without,
   type MontageContext
 } from '../apps/web/src/studio/montage/document';
 import { Inspector } from '../apps/web/src/studio/montage/Inspector';
@@ -151,6 +155,38 @@ describe('the document', () => {
       const more = withClipReturned(put(startMs, 95), 'new', [was]);
       expect([more.placements[0].blur, more.hook?.blur]).toEqual([95, 95]);
     }
+  });
+
+  it('is remembered for a clip that is not laid now, however many times it is laid anew', () => {
+    const others = [placement(0, 6_000, 9_000, { clipKey: 'clip-9' })];
+    const gone = laidAround(laidAround(withBlur(three(), [1], 70), others), [
+      placement(0, 7_000, 9_000, { clipKey: 'clip-8' })
+    ]);
+    expect(blurs(gone)).toEqual([undefined]);
+    const back = laidAround(gone, [placement(0, 6_000, 9_000, { clipKey: 'clip-1' })]);
+    expect([blurs(back), back.hidden]).toEqual([[70], undefined]);
+    // Put back by hand, and after its file took another key.
+    expect(blurs(replaceClip(gone, 0, clips[1]!))).toEqual([70]);
+    const renamed = withClipKey(gone, 'clip-1', 'clip-4');
+    expect(blurs(replaceClip(renamed, 0, clips[4]!))).toEqual([70]);
+    // Uncovered by hand, it is remembered no more.
+    const open = withBlur(replaceClip(gone, 0, clips[1]!), [0], 0);
+    expect(blurs(replaceClip(replaceClip(open, 0, clips[2]!), 0, clips[1]!))).toEqual([undefined]);
+  });
+
+  it('is remembered for a hook taken out', () => {
+    const start = withBlur({ ...three(), hook }, ['hook'], 60);
+    expect(withHook(withHook(start, null, context), hook, context).hook?.blur).toBe(60);
+    const open = withBlur(start, ['hook'], 0);
+    expect(withHook(without(open, 'hook'), hook, context).hook?.blur).toBeUndefined();
+  });
+
+  it('is laid by the words of the wish on a clip put in by hand', () => {
+    const asked = { ...context, wishBlur: (all: readonly InsertPlacement[]) => all.map(() => 55) };
+    expect(blurs(replaceClip(three(), 1, clips[4]!, asked))).toEqual([undefined, 55, undefined]);
+    const put = putClip(three(), clips[4]!, 30_000, asked)!;
+    const made = put.doc.placements.find(item => item.slotIndex === put.slot);
+    expect([made?.blur, made?.blurOwn]).toEqual([55, 0]);
   });
 
   it('is told to the player', () => {
@@ -365,6 +401,23 @@ describe('on the page', () => {
     await user.type(field(), '30');
     press(2, ADD);
     expect(blurs(probe.history.now)).toEqual([80, 30, undefined]);
+  });
+
+  it('keeps a number typed and not confirmed when what is pressed next is dragged', async () => {
+    const { block, press, probe } = mount();
+    const user = userEvent.setup();
+    press(0);
+    const field = screen.getByRole('textbox', { name: 'Blur strength' });
+    await user.clear(field);
+    await user.type(field, '80');
+    const start = probe.history.now.placements[1]!.startMs;
+    const body = block(1).querySelector<HTMLElement>('.montage-clip-body')!;
+    fireEvent.pointerDown(body, { button: 0, clientX: 100 });
+    fireEvent.focus(body);
+    fireEvent.pointerMove(body, { clientX: 130, buttons: 1 });
+    fireEvent.pointerUp(body, { button: 0, clientX: 130 });
+    expect(probe.history.now.placements[1]!.startMs).not.toBe(start);
+    expect(blurs(probe.history.now)).toEqual([80, undefined, undefined]);
   });
 
   it('takes the next ones in with Shift and an arrow, and lets go of them the same way', () => {
