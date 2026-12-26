@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
+  freeAddedId,
   isAddedId,
+  LANDING_MAX_ADDED,
   restoreMedia,
   type LandingEditState,
   type LandingMedia,
@@ -31,6 +33,14 @@ export const bearsSign = (rect: ScreenRect) => Math.min(rect.width, rect.height)
 
 export const isRoomy = (rect: ScreenRect) =>
   rect.width >= ROOMY_WIDTH && rect.height >= ROOMY_HEIGHT;
+
+/** The most buttons a picture has in a row. */
+const ROW_WIDTH = 380;
+/** Roomy, but at the edge of the stage: a row in the middle of it would go past that edge. */
+export const isCramped = (rect: ScreenRect, stage: { width: number }) => {
+  const middle = rect.left + rect.width / 2;
+  return rect.width < ROW_WIDTH && (middle < ROW_WIDTH / 2 || middle > stage.width - ROW_WIDTH / 2);
+};
 
 /** The seen part of each picture; a background repeated on several nodes keeps its largest one. */
 export function screenRects(
@@ -130,12 +140,13 @@ export function putBackMedia(
 ): LandingEditState {
   if (!isAddedId(id)) return restoreMedia(state, id);
   const { added, places, media } = before;
+  if (!added[id] || Object.keys(state.added).length >= LANDING_MAX_ADDED) return state;
   // Its number may have gone to another one meanwhile.
-  if (!added[id] || state.added[id]) return state;
+  const now = state.added[id] ? freeAddedId(state) : id;
   return {
     ...state,
-    added: { ...state.added, [id]: added[id] },
-    ...(places[id] ? { places: { ...state.places, [id]: places[id] } } : {}),
-    ...(media[id] ? { media: { ...state.media, [id]: media[id] } } : {})
+    added: { ...state.added, [now]: added[id] },
+    ...(places[id] ? { places: { ...state.places, [now]: places[id] } } : {}),
+    ...(media[id] ? { media: { ...state.media, [now]: media[id] } } : {})
   };
 }

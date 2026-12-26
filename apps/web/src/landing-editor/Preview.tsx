@@ -28,6 +28,7 @@ import { sourceUrl, mediaUrl, type FrameContent, type FrameMode, type SizeTrial 
 import {
   acceptedTypes,
   fits,
+  isCramped,
   isRoomy,
   isSameKind,
   kindNow,
@@ -205,8 +206,17 @@ export function Preview({
   // The picker outlives the buttons: they come and go with the page while it is open.
   const [picking, setPicking] = useState<LandingMedia | null>(null);
   useEffect(() => {
-    if (picking) picker.current?.open();
+    if (!picking) return;
+    picker.current?.open();
+    // Not every browser tells that the picker was closed; a press here can only come after it.
+    const closed = () => setPicking(null);
+    window.addEventListener('pointerdown', closed, true);
+    return () => window.removeEventListener('pointerdown', closed, true);
   }, [picking]);
+  /** A menu of a picture is open. */
+  const [menu, setMenu] = useState(false);
+
+  const [linkHeld, setLinkHeld] = useState(false);
 
   const links = useMemo(
     () => new Map(site.links.filter(link => link.page === page).map(link => [link.id, link])),
@@ -246,7 +256,16 @@ export function Preview({
     returnFocus: () => stage.current?.focus({ preventScroll: true })
   });
   const { ready, send, editing, finish, middle, carry } = preview;
-  useImperativeHandle(control, () => ({ editing, finish, middle }), [editing, finish, middle]);
+  useImperativeHandle(
+    control,
+    () => ({
+      editing,
+      finish,
+      middle,
+      focus: () => stage.current?.focus({ preventScroll: true })
+    }),
+    [editing, finish, middle]
+  );
   /** Opened under another one, it is shown only when it looks the same, its buttons too. */
   const [arrived, setArrived] = useState(!coming);
   useEffect(() => {
@@ -256,7 +275,7 @@ export function Preview({
   const shown = (preview.drawn && arrived) || preview.stuck;
   const told = useRef({ onReady, onShown, onTarget, onHands });
   told.current = { onReady, onShown, onTarget, onHands };
-  const hands = carry !== null || pinned !== null;
+  const hands = carry !== null || pinned !== null || picking !== null || menu || linkHeld;
   useEffect(() => {
     if (active) told.current.onHands(hands);
   }, [active, hands]);
@@ -300,7 +319,6 @@ export function Preview({
     onSelect(item.id);
     onReplace(item, file);
   };
-  const [linkHeld, setLinkHeld] = useState(false);
   const linkRect = useLinger(active ? preview.link : null, linkHeld);
   const link = linkRect && links.get(linkRect.id);
   const shownLink = (one: LandingLink): ShownLink => {
@@ -465,7 +483,8 @@ export function Preview({
       mode.outline &&
       media.some(item => {
         const rect = item.kind === 'image' ? rects.get(item.id) : undefined;
-        const outside = rect && (isRoomy(rect) ? phone : selected === item.id);
+        const outside =
+          rect && (isRoomy(rect) ? phone || isCramped(rect, box) : selected === item.id);
         return (
           outside &&
           rect.left + rect.width > at.left &&
@@ -540,6 +559,7 @@ export function Preview({
                     rect={rect}
                     held={held}
                     onChoose={() => onSelect(item.id)}
+                    onMenu={setMenu}
                     onSizing={on => {
                       window.clearTimeout(letting.current);
                       // However small it gets, its buttons stay.
@@ -629,7 +649,11 @@ export function Preview({
         label={t('landingEditorReplace')}
         allowsMultiple={false}
         acceptedFileTypes={picking ? acceptedTypes(picking) : []}
-        onSelect={([file]) => picking && put(picking, file)}
+        onSelect={([file]) => {
+          if (picking) put(picking, file);
+          setPicking(null);
+        }}
+        onCancel={() => setPicking(null)}
       />
     </div>
   );

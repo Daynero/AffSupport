@@ -6787,6 +6787,7 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorResetSize: 'Скинути розмір',
   landingEditorChoose: 'Вибрати файл',
   landingEditorMove: 'Перемістити',
+  landingEditorMoveKeys: 'Тягніть або натискайте стрілки й Enter',
   landingEditorMoved: 'Переміщено',
   landingEditorHome: 'Повернути на місце',
   landingEditorRemove: 'Видалити',

@@ -6817,6 +6817,7 @@ export const en = {
   landingEditorResetSize: 'Reset size',
   landingEditorChoose: 'Choose a file',
   landingEditorMove: 'Move',
+  landingEditorMoveKeys: 'Drag, or press the arrow keys and Enter',
   landingEditorMoved: 'Moved',
   landingEditorHome: 'Put back in place',
   landingEditorRemove: 'Delete',

@@ -99,6 +99,19 @@ function outline(html: string): string {
 }
 
 describe('a moved picture', () => {
+  it('has a field that lost its place at the last one, where the end is not closed', async () => {
+    const landing = await read('<p>One</p><img src="a.png"><p>Two</p><b>open');
+    expect(landing.pages.get('index.html')!.places.tail).toBeNull();
+    const { state } = addPlace(EMPTY, 'index.html', { at: 99_999, side: 'after' });
+    const shown = frame(landing, state);
+    expect(times(shown, 'data-soty-put="n1"')).toBe(1);
+    expect(shown.indexOf('data-soty-put="n1"')).toBeGreaterThan(shown.indexOf('One'));
+    const full = changeMedia(state, 'n1', { file: PICTURE });
+    expect(pageOf(landing, full)).toMatch(
+      /<media-put class="media-put-n1"><img src="index[^"]*\.webp"/u
+    );
+  });
+
   it('stands once in its new place and the one next to it stays whole', async () => {
     const landing = await read(
       '<div><img src="a.png" alt="A"><img src="b.png" alt="B"><img src="c.png" alt="C"></div><p>End</p>'

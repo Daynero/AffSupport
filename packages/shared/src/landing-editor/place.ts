@@ -130,6 +130,15 @@ export function homePlace(state: LandingEditState, id: string): LandingEditState
   return isLaid(state, id) ? writePlace(state, id, kept) : state;
 }
 
+/** The next number no added field has. */
+export function freeAddedId(state: LandingEditState): string {
+  const taken = [state.added, state.places, state.media]
+    .flatMap(all => Object.keys(all))
+    .filter(isAddedId)
+    .map(id => Number(id.slice(1)));
+  return `n${Math.max(0, ...taken) + 1}`;
+}
+
 /** A new empty field; `id` is null when there are as many as a project holds. */
 export function addPlace(
   state: LandingEditState,
@@ -137,11 +146,7 @@ export function addPlace(
   to: NonNullable<LandingPlace['to']>
 ): { state: LandingEditState; id: string | null } {
   if (Object.keys(state.added).length >= LANDING_MAX_ADDED) return { state, id: null };
-  const taken = [state.added, state.places, state.media]
-    .flatMap(all => Object.keys(all))
-    .filter(isAddedId)
-    .map(id => Number(id.slice(1)));
-  const id = `n${Math.max(0, ...taken) + 1}`;
+  const id = freeAddedId(state);
   const next = { ...state, added: { ...state.added, [id]: { page } } };
   return { state: movePlace(next, id, to), id };
 }

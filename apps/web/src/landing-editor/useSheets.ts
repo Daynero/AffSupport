@@ -96,7 +96,11 @@ export function useSheets({
     (turn: number): boolean => {
       if (next?.turn !== turn || next.page !== page || next.base !== born.current.base)
         return false;
-      if (layoutKey(current(), page, media) !== layoutKey(next.state, page, media)) return false;
+      if (layoutKey(current(), page, media) !== layoutKey(next.state, page, media)) {
+        // It is told once that it has come, so another one is opened in its place.
+        setNext(null);
+        return false;
+      }
       const before = born.current.sheets.get(page);
       born.current.sheets.set(page, next);
       setOld(before ? { ...before, page, base: next.base } : null);

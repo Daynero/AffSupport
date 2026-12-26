@@ -6,6 +6,8 @@ import {
   changeMedia,
   emptyLandingState,
   freePlace,
+  homePlace,
+  isLaid,
   isGone,
   isPlaced,
   landingChanged,
@@ -93,6 +95,35 @@ describe('where pictures stand', () => {
     );
     expect(Object.keys(state.places)).toEqual(['m1', 'm3']);
     expect(Object.keys(movePlace(state, 'm1', to).places)).toEqual(['m3', 'm1']);
+  });
+
+  it('is free on a computer and on a phone apart, till it is put somewhere', () => {
+    const wide = freePlace(empty, 'm1', { x: 1.23456, y: 1e9 });
+    expect(wide.places.m1!.free!.y).toBe(100_000);
+    expect(freePlace(wide, 'm1', { ...wide.places.m1!.free! })).toBe(wide);
+    const both = freePlace(wide, 'm1', { x: 3, y: 4 }, 'phone');
+    expect(both.places.m1).toEqual({ ...wide.places.m1, phone: { x: 3, y: 4 } });
+    expect(freePlace(both, 'm1', null, 'phone')).toEqual(wide);
+    expect([isLaid(both, 'm1'), isPlaced(both, 'm1'), isLaid(empty, 'm1')]).toEqual([
+      true,
+      false,
+      false
+    ]);
+    // The frame has it already: nothing is opened anew for that.
+    expect(layoutKey(both, 'index.html')).toBe(layoutKey(empty, 'index.html'));
+    expect(movePlace(both, 'm1', to).places.m1).toEqual({ to });
+    expect(freePlace(empty, 'n7', { x: 1, y: 1 })).toBe(empty);
+  });
+
+  it('goes home as it came, and an added field stays where it was put', () => {
+    const far = freePlace(alignPlace(movePlace(empty, 'm1', to), 'm1', 'left'), 'm1', {
+      x: 1,
+      y: 1
+    });
+    expect(homePlace(far, 'm1')).toEqual(empty);
+    expect(homePlace(empty, 'm1')).toBe(empty);
+    const { state } = addPlace(empty, 'index.html', to);
+    expect(homePlace(freePlace(state, 'n1', { x: 1, y: 1 }), 'n1')).toEqual(state);
   });
 
   it('adds a field, lists it, and removes it with all it had', () => {
@@ -252,6 +283,45 @@ describe('the size of what was moved', () => {
     expect(left).toContain('margin-left:0!important;margin-right:auto!important');
     expect(left).not.toContain('position:');
     expect(css(alignPlace(empty, 'm1', 'full'))).toContain(';width:100%!important');
+  });
+
+  /** The rules for every screen: what is left without those of some screens. */
+  const everywhere = (text: string) => text.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*\}/gu, '');
+
+  it('brings nothing to sight on a screen where the landing hides it', () => {
+    const wide = { m1: [{ v: 390, w: 0, h: 0, x: 0 }, boxes.m1[1]!] };
+    for (const state of [
+      movePlace(empty, 'm1', to),
+      alignPlace(empty, 'm1', 'center'),
+      alignPlace(empty, 'm1', 'full')
+    ]) {
+      const text = css(state, wide);
+      expect(everywhere(text)).not.toContain('display:');
+      expect(text).toMatch(/@media[^{]*min-width[^{]*\{[^}]*display:block/u);
+    }
+  });
+
+  it('stands over the page on its own kind of screen alone', () => {
+    const wide = css(freePlace(empty, 'm1', { x: 50, y: -20 }));
+    expect(wide).toContain('position:absolute!important');
+    expect(wide).toContain('translate:50% -20px!important');
+    // Below that it is in the flow, by the rules of the page itself.
+    expect(everywhere(wide)).not.toContain('position:');
+    const phone = css(freePlace(empty, 'm1', { x: 10, y: 5 }, 'phone'));
+    expect(phone).toContain('translate:10% 5px!important');
+    expect(phone).not.toContain('50% -20px');
+    expect(everywhere(phone)).not.toContain('position:');
+    const both = css(
+      freePlace(freePlace(empty, 'm1', { x: 50, y: -20 }), 'm1', { x: 1, y: 2 }, 'phone')
+    );
+    expect(both).toContain('translate:50% -20px');
+    expect(both).toContain('translate:1% 2px');
+  });
+
+  it('does not move what is free when its size changes', () => {
+    const half = changeMedia(freePlace(empty, 'm1', { x: 50, y: -20 }), 'm1', { scale: 50 });
+    // Half as wide, so twice as many of its widths.
+    expect(css(half)).toContain('translate:100% -20px!important');
   });
 
   it('is invented for an added field, and kept in shape for a player', () => {

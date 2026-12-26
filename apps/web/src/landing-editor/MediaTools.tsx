@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -36,7 +36,14 @@ import {
 import { useI18n } from '../i18n';
 import { Corner, type Anchor } from './Corner';
 import { Grip, type GripActions } from './Grip';
-import { bearsSign, isRoomy, useVideoDuration, WORDS_WIDTH, type ScreenRect } from './media';
+import {
+  bearsSign,
+  isCramped,
+  isRoomy,
+  useVideoDuration,
+  WORDS_WIDTH,
+  type ScreenRect
+} from './media';
 import { SizeSlider, type SeenSize } from './SizeSlider';
 
 const ICON = { size: 18, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
@@ -107,6 +114,7 @@ export function MediaTools({
   videoUrl,
   actions,
   onChoose,
+  onMenu,
   onSizing
 }: {
   media: LandingMedia;
@@ -145,6 +153,8 @@ export function MediaTools({
   actions: MediaActions;
   /** Brings the buttons of a small picture. */
   onChoose: () => void;
+  /** Its menu is open: the page must not go from under it. */
+  onMenu: (open: boolean) => void;
   onSizing: (sizing: boolean) => void;
 }) {
   const { t } = useI18n();
@@ -156,6 +166,11 @@ export function MediaTools({
   const video = kind === 'video';
   const [aligning, setAligning] = useState(false);
   const alignAnchor = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!aligning) return;
+    onMenu(true);
+    return () => onMenu(false);
+  }, [aligning, onMenu]);
 
   const frame = (over || drawnWords) && (
     <span
@@ -221,7 +236,7 @@ export function MediaTools({
     roomy &&
     place.width >= WORDS_WIDTH + (change?.file ? RESET_WIDTH : 0) &&
     media.kind !== 'background';
-  const under = !roomy || (outside && kind === 'image');
+  const under = !roomy || (kind === 'image' && (outside || isCramped(place, stage)));
   const beside = {
     left: Math.max(
       0,

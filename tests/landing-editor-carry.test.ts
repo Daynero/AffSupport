@@ -53,7 +53,7 @@ async function inFrame(run: (stand: Stand) => Promise<void>): Promise<void> {
         { v: LANDING_BRIDGE_VERSION, channel, ...message }
       );
     await waitFor(async () => (await said('ready')).length > 0, { describe: 'the page' });
-    await tell({ type: 'spots', spots, media: ['m1'], placed: {} });
+    await tell({ type: 'spots', spots, media: ['m1'], placed: {}, free: { free: [], phone: [] } });
     await run({ page, frame: page.frames()[1]!, said, tell });
   } finally {
     await chrome.close();
@@ -141,6 +141,54 @@ describe('a picture carried in the frame', () => {
         await waitFor(async () => (await said('middle')).length > 0, { describe: 'the middle' });
         const [middle] = (await said('middle')) as { to: { at: number } }[];
         expect(spots.map(({ at }) => at)).toContain(middle!.to.at);
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'stands over the page where it is let go, and at once stays where it was',
+    () =>
+      inFrame(async ({ page, frame, said, tell }) => {
+        const free = 'img{position:absolute;inset:auto;translate:0% 0px}';
+        type Free = { x: number; y: number };
+        const told = async () => (await said('free')) as unknown as Free[];
+        await tell({ type: 'free', id: 'm1', css: free });
+        await waitFor(async () => (await told()).length > 0, { describe: 'its place' });
+        expect((await told())[0]).toEqual({ type: 'free', id: 'm1', x: 0, y: 0 });
+
+        const screen = { free: ['m1'], phone: ['m1'] };
+        await tell({ type: 'spots', spots, media: ['m1'], placed: {}, free: screen });
+        await tell({ type: 'render', blocks: {}, media: {}, css: free, language: 'en' });
+        const left = () =>
+          frame.evaluate(() => {
+            const { left: x, top: y } = document.querySelector('img')!.getBoundingClientRect();
+            return { x, y };
+          });
+        await waitFor(async () => (await left()).y === 100, { describe: 'the picture' });
+        await page.mouse.move(50, 150);
+        await page.mouse.down();
+        await page.mouse.move(70, 170, { steps: 3 });
+        await page.mouse.move(150, 200, { steps: 5 });
+        await waitFor(async () => (await left()).x === 100, { describe: 'the hand' });
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+        await waitFor(async () => (await left()).x === 0, { describe: 'its old place' });
+        expect(await told()).toHaveLength(1);
+
+        await page.mouse.move(50, 150);
+        await page.mouse.down();
+        await page.mouse.move(150, 200, { steps: 5 });
+        await page.mouse.up();
+        await waitFor(async () => (await told()).length > 1, { describe: 'the drop' });
+        // A picture 200 px wide: half of itself to the right.
+        expect((await told())[1]).toEqual({ type: 'free', id: 'm1', x: 50, y: 50 });
+        // No further than the edge of the page.
+        await tell({ type: 'drag', id: 'm1', phase: 'move', x: 100, y: 200 });
+        await tell({ type: 'drag', id: 'm1', phase: 'move', x: -900, y: 200 });
+        await tell({ type: 'drag', id: 'm1', phase: 'drop', x: -900, y: 200 });
+        await waitFor(async () => (await told()).length > 2, { describe: 'the edge' });
+        expect((await told())[2]!.x).toBe(0);
       }),
     60_000
   );

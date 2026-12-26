@@ -121,9 +121,11 @@ function Workspace({
   const { t } = useI18n();
   const toasts = useOptionalToasts();
   const { capabilities } = useAgent();
-  // Nothing is known of a Soty that does not answer now.
-  const lays = !connected || capabilities.includes(LANDING_LAYOUT_CAPABILITY);
   const [view, setView] = useState<LandingProjectView | null>(null);
+  // One that does not answer now is what it was, or what the landing it opened tells of it.
+  const laid = useRef<boolean | null>(null);
+  if (connected) laid.current = capabilities.includes(LANDING_LAYOUT_CAPABILITY);
+  const lays = laid.current ?? (!view || view.spots !== undefined);
   const [opened, setOpened] = useState(0);
   // Opened at the start and waiting for the address to take its id: not asked for twice.
   const arriving = useRef<LandingProjectView | null>(null);

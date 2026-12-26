@@ -316,6 +316,54 @@ describe('a picture carried by hand', () => {
     expect(steps).toBe(5);
   });
 
+  it('goes once for one hold: the next one needs a hand again', async () => {
+    const { say, carry, frame } = await open();
+    const undo = screen.getByRole<HTMLButtonElement>('button', { name: word('landingEditorUndo') });
+    carry('m1', 50, 'after');
+    // The page has its shortcuts back.
+    expect(document.activeElement).not.toBe(frame);
+    say({ type: 'spot', id: 'm1', to: { at: 10, side: 'after' }, near: '' });
+    say({ type: 'move', id: 'm1', to: { at: 10, side: 'after' } });
+    fireEvent.click(undo);
+    expect(undo.disabled).toBe(true);
+  });
+
+  it('stands over the page when that is chosen, and is told where by the frame', async () => {
+    const { sent, say } = await open();
+    const over = { type: 'free', id: 'm1', x: 25, y: -40 };
+    // Nobody asked.
+    say(over);
+    press(await tools('m1'), 'landingEditorAlign');
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: word('landingEditorFree') }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: 'free', id: 'm1' }));
+    expect(saves()).toHaveLength(0);
+    say(over);
+    say({ ...over, x: 99 });
+    await waitFor(() => expect(lastState().places).toEqual({ m1: { free: { x: 25, y: -40 } } }));
+    // Sideways it goes back into the flow, in one step.
+    press(await tools('m1'), 'landingEditorAlign');
+    fireEvent.click(
+      await screen.findByRole('menuitemradio', { name: word('landingEditorAlignLeft') })
+    );
+    await waitFor(() => expect(lastState().places).toEqual({ m1: { align: 'left' } }));
+  });
+
+  it('keeps the size it is pulled to while the corner is past the edge of the stage', async () => {
+    const { say } = await open();
+    await tools('m1');
+    const corner = document.querySelector<HTMLElement>('.landing-editor-corner')!;
+    fireEvent.pointerDown(corner, { button: 0, clientX: 800, clientY: 180 });
+    fireEvent.pointerMove(corner, { clientX: 700, clientY: 180 });
+    say({
+      type: 'rects',
+      rects: [{ id: 'm1', x: 0, y: 0, w: 700, h: 1200, visible: true }]
+    });
+    await act(async () => void (await new Promise(resolve => setTimeout(resolve, 50))));
+    expect(corner.isConnected).toBe(true);
+    fireEvent.pointerUp(corner);
+    await waitFor(() => expect(lastState().media.m1!.scale).toBeLessThan(100));
+  });
+
   it('is carried by the handle with the keys, and says where to', async () => {
     const { sent, say } = await open();
     const grip = within(await tools('m1')).getByRole('button', { name: word('landingEditorMove') });
@@ -362,6 +410,30 @@ describe('an added and a removed picture', () => {
     expect(back.textContent).toBe(word('landingEditorUndo'));
     fireEvent.click(back);
     await waitFor(() => expect(Object.keys(lastState().places)).toHaveLength(1));
+  });
+
+  it('leaves the focus on the page when it goes', async () => {
+    await open();
+    const button = within(await tools('m1')).getByRole('button', {
+      name: word('landingEditorRemove')
+    });
+    act(() => button.focus());
+    fireEvent.click(button);
+    expect(document.activeElement?.className).toBe('landing-editor-stage');
+  });
+
+  it('opens no frame while a file is being chosen', async () => {
+    const page = await open();
+    press(await tools('m2'), 'landingEditorReplace');
+    page.carry('m1', 50, 'after');
+    await waitFor(() => expect(saves()).not.toHaveLength(0));
+    await act(async () => void (await new Promise(resolve => setTimeout(resolve, 80))));
+    expect(frames()).toHaveLength(1);
+    const input = document.querySelector<HTMLElement>(
+      '.landing-editor-stage:not([aria-hidden]) input[type="file"]'
+    )!;
+    act(() => void input.dispatchEvent(new Event('cancel')));
+    await waitFor(() => expect(frames()).toHaveLength(2));
   });
 
   it('stops the file on its way to it', async () => {
@@ -541,6 +613,12 @@ describe('what is laid out in a frame', () => {
     const { state } = addPlace(base, 'index.html', { at: 10, side: 'after' });
     const full = changeMedia(state, 'n1', { file: 'a.png' });
     expect(putBackMedia(removeMedia(full, 'n1'), full, 'n1')).toEqual(full);
+    // Its number went to another one meanwhile.
+    const other = addPlace(removeMedia(full, 'n1'), 'index.html', { at: 50, side: 'after' }).state;
+    const back = putBackMedia(other, full, 'n1');
+    expect(back.added).toEqual({ n1: { page: 'index.html' }, n2: { page: 'index.html' } });
+    expect(back.places.n2).toEqual({ to: { at: 10, side: 'after' } });
+    expect(back.media).toEqual({ n2: { file: 'a.png' } });
     const hidden = removeMedia(base, 'm1');
     expect(putBackMedia(hidden, base, 'm1')).toEqual(base);
   });

@@ -1204,7 +1204,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       letGo(drop);
     }, true);
   for (const name of ['mousedown', 'mousemove', 'mouseup'])
-    addEventListener(name, event => { if (event.isTrusted && (press || (hushed && carry))) event.stopImmediatePropagation(); }, true);
+    addEventListener(name, event => {
+      if (!event.isTrusted || (!press && !(hushed && carry))) return;
+      // The words being typed keep the focus till it is known what the press is: taking it ends them.
+      if (name === 'mousedown' && editing) event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
   addEventListener('selectstart', event => { if (press) event.preventDefault(); }, true);
   // The browser's own carrying of a picture would look like a file brought from outside.
   addEventListener('dragstart', event => { if (movable.size) event.preventDefault(); }, true);

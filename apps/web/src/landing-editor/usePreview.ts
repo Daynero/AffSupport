@@ -54,6 +54,8 @@ export interface StageControl {
   finish: () => Promise<void>;
   /** The place across the page nearest to the middle of what is seen. */
   middle: () => Promise<LandingTarget | null>;
+  /** Takes the focus: what had it is gone. */
+  focus: () => void;
 }
 
 /** A picture on its way: where it would stand if it were let go now, and next to what words. */
@@ -71,7 +73,7 @@ export const mayStand = ({ spots, media }: FrameLayout, id: string | null, to: L
   (id === null || media.includes(id)) &&
   spots.some(({ at, sides }) => at === to.at && sides.includes(to.side));
 
-export interface PreviewHandle extends StageControl {
+export interface PreviewHandle extends Omit<StageControl, 'focus'> {
   frame: RefObject<HTMLIFrameElement | null>;
   src: string;
   ready: boolean;
@@ -299,6 +301,8 @@ export function usePreview({
         const { id, to, near } = message;
         if (id === null) {
           carried.current.asked = null;
+          // The click after it is hushed, so nothing else would give the page its shortcuts back.
+          if (inFrame && !typing.current) handlers.current.returnFocus();
           return setCarry((carried.current.now = null));
         }
         // Taken by a hand: later the browser forgets the press, however long it is carried.

@@ -449,6 +449,8 @@ export function LandingEditor({
     const before = current();
     change(now => removeMedia(now, id));
     const after = current();
+    // The button is gone with it, and the focus would fall out of the page.
+    stage.current?.focus();
     push?.({
       tone: 'info',
       text: t('landingEditorRemoved'),

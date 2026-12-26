@@ -93,6 +93,8 @@ export function Grip({
         variant="ghost"
         color="neutral"
         label={t('landingEditorMove')}
+        title={t('landingEditorMoveKeys')}
+        aria-description={t('landingEditorMoveKeys')}
         disabled={disabled}
       >
         <GripVertical size={18} strokeWidth={ICON_STROKE} aria-hidden="true" />

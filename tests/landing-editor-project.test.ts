@@ -740,6 +740,43 @@ describe('a project with pictures moved', () => {
     expect(again.state.added).toEqual(state.added);
   });
 
+  it('is closed to an older Soty that would lose the width given to another file', async () => {
+    const project = await open();
+    const file = `${'a'.repeat(16)}.webp`;
+    await writeFile(path.join(project.mediaDir, file), 'a');
+    await project.addFile({ file, kind: 'image', poster: null, size: 1 });
+    const versionWith = async (revision: number, scale: number) => {
+      const state = { ...emptyLandingState(), media: { m1: { file, scale } } };
+      await project.save({ revision, state });
+      return (await stored(project.folder)).version;
+    };
+    expect(await versionWith(0, 100)).toBe(2);
+    expect(await versionWith(1, 50)).toBe(1);
+  });
+
+  it('opens with more added fields than it holds, and keeps the rest waiting', async () => {
+    const project = await open();
+    const { id, folder } = project;
+    let state = emptyLandingState();
+    for (let i = 0; i < 150; i += 1) state = addPlace(state, 'index.html', place('<p>Two')).state;
+    await project.save({ revision: 0, state });
+    await opener().close(id);
+    const written = await stored(folder);
+    const added = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [`n${i + 1}`, { page: 'index.html' }])
+    );
+    await writeFile(
+      path.join(folder, 'project.json'),
+      JSON.stringify({ ...written, version: 2, lost: { blocks: {}, media: {}, links: {}, added } })
+    );
+    // They come back when the page is read otherwise.
+    await writeFile(path.join(folder, 'source', 'index.html'), `${HTML}<p>Three</p>`);
+    const again = await opener().openRecent(id);
+    expect(Object.keys(again.view().state.added)).toHaveLength(200);
+    await again.save({ revision: again.view().revision, state: again.view().state });
+    expect(Object.keys((await stored(folder)).lost!.added!)).toHaveLength(50);
+  });
+
   it('drops a waiting place that makes no sense, not the project', async () => {
     const project = await open();
     const { id, folder } = project;
