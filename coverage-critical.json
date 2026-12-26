@@ -2,6 +2,7 @@
   "note": "Derived, not typed. tests/run-state-coverage.test.ts walks the import graph from the run-state entry points and fails if a module it reaches is missing here. Floors are absolute: checked before, and independently of, the global ratchet, so a rising average can never excuse an uncovered state module.",
   "modules": {
     "packages/shared/src/landing-editor/ask.ts": 50,
+    "packages/shared/src/landing-editor/drawn.ts": 95,
     "packages/shared/src/landing-editor/edits.ts": 50,
     "packages/shared/src/landing-editor/history.ts": 50,
     "packages/shared/src/landing-editor/index.ts": 50,
@@ -90,6 +91,7 @@
     "packages/shared/src/stitcher.ts": 90,
     "packages/shared/src/clip-looks.ts": 89,
     "packages/shared/src/studio-shadow.ts": 95,
+    "packages/shared/src/interface-language.ts": 90,
     "packages/shared/src/inserts.ts": 90,
     "packages/shared/src/inserts-captions.ts": 90,
     "packages/shared/src/inserts-run.ts": 90,
