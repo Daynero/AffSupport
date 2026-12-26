@@ -186,6 +186,7 @@ const END_MS = 1e9;
 function read(text: string): Token[] {
   let turn = 0;
   let both = false;
+  let last: Token | undefined;
   let tokens = [...text.matchAll(TOKEN)].map(tokenOf).flatMap(token => {
     if (token.kind === '_') {
       turn = token.n || turn;
@@ -195,10 +196,15 @@ function read(text: string): Token[] {
     // «Not only adult but city» leaves nothing out.
     if (both && token.kind === 'E') token.kind = 'J';
     if (/[JKE.]/u.test(token.kind)) both = false;
-    const next = turn ? { ...token, turn } : token;
+    // «І на адалті залиш»: the word may stand after the name too.
+    const ends = /[JKE.,]/u.test(token.kind);
+    if (ends && turn === 2 && last) last.turn = turn;
+    const next = turn && !ends ? { ...token, turn } : token;
     turn = 0;
+    last = ends ? undefined : next;
     return [next];
   });
+  if (turn === 2 && last) last.turn = turn;
   const join = (pattern: RegExp, make: Parameters<typeof joined>[2]) => {
     tokens = joined(tokens, pattern, make);
   };
@@ -264,6 +270,7 @@ function read(text: string): Token[] {
 
 /** The word of blur with what belongs to it alone: «не», «з», «на 50 %», «сильний». */
 const PHRASE = /[FPT]*[XU]*[FPT]*(?:P?Q)*[BLN](?:[FPTQ]*[BLN])*[FPT]*Q*(?:[XU]$)?/gu;
+const EMPHATIC = /^(?:н[іи]\s|жод|ніколи|никогда|never|none)/iu;
 const SCOPE = /[WZAYVRH]/u;
 
 interface Said {
@@ -348,7 +355,8 @@ export function readBlurWish(text: string): BlurWish {
     const { tokens, phrase, from, to } = all[index]!;
     if (!phrase) continue;
     const order = tokens.slice(phrase.at, phrase.end);
-    const before = tokens.slice(0, phrase.at);
+    // «…, but keep adult blurred» spares nothing.
+    const before = tokens.slice(/^but$/iu.test(tokens[0]!.word) ? 1 : 0, phrase.at);
     const after = tokens.slice(phrase.end);
     const orders = lettersOf(order);
     const plain = after.slice(0, lettersOf(after).search(/E|$/u));
@@ -359,7 +367,10 @@ export function readBlurWish(text: string): BlurWish {
       own === 0 ||
       (/[XU]/u.test(orders) &&
         !/[XU][FPT]*Q/u.test(orders) &&
-        lettersOf(tokens).match(/[XU]/gu)!.length === 1);
+        tokens.filter(
+          ({ kind, word }) =>
+            /[XU]/u.test(kind) && !(/X[FPT]*[BN]/u.test(orders) && EMPHATIC.test(word))
+        ).length === 1);
     /** «Адалт з блюром», and not «блюр на адалт»: names are listed before it. */
     const backward = SCOPE.test(lettersOf(before));
     const share = before.some(token => token.kind === 'Q');
@@ -421,7 +432,7 @@ export function readBlurWish(text: string): BlurWish {
       const onto = /^[PT]/u.test(letters);
       // «Зніми з міста, тільки з міста» only says it again.
       const again =
-        letters.startsWith('F') ||
+        (letters.startsWith('F') && orders.endsWith('F') && !/[XU]/u.test(letters)) ||
         piece.tokens.some(
           ({ kind, word }) =>
             kind === 'W' &&

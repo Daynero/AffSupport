@@ -195,6 +195,11 @@ describe('the document', () => {
     expect(opening.hook).toMatchObject({ clipKey: 'clip-0', blur: 80 });
     const gone = withHookClip({ ...without(start, 0), hook }, clip, context);
     expect(gone.hook?.blur).toBe(80);
+    // And from the hook to an insert.
+    const hooked = { ...three(), hook: { ...hook, clipKey: clip.key, blur: 80 } };
+    expect(
+      blurs(replaceClip({ ...hooked, placements: hooked.placements.slice(1) }, 1, clip))
+    ).toEqual([80, undefined]);
   });
 
   it('is laid by the words of the wish on a clip put in by hand', () => {

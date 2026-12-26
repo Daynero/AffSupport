@@ -138,7 +138,27 @@ describe('the phrases the review found', () => {
     ['размой всё. Выключать блюр на городе', RU, [50, 0, 50]],
     ['розмий усе, місто залиш без блюру', UK, [50, 0, 50]],
     ['размой всё, город оставь без блюра', RU, [50, 0, 50]],
-    ['blur everything, leave city without blur', EN, [50, 0, 50]]
+    ['blur everything, leave city without blur', EN, [50, 0, 50]],
+    // What is to be left as it is stays hidden.
+    ['розмий усе. Зніми блюр з міста і на адалті залиш', UK, [50, 0, 50]],
+    ['розмий адалт. Зніми блюр з міста і на адалті залиш', UK, [50, 0, 0]],
+    ['зніми блюр з міста, на адалті залиш', UK, [50, 0, 0]],
+    ['размой всё. Убери блюр с города и адалт оставь', RU, [50, 0, 50]],
+    ['blur everything. Remove blur from city, but keep adult blurred', EN, [50, 0, 50]],
+    ["don't blur city, but keep adult blurred", EN, [50, 0, 0]],
+    ['no blur, but keep adult blurred', EN, [50, 0, 0]],
+    ['зніми блюр з усіх, тільки з адалту не знімай', UK, [50, 0, 0]],
+    ['сними блюр с города, только с адалта не снимай', RU, [50, 0, 0]],
+    ['не розмивай нічого, тільки з папки адалт', UK, [50, 0, 0]],
+    ["don't blur anything, only from the adult folder", EN, [50, 0, 0]],
+    // Said twice as strongly, a refusal is still a refusal.
+    ['ні в якому разі не розмивай місто', UK, [0, 0, 0]],
+    ['размой адалт. Ни в коем случае не размывай город', RU, [50, 0, 0]],
+    ['не розмивай жоден кліп', UK, [0, 0, 0]],
+    ['не размывай ни один клип', RU, [0, 0, 0]],
+    ['розмий усе. Ніколи не розмивай місто', UK, [50, 0, 50]],
+    ['розмий адалт, ні в якому разі не знімай блюр з адалту', UK, [50, 0, 0]],
+    ['ніколи не показуй адалт без блюру', UK, [50, 0, 0]]
   ])('a refusal of one is no refusal of the other: %s', (wish, names, expected) => {
     const folders = names.map(name => ({ name }));
     const items = names.map((folder, at) => ({ startMs: at * 5e3, endMs: at * 5e3 + 4e3, folder }));

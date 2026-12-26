@@ -231,7 +231,9 @@ function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[])
 
 /** How this clip is hidden wherever else it is, or was, in the document. */
 const hiddenAs = (doc: MontageDoc, key: string) =>
-  [...(doc.hidden ?? []), ...doc.placements].filter(item => item.clipKey === key);
+  [...(doc.hidden ?? []), ...doc.placements, ...(doc.hook ? [doc.hook] : [])].filter(
+    item => item.clipKey === key
+  );
 
 /** An insert whose clip was just chosen, hidden as that clip is and as the words of the wish ask. */
 function asWished(doc: MontageDoc, slot: number, context?: MontageContext): MontageDoc {
@@ -823,9 +825,12 @@ export function withHookLength(
   );
 }
 
-/** The blur of the hook, or of the one taken out: another in its place is hidden as it was. */
-export const hiddenHookOf = ({ hook, hiddenHook }: MontageDoc): Blurred =>
-  hook ?? { blur: hiddenHook };
+/**
+ * How a hook of this clip is to be hidden: as the hook there is, or the one taken out, and as the
+ * clip itself is anywhere in the document.
+ */
+export const hiddenHookOf = (doc: MontageDoc, key: string): Blurred =>
+  blurredLike<Blurred>({}, doc.hook ?? { blur: doc.hiddenHook }, ...hiddenAs(doc, key));
 
 /**
  * A hook put in, changed or (null) taken out. Where its end moves, the inserts it would cover
@@ -838,7 +843,10 @@ export function withHook(
 ): MontageDoc {
   if (!hook) return without(doc, 'hook');
   if (hook.durationMs === doc.hook?.durationMs) return { ...doc, hook };
-  const next = { ...doc, hook: doc.hook ? hook : blurredLike(hook, hook, hiddenHookOf(doc)) };
+  const next = {
+    ...doc,
+    hook: doc.hook ? hook : blurredLike(hook, hook, hiddenHookOf(doc, hook.clipKey))
+  };
   return withPlacements(next, clearOfHook(doc.placements, hook.durationMs, hookGapMs));
 }
 
@@ -851,11 +859,7 @@ export function withHookClip(
   const { hook } = doc;
   if (!hook || hook.clipKey === clip.key) return doc;
   const offsetMs = usableWindow(clip).startMs;
-  const next = blurredLike(
-    { ...hook, clipKey: clip.key, offsetMs },
-    hook,
-    ...hiddenAs(doc, clip.key)
-  );
+  const next = blurredLike({ ...hook, clipKey: clip.key, offsetMs }, hiddenHookOf(doc, clip.key));
   const room = hookRoomMs(next, context.totalMs, clip);
   return withHook(doc, { ...next, durationMs: Math.min(hook.durationMs, room) }, context);
 }

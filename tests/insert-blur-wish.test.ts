@@ -400,6 +400,27 @@ describe('what is hidden is remembered', () => {
     expect(next.hook?.blur).toBe(70);
   });
 
+  it('when the hidden insert becomes the hook, also of a new variation', () => {
+    const key = clips('hook')[0].key;
+    const was = { ...blankDoc(), placements: [{ ...placement(0), clipKey: key, blur: 80 }] };
+    const only = (current: MontageDoc[], variations: number) =>
+      composedDocs({
+        scope: 'scope',
+        setup: { ...setup(''), variations },
+        answer,
+        at: 5,
+        words: [],
+        durationMs: 60_000,
+        clips: clips('Місто'),
+        hooks: clips('hook').slice(0, 1),
+        music: [],
+        current
+      });
+    expect(only([was], 1)[0].hook).toMatchObject({ clipKey: key, blur: 80 });
+    const made = only([blankDoc(), was], 3);
+    expect(made.map(doc => doc.hook?.blur)).toEqual([undefined, 80, 80]);
+  });
+
   it('in a new variation, from any of the others', () => {
     const [first] = anew([]);
     const one = first.placements[0].clipKey;

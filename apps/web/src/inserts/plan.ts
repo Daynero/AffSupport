@@ -6,6 +6,7 @@
  */
 
 import {
+  blurredLike,
   clipLabels,
   cutInserts,
   DEFAULT_INSERT_CAPTION_LAYOUT,
@@ -344,7 +345,8 @@ export function composedDocs(
   const docs = openings
     .map(({ hook, music }, index): MontageDoc => {
       // A hook that is not picked again leaves its blur behind for the next one.
-      const base = without(current[index] ?? current[0] ?? blankDoc(), 'hook');
+      const was = current[index] ? [current[index]] : current;
+      const base = without(was[0] ?? blankDoc(), 'hook');
       return {
         ...base,
         hook:
@@ -352,7 +354,8 @@ export function composedDocs(
           withBlurSaid<MontageHook>(
             hook,
             wishedHookBlur(rules, hook.durationMs),
-            hiddenHookOf(base)
+            // A new variation hides what is hidden in any of the others.
+            blurredLike({}, ...was.map(doc => hiddenHookOf(doc, hook.clipKey)))
           ),
         hookText: hook ? setup.hook.text : '',
         music

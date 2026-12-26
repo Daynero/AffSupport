@@ -279,7 +279,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
               withBlurSaid(
                 next.hook,
                 wishedHookBlur(rules, next.hook.durationMs),
-                hiddenHookOf(doc)
+                hiddenHookOf(doc, hook.clipKey)
               ),
             hookText: setup.hook.text
           };
