@@ -2187,8 +2187,11 @@ describe('20261231923000–927000 the watchdog classes', () => {
         const rows: [number, string, string, string | null][] = [
           [1, 'pending', '20 minutes', null],
           [2, 'pending', '10 minutes', null],
-          [3, 'failed', '1 hour', 'STORAGE_QUOTA_EXCEEDED'],
-          [4, 'failed', '25 hours', 'STORAGE_QUOTA_EXCEEDED']
+          [3, 'failed', '1 hour', 'PROCESS_FAILED'],
+          [4, 'failed', '25 hours', 'PROCESS_FAILED'],
+          // 20270128600000: a full space is the person's to fix.
+          [5, 'failed', '1 hour', 'STORAGE_QUOTA_EXCEEDED'],
+          [6, 'failed', '1 hour', 'RATE_LIMITED']
         ];
         for (const [ordinal, state, at, code] of rows)
           await insertRow('private.quick_catalog_rows', {
@@ -2295,12 +2298,22 @@ describe('20261231923000–927000 the watchdog classes', () => {
       ]);
       expect((rows[0]!.evidence.ids as string[]).map(row => row.split('#')[1])).toEqual(['1']);
     });
-    it('a row failed within a day, by its code; not one a day and an hour ago', async () => {
+    it('a row failed within a day, by its code; not one a day and an hour ago, nor a full space', async () => {
       const rows = await rowsOf('vady_check_catalog_creation_failed', team);
       expect(rows.map(row => `${row.cause_key} ${row.subject_key}`)).toEqual([
-        `quick_row_failed:storage_quota_exceeded space:${team}`
+        `quick_row_failed:process_failed space:${team}`,
+        `quick_row_failed:rate_limited space:${team}`
       ]);
-      expect((rows[0]!.evidence.ids as string[]).map(row => row.split('#')[1])).toEqual(['3']);
+      expect(
+        rows.map(row => (row.evidence.ids as string[]).map(entry => entry.split('#')[1]))
+      ).toEqual([['3'], ['6']]);
+      // The refused row is there, as fresh as the others: it is its code that is not counted.
+      expect(
+        await one(
+          "select count(*)::int as rows from public.analytics_quick_catalog_rows where team_id = $1 and state = 'failed' and error_code = 'STORAGE_QUOTA_EXCEEDED'",
+          [team]
+        )
+      ).toEqual({ rows: 1 });
     });
     // 20270113110000 (production 2026-12-17, RARA: the Mac slept two hours in the middle of a
     // batch, and everything was made once it woke).
