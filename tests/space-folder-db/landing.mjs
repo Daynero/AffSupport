@@ -21,14 +21,19 @@ const BACK = '20270328120000_space_folder_back_out_of_a_trashed_folder.sql';
 /** A branch that has gone first. In this repository nothing may have a greater number yet. */
 const AHEAD = '20991231235959_ahead_of_all.sql';
 const versionOf = file => file.split('_', 1)[0];
-/** The limit of the migrations is 2 s; the rest is the work of the CLI around it. */
+/** No limit of the migrations is over 2 s; the rest is the work of the CLI around it. */
 const LIMIT_S = 2;
 const SLACK_S = 4;
 /** With the old rule there is no limit: this long is enough to see that. */
 const PATIENCE_MS = 15_000;
 
 const source = file => readFileSync(join(process.env.SPACE_FOLDER_MIGRATIONS, file), 'utf8');
-const unlimited = swap("set local lock_timeout = '2s';\n", '');
+/** Each file has a limit of its own. */
+const unlimited = sql =>
+  swap(
+    sql.match(/^set local lock_timeout = '\d+m?s';\n/mu)?.[0] ?? 'set local lock_timeout',
+    ''
+  )(sql);
 /** The order of the two tables before: the members first. */
 const membersFirst = sql => {
   const [team] = sql.match(/create trigger space_folder_team_rights [^;]*;\n/u);
@@ -152,7 +157,7 @@ export async function landingProofs() {
 
   await proof(
     'LANDING-JOURNAL',
-    'the triggers on team_materials wait two seconds for a long transaction, leave nothing, and the push can be repeated',
+    'the triggers on team_materials wait two seconds at most for a long transaction, leave nothing, and the push can be repeated',
     {
       old: { client: unlimited },
       check: async ({ rule = sql => sql }) => {
@@ -165,7 +170,7 @@ export async function landingProofs() {
 
   await proof(
     'LANDING-ACCESS',
-    'the triggers on teams, team_members and profiles wait two seconds and leave nothing, whichever is taken',
+    'the triggers on teams, team_members and profiles wait two seconds at most and leave nothing, whichever is taken',
     {
       old: { client: unlimited },
       check: async ({ rule = sql => sql }) => {
@@ -192,7 +197,8 @@ export async function landingProofs() {
           await writer.query('begin; lock table public.teams in row exclusive mode');
           run = push(files);
           const pid = await standsFor('public.teams', run);
-          await writer.query("set local lock_timeout = '500ms'");
+          // Shorter than the limit of the migration: else that one gives way first.
+          await writer.query("set local lock_timeout = '200ms'");
           try {
             await writer.query('lock table public.team_members in row exclusive mode');
           } catch (error) {

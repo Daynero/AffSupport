@@ -21,7 +21,7 @@
 --   closed   403, with the reason: this folder is over on this computer, and its files go. Never 401, or a
 --            computer that was off when its person left would keep the files.
 
--- As in 20270320100000: two seconds of waiting, or nothing of this file, and the run is repeated.
+-- As in 20270320100000: a short wait, or nothing of this file, and the run is repeated.
 set local lock_timeout = '450ms';
 
 -- 1. The switch and the computers --------------------------------------------------------------
