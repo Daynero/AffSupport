@@ -114,7 +114,8 @@ interface BlurBefore {
 /**
  * A document after the wish says something else of blur. Only what the words now say differently
  * is changed; whatever they leave as it was stays as the person has it. A blur the person set by
- * hand is not the words' own: they may make it stronger, and never uncover what it hides.
+ * hand is not the words' own: they may make it stronger, and never uncover what it hides. A clip
+ * that came while the words were typed is read by itself: what lay in its place says nothing of it.
  */
 function rewished(
   doc: MontageDoc,
@@ -133,7 +134,9 @@ function rewished(
   const said = blursOf({ rules: before });
   const says = blursOf(wish);
   const placements = doc.placements.map((item, at) => {
-    const old = was.placements.find(entry => entry.slotIndex === item.slotIndex);
+    const old = was.placements.find(
+      entry => entry.slotIndex === item.slotIndex && entry.clipKey === item.clipKey
+    );
     if (said[at] !== says[at]) return withBlurSaid(item, says[at], old ?? item);
     return old ? blurredLike(item, old) : item;
   });
@@ -141,8 +144,9 @@ function rewished(
   if (hook) {
     const hookSaid = wishedHookBlur(before, hook.durationMs);
     const hookSays = wishedHookBlur(rules, hook.durationMs);
-    if (hookSaid !== hookSays) hook = withBlurSaid(hook, hookSays, was.hook ?? hook);
-    else if (was.hook) hook = blurredLike(hook, was.hook);
+    const old = was.hook?.clipKey === hook.clipKey && was.hook;
+    if (hookSaid !== hookSays) hook = withBlurSaid(hook, hookSays, old || hook);
+    else if (old) hook = blurredLike(hook, old);
   }
   const same = hook === doc.hook && placements.every((item, at) => item === doc.placements[at]);
   return same ? doc : { ...doc, hook, placements };

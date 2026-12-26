@@ -195,9 +195,14 @@ export function hiddenIn(docs: readonly MontageDoc[]): HiddenClip[] {
     // The hook's clip is of no folder here: it says nothing of the folder's others.
     for (const item of [...hidden, ...placements, ...(hook ? [{ ...hook, folder: '' }] : [])]) {
       const { clipKey } = item;
+      const blur = ownBlur(item);
+      if (!blur) continue;
       const was = known.get(clipKey);
-      const blur = Math.max(ownBlur(item), was?.blur ?? 0);
-      if (blur) known.set(clipKey, { clipKey, folder: was?.folder || item.folder, blur });
+      known.set(clipKey, {
+        clipKey,
+        folder: was?.folder || item.folder,
+        blur: Math.max(blur, was?.blur ?? 0)
+      });
     }
   return [...known.values()];
 }
@@ -718,7 +723,10 @@ export function withClipKey(doc: MontageDoc, from: string, to: string): MontageD
   if (![doc.hook, ...doc.placements, ...(doc.hidden ?? [])].some(item => item?.clipKey === from))
     return doc;
   const next = withPlacements(doc, doc.placements.map(renamed), doc.hook && renamed(doc.hook));
-  return next.hidden ? { ...next, hidden: next.hidden.map(renamed) } : next;
+  // Under its new key it is laid: what is remembered of it is weighed against that.
+  return next.hidden
+    ? laidIn({ ...next, hidden: next.hidden.map(renamed) }, next.placements)
+    : next;
 }
 
 /**

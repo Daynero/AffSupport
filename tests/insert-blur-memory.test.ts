@@ -242,6 +242,19 @@ describe('a hidden clip', () => {
     expect(anew.hook?.blur).toBe(80);
   });
 
+  it('in the hook alone says nothing of the folder it is also laid from', () => {
+    const doc = docOf(hookOf('X', 80), placement(0, 'X'));
+    const open = withBlur(withHookClip(doc, clip('V', 'V'), context()), ['hook'], 0);
+    expect(laidAround(without(open, 0), [placement(0, 'Y')]).placements[0]!.blur).toBeUndefined();
+  });
+
+  it('is not remembered twice once its file has a new key', () => {
+    const doc = docOf(hookOf('Z'), placement(0, 'local:1', 90));
+    const there = withClipKey(doc, 'local:1', 'S');
+    expect(blurs(there, 'S')).toEqual([90]);
+    expect(there.hidden).toBeUndefined();
+  });
+
   it('is remembered under its new key, and the hook the person uncovered stays open', () => {
     const doc = docOf(hookOf('local:1', 80), placement(0, 'Z'));
     const there = withClipKey(doc, 'local:1', 'S');

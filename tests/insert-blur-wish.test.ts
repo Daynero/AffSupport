@@ -215,6 +215,7 @@ describe('a place filled from another folder than it names', () => {
 });
 
 describe('words of blur changed on a montage', () => {
+  const opening = { clipKey: 'opening', durationMs: 2000, offsetMs: 0 };
   const laid = (): MontageDoc => ({
     ...blankDoc(),
     placements: [placement(0), { ...placement(1), blur: 80 }]
@@ -290,6 +291,30 @@ describe('words of blur changed on a montage', () => {
     });
     expect(result.current.montage.docs[0].placements[0].blur).toBe(left);
     expect(result.current.montage.docs[0].hook?.blur).toBe(left);
+  });
+
+  it.each([
+    ['', 'розмий першу на 40', 'розмий першу на 45'],
+    ['', 'розмий усі на 40', 'місто']
+  ])('leaves a clip that came between two letters as hidden as it came (%#)', (...wishes) => {
+    vi.useFakeTimers();
+    const { result } = harness();
+    act(() => result.current.montage.editAll(doc => ({ ...doc, hook: opening })));
+    type(result, wishes.slice(0, 2));
+    // As a folder of the hook that has just been read lays its clip.
+    act(() =>
+      result.current.montage.editAll(doc => ({
+        ...doc,
+        hook: { ...opening, clipKey: 'came', blur: 80 },
+        placements: doc.placements.map(item =>
+          item.slotIndex === 0 ? { ...item, clipKey: 'came', blur: 80, blurOwn: 80 } : item
+        )
+      }))
+    );
+    type(result, wishes.slice(1));
+    const [doc] = result.current.montage.docs;
+    expect(doc.placements[0]!.blur).toBe(80);
+    expect(doc.hook!.blur).toBe(80);
   });
 
   it('takes off what the words no longer ask for, and leaves the rest alone', () => {
