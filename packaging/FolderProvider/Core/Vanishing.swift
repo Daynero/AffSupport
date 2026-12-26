@@ -206,10 +206,30 @@ extension Outbox {
   func unbin(_ item: String) throws { try database.run("delete from bin where item = ?", item) }
   /// What was brought back in Soty, on another computer or in the browser, does not lie in this trash any more. Should
   /// it be erased one day, the system has to hear it. What was thrown away just now lies there, though the space has not
-  /// heard of it yet.
+  /// heard of it yet. A folder that the person has taken out of another one there never lay in it by itself: only the
+  /// question about it says that it is back, when nobody has heard the answer.
   func unbin(backIn mirror: Mirror) throws {
-    // In this order: between the two questions the space may hear of the deletion, and then neither would say so.
-    for item in try binned() where try !isLeaving(item) && mirror.isLive(item) { try unbin(item) }
+    var folders: Set<String> = []
+    // At once, for there may be thousands. Then in this order: between the two questions the space may hear of the
+    // deletion, and neither would say so.
+    for item in try mirror.active(binned() + restoring()) where try !isLeaving(item) && mirror.isLive(item) {
+      if try mirror.item(item)?.kind == .folder {
+        folders.insert(item)
+      } else {
+        try unbin(item)
+        try close("restore:\(item)")
+      }
+    }
+    // Soty has erased it instead, and it has gone there anew: nobody asks for the old number any more.
+    for item in try restoring() where try created("lost:\(item)") != nil { try close("restore:\(item)") }
+    if folders.isEmpty { return }
+    // What was erased may lie there under the number the folder had before.
+    try seek(in: folders.reduce(into: []) { try $0.formUnion(former(of: $1)) }, mirror)
+    for folder in folders {
+      try unbin(folder)
+      // It is answered. Left open, it would begin the search anew each time.
+      try close("restore:\(folder)")
+    }
   }
   func isLeaving(_ item: String) throws -> Bool {
     try !database.rows("select 1 from vanished where item = ? and reason is null", item) { _ in }.isEmpty

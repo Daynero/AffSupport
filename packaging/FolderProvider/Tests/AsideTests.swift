@@ -44,10 +44,11 @@ private let fullBoard: FolderBoard = {
             ])
         ]),
       .init(
-        team: archive, person: anna, name: "Архів", phase: .connecting, listed: 0, total: nil, connection: "offline",
+        team: archive, person: anna, name: "Архів", phase: .connecting, why: "other-person", listed: 0, total: nil, connection: "offline",
         down: true, since: since, unsent: 0, problems: 0, files: [], storage: .init(), power: false, questions: [], notices: [])
     ],
     aside: [.init(team: archive, person: anna, files: 4)],
+    gone: [.init(team: archive, person: anna, why: "other-person", safe: true)],
     failed: .init(team: archive, person: anna, why: .noRoom))
 }()
 
@@ -190,7 +191,7 @@ func asideTests() {
     try FolderAside.save(found.filter { $0.path != ["b.txt"] }, into: aside)
   }
   test("the note says why, and where macOS has a copy") { _ in
-    let words = FolderWords("uk")
+    let words = FolderWords(.uk)
     let all: [FolderRecord.Farewell] = [.turnedOff, .signedOut, .otherPerson, .rightLost, .otherHistory]
     let notes = all.map { words.noteText($0, space: "Студія", kept: nil) }
     try same(Set(notes).count, all.count)
@@ -201,7 +202,9 @@ func asideTests() {
     let whole = words.noteText(.otherHistory, space: "Студія", kept: kept, isAll: true, isByMac: true)
     try check(whole.contains("/copy") && whole.contains("відновили з копії") && !whole.contains("Тут лежить"), whole)
     try same(words.notSent(3), "3 файли не надіслано, вони на цьому Mac")
-    try same(FolderWords("en").notSent(1), "1 file not sent; it is on this Mac")
+    try same(words.notSent(21), "21 файл не надіслано, він на цьому Mac")
+    try same(FolderWords(.en).notSent(1), "1 file not sent, it is on this Mac")
+    try same(FolderWords(.en).notSent(21), "21 files not sent, they are on this Mac")
     try same(words.notSent(1, thrown: 1), "1 файл з кошика відкладено на цьому Mac")
     try same(words.notSent(3, thrown: 1), "3 файли відкладено на цьому Mac")
     let mixed = words.noteText(.turnedOff, space: "Студія", kept: nil, isThrown: true)
@@ -241,7 +244,7 @@ func asideTests() {
       try same(taken.count, 1, "\(ask)")
       try same(fields(try JSONEncoder().encode(taken[0])) as NSDictionary, whole as NSDictionary)
     }
-    try same((said["asks"] as? [Fields])?.count, 18)
+    try same((said["asks"] as? [Fields])?.count, 19)
     let ask = FolderAsk(id: "one", at: 0, action: .stay, person: anna)
     let pass = FolderReply.Hashes(
       installation: "dddddddd-0000-4000-8000-000000000001", hostHash: host, tokenHash: String(repeating: "b", count: 64))
@@ -286,7 +289,7 @@ func asideTests() {
     try same(mode(place.file("box/answers")), 0o700)
     try box.publish(FolderBoard())
     let board = place.file("box/board.json")
-    try same(read(board), #"{"aside":[],"failed":null,"folders":[],"version":1}"#)
+    try same(read(board), #"{"aside":[],"failed":null,"folders":[],"gone":[],"version":1}"#)
     try same(mode(board), 0o600)
     func number() throws -> Int? {
       try FileManager.default.attributesOfItem(atPath: board.path)[.systemFileNumber] as? Int

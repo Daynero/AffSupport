@@ -34,29 +34,15 @@ export function useFolderWords() {
       /** What stands in the way, and how many files wait for it. */
       waiting: (why: string, count: number) =>
         count
-          ? t(one(count) ? 'teamSpaceFolderWaitingOne' : 'teamSpaceFolderWaitingMany', {
+          ? t(one(count) ? 'WaitingOne' : 'WaitingMany', {
               why,
               files: files(count)
             })
           : why,
       catalogs: (count: number) =>
-        t(
-          form(count, [
-            'teamSpaceFolderCatalogsOne',
-            'teamSpaceFolderCatalogsFew',
-            'teamSpaceFolderCatalogsMany'
-          ]),
-          { count }
-        ),
+        t(form(count, ['CatalogsOne', 'CatalogsFew', 'CatalogsMany']), { count }),
       gone: (folder: string, count: number) =>
-        t(
-          form(count, [
-            'teamSpaceFolderGoneOne',
-            'teamSpaceFolderGoneFew',
-            'teamSpaceFolderGoneMany'
-          ]),
-          { folder, files: files(count) }
-        ),
+        t(form(count, ['GoneOne', 'GoneFew', 'GoneMany']), { folder, files: files(count) }),
       date: (at: number) =>
         new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long' }).format(at)
     };

@@ -255,6 +255,104 @@ private func leavingTests() {
     try check(FolderKeeper.isRoom(FolderAside.Unfinished(isRoom: true)))
     try check(!FolderKeeper.isRoom(FolderAside.Unfinished(isRoom: false)))
   }
+  test("the extension hears of the language that was chosen, and of each change once") { place in
+    let home = Home(place)
+    let group = place.file("group")
+    // macOS makes the place that the two share, whether there is a folder or not.
+    try FileManager.default.createDirectory(at: group, withIntermediateDirectories: true)
+    await home.settle()
+    try check(Speech(group: group) == nil, "nobody has asked for a folder")
+    // Written before the system asks the extension anything.
+    home.mac.early = 1
+    _ = await home.ask(.prepare)
+    _ = await home.connect()
+    await home.keeper.tick()
+    try same(Speech(group: group)?.language, "uk")
+    await home.settle()
+    try check(home.mac.isKnown(domain))
+    let told = home.mac.count("signal \(domain)")
+    func hears(_ number: Int, _ language: String, _ signals: Int? = nil, line: Int = #line) async throws {
+      await home.settle()
+      let speech = Speech(group: group)
+      try same(speech?.number, number, "line \(line)")
+      try same(speech?.language, language, "line \(line)")
+      if let signals { try same(home.mac.count("signal \(domain)") - told, signals, "line \(line)") }
+    }
+    try await hears(1, "uk", 0)
+    await home.keeper.speak(.en)
+    try await hears(2, "en", 1)
+    await home.keeper.speak(.en)
+    try await hears(2, "en", 1)
+    home.open(.en)
+    try await hears(2, "en")
+    // The tables of the extension are read the other way round now.
+    home.open(.en, system: .uk)
+    try await hears(3, "en")
+    let speech = Speech(group: group)
+    try same([InterfaceLanguage.en, .uk].map { speech?.isOther(than: $0) }, [false, true])
+    try Data(#"{"version":1,"language":"pl","system":"uk","number":4}"#.utf8)
+      .write(to: group.appendingPathComponent("language.json"))
+    try same(Speech(group: group)?.isOther(than: .uk), false, "a language of a newer Soty")
+    try Data(#"{"version":2,"language":"en","system":"uk","number":4}"#.utf8)
+      .write(to: group.appendingPathComponent("language.json"))
+    try check(Speech(group: group) == nil, "a file of a newer Soty")
+    // Whatever stands there, the number grows.
+    home.open(.uk)
+    try await hears(5, "uk")
+  }
+  test("the tables of the extension are read in the first language of the person that they have") { _ in
+    try same(
+      [["uk-UA", "en"], ["ru-RU", "uk-UA", "en"], ["ru-RU", "en-GB", "uk"], ["pl-PL"], []].map(Speech.tables),
+      [.uk, .uk, .en, .en, .en])
+  }
+  test("what the extension could not be told of the language is told later") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    let file = place.file("group/language.json")
+    let locked = { try FileManager.default.setAttributes([.posixPermissions: $0], ofItemAtPath: file.path) }
+    // It is there and cannot be read: what it says is not known, and it is not written over.
+    try locked(0)
+    await home.keeper.speak(.en)
+    await home.settle()
+    try locked(0o600)
+    try same(Speech(group: place.file("group"))?.number, 1)
+    await home.settle()
+    let speech = Speech(group: place.file("group"))
+    try same(speech?.language, "en")
+    try same(speech?.number, 2)
+  }
+  test("another language that is chosen while a folder leaves changes the notice and not the names on the disk") { place in
+    for isBegun in [true, false] {
+      let home = try await thrown()
+      try home.put("new.txt", "new")
+      if isBegun {
+        try home.block(true)
+        _ = await home.ask(.signOut, anna, nil)
+        await home.settle()
+        try check(home.mac.isKnown(domain), "it had no place to leave to")
+        try home.block(false)
+        await home.keeper.speak(.en)
+        await home.later(60)
+      } else {
+        await home.keeper.speak(.en)
+        _ = await home.ask(.signOut, anna, nil)
+        await home.settle()
+      }
+      try same(home.mac.isKnown(domain), false)
+      let words = FolderWords(isBegun ? .uk : .en)
+      let left = home.cupboard.left().map(\.folder)
+      try same(left.count, 1)
+      try same(left[0].deletingLastPathComponent().lastPathComponent, words.aside)
+      try same(
+        Set(try FileManager.default.contentsOfDirectory(atPath: left[0].path)),
+        ["new.txt", words.thrown, words.noteName])
+      let note = try String(contentsOf: left[0].appendingPathComponent(words.noteName), encoding: .utf8)
+      try check(note.contains(isBegun ? "вийшли із Soty" : "signed out of Soty"), note)
+      try check(note.contains(isBegun ? "У папці „З кошика“" : "“From the trash” has"), note)
+      try same(FolderAside.count(in: left[0]), 2, "the note is not one of the files")
+      try same(home.mac.notices.last?.body, FolderWords(.en).notSent(2, thrown: 1))
+    }
+  }
   test("Soty was ended in the middle of it, and goes on in the same place") { place in
     let home = Home(place)
     try await home.turnOn()
@@ -375,7 +473,8 @@ private func leavingTests() {
     try same(FileManager.default.fileExists(atPath: home.shelf().path), false)
   }
   test("whatever takes a folder away, the last copies in its trash are put aside before it") { _ in
-    let words = FolderWords("uk")
+    let words = FolderWords(.uk)
+    let others = ["another person", "without a connection", "shown the door on the way out"]
     let ways: [(name: String, isNew: Bool, go: (Home) async throws -> Void)] = [
       ("turned off", true, { home in _ = await home.ask(.turnOff) { $0.when = "aside" } }),
       ("signed out", true, { home in _ = await home.ask(.signOut, anna, nil) }),
@@ -408,11 +507,117 @@ private func leavingTests() {
       let note = home.note() ?? "no note"
       try check(note.contains("„З кошика“") && !note.contains("не встигли надіслатися"), "\(way.name): \(note)")
       let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }?.body
-      let said = way.name == "turned off" ? nil : words.notSent(wanted.count, thrown: wanted.count)
-      try same(notice, said, way.name)
+      let count = words.notSent(wanted.count, thrown: wanted.count)
+      let said = others.contains(way.name) ? words.otherPerson(count) : count
+      try same(notice, way.name == "turned off" ? nil : said, way.name)
       let board = await home.keeper.board()
       try same(board.aside, [.init(team: studio, person: anna, files: wanted.count)], way.name)
     }
+  }
+  test("a folder that has left because of another person is explained until its own person has read it") { place in
+    let words = FolderWords(.uk)
+    let home = Home(place)
+    func gone() async -> [FolderBoard.Gone] { await home.keeper.board().gone }
+    let word = FolderBoard.Gone(team: studio, person: anna, why: "other-person", safe: true)
+    try await home.turnOn()
+    try same(await home.ask(.signedIn, boris, nil), FolderReply())
+    await home.settle()
+    let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
+    try same(notice?.title, "Студія")
+    try same(notice?.body, words.otherPerson(words.allSafe))
+    try same(notice?.click, .address(URL(string: "https://soty.test/team/\(studio)?spaceFolder=1")!))
+    try same(await gone(), [word])
+    home.open()
+    try same(await gone(), [word], "Soty was started anew")
+    try same(await home.ask(.closeGone, boris), FolderReply())
+    try same(await home.ask(.closeGone, anna, archive), FolderReply())
+    try same(await gone(), [word], "it is neither theirs nor of that space")
+    try same(await home.ask(.closeGone), FolderReply())
+    try same(await gone(), [])
+    home.open()
+    try same(await gone(), [], "read once is read")
+
+    try await home.turnOn()
+    // The word of the time before could not be taken away then.
+    try home.cupboard.save([.init(team: studio, person: anna, why: .otherPerson, isSafe: false)])
+    home.open()
+    _ = await home.ask(.signedIn, boris, nil)
+    await home.settle()
+    try same(await gone(), [word], "one word, however often")
+    try await home.turnOn()
+    try same(await gone(), [], "the folder is back")
+  }
+  test("the word about another person does not call safe what was not sent") { _ in
+    let words = FolderWords(.uk)
+    func kept(_ home: Home) throws {
+      home.mac.set(domain, isEnabled: false)
+      home.mac.kept = home.place.file("Kept")
+      try FileManager.default.createDirectory(at: home.place.file("Kept"), withIntermediateDirectories: true)
+    }
+    let ways: [(name: String, body: String, go: (Home) throws -> Void)] = [
+      ("put aside", words.otherPerson(words.notSent(1)), { home in try home.put("new.txt", "new") }),
+      ("kept by the system", words.otherPerson(words.keptBySystem), kept),
+      ("kept by the system, with no room for a note", words.otherPerson(words.keptBySystem), { home in
+        try kept(home)
+        try home.block(true)
+      }),
+      ("the space went back to a copy", words.otherPerson(nil), { home in home.space.epoch = otherEpoch }),
+      ("taken away in the settings of the Mac", words.otherPerson(nil), { home in
+        try home.put("new.txt", "new")
+        home.mac.lose(domain)
+      })
+    ]
+    for way in ways {
+      let home = Home(try Place())
+      try await home.turnOn()
+      try way.go(home)
+      _ = await home.ask(.signedIn, boris, nil)
+      await home.settle()
+      let told = home.mac.notices.filter { $0.id == "\(domain).leaving" }
+      try same(told.map(\.body), [way.body], way.name)
+      try check(!way.body.contains(words.allSafe), way.name)
+      let gone = await home.keeper.board().gone
+      try same(gone, [.init(team: studio, person: anna, why: "other-person", safe: false)], way.name)
+    }
+  }
+  test("a folder that its own person has sent away, or that never came, is not explained by another person") { _ in
+    let ways: [(name: String, go: (Home) async throws -> Void)] = [
+      ("turned off", { home in _ = await home.ask(.turnOff) { $0.when = "aside" } }),
+      ("signed out", { home in _ = await home.ask(.signOut, anna, nil) }),
+      ("the folders are switched off", { home in try home.board().change { $0.connection = .removed } })
+    ]
+    for way in ways {
+      let home = Home(try Place())
+      try await home.turnOn()
+      home.mac.removeTrouble = Broken(description: "busy")
+      try await way.go(home)
+      await home.settle()
+      try same(try await home.folder().phase, .leaving, way.name)
+      try same(try await home.folder().why, nil, way.name)
+      home.mac.removeTrouble = nil
+      await home.later(60)
+      try same(await home.keeper.board(), FolderBoard(), way.name)
+      try same(home.mac.notices, [], way.name)
+    }
+    let home = Home(try Place())
+    home.mac.addTrouble = Broken(description: "not yet")
+    _ = await home.ask(.prepare)
+    _ = await home.connect()
+    _ = await home.ask(.signedIn, boris, nil)
+    await home.settle()
+    try same(await home.keeper.board().gone, [], "it never came")
+    try same(home.mac.notices, [])
+  }
+  test("a folder on its way out says that it goes because of another person") { place in
+    let home = Home(place)
+    try await home.turnOn()
+    try same(try await home.folder().why, nil)
+    home.mac.removeTrouble = Broken(description: "busy")
+    _ = await home.ask(.signedIn, boris, nil)
+    await home.settle()
+    try same(try await home.folder().phase, .leaving)
+    try same(try await home.folder().why, "other-person")
+    try same(await home.keeper.board().gone, [], "it is still here")
   }
   test("last copies that Soty may not read are kept by the system, with all the rest") { _ in
     // The folder is off in the settings, or its trash is closed.
@@ -439,7 +644,7 @@ private func leavingTests() {
         let note = home.note() ?? "no note"
         try check(note.contains(kept.path) && note.contains("У кошику могли бути"), "\(name): \(note)")
         let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
-        try same(notice?.body, isOff ? FolderWords("uk").allKeptBySystem(false) : FolderWords("uk").notSent(1), name)
+        try same(notice?.body, isOff ? FolderWords(.uk).allKeptBySystem(false) : FolderWords(.uk).notSent(1), name)
       }
     }
   }
@@ -454,7 +659,7 @@ private func leavingTests() {
     await home.settle()
     let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
     try same(notice?.click, .folder(kept))
-    try same(notice?.body, FolderWords("uk").keptBySystem)
+    try same(notice?.body, FolderWords(.uk).keptBySystem)
     try check(home.note()?.contains(kept.path) == true)
     try same(home.mac.isKnown(domain), false)
     try same(try FileManager.default.contentsOfDirectory(atPath: kept.path), [], "what was sent")
@@ -502,7 +707,7 @@ private func leavingTests() {
     try same(home.aside(), [:], "it cannot be read")
     let notice = home.mac.notices.first { $0.id == "\(domain).leaving" }
     try same(notice?.click, .folder(kept))
-    try same(notice?.body, FolderWords("uk").allKeptBySystem(true))
+    try same(notice?.body, FolderWords(.uk).allKeptBySystem(true))
     let note = home.note() ?? "no note"
     try check(note.contains(kept.path) && note.contains("відновили з копії"), note)
     try check(!note.contains("Тут лежить"), note)
@@ -534,7 +739,7 @@ private func leavingTests() {
     await home.settle(8)
     try same(home.aside().short, both)
     try check(home.note()?.contains("що вже надіслалося") == true, home.note() ?? "no note")
-    try same(home.mac.notices.last?.body, FolderWords("uk").laidAside(2))
+    try same(home.mac.notices.last?.body, FolderWords(.uk).laidAside(2))
     try same(home.mac.count("add Студія"), 2)
     try same(try await home.folder().phase, .on)
 
@@ -568,7 +773,7 @@ private func leavingTests() {
       try same(home.aside().short, both, way)
       let note = home.note() ?? "no note"
       try check(note.contains("що вже надіслалося") && note.contains("відновили з копії"), "\(way): \(note)")
-      try same(home.mac.notices.last?.body, FolderWords("uk").laidAside(2), way)
+      try same(home.mac.notices.last?.body, FolderWords(.uk).laidAside(2), way)
       try same(home.mac.isKnown(domain), false, way)
       try same(home.mac.count("add Студія"), 1, way)
       try same(home.space.count("/unmount"), 1, way)

@@ -24,6 +24,7 @@ const folder: SpaceFolder = {
   person: PERSON,
   name: 'Soty – Space',
   phase: 'on',
+  why: null,
   listed: 12,
   total: 12,
   connection: 'good',
@@ -49,9 +50,10 @@ const board: SpaceFolderBoard = {
   version: 1,
   folders: [folder],
   aside: [{ team: TEAM, person: PERSON, files: 3 }],
+  gone: [{ team: TEAM, person: PERSON, why: 'other-person', safe: true }],
   failed: null
 };
-const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+const plain = (value: object) => JSON.parse(JSON.stringify(value)) as object;
 
 describe('the capability', () => {
   it('is not advertised until a native host says it serves folders', () => {
@@ -106,6 +108,24 @@ describe('the state', () => {
     expect(said({ unsent: 2, problems: 73 })).toMatchObject({ unsent: 73, problems: 73 });
   });
 
+  it('says why a folder is gone only as far as it is known', () => {
+    const [gone] = board.gone;
+    const said = (about: object) => parseSpaceFolderBoard({ ...plain(board), ...about })?.gone;
+    expect(said({ gone: undefined })).toEqual([]);
+    expect(said({ gone: [{ ...gone, why: 'moved' }, { ...gone, team: 'x' }, gone] })).toEqual([
+      gone
+    ]);
+    // Files are not called safe on a guess.
+    expect(said({ gone: [{ ...gone, safe: undefined }] })).toEqual([{ ...gone, safe: false }]);
+    const why = (value: unknown) =>
+      parseSpaceFolderBoard({ ...board, folders: [{ ...folder, why: value }] })?.folders[0]?.why;
+    expect([why('other-person'), why('moved'), why(undefined)]).toEqual([
+      'other-person',
+      null,
+      null
+    ]);
+  });
+
   it('reads the reason of a newer program as the plain one', () => {
     const [notice] = folder.notices;
     const entries = [{ ...notice!.entries[0], reason: 'eclipse' }];
@@ -140,6 +160,7 @@ describe('commands', () => {
     { action: 'show', file: '__fp/fs/docID(7)' },
     { action: 'show', item: ITEM },
     { action: 'show-aside' },
+    { action: 'close-gone' },
     { action: 'retry', file: 'f1' },
     { action: 'answer', group: 'g1', answer: 'delete', shown: 190 },
     { action: 'dismiss', kind: 'returned', number: 3 },

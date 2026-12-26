@@ -92,7 +92,8 @@ export class SpaceFolderService {
   }
 
   async command(input: SpaceFolderCommand): Promise<void> {
-    this.checkPerson(input.person);
+    // The word that another person's sign-in has taken a folder away is read when the program is theirs.
+    if (input.action !== 'close-gone') this.checkPerson(input.person);
     await this.ask(input);
   }
 

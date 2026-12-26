@@ -101,8 +101,7 @@ export function useFolder({
   }, []);
 
   const failedToAct = useCallback(
-    (why: 'teamSpaceFolderActFailed' | 'teamSpaceFolderFileGone' = 'teamSpaceFolderActFailed') =>
-      push({ tone: 'error', text: t(why) }),
+    (why: 'ActFailed' | 'FileGone' = 'ActFailed') => push({ tone: 'error', text: t(why) }),
     [push, t]
   );
   /** The code of the refusal, `null` when the program took it. */
@@ -117,7 +116,7 @@ export function useFolder({
         const about = act.action === 'answer' || act.action === 'dismiss' || act.action === 'retry';
         if (!alive.current || (about && code === GONE)) return code;
         const file = act.action === 'show' && 'item' in act;
-        failedToAct(file && code === GONE ? 'teamSpaceFolderFileGone' : undefined);
+        failedToAct(file && code === GONE ? 'FileGone' : undefined);
         return code;
       }
     },
@@ -416,6 +415,8 @@ export function useFolder({
     onAnswer,
     onTurnOn: () => void start(),
     onShow: show,
+    /** «Відкрити як папку», pressed outside the window. */
+    press,
     onTurnOff: turnOff,
     onWait: () => void leave('sent'),
     onSetAside: () => void leave('aside'),

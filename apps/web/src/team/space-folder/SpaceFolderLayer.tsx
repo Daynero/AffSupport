@@ -1,8 +1,10 @@
-import { SPACE_MUTATION_BATCH, type SpaceFolderAside } from '@video-compressor/shared';
-import { useRef, useState } from 'react';
+import { SPACE_MUTATION_BATCH } from '@video-compressor/shared';
+import { X } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
 import { spaceStorageApi } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
-import { Alert, Button, Collapse } from '../../components/ui/index';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { Alert, Button, Collapse, IconButton } from '../../components/ui/index';
 import { openNativeAppUpdate } from '../../updates/openNativeAppUpdate';
 import type { CatalogReinsertTarget } from '../catalog-updater/reinsert/CatalogReinsertWindow';
 import { LazyCatalogReinsertWindow } from '../catalog-updater/reinsert/LazyCatalogReinsertWindow';
@@ -16,27 +18,24 @@ import type { SpaceFolderLayerProps } from './useSpaceFolderEntry';
 import { useFolderWords } from './words';
 import './space-folder.lazy.css';
 
-/** Files that never went up and stayed on this Mac: a line over the space until they are sorted. */
-function AsideRow({ aside, onShow }: { aside: SpaceFolderAside | null; onShow: () => void }) {
-  const { t, files, one } = useFolderWords();
-  const last = useRef(aside);
-  if (aside) last.current = aside;
-  const count = last.current?.files ?? 0;
+/** A line over the space. While it closes it keeps its words. */
+function Row({
+  color,
+  said,
+  action
+}: {
+  color: 'info' | 'warning';
+  said: string | null;
+  action: ReactNode;
+}) {
+  const last = useRef(said);
+  if (said) last.current = said;
   return (
-    <Collapse open={aside !== null}>
+    <Collapse open={said !== null}>
       <div className="sf-aside">
-        {count > 0 && (
-          <Alert
-            color="warning"
-            action={
-              <Button size="sm" variant="outline" color="neutral" onClick={onShow}>
-                {t('teamSpaceFolderAsideShow')}
-              </Button>
-            }
-          >
-            {t(one(count) ? 'teamSpaceFolderAsideOne' : 'teamSpaceFolderAsideMany', {
-              files: files(count)
-            })}
+        {last.current && (
+          <Alert color={color} action={action}>
+            {last.current}
           </Alert>
         )}
       </div>
@@ -60,7 +59,8 @@ function Folder({
 }: SpaceFolderLayerProps & { heard: HeardBoard | null }) {
   const { team, person, open, onOpenChange } = rest;
   const words = useFolderWords();
-  const { ready, send, failedToAct, folder, ...view } = useFolder({ ...rest, heard });
+  const { t, files, one } = words;
+  const { ready, send, failedToAct, folder, press, ...view } = useFolder({ ...rest, heard });
 
   /* What has happened: a row put away goes at once, and comes back if the program did not take it. */
   const [away, setAway] = useState<ReadonlySet<string>>(new Set());
@@ -143,14 +143,58 @@ function Folder({
     }
   };
 
-  const aside =
-    heard?.board.aside.find(
-      ({ files, ...of }) => files > 0 && of.team === team.id && of.person === person
-    ) ?? null;
+  const mine = (of: { team: string; person: string }) =>
+    of.team === team.id && of.person === person;
+  // Files that never went up and stayed on this Mac: the line stands until they are sorted.
+  const aside = heard?.board.aside.find(mine)?.files ?? 0;
+
+  /* Somebody else signed in, and the folder left: the person did nothing for it. */
+  const gone = heard?.board.gone.find(mine);
 
   return (
     <>
-      <AsideRow aside={aside} onShow={() => void send({ action: 'show-aside' })} />
+      <Row
+        color="info"
+        said={
+          gone && view.view === 'off' ? t('Other') + (gone.safe ? ` ${t('OtherSafe')}` : '') : null
+        }
+        action={
+          <>
+            {allowed && (
+              <Button size="sm" variant="outline" color="neutral" onClick={press}>
+                {t('teamSpaceFolderOpen')}
+              </Button>
+            )}
+            <IconButton
+              label={t('teamClose')}
+              size="sm"
+              onClick={() => void send({ action: 'close-gone' })}
+            >
+              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden />
+            </IconButton>
+          </>
+        }
+      />
+      <Row
+        color="warning"
+        said={
+          aside
+            ? t(one(aside) ? 'AsideOne' : 'AsideMany', {
+                files: files(aside)
+              })
+            : null
+        }
+        action={
+          <Button
+            size="sm"
+            variant="outline"
+            color="neutral"
+            onClick={() => void send({ action: 'show-aside' })}
+          >
+            {t('AsideShow')}
+          </Button>
+        }
+      />
       <SpaceFolderDialog
         {...view}
         open={open && allowed && ready}

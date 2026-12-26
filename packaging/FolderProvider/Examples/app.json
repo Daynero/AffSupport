@@ -43,6 +43,11 @@
       "person": "aaaaaaaa-0000-4000-8000-000000000001"
     },
     {
+      "action": "close-gone",
+      "team": "11111111-0000-4000-8000-000000000001",
+      "person": "aaaaaaaa-0000-4000-8000-000000000001"
+    },
+    {
       "action": "retry",
       "team": "11111111-0000-4000-8000-000000000001",
       "person": "aaaaaaaa-0000-4000-8000-000000000001",
@@ -138,6 +143,7 @@
         "person": "aaaaaaaa-0000-4000-8000-000000000001",
         "name": "Студія",
         "phase": "on",
+        "why": null,
         "listed": 12,
         "total": 12,
         "connection": "good",
@@ -224,6 +230,7 @@
         "person": "aaaaaaaa-0000-4000-8000-000000000001",
         "name": "Архів",
         "phase": "connecting",
+        "why": "other-person",
         "listed": 0,
         "total": null,
         "connection": "offline",
@@ -251,6 +258,14 @@
         "team": "22222222-0000-4000-8000-000000000002",
         "person": "aaaaaaaa-0000-4000-8000-000000000001",
         "files": 4
+      }
+    ],
+    "gone": [
+      {
+        "team": "22222222-0000-4000-8000-000000000002",
+        "person": "aaaaaaaa-0000-4000-8000-000000000001",
+        "why": "other-person",
+        "safe": true
       }
     ],
     "failed": {

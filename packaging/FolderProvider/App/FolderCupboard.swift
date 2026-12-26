@@ -72,6 +72,18 @@ struct FolderLeft: Codable, Equatable {
   let folder: URL
 }
 
+/// A folder that has left because another person signed in to Soty. Its own person did nothing for that, and finds the
+/// word about it in the space until they turn the folder on again or put the word away.
+struct FolderGone: Codable, Equatable {
+  let team: String
+  let person: String
+  let why: FolderRecord.Farewell
+  /// Everything had been sent: nothing of it lies anywhere on this computer.
+  let isSafe: Bool
+
+  func isOf(_ team: String, _ person: String) -> Bool { self.team == team && self.person == person }
+}
+
 /// What the app keeps in the group beside `Folders/<domain>`: a secret that is not in use yet, and what stays when a
 /// folder is gone.
 final class FolderCupboard {
@@ -191,6 +203,10 @@ final class FolderCupboard {
   /// Nobody has asked for a folder on this computer yet, and Soty does nothing about folders.
   var isUsed: Bool { FileManager.default.fileExists(atPath: group.appendingPathComponent("installation").path) }
 
+  func speak(_ language: InterfaceLanguage, system: InterfaceLanguage) throws {
+    try Speech.save(language, system: system, group: group)
+  }
+
   private var leftFile: URL { group.appendingPathComponent("aside.json") }
   func left() -> [FolderLeft] {
     (try? Data(contentsOf: leftFile)).flatMap { try? JSONDecoder().decode([FolderLeft].self, from: $0) } ?? []
@@ -199,6 +215,12 @@ final class FolderCupboard {
     let known = left()
     if !known.contains(new) { try Durable.replace(leftFile, with: JSONEncoder().encode(known + [new])) }
   }
+
+  private var goneFile: URL { group.appendingPathComponent("gone.json") }
+  func gone() -> [FolderGone] {
+    (try? Data(contentsOf: goneFile)).flatMap { try? JSONDecoder().decode([FolderGone].self, from: $0) } ?? []
+  }
+  func save(_ gone: [FolderGone]) throws { try Durable.replace(goneFile, with: JSONEncoder().encode(gone)) }
 
   private static func make(_ folder: URL) throws {
     try FileManager.default.createDirectory(

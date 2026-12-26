@@ -22,9 +22,9 @@ export interface FolderEvent {
 }
 
 const RETURNED = {
-  noRight: 'teamSpaceFolderNoRight',
-  changed: 'teamSpaceFolderChanged',
-  kept: 'teamSpaceFolderKept'
+  noRight: 'NoRight',
+  changed: 'Changed',
+  kept: 'Kept'
 } as const;
 type Returned = keyof typeof RETURNED;
 /** The reasons that need nothing of the person. `person`: they brought the file back themselves. */
@@ -41,8 +41,8 @@ function replaced(notice: SpaceFolderNotice, { t }: FolderWords): FolderEvent[] 
     notice,
     entries: [entry],
     text: entry.names.length
-      ? t('teamSpaceFolderOldVideo', { catalog: entry.names.join(', ') })
-      : t('teamSpaceFolderOldVideoAny'),
+      ? t('OldVideo', { catalog: entry.names.join(', ') })
+      : t('OldVideoAny'),
     detail: entry.newName ?? entry.name,
     acts: [entry.newItem ? 'swap' : 'catalog', 'show']
   }));
@@ -54,13 +54,13 @@ function returned(notice: SpaceFolderNotice, { t, files }: FolderWords): FolderE
   for (const entry of notice.entries) {
     if (entry.reason === 'inUse' || entry.reason === 'catalog') {
       const needed = entry.names.length
-        ? t('teamSpaceFolderNeeded', { catalog: entry.names.join(', ') })
-        : t('teamSpaceFolderNeededAny');
+        ? t('Needed', { catalog: entry.names.join(', ') })
+        : t('NeededAny');
       events.push({
         id: `returned:${entry.item}`,
         notice,
         entries: [entry],
-        text: entry.reason === 'inUse' ? needed : t('teamSpaceFolderCatalogStays'),
+        text: entry.reason === 'inUse' ? needed : t('CatalogStays'),
         detail: entry.name,
         acts: ['catalog']
       });
@@ -86,10 +86,10 @@ function launched(notice: SpaceFolderNotice, { t, files }: FolderWords): FolderE
   const { entries } = notice;
   const only = entries.length === 1 ? entries[0] : null;
   const text = !only
-    ? t('teamSpaceFolderLaunchedMany', { files: files(entries.length) })
+    ? t('LaunchedMany', { files: files(entries.length) })
     : only.names.length
-      ? t('teamSpaceFolderLaunched', { launch: only.names.join(', ') })
-      : t('teamSpaceFolderLaunchedAny');
+      ? t('Launched', { launch: only.names.join(', ') })
+      : t('LaunchedAny');
   return [{ id: 'launched', notice, entries, text, detail: only?.name ?? null, acts: ['restore'] }];
 }
 

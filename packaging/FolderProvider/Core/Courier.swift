@@ -164,7 +164,7 @@ final class Courier {
   /// The server says that this folder is gone, so it is never the answer, whatever the mirror believes.
   private func living(_ folder: String) async throws -> String {
     try await journal.catchUp()
-    let nearest = try mirror.nearestLive(folder)
+    let nearest = try mirror.nearestLive(folder) { try outbox.heir(of: $0, mirror) }
     guard let nearest, nearest != folder else { return try mirror.root ?? folder }
     return nearest
   }

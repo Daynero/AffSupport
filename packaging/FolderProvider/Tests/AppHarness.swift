@@ -173,16 +173,18 @@ final class Home {
     let clock = self.clock
     space.clock = { clock.now }
   }
-  func open(form: Int = Face.form) { keeper = Home.app(cupboard, mac, space, clock, person, form, nil, wire) }
+  func open(form: Int = Face.form, _ language: InterfaceLanguage = .uk, system: InterfaceLanguage = .en) {
+    keeper = Home.app(cupboard, mac, space, clock, person, form, nil, wire, language, system)
+  }
   private static func app(
     _ cupboard: FolderCupboard, _ mac: FakeMac, _ space: FakeSpace, _ clock: Clock, _ person: URL, _ form: Int,
-    _ key: String?, _ wire: FakeWire
+    _ key: String?, _ wire: FakeWire, _ language: InterfaceLanguage = .uk, _ system: InterfaceLanguage = .en
   ) -> FolderKeeper {
     var world = FolderKeeper.World()
     world.clock = { clock.now }
     world.sleep = { clock.sleep($0) }
     world.chance = { 0 }
-    (world.home, world.form, world.language) = (person, form, "uk")
+    (world.home, world.form, world.language, world.system) = (person, form, language, system)
     return FolderKeeper(cupboard: cupboard, mac: mac, transport: space, world: world, key: key, wire: wire)
   }
 

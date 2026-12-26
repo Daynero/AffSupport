@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { agentWords } from '../apps/agent/src/interface-language/words.js';
+import { translateFolder, type FolderKey } from '../apps/web/src/team/space-folder/folder-copy';
 
 /**
  * What a person reads in the macOS app stands in Words.swift, in both languages, and nowhere
@@ -16,7 +17,11 @@ const SOURCES = [
   'packaging/Launcher.swift',
   'packaging/FinderExtension/FinderSync.swift',
   ...swiftIn('packaging/MenuBar'),
-  ...swiftIn('packaging/NativeUpdates')
+  ...swiftIn('packaging/NativeUpdates'),
+  ...swiftIn('packaging/FolderProvider/App'),
+  ...swiftIn('packaging/FolderProvider/App/Mac'),
+  ...swiftIn('packaging/FolderProvider/Core'),
+  ...swiftIn('packaging/FolderProvider/Extension')
 ].filter(file => file !== WORDS);
 
 const CYRILLIC = /\p{Script=Cyrillic}/u;
@@ -48,7 +53,7 @@ function expressionAt(source: string, from: number): string {
 
 /** Where AppKit shows a text to a person. */
 const SINKS =
-  /\b(?:withTitle|title|accessibilityDescription|displayName|details):|\.(?:title|body|subtitle|messageText|informativeText|toolTip|stringValue|pointee)\s*=(?!=)|\bsetAccessibility(?:Label|Title|Help)\(/gu;
+  /(?<!\bvar )\b(?:withTitle|title|accessibilityDescription|displayName|details):|\.(?:title|body|subtitle|messageText|informativeText|toolTip|stringValue|pointee)\s*=(?!=)|\bsetAccessibility(?:Label|Title|Help)\(/gu;
 
 /** The names of the formats in the Finder menu. */
 const SAME_EVERYWHERE = new Set(['PNG', 'JPEG', 'WebP']);
@@ -81,6 +86,11 @@ describe('Words.swift', () => {
   });
 
   it.each(pairs)('says «$en» in both languages', ({ en, uk }) => {
+    // A number and what is counted, nothing else: the counted words are a pair of their own.
+    if (/\.en\)/u.test(en) && !wordsOf(en).trim()) {
+      expect(uk).toBe(en.replaceAll('.en)', '.uk)'));
+      return;
+    }
     expect(wordsOf(en).trim()).not.toBe('');
     expect(en).not.toMatch(CYRILLIC);
     expect(uk).toMatch(CYRILLIC);
@@ -97,9 +107,55 @@ describe('Words.swift', () => {
   });
 });
 
+describe('the folder of a space', () => {
+  const source = withoutComments(read(WORDS));
+  /** The pair of a phrase, as it stands in Words.swift. */
+  const native = (name: string) => {
+    const pair = new RegExp(
+      String.raw`case \.${name}(?:\([^)]*\))?:[^"]*?return \(\s*${LITERAL},\s*${LITERAL}\s*\)`,
+      'u'
+    ).exec(source);
+    return { en: pair?.[1], uk: pair?.[2] };
+  };
+  const site = (language: 'en' | 'uk', key: FolderKey, files = '') =>
+    translateFolder(language, key, { files });
+
+  it('says the same on the site and in the app', () => {
+    for (const language of ['en', 'uk'] as const) {
+      expect(native('folderHasLeft')[language]).toBe(site(language, 'Other'));
+      expect(`${native('folderAllSafe')[language]}.`).toBe(site(language, 'OtherSafe'));
+      const files = String.raw`\(count) \(files.${language})`;
+      const [it, they] = language === 'en' ? ['it is', 'they are'] : ['він', 'вони'];
+      const notSent = (who: string) =>
+        native('folderNotSentHere')[language]?.replace(String.raw`\(they.${language})`, who);
+      expect(notSent(it)).toBe(site(language, 'AsideOne', files));
+      expect(notSent(they)).toBe(site(language, 'AsideMany', files));
+    }
+  });
+
+  it('calls a thing by one name, as the site does', () => {
+    const tables = ['en', 'uk'].map(language =>
+      read(`packaging/FolderProvider/Extension/${language}.lproj/Localizable.strings`)
+    );
+    for (const text of [source, ...tables]) {
+      expect(text).not.toMatch(/catalogue|everybody|(?:^|[^\p{L}])те(?:к[аиу]|ці)(?!\p{L})/iu);
+    }
+  });
+
+  it('names the button of the site as the site does', () => {
+    const { en, uk } = native('folderHowToBringBack');
+    expect(en).toContain(`“${site('en', 'teamSpaceFolderOpen')}”`);
+    expect(uk).toContain(`„${site('uk', 'teamSpaceFolderOpen')}“`);
+  });
+});
+
 describe('the rest of the macOS app', () => {
   it('has no text over several lines, which the guard would not see', () => {
-    for (const file of SOURCES) expect(withoutComments(read(file))).not.toContain('"""');
+    // The folder asks its database so, and that is not for a person.
+    const query =
+      /"{3}\s*(?:(?:select|insert|update|delete|create|with)\b|live\(id\) as)(?:(?!"{3})[^\p{Script=Cyrillic}])*"{3}/gu;
+    for (const file of SOURCES)
+      expect(withoutComments(read(file)).replace(query, ''), file).not.toContain('"""');
   });
 
   it('knows the causes the agent names', () => {

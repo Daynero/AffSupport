@@ -29,19 +29,17 @@ function LimitRow({
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const label = (value: SpaceFolderLimit) =>
-    value === 'auto'
-      ? t('teamSpaceFolderLimitAuto')
-      : t('teamSpaceFolderGigabytes', { size: value });
+    value === 'auto' ? t('LimitAuto') : t('Gigabytes', { size: value });
   return (
     <div className="sf-storage-row">
-      <span>{t('teamSpaceFolderLimit')}</span>
+      <span>{t('Limit')}</span>
       <Button
         ref={trigger}
         size="sm"
         variant="outline"
         color="neutral"
         className="sf-limit"
-        aria-label={t('teamSpaceFolderLimitIs', { limit: label(limit) })}
+        aria-label={t('LimitIs', { limit: label(limit) })}
         aria-haspopup="menu"
         aria-expanded={open}
         trailing={<ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />}
@@ -53,7 +51,7 @@ function LimitRow({
         open={open}
         onClose={() => setOpen(false)}
         anchor={trigger}
-        label={t('teamSpaceFolderLimitMenu')}
+        label={t('LimitMenu')}
         placement="bottom-end"
         selection="single"
         items={SPACE_FOLDER_LIMITS.map(value => ({
@@ -78,15 +76,13 @@ export function SpaceFolderStorage({
   const { used, kept, free, space, limit, whole } = storage;
   const { most, bounded, freeable, ...share } = meter(storage);
   const taken = gb(used);
-  const said = bounded
-    ? t('teamSpaceFolderUsedOf', { used: taken, most: gb(most) })
-    : t('teamSpaceFolderUsed', { used: taken });
+  const said = bounded ? t('UsedOf', { used: taken, most: gb(most) }) : t('Used', { used: taken });
   const at = said.indexOf(taken);
   // Kept while the line closes over it.
   const refused = useRef(storage.refused);
   if (storage.refused) refused.current = storage.refused;
   return (
-    <section className="sf-storage" aria-label={t('teamSpaceFolderRoom')}>
+    <section className="sf-storage" aria-label={t('Room')}>
       <div className="sf-storage-head">
         <span>
           {said.slice(0, at)}
@@ -95,22 +91,22 @@ export function SpaceFolderStorage({
         </span>
         <span className="sf-storage-act" data-on={freeable} inert={!freeable}>
           <Button size="sm" variant="outline" color="neutral" onClick={onFreeUp}>
-            {t('teamSpaceFolderFreeUp')}
+            {t('FreeUp')}
           </Button>
         </span>
       </div>
       <div
         className="sf-meter"
         role="img"
-        aria-label={t('teamSpaceFolderUsedKept', { used: taken, kept: gb(kept) })}
+        aria-label={t('UsedKept', { used: taken, kept: gb(kept) })}
         style={{ '--sf-used': share.used, '--sf-kept': share.kept } as CSSProperties}
       >
         <span className="sf-meter-used" />
         <span className="sf-meter-kept" />
       </div>
       <div className="sf-storage-legend">
-        <span data-mark="kept">{t('teamSpaceFolderKeptHere', { size: gb(kept) })}</span>
-        <span>{t('teamSpaceFolderFreeHere', { size: gb(free) })}</span>
+        <span data-mark="kept">{t('KeptHere', { size: gb(kept) })}</span>
+        <span>{t('FreeHere', { size: gb(free) })}</span>
       </div>
       <Collapse open={!whole}>
         <LimitRow limit={limit} onLimit={onLimit} />
@@ -119,8 +115,7 @@ export function SpaceFolderStorage({
         <Switch
           label={
             <span className="sf-storage-switch">
-              {t('teamSpaceFolderKeepWhole')}{' '}
-              <span>{t('teamSpaceFolderGigabytes', { size: gb(space) })}</span>
+              {t('KeepWhole')} <span>{t('Gigabytes', { size: gb(space) })}</span>
             </span>
           }
           checked={whole}
@@ -131,7 +126,7 @@ export function SpaceFolderStorage({
         <div className="sf-storage-refused">
           {refused.current && (
             <Alert color="warning">
-              {t('teamSpaceFolderNoFit', {
+              {t('NoFit', {
                 need: gb(refused.current.need),
                 free: gb(refused.current.free)
               })}
