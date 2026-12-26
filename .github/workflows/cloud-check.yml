@@ -6,6 +6,9 @@
 #
 # A push starts it, not a dispatch: GitHub dispatches only workflows that are on
 # the default branch, and work here lives on a line that reaches it at a release.
+#
+# The jobs run on the repository's own Linux runner when the variable
+# SOTY_LINUX_RUNNER names its label, and on GitHub's otherwise (docs/CI-RUNNERS.md).
 name: cloud-check
 
 on:
@@ -18,7 +21,7 @@ permissions:
 jobs:
   plan:
     name: plan
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SOTY_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       base: ${{ steps.base.outputs.base }}
@@ -40,7 +43,7 @@ jobs:
   types:
     name: types
     needs: plan
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SOTY_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     # tsc over the tests needs more than node's default heap on a hosted runner.
     env:
@@ -66,7 +69,7 @@ jobs:
     name: tests
     needs: plan
     if: needs.plan.outputs.runners != '[]'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SOTY_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
