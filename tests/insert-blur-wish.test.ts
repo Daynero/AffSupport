@@ -4,10 +4,17 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InsertPlacement, InsertsAnswer } from '@video-compressor/shared';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
-import { blankDoc, composedDocs, exportFailure, planRequest } from '../apps/web/src/inserts/plan';
+import {
+  blankDoc,
+  composedDocs,
+  exportFailure,
+  planRequest,
+  wishBlurOf
+} from '../apps/web/src/inserts/plan';
 import { blankData, composeKey, parseProjectData } from '../apps/web/src/inserts/project';
 import { appRendersAny, handOverRender, renderRunOf } from '../apps/web/src/inserts/render';
 import { useFreeChanges, TYPING_SETTLE_MS } from '../apps/web/src/inserts/useFreeChanges';
+import { withBlur, without } from '../apps/web/src/studio/montage/document';
 import { useMontage } from '../apps/web/src/studio/montage/useMontage';
 import type { ClipFacts, MontageDoc } from '../apps/web/src/studio/montage/types';
 
@@ -150,6 +157,63 @@ const placement = (slot: number): InsertPlacement => ({
   zoom: 'combo'
 });
 
+describe('a place filled from another folder than it names', () => {
+  const theme = { startMs: 0, endMs: 60_000, folder: 'Місто', kind: 'theme' as const };
+  const inserts = (wish: string) =>
+    composedDocs({
+      scope: 'scope',
+      setup: setup(wish),
+      answer: { themes: [{ ...theme, also: ['Природа'] }], wish: [], without: [] },
+      at: 5,
+      words: [],
+      durationMs: 60_000,
+      clips: [...clips('Природа'), ...clips('Місто').slice(0, 2)],
+      hooks: [],
+      music: [],
+      current: []
+    })[0].placements;
+  const isNature = (item: InsertPlacement) => item.clipKey.startsWith('Природа');
+
+  it('is blurred by the words about the folder its clip is from', () => {
+    const laid = inserts('розмий природу');
+    expect(laid.some(item => isNature(item) && item.folder === 'Місто')).toBe(true);
+    for (const item of laid) expect(item.blur).toBe(isNature(item) ? 50 : undefined);
+    for (const item of inserts('розмий усе, місто без блюру'))
+      expect(item.blur).toBe(isNature(item) ? 50 : undefined);
+  });
+
+  it('is so too when the words change later, and when the place says more than the clip', () => {
+    const folderOf = (key: string) => key.split('-')[0];
+    const said = (wish: string, item: InsertPlacement) =>
+      wishBlurOf(setup(wish), 60_000, folderOf)!([item])[0];
+    const at = { ...placement(0), clipKey: 'Природа-1' };
+    expect(said('розмий природу', { ...at, folder: 'Місто' })).toBe(50);
+    expect(said('розмий ліс', { ...at, folder: 'Природа / Ліс' })).toBe(50);
+    expect(said('розмий усе, ліс без блюру', { ...at, folder: 'Природа / Ліс' })).toBeUndefined();
+
+    const doc = { ...blankDoc(), placements: [{ ...at, folder: 'Місто' }] };
+    const { result } = renderHook(() => {
+      const montage = useMontage({ docs: [doc], blank: blankDoc(), composed: true });
+      const free = useFreeChanges({ montage, scope: 's', composition: null, untouched: null });
+      return { montage, free };
+    });
+    const none = { folderId: null, clips: [] };
+    act(() => {
+      result.current.free.known({
+        totalMs: 60_000,
+        words: null,
+        facts: () => null,
+        clips: clips('Природа'),
+        read: [],
+        hooks: none,
+        music: none
+      });
+      result.current.free.recipeEdited(setup(''), setup('розмий природу'));
+    });
+    expect(result.current.montage.docs[0].placements[0].blur).toBe(50);
+  });
+});
+
 describe('words of blur changed on a montage', () => {
   const laid = (): MontageDoc => ({
     ...blankDoc(),
@@ -290,6 +354,132 @@ describe('another clip in the place of a hidden one', () => {
     expect(made.hook?.blur).toBe(70);
     expect(made.placements.length).toBeGreaterThan(3);
     expect(made.placements.every(item => item.blur === 60)).toBe(true);
+  });
+});
+
+describe('what is hidden is remembered', () => {
+  const hook = { clipKey: 'old', durationMs: 1500, offsetMs: 0, blur: 70 };
+  const anew = (current: MontageDoc[], over: Partial<InsertsSetup> = {}) =>
+    composedDocs({
+      scope: 'scope',
+      setup: { ...setup(''), ...over },
+      answer,
+      at: 5,
+      words: [],
+      durationMs: 60_000,
+      clips: [...clips('Природа'), ...clips('Місто')],
+      hooks: clips('hook'),
+      music: [],
+      current
+    });
+
+  it('when a montage made anew has no place for the clip or for the hook', () => {
+    const placements = [{ ...placement(0), blur: 60 }, placement(1)];
+    const [made] = anew([{ ...blankDoc(), hook, placements }], {
+      hook: { ...setup('').hook, source: 'none' }
+    });
+    expect(made.placements.some(item => item.blur)).toBe(false);
+    expect(made.hidden).toEqual([{ clipKey: 'clip-0', folder: 'Природа', blur: 60 }]);
+    expect([made.hook, made.hiddenHook]).toEqual([null, 70]);
+    // The next montage lays the clip and a hook again.
+    const [next] = composedDocs({
+      scope: 'scope',
+      setup: setup(''),
+      answer,
+      at: 6,
+      words: [],
+      durationMs: 60_000,
+      clips: [{ ...clips('Природа')[0], key: 'clip-0' }, ...clips('Місто')],
+      hooks: clips('hook'),
+      music: [],
+      current: [made]
+    });
+    const back = next.placements.filter(item => item.clipKey === 'clip-0');
+    expect(back.length).toBeGreaterThan(0);
+    expect(back.every(item => item.blur === 60)).toBe(true);
+    expect(next.hook?.blur).toBe(70);
+  });
+
+  it('in a new variation, from any of the others', () => {
+    const [first] = anew([]);
+    const one = first.placements[0].clipKey;
+    const bare = { ...first, placements: first.placements.slice(1) };
+    const other = { ...first, placements: [{ ...first.placements[0], blur: 80 }] };
+    const made = anew([bare, other], { variations: 3 })[2];
+    const same = made.placements.filter(item => item.clipKey === one);
+    if (same.length) expect(same.every(item => item.blur === 80)).toBe(true);
+    else expect(made.hidden).toEqual([{ clipKey: one, folder: 'Природа', blur: 80 }]);
+  });
+
+  it('in a new variation, also what only the second one remembers', () => {
+    const first = blankDoc();
+    const hidden = [...clips('Природа'), ...clips('Місто')].map(({ key, folder }) => ({
+      clipKey: key,
+      folder,
+      blur: 65
+    }));
+    const made = anew([first, { ...first, hidden }], { variations: 3 });
+    expect(made[2].placements.length).toBeGreaterThan(3);
+    expect(made[2].placements.every(item => item.blur === 65)).toBe(true);
+    expect(made[0].placements.some(item => item.blur)).toBe(false);
+  });
+
+  it('no more once the person uncovers the clip that came back', () => {
+    const hidden = clips('Природа').map(({ key, folder }) => ({ clipKey: key, folder, blur: 80 }));
+    const [made] = anew([{ ...blankDoc(), hidden }]);
+    const at = made.placements.find(item => item.blur === 80)!;
+    const open = withBlur(made, [at.slotIndex], 0);
+    const other = open.placements.find(item => item.clipKey !== at.clipKey)!;
+    const moved = without(open, other.slotIndex);
+    const same = moved.placements.find(item => item.slotIndex === at.slotIndex)!;
+    expect(same.blur).toBeUndefined();
+  });
+
+  it('by a stored project, a broken strength being the strongest', () => {
+    const doc = {
+      ...blankDoc(),
+      hiddenHook: 40,
+      hidden: [
+        { clipKey: 'a', folder: 'Природа', blur: 30 },
+        { clipKey: 'b', folder: 'Природа', blur: 'x' },
+        { clipKey: 5, folder: 'Природа', blur: 30 },
+        null
+      ]
+    };
+    const stored = (docs: unknown[]) =>
+      parseProjectData({ ...blankData(setup('')), composed: 'key', docs })!.docs[0];
+    expect(stored([doc]).hiddenHook).toBe(40);
+    expect(stored([doc]).hidden).toEqual([
+      { clipKey: 'a', folder: 'Природа', blur: 30 },
+      { clipKey: 'b', folder: 'Природа', blur: 100 }
+    ]);
+    expect(stored([{ ...doc, hidden: 'x' }]).hidden).toEqual([]);
+    // A project from before the blur is opened as it was.
+    expect(stored([blankDoc()])).toEqual(blankDoc());
+  });
+
+  it('by a hook from another folder, after the hidden one was taken out', () => {
+    const doc = { ...blankDoc(), hiddenHook: 70, placements: [placement(0)] };
+    const { result } = renderHook(() => {
+      const montage = useMontage({ docs: [doc], blank: blankDoc(), composed: true });
+      const free = useFreeChanges({ montage, scope: 's', composition: null, untouched: null });
+      return { montage, free };
+    });
+    const before = setup('');
+    const after = { ...before, hook: { ...before.hook, folder: { id: 'H2', name: 'Інші' } } };
+    act(() => {
+      result.current.free.known({
+        totalMs: 60_000,
+        words: null,
+        facts: () => null,
+        clips: [],
+        read: [],
+        hooks: { folderId: 'H2', clips: clips('hook') },
+        music: { folderId: null, clips: [] }
+      });
+      result.current.free.recipeEdited(before, after);
+    });
+    expect(result.current.montage.docs[0].hook?.blur).toBe(70);
   });
 });
 

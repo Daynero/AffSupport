@@ -12,6 +12,7 @@ import {
   DEFAULT_INSERT_CAPTIONS,
   DEFAULT_MUSIC_VOLUME,
   DEFAULT_VOICE_VOLUME,
+  folderCovers,
   insertHookPool,
   pickOpenings,
   themePools,
@@ -25,13 +26,15 @@ import {
   type SpokenPhrase,
   type ThemePool
 } from '@video-compressor/shared';
-import { readBlurWish, wishedBlurs, wishedHookBlur } from './blur-wish';
+import { readBlurWish, wishedBlurs, wishedHookBlur, type BlurRule } from './blur-wish';
 import { teamErrorMessageFor } from '../team/errors';
 import type { TranslationKey } from '../i18n';
 import {
   blurredAs,
   hiddenHookOf,
   insertClipOf,
+  laidIn,
+  without,
   type MontageContext
 } from '../studio/montage/document';
 import type { ClipFacts, MontageDoc, MontageHook, MontageTracks } from '../studio/montage/types';
@@ -238,7 +241,7 @@ const historyOf = ({ scope, setup, at }: Pick<MontageSource, 'scope' | 'setup' |
  * The folders a wish of blur may name: those that were read, with what the person wrote of them,
  * and the themes inside them as the inserts name them.
  */
-export function blurFoldersOf(
+function blurFoldersOf(
   setup: Pick<InsertsSetup, 'folders'>,
   placements: readonly Pick<InsertPlacement, 'folder'>[]
 ): { name: string; description?: string }[] {
@@ -254,15 +257,25 @@ export function blurFoldersOf(
   return [...read, ...[...themes].map(name => ({ name }))];
 }
 
-/** The blur the wish asks for, for each of the inserts given; null when it says nothing of it. */
+/**
+ * The blur the wish asks for, for each of the inserts given; null when it says nothing of it.
+ * A place may be filled from another folder than it names: the words are about the clip, so the
+ * folder is the clip's own (`folderOf`), unless the place says more exactly where in it.
+ */
 export function wishBlurOf(
   setup: Pick<InsertsSetup, 'wish' | 'folders'>,
-  totalMs: number
+  totalMs: number,
+  folderOf: (clipKey: string) => string | undefined,
+  { rules }: { rules: readonly BlurRule[] } = readBlurWish(setup.wish ?? '')
 ): NonNullable<MontageContext['wishBlur']> | null {
-  const { rules } = readBlurWish(setup.wish ?? '');
   if (!rules.length) return null;
-  return placements =>
-    wishedBlurs(placements, rules, { folders: blurFoldersOf(setup, placements), totalMs });
+  return placements => {
+    const items = placements.map(item => {
+      const folder = folderOf(item.clipKey);
+      return !folder || folderCovers(folder, item.folder) ? item : { ...item, folder };
+    });
+    return wishedBlurs(items, rules, { folders: blurFoldersOf(setup, items), totalMs });
+  };
 }
 
 /** The inserts of every document, around the hook it has. */
@@ -289,7 +302,8 @@ export function insertsOf(
     },
     docs.map(doc => doc.hook)
   );
-  const wishBlur = wishBlurOf(setup, durationMs);
+  const folders = new Map(source.clips.map(clip => [clip.key, clip.folder]));
+  const wishBlur = wishBlurOf(setup, durationMs, key => folders.get(key));
   if (!wishBlur) return cut;
   return cut.map(placements => {
     const blurs = wishBlur(placements);
@@ -329,7 +343,8 @@ export function composedDocs(
   const { rules } = readBlurWish(setup.wish ?? '');
   const docs = openings
     .map(({ hook, music }, index): MontageDoc => {
-      const base = current[index] ?? current[0] ?? blankDoc();
+      // A hook that is not picked again leaves its blur behind for the next one.
+      const base = without(current[index] ?? current[0] ?? blankDoc(), 'hook');
       return {
         ...base,
         hook:
@@ -347,18 +362,14 @@ export function composedDocs(
   const inserts = insertsOf(source, docs);
   return [
     ...standing,
-    ...docs.map((doc, index) => ({
-      ...doc,
-      // The clips are new, and what the person hid stays hidden.
-      placements: [
-        // A new variation hides what is hidden in any of the others.
-        ...blurredAs(
-          current[standing.length + index]?.placements ??
-            current.flatMap(entry => entry.placements),
-          inserts[index]!,
-          doc.hidden
-        )
-      ]
-    }))
+    ...docs.map((doc, index) => {
+      // The clips are new, and what the person hid stays hidden and is remembered; a new
+      // variation hides what is hidden in any of the others.
+      const own = current[standing.length + index];
+      const was = own ? [own] : current;
+      const placements = was.flatMap(entry => entry.placements);
+      const hidden = was.flatMap(entry => entry.hidden ?? []);
+      return laidIn({ ...doc, placements, hidden }, blurredAs(placements, inserts[index]!, hidden));
+    })
   ];
 }

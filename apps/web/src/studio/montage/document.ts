@@ -189,7 +189,7 @@ const clipOf = (context: MontageContext, key: string): InsertClip | null => {
 };
 
 /** These inserts in the document, with what of the person's blur is not laid now remembered. */
-function laidIn(doc: MontageDoc, placements: readonly InsertPlacement[]): MontageDoc {
+export function laidIn(doc: MontageDoc, placements: readonly InsertPlacement[]): MontageDoc {
   const was = new Set(doc.placements.map(item => item.clipKey));
   const here = new Set(placements.map(item => item.clipKey));
   const gone = new Map<string, HiddenClip>();
@@ -229,14 +229,19 @@ function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[])
   );
 }
 
-/** An insert whose clip was just chosen, hidden also as the words of the wish ask. */
+/** How this clip is hidden wherever else it is, or was, in the document. */
+const hiddenAs = (doc: MontageDoc, key: string) =>
+  [...(doc.hidden ?? []), ...doc.placements].filter(item => item.clipKey === key);
+
+/** An insert whose clip was just chosen, hidden as that clip is and as the words of the wish ask. */
 function asWished(doc: MontageDoc, slot: number, context?: MontageContext): MontageDoc {
   const said = context?.wishBlur?.(doc.placements);
-  if (!said) return doc;
   return {
     ...doc,
     placements: doc.placements.map((item, at) =>
-      item.slotIndex === slot ? blurredLike(item, item, { blur: said[at], blurOwn: 0 }) : item
+      item.slotIndex === slot
+        ? blurredLike(item, { blur: said?.[at], blurOwn: 0 }, ...hiddenAs(doc, item.clipKey))
+        : item
     )
   };
 }
@@ -766,7 +771,7 @@ export function rerollInsert(
   const next = rerollInsertPlacement(doc.placements, slot, context.clips, { seed, now: seed });
   const after = next.find(item => item.slotIndex === slot);
   if (!before || !after || after.clipKey === before.clipKey) return doc;
-  return withPlacements(
+  const laid = withPlacements(
     doc,
     next.map(item =>
       item === after
@@ -783,6 +788,7 @@ export function rerollInsert(
         : item
     )
   );
+  return asWished(laid, slot, context);
 }
 
 /** How every insert moves, or one of them. «По черзі» alternates in the video's order. */
@@ -845,7 +851,11 @@ export function withHookClip(
   const { hook } = doc;
   if (!hook || hook.clipKey === clip.key) return doc;
   const offsetMs = usableWindow(clip).startMs;
-  const next = { ...hook, clipKey: clip.key, offsetMs };
+  const next = blurredLike(
+    { ...hook, clipKey: clip.key, offsetMs },
+    hook,
+    ...hiddenAs(doc, clip.key)
+  );
   const room = hookRoomMs(next, context.totalMs, clip);
   return withHook(doc, { ...next, durationMs: Math.min(hook.durationMs, room) }, context);
 }

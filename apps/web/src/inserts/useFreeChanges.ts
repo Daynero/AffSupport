@@ -25,7 +25,7 @@ import {
   type InsertsAnswer,
   type InsertWord
 } from '@video-compressor/shared';
-import { readBlurWish, wishedBlurs, wishedHookBlur, type BlurRule } from './blur-wish';
+import { readBlurWish, wishedHookBlur, type BlurRule } from './blur-wish';
 import {
   hiddenHookOf,
   insertClipOf,
@@ -39,7 +39,7 @@ import type { MontageHandle } from '../studio/montage/useMontage';
 import type { ClipFacts, MontageDoc } from '../studio/montage/types';
 import { studioAttempt } from '../studio/diagnostics';
 import type { InsertsSetup } from './job';
-import { blurFoldersOf, insertsOf } from './plan';
+import { insertsOf, wishBlurOf } from './plan';
 import { filledDocs, reinsertPlaces } from './reinsert/fill';
 
 /** What the project's `composed` says when the inserts were laid on the found places for nothing. */
@@ -121,13 +121,17 @@ function rewished(
   was: MontageDoc,
   before: readonly BlurRule[],
   setup: InsertsSetup,
-  totalMs: number | undefined
+  context: FreeContext | null
 ): MontageDoc {
-  const { rules } = readBlurWish(setup.wish);
-  const length = totalMs ?? Math.max(0, ...doc.placements.map(item => item.endMs));
-  const room = { folders: blurFoldersOf(setup, doc.placements), totalMs: length };
-  const said = wishedBlurs(doc.placements, before, room);
-  const says = wishedBlurs(doc.placements, rules, room);
+  const wish = readBlurWish(setup.wish);
+  const { rules } = wish;
+  const length = context?.totalMs ?? Math.max(0, ...doc.placements.map(item => item.endMs));
+  const folderOf = (key: string) =>
+    (context?.clips.find(clip => clip.key === key) ?? context?.facts(key))?.folder;
+  const blursOf = (read: { rules: readonly BlurRule[] }) =>
+    wishBlurOf(setup, length, folderOf, read)?.(doc.placements) ?? [];
+  const said = blursOf({ rules: before });
+  const says = blursOf(wish);
   const placements = doc.placements.map((item, at) => {
     const old = was.placements.find(entry => entry.slotIndex === item.slotIndex);
     if (said[at] !== says[at]) return withBlurSaid(item, says[at], old ?? item);
@@ -329,7 +333,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           }
           const start = blurBefore!;
           editOn('blur', (doc, index) =>
-            rewished(doc, start.docs[index] ?? doc, start.rules, after, context?.totalMs)
+            rewished(doc, start.docs[index] ?? doc, start.rules, after, context)
           );
         }
 

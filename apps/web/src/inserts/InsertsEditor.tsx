@@ -195,8 +195,13 @@ export function InsertsEditor({
   const { wish, folders } = setup;
   const videoMs = analysis?.durationMs ?? spaceFacts?.durationMs ?? 0;
   const wishBlur = useMemo(
-    () => wishBlurOf({ wish, folders }, videoMs) ?? undefined,
-    [wish, folders, videoMs]
+    () =>
+      wishBlurOf(
+        { wish, folders },
+        videoMs,
+        key => (library.clips.find(clip => clip.key === key) ?? media.facts(key))?.folder
+      ) ?? undefined,
+    [wish, folders, videoMs, library.clips, media]
   );
   // A montage planned before the clips had themes: variations are added to it as it was planned,
   // at their own price; with none to add it can be planned anew, with the themes.

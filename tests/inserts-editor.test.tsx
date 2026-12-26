@@ -369,6 +369,26 @@ describe('the editor of auto inserts', () => {
     await waitFor(() => expect(blocks()).toHaveLength(2));
   });
 
+  it('blurs a clip put in by hand as the words of the wish ask', async () => {
+    const user = userEvent.setup();
+    const recipe = { ...RECIPE, wish: 'blur everything 40%' };
+    const { store } = await open(made({ recipe, composed: composeKey(recipe) }));
+    await waitFor(() => expect(blocks()).toHaveLength(2));
+    const body = document.body.querySelector<HTMLElement>('[data-clip="1"] .montage-clip-body')!;
+    fireEvent.pointerDown(body, { button: 0, clientX: 300, clientY: 40 });
+    fireEvent.pointerUp(body, { button: 0, clientX: 300, clientY: 40 });
+    await user.click(await screen.findByRole('tab', { name: 'Clips' }, { timeout: 5_000 }));
+    await user.click(await screen.findByRole('button', { name: 'a2.mp4' }));
+    await waitFor(
+      async () => {
+        const saved = (await store.open(PROJECT))!.data as InsertsProjectData;
+        const put = saved.docs[0]!.placements.find(item => item.clipKey === 'a2');
+        expect([put?.blur, put?.blurOwn]).toEqual([40, 0]);
+      },
+      { timeout: 3_000 }
+    );
+  }, 30_000);
+
   it('keeps an edit after it is settled, in the project, and not before', async () => {
     const { store } = await open(made());
     await waitFor(() => expect(blocks()).toHaveLength(2));

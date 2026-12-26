@@ -23,6 +23,7 @@ import {
   withClipKey,
   withClipReturned,
   withHook,
+  withHookClip,
   without,
   type MontageContext
 } from '../apps/web/src/studio/montage/document';
@@ -181,9 +182,25 @@ describe('the document', () => {
     expect(withHook(without(open, 'hook'), hook, context).hook?.blur).toBeUndefined();
   });
 
+  it('goes with a hidden clip to every place it is put in', () => {
+    const start = withBlur(three(), [0], 80);
+    const clip = clips[0]!;
+    expect(blurs(replaceClip(start, 1, clip))).toEqual([80, 80, undefined]);
+    // The only other clip of the folder is the hidden one.
+    const two = { ...context, clips: clips.slice(0, 2) };
+    const again = rerollInsert(withBlur(docOf(three().placements.slice(0, 2)), [0], 80), 1, two, 1);
+    expect(again.placements.map(item => item.clipKey)).toEqual(['clip-0', 'clip-0']);
+    expect(blurs(again)).toEqual([80, 80]);
+    const opening = withHookClip({ ...start, hook }, clip, context);
+    expect(opening.hook).toMatchObject({ clipKey: 'clip-0', blur: 80 });
+    const gone = withHookClip({ ...without(start, 0), hook }, clip, context);
+    expect(gone.hook?.blur).toBe(80);
+  });
+
   it('is laid by the words of the wish on a clip put in by hand', () => {
     const asked = { ...context, wishBlur: (all: readonly InsertPlacement[]) => all.map(() => 55) };
     expect(blurs(replaceClip(three(), 1, clips[4]!, asked))).toEqual([undefined, 55, undefined]);
+    expect(blurs(rerollInsert(three(), 1, asked, 1))).toEqual([undefined, 55, undefined]);
     const put = putClip(three(), clips[4]!, 30_000, asked)!;
     const made = put.doc.placements.find(item => item.slotIndex === put.slot);
     expect([made?.blur, made?.blurOwn]).toEqual([55, 0]);
