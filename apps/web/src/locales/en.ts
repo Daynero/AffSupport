@@ -6658,7 +6658,7 @@ export const en = {
   montageNoRoom: 'There is no room for a clip here',
   montageFileNotVideo: 'Only videos can be added here',
   montageFileUnreadable: 'Could not read “{name}”. Save it as MP4',
-  montageFileShort: 'The video is shorter than the insert: {length} s instead of {need} s',
+  montageFileShort: 'The video is shorter than the insert: {length} s instead of {need} s',
   montageFileFailed: '“{name}” was not uploaded. {reason}',
   montageFileReady: '“{name}” is uploaded',
   montageExportDropped: 'The export did not start: a video was not uploaded',

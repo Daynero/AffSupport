@@ -149,8 +149,7 @@ export function useOutsideVideos({
         const file = videos[index]!;
         const now = locals.find(file);
         if (now) return [now];
-        const { key: _, contentId: __, ...facts } = clip;
-        const anew = locals.add(file, facts);
+        const anew = locals.add(file, clip);
         taken.current.set(anew.key, file);
         return [anew];
       });

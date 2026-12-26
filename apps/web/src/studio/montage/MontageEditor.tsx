@@ -38,6 +38,7 @@ import { FrameBox } from '../preview/FrameBox';
 import { Preview } from '../preview/Preview';
 import { Transport } from '../preview/Transport';
 import type { ProjectSaveState } from '../project/types';
+import { timelineWords } from '../time';
 import { Timeline, type TimelineProps } from '../timeline/Timeline';
 import type { CaptionFocus, CaptionListProps } from './CaptionList';
 import { ClipsPanel } from './ClipsPanel';
@@ -187,7 +188,7 @@ export function MontageEditor({
   asks,
   onKeep
 }: MontageEditorProps) {
-  const { t } = useI18n();
+  const { t, language: locale } = useI18n();
   const { push } = useToasts();
   const { revision } = useTeam();
   const { media, saved: savedDocs } = outside;
@@ -407,18 +408,20 @@ export function MontageEditor({
           outside.keep(clip, file => void takeFiles([file], place.over, place.atMs, index));
       }
       const short = refused.find(({ why }) => why === 'short');
-      if (short)
+      if (short) {
+        const { length } = timelineWords(locale);
         push({
           tone: 'warning',
           text: t('montageFileShort', {
-            length: (short.clip.durationMs / 1000).toFixed(1),
-            need: (short.needMs / 1000).toFixed(1)
+            length: length({ startMs: 0, endMs: short.clip.durationMs }),
+            need: length({ startMs: 0, endMs: short.needMs })
           })
         });
+      }
       if (refused.some(({ why }) => why === 'room'))
         push({ tone: 'info', text: t('montageNoRoom') });
     },
-    [outside, push, t]
+    [outside, push, t, locale]
   );
   /** Where a press on a clip's tile would put it. */
   const takeHere = (files: readonly File[]) => {
