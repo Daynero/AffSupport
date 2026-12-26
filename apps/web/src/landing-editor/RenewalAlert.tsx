@@ -14,7 +14,13 @@ export function RenewalAlert({ action, onClose }: { action: ReactNode; onClose: 
       action={
         <span className="landing-editor-renewal">
           {action}
-          <IconButton size="sm" variant="ghost" color="neutral" label={t('toastDismiss')} onClick={onClose}>
+          <IconButton
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            label={t('toastDismiss')}
+            onClick={onClose}
+          >
             <X size={16} aria-hidden="true" />
           </IconButton>
         </span>

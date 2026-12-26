@@ -23,11 +23,10 @@ export function useSeat() {
     const was = focused.current;
     if (!was) return;
     focused.current = null;
-    stages.current
-      ?.querySelectorAll<HTMLElement>(
-        `.landing-editor-stage:not([aria-hidden]) ${TOOLS}[data-media="${was.media}"] ${BUTTONS}`
-      )
-      [was.at]?.focus({ preventScroll: true });
+    const buttons = stages.current?.querySelectorAll<HTMLElement>(
+      `.landing-editor-stage:not([aria-hidden]) ${TOOLS}[data-media="${was.media}"] ${BUTTONS}`
+    );
+    buttons?.[was.at]?.focus({ preventScroll: true });
   });
   return { stages, seat };
 }

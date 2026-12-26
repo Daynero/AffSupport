@@ -119,6 +119,8 @@ const picture = (id: string, extra: Partial<LandingMedia> = {}): LandingMedia =>
   ...extra
 });
 const media = [picture('m1'), picture('m2', { kind: 'embed', file: null })];
+/** Nothing of the page is moved. */
+const layout = { own: media, spots: [], media: [], placed: {} };
 
 const analysis = {
   language: 'uk',
@@ -680,7 +682,7 @@ describe('pictures', () => {
     act(() => void window.dispatchEvent(drop));
     await waitFor(() =>
       expect(renders().at(-1)!.media).toEqual({
-        m1: { url: 'http://127.0.0.1:4999/secret/m/new.png', poster: null }
+        m1: { url: 'http://127.0.0.1:4999/secret/m/new.png', poster: null, kind: 'image' }
       })
     );
     expect(mocks.upload).toHaveBeenCalledWith('p1', 'm1', file);
@@ -734,7 +736,8 @@ describe('pictures', () => {
       files: {},
       language: 'uk',
       query: '',
-      previewUrl: 'http://127.0.0.1:4999/secret/'
+      previewUrl: 'http://127.0.0.1:4999/secret/',
+      layout
     };
     expect(new FrameDiff().next(content)!.css).toContain('height:auto!important');
     const own = { ...content, state: { ...state, media: { m1: { scale: 50 } } } };
@@ -982,7 +985,8 @@ describe('pictures', () => {
       files: {},
       language: 'uk',
       query: '',
-      previewUrl: 'http://127.0.0.1:4999/secret/'
+      previewUrl: 'http://127.0.0.1:4999/secret/',
+      layout
     };
     const box = { v: 390, w: 300, h: 150, x: 195 };
     const css = new FrameDiff().next(content, { id: 'm1', scale: 50, box })!.css;
@@ -1568,7 +1572,8 @@ describe('paid steps', () => {
       files: {},
       language: 'de',
       query: '',
-      previewUrl: 'http://127.0.0.1:4999/secret/'
+      previewUrl: 'http://127.0.0.1:4999/secret/',
+      layout
     };
     expect(JSON.stringify(diff.next(content)!.blocks.b3)).toContain('Nur morgen');
     expect(diff.next(content)).toBeNull();
