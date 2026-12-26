@@ -13,6 +13,7 @@
 -- No rows are seeded except the places: videos are added through the admin card.
 
 begin;
+set local lock_timeout = '2s';
 
 create table public.knowledge_places (
   place text primary key check (place ~ '^[a-z][a-z0-9-]{1,47}$')

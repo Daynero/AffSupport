@@ -10,7 +10,7 @@
 --   and the hash of the transfer (decisions 13, 14). A transfer is made by hand.
 
 -- It changes tables people pay through: rather fail and be run again than hold everyone up behind one lock.
-set lock_timeout = '5s';
+set lock_timeout = '2s';
 
 alter table public.referral_settings
   add column payout_fee_usd numeric(10, 2) not null default 3,

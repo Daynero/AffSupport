@@ -17,6 +17,7 @@ import {
 } from '../../components/ui/index';
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
+import { publicFileLinks } from '../../lib/feature-flags';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { LazyDeleteItemsDialog } from '../LazyDeleteItemsDialog';
 import type { DeletionTold } from '../deletionAnswer';
@@ -315,7 +316,7 @@ export function useMaterialActionHost({
       void (catalogAddress
         ? copyAddress(catalogAddress)
         : isR2Space(teamId)
-          ? material.kind === 'file'
+          ? material.kind === 'file' && publicFileLinks()
             ? copyShareLink()
             : copySotyLink()
           : link.open('get_link')),

@@ -22,7 +22,7 @@
 --
 -- Additive; reverse steps in ROLLBACK.md.
 
-set lock_timeout = '5s';
+set lock_timeout = '2s';
 
 alter table private.quick_catalog_rows add column if not exists put_away_at timestamptz;
 comment on column private.quick_catalog_rows.put_away_at is

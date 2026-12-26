@@ -4,6 +4,7 @@ import { ReferralBanner } from '../components/ReferralBanner';
 import { RouteSkeleton } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { useBillingCatalog } from '../lib/billing-open';
+import { useReferralUi } from '../lib/referral-flag';
 import { PlanCardsFull, PricingExtras } from './PlanCards';
 import { PublicFaq, useSharedFaq } from './PublicFaq';
 import { PricingCode } from './PricingCode';
@@ -23,6 +24,7 @@ export default function PricingPage() {
   const { t } = useI18n();
   const { session } = useAuth();
   const catalog = useBillingCatalog();
+  const referralUi = useReferralUi();
   const faq = useSharedFaq(
     catalog
       ? ['plan', 'cells', 'getPaid', 'ends', 'changePaid', 'members']
@@ -41,7 +43,7 @@ export default function PricingPage() {
           </Suspense>
           <div className="public-code-stack">
             <PricingCode onFriendCode={noCards} />
-            <ReferralBanner />
+            {referralUi && <ReferralBanner />}
           </div>
         </>
       ) : (

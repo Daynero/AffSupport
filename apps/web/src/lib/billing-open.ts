@@ -8,7 +8,7 @@ import {
 
 /**
  * Whether paying is open (099), from the one switch on the server — `billing_open()`. The payment
- * screens, their entries, the bonus account and «Приведи друга» all read this and nothing else.
+ * screens, their entries and «Приведи друга» all read this and nothing else.
  *
  * Asked once for a page load, and only by a page that has something to show. The last answer is
  * kept, so an entry is on its place in the first frame; a failed request changes nothing.
@@ -16,6 +16,8 @@ import {
 const KEY = 'soty.billing-open.v1';
 
 let catalog: BillingCatalog | null = null;
+/** «Приведи друга» is on with it. A server that does not say so gives nothing for a friend. */
+let referral = false;
 let read = false;
 let asked = false;
 /** The server has answered, or could not: what is known now is all there is to know. */
@@ -33,11 +35,16 @@ function settle(): void {
   listeners.forEach(tell => tell());
 }
 
+function keep(reply: unknown): void {
+  catalog = parseBillingOpen(reply);
+  referral = catalog !== null && (reply as { referral?: unknown }).referral === true;
+}
+
 function current(): BillingCatalog | null {
   if (!read) {
     read = true;
     try {
-      catalog = parseBillingOpen(JSON.parse(window.localStorage.getItem(KEY) ?? 'null'));
+      keep(JSON.parse(window.localStorage.getItem(KEY) ?? 'null'));
     } catch {
       catalog = null;
     }
@@ -53,8 +60,9 @@ function take(reply: unknown): void {
   } catch {
     // A private window: the answer lives as long as the page.
   }
-  if (JSON.stringify(next) === JSON.stringify(current())) return;
-  catalog = next;
+  const before = JSON.stringify([current(), referral]);
+  keep(reply);
+  if (JSON.stringify([catalog, referral]) === before) return;
   listeners.forEach(tell => tell());
 }
 
@@ -82,6 +90,14 @@ function ask(): void {
 /** The switch as it is known now, for code outside React. */
 export const billingOpen = (): boolean => current() !== null;
 
+/** Whether the friend programme is offered: paying is open and the programme is on. */
+export const referralOpen = (): boolean => current() !== null && referral;
+
+export function useReferralOpen(): boolean {
+  useEffect(ask, []);
+  return useSyncExternalStore(listen, referralOpen, () => false);
+}
+
 /** The price list while paying is open, else null. */
 export function useBillingCatalog(): BillingCatalog | null {
   useEffect(ask, []);
@@ -103,11 +119,11 @@ export function planFromUsd(list: BillingCatalog | null, code: string): number |
 
 export const useBillingOpen = (): boolean => useBillingCatalog() !== null;
 
-/** Whether «closed» can be believed: before the first answer it only means «not known yet». */
+/** Whether «closed» can be believed: before the first answer it is only what was kept last time. */
 export const useBillingSettled = (): boolean =>
   useSyncExternalStore(
     listen,
-    () => settled || current() !== null,
+    () => settled,
     () => false
   );
 

@@ -18,6 +18,8 @@
 --
 -- Additive: two tables, four functions. Rollback: ROLLBACK.md.
 
+set local lock_timeout = '2s';
+
 create table if not exists public.team_task_quick_catalogs (
   team_id uuid not null references public.teams(id) on delete cascade,
   task_id uuid not null,

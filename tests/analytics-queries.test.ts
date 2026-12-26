@@ -391,3 +391,37 @@ it('retains input flow correlation in journey, run and fingerprint diagnostics',
     await db.exec('rollback');
   }
 });
+
+it('returns the same newest events whichever window the journey is read through', async () => {
+  // The read asks for the last day, then a week, then everything; the answer must not depend on it.
+  await db.exec('begin');
+  try {
+    const day = 24 * 3_600_000;
+    const at = (ago: number) => new Date(Date.now() - ago).toISOString();
+    const rows: Array<[string, string, string]> = [
+      ['77777777-aaaa-4777-8777-000000000001', at(2 * 3_600_000), at(2 * 3_600_000)],
+      ['77777777-aaaa-4777-8777-000000000002', at(3 * day), at(3 * day)],
+      ['77777777-aaaa-4777-8777-000000000003', at(40 * day), at(40 * day)],
+      // Received long after it happened: newest by arrival, oldest by occurrence.
+      ['77777777-aaaa-4777-8777-000000000004', at(50 * day), at(3_600_000)]
+    ];
+    for (const [id, occurred, created] of rows) {
+      await db.query(
+        `insert into analytics_events (event_id,user_id,event_name,occurred_at,created_at)
+         values ($1,$2,'home_viewed',$3,$4)`,
+        [id, ALICE, occurred, created]
+      );
+    }
+    for (const limit of [1, 2, 3, 5, 50]) {
+      const expected = await db.query<{ event_id: string }>(
+        `select coalesce(event_id::text, 'row-' || id::text) as event_id from analytics_events where user_id = $1
+          order by occurred_at desc, session_sequence desc nulls last limit $2`,
+        [ALICE, limit]
+      );
+      const journey = await getJourney('alice@example.com', limit);
+      expect(journey.map(event => event.event_id)).toEqual(expected.rows.map(row => row.event_id));
+    }
+  } finally {
+    await db.exec('rollback');
+  }
+});

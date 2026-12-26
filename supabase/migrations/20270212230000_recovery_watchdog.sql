@@ -14,6 +14,7 @@
 -- private.vady_waiting (class 'recovery.watchdog'); no new table.
 -- Rollback: ROLLBACK-20270212230000.sql.
 begin;
+set local lock_timeout = '2s';
 
 create index space_catalog_variant_sets_preparing
   on private.space_catalog_variant_sets (created_at) where state = 'preparing';

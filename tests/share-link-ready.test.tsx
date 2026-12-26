@@ -135,8 +135,12 @@ const answer = (value: unknown) => async (_name: string, _body: unknown, guard: 
 };
 
 describe('the page', () => {
-  beforeEach(() => rememberSpaceBackend(TEAM, 'r2'));
+  beforeEach(() => {
+    rememberSpaceBackend(TEAM, 'r2');
+    vi.stubEnv('VITE_PUBLIC_FILE_LINKS', 'on');
+  });
   afterEach(() => {
+    vi.unstubAllEnvs();
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -231,6 +235,19 @@ describe('the page', () => {
     expect(writeText).toHaveBeenCalledWith(URL_READY);
     expect(screen.queryByText(text('materialShareLinkPreparing'))).toBeNull();
     expect(screen.getByText(text('materialShareLinkCopied'))).toBeTruthy();
+  });
+
+  it('copies the address inside Soty in a build without public links, and asks the server for none', async () => {
+    vi.stubEnv('VITE_PUBLIC_FILE_LINKS', '');
+    const { writeText } = press();
+    await pass(10);
+    expect(spaceStorageApi.shareLink).not.toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copied = writeText.mock.calls[0]![0];
+    expect(copied.startsWith(window.location.origin)).toBe(true);
+    expect(copied).toContain(FILE);
+    expect(copied).not.toContain('/s/');
+    expect(screen.getByText(text('materialSotyLinkCopied'))).toBeTruthy();
   });
 
   it('never leaves «preparing» standing when it fails, nor copies anything', async () => {

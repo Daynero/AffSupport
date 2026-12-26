@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MATERIAL_ACTIONS,
   MATERIAL_ACTION_GROUPS,
@@ -71,6 +71,8 @@ const folder: MaterialRef = {
   category: null,
   availability: 'ready'
 };
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('the material action registry', () => {
   it('names every action exactly once', () => {
@@ -187,6 +189,7 @@ describe('the material action registry', () => {
   });
 
   it('takes the permission to download for a link that hands over the file', () => {
+    vi.stubEnv('VITE_PUBLIC_FILE_LINKS', 'on');
     const permitted = { ...permissions, download: false };
     const answer = (
       id: 'copyLink' | 'share',
@@ -211,6 +214,7 @@ describe('the material action registry', () => {
   });
 
   it('says which files have no public link before one is copied', () => {
+    vi.stubEnv('VITE_PUBLIC_FILE_LINKS', 'on');
     const answer = (item: Partial<MaterialRef>, more: Partial<ActionContext> = {}) =>
       MATERIAL_ACTIONS.find(action => action.id === 'copyLink')?.available(
         { ...video, ...item },
@@ -226,6 +230,23 @@ describe('the material action registry', () => {
     // Drive's own address, and a catalog's feed, are not served by the files host.
     expect(answer({ name: 'clip.webm' }, { storageBackend: 'drive' })).toEqual({ ok: true });
     expect(answer({ name: 'clip.webm' }, { copiesCatalogAddress: true })).toEqual({ ok: true });
+  });
+
+  it('asks a file of Soty storage for nothing more than being there in a build without public links', () => {
+    // As in 1.8.5: the address opens for the space's members, in Soty itself.
+    vi.stubEnv('VITE_PUBLIC_FILE_LINKS', '');
+    const answer = (name: string, storageBackend: 'r2' | 'drive') =>
+      MATERIAL_ACTIONS.find(action => action.id === 'copyLink')?.available(
+        { ...video, name },
+        context('explorer-row', {
+          permissions: { ...permissions, download: false },
+          storageBackend
+        })
+      );
+    expect(answer('clip.mp4', 'r2')).toEqual({ ok: true });
+    expect(answer('clip.webm', 'r2')).toEqual({ ok: true });
+    // Drive's own link hands over the file in any build.
+    expect(answer('clip.mp4', 'drive')).toEqual({ ok: false, reason: 'NO_PERMISSION' });
   });
 
   it('says a trashed file is trashed rather than refusing silently', () => {

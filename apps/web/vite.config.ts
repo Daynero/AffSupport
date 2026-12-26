@@ -231,7 +231,9 @@ export default defineConfig(({ mode }) => ({
   define: {
     'import.meta.env.VITE_WEB_REVISION': JSON.stringify(currentRevision()),
     // A literal, so a build without the side panel carries none of its code (`side-panel-flag.ts`).
-    'import.meta.env.VITE_SIDE_PANEL': JSON.stringify(mode === 'beta')
+    'import.meta.env.VITE_SIDE_PANEL': JSON.stringify(mode === 'beta'),
+    // The beta's files host answers `/s/…`; any other build says so in its environment.
+    ...(mode === 'beta' && { 'import.meta.env.VITE_PUBLIC_FILE_LINKS': '"on"' })
   },
   server: {
     port: 5173,

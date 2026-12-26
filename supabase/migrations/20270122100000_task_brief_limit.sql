@@ -7,6 +7,8 @@
 -- (both bodies are the ones production runs, read back with pg_get_functiondef).
 --
 
+set local lock_timeout = '2s';
+
 alter table public.team_tasks
   drop constraint team_tasks_note_check,
   add constraint team_tasks_note_check check (note is null or char_length(note) <= 10000);

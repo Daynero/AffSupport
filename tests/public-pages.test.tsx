@@ -308,6 +308,20 @@ describe('the open pages', () => {
     expect(decodeURIComponent(cta.getAttribute('href') ?? '')).toContain('/referral');
   });
 
+  it('says nothing of a friend while paying is open and the programme is not', async () => {
+    const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
+    referral.on = false;
+    act(() => setBillingOpenForTests({ enabled: true, catalog: BILLING_CATALOG, referral: false }));
+    try {
+      const { container } = render(<Pricing />);
+      expect(container.querySelector('.public-code-stack')).not.toBeNull();
+      expect(container.querySelector('.public-referral-banner')).toBeNull();
+    } finally {
+      referral.on = true;
+      act(() => setBillingOpenForTests(null));
+    }
+  });
+
   it('lists the add-on packs from the module', async () => {
     const { default: Pricing } = await import('../apps/web/src/public/PricingPage');
     const { container } = render(<Pricing />);

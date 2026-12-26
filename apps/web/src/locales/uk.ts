@@ -1486,6 +1486,7 @@ export const uk: Record<keyof typeof en, string> = {
   transcriptionOpenTranscript: 'Відкрити транскрипцію: {file}',
   transcriptionErrorEngine: 'Розпізнавання мовлення не вдалося.',
   transcriptionErrorExtract: 'Не вдалося підготувати аудіодоріжку.',
+  transcriptionErrorNoAudio: 'У файлі немає звуку.',
   transcriptionErrorSave: 'Не вдалося зберегти транскрипцію на диск.',
   transcriptionErrorDocument:
     'Збережена транскрипція відсутня або пошкоджена. Транскрибуйте файл повторно.',
@@ -1872,6 +1873,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskDetachPending: 'Відкріплюємо вкладення…',
   teamTaskCleanupWaiting: 'Вкладення відкріплено. Очікуємо підтвердження прибирання файла.',
   teamTaskCleanupTrashed: 'Невикористаний файл вкладення перенесено до кошика простору.',
+  teamCatalogTrashHeldAll:
+    'Видалення не розпочато: попереднє видалення цих каталогів не завершилось ({names}). Повторіть його в картці вище або оновіть список.',
+  teamCatalogTrashHeldSome:
+    'Видалення розпочато. Каталогів: {started}. Ще не видалено: {held} ({names}), бо їхнє попереднє видалення не завершилось. Повторіть його в картці або зніміть їх із вибору.',
   teamBulkTrashFile: 'Файл {number}',
   teamBulkTrashHide: 'Прибрати панель',
   teamBulkTrashHistoricalChanged: 'відтоді файл змінився, оновіть список перед новою дією',

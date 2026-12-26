@@ -195,6 +195,7 @@ beforeAll(async () => {
   });
   await harness.root(`update private.billing_providers set enabled = true where sandbox`);
   await harness.root(`update private.billing_settings set enabled = true`);
+  await harness.root('select private.set_bonus_programs(true)');
 }, 120_000);
 afterAll(async () => {
   await harness?.close();
@@ -1388,7 +1389,6 @@ describe('what the review found', () => {
       `insert into public.referral_attributions (referred_id, referrer_id, code) values ($1, $2, 'friend')`,
       [friend, user]
     );
-    await harness.root('update public.referral_settings set accruals_enabled = true');
     const team = await space(friend);
     const { id } = await buy(friend, { team, plan: 'solo', cents: 2000 });
     await event('paid', id, { cents: 2000 });

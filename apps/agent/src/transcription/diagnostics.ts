@@ -80,6 +80,15 @@ export type TranscriptionFailureCause =
   | 'disk_full'
   | 'output_missing'
   | 'speech_not_transcribed'
+  | 'no_audio_track'
+  | 'no_audio_stream'
+  | 'input_moov_missing'
+  | 'input_invalid_data'
+  | 'input_not_found'
+  | 'input_access_denied'
+  | 'input_io_error'
+  | 'decoder_unsupported'
+  | 'audio_output_invalid'
   | 'exit_nonzero';
 
 /** Windows NTSTATUS exit codes as Node reports them (unsigned) and as signed 32-bit. */
@@ -99,7 +108,9 @@ export function transcriptionFailureDetail(result: {
   code: number | null;
   spawnErrorCode: string | null;
   stderr: string;
+  failedStage?: 'extract' | 'transcribe' | null;
 }): TranscriptionFailureDetail {
+  const extractCause = result.failedStage === 'extract' ? extractFailureCause(result.stderr) : null;
   const exitCode =
     typeof result.code === 'number' && Number.isFinite(result.code) ? result.code : null;
   const is = (codes: number[]) => exitCode !== null && codes.includes(exitCode);
@@ -123,7 +134,7 @@ export function transcriptionFailureDetail(result: {
                   ? 'output_missing'
                   : /SPEECH_NOT_TRANSCRIBED/u.test(result.stderr)
                     ? 'speech_not_transcribed'
-                    : 'exit_nonzero';
+                    : (extractCause ?? 'exit_nonzero');
   return { cause, exitCode };
 }
 
@@ -133,4 +144,30 @@ export function recordRetiredCommand(): void {
     api_version: AGENT_API_VERSION,
     error_code: 'FEATURE_RETIRED'
   });
+}
+
+/**
+ * What FFmpeg's complaint about a source says, as one word of a closed vocabulary. The text is
+ * only read here, never kept: it names the file. Production 2026-12-21: four files in a row
+ * failed an extract in a second, and nothing could tell a file with no sound from a damaged one.
+ */
+export function extractFailureCause(stderr: string): TranscriptionFailureCause | null {
+  if (/^NO_AUDIO_TRACK\b/u.test(stderr)) return 'no_audio_track';
+  if (/AUDIO_OUTPUT_INVALID/u.test(stderr)) return 'audio_output_invalid';
+  if (/matches no streams|does not contain any stream|no audio streams?/iu.test(stderr)) {
+    return 'no_audio_stream';
+  }
+  if (/moov atom not found/iu.test(stderr)) return 'input_moov_missing';
+  if (/invalid data found when processing input/iu.test(stderr)) return 'input_invalid_data';
+  if (/no such file or directory/iu.test(stderr)) return 'input_not_found';
+  if (/permission denied|access is denied/iu.test(stderr)) return 'input_access_denied';
+  if (/input\/output error|i\/o error/iu.test(stderr)) return 'input_io_error';
+  if (
+    /decoder .* not found|unsupported codec|unknown decoder|could not find codec parameters/iu.test(
+      stderr
+    )
+  ) {
+    return 'decoder_unsupported';
+  }
+  return null;
 }

@@ -1493,6 +1493,7 @@ export const en = {
   transcriptionOpenTranscript: 'Open transcript: {file}',
   transcriptionErrorEngine: 'Speech recognition failed.',
   transcriptionErrorExtract: 'The audio track could not be prepared.',
+  transcriptionErrorNoAudio: 'The file has no sound.',
   transcriptionErrorSave: 'The transcript could not be saved to disk.',
   transcriptionErrorDocument:
     'The saved transcript is missing or damaged. Transcribe this file again.',
@@ -1886,6 +1887,10 @@ export const en = {
   teamTaskDetachPending: 'Removing attachment…',
   teamTaskCleanupWaiting: 'Attachment removed. File cleanup is awaiting confirmation.',
   teamTaskCleanupTrashed: 'Unused attachment file moved to the space trash.',
+  teamCatalogTrashHeldAll:
+    'Nothing was started: the earlier delete of these catalogs did not finish ({names}). Retry it in the card above or refresh the list.',
+  teamCatalogTrashHeldSome:
+    'Delete started. Catalogs: {started}. Not deleted yet: {held} ({names}), because their earlier delete did not finish. Retry it in the card, or take them out of the selection.',
   teamBulkTrashFile: 'File {number}',
   teamBulkTrashHide: 'Hide this panel',
   teamBulkTrashHistoricalChanged: 'it has changed since, refresh the list before a new action',

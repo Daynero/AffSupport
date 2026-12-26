@@ -17,6 +17,8 @@
 --
 -- Forward-only: existing rows are not changed. Reverse step in ROLLBACK.md.
 
+set local lock_timeout = '2s';
+
 create table private.ai_features (
   id text primary key check (id ~ '^[a-z][a-z_]{2,39}$'),
   created_at timestamptz not null default now()

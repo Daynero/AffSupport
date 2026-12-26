@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import { isMetadataBearingFileName, shareLinkRefusal } from '@video-compressor/shared';
 import type { MaterialKind, TeamPermissionFlag, TeamPermissions } from '@video-compressor/shared';
+import { publicFileLinks } from '../../lib/feature-flags';
 import type { Availability as LinkAvailability } from '../../AgentContext';
 import type { TranslationKey } from '../../i18n';
 
@@ -379,10 +380,11 @@ const onR2 = (material: MaterialRef, context: ActionContext): boolean =>
 
 /**
  * Whether the link hands over the contents to anyone holding it, and so asks for «Скачувати». The
- * address of a folder on Soty's storage opens for members only.
+ * address of a folder on Soty's storage opens for members only, and so does a file's in a build
+ * without public links.
  */
 const linkIsTheFile = (material: MaterialRef, context: ActionContext): boolean =>
-  isFile(material) || !onR2(material, context);
+  !onR2(material, context) || (isFile(material) && publicFileLinks());
 
 /** Whether the files host can give this file by a public address (`space-share-clean.ts`). */
 const linkCanServe = (material: MaterialRef, context: ActionContext): Availability => {

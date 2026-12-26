@@ -14,7 +14,7 @@
 --
 -- Additive; two bodies replaced. Reverse steps in ROLLBACK.md.
 
-set lock_timeout = '5s';
+set lock_timeout = '2s';
 
 create or replace function private.space_catalog_file_guard() returns trigger
 language plpgsql security definer set search_path = '' as $$

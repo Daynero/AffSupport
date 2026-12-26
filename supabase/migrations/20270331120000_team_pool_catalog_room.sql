@@ -11,7 +11,7 @@
 --   not fit any more fails before its first video, and the rows before it are made.
 -- * Only where a share holds the person (the team's plan, paying open). Elsewhere nothing changes.
 
-set local lock_timeout = '10s';
+set local lock_timeout = '2s';
 
 -- 1. What a catalog takes ------------------------------------------------------------------------
 

@@ -18,6 +18,8 @@
 -- same case, service_cancel_space_catalog_variants closes one set of it: the rest are closed here.
 --
 -- The sets already left behind are settled by the first pass, below. ROLLBACK.md names the reverse steps.
+set local lock_timeout = '2s';
+
 create or replace function private.settle_ended_creation_sets(p_intent uuid)
 returns integer language plpgsql security definer set search_path = '' set lock_timeout = '1s' as $$
 declare

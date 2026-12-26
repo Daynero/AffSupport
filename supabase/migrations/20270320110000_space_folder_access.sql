@@ -22,7 +22,7 @@
 --            computer that was off when its person left would keep the files.
 
 -- As in 20270320100000: five seconds of waiting, or nothing of this file, and the run is repeated.
-set local lock_timeout = '5s';
+set local lock_timeout = '2s';
 
 -- 1. The switch and the computers --------------------------------------------------------------
 

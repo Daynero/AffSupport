@@ -53,6 +53,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   rememberSpaceBackend(TEAM_ID, 'drive');
 });
 
@@ -196,6 +197,7 @@ describe('copy link on a catalog row', () => {
   });
 
   it('copies a public share link for an ordinary file in a space on Soty storage', async () => {
+    vi.stubEnv('VITE_PUBLIC_FILE_LINKS', 'on');
     localStorage.setItem('language', 'en');
     rememberSpaceBackend(TEAM_ID, 'r2');
     const user = userEvent.setup();
