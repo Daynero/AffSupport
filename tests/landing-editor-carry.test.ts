@@ -16,7 +16,7 @@ const html = `<!doctype html><html><head><script>${LANDING_BRIDGE_SOURCE}</scrip
   <p data-soty-at="10" style="height:100px;margin:0">First</p>
   <img data-soty-at="20" data-soty-media="m1" src="/a.svg" style="display:block">
   <p data-soty-at="30" style="height:100px;margin:0">Second</p>
-  <p data-soty-at="40" style="height:100px;margin:0">Third</p></body></html>`;
+  <p data-soty-at="40" style="height:100px;margin:0"><span style="display:block">Third</span>w<b>ord</b></p></body></html>`;
 const spots = [10, 20, 30, 40].map(at => ({ at, sides: ['before', 'after'] }));
 
 interface Stand {
@@ -109,7 +109,7 @@ describe('a picture carried in the frame', () => {
         await waitFor(async () => Boolean(await stands()), { describe: 'a place' });
         // Before the second words it stands already: the next place is past them.
         const next = { at: 40, side: 'before' };
-        expect(await stands()).toEqual({ type: 'spot', id: 'm1', to: next, near: 'Third' });
+        expect(await stands()).toEqual({ type: 'spot', id: 'm1', to: next, near: 'Third word' });
         await tell({ type: 'step', id: 'm1', key: 'drop' });
         await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
         expect(await said('move')).toEqual([{ type: 'move', id: 'm1', to: next }]);

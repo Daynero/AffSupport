@@ -796,7 +796,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   };
   const words = to => {
     const node = to && (find('data-soty-at', to.at) || queueAt(to).pop());
-    return node ? node.textContent.replace(/\s+/g, ' ').trim().slice(0, ${LANDING_MAX_NEAR}) : '';
+    return node ? (node.innerText ?? node.textContent).replace(/\s+/g, ' ').trim().slice(0, ${LANDING_MAX_NEAR}) : '';
   };
   const setSpot = (to, first) => {
     const same = carry.to?.at === to?.at && carry.to?.side === to?.side;
