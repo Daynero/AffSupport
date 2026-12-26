@@ -168,7 +168,7 @@ export function layoutKey(
 }
 
 /** What an added field is taken to measure: it has no original to be measured. */
-const ADDED_BOXES: readonly LandingBox[] = [
+export const LANDING_ADDED_BOXES: readonly LandingBox[] = [
   { v: 390, w: 300, h: 225, x: 195 },
   { v: 1440, w: 480, h: 360, x: 720 }
 ];
@@ -208,7 +208,7 @@ function onePlace(
 ): string {
   const place = state.places[id] ?? {};
   const scale = state.media[id]?.scale ?? 100;
-  const known = (state.added[id] ? ADDED_BOXES : measured)
+  const known = (state.added[id] ? LANDING_ADDED_BOXES : measured)
     .filter(box => hasSize(box) && box.v > 0)
     .slice()
     .sort((a, b) => a.v - b.v);

@@ -420,7 +420,7 @@ export const mediaClass = (prefix: 'media-put' | 'media-scale', id: string) =>
  * Tags of our own: a `<div>` would end the paragraph it is put in, and the landing's rules for
  * `div` would find it.
  */
-const LAYOUT_CSS =
+export const LAYOUT_CSS =
   'media-put{display:block}' +
   'media-row{display:flex;align-items:center;justify-content:center;gap:16px}' +
   'media-row>media-put{flex:0 1 auto;min-width:0;max-width:50%}' +
