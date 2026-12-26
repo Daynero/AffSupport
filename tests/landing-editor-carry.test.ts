@@ -157,6 +157,8 @@ describe('a picture carried in the frame', () => {
         await waitFor(async () => (await told()).length > 0, { describe: 'its place' });
         expect((await told())[0]).toEqual({ type: 'free', id: 'm1', x: 0, y: 0 });
 
+        // A phone: between it and a computer everything is in the flow.
+        await page.evaluate(() => void (document.querySelector('iframe')!.width = '500'));
         const screen = { free: ['m1'], phone: ['m1'] };
         await tell({ type: 'spots', spots, media: ['m1'], placed: {}, free: screen });
         await tell({ type: 'render', blocks: {}, media: {}, css: free, language: 'en' });

@@ -1188,7 +1188,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const { clientX: x, clientY: y } = event;
     if (!carry) {
       if (Math.hypot(x - press.x, y - press.y) < FAR) return;
-      if (!take(press.id, false, x, y)) { press = null; return; }
+      // From where it was pressed: a quick hand is far from there already.
+      if (!take(press.id, false, press.x, press.y)) { press = null; return; }
       hushed = true;
       try { document.documentElement.setPointerCapture(event.pointerId); } catch {}
     }

@@ -74,6 +74,8 @@ export function Grip({
         if (!from) return;
         const { clientX: x, clientY: y } = event;
         if (!from.away && Math.hypot(x - from.x, y - from.y) < FAR) return;
+        // From where it was pressed: a quick hand is far from there already.
+        if (!from.away) onDrag('move', from.x, from.y);
         from.away = true;
         onDrag('move', x, y);
       }}
