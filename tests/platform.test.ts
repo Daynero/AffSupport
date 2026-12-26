@@ -115,6 +115,7 @@ describe('capabilities', () => {
       videoToolbox: true,
       nativeAppUpdates: false,
       loginItem: false,
+      interfaceLanguage: false,
       spaceFolder: false,
       recoveryCredentials: true,
       nativeFilePicker: true,
@@ -147,6 +148,7 @@ describe('capabilities', () => {
     vi.stubEnv('PACKAGED_APP', '0');
     expect(capabilities()).toEqual({
       loginItem: false,
+      interfaceLanguage: false,
       recoveryCredentials: true,
       nativeFilePicker: true,
       directoryIntake: true,

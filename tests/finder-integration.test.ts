@@ -86,21 +86,15 @@ describe('Soty Finder image conversion integration', () => {
     expect([...steps].sort((a, b) => a - b)).toEqual(steps);
     expect(extension).not.toContain('.separator()');
 
-    for (const [file, titles] of [
-      [
-        'packaging/FinderExtension/uk.lproj/Localizable.strings',
-        ['"Стиснути"', '"Стиснути й обрізати"', '"Конвертувати"', '"Транскрибувати"']
-      ],
-      [
-        'packaging/FinderExtension/en.lproj/Localizable.strings',
-        ['"Compress"', '"Compress and trim"', '"Convert"', '"Transcribe"']
-      ]
-    ] as const) {
-      const strings = readFileSync(file, 'utf8');
-      for (const key of ['compress', 'compress_trim', 'convert', 'transcribe']) {
-        expect(strings).toContain(`"${key}" = `);
-      }
-      for (const title of titles) expect(strings).toContain(title);
+    const words = readFileSync('packaging/MenuBar/Words.swift', 'utf8');
+    for (const [phrase, en, uk] of [
+      ['menuCompress', 'Compress', 'Стиснути'],
+      ['menuCompressTrim', 'Compress and trim', 'Стиснути й обрізати'],
+      ['menuConvert', 'Convert', 'Конвертувати'],
+      ['menuTranscribe', 'Transcribe', 'Транскрибувати']
+    ]) {
+      expect(extension).toContain(`.${phrase}\n`);
+      expect(words).toContain(`case .${phrase}: return ("${en}", "${uk}")`);
     }
   });
 
@@ -134,7 +128,7 @@ describe('Soty Finder image conversion integration', () => {
     expect(bridge).toContain('showFinderActionFailure(');
     // Long work is not a timeout: only silence counts against the limit.
     expect(bridge).toContain('finderPollStalls = moved ? 0 : finderPollStalls + 1');
-    expect(launcher).toContain('"Enable Finder Actions…"');
+    expect(launcher).toContain('.finderSettings : .finderEnable');
     expect(launcher).not.toContain('Finder Conversion');
   });
 

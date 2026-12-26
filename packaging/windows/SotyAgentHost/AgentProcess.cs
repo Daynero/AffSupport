@@ -97,6 +97,11 @@ internal sealed class AgentProcess
     // stopped by itself (packages/shared/src/login-item.ts).
     startInfo.Environment["AGENT_LOGIN_ITEM"] = "1";
     startInfo.Environment["AGENT_START_REASON"] = startReason;
+    // The page's language reaches this host through InterfaceLanguageSource.cs; the agent is
+    // also told the system's own, for a person who never chose one.
+    startInfo.Environment["AGENT_INTERFACE_LANGUAGE"] = "1";
+    startInfo.Environment["AGENT_SYSTEM_LANGUAGE"] =
+      InterfaceLanguageSource.SystemLanguage == InterfaceLanguage.Uk ? "uk" : "en";
 
     var child = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
     child.OutputDataReceived += (_, arguments) => AppendOutput(arguments.Data);

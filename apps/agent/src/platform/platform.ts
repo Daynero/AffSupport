@@ -31,6 +31,8 @@ export interface PlatformCapabilities {
    * it serves the exchange (`AGENT_LOGIN_ITEM=1`); the agent itself never touches the OS here.
    */
   loginItem?: boolean;
+  /** The native host takes the language of its words from `interface-language.json`. */
+  interfaceLanguage?: boolean;
   /**
    * A space as a folder (packages/shared/src/space-folder.ts), served by the native host. Only the
    * macOS one has it, and only when its extension is in the package and signed for the shared folder.
@@ -71,6 +73,10 @@ function loginItemHostPresent(): boolean {
   return process.env.PACKAGED_APP === '1' && process.env.AGENT_LOGIN_ITEM === '1';
 }
 
+function interfaceLanguageHostPresent(): boolean {
+  return process.env.PACKAGED_APP === '1' && process.env.AGENT_INTERFACE_LANGUAGE === '1';
+}
+
 function spaceFolderHostPresent(): boolean {
   return process.env.PACKAGED_APP === '1' && process.env.AGENT_SPACE_FOLDER === '1';
 }
@@ -85,6 +91,7 @@ export function capabilities(): PlatformCapabilities {
         nativeAppUpdates:
           process.env.PACKAGED_APP === '1' && process.env.AGENT_NATIVE_UPDATES === '1',
         loginItem: loginItemHostPresent(),
+        interfaceLanguage: interfaceLanguageHostPresent(),
         spaceFolder: spaceFolderHostPresent(),
         recoveryCredentials: true,
         nativeFilePicker: true,
@@ -99,6 +106,7 @@ export function capabilities(): PlatformCapabilities {
       // Pickers are PowerShell WinForms dialogs (files/picker.ts).
       return {
         loginItem: loginItemHostPresent(),
+        interfaceLanguage: interfaceLanguageHostPresent(),
         recoveryCredentials: true,
         nativeFilePicker: true,
         directoryIntake: true,

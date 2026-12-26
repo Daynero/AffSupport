@@ -15,8 +15,7 @@ swift_target=$(node scripts/lib/macos-target.mjs swift production --arch="$arch"
 extension="$app/Contents/PlugIns/SotyFinderExtension.appex"
 executable="$extension/Contents/MacOS/SotyFinderExtension"
 mkdir -p "$extension/Contents/MacOS" \
-  "$extension/Contents/Resources/en.lproj" \
-  "$extension/Contents/Resources/uk.lproj"
+  "$extension/Contents/Resources"
 
 node scripts/render-launcher.mjs \
   packaging/FinderExtension/FinderSync.swift \
@@ -24,6 +23,7 @@ node scripts/render-launcher.mjs \
   "FINDER_SERVICE_NAME=$service_name" \
   "FINDER_MENU_SUFFIX=$menu_suffix"
 swiftc "$generated_source" packaging/FolderProvider/Core/OurPlace.swift \
+  packaging/MenuBar/Words.swift packaging/MenuBar/FinderMenuLanguage.swift \
   -o "$executable" \
   -target "$swift_target" \
   -module-name SotyFinderExtension \
@@ -36,10 +36,6 @@ swiftc "$generated_source" packaging/FolderProvider/Core/OurPlace.swift \
   -framework UniformTypeIdentifiers
 
 cp packaging/FinderExtension/Info.plist "$extension/Contents/Info.plist"
-cp packaging/FinderExtension/en.lproj/Localizable.strings \
-  "$extension/Contents/Resources/en.lproj/Localizable.strings"
-cp packaging/FinderExtension/uk.lproj/Localizable.strings \
-  "$extension/Contents/Resources/uk.lproj/Localizable.strings"
 # The root «Soty» item's template image; regenerate with scripts/render-obidok-icons.sh finder.
 cp packaging/FinderExtension/Resources/SotyMenuTemplate.png \
   packaging/FinderExtension/Resources/SotyMenuTemplate@2x.png \

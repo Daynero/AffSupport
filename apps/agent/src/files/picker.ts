@@ -4,6 +4,7 @@ import { TRANSCRIBE_EXTENSIONS } from '@video-compressor/shared';
 import { powerShellQuote as psQuote, windowsPowerShell } from '../platform/platform.js';
 import { pathGrants, type GrantAccess } from './path-grants.js';
 import { diagnostics } from '../server/diagnostics-log.js';
+import { say } from '../interface-language/words.js';
 
 /**
  * Native pickers per platform: osascript `choose file/folder` on macOS,
@@ -125,13 +126,15 @@ const WINDOWS_PICKER_TIMEOUT_MS = 120_000;
 export async function selectVideos(): Promise<string[]> {
   if (process.platform === 'win32') {
     return runWindowsPicker(
-      windowsOpenFileScript('Select videos to compress', windowsFilter('Videos', VIDEO_EXTENSIONS)),
+      windowsOpenFileScript(
+        say('pickVideos'),
+        windowsFilter(say('filterVideos'), VIDEO_EXTENSIONS)
+      ),
       'Could not open the native file picker.',
       'videos'
     );
   }
-  const script =
-    'set chosenFiles to choose file with prompt "Select videos to compress" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out';
+  const script = `set chosenFiles to choose file with prompt "${say('pickVideos')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
   return runMultiplePicker(script, 'Could not open the native file picker.', 'videos');
 }
 
@@ -139,28 +142,26 @@ export async function selectTranscribeMedia(): Promise<string[]> {
   if (process.platform === 'win32') {
     return runWindowsPicker(
       windowsOpenFileScript(
-        'Select audio or video to transcribe',
-        windowsFilter('Audio and video', TRANSCRIBE_EXTENSIONS)
+        say('pickMedia'),
+        windowsFilter(say('filterMedia'), TRANSCRIBE_EXTENSIONS)
       ),
       'Could not open the native file picker.',
       'media'
     );
   }
-  const script =
-    'set chosenFiles to choose file with prompt "Select audio or video to transcribe" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out';
+  const script = `set chosenFiles to choose file with prompt "${say('pickMedia')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
   return runMultiplePicker(script, 'Could not open the native file picker.', 'media');
 }
 
 export async function selectLandingZips(): Promise<string[]> {
   if (process.platform === 'win32') {
     return runWindowsPicker(
-      windowsOpenFileScript('Select landing ZIP archives', windowsFilter('ZIP archives', ['.zip'])),
+      windowsOpenFileScript(say('pickLandingZips'), windowsFilter(say('filterZips'), ['.zip'])),
       'Could not open the archive picker.',
       'archives'
     );
   }
-  const script =
-    'set chosenFiles to choose file with prompt "Select landing ZIP archives" of type {"zip", "public.zip-archive"} with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out';
+  const script = `set chosenFiles to choose file with prompt "${say('pickLandingZips')}" of type {"zip", "public.zip-archive"} with multiple selections allowed\nset out to ""\nrepeat with f in chosenFiles\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
   return runMultiplePicker(script, 'Could not open the archive picker.', 'archives');
 }
 
@@ -169,14 +170,13 @@ export async function selectLandingFolders(): Promise<string[]> {
     // FolderBrowserDialog cannot multi-select; one folder per invocation is
     // still a working flow because the landing routes accept a single folder.
     const folders = await runWindowsPicker(
-      windowsFolderScript('Choose a landing folder'),
+      windowsFolderScript(say('pickLandingFolder')),
       'Could not open the folder picker.',
       'landing_folders'
     );
     return folders.slice(0, 1);
   }
-  const script =
-    'set chosenFolders to choose folder with prompt "Choose landing folders" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFolders\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out';
+  const script = `set chosenFolders to choose folder with prompt "${say('pickLandingFolders')}" with multiple selections allowed\nset out to ""\nrepeat with f in chosenFolders\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`;
   return runMultiplePicker(script, 'Could not open the folder picker.', 'landing_folders');
 }
 
@@ -184,14 +184,13 @@ export async function selectLandingFolders(): Promise<string[]> {
 export async function selectLandingPreviewFolder(): Promise<string | null> {
   if (process.platform === 'win32') {
     const folders = await runWindowsPicker(
-      windowsFolderScript('Choose a folder that contains landings'),
+      windowsFolderScript(say('pickLandingsRoot')),
       'Could not open the folder picker.',
       'landing_preview_folder'
     );
     return folders[0] ?? null;
   }
-  const script =
-    'POSIX path of (choose folder with prompt "Choose a folder that contains landings")';
+  const script = `POSIX path of (choose folder with prompt "${say('pickLandingsRoot')}")`;
   return runFolderScript(script, 'Could not open the folder picker.', 'landing_preview_folder');
 }
 
@@ -199,14 +198,13 @@ export async function selectLandingPreviewFolder(): Promise<string | null> {
 export async function selectDirectoryIntakeFolder(): Promise<string | null> {
   if (process.platform === 'win32') {
     const folders = await runWindowsPicker(
-      windowsFolderScript('Choose a folder to add to the team workspace'),
+      windowsFolderScript(say('pickIntakeFolder')),
       'Could not open the folder picker.',
       'intake_folder'
     );
     return folders[0] ?? null;
   }
-  const script =
-    'POSIX path of (choose folder with prompt "Choose a folder to add to the team workspace")';
+  const script = `POSIX path of (choose folder with prompt "${say('pickIntakeFolder')}")`;
   return runFolderScript(script, 'Could not open the folder picker.', 'intake_folder');
 }
 
@@ -266,21 +264,21 @@ export function selectOutputFolder(signal?: AbortSignal): Promise<string | null>
 async function selectOutputFolderNative(signal: AbortSignal): Promise<string | null> {
   if (process.platform === 'win32') {
     const folders = await runWindowsPicker(
-      windowsFolderScript('Choose output folder'),
+      windowsFolderScript(say('pickOutputFolder')),
       'Could not choose an output folder.',
       'output_folder',
       signal
     );
     return folders[0] ?? null;
   }
-  const script = 'POSIX path of (choose folder with prompt "Choose output folder")';
+  const script = `POSIX path of (choose folder with prompt "${say('pickOutputFolder')}")`;
   return runFolderScript(script, 'Could not choose an output folder.', 'output_folder', signal);
 }
 
 /** `Videos (*.mp4;*.mov)|*.mp4;*.mov|All files (*.*)|*.*` — WinForms filter syntax. */
 function windowsFilter(label: string, extensions: readonly string[]): string {
   const patterns = extensions.map(extension => `*${extension}`).join(';');
-  return `${label} (${patterns})|${patterns}|All files (*.*)|*.*`;
+  return `${label} (${patterns})|${patterns}|${say('filterAll')} (*.*)|*.*`;
 }
 
 /**

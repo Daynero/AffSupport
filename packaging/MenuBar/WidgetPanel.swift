@@ -72,6 +72,7 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
   private var outsidePointerMonitor: Any?
   private var localPointerMonitor: Any?
   private(set) var mode: Mode = .list
+  private var language: InterfaceLanguage?
 
   /// Called when the page could not be loaded, so the next click can try again.
   var onLoadFailure: (() -> Void)?
@@ -203,6 +204,15 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
     installMonitors()
     updatePassThrough()
     setPageMode(mode)
+  }
+
+  /// The page is opened in the agent's language; one that is open already is told of a change.
+  func setLanguage(_ language: InterfaceLanguage) {
+    self.language = language
+    guard pageReady, let webView else { return }
+    // `language` is one of two literals, never text from outside.
+    webView.evaluateJavaScript(
+      "window.sotyWidget?.setLanguage?.(\"\(language.rawValue)\")", completionHandler: nil)
   }
 
   private func setPageMode(_ mode: Mode) {
@@ -435,6 +445,7 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard webView === self.webView else { return }
     pageReady = true
+    if let language { setLanguage(language) }
     if isVisible { setPageMode(mode) }
     guard presentWhenReady != nil else { return }
     // The page reports its size right after its first layout; give it that moment so the
