@@ -62,20 +62,22 @@ export function SubBuilder({
           : undefined
       }
     >
-      <Button
-        id={id}
-        ref={anchor}
-        variant="secondary"
-        block
-        title={chosen || undefined}
-        disabled={disabled}
-        aria-label={slot.toUpperCase()}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(v => !v)}
-      >
-        {chosen || t('launchesSelect')}
-      </Button>
+      {/* The hint hangs on the box: a disabled button takes no pointer, and its words are cut too. */}
+      <div className="launch-sub-pick" title={chosen || undefined}>
+        <Button
+          id={id}
+          ref={anchor}
+          variant="secondary"
+          block
+          disabled={disabled}
+          aria-label={slot.toUpperCase()}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(v => !v)}
+        >
+          {chosen || t('launchesSelect')}
+        </Button>
+      </div>
       <Popover
         open={open && !disabled}
         anchor={anchor}

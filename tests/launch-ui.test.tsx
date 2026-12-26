@@ -458,10 +458,13 @@ it('keeps the chosen SUB values on one line inside their button, with the full l
     expect(style.display).toBe('block');
     expect(getComputedStyle(button).width).toBe('100%');
     expect(label.textContent).toBe('① Catalog name · ② Creative');
-    expect(button.getAttribute('title')).toBe('① Catalog name · ② Creative');
+    // Not on the button: a disabled one takes no pointer, and a closed launch is read there.
+    const hinted = button.closest('[title]')!;
+    expect(hinted).not.toBe(button);
+    expect(hinted.getAttribute('title')).toBe('① Catalog name · ② Creative');
 
     view.rerender(field([]));
-    expect(button.hasAttribute('title')).toBe(false);
+    expect(button.closest('[title]')).toBeNull();
   } finally {
     sheet.remove();
   }
