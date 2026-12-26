@@ -226,10 +226,10 @@ describe('the parts of a translation', () => {
     for (const [index, part] of parts.entries()) {
       const size = part.blocks.reduce((sum, one) => sum + one.text.length, 0);
       expect(size).toBeLessThanOrEqual(index ? LANDING_PART_CHARS : LANDING_FIRST_PART_CHARS);
-      expect(landingAskPrice(part)).toBe(Math.ceil(size / 1_100));
+      expect(landingAskPrice(part)).toBe(Math.ceil(size / 1_000));
     }
     // Cut into parts, a landing costs what it would whole: a full part is whole credits.
-    expect([LANDING_FIRST_PART_CHARS % 1_100, LANDING_PART_CHARS % 1_100]).toEqual([0, 0]);
+    expect([LANDING_FIRST_PART_CHARS % 1_000, LANDING_PART_CHARS % 1_000]).toEqual([0, 0]);
     expect(parts.map(part => part.withForms)).toEqual(parts.map((_, index) => index === 0));
     const short = Array.from({ length: 200 }, (_, at) => block(`b${at + 1}`, `Так ${at}`));
     expect(landingTranslateAsks(state, short, 'pl').map(part => part.blocks.length)).toEqual([
@@ -239,7 +239,35 @@ describe('the parts of a translation', () => {
     ]);
     const huge = landingTranslateAsks(state, [block('b1', 'слово '.repeat(1_600))], 'pl');
     expect(huge).toHaveLength(1);
-    expect(landingAskPrice(huge[0]!)).toBe(9);
+    expect(landingAskPrice(huge[0]!)).toBe(10);
+  });
+
+  it('asks again for what got no answer by the very same question, whatever else is done', () => {
+    const long = Array.from({ length: 30 }, (_, at) =>
+      block(`b${at + 1}`, `Рядок ${at} ${'слово '.repeat(80)}`.trim())
+    );
+    const state = { ...analysed(), templates: {} };
+    const parts = landingTranslateAsks(state, long, 'pl');
+    const laid = (...done: (typeof parts)[number][]) =>
+      applyTranslation(state, long, {
+        language: 'pl',
+        blocks: Object.fromEntries(
+          done.flatMap(part => part.blocks.map(one => [one.id, one.text]))
+        ),
+        forms: {
+          person: { forms: { n: 'Ołena Kowal' }, short: { n: 'Ołena' } },
+          product: { forms: { n: 'Normalis' } }
+        }
+      }).state;
+    const [first, second, ...rest] = parts;
+    expect(landingTranslateAsks(laid(first!), long, 'pl')).toEqual([second, ...rest]);
+    expect(landingTranslateAsks(laid(first!, ...rest), long, 'pl')).toEqual([second]);
+    // One line of a part that came: it alone is asked, after the parts that are whole.
+    const lines = { ...second!, blocks: second!.blocks.slice(1) };
+    expect(landingTranslateAsks(laid(first!, lines), long, 'pl')).toEqual([
+      ...rest,
+      { ...second!, blocks: [second!.blocks[0]] }
+    ]);
   });
 });
 
@@ -298,6 +326,8 @@ describe('forms a translation lacks', () => {
   it('are not needed for a brand in Latin letters, nor for a word typed over its own language', () => {
     const state = translated();
     expect(formsAsk(state, 'product', 'Normalis')).toBeNull();
+    // A letter or a number in Latin does not make a brand of a word that is not.
+    expect(formsAsk(state, 'product', 'Вітамін C')?.languages).toContain('pl');
     expect(landingTypedForms('uk', 'Maria')).toEqual({ uk: { n: 'Maria' } });
     expect(landingTypedForms('uk', 'Марія')).toEqual({});
     const typed = replaceEntity(state, 'person', 'Maria', landingTypedForms('uk', 'Maria'));

@@ -328,7 +328,9 @@ export function SidePanel({
               onReplaceAll(
                 { kind: 'entity', language, key, value },
                 (leaveOut, count) => {
-                  ai.rename(key, value, { typedIn: language, plain: short > 0, leaveOut });
+                  // Without a price on the button nothing is paid for.
+                  const plain = shownCost === undefined;
+                  ai.rename(key, value, { typedIn: language, plain, leaveOut });
                   showReplaced(key, value, count);
                   clear();
                 },

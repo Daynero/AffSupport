@@ -304,7 +304,7 @@ export function LandingEditor({
       setBusyMedia(new Set());
       push?.({ tone: 'info', text: t('landingEditorReplaceStopped') });
     }
-    const began = ai.stop();
+    const began = ai.stopForStep();
     if (began) {
       from.push(began);
       push?.({ tone: 'info', text: t('landingEditorAiStopped') });
@@ -505,7 +505,7 @@ export function LandingEditor({
         onDevice={next => repaint(() => setDevice(next))}
         outline={outline}
         onOutline={() => setOutline(before => !before)}
-        canUndo={project.canUndo || ai.run !== null || busyMedia.size > 0}
+        canUndo={project.canUndo || ai.stopsForStep || busyMedia.size > 0}
         onUndo={takeBack}
         onRedo={putBack}
         onResetAll={touched ? () => setResetting(true) : null}

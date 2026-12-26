@@ -69,12 +69,23 @@ describe('pictures that fell behind the text', () => {
   it('finds the old price however it is written, and no other number', () => {
     const state = all({ price: '899 грн' });
     for (const [text, was] of [
-      ['Лише 1299 грн', '1299'],
+      ['Лише 1299 грн', '1299 грн'],
+      ['ЛИШЕ 1299', '1299'],
+      ["1'299 UAH", "1'299 UAH"],
+      ['100\n1299 грн', '1299 грн'],
       ['Ціна 1 299 грн!', '1 299 грн'],
-      ['1.299,00 ₴', '1.299,00']
+      ['1.299,00 ₴', '1.299,00 ₴']
     ])
       expect(why(state, text!)).toEqual([{ why: 'price', was }]);
-    for (const text of ['899 грн', '12990 відгуків', '№ 11299', '2598 грн'])
+    for (const text of [
+      '899 грн',
+      '12990 відгуків',
+      '№ 11299',
+      '2598 грн',
+      '1299 мг',
+      '1299%',
+      '21 299 грн'
+    ])
       expect(why(state, text)).toEqual([]);
     const both = all({ price: '1199 грн', oldPrice: '1 299 грн' });
     // The old price is now what the price was: the picture is right again.
@@ -94,7 +105,52 @@ describe('pictures that fell behind the text', () => {
     const state = all({ price: '$39' }, first);
     expect(why(state, 'Мені 49 років')).toEqual([]);
     expect(why(state, 'Only $49')).toEqual([{ why: 'price', was: '$49' }]);
-    expect(why(state, 'Only 49 €')).toEqual([{ why: 'price', was: '49' }]);
+    expect(why(state, 'Only 49 €')).toEqual([{ why: 'price', was: '49 €' }]);
+  });
+
+  const priced = (from: string, to: string) =>
+    all(
+      { price: to },
+      applyAnalysis(emptyLandingState(), blocks, {
+        language: 'pl',
+        person: null,
+        product: null,
+        price: { value: from, forms: {} },
+        oldPrice: null
+      })
+    );
+  it.each([
+    ['49 zł', '39 zł', 'tylko 49zł', '49zł'],
+    ['49 zł', '39 zł', 'tylko 49,00 PLN', '49,00 PLN'],
+    ['39,90 €', '39,50 €', 'nur 39,90 €', '39,90 €'],
+    ['99 €', '89 €', 'nur 1.099 €', null],
+    ['299 грн', '199 грн', '1 299 грн', null],
+    ['100 zł', '89 zł', '100% naturalny', null],
+    ['500 грн', '400 грн', 'Капсули 500 мг', null],
+    ['39,90 €', '39,50 €', 'nur 39,50 €', null]
+  ])('takes %s, now %s, for the price in «%s»: %s', (from, to, text, was) => {
+    expect(why(priced(from, to), text, 'pl', 'pl')).toEqual(was ? [{ why: 'price', was }] : []);
+  });
+
+  const called = (value: string, now: string) =>
+    all(
+      { person: now },
+      applyAnalysis(emptyLandingState(), blocks, {
+        language: 'uk',
+        person: { value, forms: { n: value }, short: {} },
+        product: null,
+        price: null,
+        oldPrice: null
+      })
+    );
+  it.each([
+    ['Ali Yılmaz', 'ALİ YILMAZ', 'ALİ YILMAZ'],
+    ['Γιώργος', 'Ο ΓΙΩΡΓΟΣ λέει', 'ΓΙΩΡΓΟΣ'],
+    ['Jörg Weiß', 'Dr. JÖRG WEISS rät', 'JÖRG WEISS'],
+    ['María del Carmen Ruiz', 'Salud del corazón', null],
+    ['María del Carmen Ruiz', 'Dra. RUIZ', 'RUIZ']
+  ])('finds %s in «%s»: %s', (name, text, was) => {
+    expect(why(called(name, 'Іван Казкин'), text)).toEqual(was ? [{ why: 'person', was }] : []);
   });
 
   it('finds words of another language in a translation only', () => {

@@ -1,4 +1,5 @@
 import { sourceLanguage } from './edits.js';
+import { LANDING_AMOUNT, landingAmount } from './own.js';
 import {
   LANDING_UNKNOWN_LANGUAGE,
   type LandingEditState,
@@ -24,22 +25,51 @@ export interface LandingPictureToReplace {
   reasons: LandingPictureReason[];
 }
 
-const LETTER = '[\\p{L}\\p{N}\\p{M}]';
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const plain = (text: string) =>
   text
     .replace(/['’ʼ`]/gu, "'")
     .replace(/\s+/gu, ' ')
     .trim();
+/**
+ * One letter as names are compared: capitals lose accents in Greek, Turkish has two letters i, and
+ * a designer leaves a mark out anywhere.
+ */
+const foldLetter = (letter: string) =>
+  letter
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/\p{M}/gu, '')
+    .replace(/ı/gu, 'i')
+    .replace(/ς/gu, 'σ')
+    .replace(/ß/gu, 'ss');
+const fold = (text: string) => Array.from(plain(text), foldLetter).join('');
 
 /** The name as it stands in the words, whole and in any capitals; null when it is not there. */
 function standing(words: string, name: string): string | null {
-  const wanted = escapeRegExp(plain(name));
+  const wanted = fold(name);
   if (!wanted) return null;
-  return new RegExp(`(?<!${LETTER})${wanted}(?!${LETTER})`, 'iu').exec(plain(words))?.[0] ?? null;
+  const text = plain(words);
+  let folded = '';
+  /** Where in `text` each sign of `folded` comes from. */
+  const from: number[] = [];
+  let at = 0;
+  for (const letter of text) {
+    const same = foldLetter(letter);
+    for (let index = 0; index < same.length; index += 1) from.push(at);
+    folded += same;
+    at += letter.length;
+  }
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(wanted)}(?![\\p{L}\\p{N}])`, 'u');
+  const found = whole.exec(folded);
+  if (!found) return null;
+  return text.slice(from[found.index], from[found.index + wanted.length] ?? text.length);
 }
 
 const partsOf = (name: string) => plain(name).split(' ');
+/** «del», «von» and «dos» are words of their language, not somebody's name. */
+const isNamePart = (part: string) => part.length > 2 && /^[\p{Lu}\p{Lo}]/u.test(part);
 
 const replaced = (state: LandingEditState, key: LandingEntityKey) => {
   const { found, value } = state.entities[key];
@@ -60,22 +90,28 @@ function oldNames(state: LandingEditState, key: 'person' | 'product'): string[] 
   // A picture often has the surname alone; a word the new name has too says nothing.
   const person = state.entities.person;
   const now = [person.value, ...forms(person.forms), ...forms(person.short)].flatMap(partsOf);
-  const kept = new Set(now.map(part => part.toLocaleLowerCase()));
+  const kept = new Set(now.map(fold));
   const parts =
     key === 'person'
-      ? names
-          .flatMap(partsOf)
-          .filter(part => part.length > 2 && !kept.has(part.toLocaleLowerCase()))
+      ? names.flatMap(partsOf).filter(part => isNamePart(part) && !kept.has(fold(part)))
       : [];
   return [...new Set([...names, ...parts])]
     .filter(name => !standing(entity.value, name))
     .sort((a, b) => b.length - a.length);
 }
 
-const NUMBER = /\d+(?:[\s.,]\d{3})*(?:[.,]\d{1,2})?(?!\d)/gu;
-/** The whole part of an amount, however its thousands are set apart: "1 299,00" is 1299. */
-const digits = (amount: string) => amount.replace(/[.,]\d{1,2}$/u, '').replace(/\D/gu, '');
-const amountOf = (price: string) => digits(price.match(NUMBER)?.[0] ?? '');
+const NUMBER = new RegExp(LANDING_AMOUNT, 'gu');
+const CURRENCY =
+  '\\p{Sc}|(?<!\\p{L})(?:грн|гривень|гривні|uah|руб|rub|лв|лева|bgn|тг|kzt|сом|лей|леев|mdl|zł|zl|pln|kč|kc|czk|lei|ron|eur|euro|euros|usd|chf|gbp|huf|ft|tl|kr|sek|nok|dkk|rsd|дин|rm|rp|php|aed)(?!\\p{L})';
+const CURRENCY_BEFORE = new RegExp(`(?:${CURRENCY})\\s?$`, 'iu');
+const CURRENCY_AFTER = new RegExp(`^\\s?(?:${CURRENCY})`, 'iu');
+/** A share, a dose, a weight or a count is no price. */
+const MEASURE =
+  /^\s?(?:[%‰°]|(?:мг|мл|мкг|г|кг|л|мм|см|м|шт|ккал|mg|ml|mcg|g|kg|l|mm|cm|m|kcal|pcs|szt|stk|st|adet|ks|db)(?!\p{L}))/iu;
+const amountOf = (price: string) => {
+  const [written] = price.match(NUMBER) ?? [];
+  return written ? landingAmount(written) : null;
+};
 
 /** The old price as the picture has it. A short number is a price only beside its currency. */
 function oldPrice(state: LandingEditState, key: 'price' | 'oldPrice', words: string) {
@@ -83,15 +119,16 @@ function oldPrice(state: LandingEditState, key: 'price' | 'oldPrice', words: str
   const { price, oldPrice: before } = state.entities;
   const amount = amountOf(state.entities[key].found!);
   if (!amount || [price.value, before.value].some(value => amountOf(value) === amount)) return null;
-  const whole = standing(words, state.entities[key].found!);
-  if (whole) return whole;
-  for (const { 0: found, index } of words.matchAll(NUMBER)) {
-    if (digits(found) !== amount) continue;
-    const beside =
-      /\p{Sc}\s?$/u.test(words.slice(0, index)) ||
-      /^\s?\p{Sc}/u.test(words.slice(index + found.length));
-    if (amount.length > 2 || beside) return found.trim();
-  }
+  // Line by line: two numbers one under the other are not one.
+  for (const line of words.split(/[\n\r]+/u).map(plain))
+    for (const { 0: found, index } of line.matchAll(NUMBER)) {
+      if (landingAmount(found) !== amount) continue;
+      const end = index + found.length;
+      const ahead = CURRENCY_BEFORE.exec(line.slice(0, index))?.[0] ?? '';
+      const behind = CURRENCY_AFTER.exec(line.slice(end))?.[0] ?? '';
+      if (ahead || behind) return `${ahead}${found}${behind}`;
+      if (Number(amount) >= 100 && !MEASURE.test(line.slice(end))) return found;
+    }
   return null;
 }
 

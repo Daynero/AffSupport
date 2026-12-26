@@ -192,8 +192,8 @@ const cased = [
   block('b2', 'Засіб Вигадин за 499 грн'),
   block('b3', 'Лише сьогодні')
 ];
-const casedState = () =>
-  applyAnalysis(emptyLandingState(), cased, {
+const casedState = (of = cased) =>
+  applyAnalysis(emptyLandingState(), of, {
     ...analysis,
     person: {
       ...analysis.person,
@@ -471,6 +471,19 @@ describe('saving that goes wrong', () => {
     expect(await written).toBe(true);
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[1]![0]).toEqual({ revision: 6, state: third });
+  });
+
+  it('takes no conflict from a Soty that keeps no words of the pictures', async () => {
+    const drawn = { m1: { text: 'Вигадин', language: null } };
+    const { drawn: _, ...stored } = second;
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('REVISION_CONFLICT'))
+      .mockResolvedValue({ revision: 9 });
+    const read = vi.fn().mockResolvedValue({ revision: 6, state: stored, boxes: {} });
+    const saver = new LandingSaver(5, saverCalls({ send, read }));
+    saver.change({ state: { ...second, drawn } });
+    expect(await saver.flush()).toBe(true);
   });
 
   it('opens a closed landing again and writes there', async () => {
@@ -816,6 +829,33 @@ describe('pictures', () => {
     await waitFor(() => expect(row()).toBeNull());
     expect(within(tools()).queryByText(word('landingEditorDrawnWords'))).toBeNull();
     expect(screen.getByText(word('landingEditorPicturesFit'))).toBeTruthy();
+  }, 20_000);
+
+  it('lets Undo take back an edit while pictures are looked at, and goes on looking', async () => {
+    mocks.picture.mockResolvedValue(new Blob(['x']));
+    mocks.jpeg.mockResolvedValue('/9j/AAAA');
+    let answer!: (value: unknown) => void;
+    mocks.ask.mockReturnValue(new Promise(resolve => (answer = resolve)));
+    const { load } = open(renamed());
+    await load();
+    fireEvent.click(lookButton()!);
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledOnce());
+    // Nothing of the person's own to take back.
+    expect(undoButton()).toHaveProperty('disabled', true);
+    await act(async () => answer({ pictures: { m1: { text: 'ВИГАДИН', language: 'uk' } } }));
+    expect(await screen.findByText('ВИГАДИН')).toBeTruthy();
+  }, 20_000);
+
+  it('does not write an answer without words into the landing', async () => {
+    mocks.picture.mockResolvedValue(new Blob(['x']));
+    mocks.jpeg.mockResolvedValue('/9j/AAAA');
+    // What a server of before says to the same question.
+    mocks.ask.mockResolvedValue({ pictures: { m1: true } });
+    const { load } = open(renamed());
+    await load();
+    fireEvent.click(lookButton()!);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(saves()).toHaveLength(0);
   }, 20_000);
 
   it('keeps one measured box a width, and only for pictures the page has', async () => {
@@ -1267,6 +1307,29 @@ describe('paid steps', () => {
     expect(second![0]).toEqual(first![0]);
     expect(second![1]).toBe(first![1]);
   });
+
+  it('charges nothing when no price was named, though the other work has ended since', async () => {
+    const twice = [...cased, block('b4', 'Слово Олени Вигаданої')];
+    const state = casedState(twice);
+    const editor = open(state, vi.fn(), { ...projectView(state), blocks: twice });
+    await editor.load();
+    const answers = await translating();
+    const form = typeName('Марія Казкова');
+    expect(within(form).getByRole('button', { name: word('landingEditorReplace') })).toBeTruthy();
+    // The list of places is opened while the translation is on its way, and agreed to after it.
+    fireEvent.submit(form);
+    const dialog = await screen.findByRole('dialog');
+    await answers[0]!();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: word('landingEditorStop') })).toBeNull()
+    );
+    const agree = within(dialog).getAllByRole('button', {
+      name: new RegExp(`^${word('landingEditorReplace')} \\d`, 'u')
+    });
+    fireEvent.click(agree[0]!);
+    await shows(editor, 'Марія Казкова');
+    expect(mocks.ask).toHaveBeenCalledOnce();
+  }, 20_000);
 
   it('says so when the answer is empty, and keeps the name', async () => {
     mocks.ask.mockResolvedValue({});

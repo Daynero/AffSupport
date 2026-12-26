@@ -153,10 +153,10 @@ export function renameFound(
 }
 
 /** `1 149`, `12 900`, `1.299,00`, `39,99`: thousands apart or together, cents after either sign. */
-const AMOUNT = String.raw`(?:[1-9]\d{0,2}(?:[\s.,'’]\d{3})+(?!\d)(?:[.,]\d{1,2}(?!\d))?|\d+(?:[.,]\d+)?)`;
+export const LANDING_AMOUNT = String.raw`(?:[1-9]\d{0,2}(?:[\s.,'’]\d{3})+(?!\d)(?:[.,]\d{1,2}(?!\d))?|\d+(?:[.,]\d+)?)`;
 
 /** The number as a payment writes it, so that two ways to write one sum are one. */
-function amount(written: string): string {
+export function landingAmount(written: string): string {
   const cents = /[.,](\d{1,2})$/u.exec(written);
   const whole = written.slice(0, cents?.index ?? written.length).replace(/[\s.,'’]/gu, '');
   return String(Number(`${whole}.${cents?.[1] ?? '0'}`));
@@ -173,13 +173,14 @@ export function hiddenWithOldWords(
   const sums = new Set(
     (['price', 'oldPrice'] as const).flatMap(key => {
       const { found, value } = entities[key];
-      const sum = found === value ? undefined : new RegExp(AMOUNT, 'u').exec(found ?? '')?.[0];
-      return sum ? [amount(sum)] : [];
+      const sum =
+        found === value ? undefined : new RegExp(LANDING_AMOUNT, 'u').exec(found ?? '')?.[0];
+      return sum ? [landingAmount(sum)] : [];
     })
   );
-  const alone = new RegExp(`^${AMOUNT}$`, 'u');
+  const alone = new RegExp(`^${LANDING_AMOUNT}$`, 'u');
   return hidden.filter(({ value }) => {
     const bare = value.trim();
-    return (alone.test(bare) && sums.has(amount(bare))) || rename(value) !== value;
+    return (alone.test(bare) && sums.has(landingAmount(bare))) || rename(value) !== value;
   });
 }

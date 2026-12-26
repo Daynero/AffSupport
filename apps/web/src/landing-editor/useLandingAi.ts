@@ -12,6 +12,7 @@ import {
   landingTranslateAsks,
   landingTypedForms,
   LANDING_PICTURES_PER_ASK,
+  readPictureWords,
   replaceEntity,
   replaceEverywhere,
   type LandingAsk,
@@ -95,7 +96,10 @@ function readAnswer<Action extends LandingAsk['action']>(
   const whole =
     isObject(body) &&
     (action !== 'analyze' || isLandingLanguage(body.language)) &&
-    (action !== 'translate' || (isObject(body.blocks) && isObject(body.forms)));
+    (action !== 'translate' || (isObject(body.blocks) && isObject(body.forms))) &&
+    // What does not read as words would be written into the landing and spoil its every save.
+    (action !== 'pictures' ||
+      Object.values(body).every(words => words === null || readPictureWords(words) !== null));
   if (!whole) throw new Error('INVALID_RESPONSE');
   return answer as unknown as LandingTextAnswers[Action];
 }
@@ -287,6 +291,8 @@ export function useLandingAi(
   Object.assign(tell.current, { t, onLanguage, onFailure, person });
   const { current, change, learn, view } = project;
   const { blocks } = view;
+  const frozen = useRef(false);
+  frozen.current = project.status === 'conflict';
 
   useEffect(() => {
     live.current = true;
@@ -355,7 +361,8 @@ export function useLandingAi(
   /** Closed before anything is awaited: a second press does nothing. */
   const start = useCallback(
     (first: AiRun, job: (mine: Work) => Promise<void>) => {
-      if (work.current) return;
+      // Another tab has the landing now: nothing paid for here could be kept.
+      if (work.current || frozen.current) return;
       const mine: Work = {
         action: first.action,
         subject: first.subject,
@@ -392,6 +399,11 @@ export function useLandingAi(
     return mine.from;
   }, []);
   const working = useCallback(() => work.current !== null, []);
+  /** Undo and Redo: what is read off the pictures goes into every step, so it is not in the way. */
+  const stopForStep = useCallback(
+    () => (work.current?.action === 'pictures' ? null : stop()),
+    [stop]
+  );
   /** The person's «Stop»: what is done stays, and nothing is charged beyond it. */
   const halt = useCallback(() => {
     if (!work.current) return;
@@ -527,7 +539,7 @@ export function useLandingAi(
 
   /**
    * Another person or product everywhere, at once; the forms it lacks come after it. `typedIn`:
-   * the language it is typed over. `plain`: nothing is asked, there is not enough to pay with.
+   * the language it is typed over. `plain`: nothing is asked, as no price was named or there is not enough.
    * `leaveOut`: the matches that keep the old one.
    */
   const rename = useCallback(
@@ -633,6 +645,9 @@ export function useLandingAi(
     failed,
     working,
     stop,
+    stopForStep,
+    /** There is work that Undo would take back. */
+    stopsForStep: run !== null && run.action !== 'pictures',
     halt,
     missing,
     analyze,

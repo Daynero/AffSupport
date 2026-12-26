@@ -95,9 +95,9 @@ export interface LandingTextAnswers {
 export const LANDING_ANALYZE_MAX_CHARS = 24_000;
 const ANALYZE_PIECE_CHARS = 600;
 /** A part of a translation is closed at this size: its answer fits the model's limit with room. */
-export const LANDING_PART_CHARS = 4_400;
+export const LANDING_PART_CHARS = 4_000;
 /** The first is small, so that something is translated on the screen in seconds. */
-export const LANDING_FIRST_PART_CHARS = 2_200;
+export const LANDING_FIRST_PART_CHARS = 2_000;
 /** The most one part may hold: a single block at its own limit, tokens and marks included. */
 export const LANDING_PART_MAX_CHARS = LANDING_MAX_BLOCK_CHARS * 2;
 export const LANDING_PART_BLOCKS = 80;
@@ -243,6 +243,26 @@ export function landingLanguagesFull(state: LandingEditState): boolean {
   return state.languages.length + (state.language === null ? 1 : 0) >= LANDING_MAX_LANGUAGES;
 }
 
+/** Groups of the same text put into parts, in their order: a short first one, then full ones. */
+function cutParts(groups: Iterable<LandingAskBlock[]>): LandingAskBlock[][] {
+  const parts: LandingAskBlock[][] = [];
+  let size = 0;
+  let unique = 0;
+  for (const group of groups) {
+    const length = count(group[0]!.text);
+    const most = parts.length > 1 ? LANDING_PART_CHARS : LANDING_FIRST_PART_CHARS;
+    if (!parts.length || size + length > most || unique >= LANDING_PART_BLOCKS) {
+      parts.push([]);
+      size = 0;
+      unique = 0;
+    }
+    parts[parts.length - 1]!.push(...group);
+    size += length;
+    unique += 1;
+  }
+  return parts;
+}
+
 /**
  * The parts of a translation still to be made: blocks already translated, or written in that
  * language by the person, are left out. A name that lacks its forms alone is `landingFormsAsk`'s.
@@ -265,8 +285,6 @@ export function landingTranslateAsks(
   const groups = new Map<string, LandingAskBlock[]>();
   const nameless: LandingAskBlock[] = [];
   for (const block of blocks) {
-    if (state.translations[to]?.[block.id] !== undefined) continue;
-    if (state.edits[to]?.[block.id] !== undefined) continue;
     // As the person left it: an edit made before translating is what gets translated.
     const text = blockTemplate(state, block, from);
     if (!hasLandingWords(text)) {
@@ -277,29 +295,34 @@ export function landingTranslateAsks(
     if (same) same.push({ id: block.id, text });
     else groups.set(text, [{ id: block.id, text }]);
   }
-  const parts: LandingAskBlock[][] = [];
-  let size = 0;
-  let unique = 0;
-  for (const [text, group] of groups) {
-    const length = count(text);
-    const most = parts.length > 1 ? LANDING_PART_CHARS : LANDING_FIRST_PART_CHARS;
-    if (!parts.length || size + length > most || unique >= LANDING_PART_BLOCKS) {
-      parts.push([]);
-      size = 0;
-      unique = 0;
-    }
-    parts[parts.length - 1]!.push(...group);
-    size += length;
-    unique += 1;
-  }
+  const done = ({ id }: LandingAskBlock) => state.translations[to]?.[id] !== undefined;
+  const own = ({ id }: LandingAskBlock) => state.edits[to]?.[id] !== undefined;
+  // Cut as if nothing were translated yet, and what has all its answer still to come is asked by
+  // the very same question: the server answers that one again without another payment.
+  const whole = cutParts(groups.values());
   if (nameless.length) {
-    if (parts[0]) parts[0].push(...nameless);
-    else parts.push(nameless);
+    if (whole[0]) whole[0].push(...nameless);
+    else whole.push(nameless);
   }
+  const untouched = whole.filter(part => !part.some(done));
+  const rest = whole.filter(part => part.some(done)).flat();
+  // The lines left of parts already answered go together: one by one they would cost more.
+  const left = new Map<string, LandingAskBlock[]>();
+  for (const block of rest) {
+    if (done(block) || own(block)) continue;
+    const same = left.get(block.text);
+    if (same) same.push(block);
+    else left.set(block.text, [block]);
+  }
+  const parts = [
+    ...untouched.map(part => part.filter(block => !own(block))),
+    ...cutParts(left.values())
+  ].filter(part => part.length > 0);
   const formless =
     (names.person !== null && !person.forms[to]?.n) ||
     (names.product !== null && !product.forms[to]?.n);
-  const wantsForms = formless || !groups.size;
+  const worded = parts.some(part => part.some(({ text }) => hasLandingWords(text)));
+  const wantsForms = formless || !worded;
   return parts.map((part, index) => ({
     action: 'translate',
     from,
@@ -368,6 +391,10 @@ function standsInCase(
   );
 }
 
+/** Written in Latin letters alone: «Вітамін C» is a word with a letter, and has its cases. */
+const isLatinBrand = (value: string) =>
+  /\p{L}/u.test(value) && !/(?!\p{Script=Latin})\p{L}/u.test(value);
+
 /**
  * The languages a name cannot be put into as it is typed: its text there has the name in a case,
  * or is written in other letters. Everywhere else the AI would only give the same word back, so
@@ -379,7 +406,7 @@ export function landingFormsLeft(
   key: 'person' | 'product'
 ): string[] {
   const { value, forms } = state.entities[key];
-  if (!value || (key === 'product' && /\p{Script=Latin}/u.test(value))) return [];
+  if (!value || (key === 'product' && isLatinBrand(value))) return [];
   return [...new Set([sourceLanguage(state), ...state.languages])].filter(
     language =>
       isTarget(language) &&
@@ -424,15 +451,15 @@ export function landingPicturesPrice(count: number): number {
 }
 
 /** Both sizes of a part are whole credits of it: cutting a landing into parts costs nothing. */
-const TRANSLATE_CHARS_PER_CREDIT = 1_100;
+const TRANSLATE_CHARS_PER_CREDIT = 1_000;
 
 /**
  * Whole credits for one question; null when it is outside what one question may be.
  *
  * A credit is $0.001 and the model is Haiku 5.5 ($0.10 / $0.50 per million tokens). A character is
  * at worst a token, and thinking about doubles the answer:
- * - translate: measured on a landing of 19 500 characters, 1.4 to 2 tokens out a character with the
- *   thinking and $0.0164 for all of it: one credit for 1 100 is $0.0009;
+ * - translate: measured on a landing of 18 300 characters, 1.2 to 2.2 tokens out a character with
+ *   the thinking and $0.0165 for all of it: one credit for 1 000 is $0.0009;
  * - analyze: the answer and its thinking, about 2 000 tokens, are one credit and every started
  *   12 000 characters read are one more;
  * - forms: about 350 tokens a language, fewer where names have no cases, and as many of thinking:
