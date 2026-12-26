@@ -139,7 +139,7 @@ final class Desk {
   }
   /// The space as paths, without what lies in its root only to fill it.
   func tree() -> [String] {
-    let rows = space.rows
+    let rows = space.rowsNow
     func path(_ id: String) -> String? {
       guard id != "root" else { return "" }
       guard let row = rows[id], row["state"] as? String == "active" else { return nil }

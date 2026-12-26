@@ -47,7 +47,11 @@ objects[''] = { 'swift-dependencies': 'objects/all.swiftdeps' };
 function run(command, args, cwd, timeout) {
   return new Promise(resolve => {
     execFile(command, args, { cwd, timeout, maxBuffer: 1 << 26 }, (error, stdout, stderr) =>
-      resolve({ ok: !error, output: stdout + stderr })
+      resolve({
+        ok: !error,
+        output: stdout + stderr,
+        end: error ? `code ${error.code}, signal ${error.signal}` : 'code 0'
+      })
     );
   });
 }
@@ -89,12 +93,12 @@ async function complaint(rule, index) {
     writeFileSync(file, text);
     const built = await build(folder);
     if (!built.ok) return `does not compile without it:\n${built.output}`;
-    const { output } = await test(folder, rule.tests);
+    const { output, end } = await test(folder, rule.tests);
     const lines = output.split('\n');
     const standing = rule.tests.filter(
       name => !lines.some(line => line.startsWith(`FAILED  ${name} |`))
     );
-    return standing.length ? `still stands: ${standing.join('; ')}\n${output}` : null;
+    return standing.length ? `still stands: ${standing.join('; ')} (${end})\n${output}` : null;
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

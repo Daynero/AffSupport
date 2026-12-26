@@ -74,6 +74,8 @@ final class FakeSpace: Transport {
 
   // What the tests look at and do ------------------------------------------------------------------
 
+  /// The rows for a test that looks while the space is answering: `rows` by itself is not safe then.
+  var rowsNow: [String: Fields] { locked { rows } }
   func count(_ path: String) -> Int { locked { asked.filter { $0.path == path }.count } }
   var puts: Int { locked { asked.filter { $0.request.httpMethod == "PUT" }.count } }
   func live(_ kind: String = "file") -> [Fields] {
