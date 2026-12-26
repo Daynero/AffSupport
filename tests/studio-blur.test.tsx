@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import React, { useCallback, useMemo, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -407,6 +408,25 @@ describe('on the page', () => {
     expect((toggle() as HTMLInputElement).checked).toBe(false);
     await userEvent.setup().click(toggle());
     expect(blurs(probe.history.now)).toEqual([20, 20, 20]);
+  });
+
+  it('lets the number narrow with the column, never under the switch and the per cent', () => {
+    const sheet = document.createElement('style');
+    sheet.textContent = ['components', 'montage-blur']
+      .map(name => readFileSync(`apps/web/src/styles/${name}.css`, 'utf8'))
+      .join('\n');
+    document.head.append(sheet);
+    try {
+      const { view, press } = mount();
+      press(0);
+      const row = view.container.querySelector('.montage-row-blur')!;
+      for (const part of ['.ui-input-with-suffix', '.ui-input-number', '.ui-input-number-group']) {
+        const style = getComputedStyle(row.querySelector(part)!);
+        expect([part, style.minWidth, style.maxWidth]).toEqual([part, '0px', '100%']);
+      }
+    } finally {
+      sheet.remove();
+    }
   });
 
   it('gives a number typed and not confirmed to what was selected, not to what is pressed next', async () => {
