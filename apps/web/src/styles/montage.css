@@ -1300,55 +1300,6 @@
   transform: translateY(50%);
 }
 
-/* Where a clip dragged in from the clips' tab will land. */
-.montage-ghost {
-  --montage-track: var(--montage-track-insert);
-
-  position: absolute;
-  inset-block: 0;
-  left: calc(var(--montage-start, 0) * var(--montage-scale) * 1px);
-  /* Over the selected insert, which it may be about to replace. */
-  z-index: 2;
-  display: none;
-  width: calc(var(--montage-length, 0) * var(--montage-scale) * 1px);
-  min-width: var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--montage-track) left center / auto 100% repeat-x;
-  box-shadow: 0 0 0 2px var(--color-neutral-solid);
-  opacity: 0.85;
-  pointer-events: none;
-}
-
-.montage-ghost[data-shown] {
-  display: block;
-}
-
-/* No room for it: the lane says so with the pointer. */
-.montage-timeline[data-drop='blocked'] :is(.montage-strip, .montage-clip, .montage-clip-body) {
-  cursor: not-allowed;
-}
-
-/* The tile's picture, following the pointer: only its transform changes. */
-.montage-drag-image {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: var(--layer-toast);
-  display: none;
-  width: var(--montage-drag-image);
-  aspect-ratio: 1;
-  border-radius: var(--radius-sm);
-  background: var(--color-black) center / cover no-repeat;
-  opacity: 0.85;
-  box-shadow: var(--shadow-md);
-  pointer-events: none;
-  will-change: transform;
-}
-
-.montage-drag-image[data-shown] {
-  display: block;
-}
-
 /* The captions under this insert may not carry over whole: a band of the warning colour on top. */
 .montage-clip[data-doubt='true']::before {
   content: '';

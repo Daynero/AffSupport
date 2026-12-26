@@ -1,2 +1,2 @@
-/* The dropped videos' sheet comes with the Studio, in the same layer as every other sheet. */
+/* The sheet of what is dragged comes with the Studio, in the same layer as every other sheet. */
 @import './montage-drop.css' layer(soty);
