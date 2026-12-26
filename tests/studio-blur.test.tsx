@@ -114,6 +114,12 @@ describe('the document', () => {
     expect(blurs(laidAround(withBlur(three(), [0, 1, 2], 30), fresh))).toEqual([30, 30]);
     // One of three: its own clip keeps it, a new clip does not get it.
     expect(blurs(laidAround(withBlur(three(), [1], 30), fresh))).toEqual([30, undefined]);
+    // They differ and all hide something: the new clip hides as much as the strongest.
+    const differ = withBlur(withBlur(three(), [0, 1, 2], 100), [2], 80);
+    expect(blurs(laidAround(differ, fresh))).toEqual([100, 100]);
+    // What the words ask of the new place is not lost to a clip that was not hidden before.
+    const asked = fresh.map(item => ({ ...item, blur: 50 }));
+    expect(blurs(laidAround(three(), asked))).toEqual([50, 50]);
   });
 
   it('is told to the player', () => {
@@ -303,6 +309,30 @@ describe('on the page', () => {
     expect(blurs(probe.history.now)).toEqual([100, 100, 100]);
     act(() => probe.undo());
     expect(blurs(probe.history.now)).toEqual([20, undefined, undefined]);
+  });
+
+  it('a press of the switch on a mixed choice hides the rest, and uncovers none', async () => {
+    const { probe } = mount(withBlur(three(), [0], 20));
+    fireEvent.keyDown(window, { code: 'KeyA', ...ADD });
+    const toggle = () => screen.getByRole('switch', { name: 'Blur' });
+    expect((toggle() as HTMLInputElement).checked).toBe(false);
+    await userEvent.setup().click(toggle());
+    expect(blurs(probe.history.now)).toEqual([20, 20, 20]);
+  });
+
+  it('takes the next ones in with Shift and an arrow, and lets go of them the same way', () => {
+    const { press } = mount();
+    press(0);
+    const arrow = (code: string) => fireEvent.keyDown(window, { code, shiftKey: true });
+    arrow('ArrowDown');
+    expect(screen.getByText('Selected: 2')).toBeTruthy();
+    arrow('ArrowDown');
+    expect(screen.getByText('Selected: 3')).toBeTruthy();
+    arrow('ArrowDown');
+    arrow('ArrowUp');
+    expect(screen.getByText('Selected: 2')).toBeTruthy();
+    arrow('ArrowUp');
+    expect(screen.queryByText(/^Selected/)).toBeNull();
   });
 
   it('turns off and on with one press, and remembers how much it was', async () => {

@@ -231,21 +231,24 @@ export function byHand(before: MontageDoc, after: MontageDoc): MontageDoc {
 }
 
 /**
- * The blur of inserts laid anew: the one the same clip had, else the one its whole folder had,
- * else the one of the whole montage; where these differ, the one it came with.
+ * The blur of inserts laid anew: the one the same clip had, else the one its folder had when all
+ * of it was blurred, else the whole montage; the strongest where they differ. Where nothing was
+ * hidden, it is the one it came with: the words of the wish.
  */
 function blurredAs(
   before: readonly InsertPlacement[],
   laid: readonly InsertPlacement[]
 ): readonly InsertPlacement[] {
-  const one = (items: readonly InsertPlacement[]) =>
-    items.length > 0 && items.every(item => item.blur === items[0]!.blur) ? items[0]! : null;
+  const most = (items: readonly InsertPlacement[]) =>
+    Math.max(0, ...items.map(item => item.blur ?? 0));
+  const whole = (items: readonly InsertPlacement[]) =>
+    items.every(item => item.blur) ? most(items) : 0;
   const items = laid.map(item => {
-    const as =
-      before.find(entry => entry.clipKey === item.clipKey) ??
-      one(before.filter(entry => entry.folder === item.folder)) ??
-      one(before);
-    return as ? withBlurOf(item, as.blur) : item;
+    const same = before.filter(entry => entry.clipKey === item.clipKey);
+    const blur = same.length
+      ? most(same)
+      : whole(before.filter(entry => entry.folder === item.folder)) || whole(before);
+    return blur ? withBlurOf(item, blur) : item;
   });
   return items.every((item, at) => item === laid[at]) ? laid : items;
 }

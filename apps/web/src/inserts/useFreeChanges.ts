@@ -114,7 +114,8 @@ interface BlurBefore {
 
 /**
  * A document after the wish says something else of blur. Only what the words now say differently
- * is changed; whatever they leave as it was stays as the person has it.
+ * is changed; whatever they leave as it was stays as the person has it. A blur the person set by
+ * hand is not the words' own: they may make it stronger, and never uncover what it hides.
  */
 function rewished(
   doc: MontageDoc,
@@ -128,16 +129,18 @@ function rewished(
   const room = { folders: blurFoldersOf(setup, doc.placements), totalMs: length };
   const said = wishedBlurs(doc.placements, before, room);
   const says = wishedBlurs(doc.placements, rules, room);
+  const now = (had: number | undefined, before: number | undefined, after: number | undefined) =>
+    had === before ? after : Math.max(had ?? 0, after ?? 0);
   const placements = doc.placements.map((item, at) => {
-    if (said[at] !== says[at]) return withBlurOf(item, says[at]);
     const old = was.placements.find(entry => entry.slotIndex === item.slotIndex);
+    if (said[at] !== says[at]) return withBlurOf(item, now(old?.blur, said[at], says[at]));
     return old ? withBlurOf(item, old.blur) : item;
   });
   let { hook } = doc;
   if (hook) {
     const hookSaid = wishedHookBlur(before, hook.durationMs);
     const hookSays = wishedHookBlur(rules, hook.durationMs);
-    if (hookSaid !== hookSays) hook = withBlurOf(hook, hookSays);
+    if (hookSaid !== hookSays) hook = withBlurOf(hook, now(was.hook?.blur, hookSaid, hookSays));
     else if (was.hook) hook = withBlurOf(hook, was.hook.blur);
   }
   const same = hook === doc.hook && placements.every((item, at) => item === doc.placements[at]);

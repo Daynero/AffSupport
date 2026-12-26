@@ -121,7 +121,7 @@ describe('the wish', () => {
     expect(data.composed).toBe(composeKey(recipe));
     expect(data.recipe.wish).toBe('місто 70%. Розмий все');
     expect(data.docs[0].hook?.blur).toBe(100);
-    expect(data.docs[0].placements.map(item => item.blur)).toEqual([undefined, 30]);
+    expect(data.docs[0].placements.map(item => item.blur)).toEqual([100, 30]);
   });
 });
 
@@ -180,6 +180,17 @@ describe('words of blur changed on a montage', () => {
       [0, 80],
       [0, 80]
     ]);
+  });
+
+  it('never uncovers what was hidden by hand', () => {
+    const { result } = harness();
+    type(result, ['', 'розмий усі на 50']);
+    // The second had 80 of its own: 50 does not weaken it, 90 makes it stronger.
+    expect(blurs(result.current.montage.docs)[0]).toEqual([50, 80]);
+    type(result, ['розмий усі на 50', 'розмий усі на 60', 'місто']);
+    expect(blurs(result.current.montage.docs)[0]).toEqual([0, 80]);
+    type(result, ['місто', 'розмий усі на 90']);
+    expect(blurs(result.current.montage.docs)[0]).toEqual([90, 90]);
   });
 
   it('takes off what the words no longer ask for, and leaves the rest alone', () => {

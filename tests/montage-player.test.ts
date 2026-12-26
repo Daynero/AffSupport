@@ -316,6 +316,13 @@ describe('montage player', () => {
     expect(layer.dataset.glide).toBe('true');
     expect(amount()).toBeGreaterThan(half);
 
+    // Another clip in the same place has its blur at once: it is never seen on the way to it.
+    player.load(
+      sourceOf([overlay(1, 1000, 4000), { ...overlay(2, 4000, 7000), key: 'x', blur: 50 }])
+    );
+    expect(layer.dataset.glide).toBeUndefined();
+    player.load(sourceOf(blurred(100)));
+
     // Taken off, the filter leaves only when the blur has run out.
     player.load(sourceOf(blurred()));
     expect(amount()).toBe(0);

@@ -503,7 +503,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
    */
   function setBlur(layer: Layer, item: PreviewOverlay, glide: boolean): void {
     const share = insertBlurShare(item.blur);
-    write(layer, 'blur', `${item.id}|${share}`, () => {
+    write(layer, 'blur', `${item.id}|${item.key}|${share}`, () => {
       const { style, dataset } = layer.wrap;
       if (glide) dataset.glide = 'true';
       else delete dataset.glide;
@@ -639,7 +639,7 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       }
       const { clipMs, scale } = overlayFrameAt(item, ms);
       if (jumped) refresh(layer);
-      setBlur(layer, item, layer.shown && layer.wrote.blur.startsWith(`${item.id}|`));
+      setBlur(layer, item, layer.shown && layer.wrote.blur.startsWith(`${item.id}|${item.key}|`));
       const ready = hasPicture(layer);
       layer.shown = true;
       if (playing && !jumped) follow(layer, clipMs);

@@ -449,6 +449,16 @@ export function Timeline(props: TimelineProps) {
       case 'all':
         if (canSelectAll) onSelectAll();
         break;
+      case 'extend': {
+        const all = blocksOf(doc);
+        const lead = all.findIndex(block => block === selection);
+        const taken = group.map(block => all.indexOf(block));
+        const [from, to] = [Math.min(lead, ...taken), Math.max(lead, ...taken)];
+        // The end away from the one the selection began with is the one that moves.
+        const next = all[(from < lead ? from : to > lead ? to : lead) + action.direction];
+        if (next !== undefined) onPick?.(next, true);
+        break;
+      }
       case 'mute':
         mute();
         break;

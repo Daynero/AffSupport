@@ -31,6 +31,8 @@ export type TimelineKey =
   | { kind: 'fit' }
   | { kind: 'deselect' }
   | { kind: 'all' }
+  /** One more block after the selected ones, or one less. */
+  | { kind: 'extend'; direction: -1 | 1 }
   | { kind: 'mute' };
 
 export interface KeyLike {
@@ -72,9 +74,10 @@ export function timelineKey(event: KeyLike, selection: MontageSelection): Timeli
       return { kind: 'step', deltaMs: sign * (event.shiftKey ? NUDGE_LARGE_MS : FRAME_MS) };
     }
     case 'ArrowUp':
-      return { kind: 'join', direction: -1 };
-    case 'ArrowDown':
-      return { kind: 'join', direction: 1 };
+    case 'ArrowDown': {
+      const direction = code === 'ArrowUp' ? -1 : 1;
+      return { kind: event.shiftKey && isBlock(selection) ? 'extend' : 'join', direction };
+    }
     case 'Home':
       return { kind: 'seek', to: 'start' };
     case 'End':

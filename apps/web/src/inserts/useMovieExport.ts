@@ -461,7 +461,16 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
               ? { state: 'done', name: '', materialId: outcome.materialId }
               : { state: outcome.state === 'canceled' ? 'canceled' : 'failed' }
           ),
-        () => trace.current?.('uncertain')
+        (error: unknown) => {
+          const code = error instanceof Error ? error.message : '';
+          // Another Soty has come in the meantime, one that cannot blur: nobody has this run.
+          if (code !== 'AGENT_UPDATE_REQUIRED') return trace.current?.('uncertain');
+          void finish(active, {
+            state: 'failed',
+            code,
+            message: exportFailure(error, live.current.t)
+          });
+        }
       );
     } catch (caught) {
       if (handedOver) return;

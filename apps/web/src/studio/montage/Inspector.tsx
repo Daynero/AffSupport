@@ -128,7 +128,13 @@ export function Inspector(props: InspectorProps) {
   const nameOf = (key: string) => library.facts(key)?.name ?? '';
   const group = props.group ?? [];
   const blur = (targets: readonly MontageBlock[]) => (
-    <BlurRows doc={doc} targets={targets} edit={props.edit} settle={props.settle} />
+    <BlurRows
+      key={targets.join()}
+      doc={doc}
+      targets={targets}
+      edit={props.edit}
+      settle={props.settle}
+    />
   );
   const all = blocksOf(doc).length;
   const selectAll = all > 1 && group.length < all ? props.onSelectAll : undefined;
@@ -532,7 +538,8 @@ function FrameRow({
 
 /**
  * The blur of what is selected: one number for all of it. Where the clips differ, the field says
- * from what to what, and the first move makes them one.
+ * from what to what, and the first move makes them one. The switch is on only when all of them are
+ * blurred, so that its press on a mixed choice hides the rest and uncovers none.
  */
 function BlurRows({
   doc,
@@ -561,7 +568,7 @@ function BlurRows({
           <Switch
             size="sm"
             aria-label={t('montageBlur')}
-            checked={most > 0}
+            checked={least > 0}
             onChange={on => put(on ? last.current : 0)}
           />
           <InputNumber

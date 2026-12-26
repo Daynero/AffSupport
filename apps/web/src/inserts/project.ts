@@ -9,6 +9,7 @@
 
 import {
   DEFAULT_INSERT_HOOK,
+  INSERT_BLUR_MAX,
   insertBlur,
   parseFoundInserts,
   readBlurWish,
@@ -528,9 +529,18 @@ function voice(value: unknown): ProjectVoice | null | undefined {
   };
 }
 
-/** A stored document with every blur a whole percent, or gone when it is none. */
+/**
+ * A stored document with every blur a whole percent, or gone when it is none. One that cannot be
+ * read hid something: it is the strongest, never none.
+ */
 function steadyBlurs(entry: MontageDoc): MontageDoc {
-  const steady = <T extends { blur?: number }>(item: T) => withBlurOf(item, insertBlur(item.blur));
+  const steady = <T extends { blur?: unknown }>(item: T) =>
+    withBlurOf(
+      item as T & { blur?: number },
+      item.blur === undefined || (isNum(item.blur) && item.blur >= 0)
+        ? insertBlur(item.blur)
+        : INSERT_BLUR_MAX
+    );
   const placements = entry.placements.map(steady);
   const hook = entry.hook && steady(entry.hook);
   const same = hook === entry.hook && placements.every((item, at) => item === entry.placements[at]);

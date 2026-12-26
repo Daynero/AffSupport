@@ -55,6 +55,8 @@ type Part =
   | { kind: 'nth'; n: number }
   | { kind: 'first' | 'last'; count: number }
   | { kind: 'every'; step: number }
+  /** From one to another, both of them too; counted as in `nth`. */
+  | { kind: 'range'; from: number; to: number }
   | { kind: 'time'; fromMs: number; toMs: number }
   /** So much of the end of the video. */
   | { kind: 'tail'; ms: number };
@@ -69,6 +71,8 @@ export interface BlurRule {
   hook: boolean;
   /** Only the hook is meant. */
   hookOnly: boolean;
+  /** «Решту на 90»: only what no rule before this one spoke of. */
+  others: boolean;
   /** What else was said beside it: a folder may be named there. */
   about: string;
   exceptAbout: string;
@@ -90,8 +94,13 @@ const VERB =
 // «Розмитнення» is the customs' word, not this one.
 const LOOK =
   '(?:не)?(?:розмит(?!н[еию]|тя)|размыт(?!и[еяю])|(?:за|роз|раз)блюрен|зам[иы]лен)\\p{L}*|(?:un)?blurr(?:ed|y)';
-const NOUN = 'блюр(?:а|у|ом|і|е)?|розмитт\\p{L}*|размыти[еяю]м?|blur(?:ring|s)?';
-const BLUR = word(`(?:(?<verb>${VERB})|(?<look>${LOOK})|(?<noun>${NOUN}))`);
+const NOUN =
+  'блюр(?:а|у|ом|і|е)?|розмитт\\p{L}*|розмиванн\\p{L}*|размыти[еяю]м?|размывани\\p{L}*|blur(?:ring|s)?';
+// A number may stand right against it: «блюр50%».
+const BLUR = new RegExp(
+  `(?<!\\p{L})(?:(?<verb>${VERB})|(?<look>${LOOK})|(?<noun>${NOUN}))(?!\\p{L})`,
+  'giu'
+);
 
 const NUMBER = '\\d{1,4}(?:[.,]\\d{1,3})?';
 const PERCENT = '\\s*(?:%|відсот\\p{L}*|процент\\p{L}*|percent|pct)';
@@ -145,6 +154,9 @@ const countOf = (said: string) =>
   COUNTS.find(([name]) => name.test(said))?.[1] ?? (Number.parseInt(said, 10) || 1);
 const nthOf = (said: string) => NTH.find(([source]) => word(source).test(said))?.[1] ?? 1;
 
+/** «Решту», «всі інші»: what was not named yet. */
+const OTHERS =
+  '(?:(?:усі|всі|усе|все|всё|всех|всім|all|everything|the)\\s+){0,2}(?:інш(?:і|их|им|ими|е)|решт(?:а|у|і|ою)|остальн\\p{L}*|others?|rest|else)';
 const HOOK = 'хук\\p{L}*|гачк?\\p{L}*|hook';
 const EVERYTHING = 'усе|всё|все(?!\\s+[\\p{L}\\p{N}])|everything|весь|whole';
 const EVERY = 'кожн\\p{L}*|кажд\\p{L}*|every|each';
@@ -163,7 +175,9 @@ const EMPTY = [
   EVERYTHING,
   EVERY,
   ALL,
+  OTHERS,
   EXCEPT,
+  'відсот\\p{L}*|процент\\p{L}*|percent|pct',
   'секунд\\p{L}*|сек|seconds?|secs?|лише|тільки|только|only|just|the|a|an|to|from|from|по|від|от|після|после|after|until|till',
   'і|й|та|и|and|для|for|on|їх|их|them|it|be|are|is|був|буде|будуть|були|бути|будет|будут|have|has|хай|нехай|пусть|щоб|чтобы|so|that|мають|треба|надо|нужно',
   'папк\\p{L}*|folders?|ефект\\p{L}*|эффект\\p{L}*|effect|filter|фільтр\\p{L}*|фильтр\\p{L}*'
@@ -171,7 +185,81 @@ const EMPTY = [
 const FILLER =
   'будь\\s+ласка|пожалуйста|please|зроб\\p{L}*|сдела\\p{L}*|додай\\p{L}*|добав\\p{L}*|постав\\p{L}*|увімкн\\p{L}*|включи\\p{L}*|накинь|наклад\\p{L}*|налож\\p{L}*|хай|нехай|буде|make|add|put|apply|set|use|turn\\s+on|also|також|ще|еще|один|одну|a|an|the|ефект\\p{L}*|эффект\\p{L}*|effect';
 const NOT =
-  "без|не|нема|прибери|убери|зніми|вимкни|выключи|no|not|without|don['’]?t|do\\s+not|never|remove";
+  "без|не|нема|прибери|убери|зніми|сними|вимкни|выключи|уникай|избегай|no|not|without|don['’]?t|do\\s+not|never|remove|avoid";
+/** What may stand between «не» and the blur: «не треба робити блюр». */
+const STEP = `${FILLER}|треба|потрібн\\p{L}*|надо|нужн\\p{L}*|роби(?:ти|ть|те)?|дела(?:й|йте|ть)|додава\\p{L}*|добавля\\p{L}*|наклада\\p{L}*|став(?:ити|те|ь|ьте|ить)|використ\\p{L}*|использ\\p{L}*|хочу|need|want|any|of`;
+/** «Блюр не потрібен», «blur off». */
+const NOT_AFTER = new RegExp(
+  `^\\s*(?:(?:is|are|тут|там|взагалі|вообще)\\s+)*(?:не\\s+(?:потріб\\p{L}*|треба|нуж\\p{L}*|надо|хочу)|not\\s+(?:needed|required|wanted)|вимкн\\p{L}*|выключ\\p{L}*|прибери|убери|зніми|сними|off)${END}`,
+  'iu'
+);
+/** «Без розмитих кадрів», «не використовуй розмиті»: which clips to take, not what to do to them. */
+const TAKES_NONE = new RegExp(
+  `${START}(?:(?:без|without|no|avoid|уникай|избегай)|(?:${NOT})\\s+(?:${STEP}))\\s+(?:(?:${STEP})\\s+)*$`,
+  'iu'
+);
+/** «З розмитим фоном»: what is seen in the clip, and no order to blur it. */
+const SCENERY =
+  'фон|фону|фоном|фоні|фоне|тло|тла|тлом|тлі|задн\\p{L}*\\s+(?:план|фон)\\p{L}*|світло|світлом|вогні|вогнями|вогники|огни|огнями|краї|краями|края|background|backdrop|bokeh|lights|edges';
+const OF_SCENERY = new RegExp(
+  `^\\s+(?:(?!(?:${ITEM})${END})\\p{L}+\\s+)?(?:${SCENERY})${END}`,
+  'iu'
+);
+const SCENERY_BEFORE = new RegExp(`${START}(?:background|backdrop)\\s+$`, 'iu');
+
+/** «1-3», «з 1 по 3», «від другої до п'ятої». */
+const FROM = 'з|із|зі|с|від|от|from|між|между|between';
+const RANGE = `(?:(?:${FROM})\\s+(?:the\\s+)?)?(?:№?\\s*(\\d{1,3})\\s*(?:[-–—]|(?<!\\d)(?:до|по|to|through|till|until)(?!\\p{L}))\\s*№?\\s*(\\d{1,3})(?![.,]?\\d|${PERCENT}|${SECONDS})|(${ORDINAL})\\s+(?:до|по|to|through|till|until)\\s+(?:the\\s+)?(${ORDINAL}))`;
+
+const TENS: readonly [string, number][] = [
+  ['двадцят[ьи]|двадцат[ьи]|twenty', 20],
+  ['тридцят[ьи]|тридцат[ьи]|thirty', 30],
+  ['сорока?|forty', 40],
+  ["п['’ʼ`]?ятдесят|пятьдесят|fifty", 50],
+  ['шістдесят|шестьдесят|sixty', 60],
+  ['сімдесят|семьдесят|seventy', 70],
+  ['вісімдесят|восемьдесят|eighty', 80],
+  ["дев['’ʼ`]?яносто|девяносто|ninety", 90],
+  ['сто|hundred', 100]
+];
+
+/**
+ * The same text for the rules to read, every word in its own place: «18+» is a name and no
+ * number, a percent in words is a number, and of «50-60%» the stronger is meant.
+ */
+function readable(text: string): string {
+  const stronger = (whole: string, a: string, b: string, rest = '') =>
+    Number(a) < Number(b) ? `${b}${rest}`.padEnd(whole.length) : whole;
+  let read = text
+    .replace(/(?<![\d.,])18\+/gu, 'xxx')
+    .replace(
+      /(?<![\d.,])(\d{1,3})(%?)(\s+)([-–—])(\s+)(?=(\d{1,3})(?![\d]))/gu,
+      (whole, a: string, sign: string, before: string, dash: string, after: string, b: string) =>
+        Number(a) < Number(b) ? `${a}${sign}${dash}${before}${after}` : whole
+    )
+    .replace(
+      /((?:between|між|между)\s+\d{1,3}%?)(\s+(?:and|і|й|та|и)\s+)(?=\d)/giu,
+      (_, a: string, and: string) => `${a}${'-'.padEnd(and.length)}`
+    );
+  for (const [name, value] of TENS)
+    read = read.replace(
+      new RegExp(
+        `${START}(?:${name})(?=${PERCENT})|(?<=${START}(?:${TO})\\s+)(?:${name})${END}(?!${SECONDS}|\\s+\\p{L})`,
+        'giu'
+      ),
+      said => String(value).padEnd(said.length)
+    );
+  const span = `(?:${START}(?:${FROM})\\s+)?(?<![\\p{L}\\d.,])(\\d{1,3})(?:\\s*%)?\\s*(?:[-–—]|(?:до|по|to)(?!\\p{L}))\\s*(\\d{1,3})`;
+  return read
+    .replace(new RegExp(`${span}(${PERCENT})`, 'giu'), stronger)
+    .replace(
+      new RegExp(
+        `(?<!${START}(?:${ITEM})\\s+)${span}(?![.,]?\\d|${SECONDS}|\\s+(?:${ITEM})${END})`,
+        'giu'
+      ),
+      (whole, a: string, b: string) => (Number(a) < 10 ? whole : stronger(whole, a, b))
+    );
+}
 
 const numberOf = (said: string) =>
   Math.min(INSERT_BLUR_MAX, Math.max(0, Math.round(Number(said.replace(',', '.')))));
@@ -208,11 +296,17 @@ function segmentsOf(text: string): Segment[] {
 
 /** «…, другу і третю на 40%»: goes on counting, or gives the number, of what stands beside it. */
 const GOES_ON = new RegExp(
-  `^\\s*(?:(?:${ORDINAL}|№?\\s*\\d{1,3}(?!\\s*%))(?:\\s+(?:${ITEM}))?(?:\\s+(?:${TO})\\s+${NUMBER}(?:${PERCENT})?)?|(?:(?:${TO})\\s+)*${NUMBER}${PERCENT}|(?:(?:${TO})\\s+)+${NUMBER})\\s*$`,
+  `^\\s*(?:(?:${ORDINAL}|${OTHERS}|${RANGE}|№?\\s*\\d{1,3}(?!\\s*%))(?:\\s+(?:${ITEM}))?(?:\\s+(?:${TO})\\s+${NUMBER}(?:${PERCENT})?)?|(?:(?:${TO})\\s+)*${NUMBER}${PERCENT}|(?:(?:${TO})\\s+)+${NUMBER})\\s*$`,
   'iu'
 );
 const COUNTS_ONLY = new RegExp(
-  `^\\s*(?:(?:${ORDINAL}|№?\\s*\\d{1,3}(?!\\s*%))(?:\\s+(?:${ITEM}))?|(?:${ITEM})\\s+№?\\s*\\d{1,3})\\s*$`,
+  `^\\s*(?:(?:${ORDINAL}|${RANGE}|№?\\s*\\d{1,3}(?!\\s*%))(?:\\s+(?:${ITEM}))?|(?:${ITEM})\\s+№?\\s*\\d{1,3})\\s*$`,
+  'iu'
+);
+
+/** «… на 60» at the end of what goes on: a number of its own. */
+const OWN_NUMBER = new RegExp(
+  `(?:(?:${START}(?:${TO})\\s+)+(${NUMBER})(?:${PERCENT})?|(?<![\\d.,])(${NUMBER})${PERCENT})\\s*$`,
   'iu'
 );
 
@@ -227,7 +321,11 @@ function numberIn(said: string, at: { start: number; end: number }) {
   const found = (match: RegExpExecArray, group: string, shift: number) => ({
     percent: numberOf(group),
     start: shift + match.index,
-    end: shift + match.index + match[0].length
+    end:
+      shift +
+      match.index +
+      match[0].length +
+      /^\s*/u.exec(said.slice(shift + match.index + match[0].length))![0].length
   });
   const exact = new RegExp(
     `(?:${START}(?:${TO})\\s+)*(?<![\\d.,])(${NUMBER})${PERCENT}`,
@@ -239,10 +337,19 @@ function numberIn(said: string, at: { start: number; end: number }) {
     `(?:${START}(?:${TO})\\s+)+(${NUMBER})(?![\\p{L}\\p{N}]|${SECONDS})|^\\s*[:=~-]?\\s*(${NUMBER})(?![\\p{L}\\p{N}]|${SECONDS}|\\s+(?:${ITEM}))`,
     'iu'
   ).exec(tail);
-  if (said1) return found(said1, (said1[1] ?? said1[2])!, at.end);
+  // «Blur 1, 2 and 3»: a small number alone counts inserts.
+  if (said1 && (said1[1] || /[:=~]/u.test(said1[0]) || Number.parseInt(said1[2]!, 10) >= 10))
+    return found(said1, (said1[1] ?? said1[2])!, at.end);
   // «Розмий всі вставки 30»: with all of them named, a number at the end counts none.
   const last = new RegExp(`${START}(?:${ALL})${END}.*?${START}(${NUMBER})\\s*$`, 'iu').exec(tail);
-  if (!last) return null;
+  if (!last) {
+    // «Розмий адалт 80»: nobody counts so many inserts of one folder.
+    const named = new RegExp(
+      `(?<=${START}(?!(?:${ITEM}|${ORDINAL}|${COUNT}|${WITH}|${FROM}|${EXCEPT})${END})\\p{L}[\\p{L}'’]*\\s+)(\\d{2,3})\\s*$`,
+      'iu'
+    ).exec(tail);
+    return named && Number(named[1]) >= 10 ? found(named, named[1]!, at.end) : null;
+  }
   const start = at.end + last.index + last[0].lastIndexOf(last[1]!);
   return { percent: numberOf(last[1]!), start, end: start + last[1]!.length };
 }
@@ -285,6 +392,12 @@ function partsOf(said: string): { parts: Part[]; about: string } {
     fromMs: ms(match[1]),
     toMs: Infinity
   }));
+  take(RANGE, match => {
+    const [from, to] = match[1]
+      ? [Number(match[1]), Number(match[2])]
+      : [nthOf(match[3]!), nthOf(match[4]!)];
+    return { kind: 'range', from, to };
+  });
   take(`(?:${EVERY})\\s+(?:(${ORDINAL})|(${COUNT}))`, match => ({
     kind: 'every',
     step: match[1] ? Math.max(1, nthOf(match[1])) : countOf(match[2]!)
@@ -298,6 +411,20 @@ function partsOf(said: string): { parts: Part[]; about: string } {
     count: countOf(match[1]!)
   }));
   take(ORDINAL, match => ({ kind: 'nth', n: nthOf(match[0]) }));
+  // «2 вставки з блюром» are two of them; «5 адалт вставок» are all the folder has.
+  let counted: Part | null = null;
+  left = left.replace(
+    word(
+      `(?<!(?:${ITEM}|№)\\s*)(${COUNT})\\s+((?:(?!(?:${WITH}|${TO}|${FROM}|${ITEM})${END})\\p{L}+\\s+){0,2})(${ITEM})`,
+      'giu'
+    ),
+    (whole, count: string, between: string, item: string) => {
+      if (/^(?:вставк[ау]|вставці|вставке|кліп|клип|insert|clip)$/iu.test(item)) return whole;
+      counted = { kind: 'first', count: countOf(count) };
+      return ` ${between} ${item}`;
+    }
+  );
+  if (counted && !contentOf(left.replace(word(FILLER, 'giu'), ' '))) parts.push(counted);
   // What is still a number counts inserts: «вставки 1, 3 і 5», «3-ю».
   take('№?\\s*(\\d{1,3})(?:-\\p{L}{1,3})?', match => {
     const n = Number(match[1]);
@@ -312,73 +439,140 @@ const contentOf = (said: string) =>
     .replace(/[^\p{L}\p{N}+]+/gu, ' ')
     .trim();
 
+/** The first word of blur that is an order, and not of what the clip itself shows. */
+function blurIn(said: string): RegExpExecArray | null {
+  for (const match of said.matchAll(BLUR)) {
+    const head = said.slice(0, match.index);
+    const tail = said.slice(match.index + match[0].length);
+    if (match.groups?.look && (OF_SCENERY.test(tail) || TAKES_NONE.test(head))) continue;
+    if (match.groups?.noun && (OF_SCENERY.test(tail) || SCENERY_BEFORE.test(head))) continue;
+    return match;
+  }
+  return null;
+}
+
+/** What `scope`, the words without the blur and its number, says of where it goes. */
+function ruleOf(scope: string, percent: number): BlurRule {
+  // «Адалт 30% з блюром»: how much of the folder is no count of inserts.
+  const plain = scope.replace(new RegExp(`${NUMBER}${PERCENT}`, 'giu'), ' ');
+  const split = word(EXCEPT).exec(plain);
+  const kept = split ? plain.slice(0, split.index) : plain;
+  const without = split ? plain.slice(split.index + split[0].length) : '';
+  const others = word(OTHERS).test(kept);
+  const { parts, about } = partsOf(kept);
+  const { parts: except, about: exceptAbout } = partsOf(without);
+  const named = word(HOOK).test(kept);
+  const everything = !others && word(EVERYTHING).test(kept);
+  const content = contentOf(about.replace(word(FILLER, 'giu'), ' '));
+  return {
+    percent,
+    parts,
+    except,
+    others,
+    hook: (named || everything) && !word(HOOK).test(without),
+    hookOnly:
+      named &&
+      !parts.length &&
+      !content &&
+      !others &&
+      !word(`${ITEM}|${ALL}|${EVERYTHING}`).test(kept),
+    about: content,
+    exceptAbout: contentOf(exceptAbout)
+  };
+}
+
+const blank = (of: string, from: number, to: number) =>
+  of.slice(0, from) + ' '.repeat(to - from) + of.slice(to);
+
 /** What a wish says of blur, and the wish without it. */
 export function readBlurWish(text: string): BlurWish {
-  if (!BLUR.test(text)) return { rest: text, rules: [] };
-  const segments = segmentsOf(text);
-  const has = (segment: Segment | undefined) =>
-    segment !== undefined && BLUR.test(text.slice(segment.start, segment.end));
-  const says = (segment: Segment | undefined, what: RegExp) =>
-    segment !== undefined && what.test(text.slice(segment.start, segment.end));
+  if (text.search(BLUR) < 0) return { rest: text, rules: [] };
+  const read = readable(text);
+  const segments = segmentsOf(read).map(segment => {
+    const said = read.slice(segment.start, segment.end);
+    return { ...segment, said, blurs: blurIn(said) !== null };
+  });
+  if (!segments.some(segment => segment.blurs)) return { rest: text, rules: [] };
   const rules: BlurRule[] = [];
   const cuts: { from: number; to: number }[] = [];
 
   for (let index = 0; index < segments.length; index += 1) {
-    if (!has(segments[index])) continue;
+    if (!segments[index]!.blurs) continue;
+    const goesOn = (at: number, how: RegExp) =>
+      segments[at] !== undefined && !segments[at].blurs && how.test(segments[at].said);
     let first = index;
-    while (first > 0 && !has(segments[first - 1]) && says(segments[first - 1], COUNTS_ONLY))
-      first -= 1;
+    while (goesOn(first - 1, COUNTS_ONLY)) first -= 1;
     let last = index;
-    while (
-      last + 1 < segments.length &&
-      !has(segments[last + 1]) &&
-      says(segments[last + 1], GOES_ON)
-    )
-      last += 1;
-    const { from } = segments[first]!;
-    const { start } = segments[first]!;
+    while (goesOn(last + 1, GOES_ON)) last += 1;
+    const { from, start } = segments[first]!;
     const { end } = segments[last]!;
+
+    const wordsAt = (to: number) => {
+      const said = read.slice(start, segments[to]!.end);
+      const match = blurIn(said)!;
+      return { said, match, at: { start: match.index, end: match.index + match[0].length } };
+    };
+    // A range counts inserts: neither of its numbers is how strong the blur is.
+    const strengthIn = ({ said, at }: ReturnType<typeof wordsAt>) =>
+      numberIn(
+        said.replace(word(RANGE, 'giu'), range => ' '.repeat(range.length)),
+        at
+      );
+    const strongIn = (said: string) => STRENGTHS.find(([pattern]) => pattern.test(said))?.[1];
+
+    // «Першу на 20, другу і третю на 60»: once the blur has its number, the next one closes a
+    // rule of its own; counts with no number after them go with what was said before.
+    const own: { first: number; last: number }[] = [];
+    let upTo = index;
+    let known =
+      strengthIn(wordsAt(index)) !== null || strongIn(segments[index]!.said) !== undefined;
+    let open = index + 1;
+    for (let next = index + 1; next <= last; next += 1) {
+      const numbered = OWN_NUMBER.test(segments[next]!.said);
+      if (!known) {
+        upTo = next;
+        known = numbered;
+      } else if (numbered) own.push({ first: open, last: next });
+      else continue;
+      open = next + 1;
+    }
+    if (open <= last) {
+      if (own.length) own.at(-1)!.last = last;
+      else upTo = last;
+    }
     index = last;
-    const said = text.slice(start, end);
-    const match = BLUR.exec(said)!;
-    const at = { start: match.index, end: match.index + match[0].length };
-    const head = said.slice(0, at.start);
+
+    const words = wordsAt(upTo);
+    const { match, at } = words;
+    const head = words.said.slice(0, at.start);
+    const after = match.groups?.verb ? null : NOT_AFTER.exec(words.said.slice(at.end));
+    if (after) at.end += after[0].length;
     const denied =
-      new RegExp(`${START}(?:${NOT})\\s+(?:(?:${FILLER})\\s+)*$`, 'iu').exec(head) ??
-      (/^(?:не|un)/iu.test(match[0]) ? /$/u.exec(head) : null);
-    const number = denied ? null : numberIn(said, at);
-    const strength = STRENGTHS.find(([pattern]) => pattern.test(said))?.[1];
-    const percent = denied ? 0 : (number?.percent ?? strength ?? INSERT_BLUR_DEFAULT);
+      new RegExp(`${START}(?:${NOT})\\s+(?:(?:${STEP})\\s+)*$`, 'iu').exec(head) ??
+      (after || /^(?:не|un)/iu.test(match[0]) ? /$/u.exec(head) : null);
+    const number = denied ? null : strengthIn(words);
+    const percent = denied ? 0 : (number?.percent ?? strongIn(words.said) ?? INSERT_BLUR_DEFAULT);
 
     // Which inserts: everything that was said, without the blur and its number.
-    const blank = (from: number, to: number, of: string) =>
-      of.slice(0, from) + ' '.repeat(to - from) + of.slice(to);
-    let scope = blank(denied ? denied.index : at.start, at.end, said);
-    if (number) scope = blank(number.start, number.end, scope);
-    // «Адалт 30% з блюром»: how much of the folder is no count of inserts.
-    scope = scope.replace(new RegExp(`${NUMBER}${PERCENT}`, 'giu'), ' ');
-    const split = new RegExp(`${START}(?:${EXCEPT})${END}`, 'iu').exec(scope);
-    const kept = split ? scope.slice(0, split.index) : scope;
-    const without = split ? scope.slice(split.index + split[0].length) : '';
-    const { parts, about } = partsOf(kept);
-    const { parts: except, about: exceptAbout } = partsOf(without);
-    const named = word(HOOK).test(kept);
-    const content = contentOf(about.replace(word(FILLER, 'giu'), ' '));
-    rules.push({
-      percent,
-      parts,
-      except,
-      hook: (named || word(EVERYTHING).test(kept)) && !word(HOOK).test(without),
-      hookOnly:
-        named && !parts.length && !content && !word(`${ITEM}|${ALL}|${EVERYTHING}`).test(kept),
-      about: content,
-      exceptAbout: contentOf(exceptAbout)
-    });
+    let scope = blank(words.said, denied ? denied.index : at.start, at.end);
+    if (number) scope = blank(scope, number.start, number.end);
+    rules.push(ruleOf(scope, percent));
+    for (const clause of own) {
+      const said = read.slice(segments[clause.first]!.start, segments[clause.last]!.end);
+      const parted = segments
+        .slice(clause.first, clause.last + 1)
+        .map(segment => ({ said: segment.said, number: OWN_NUMBER.exec(segment.said) }));
+      const strong = parted.find(part => part.number)?.number;
+      const where = parted.map(part => part.said.replace(OWN_NUMBER, ' ')).join(', ');
+      rules.push(ruleOf(strong ? where : said, numberOf((strong?.[1] ?? strong?.[2] ?? '50')!)));
+    }
 
     // What is cut: an order to blur whole, a look of the clips only with its own words.
+    const said = read.slice(start, end);
     const opening = head
-      .replace(word(`${FILLER}|${NOT}|${STRENGTH}`, 'giu'), ' ')
+      .replace(word(`${STEP}|${NOT}|${STRENGTH}`, 'giu'), ' ')
       .replace(new RegExp(`${NUMBER}(?:${PERCENT})?`, 'giu'), ' ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
     const order = Boolean(match.groups?.verb) || (Boolean(match.groups?.noun) && !opening);
     let cutFrom = denied ? denied.index : at.start;
@@ -409,6 +603,7 @@ export function readBlurWish(text: string): BlurWish {
   rest += text.slice(at);
   return {
     rest: rest
+      .replace(/\(\s*\)?(?=\s*(?:$|[.,;!?\n]))/gu, '')
       .replace(/[^\S\n]{2,}/gu, ' ')
       .replace(/[^\S\n]+([.,;!?])/gu, '$1')
       .replace(/^(?:[\s.,;:!?…–—-]+|(?:і|й|та|и|а|але|но|and|but)\s+)+/iu, '')
@@ -464,6 +659,12 @@ function inParts(parts: readonly Part[], ordered: readonly Seen[], item: Seen, t
         return place < part.count;
       case 'last':
         return place >= ordered.length - part.count;
+      case 'range': {
+        const [from, to] = [part.from, part.to]
+          .map(n => (n > 0 ? n - 1 : ordered.length + n))
+          .sort((a, b) => a - b);
+        return place >= from! && place <= to!;
+      }
       case 'every':
         return (place + 1) % part.step === 0;
       case 'time':
@@ -496,6 +697,7 @@ export function wishedBlurs(
       if (rule.parts.length && !inParts(rule.parts, inside, item, totalMs)) continue;
       if (rule.except.length && inParts(rule.except, inside, item, totalMs)) continue;
       if (spared.length && within(spared)(item)) continue;
+      if (rule.others && blurs.has(item)) continue;
       blurs.set(item, rule.percent);
     }
   }
