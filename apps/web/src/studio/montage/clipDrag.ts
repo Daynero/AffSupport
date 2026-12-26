@@ -41,6 +41,8 @@ export interface ClipDrag {
   cancel(): void;
   /** Whether a clip is being dragged now. */
   active(): boolean;
+  /** Whether the timeline shows it in the place it would take. */
+  placed(): boolean;
   subscribe(listener: (event: ClipDragEvent) => void): () => void;
 }
 
@@ -81,6 +83,7 @@ export function createClipDrag(): ClipDrag {
       held = null;
     },
     active: () => held !== null,
+    placed: () => held?.placed ?? false,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

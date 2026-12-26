@@ -196,6 +196,8 @@ export interface MediaLibrary {
   peaks(key: string): Promise<Peaks | null>;
   /** A player was refused: takes a fresh grant, after which `url` answers with it. */
   renew(): Promise<void>;
+  /** How much of a file from this computer has been sent, 0 to 1; null when none is on its way. */
+  sending?(key: string): number | null;
   subscribe(listener: () => void): () => void;
 }
 

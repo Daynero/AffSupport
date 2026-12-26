@@ -108,6 +108,9 @@ interface Layer {
   };
 }
 
+/** A picture this close to where it should be is not sought again. */
+const SAME_PLACE_MS = 120;
+
 export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   const root = document.createElement('div');
   root.className = 'montage-layers';
@@ -262,6 +265,14 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     if (key === null) return;
     if (layer.key === key) return;
     const url = library.url(key);
+    if (url !== null && !dead.has(key) && url === layer.video.getAttribute('src')) {
+      // The same bytes under another key (a file from this computer was uploaded): nothing is
+      // loaded again, and the picture stays.
+      layer.key = key;
+      layer.content = library.facts(key)?.contentId ?? null;
+      if (Math.abs(layerMs(layer) - atMs) > SAME_PLACE_MS) seekLayer(layer, atMs);
+      return;
+    }
     layer.key = key;
     layer.content = library.facts(key)?.contentId ?? null;
     layer.pending = null;

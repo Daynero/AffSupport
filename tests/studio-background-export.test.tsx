@@ -29,6 +29,13 @@ const base = {
   project: { id: 'p', tool: 'inserts' },
   montage: { docs: [], index: 0 },
   media: {},
+  outside: {
+    media: { subscribe: () => () => undefined },
+    waits: () => null,
+    pending: () => [],
+    lost: () => false,
+    bringing: () => null
+  },
   doing: '',
   disabled: false
 } as unknown as InsertsExportProps;

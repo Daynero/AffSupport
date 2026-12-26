@@ -541,6 +541,7 @@ describe('ClipsPanel', () => {
         loading={false}
         drag={createClipDrag()}
         onPick={vi.fn()}
+        onFiles={vi.fn()}
         {...over}
       />
     );

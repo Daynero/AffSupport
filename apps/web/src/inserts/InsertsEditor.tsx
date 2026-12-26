@@ -22,7 +22,7 @@ import { Clapperboard } from 'lucide-react';
 import { useAgentStatus } from '../AgentContext';
 import { useAiWithheld } from '../credits/access';
 import { useToasts } from '../components/toast';
-import { Button } from '../components/ui/index';
+import { Button, FileTrigger } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { useKnowledgeAnchor } from '../knowledge/useKnowledgePlace';
 import {
@@ -32,6 +32,7 @@ import {
 } from '../studio/montage/MontageEditor';
 import type { MontageDoc, Picked, SpaceMedia } from '../studio/montage/types';
 import { isLaid, useMontage } from '../studio/montage/useMontage';
+import { useOutsideVideos, VIDEO_FILES } from '../studio/montage/useOutsideVideos';
 import { useFacts } from '../studio/media/hooks';
 import { freeProjectName } from '../studio/project/store';
 import type { ProjectStore, StudioProject } from '../studio/project/types';
@@ -83,7 +84,7 @@ export function InsertsEditor({
   project,
   model,
   store,
-  media,
+  media: space,
   shown,
   place,
   mode = 'inserts',
@@ -106,14 +107,14 @@ export function InsertsEditor({
     insertsExportSupported(toolContracts) &&
     (!replacing || reinsertSupported(toolContracts));
   const voiceId = setup.voice?.id ?? null;
-  const spaceFacts = useFacts(media, voiceId);
+  const spaceFacts = useFacts(space, voiceId);
   /** What the search found in this very video, if it did. */
   const found: FoundInserts | null = replacing
     ? foundOf(data, spaceFacts?.contentId ?? null)
     : null;
 
   // What the project knows of its files stands until the space was asked about them.
-  useState(() => media.remember(data.facts));
+  useState(() => space.remember(data.facts));
 
   // ------------------------------------------------------------ the montage
 
@@ -126,6 +127,8 @@ export function InsertsEditor({
     index: data.variation,
     count: setup.variations
   });
+  const outside = useOutsideVideos({ teamId, space, montage, flow });
+  const { media } = outside;
   const { answer, at } = data;
   const untouched = data.composed === null && !data.docs.some(isLaid);
   const free = useFreeChanges({
@@ -142,7 +145,14 @@ export function InsertsEditor({
             fillable: untouched,
             setup,
             onFilled: (docs: MontageDoc[], filledAt: number) =>
-              update({ data: { composed: FILLED, at: filledAt, docs, variation: 0 } })
+              update({
+                data: {
+                  composed: FILLED,
+                  at: filledAt,
+                  docs: [...outside.saved(docs)],
+                  variation: 0
+                }
+              })
           }
         }
       : {})
@@ -206,7 +216,7 @@ export function InsertsEditor({
     // A montage whose answer was not kept can be made again, not laid by another rhythm.
     composed: answer && (!themeless || extending) ? data.composed : null,
     at,
-    onComposed: made => update({ data: made }),
+    onComposed: made => update({ data: { ...made, docs: [...outside.saved(made.docs)] } }),
     flow,
     mode,
     found
@@ -261,6 +271,41 @@ export function InsertsEditor({
         else push({ tone: 'error', text: t('studioActionFailed') });
       });
   };
+
+  // A video from the computer goes into the space first: the project names it by its place there.
+  const here = useRef({ choose: chooseVideo, shown, voiceId, begun });
+  here.current = { choose: chooseVideo, shown, voiceId, begun };
+  const [bringing, setBringing] = useState(false);
+  /** The window the video is chosen in, made anew: what it was open for has been chosen. */
+  const [pickers, setPickers] = useState(0);
+  const { bring } = outside;
+  const bringAgain = useRef<(files: readonly File[]) => Promise<void>>(async () => undefined);
+  const bringVideo = useCallback(
+    async (files: readonly File[]) => {
+      if (!files[0] || bringing) return;
+      setPickers(count => count + 1);
+      setBringing(true);
+      const [file] = files;
+      const chosen = here.current.voiceId;
+      const brought = await bring(file, () => void bringAgain.current([file]));
+      setBringing(false);
+      if (!brought) return;
+      const now = here.current;
+      // Another video was chosen meanwhile, or the person is elsewhere: nobody is moved.
+      if (now.voiceId === chosen && (now.shown || !now.begun)) return now.choose(brought);
+      push({
+        tone: 'success',
+        text: t('montageFileReady', { name: brought.name }),
+        ...(now.begun
+          ? {
+              action: { label: t('studioOpenMontage'), run: () => here.current.choose(brought) }
+            }
+          : {})
+      });
+    },
+    [bring, bringing, push, t]
+  );
+  bringAgain.current = bringVideo;
 
   // ------------------------------------------------------------ what it is doing
 
@@ -330,7 +375,8 @@ export function InsertsEditor({
         asks={{ teamId, flow }}
         covered={picking !== null}
         montage={montage}
-        media={media}
+        outside={outside}
+        onMainFiles={files => void bringVideo(files)}
         video={{
           key: voiceId,
           heard: analysis,
@@ -370,9 +416,20 @@ export function InsertsEditor({
           foot: <RecipeFoot {...foot} />
         }}
         start={
-          <Button color="primary" onClick={() => pick('video')}>
-            {t(replacing ? 'reinsertStart' : 'montageStart')}
-          </Button>
+          <div className="montage-start">
+            <Button color="primary" disabled={bringing} onClick={() => pick('video')}>
+              {t(replacing ? 'reinsertStart' : 'montageStart')}
+            </Button>
+            <FileTrigger
+              acceptedFileTypes={VIDEO_FILES}
+              allowsMultiple={false}
+              onSelect={files => void bringVideo(files)}
+            >
+              <Button variant="soft" disabled={bringing}>
+                {t('launchCreativeComputer')}
+              </Button>
+            </FileTrigger>
+          </div>
         }
         exporting={
           <InsertsExport
@@ -383,6 +440,7 @@ export function InsertsEditor({
             voice={setup.voice}
             analysis={analysis}
             media={media}
+            outside={outside}
             destination={setup.destination}
             setDestination={destination => recipe.change({ destination })}
             ledger={ledger}
@@ -415,6 +473,7 @@ export function InsertsEditor({
       />
       {shown && (
         <Pickers
+          key={pickers}
           teamId={teamId}
           openVideo={openVideo}
           picking={picking}
