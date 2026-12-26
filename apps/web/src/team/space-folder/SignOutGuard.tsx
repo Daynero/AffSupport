@@ -80,7 +80,7 @@ function SignOutQuestion({ person, answer }: Ask) {
   return (
     <Modal
       onClose={stay}
-      title={t('teamSpaceFolderSignOut', { files: files(unsent) })}
+      title={t('SignOut', { files: files(unsent) })}
       size="sm"
       className="sf-dialog"
       headerAction={
@@ -99,7 +99,7 @@ function SignOutQuestion({ person, answer }: Ask) {
               void leave(TAKE_MS);
             }}
           >
-            {t('teamSpaceFolderSignOutLeave')}
+            {t('SignOutLeave')}
           </Button>
           {moving && (
             <Button
@@ -110,7 +110,7 @@ function SignOutQuestion({ person, answer }: Ask) {
                 setWaiting(true);
               }}
             >
-              {t('teamSpaceFolderWait')}
+              {t('Wait')}
             </Button>
           )}
         </div>

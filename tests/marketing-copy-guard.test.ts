@@ -25,7 +25,7 @@ const LOCALES = {
     ...uk,
     ...updateWords.uk,
     ...closeLinksWords.uk,
-    ...folderCopy.uk,
+    ...folderCopy('uk'),
     ...knowledgeWords.uk,
     ...knowledgeVideosWords.uk,
     ...startPage('uk')
@@ -34,7 +34,7 @@ const LOCALES = {
     ...en,
     ...updateWords.en,
     ...closeLinksWords.en,
-    ...folderCopy.en,
+    ...folderCopy('en'),
     ...knowledgeWords.en,
     ...knowledgeVideosWords.en,
     ...startPage('en')

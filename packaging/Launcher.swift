@@ -506,7 +506,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The folders of the spaces (packaging/FolderProvider/App); nil in a Soty without their extension.
   private lazy var spaceFolders = FolderService(
     support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true))
+      .appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true),
+    language: language.current)
   /// The first start opens the site; the Finder offer, 1.5 s after readiness, landed on
   /// top of the page the person came for and took its focus (070 T069). On that start it
   /// waits: the offer is not marked as made, so the next start of Soty makes it.
@@ -873,6 +874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     quitMenuItem?.title = say(.quit(applicationName))
     statusIcon?.languageChanged()
     widget.setLanguage(language.current)
+    spaceFolders?.speak(language.current)
   }
 
   private func showUpdateStatus(_ message: Phrase, canRestartNow: Bool) {

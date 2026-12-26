@@ -20,6 +20,8 @@ struct Face: Equatable {
   let catalogs: Int
   /// What the window before the deletion says; nil when there is none.
   let warning: String?
+  /// The same in the other language: which of the two is shown, the conditions choose.
+  let otherWarning: String?
   /// Its name in the trash of this Mac; nil when it is not there.
   let nameInBin: String?
   /// What the system is told.
@@ -50,16 +52,19 @@ struct Face: Equatable {
   /// What the conditions of the windows and of the menu in Info.plist read.
   var facts: [String: Any] {
     // What happens is the heading of the window, and what to do or what stays is the line under it.
-    let text = warning ?? ""
-    let end = text.range(of: ". ", options: .backwards)
+    func lines(_ text: String) -> (title: String, more: String) {
+      guard let end = text.range(of: ". ", options: .backwards) else { return (text, "") }
+      return (String(text[..<end.lowerBound]), String(text[end.upperBound...]))
+    }
+    let (warning, other) = (lines(warning ?? ""), lines(otherWarning ?? ""))
     let isInBin = nameInBin != nil
     return [
       "isCatalog": item.kind == .catalog, "isFolder": item.kind == .folder, "isInBin": isInBin,
       "isHeld": isHeld, "catalogs": catalogs, "isKept": keep == true,
       // Out of the trash of this Mac everybody may throw what they like: in Soty it has its seven days.
       "mayGo": mayGo || isInBin,
-      "warning": end.map { String(text[..<$0.lowerBound]) } ?? text,
-      "warningMore": end.map { String(text[$0.upperBound...]) } ?? "",
+      "warning": warning.title, "warningMore": warning.more,
+      "otherWarning": other.title, "otherWarningMore": other.more,
     ]
   }
 }
@@ -99,21 +104,21 @@ extension SpaceFolder {
     let stay = try outbox.stay(of: row.id)
     let version = "\(try mirror.mark(of: row.id)).\(max(pin?.at ?? 0, stay?.at ?? 0))\(bin == nil ? "" : "t")"
     let mayGo = try mirror.mayDelete || mirror.mayTakeAway([row.id], now: now)
-    func made(isHeld: Bool, catalogs: Int, warning: String?) -> Face {
+    func made(isHeld: Bool, catalogs: Int, _ warning: ((Phrases) -> String)?) -> Face {
       Face(
         item: row, version: mayGo ? version : "r\(version)", isHeld: isHeld, mayGo: mayGo, catalogs: catalogs,
-        warning: warning, nameInBin: bin, keep: pin?.keep,
+        warning: warning?(phrases), otherWarning: warning?(phrases.other), nameInBin: bin, keep: pin?.keep,
         isLastCopy: stay?.stay.isKept == true)
     }
     switch row.kind {
-    case .catalog: return made(isHeld: true, catalogs: 0, warning: phrases.catalog)
+    case .catalog: return made(isHeld: true, catalogs: 0, \.catalog)
     case .file:
       let holders = try mirror.holders(of: row.id).map(\.title)
-      return made(isHeld: !holders.isEmpty, catalogs: 0, warning: holders.isEmpty ? nil : phrases.held(by: holders))
+      return made(isHeld: !holders.isEmpty, catalogs: 0, holders.isEmpty ? nil : { $0.held(by: holders) })
     case .folder:
       let (count, first) = try mirror.catalogs(in: row.id)
       let names = first.map(\.title)
-      return made(isHeld: false, catalogs: count, warning: count == 0 ? nil : phrases.folder(count, first: names))
+      return made(isHeld: false, catalogs: count, count == 0 ? nil : { $0.folder(count, first: names) })
     }
   }
 
@@ -130,7 +135,9 @@ extension SpaceFolder {
   func shown(_ id: String) throws -> SpaceItem? {
     if try isBesideItsFolder(id) { return try outbox.inBin(id) }
     if let row = try mirror.item(id) { return try isShown(row) ? row : nil }
-    return try isInBin(id) || isLeftBehind(id) ? outbox.inBin(id) ?? outbox.kept(id) : nil
+    guard try isInBin(id) || isLeftBehind(id), var row = try outbox.inBin(id) ?? outbox.kept(id) else { return nil }
+    row.parentId = try row.parentId.map { try outbox.heir(of: $0, mirror) }
+    return row
   }
   /// It went to the trash of this Mac by itself, and its folder went after it, here or elsewhere: the space knows only
   /// of the folder.
@@ -253,12 +260,15 @@ extension SpaceFolder {
       throw Journal.OtherHistory(epoch: epoch)
     }
     if let since = Anchor(text) { try forgetTaken(since) }
-    let end = world.clock().addingTimeInterval(Self.birth)
+    var end: Date?
     var news: News?
     while true {
       try await keepLastCopies()
       let back = try await comingBack(since: Anchor(text)?.pins ?? 0)
-      let isPatient = world.clock() < end
+      // The look itself may take longer than that.
+      let now = world.clock()
+      let isPatient = now < end ?? .distantFuture
+      end = end ?? now.addingTimeInterval(Self.birth)
       news = try self.news(since: text, phrases, but: back, isPatient: isPatient)
       guard isPatient, let news, news.isMore, news.next.seq == Anchor(text)?.seq else { break }
       try await world.sleep(Self.look)
@@ -268,15 +278,22 @@ extension SpaceFolder {
   }
 
   /// Something that has no number yet which the system knows. A file is known by its content: the space may call it
-  /// otherwise, and lay it elsewhere. `but`: the one it was written into, which the system knows.
+  /// otherwise, and lay it elsewhere. `but`: the one it was written into. The system knows that one, and is not to take
+  /// it away meanwhile. `anew`: a file that has just begun to go to the space once more, and is read or waits for its
+  /// folder first.
   enum Birth {
-    case folder(String)
+    case anew(String)
+    case folder(String, but: String? = nil)
     case file(String, but: String? = nil)
 
-    func isOf(_ row: SpaceItem) -> Bool {
-      switch self {
-      case .folder(let name): return row.kind == .folder && ItemName.key(row.name) == name
-      case .file(let content, let known): return row.contentV == content && row.id != known
+    func isOf(_ row: SpaceRow) -> Bool {
+      switch (self, row) {
+      case (.anew(let known), .gone(let id, _)): return id == known
+      case (.folder(let name, _), .item(let item)): return item.kind == .folder && ItemName.key(item.name) == name
+      case (.folder(_, let known), .gone(let id, _)), (.file(_, let known), .gone(let id, _)): return id == known
+      case (.file(let content, let known), .item(let item)):
+        return item.id == known ? item.state == .trashed : item.contentV == content
+      default: return false
       }
     }
   }
@@ -298,9 +315,11 @@ extension SpaceFolder {
     guard let call = Self.call else { return }
     births.withLock { $0[call, default: []].append(birth) }
   }
+  func isGoingAnew(_ id: String) -> Bool {
+    births.withLock { $0.values.contains { $0.contains { if case .anew(id) = $0 { true } else { false } } } }
+  }
   private func isBeingBorn(_ row: SpaceRow) -> Bool {
-    guard case .item(let item) = row else { return false }
-    return births.withLock { $0.values.contains { $0.contains { $0.isOf(item) } } }
+    births.withLock { $0.values.contains { $0.contains { $0.isOf(row) } } }
   }
 
   struct Taken {
@@ -379,7 +398,14 @@ extension SpaceFolder {
   }
   /// The system has these changes, and so the person can see them.
   func heard(_ anchor: Anchor) throws {
-    if try mirror.epoch == anchor.epoch { try mirror.tell(anchor.seq) }
+    guard try mirror.epoch == anchor.epoch else { return }
+    // A file that went anew and came with the news lies here by itself, and does not go with the old one any more. The
+    // system may be too busy to say so later. Not written down now, it is with the next news.
+    try? outbox.stands { new in
+      guard let row = try mirror.item(new) else { return false }
+      return row.kind == .file && row.seq <= anchor.seq
+    }
+    try mirror.tell(anchor.seq)
   }
 }
 

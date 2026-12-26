@@ -4,211 +4,171 @@ import { translate, type Language, type TranslationKey } from '../../i18n';
  * The words of the window «Папка на цьому комп’ютері» and of what comes with it. Not in the site's
  * locale files: every reader downloads those before the first screen, and these come with the
  * window's own chunk. What the menu says before that (`teamSpaceFolderOpen`, `…Title`, `…Stuck`)
- * stays there.
+ * stays there. A pair of a language each, under the end of its key: written out twice, the keys alone
+ * weighed 250 B gzipped.
  */
-const en = {
-  teamSpaceFolderShow: 'Show in Finder',
-  teamSpaceFolderTurnOff: 'Turn off',
-  teamSpaceFolderWait: 'Wait',
-  teamSpaceFolderKeepHere: 'Turn off, keep the files on this Mac',
-  teamSpaceFolderDismiss: 'Dismiss',
-  teamSpaceFolderSteps: 'Steps',
-  teamSpaceFolderStepJoin: 'Connection',
-  teamSpaceFolderStepEnable: 'Enable',
-  teamSpaceFolderStepList: 'File list',
-  teamSpaceFolderJoining: 'Connecting the folder',
-  teamSpaceFolderPressEnable: 'Press “Enable” in Finder',
-  teamSpaceFolderListing: 'Reading the file list',
-  teamSpaceFolderListed: '{count} of {total}',
-  teamSpaceFolderNotEnabled: '“{folder}” is not enabled',
-  teamSpaceFolderFailedNoRoom: 'This computer is out of room',
-  teamSpaceFolderFailed: 'Could not turn the folder on',
-  teamSpaceFolderSending: 'Sending {files}',
-  teamSpaceFolderLeaving: 'Turning the folder off',
-  teamSpaceFolderOffline: 'No network',
-  teamSpaceFolderDown: 'Soty is not responding',
-  teamSpaceFolderPlan: 'The plan has run out',
-  teamSpaceFolderWaitingOne: '{why}, {files} waiting',
-  teamSpaceFolderWaitingMany: '{why}, {files} waiting',
-  teamSpaceFolderUnsent: '{files} not sent yet',
-  teamSpaceFolderNotSent: '{files} not sent',
-  teamSpaceFolderPower: 'Waiting for power',
-  teamSpaceFolderLoading: 'Downloading {done} of {total} GB',
-  teamSpaceFolderSent: 'Everything is sent',
-  teamSpaceFolderOutdated: 'A newer Soty is needed',
-  teamSpaceFolderUpdate: 'Update',
-  teamSpaceFolderNotSentList: 'Not sent',
-  teamSpaceFolderUnsentList: 'Not sent yet',
-  teamSpaceFolderFileSending: 'Sending',
-  teamSpaceFolderFileWaiting: 'Waiting',
-  teamSpaceFolderNoRoom: 'The space is out of room',
-  teamSpaceFolderTooLarge: 'Over 100 GB',
-  teamSpaceFolderStillOpen: 'A program still has the file open',
-  teamSpaceFolderProgram: 'Programs for the Mac stay here',
-  teamSpaceFolderExpired: 'Its seven days in the trash are over',
-  teamSpaceFolderBadName: 'This name cannot be used',
-  teamSpaceFolderTooDeep: 'Too many folders inside one another',
-  teamSpaceFolderRefused: 'Could not be sent',
-  teamSpaceFolderAgain: 'Try again',
-  teamSpaceFolderWhoFrees: 'The owner or an admin frees up room',
-  teamSpaceFolderGoneOne:
+const words = {
+  Show: ['Show in Finder', 'Показати у Finder'],
+  TurnOff: ['Turn off', 'Вимкнути'],
+  Wait: ['Wait', 'Дочекатись'],
+  KeepHere: ['Turn off, keep the files on this Mac', 'Вимкнути, файли лишити на Mac'],
+  Dismiss: ['Dismiss', 'Прибрати'],
+  Steps: ['Steps', 'Кроки'],
+  StepJoin: ['Connection', 'Під’єднання'],
+  StepEnable: ['Enable', 'Увімкнути'],
+  StepList: ['File list', 'Список файлів'],
+  Joining: ['Connecting the folder', 'Під’єднуємо папку'],
+  PressEnable: ['Press “Enable” in Finder', 'Натисніть „Увімкнути“ у Finder'],
+  Listing: ['Reading the file list', 'Читаємо список файлів'],
+  Listed: ['{count} of {total}', '{count} з {total}'],
+  NotEnabled: ['“{folder}” is not enabled', '„{folder}“ не ввімкнуто'],
+  FailedNoRoom: ['This computer is out of room', 'На цьому комп’ютері бракує місця'],
+  Failed: ['Could not turn the folder on', 'Не вдалося ввімкнути папку'],
+  Sending: ['Sending {files}', 'Надсилається {files}'],
+  Leaving: ['Turning the folder off', 'Вимикаємо папку'],
+  LeavingOther: [
+    'The folder is leaving: another person signed in to Soty',
+    'Прибираємо папку: у Soty увійшла інша людина'
+  ],
+  Offline: ['No network', 'Немає мережі'],
+  Down: ['Soty is not responding', 'Soty не відповідає'],
+  Plan: ['The plan has run out', 'Тариф скінчився'],
+  WaitingOne: ['{why}, {files} waiting', '{why}, {files} чекає'],
+  WaitingMany: ['{why}, {files} waiting', '{why}, {files} чекають'],
+  Unsent: ['{files} not sent yet', 'Ще не надіслано {files}'],
+  NotSent: ['{files} not sent', 'Не надіслано {files}'],
+  Power: ['Waiting for power', 'Чекає живлення'],
+  Loading: ['Downloading {done} of {total} GB', 'Завантажується {done} з {total} ГБ'],
+  Sent: ['Everything is sent', 'Усе надіслано'],
+  Outdated: ['A newer Soty is needed', 'Потрібна нова версія Soty'],
+  Update: ['Update', 'Оновити'],
+  NotSentList: ['Not sent', 'Не надіслано'],
+  UnsentList: ['Not sent yet', 'Ще не надіслано'],
+  FileSending: ['Sending', 'Надсилається'],
+  FileWaiting: ['Waiting', 'Чекає'],
+  NoRoom: ['The space is out of room', 'У просторі бракує місця'],
+  TooLarge: ['Over 100 GB', 'Понад 100 ГБ'],
+  StillOpen: ['A program still has the file open', 'Програма ще не закрила файл'],
+  Program: ['Programs for the Mac stay here', 'Програми для Mac лишаються тут'],
+  Expired: ['Its seven days in the trash are over', 'Сім днів у кошику минули'],
+  BadName: ['This name cannot be used', 'Така назва не підходить'],
+  TooDeep: ['Too many folders inside one another', 'Забагато папок одна в одній'],
+  Refused: ['Could not be sent', 'Не вдалося надіслати'],
+  Again: ['Try again', 'Повторити'],
+  WhoFrees: ['The owner or an admin frees up room', 'Місце звільняє власник або адміністратор'],
+  GoneOne: [
     '{files} has gone from the folder “{folder}”. Delete it from the space for everyone?',
-  teamSpaceFolderGoneFew:
+    'З папки „{folder}“ зник {files}. Видалити його з простору для всіх?'
+  ],
+  GoneFew: [
     '{files} have gone from the folder “{folder}”. Delete them from the space for everyone?',
-  teamSpaceFolderGoneMany:
+    'З папки „{folder}“ зникли {files}. Видалити їх із простору для всіх?'
+  ],
+  GoneMany: [
     '{files} have gone from the folder “{folder}”. Delete them from the space for everyone?',
-  teamSpaceFolderBackOne: 'It can be put back from the Soty trash until {date}',
-  teamSpaceFolderBackMany: 'They can be put back from the Soty trash until {date}',
-  teamSpaceFolderCatalogsOne: '{count} catalog and its videos stay, the link works',
-  teamSpaceFolderCatalogsFew: '{count} catalogs and their videos stay, the links work',
-  teamSpaceFolderCatalogsMany: '{count} catalogs and their videos stay, the links work',
-  teamSpaceFolderDelete: 'Delete',
-  teamSpaceFolderPutBack: 'Put back',
-  teamSpaceFolderEvents: 'Events',
-  teamSpaceFolderOldVideo:
+    'З папки „{folder}“ зникло {files}. Видалити їх із простору для всіх?'
+  ],
+  BackOne: [
+    'It can be put back from the Soty trash until {date}',
+    'Його можна повернути з кошика Soty до {date}'
+  ],
+  BackMany: [
+    'They can be put back from the Soty trash until {date}',
+    'Їх можна повернути з кошика Soty до {date}'
+  ],
+  CatalogsOne: [
+    '{count} catalog and its videos stay, the link works',
+    '{count} каталог і його відео лишаться, посилання працює'
+  ],
+  CatalogsFew: [
+    '{count} catalogs and their videos stay, the links work',
+    '{count} каталоги і їхні відео лишаться, посилання працюють'
+  ],
+  CatalogsMany: [
+    '{count} catalogs and their videos stay, the links work',
+    '{count} каталогів і їхні відео лишаться, посилання працюють'
+  ],
+  Delete: ['Delete', 'Видалити'],
+  PutBack: ['Put back', 'Повернути'],
+  Events: ['Events', 'Події'],
+  OldVideo: [
     'The catalog “{catalog}” stays on the old video. The new one is beside it:',
-  teamSpaceFolderOldVideoAny: 'The catalog stays on the old video. The new one is beside it:',
-  teamSpaceFolderSwap: 'Replace in the catalog',
-  teamSpaceFolderNeeded: 'The catalog “{catalog}” needs the video',
-  teamSpaceFolderNeededAny: 'A catalog needs the video',
-  teamSpaceFolderCatalogStays: 'A catalog is deleted in Soty',
-  teamSpaceFolderOpenIt: 'Open',
-  teamSpaceFolderNoRight: 'Only the owner or an admin can delete in this space',
-  teamSpaceFolderChanged: 'The file is back: it was changed in the space',
-  teamSpaceFolderKept: 'The file is back in the folder',
-  teamSpaceFolderLaunched: 'The file was used in “{launch}”',
-  teamSpaceFolderLaunchedAny: 'The file was in use',
-  teamSpaceFolderLaunchedMany: '{files} in the trash were in use',
-  teamSpaceFolderRoom: 'Room on this computer',
-  teamSpaceFolderUsed: '{used} GB used',
-  teamSpaceFolderUsedOf: '{used} of {most} GB used',
-  teamSpaceFolderUsedKept: '{used} GB used, {kept} GB of them kept',
-  teamSpaceFolderFreeUp: 'Free up room',
-  teamSpaceFolderKeptHere: '{size} GB kept',
-  teamSpaceFolderFreeHere: '{size} GB free',
-  teamSpaceFolderLimit: 'Limit',
-  teamSpaceFolderLimitIs: 'Limit: {limit}',
-  teamSpaceFolderLimitMenu: 'Limit of room on this computer',
-  teamSpaceFolderLimitAuto: 'Automatic',
-  teamSpaceFolderGigabytes: '{size} GB',
-  teamSpaceFolderKeepWhole: 'Keep the whole space',
-  teamSpaceFolderNoFit: '{need} GB needed, {free} GB free',
-  teamSpaceFolderAsideOne: '{files} not sent, it is on this Mac',
-  teamSpaceFolderAsideMany: '{files} not sent, they are on this Mac',
-  teamSpaceFolderAsideShow: 'Show',
-  teamSpaceFolderSignOut: '{files} not sent yet',
-  teamSpaceFolderSignOutLeave: 'Sign out, keep the files on this Mac',
-  teamSpaceFolderFileGone: 'The file is no longer in the folder',
-  teamSpaceFolderActFailed: 'That did not work, try again'
-};
+    'Каталог „{catalog}“ лишився на старому відео. Нове поруч:'
+  ],
+  OldVideoAny: [
+    'The catalog stays on the old video. The new one is beside it:',
+    'Каталог лишився на старому відео. Нове поруч:'
+  ],
+  Swap: ['Replace in the catalog', 'Підмінити в каталозі'],
+  Needed: ['The catalog “{catalog}” needs the video', 'Відео потрібне каталогу „{catalog}“'],
+  NeededAny: ['A catalog needs the video', 'Відео потрібне каталогу'],
+  CatalogStays: ['A catalog is deleted in Soty', 'Каталог видаляють у Soty'],
+  OpenIt: ['Open', 'Відкрити'],
+  NoRight: [
+    'Only the owner or an admin can delete in this space',
+    'Видаляти в цьому просторі може власник або адміністратор'
+  ],
+  Changed: [
+    'The file is back: it was changed in the space',
+    'Файл повернувся: у просторі його змінили'
+  ],
+  Kept: ['The file is back in the folder', 'Файл повернувся в папку'],
+  Launched: ['The file was used in “{launch}”', 'Файл використано в „{launch}“'],
+  LaunchedAny: ['The file was in use', 'Файл був у роботі'],
+  LaunchedMany: ['{files} in the trash were in use', '{files} у кошику були в роботі'],
+  Room: ['Room on this computer', 'Місце на цьому комп’ютері'],
+  Used: ['{used} GB used', 'Займає {used} ГБ'],
+  UsedOf: ['{used} of {most} GB used', 'Займає {used} з {most} ГБ'],
+  UsedKept: [
+    '{used} GB used, {kept} GB of them kept',
+    'Займає {used} ГБ, з них зберігається {kept} ГБ'
+  ],
+  FreeUp: ['Free up room', 'Звільнити місце'],
+  KeptHere: ['{size} GB kept', 'Зберігається {size} ГБ'],
+  FreeHere: ['{size} GB free', 'Вільно {size} ГБ'],
+  Limit: ['Limit', 'Межа'],
+  LimitIs: ['Limit: {limit}', 'Межа: {limit}'],
+  LimitMenu: ['Limit of room on this computer', 'Межа місця на цьому комп’ютері'],
+  LimitAuto: ['Automatic', 'Автоматично'],
+  Gigabytes: ['{size} GB', '{size} ГБ'],
+  KeepWhole: ['Keep the whole space', 'Зберігати весь простір'],
+  NoFit: ['{need} GB needed, {free} GB free', 'Потрібно {need} ГБ, вільно {free} ГБ'],
+  Other: [
+    'The folder has left this Mac: another person signed in to Soty.',
+    'Папку прибрано з цього Mac: у Soty увійшла інша людина.'
+  ],
+  OtherSafe: ['Your files are safe in Soty.', 'Файли цілі, вони в Soty.'],
+  AsideOne: ['{files} not sent, it is on this Mac', '{files} не надіслано, він на цьому Mac'],
+  AsideMany: ['{files} not sent, they are on this Mac', '{files} не надіслано, вони на цьому Mac'],
+  AsideShow: ['Show', 'Показати'],
+  SignOut: ['{files} not sent yet', '{files} ще не надіслано'],
+  SignOutLeave: ['Sign out, keep the files on this Mac', 'Вийти, файли лишити на Mac'],
+  FileGone: ['The file is no longer in the folder', 'Файла вже немає в папці'],
+  ActFailed: ['That did not work, try again', 'Не вдалося, спробуйте ще раз']
+} as const;
 
-const uk: Record<keyof typeof en, string> = {
-  teamSpaceFolderShow: 'Показати у Finder',
-  teamSpaceFolderTurnOff: 'Вимкнути',
-  teamSpaceFolderWait: 'Дочекатись',
-  teamSpaceFolderKeepHere: 'Вимкнути, файли лишити на Mac',
-  teamSpaceFolderDismiss: 'Прибрати',
-  teamSpaceFolderSteps: 'Кроки',
-  teamSpaceFolderStepJoin: 'Під’єднання',
-  teamSpaceFolderStepEnable: 'Увімкнути',
-  teamSpaceFolderStepList: 'Список файлів',
-  teamSpaceFolderJoining: 'Під’єднуємо папку',
-  teamSpaceFolderPressEnable: 'Натисніть „Увімкнути“ у Finder',
-  teamSpaceFolderListing: 'Читаємо список файлів',
-  teamSpaceFolderListed: '{count} з {total}',
-  teamSpaceFolderNotEnabled: '„{folder}“ не ввімкнуто',
-  teamSpaceFolderFailedNoRoom: 'На цьому комп’ютері бракує місця',
-  teamSpaceFolderFailed: 'Не вдалося ввімкнути папку',
-  teamSpaceFolderSending: 'Надсилається {files}',
-  teamSpaceFolderLeaving: 'Вимикаємо папку',
-  teamSpaceFolderOffline: 'Немає мережі',
-  teamSpaceFolderDown: 'Soty не відповідає',
-  teamSpaceFolderPlan: 'Тариф скінчився',
-  teamSpaceFolderWaitingOne: '{why}, {files} чекає',
-  teamSpaceFolderWaitingMany: '{why}, {files} чекають',
-  teamSpaceFolderUnsent: 'Ще не надіслано {files}',
-  teamSpaceFolderNotSent: 'Не надіслано {files}',
-  teamSpaceFolderPower: 'Чекає живлення',
-  teamSpaceFolderLoading: 'Завантажується {done} з {total} ГБ',
-  teamSpaceFolderSent: 'Усе надіслано',
-  teamSpaceFolderOutdated: 'Потрібна нова версія Soty',
-  teamSpaceFolderUpdate: 'Оновити',
-  teamSpaceFolderNotSentList: 'Не надіслано',
-  teamSpaceFolderUnsentList: 'Ще не надіслано',
-  teamSpaceFolderFileSending: 'Надсилається',
-  teamSpaceFolderFileWaiting: 'Чекає',
-  teamSpaceFolderNoRoom: 'У просторі бракує місця',
-  teamSpaceFolderTooLarge: 'Понад 100 ГБ',
-  teamSpaceFolderStillOpen: 'Програма ще не закрила файл',
-  teamSpaceFolderProgram: 'Програми для Mac лишаються тут',
-  teamSpaceFolderExpired: 'Сім днів у кошику минули',
-  teamSpaceFolderBadName: 'Така назва не підходить',
-  teamSpaceFolderTooDeep: 'Забагато папок одна в одній',
-  teamSpaceFolderRefused: 'Не вдалося надіслати',
-  teamSpaceFolderAgain: 'Повторити',
-  teamSpaceFolderWhoFrees: 'Місце звільняє власник або адміністратор',
-  teamSpaceFolderGoneOne: 'З папки „{folder}“ зник {files}. Видалити його з простору для всіх?',
-  teamSpaceFolderGoneFew: 'З папки „{folder}“ зникли {files}. Видалити їх із простору для всіх?',
-  teamSpaceFolderGoneMany: 'З папки „{folder}“ зникло {files}. Видалити їх із простору для всіх?',
-  teamSpaceFolderBackOne: 'Його можна повернути з кошика Soty до {date}',
-  teamSpaceFolderBackMany: 'Їх можна повернути з кошика Soty до {date}',
-  teamSpaceFolderCatalogsOne: '{count} каталог і його відео лишаться, посилання працює',
-  teamSpaceFolderCatalogsFew: '{count} каталоги і їхні відео лишаться, посилання працюють',
-  teamSpaceFolderCatalogsMany: '{count} каталогів і їхні відео лишаться, посилання працюють',
-  teamSpaceFolderDelete: 'Видалити',
-  teamSpaceFolderPutBack: 'Повернути',
-  teamSpaceFolderEvents: 'Події',
-  teamSpaceFolderOldVideo: 'Каталог „{catalog}“ лишився на старому відео. Нове поруч:',
-  teamSpaceFolderOldVideoAny: 'Каталог лишився на старому відео. Нове поруч:',
-  teamSpaceFolderSwap: 'Підмінити в каталозі',
-  teamSpaceFolderNeeded: 'Відео потрібне каталогу „{catalog}“',
-  teamSpaceFolderNeededAny: 'Відео потрібне каталогу',
-  teamSpaceFolderCatalogStays: 'Каталог видаляють у Soty',
-  teamSpaceFolderOpenIt: 'Відкрити',
-  teamSpaceFolderNoRight: 'Видаляти в цьому просторі може власник або адміністратор',
-  teamSpaceFolderChanged: 'Файл повернувся: у просторі його змінили',
-  teamSpaceFolderKept: 'Файл повернувся в папку',
-  teamSpaceFolderLaunched: 'Файл використано в „{launch}“',
-  teamSpaceFolderLaunchedAny: 'Файл був у роботі',
-  teamSpaceFolderLaunchedMany: '{files} у кошику були в роботі',
-  teamSpaceFolderRoom: 'Місце на цьому комп’ютері',
-  teamSpaceFolderUsed: 'Займає {used} ГБ',
-  teamSpaceFolderUsedOf: 'Займає {used} з {most} ГБ',
-  teamSpaceFolderUsedKept: 'Займає {used} ГБ, з них зберігається {kept} ГБ',
-  teamSpaceFolderFreeUp: 'Звільнити місце',
-  teamSpaceFolderKeptHere: 'Зберігається {size} ГБ',
-  teamSpaceFolderFreeHere: 'Вільно {size} ГБ',
-  teamSpaceFolderLimit: 'Межа',
-  teamSpaceFolderLimitIs: 'Межа: {limit}',
-  teamSpaceFolderLimitMenu: 'Межа місця на цьому комп’ютері',
-  teamSpaceFolderLimitAuto: 'Автоматично',
-  teamSpaceFolderGigabytes: '{size} ГБ',
-  teamSpaceFolderKeepWhole: 'Зберігати весь простір',
-  teamSpaceFolderNoFit: 'Потрібно {need} ГБ, вільно {free} ГБ',
-  teamSpaceFolderAsideOne: '{files} не надіслано, він на цьому Mac',
-  teamSpaceFolderAsideMany: '{files} не надіслано, вони на цьому Mac',
-  teamSpaceFolderAsideShow: 'Показати',
-  teamSpaceFolderSignOut: '{files} ще не надіслано',
-  teamSpaceFolderSignOutLeave: 'Вийти, файли лишити на Mac',
-  teamSpaceFolderFileGone: 'Файла вже немає в папці',
-  teamSpaceFolderActFailed: 'Не вдалося, спробуйте ще раз'
-};
+type OwnKey = keyof typeof words;
 
-export const folderCopy = { en, uk };
-
-/** The site's own words are known here as well. */
-export type FolderKey = keyof typeof en | TranslationKey;
-
-const own = (key: string): key is keyof typeof en => Object.hasOwn(en, key);
+/** The site's own words are known here as well: none of their keys begins with a capital. */
+export type FolderKey = OwnKey | TranslationKey;
 
 export function translateFolder(
   language: Language,
   key: FolderKey,
   values: Record<string, string | number> = {}
 ): string {
-  if (!own(key)) return translate(language, key, values);
-  return Object.entries(values).reduce(
+  if (!(key in words)) return translate(language, key as TranslationKey, values);
+  return Object.entries(values).reduce<string>(
     (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
-    folderCopy[language][key]
+    words[key as OwnKey][language === 'uk' ? 1 : 0]
   );
 }
+
+/** Every own word by its whole key, for the tests that read all the words of the site. */
+export const folderCopy = (language: Language) =>
+  Object.fromEntries(
+    Object.entries(words).map(([key, pair]) => [
+      `teamSpaceFolder${key}`,
+      pair[language === 'uk' ? 1 : 0]
+    ])
+  );

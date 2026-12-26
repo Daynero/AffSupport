@@ -7,7 +7,8 @@ final class Connection {
   let folder: SpaceFolder
   let settings: Shelf.Settings
   let manager: NSFileProviderManager
-  let phrases = Phrases(Bundle.main.preferredLocalizations.first)
+  let phrases = Phrases(Voice.tables)
+  static let voice = Voice()
   private let bell: Bell
   private let settling: Round
   private let tidying: Round
@@ -15,7 +16,7 @@ final class Connection {
   private static let absences = Tally()
 
   /// What the app and the extension can both open. The name is that of the build, and no file here knows it.
-  private static var group: URL? {
+  static var group: URL? {
     let settings = Bundle.main.object(forInfoDictionaryKey: "NSExtension") as? [String: Any]
     guard let name = settings?["NSExtensionFileProviderDocumentGroup"] as? String else { return nil }
     return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name)
@@ -101,7 +102,9 @@ final class Connection {
     return item(face)
   }
   func item(_ row: SpaceItem) throws -> NSFileProviderItem { item(try folder.face(row, phrases)) }
-  func item(_ face: Face) -> NSFileProviderItem { Item(face, root: try? folder.mirror.root) }
+  func item(_ face: Face) -> NSFileProviderItem {
+    Item(face, root: try? folder.mirror.root, isOther: Self.voice.isOther)
+  }
 
   // Answers --------------------------------------------------------------------------------------
 
@@ -170,6 +173,28 @@ final class Connection {
       settling.call(at: Date().addingTimeInterval(Deletions.quiet))
       return NSFileProviderError(.cannotSynchronize)
     }
+  }
+}
+
+/// Whether the folders speak another language than the tables of the extension.
+final class Voice {
+  /// The one in which macOS reads the tables.
+  static let tables = InterfaceLanguage.ofSystem(Array(Bundle.main.preferredLocalizations.prefix(1)))
+
+  private let lock = NSLock()
+  private var speech: Speech?
+  init() { listen() }
+
+  /// Both answers to the system are of one moment, and the next is the one in which it asks for changes: the app has it
+  /// ask when another language is chosen.
+  func listen() {
+    let new = Connection.group.flatMap(Speech.init(group:))
+    lock.withLock { speech = new ?? speech }
+  }
+  var isOther: Bool { lock.withLock { speech?.isOther(than: Self.tables) ?? false } }
+  /// The system compares it with the one it knows, and makes nothing of a number.
+  var version: NSFileProviderDomainVersion {
+    (0..<lock.withLock { speech?.number ?? 0 }).reduce(NSFileProviderDomainVersion()) { version, _ in version.next() }
   }
 }
 

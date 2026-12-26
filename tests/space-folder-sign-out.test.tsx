@@ -112,9 +112,7 @@ describe('signing out with a folder on this Mac', () => {
     guard();
     const said = signOut();
     const dialog = await screen.findByRole('dialog');
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: t('teamSpaceFolderSignOutLeave') })
-    );
+    await userEvent.click(within(dialog).getByRole('button', { name: t('SignOutLeave') }));
     await settle();
     expect(said.go).toBe(true);
     expect(outs()).toHaveLength(1);
@@ -125,7 +123,7 @@ describe('signing out with a folder on this Mac', () => {
     guard();
     const said = signOut();
     const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: t('teamSpaceFolderWait') }));
+    await userEvent.click(within(dialog).getByRole('button', { name: t('Wait') }));
     await settle();
     expect(said.go).toBeNull();
     played.program.goes({ unsent: 0, files: [] });
@@ -139,8 +137,8 @@ describe('signing out with a folder on this Mac', () => {
     guard();
     signOut();
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(t('teamSpaceFolderOffline'))).toBeTruthy();
-    expect(within(dialog).queryByRole('button', { name: t('teamSpaceFolderWait') })).toBeNull();
+    expect(within(dialog).getByText(t('Offline'))).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: t('Wait') })).toBeNull();
   });
 
   it('does not hold a person by a program that is silent', async () => {

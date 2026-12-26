@@ -8,7 +8,7 @@ import {
   translate,
   type TranslationKey
 } from '../apps/web/src/i18n';
-import { folderCopy, translateFolder } from '../apps/web/src/team/space-folder/folder-copy';
+import { folderCopy } from '../apps/web/src/team/space-folder/folder-copy';
 import { translationKeys } from './support/translation-keys';
 
 const teamSourceDirectory = join(dirname(fileURLToPath(import.meta.url)), '../apps/web/src/team');
@@ -57,11 +57,7 @@ describe('language selection and dictionaries', () => {
   // Compiles the team UI's keys against the dictionaries: ~4 s on an idle machine, so the 5 s
   // default fails it under load (next:quick, 2026-12-09 and 12-10).
   it('compile-checks and renders every translation key used by the team UI', async () => {
-    // The window of a space's folder keeps its words in its own chunk (`folder-copy.ts`).
-    const declaredTeamKeys = new Set<string>([
-      ...translationKeys.filter(key => key.startsWith('team')),
-      ...Object.keys(folderCopy.en)
-    ]);
+    const declaredTeamKeys = new Set<string>(translationKeys.filter(key => key.startsWith('team')));
     const usedTeamKeys = new Set<string>();
     for (const path of await teamUiSourceFiles()) {
       const source = await readFile(path, 'utf8');
@@ -74,13 +70,25 @@ describe('language selection and dictionaries', () => {
     for (const key of usedTeamKeys) {
       expect(declaredTeamKeys.has(key), `missing team key: ${key}`).toBe(true);
       const checkedKey = key as TranslationKey;
-      const english = translateFolder('en', checkedKey);
-      const ukrainian = translateFolder('uk', checkedKey);
+      const english = translate('en', checkedKey);
+      const ukrainian = translate('uk', checkedKey);
       expect(english.trim(), `empty English copy: ${key}`).not.toBe('');
       expect(ukrainian.trim(), `empty Ukrainian copy: ${key}`).not.toBe('');
       expect(placeholders(ukrainian), `placeholder drift: ${key}`).toEqual(placeholders(english));
     }
   }, 20_000);
+
+  // They stand in the window's own chunk (`folder-copy.ts`), under keys that the compiler knows.
+  it("keeps the words of a space's folder in English/Ukrainian parity", () => {
+    const ukrainian = Object.entries<string>(folderCopy('uk'));
+    const english: Record<string, string> = folderCopy('en');
+    expect(ukrainian.length).toBeGreaterThan(80);
+    for (const [key, words] of ukrainian) {
+      expect(words.trim(), `empty Ukrainian copy: ${key}`).not.toBe('');
+      expect(english[key]?.trim(), `empty English copy: ${key}`).toBeTruthy();
+      expect(placeholders(words), `placeholder drift: ${key}`).toEqual(placeholders(english[key]!));
+    }
+  });
 
   it('keeps every shared-landings and previewer-interop key in English/Ukrainian parity', () => {
     const keys = translationKeys.filter(

@@ -81,8 +81,8 @@ export function EnableArt({ folder, on }: { folder: string; on: boolean }) {
       </div>
       <div className="sf-enable-main">
         <div className="sf-enable-bar">
-          <span>{t('teamSpaceFolderNotEnabled', { folder })}</span>
-          <span className="sf-enable-button">{t('teamSpaceFolderStepEnable')}</span>
+          <span>{t('NotEnabled', { folder })}</span>
+          <span className="sf-enable-button">{t('StepEnable')}</span>
           <MousePointer2 className="sf-enable-pointer" />
         </div>
         <div className="sf-enable-rows">

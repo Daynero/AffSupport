@@ -229,6 +229,10 @@ export interface SpaceFolderNotice {
   entries: SpaceFolderNoticeEntry[];
 }
 
+/** Another person signed in to Soty on this computer, and it has one person's folders at a time. */
+export const SPACE_FOLDER_GONE_WHYS = ['other-person'] as const;
+export type SpaceFolderGoneWhy = (typeof SPACE_FOLDER_GONE_WHYS)[number];
+
 export interface SpaceFolder {
   /** The id of the space. */
   team: string;
@@ -237,6 +241,8 @@ export interface SpaceFolder {
   /** As the Finder calls it. */
   name: string;
   phase: SpaceFolderPhase;
+  /** Of `leaving`, when it was not this person who wanted it. */
+  why: SpaceFolderGoneWhy | null;
   listed: number;
   /** null: not known yet. */
   total: number | null;
@@ -266,11 +272,22 @@ export interface SpaceFolderAside {
   files: number;
 }
 
+/** A folder that has left without its person, until they turn it on again or have read of it. */
+export interface SpaceFolderGone {
+  team: string;
+  person: string;
+  why: SpaceFolderGoneWhy;
+  /** Everything had been sent. */
+  safe: boolean;
+}
+
 /** The whole state of this computer: one event of the stream. */
 export interface SpaceFolderBoard {
   version: 1;
   folders: SpaceFolder[];
   aside: SpaceFolderAside[];
+  /** An older program does not say it. */
+  gone: SpaceFolderGone[];
   /** The last turning on that failed, until the next `prepare`. */
   failed: { team: string; person: string; why: SpaceFolderFailure } | null;
 }
@@ -285,6 +302,8 @@ export type SpaceFolderAct =
   | { action: 'show'; file?: string }
   | { action: 'show'; item: string }
   | { action: 'show-aside' }
+  /** The word of `gone` is read. */
+  | { action: 'close-gone' }
   | { action: 'retry'; file: string }
   /** `shown` is the number the person saw. When it is another one by now, nothing is decided. */
   | { action: 'answer'; group: string; answer: 'delete' | 'put-back'; shown: number }
@@ -393,6 +412,7 @@ function parseAct(input: Fields): SpaceFolderAct | null {
     case 'turn-off':
       return isOneOf(input.when, ['sent', 'aside']) ? { action, when: input.when } : null;
     case 'show-aside':
+    case 'close-gone':
     case 'free-up':
     case 'stay':
     case 'sign-out':
@@ -481,6 +501,7 @@ function parseFolder(input: Fields): SpaceFolder | null {
     person,
     name,
     phase,
+    why: isOneOf(input.why, SPACE_FOLDER_GONE_WHYS) ? input.why : null,
     listed,
     total: isCount(total) ? total : null,
     connection,
@@ -502,6 +523,11 @@ function parseAside({ team, person, files }: Fields): SpaceFolderAside | null {
   return { team, person, files };
 }
 
+function parseGone({ team, person, why, safe }: Fields): SpaceFolderGone | null {
+  if (!matches(team, UUID) || !matches(person, UUID)) return null;
+  return isOneOf(why, SPACE_FOLDER_GONE_WHYS) ? { team, person, why, safe: safe === true } : null;
+}
+
 /** null: not a state of this version. The page then knows nothing, which is not «no folder here». */
 export function parseSpaceFolderBoard(input: unknown): SpaceFolderBoard | null {
   if (!isFields(input) || input.version !== 1 || !Array.isArray(input.folders)) return null;
@@ -513,6 +539,7 @@ export function parseSpaceFolderBoard(input: unknown): SpaceFolderBoard | null {
     version: 1,
     folders,
     aside: each(input.aside, parseAside),
+    gone: each(input.gone, parseGone),
     failed:
       isFields(failed) && matches(failed.team, UUID) && matches(failed.person, UUID)
         ? {

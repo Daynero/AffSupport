@@ -44,7 +44,7 @@
         <key>NSExtensionFileProviderActionName</key>
         <string>keep</string>
         <key>NSExtensionFileProviderActionActivationRule</key>
-        <string>SUBQUERY(fileproviderItems, $item, $item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0).@count &gt; 0</string>
+        <string>SUBQUERY(fileproviderItems, $item, $item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0).@count &gt; 0 AND NOT (domainUserInfo.isOther == 1)</string>
       </dict>
       <dict>
         <key>NSExtensionFileProviderActionIdentifier</key>
@@ -52,7 +52,7 @@
         <key>NSExtensionFileProviderActionName</key>
         <string>release</string>
         <key>NSExtensionFileProviderActionActivationRule</key>
-        <string>SUBQUERY(fileproviderItems, $item, $item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0).@count &gt; 0</string>
+        <string>SUBQUERY(fileproviderItems, $item, $item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0).@count &gt; 0 AND NOT (domainUserInfo.isOther == 1)</string>
       </dict>
       <dict>
         <key>NSExtensionFileProviderActionIdentifier</key>
@@ -60,7 +60,31 @@
         <key>NSExtensionFileProviderActionName</key>
         <string>open</string>
         <key>NSExtensionFileProviderActionActivationRule</key>
-        <string>fileproviderItems.@count == 1 AND SUBQUERY(fileproviderItems, $item, $item.userInfo.isInBin == 0).@count &gt; 0</string>
+        <string>fileproviderItems.@count == 1 AND SUBQUERY(fileproviderItems, $item, $item.userInfo.isInBin == 0).@count &gt; 0 AND NOT (domainUserInfo.isOther == 1)</string>
+      </dict>
+      <dict>
+        <key>NSExtensionFileProviderActionIdentifier</key>
+        <string>local.video.compressor.test.folder-provider.other.keep</string>
+        <key>NSExtensionFileProviderActionName</key>
+        <string>other.keep</string>
+        <key>NSExtensionFileProviderActionActivationRule</key>
+        <string>SUBQUERY(fileproviderItems, $item, $item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0).@count &gt; 0 AND domainUserInfo.isOther == 1</string>
+      </dict>
+      <dict>
+        <key>NSExtensionFileProviderActionIdentifier</key>
+        <string>local.video.compressor.test.folder-provider.other.release</string>
+        <key>NSExtensionFileProviderActionName</key>
+        <string>other.release</string>
+        <key>NSExtensionFileProviderActionActivationRule</key>
+        <string>SUBQUERY(fileproviderItems, $item, $item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0).@count &gt; 0 AND domainUserInfo.isOther == 1</string>
+      </dict>
+      <dict>
+        <key>NSExtensionFileProviderActionIdentifier</key>
+        <string>local.video.compressor.test.folder-provider.other.open</string>
+        <key>NSExtensionFileProviderActionName</key>
+        <string>other.open</string>
+        <key>NSExtensionFileProviderActionActivationRule</key>
+        <string>fileproviderItems.@count == 1 AND SUBQUERY(fileproviderItems, $item, $item.userInfo.isInBin == 0).@count &gt; 0 AND domainUserInfo.isOther == 1</string>
       </dict>
     </array>
     <key>NSFileProviderDecorations</key>
@@ -91,9 +115,301 @@
         <key>Label</key>
         <string>held</string>
       </dict>
+      <dict>
+        <key>Identifier</key>
+        <string>local.video.compressor.test.folder-provider.other.kept</string>
+        <key>Category</key>
+        <string>Badge</string>
+        <key>BadgeImageType</key>
+        <string>com.apple.icon-decoration.badge.pinned</string>
+        <key>Label</key>
+        <string>other.kept</string>
+      </dict>
+      <dict>
+        <key>Identifier</key>
+        <string>local.video.compressor.test.folder-provider.other.catalog</string>
+        <key>Category</key>
+        <string>Sharing</string>
+        <key>Label</key>
+        <string>other.catalog</string>
+      </dict>
+      <dict>
+        <key>Identifier</key>
+        <string>local.video.compressor.test.folder-provider.other.held</string>
+        <key>Category</key>
+        <string>Sharing</string>
+        <key>Label</key>
+        <string>other.held</string>
+      </dict>
     </array>
     <key>NSFileProviderUserInteractions</key>
     <array>
+      <dict>
+        <key>ActivationRule</key>
+        <string>(action == "Trash" OR action == "Delete" OR action == "MoveOut") AND domainUserInfo.isOther == 1 AND sourceItem.userInfo.otherWarning != nil</string>
+        <key>SubInteractions</key>
+        <array>
+          <dict>
+            <key>ActivationRule</key>
+            <string>sourceItem.userInfo.mayGo == 0</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <string>other.no_right</string>
+              <key>LocalizedSubTitle</key>
+              <string>other.who_may</string>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Cancel</key>
+                <string>other.ok</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <false/>
+              </dict>
+            </dict>
+          </dict>
+          <dict>
+            <key>ActivationRule</key>
+            <string>sourceItemsCount == 1 AND sourceItem.userInfo.isHeld == 1</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <dict>
+                <key>NSStringFormat</key>
+                <string>%@</string>
+                <key>NSStringFormatValues</key>
+                <array>
+                  <string>firstMatchingItem.userInfo.otherWarning</string>
+                </array>
+              </dict>
+              <key>LocalizedSubTitle</key>
+              <dict>
+                <key>NSStringFormat</key>
+                <string>%@</string>
+                <key>NSStringFormatValues</key>
+                <array>
+                  <string>firstMatchingItem.userInfo.otherWarningMore</string>
+                </array>
+              </dict>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Cancel</key>
+                <string>other.ok</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <false/>
+              </dict>
+            </dict>
+          </dict>
+          <dict>
+            <key>ActivationRule</key>
+            <string>action != "MoveOut" AND sourceItemsCount == 1 AND sourceItem.userInfo.catalogs &gt; 0</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <dict>
+                <key>NSStringFormat</key>
+                <string>%@</string>
+                <key>NSStringFormatValues</key>
+                <array>
+                  <string>firstMatchingItem.userInfo.otherWarning</string>
+                </array>
+              </dict>
+              <key>LocalizedSubTitle</key>
+              <dict>
+                <key>NSStringFormat</key>
+                <string>%@</string>
+                <key>NSStringFormatValues</key>
+                <array>
+                  <string>firstMatchingItem.userInfo.otherWarningMore</string>
+                </array>
+              </dict>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <string>other.delete_rest</string>
+                <key>Cancel</key>
+                <string>other.cancel</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <true/>
+                <key>Destructive</key>
+                <true/>
+              </dict>
+            </dict>
+          </dict>
+          <dict>
+            <key>ActivationRule</key>
+            <string>action == "MoveOut" AND sourceItemsCount == 1 AND sourceItem.userInfo.catalogs &gt; 0</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <dict>
+                <key>NSStringFormat</key>
+                <string>%@</string>
+                <key>NSStringFormatValues</key>
+                <array>
+                  <string>firstMatchingItem.userInfo.otherWarning</string>
+                </array>
+              </dict>
+              <key>LocalizedSubTitle</key>
+              <dict>
+                <key>NSStringFormat</key>
+                <string>%@</string>
+                <key>NSStringFormatValues</key>
+                <array>
+                  <string>firstMatchingItem.userInfo.otherWarningMore</string>
+                </array>
+              </dict>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <string>other.take_out</string>
+                <key>Cancel</key>
+                <string>other.cancel</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <true/>
+                <key>Destructive</key>
+                <true/>
+              </dict>
+            </dict>
+          </dict>
+          <dict>
+            <key>ActivationRule</key>
+            <string>action != "MoveOut" AND sourceItemsCount &gt; 1 AND (sourceItem.userInfo.isHeld == 1 OR sourceItem.userInfo.catalogs &gt; 0)</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <string>other.some_stay</string>
+              <key>LocalizedSubTitle</key>
+              <string>other.rest_goes</string>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <string>other.delete_rest</string>
+                <key>Cancel</key>
+                <string>other.cancel</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <true/>
+                <key>Destructive</key>
+                <true/>
+              </dict>
+            </dict>
+          </dict>
+          <dict>
+            <key>ActivationRule</key>
+            <string>action == "MoveOut" AND sourceItemsCount &gt; 1 AND (sourceItem.userInfo.isHeld == 1 OR sourceItem.userInfo.catalogs &gt; 0)</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <string>other.some_stay</string>
+              <key>LocalizedSubTitle</key>
+              <string>other.rest_goes</string>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <string>other.take_out</string>
+                <key>Cancel</key>
+                <string>other.cancel</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <true/>
+                <key>Destructive</key>
+                <true/>
+              </dict>
+            </dict>
+          </dict>
+          <dict>
+            <key>ActivationRule</key>
+            <string>action == "MoveOut" AND sourceItemsCount &gt; 1 AND sourceItem.userInfo.isInBin == 0</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <string>other.some_go</string>
+              <key>LocalizedSubTitle</key>
+              <string>other.for_all</string>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <string>other.take_out</string>
+                <key>Cancel</key>
+                <string>other.cancel</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <true/>
+                <key>Destructive</key>
+                <true/>
+              </dict>
+            </dict>
+          </dict>
+          <dict>
+            <key>ActivationRule</key>
+            <string>action == "MoveOut" AND sourceItem.userInfo.isFolder == 1 AND sourceItem.userInfo.isInBin == 0</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <string>other.folder_goes</string>
+              <key>LocalizedSubTitle</key>
+              <string>other.for_all</string>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <string>other.take_out</string>
+                <key>Cancel</key>
+                <string>other.cancel</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <true/>
+                <key>Destructive</key>
+                <true/>
+              </dict>
+            </dict>
+          </dict>
+          <dict>
+            <key>ActivationRule</key>
+            <string>action == "MoveOut" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>
+            <key>Alert</key>
+            <dict>
+              <key>LocalizedTitle</key>
+              <string>other.file_goes</string>
+              <key>LocalizedSubTitle</key>
+              <string>other.for_all</string>
+              <key>LocalizedRecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <string>other.take_out</string>
+                <key>Cancel</key>
+                <string>other.cancel</string>
+              </dict>
+              <key>RecoveryOptions</key>
+              <dict>
+                <key>Continue</key>
+                <true/>
+                <key>Destructive</key>
+                <true/>
+              </dict>
+            </dict>
+          </dict>
+        </array>
+      </dict>
       <dict>
         <key>ActivationRule</key>
         <string>action == "Trash" OR action == "Delete" OR action == "MoveOut"</string>

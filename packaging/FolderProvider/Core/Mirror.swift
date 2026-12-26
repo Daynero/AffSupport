@@ -262,6 +262,25 @@ final class Mirror {
     ) { $0.int(0) }.first ?? 0
   }
 
+  /// Of its last change, also when that has erased it.
+  func seq(of id: String) throws -> Int {
+    try database.rows("select seq from items where id = ?", id) { $0.int(0) }.first ?? 0
+  }
+  /// Those of which the list says nothing, not even that they were erased.
+  func unnamed(_ ids: [String]) throws -> [String] {
+    try database.rows(
+      "select value from json_each(?) where value not in (select id from items)",
+      String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+    ) { $0.text(0) }.compactMap { $0 }
+  }
+  /// Those that are not in the trash themselves. A folder above them may be.
+  func active(_ ids: [String]) throws -> [String] {
+    try database.rows(
+      "select id from items where state = 'active' and id in (select value from json_each(?))",
+      String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+    ) { $0.text(0) }.compactMap { $0 }
+  }
+
   // Catalogues -------------------------------------------------------------------------------------
 
   /// The living catalogues that stand on this video.
@@ -314,11 +333,13 @@ final class Mirror {
     return false
   }
 
-  /// Where a file goes when its folder is gone: the nearest folder above that is alive, or the root.
-  func nearestLive(_ folder: String) throws -> String? {
+  /// Where a file goes when its folder is gone: the nearest folder above that is alive, or the root. `heir`: the number
+  /// that a folder has now.
+  func nearestLive(_ folder: String, heir: (String) throws -> String = { $0 }) throws -> String? {
     guard let root = try root else { return nil }
     var place = folder
     for _ in 0..<Self.deepest {
+      place = try heir(place)
       if place == root { return root }
       guard let link = try link(place) else { return root }
       if link.kind == SpaceItem.Kind.folder.rawValue, try isLive(place) { return place }

@@ -191,6 +191,10 @@ describe('the exchange with the native host', () => {
     // A build that asks nobody to sign in has nobody to compare with.
     owner = undefined;
     expect((await post(SPACE_FOLDER_ROUTES.command, command))[0]).toBe(503);
+    // A folder goes because the program is somebody else's now, and the word about it is read then.
+    owner = STRANGER;
+    const read = { team, person, action: 'close-gone' };
+    expect((await post(SPACE_FOLDER_ROUTES.command, read))[0]).toBe(503);
   });
 
   it('is not there without a host that serves folders', async () => {

@@ -10,7 +10,8 @@ actor FolderKeeper {
     var chance: () -> Double = { .random(in: 0..<1) }
     var home = FileManager.default.homeDirectoryForCurrentUser
     var form = Face.form
-    var language: String?
+    var language = InterfaceLanguage.ofSystem()
+    var system = Speech.tables()
   }
 
   /// A new extension is not known to the system at once.
@@ -83,10 +84,13 @@ actor FolderKeeper {
   private let mac: FolderMac
   private let transport: Transport
   private let world: World
-  private let words: FolderWords
+  private var words: FolderWords
+  /// What the extension has been told of it.
+  private var spoken: InterfaceLanguage?
   private var live: [String: Live] = [:]
   private var failed: FolderBoard.Failed?
   private var left: (at: Date, found: [FolderBoard.Aside]) = (.distantPast, [])
+  private var gone: [FolderGone] = []
   private var jobs: [String: Task<Void, Never>] = [:]
   private var isLoaded = false
   private var isTicking = false
@@ -150,6 +154,9 @@ actor FolderKeeper {
       }
       await mac.show(last.folder)
       return FolderReply()
+    case .closeGone:
+      try forgetGone(team, ask.person)
+      return FolderReply()
     default: break
     }
     guard let one = live[domain] else { throw FolderReply.Refused.notFound }
@@ -194,6 +201,7 @@ actor FolderKeeper {
     failed = nil
     live[domain, default: Live(record: record)].record = record
     live[domain]?.askAt = now
+    try? forgetGone(team, ask.person)
     // Another person had this computer until now.
     leaveOthers(ask.person)
     if record.isAdded {
@@ -206,6 +214,12 @@ actor FolderKeeper {
 
   private func leaveOthers(_ person: String) {
     for (domain, one) in live where one.record.person != person { try? depart(domain, .otherPerson) }
+  }
+  private func forgetGone(_ team: String, _ person: String) throws {
+    let rest = gone.filter { !$0.isOf(team, person) }
+    guard rest != gone else { return }
+    try cupboard.save(rest)
+    gone = rest
   }
 
   private func change(_ domain: String, _ ask: FolderAsk) async throws {
@@ -295,6 +309,7 @@ actor FolderKeeper {
     isTicking = true
     defer { isTicking = false }
     load()
+    speakUp()
     cupboard.sweep(now: now)
     let known = try? await mac.domains()
     for stranger in known ?? [] where live[stranger.id] == nil && !read(stranger.id) { adopt(stranger) }
@@ -305,6 +320,16 @@ actor FolderKeeper {
       live.values.contains {
         !($0.unsent.isEmpty && $0.new.isEmpty) && $0.state.connection == .good && $0.record.leaving == nil
       })
+  }
+
+  /// Another language was chosen in Soty.
+  func speak(_ language: InterfaceLanguage) { words = FolderWords(language) }
+  /// The menu and the windows of the Finder are the extension's.
+  private func speakUp() {
+    let language = words.phrases.language
+    guard spoken != language, (try? cupboard.speak(language, system: world.system)) != nil else { return }
+    spoken = language
+    for (domain, one) in live where one.record.isAdded && one.record.leaving == nil { signal(domain) }
   }
 
   /// The computer has slept, and nothing it knows about the connection is true.
@@ -321,6 +346,7 @@ actor FolderKeeper {
 
   /// Once, and what could not be read then until it can.
   private func load() {
+    if !isLoaded { gone = cupboard.gone() }
     for domain in isLoaded ? live.filter({ $0.value.isUnread }).map(\.key) : cupboard.domains { read(domain) }
     isLoaded = true
   }
@@ -663,6 +689,13 @@ actor FolderKeeper {
   /// anywhere, it is all done again: what is saved already is found to be the same.
   private func leave(_ domain: String) async {
     guard var record = live[domain]?.record, let leaving = record.leaving else { return }
+    // One that never came to the Finder does not leave it.
+    let isTaken = leaving.why == .otherPerson && record.isAdded
+    var isTold = false
+    // The person may have taken it away in the settings of the Mac before, or this was cut off after the system let go
+    // of it. What the system has kept then, nobody here has seen.
+    var isSeen = false
+    let names = FolderWords(of: leaving.aside)
     do {
       let core = self.core(domain)
       // Nobody will answer these any more, and nothing is deleted without an answer.
@@ -688,23 +721,36 @@ actor FolderKeeper {
           let isByMac = keepsAll && !(isAll && mine.isEnabled)
           try? note(record, kept: kept, isByMac: isByMac)
           if FolderAside.count(in: leaving.aside) == 0 {
-            await say(record, isByMac ? words.allKeptBySystem(isAll) : words.keptBySystem, kept)
+            let text = isByMac ? words.allKeptBySystem(isAll) : words.keptBySystem
+            await say(record, isTaken ? words.otherPerson(text) : text, kept)
+            isTold = true
           }
         }
+        isSeen = true
       }
       // Asked while the board of the folder is still there.
       let isAll = isSetBack(record)
+      let site = self.site(domain)
+      // The note lies there also when it was macOS that had something to keep.
+      let isSafe = isSeen && !isAll && !isTold && !FileManager.default.fileExists(atPath: leaving.aside.path)
       if leaving.why == .otherHistory {
         try startOver(domain)
       } else {
+        if isTaken { try? remember(.init(team: record.team, person: record.person, why: leaving.why, isSafe: isSafe)) }
         await forget(domain)
       }
       let count = FolderAside.count(in: leaving.aside)
       if count > 0, leaving.isToShow {
         await mac.show(leaving.aside)
       } else if count > 0 {
-        let thrown = FolderAside.count(in: leaving.aside.appendingPathComponent(words.thrown))
-        await say(record, isAll ? words.laidAside(count) : words.notSent(count, thrown: thrown), leaving.aside)
+        let thrown = FolderAside.count(in: leaving.aside.appendingPathComponent(names.thrown))
+        let text = isAll ? words.laidAside(count) : words.notSent(count, thrown: thrown)
+        await say(record, isTaken ? words.otherPerson(text) : text, leaving.aside)
+      } else if isTaken, !isTold, let site {
+        await mac.tell(
+          .init(
+            id: "\(domain).leaving", title: record.name, body: words.otherPerson(isSafe ? words.allSafe : nil),
+            click: .address(Self.window(site))))
       }
       left.at = .distantPast
     } catch {
@@ -717,6 +763,11 @@ actor FolderKeeper {
           .init(id: "\(domain).leaving", title: record.name, body: words.noRoomAside, click: .address(Self.window(site))))
       }
     }
+  }
+  private func remember(_ one: FolderGone) throws {
+    let all = gone.filter { !$0.isOf(one.team, one.person) } + [one]
+    try cupboard.save(all)
+    gone = all
   }
   /// macOS names a place even when it has had nothing to lay there. One it does not let Soty look at may hold files.
   private static func isThere(_ place: URL) -> Bool {
@@ -752,7 +803,7 @@ actor FolderKeeper {
     guard let leaving = record.leaving, let ground = await mac.place(domain, nil) else {
       throw FolderAside.Unfinished(isRoom: false)
     }
-    let folder = words.thrown
+    let folder = FolderWords(of: leaving.aside).thrown
     // It may take minutes, and the page is answered meanwhile.
     let (isAny, isRead) = try await Task.detached { () throws -> (Bool, Bool) in
       let thrown = try aside.findThrown(in: ground, as: folder)
@@ -769,6 +820,7 @@ actor FolderKeeper {
   private func note(_ record: FolderRecord, kept: URL?, isByMac: Bool = false) throws {
     guard let leaving = record.leaving else { return }
     try FileManager.default.createDirectory(at: leaving.aside, withIntermediateDirectories: true)
+    let words = FolderWords(of: leaving.aside)
     let thrown = FolderAside.count(in: leaving.aside.appendingPathComponent(words.thrown))
     let text = words.noteText(
       leaving.why, space: record.name, kept: kept, isAll: isSetBack(record), isByMac: isByMac,
@@ -1055,6 +1107,7 @@ actor FolderKeeper {
       left = (now, found)
     }
     board.aside = left.found
+    board.gone = gone.map { .init(team: $0.team, person: $0.person, why: "other-person", safe: $0.isSafe) }
     return board
   }
 
@@ -1088,7 +1141,8 @@ actor FolderKeeper {
     case .good, .removed, .otherHistory: connection = "good"
     }
     return .init(
-      team: record.team, person: record.person, name: record.name, phase: record.phase, listed: one.listed?.files ?? 0,
+      team: record.team, person: record.person, name: record.name, phase: record.phase,
+      why: record.leaving?.why == .otherPerson ? "other-person" : nil, listed: one.listed?.files ?? 0,
       total: one.listed?.files, connection: connection,
       down: connection == "offline" && state.isDown == true, since: ms(record.since),
       unsent: troubled.count + max(others.count, waiting), problems: troubled.count,

@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
   private let face: Face
   private let root: String?
-  init(_ face: Face, root: String?) { (self.face, self.root) = (face, root) }
+  private let isOther: Bool
+  init(_ face: Face, root: String?, isOther: Bool) { (self.face, self.root, self.isOther) = (face, root, isOther) }
 
   private var row: SpaceItem { face.item }
 
@@ -64,7 +65,8 @@ final class Item: NSObject, NSFileProviderItem, NSFileProviderItemDecorating {
     if face.keep == true { all.append("kept") }
     if row.kind == .catalog { all.append("catalog") } else if face.isHeld { all.append("held") }
     // The id of the build stands before them in Info.plist as well.
-    return all.map { .init(rawValue: "\(Bundle.main.bundleIdentifier ?? "").\($0)") }
+    let start = (Bundle.main.bundleIdentifier ?? "") + (isOther ? ".other" : "")
+    return all.map { .init(rawValue: "\(start).\($0)") }
   }
 }
 

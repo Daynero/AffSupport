@@ -31,6 +31,9 @@ const files = ['Core', 'App', 'Tests'].flatMap(folder =>
     .filter(name => name.endsWith('.swift'))
     .map(name => `${folder}/${name}`)
 );
+// The words of the app, those of the folder among them. In the copies the file lies beside the core.
+const words = 'Core/Words.swift';
+files.push(words);
 
 /** One object per file: without a rule only its own file is compiled again. */
 const objects = Object.fromEntries(
@@ -103,6 +106,7 @@ async function main() {
   // Of the extension only what the system reads without its code: the conditions of the windows, and their texts.
   for (const folder of ['Core', 'App', 'Tests', 'Extension'])
     cpSync(path.join(source, folder), path.join(all, folder), { recursive: true });
+  cpSync(path.join(source, '../MenuBar/Words.swift'), path.join(all, words));
   writeFileSync(path.join(all, 'objects.json'), JSON.stringify(objects));
 
   let since = Date.now();
