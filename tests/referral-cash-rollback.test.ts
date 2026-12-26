@@ -106,6 +106,24 @@ describe('rolling the referral program with money out back', () => {
       '+ functions: private.tariff_payment_left(uuid)',
       '+ history: 20270329100000'
     ]);
+    // One sum for the months of a deal stands on it, and goes before it.
+    const byDays = await snapshot();
+    const deal = '20270404100000_one_sum_for_the_months_of_a_deal.sql';
+    const onTop = await applyMigrationsAfter(harness, '20270404099999', '20270404100001');
+    expect(onTop.map(step => step.file)).toEqual([deal]);
+    await harness.root('insert into supabase_migrations.schema_migrations values ($1, $2)', [
+      deal.slice(0, 14),
+      deal.slice(15, -4)
+    ]);
+    expect(changes(byDays, await snapshot()).map(change => change.split('\n')[0])).toEqual([
+      '~ functions: private.billing_recorded_terms(uuid)',
+      '~ functions: private.tariff_payment_left(uuid)',
+      '+ history: 20270404100000'
+    ]);
+    await harness.db.exec(
+      readFileSync('supabase/rollback/20270404_one_sum_for_the_months_of_a_deal.sql', 'utf8')
+    );
+    expect(changes(byDays, await snapshot())).toEqual([]);
     expect(await back()).toMatch(/REFERRAL_CASH_ROLLBACK_REFUSED/);
     await harness.db.exec(
       readFileSync('supabase/rollback/20270329_credit_by_the_days_paid_for.sql', 'utf8')

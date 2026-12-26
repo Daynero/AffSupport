@@ -8,12 +8,16 @@ import {
   parseBillingQuote,
   parseTeamSeats
 } from '@video-compressor/shared';
+import { restoreClock, startClockAt } from './support/clock';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
  * 099 — the money rules in the database: one payment is one plan, a refund takes back exactly
  * what it paid for, and nobody buys for, reads or cancels another person's invoice.
  * The provider is the stand-in; its events come in the core's words, already verified.
+ *
+ * The clock starts on one day, whatever day it is: months of 28 to 31 days made some of these tests fail at
+ * the end of a month. Other dates are in billing-credit-orders-sql.test.ts.
  */
 
 let harness: TeamTestDb;
@@ -182,6 +186,7 @@ async function paidPlan(plan = 'solo', cents = 2000, storage?: 'r2') {
 }
 
 beforeAll(async () => {
+  startClockAt('2026-12-26T10:00:00Z');
   harness = await createTeamTestDb();
   const off = await person();
   expect(await create(off, { team: null, plan: 'solo', cents: 2000 })).toEqual({
@@ -191,7 +196,10 @@ beforeAll(async () => {
   await harness.root(`update private.billing_providers set enabled = true where sandbox`);
   await harness.root(`update private.billing_settings set enabled = true`);
 }, 120_000);
-afterAll(() => harness.close());
+afterAll(async () => {
+  await harness?.close();
+  restoreClock();
+});
 
 describe('buying a plan', () => {
   it('grants once, whatever number of times the money is told of', async () => {
@@ -2534,6 +2542,8 @@ describe('the terms change', () => {
         await event('paid', made.invoice!.id, { cents: offer.amountCents });
         await extend(id, 1);
         await extend(id, 1);
+        // On another day: the two are no deal with the sum.
+        await passGiven(team, 2);
         await record(id, 690);
         const [left] = await harness.root<{ cents: number }>(
           'select cents from private.tariff_payment_left($1)',
