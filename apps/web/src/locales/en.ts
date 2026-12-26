@@ -6804,6 +6804,8 @@ export const en = {
   landingEditorTranslate: 'Translate to',
   landingEditorTranslateRest: 'Translate the rest',
   landingEditorTranslating: '{language}: {done} of {total} translated',
+  landingEditorTranslateFailed: '{language}: the translation is not finished. {reason}',
+  landingEditorAiBusy: 'The AI is busy with other work here. Try again when it is done.',
   landingEditorMostLanguages: 'Most languages in a landing: {count}',
   landingEditorNotTranslated: 'Not translated: {count}',
   landingEditorAnalyze: 'Find names and prices',

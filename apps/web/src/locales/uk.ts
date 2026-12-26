@@ -6774,6 +6774,8 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorTranslate: 'Перекласти на',
   landingEditorTranslateRest: 'Доперекласти',
   landingEditorTranslating: '{language}: перекладено {done} з {total}',
+  landingEditorTranslateFailed: '{language}: переклад не завершено. {reason}',
+  landingEditorAiBusy: 'Зараз триває інша робота ШІ. Повторіть, коли вона закінчиться.',
   landingEditorMostLanguages: 'Найбільше мов у лендінгу: {count}',
   landingEditorNotTranslated: 'Не перекладено: {count}',
   landingEditorAnalyze: 'Знайти імена й ціни',

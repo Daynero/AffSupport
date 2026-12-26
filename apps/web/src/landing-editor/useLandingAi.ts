@@ -26,7 +26,6 @@ import {
 import { useOptionalAuth } from '../auth/AuthContext';
 import { refreshCredits, useCredits } from '../credits/store';
 import { useCellsVisible } from '../credits/useCellsVisible';
-import { useI18n } from '../i18n';
 import {
   askPaid,
   paidFailure,
@@ -37,6 +36,7 @@ import {
 import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
 import { readPicture } from './api';
 import { editorAttempt } from './diagnostics';
+import { useWords } from './language';
 import { failureKey } from './messages';
 import { pictureJpeg, picturesLeft } from './pictures';
 import type { ProjectHandle } from './useProject';
@@ -62,18 +62,37 @@ export interface AiFailure {
 
 /**
  * How long an answer is waited for. The model takes seconds; a request that was lost on its way
- * never ends by itself.
+ * never ends by itself. The longest answer to a part of a translation (20 000 tokens at the 230 a
+ * second that were measured) is a minute and a half, and one ask before it may have been lost.
  */
 const PATIENCE_MS: Record<LandingAsk['action'], number> = {
   forms: 45_000,
   analyze: 60_000,
   pictures: 60_000,
-  translate: 90_000
+  translate: 180_000
 };
 /** Parts of a translation asked at once: the whole takes about as long as its longest part. */
 const TOGETHER = 6;
 /** The server is still at the same question: asked again this often, and not paid for again. */
 const ASK_AGAIN_MS = 3_000;
+/** An ask this long without a word is made again beside itself; an answer has taken up to 35 s. */
+const SILENCE_MS = 40_000;
+/** The waits after each ask that failed before the question was read; then it is given up. */
+const UNHEARD_AGAIN_MS = [2_000, 5_000, 10_000] as const;
+/**
+ * No word from the function itself: no connection, or a server that could not start it. A reply
+ * that is not the function's own reads as INVALID_RESPONSE.
+ */
+const UNHEARD = new Set<string>([
+  'TEAM_TRANSPORT_UNAVAILABLE',
+  'BACKEND_UNREACHABLE',
+  'DRIVE_UNAVAILABLE',
+  'INVALID_RESPONSE'
+]);
+
+/** Of the question itself, so of every ask of it; another refusal is of the one ask alone. */
+const OF_THE_QUESTION = new Set<string>([...AI_CREDIT_REFUSALS, 'KEY_REUSED']);
+const NO_CONNECTION = new Set<string>(['TEAM_TRANSPORT_UNAVAILABLE', 'BACKEND_UNREACHABLE']);
 
 /** Another part would fail the same way: no money, no session, no connection. */
 const STOPS = new Set<string>([...AI_CREDIT_REFUSALS, 'AUTH_REQUIRED', 'BACKEND_UNREACHABLE']);
@@ -127,49 +146,83 @@ function renewKey(job: string): void {
 const codeOf = (caught: unknown) =>
   teamErrorCodeOf(caught) ?? (caught instanceof Error ? caught.message : '');
 
-/** Waits, or fails as soon as nobody waits any more. */
-const until = (signal: AbortSignal, ms?: number) =>
-  new Promise<void>((resolve, reject) => {
-    const timer = ms === undefined ? undefined : setTimeout(resolve, ms);
-    const end = () => {
-      clearTimeout(timer);
-      reject(new Error('CANCELED'));
-    };
-    if (signal.aborted) end();
-    else signal.addEventListener('abort', end, { once: true });
-  });
-
-/** The answer within its time. Late is a failure like any other: said, and free to repeat. */
-async function askInTime(
+/**
+ * The answer within its time. The same key asks all along: the server charges it once however
+ * often it is asked, and gives a finished answer again. So a question that nobody seems to have
+ * heard is asked once more, by itself: after a failure on the way, or beside one that is silent.
+ * Late is a failure like any other: said, and free to repeat.
+ */
+function askInTime(
   job: PaidJob,
   salt: string | undefined,
-  patience: number,
-  stopped: AbortSignal
+  {
+    action,
+    halted,
+    stopped
+  }: { action: LandingAsk['action']; halted: () => boolean; stopped: AbortSignal }
 ): Promise<PaidAnswer> {
   const waiting = new AbortController();
-  const end = () => waiting.abort();
-  const timer = setTimeout(end, patience);
-  stopped.addEventListener('abort', end, { once: true });
-  if (stopped.aborted) end();
-  const { signal } = waiting;
-  try {
-    for (;;) {
-      try {
-        return await Promise.race([askPaid(job, salt, signal), until(signal) as Promise<never>]);
-      } catch (caught) {
-        if (signal.aborted || codeOf(caught) !== 'IDEMPOTENCY_CONFLICT') throw caught;
-      }
-      await until(signal, ASK_AGAIN_MS);
+  const patience = PATIENCE_MS[action];
+  // Pictures are megabytes on their way: a second ask beside them would only slow both down.
+  const silence = action === 'pictures' ? patience : Math.min(SILENCE_MS, patience / 3);
+  return new Promise<PaidAnswer>((resolve, reject) => {
+    let next: ReturnType<typeof setTimeout> | undefined;
+    let onTheWay = 0;
+    let unheard = 0;
+    /** The server has said that it is at this question. */
+    let heard = false;
+    // Stopped before the first ask was sent, there is nothing to wait for and nothing to tell.
+    let giveUp = () => end(reject)(new Error('CANCELED'));
+    /** What one ask was refused with while another was on its way. */
+    let refusal: unknown = null;
+    const askIn = (ms: number) => {
+      clearTimeout(next);
+      next = setTimeout(askNow, ms);
+    };
+    const askNow = () => {
+      // Stopped, a question that the server may never have heard is not asked, nor paid for, anew.
+      if (halted() && !heard) return onTheWay ? undefined : giveUp();
+      onTheWay += 1;
+      askIn(silence);
+      askPaid(job, salt, waiting.signal).then(end(resolve), (caught: unknown) => {
+        if (waiting.signal.aborted) return;
+        onTheWay -= 1;
+        const code = codeOf(caught);
+        // Another ask of the same question is being answered: its answer, or the next ask, has it.
+        if (code === 'IDEMPOTENCY_CONFLICT') {
+          heard = true;
+          if (!onTheWay) askIn(ASK_AGAIN_MS);
+        } else if (!UNHEARD.has(code)) {
+          const { refunded } = (caught as { details?: Record<string, unknown> }).details ?? {};
+          // The one before it may still be answered: a refusal of this ask is not the last word.
+          if (!onTheWay || refunded === true || OF_THE_QUESTION.has(code)) end(reject)(caught);
+          refusal = caught;
+        } else {
+          giveUp = () => end(reject)(Object.assign(caught as object, { unheard: true }));
+          if (!halted() && unheard < UNHEARD_AGAIN_MS.length) askIn(UNHEARD_AGAIN_MS[unheard++]!);
+          else if (!onTheWay) giveUp();
+        }
+      });
+    };
+    const late = setTimeout(
+      () => end(reject)(refusal ?? Object.assign(new Error('MODEL_UNAVAILABLE'), { late: true })),
+      patience
+    );
+    const stop = () => end(reject)(new Error('CANCELED'));
+    /** Whatever comes first ends the waiting of all the others. */
+    function end<Value>(settle: (value: Value) => void) {
+      return (value: Value) => {
+        clearTimeout(next);
+        clearTimeout(late);
+        stopped.removeEventListener('abort', stop);
+        settle(value);
+        waiting.abort();
+      };
     }
-  } catch (caught) {
-    if (signal.aborted && !stopped.aborted)
-      throw Object.assign(new Error('MODEL_UNAVAILABLE'), { late: true });
-    throw caught;
-  } finally {
-    clearTimeout(timer);
-    stopped.removeEventListener('abort', end);
-    end();
-  }
+    if (stopped.aborted) return stop();
+    stopped.addEventListener('abort', stop, { once: true });
+    askNow();
+  });
 }
 
 /** One press. `from`: the landing as it was then; `said`: the failures it has told of. */
@@ -271,9 +324,9 @@ export function useLandingAi(
   /** The first part of a new language is there to be looked at. */
   onLanguage: (language: string) => void,
   /** A sentence for the person: what did not work out. */
-  onFailure: (text: string, again?: () => void) => void
+  onFailure: (text: string, again?: () => void, language?: string) => void
 ) {
-  const { t } = useI18n();
+  const { t, languageName } = useWords();
   const { status } = useCredits();
   // Whose job it is: the server keeps one list of keys for everybody, and the same landing opened
   // by two people would otherwise ask under one.
@@ -287,8 +340,15 @@ export function useLandingAi(
   const live = useRef(true);
   /** Pictures that no browser can draw. */
   const [unread, setUnread] = useState<ReadonlySet<string>>(() => new Set());
-  const tell = useRef({ t, onLanguage, onFailure, person, translate: (_to: string) => {} });
-  Object.assign(tell.current, { t, onLanguage, onFailure, person });
+  const tell = useRef({
+    t,
+    languageName,
+    onLanguage,
+    onFailure,
+    person,
+    translate: (_to: string) => {}
+  });
+  Object.assign(tell.current, { t, languageName, onLanguage, onFailure, person });
   const { current, change, learn, view } = project;
   const { blocks } = view;
   const frozen = useRef(false);
@@ -325,11 +385,15 @@ export function useLandingAi(
       const name = await paidJobKey(job);
       try {
         const inTime = () =>
-          askInTime(job, freshKey(name), PATIENCE_MS[question.action], mine.waiting.signal);
+          askInTime(job, freshKey(name), {
+            action: question.action,
+            halted: () => mine.halted,
+            stopped: mine.waiting.signal
+          });
         const answer = await inTime().catch(caught => {
           // The key of a question that failed out of sight, its money back: the same press goes on
           // under a new one.
-          if (codeOf(caught) !== 'KEY_REUSED' || mine.stopped) throw caught;
+          if (codeOf(caught) !== 'KEY_REUSED' || mine.stopped || mine.halted) throw caught;
           renewKey(name);
           return inTime();
         });
@@ -339,14 +403,24 @@ export function useLandingAi(
         const { copy, freshKey: spent } = paidFailure(teamErrorCodeOf(caught), details);
         if (spent) renewKey(name);
         const say = tell.current;
-        const late = (caught as { late?: boolean } | null)?.late === true;
-        const sentence = late
+        const { late = false, unheard = false } = (caught ?? {}) as {
+          late?: boolean;
+          unheard?: boolean;
+        };
+        // A function that did not start is no «unexpected answer» and no storage to a person.
+        const silent = late || (unheard && !NO_CONNECTION.has(codeOf(caught)));
+        const sentence = silent
           ? say.t('landingEditorAiLate')
           : copy
             ? say.t(copy)
             : teamErrorMessageFor(caught, say.t);
         // Several parts that fail alike are told of once.
-        if (live.current && !mine.stopped && !mine.said.has(sentence)) {
+        if (
+          live.current &&
+          !mine.stopped &&
+          codeOf(caught) !== 'CANCELED' &&
+          !mine.said.has(sentence)
+        ) {
           mine.said.add(sentence);
           tellFailure(mine, sentence);
         }
@@ -440,7 +514,6 @@ export function useLandingAi(
         const attempt = editorAttempt('translate', flow);
         // All the parts of one press are one step of Undo.
         const group = `translate:${crypto.randomUUID()}`;
-        let done = 0;
         let made = 0;
         let refused = 0;
         let failure: unknown = null;
@@ -473,15 +546,22 @@ export function useLandingAi(
               return next.state;
             }, group);
             made += 1;
+            // Only what is translated is counted: a part that failed is not.
+            if (live.current)
+              setRun({
+                action: 'translate',
+                subject: to,
+                done: made,
+                total,
+                stopping: mine.halted
+              });
             if (made === 1 && live.current) tell.current.onLanguage(to);
           } catch (caught) {
+            if (codeOf(caught) === 'CANCELED') return;
             failure ??= caught;
             // Those already asked come to their end; no other is begun.
             if (failures.again(caught)) mine.unasked.length = 0;
           }
-          done += 1;
-          if (live.current && !mine.stopped)
-            setRun({ action: 'translate', subject: to, done, total, stopping: mine.halted });
         };
         mine.unasked.push(...asks);
         // Nobody is there to see the rest once the editor is closed, and it is not paid for.
@@ -495,12 +575,23 @@ export function useLandingAi(
         await Promise.all(Array.from({ length: Math.min(TOGETHER, total) }, line));
         if (mine.stopped) return attempt.canceled();
         if (failure) attempt.failed(failure);
-        else if (done < total) attempt.canceled();
+        else if (made < total) attempt.canceled();
         else attempt.done(total);
         if (!live.current) return;
         const [text] = mine.said;
-        if (text) tell.current.onFailure(text, () => tell.current.translate(to));
-        else if (refused) tell.current.onFailure(tell.current.t('landingEditorPartLeft'));
+        if (text) {
+          const tellOf = (reason: string) => {
+            const { t: say, languageName: named, onFailure: told } = tell.current;
+            const language = named(to);
+            told(say('landingEditorTranslateFailed', { language, reason }), again, to);
+          };
+          // Work goes one at a time: pressed during another, it says so and stays to be pressed.
+          const again = () =>
+            work.current
+              ? tellOf(tell.current.t('landingEditorAiBusy'))
+              : tell.current.translate(to);
+          tellOf(text);
+        } else if (refused) tell.current.onFailure(tell.current.t('landingEditorPartLeft'));
       });
     },
     [ask, blocks, change, current, flow, start]
