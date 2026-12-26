@@ -1,5 +1,12 @@
 # Rollback notes
 
+## 20270404100000 — one sum for the months of a deal
+
+`supabase/rollback/20270404_one_sum_for_the_months_of_a_deal.sql` with `psql -v ON_ERROR_STOP=1` puts the older
+`private.billing_recorded_terms` and `private.tariff_payment_left` back. It stores nothing, so nothing is
+lost; a purchase that is paid keeps what it took over. It goes before the rollback of 20270329. Undone, «+1 month» twice
+and then the sum is counted otherwise than the same sum written down first.
+
 ## 20270330110000 — a buyer in any alphabet
 
 ```sql
