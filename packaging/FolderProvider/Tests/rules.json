@@ -12065,7 +12065,9 @@
         "replace": "          guard try self.mirror.isLive(id) else { return nil }\n"
       }
     ],
-    "tests": ["what is written into a file of somebody else while the same is being read is brought here"]
+    "tests": [
+      "what is written into a file of somebody else while the same is being read is brought here"
+    ]
   },
   {
     "rule": "The content that has gone into a file of somebody else is known",
