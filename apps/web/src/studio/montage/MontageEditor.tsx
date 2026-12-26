@@ -49,6 +49,7 @@ import { Inspector, inspectorShows } from './Inspector';
 import { MontageBar } from './MontageBar';
 import { MontageFrame } from './MontageFrame';
 import type { ClipFacts, ClipThemes, MontageDoc, MontagePlayer, MontageSelection } from './types';
+import '../../styles/montage-captions.lazy.css';
 import '../../styles/montage-drop.lazy.css';
 import { UploadNote } from './UploadNote';
 import { useEditing } from './useEditing';
