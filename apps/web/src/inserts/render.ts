@@ -73,6 +73,18 @@ export async function assertAppBlurs(
   if (!insertBlurSupported(health.toolContracts ?? {})) throw new Error('AGENT_UPDATE_REQUIRED');
 }
 
+/**
+ * Whether the app there is can render any of the variations. One without a blur keeps the export
+ * open: each is asked about by itself before it is handed over (`assertAppBlurs`).
+ */
+export const appRendersAny = (
+  docs: readonly MontageDoc[],
+  contracts: Parameters<typeof insertBlurSupported>[0]
+): boolean =>
+  insertBlurSupported(contracts) ||
+  !docs.length ||
+  docs.some(doc => doc.tracks.insertsHidden || !runBlurs(doc));
+
 export interface RenderRunInput {
   teamId: string;
   doc: MontageDoc;

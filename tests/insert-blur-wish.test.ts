@@ -4,9 +4,9 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InsertPlacement, InsertsAnswer } from '@video-compressor/shared';
 import { INITIAL_SETUP, type InsertsSetup } from '../apps/web/src/inserts/job';
-import { blankDoc, composedDocs, planRequest } from '../apps/web/src/inserts/plan';
+import { blankDoc, composedDocs, exportFailure, planRequest } from '../apps/web/src/inserts/plan';
 import { blankData, composeKey, parseProjectData } from '../apps/web/src/inserts/project';
-import { handOverRender, renderRunOf } from '../apps/web/src/inserts/render';
+import { appRendersAny, handOverRender, renderRunOf } from '../apps/web/src/inserts/render';
 import { useFreeChanges, TYPING_SETTLE_MS } from '../apps/web/src/inserts/useFreeChanges';
 import { useMontage } from '../apps/web/src/studio/montage/useMontage';
 import type { ClipFacts, MontageDoc } from '../apps/web/src/studio/montage/types';
@@ -240,7 +240,74 @@ describe('words of blur changed on a montage', () => {
   });
 });
 
+describe('another clip in the place of a hidden one', () => {
+  const hidden = { clipKey: 'old', durationMs: 1500, offsetMs: 0, blur: 70 };
+
+  it('is hidden too when the hook comes from another folder', () => {
+    const doc = { ...blankDoc(), hook: hidden, placements: [placement(0)] };
+    const { result } = renderHook(() => {
+      const montage = useMontage({ docs: [doc], blank: blankDoc(), composed: true });
+      const free = useFreeChanges({ montage, scope: 's', composition: null, untouched: null });
+      return { montage, free };
+    });
+    const before = setup('');
+    const after = {
+      ...before,
+      hook: { ...before.hook, folder: { id: 'H2', name: 'Інші хуки' } }
+    };
+    const none = { folderId: null, clips: [] };
+    act(() => {
+      result.current.free.known({
+        totalMs: 60_000,
+        words: null,
+        facts: () => null,
+        clips: [],
+        read: [],
+        hooks: { folderId: 'H2', clips: clips('hook') },
+        music: none
+      });
+      result.current.free.recipeEdited(before, after);
+    });
+    const { hook } = result.current.montage.docs[0];
+    expect(hook?.clipKey).toMatch(/^hook-/);
+    expect(hook?.blur).toBe(70);
+  });
+
+  it('is hidden too in a montage made anew', () => {
+    const was = { ...blankDoc(), hook: hidden, placements: [{ ...placement(0), blur: 60 }] };
+    const [made] = composedDocs({
+      scope: 'scope',
+      setup: setup(''),
+      answer,
+      at: 5,
+      words: [],
+      durationMs: 60_000,
+      clips: [...clips('Природа'), ...clips('Місто')],
+      hooks: clips('hook'),
+      music: [],
+      current: [was]
+    });
+    expect(made.hook?.blur).toBe(70);
+    expect(made.placements.length).toBeGreaterThan(3);
+    expect(made.placements.every(item => item.blur === 60)).toBe(true);
+  });
+});
+
 describe('an app that cannot blur', () => {
+  it('still renders the variations without a blur, and says why it does not render the others', () => {
+    const plain = { ...blankDoc(), placements: [placement(0)] };
+    const blurred = { ...blankDoc(), placements: [{ ...placement(0), blur: 40 }] };
+    const off = { ...blurred, tracks: { ...blurred.tracks, insertsHidden: true } };
+    const old = { inserts: 2 };
+    expect(appRendersAny([blurred, plain], old)).toBe(true);
+    expect(appRendersAny([off], old)).toBe(true);
+    expect(appRendersAny([blurred, blurred], old)).toBe(false);
+    expect(appRendersAny([blurred], { ...old, insertBlur: 1 })).toBe(true);
+    expect(exportFailure(new Error('AGENT_UPDATE_REQUIRED'), key => key)).toBe(
+      'insertsAgentUpdate'
+    );
+  });
+
   const run = (blur?: number) => ({ placements: [{ ...placement(0), blur }], hook: null }) as never;
   const started = { operationId: 'op', sourceGrant: 's', finalizeGrant: 'f' } as never;
   const app = (contracts: Record<string, number>) =>

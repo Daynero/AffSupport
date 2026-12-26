@@ -14,9 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   frameMs,
-  insertBlurSupported,
   insertsExportSupported,
-  runBlurs,
   reinsertSupported,
   type FoundInserts
 } from '@video-compressor/shared';
@@ -58,6 +56,7 @@ import {
   type ProjectVoice
 } from './project';
 import { RecipeFoot, RecipePanel } from './RecipePanel';
+import { appRendersAny } from './render';
 import { FILLED, useFreeChanges } from './useFreeChanges';
 import { useFinding } from './useFinding';
 import type { Ledger } from './useMovieExport';
@@ -159,12 +158,7 @@ export function InsertsEditor({
         }
       : {})
   });
-  // A blurred clip is rendered only by an app that blurs. One variation without a blur keeps the
-  // export open: each is asked about by itself before it is handed over (`assertAppBlurs`).
-  const blurReady =
-    insertBlurSupported(toolContracts) ||
-    !montage.docs.length ||
-    montage.docs.some(doc => doc.tracks.insertsHidden || !runBlurs(doc));
+  const blurReady = appRendersAny(montage.docs, toolContracts);
   // Inserts stand on the timeline, or were made: the montage is past its first step.
   const begun = data.composed !== null || montage.docs.some(entry => entry.placements.length > 0);
   const keep = useCallback(

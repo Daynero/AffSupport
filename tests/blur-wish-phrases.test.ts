@@ -131,49 +131,52 @@ const LANGUAGES = [
 /** Every way to name one, two or three of the folders. */
 const LISTS = [[0], [1], [2], [0, 1], [2, 0], [3, 1], [0, 1, 2], [3, 2, 1]];
 
-function* phrases() {
-  for (const one of LANGUAGES)
-    for (const list of LISTS)
-      for (const and of list.length > 1 ? one.and : [''])
-        for (const at of one.at)
-          for (const aside of one.aside) {
-            const said = list
-              .map(index => one.said[index])
-              .join(', ')
-              .replace(/, (?=[^,]*$)/u, and);
-            for (const word of one.first) yield { one, list, wish: `${word} ${said}${at}${aside}` };
-            for (const word of one.last) {
-              yield { one, list, wish: `${said} ${word}${at}${aside}` };
-              if (list.length === 1 && at)
-                yield {
-                  one,
-                  list,
-                  wish: `${one.said[(list[0]! + 1) % 4]} без блюру ${said} ${word}${at}`
-                };
-            }
+function* phrases(one: (typeof LANGUAGES)[number]) {
+  for (const list of LISTS)
+    for (const and of list.length > 1 ? one.and : [''])
+      for (const at of one.at)
+        for (const aside of one.aside) {
+          const said = list
+            .map(index => one.said[index])
+            .join(', ')
+            .replace(/, (?=[^,]*$)/u, and);
+          for (const word of one.first) yield { list, wish: `${word} ${said}${at}${aside}` };
+          for (const word of one.last) {
+            yield { list, wish: `${said} ${word}${at}${aside}` };
+            if (list.length === 1 && at)
+              yield {
+                list,
+                wish: `${one.said[(list[0]! + 1) % 4]} без блюру ${said} ${word}${at}`
+              };
           }
+        }
 }
 
 describe('phrases made from every part', () => {
-  it('leave no named folder open, and leave no word of blur to the model', () => {
-    const open: string[] = [];
-    const twice: string[] = [];
-    let count = 0;
-    for (const { one, list, wish } of phrases()) {
-      count += 1;
+  // Thousands of them, each read twice: more than a test usually takes on a busy computer.
+  it.each(LANGUAGES.map(one => [one.folders[1], one] as const))(
+    'leave no named folder open, and leave no word of blur to the model: %s',
+    (_, one) => {
+      const open: string[] = [];
+      const twice: string[] = [];
+      let count = 0;
       const folders = one.folders.map(name => ({ name }));
       const items = folders.map(({ name }, index) => ({
         startMs: index * 5_000,
         endMs: index * 5_000 + 4_000,
         folder: name
       }));
-      const { rest, rules } = readBlurWish(wish);
-      const got = wishedBlurs(items, rules, { folders, totalMs: 20_000 });
-      if (list.some(index => (got[index] ?? 0) < 50)) open.push(`${wish} → ${got.join()}`);
-      if (readBlurWish(rest).rest !== rest) twice.push(`${wish} → ${rest}`);
-    }
-    expect(count).toBeGreaterThan(5_000);
-    expect(open.slice(0, 20)).toEqual([]);
-    expect(twice.slice(0, 20)).toEqual([]);
-  });
+      for (const { list, wish } of phrases(one)) {
+        count += 1;
+        const { rest, rules } = readBlurWish(wish);
+        const got = wishedBlurs(items, rules, { folders, totalMs: 20_000 });
+        if (list.some(index => (got[index] ?? 0) < 50)) open.push(`${wish} → ${got.join()}`);
+        if (readBlurWish(rest).rest !== rest) twice.push(`${wish} → ${rest}`);
+      }
+      expect(count).toBeGreaterThan(1_500);
+      expect(open.slice(0, 20)).toEqual([]);
+      expect(twice.slice(0, 20)).toEqual([]);
+    },
+    60_000
+  );
 });

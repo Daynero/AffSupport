@@ -351,6 +351,22 @@ describe('on the page', () => {
     expect(blurs(probe.history.now)).toEqual([20, 20, 20]);
   });
 
+  it('gives a number typed and not confirmed to what was selected, not to what is pressed next', async () => {
+    const { press, probe } = mount();
+    const user = userEvent.setup();
+    const field = () => screen.getByRole('textbox', { name: 'Blur strength' });
+    press(0);
+    await user.clear(field());
+    await user.type(field(), '80');
+    press(1);
+    expect(blurs(probe.history.now)).toEqual([80, undefined, undefined]);
+    // And of one more taken to it.
+    await user.clear(field());
+    await user.type(field(), '30');
+    press(2, ADD);
+    expect(blurs(probe.history.now)).toEqual([80, 30, undefined]);
+  });
+
   it('takes the next ones in with Shift and an arrow, and lets go of them the same way', () => {
     const { press } = mount();
     press(0);
