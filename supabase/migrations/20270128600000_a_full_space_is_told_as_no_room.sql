@@ -18,7 +18,8 @@
 -- (private.launch_creation_stop_code); its closure keeps the true one.
 -- No table or row is changed. Applying it twice changes nothing. ROLLBACK.md names the reverse steps.
 begin;
-set local lock_timeout = '2s';
+-- Two waits (the rows' trigger, the view), both under 2 s together.
+set local lock_timeout = '900ms';
 
 create or replace function private.space_variant_run_out_of_room(p_operation uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
