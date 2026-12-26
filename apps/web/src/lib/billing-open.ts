@@ -16,6 +16,8 @@ import {
 const KEY = 'soty.billing-open.v1';
 
 let catalog: BillingCatalog | null = null;
+/** «Приведи друга» is on with it; a server from before 20270405100000 does not say, and it was. */
+let referral = false;
 let read = false;
 let asked = false;
 /** The server has answered, or could not: what is known now is all there is to know. */
@@ -33,11 +35,16 @@ function settle(): void {
   listeners.forEach(tell => tell());
 }
 
+function keep(reply: unknown): void {
+  catalog = parseBillingOpen(reply);
+  referral = catalog !== null && (reply as { referral?: unknown }).referral !== false;
+}
+
 function current(): BillingCatalog | null {
   if (!read) {
     read = true;
     try {
-      catalog = parseBillingOpen(JSON.parse(window.localStorage.getItem(KEY) ?? 'null'));
+      keep(JSON.parse(window.localStorage.getItem(KEY) ?? 'null'));
     } catch {
       catalog = null;
     }
@@ -53,8 +60,9 @@ function take(reply: unknown): void {
   } catch {
     // A private window: the answer lives as long as the page.
   }
-  if (JSON.stringify(next) === JSON.stringify(current())) return;
-  catalog = next;
+  const before = JSON.stringify([current(), referral]);
+  keep(reply);
+  if (JSON.stringify([catalog, referral]) === before) return;
   listeners.forEach(tell => tell());
 }
 
@@ -81,6 +89,14 @@ function ask(): void {
 
 /** The switch as it is known now, for code outside React. */
 export const billingOpen = (): boolean => current() !== null;
+
+/** Whether the friend programme is offered: paying is open and the programme is on. */
+export const referralOpen = (): boolean => current() !== null && referral;
+
+export function useReferralOpen(): boolean {
+  useEffect(ask, []);
+  return useSyncExternalStore(listen, referralOpen, () => false);
+}
 
 /** The price list while paying is open, else null. */
 export function useBillingCatalog(): BillingCatalog | null {

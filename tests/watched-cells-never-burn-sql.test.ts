@@ -63,6 +63,7 @@ beforeAll(async () => {
      select email, id, 'solo', private.kyiv_today() + 365 from auth.users where id = $1`,
     [VIEWER]
   );
+  await harness.root('select private.set_bonus_programs(true)');
   await harness.root('update public.referral_settings set cash_open = true');
 }, 120_000);
 afterAll(() => harness.close());

@@ -1,5 +1,15 @@
 # Rollback notes
 
+## 20270405100000 — the friend programme and the cells for a watched video start off
+
+To switch them on, nothing is rolled back: `select private.set_bonus_programs(true);` (the beta does this),
+and `false` switches them off again. The web reads the friend programme from `billing_open()`, the atlas
+reads the reward from its own answer; both follow at the next opening of the page.
+
+`supabase/rollback/20270405_bonus_programs_start_off.sql` with `psql -v ON_ERROR_STOP=1` puts the older
+`private.referral_give_welcome` and `public.billing_open` and the older column defaults back. It leaves the
+three switches as they stand. It goes before the rollbacks of 20270326 and 20270225.
+
 ## 20270404100000 — one sum for the months of a deal
 
 `supabase/rollback/20270404_one_sum_for_the_months_of_a_deal.sql` with `psql -v ON_ERROR_STOP=1` puts the older

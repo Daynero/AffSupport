@@ -113,6 +113,7 @@ const bonus = async (user: string) =>
 
 beforeAll(async () => {
   harness = await createTeamTestDb();
+  await harness.root('select private.set_bonus_programs(true)');
 }, 120_000);
 afterAll(async () => {
   await harness.close();

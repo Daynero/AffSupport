@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(54);
+select plan(55);
 
 insert into auth.users (id, aud, role, email, email_confirmed_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data, created_at) values
   ('94200000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'pay-admin@test.invalid', now(), now(), '{}', '{}', now()),
@@ -23,7 +23,9 @@ update public.referral_settings set cash_open = true;
 -- Settings ---------------------------------------------------------------------------------------
 select is((select hold_days from public.referral_settings), 30, 'the hold is 30 days');
 select is((select min_payout_usd from public.referral_settings), 20.00, 'the minimum payout is $20');
-select is((select payouts_enabled from public.referral_settings), true, 'payouts are on');
+select is((select accruals_enabled or payouts_enabled from public.referral_settings), false,
+  'accruals and payouts start off');
+select is((select private.set_bonus_programs(true) ->> 'payouts'), 'true', 'one statement turns them on');
 
 -- Payments, each for the month that began on the day it came ---------------------------------------
 select set_config('request.jwt.claim.sub', '94200000-0000-4000-8000-000000000001', true);

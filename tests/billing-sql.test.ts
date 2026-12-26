@@ -1388,7 +1388,7 @@ describe('what the review found', () => {
       `insert into public.referral_attributions (referred_id, referrer_id, code) values ($1, $2, 'friend')`,
       [friend, user]
     );
-    await harness.root('update public.referral_settings set accruals_enabled = true');
+    await harness.root('select private.set_bonus_programs(true)');
     const team = await space(friend);
     const { id } = await buy(friend, { team, plan: 'solo', cents: 2000 });
     await event('paid', id, { cents: 2000 });

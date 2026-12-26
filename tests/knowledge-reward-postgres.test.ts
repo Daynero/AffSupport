@@ -77,6 +77,7 @@ describe.skipIf(!container)(
         insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
           ('${watcher}','authenticated','authenticated','${watcher}@atlas-reward.test.invalid','{}','{}');
         insert into public.admin_users(user_id) values('${watcher}');
+        update private.ai_settings set knowledge_reward_enabled = true where id;
         insert into private.knowledge_video_views(user_id,youtube_id,started_at)
           values('${watcher}','${clip}',now() - interval '1 hour');
         select id from private.save_knowledge_video(null,'launches','${clip}',60,null,null);

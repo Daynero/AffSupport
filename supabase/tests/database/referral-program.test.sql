@@ -16,6 +16,8 @@ insert into auth.users (id, aud, role, email, email_confirmed_at, last_sign_in_a
 insert into public.admin_users (user_id) values ('93600000-0000-4000-8000-000000000001');
 update public.profiles set display_name = 'Petro Ivanenko' where id = '93600000-0000-4000-8000-000000000003';
 
+select private.set_bonus_programs(true);
+
 -- Codes ----------------------------------------------------------------------------------------
 select set_config('request.jwt.claim.sub', '93600000-0000-4000-8000-000000000002', true);
 select matches(public.my_referral_code(), '^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$', 'a code is eight signs of the safe alphabet');

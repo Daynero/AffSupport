@@ -422,6 +422,7 @@ beforeAll(async () => {
   harness = await createTeamTestDb();
   await harness.root('update private.billing_providers set enabled = true where sandbox');
   await harness.root('update private.billing_settings set enabled = true');
+  await harness.root('select private.set_bonus_programs(true)');
   await cashOpen(true);
   admin = await person();
   await harness.root('insert into public.admin_users (user_id) values ($1)', [admin]);

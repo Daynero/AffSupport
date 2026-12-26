@@ -515,6 +515,7 @@ for (const client of clients) await client.connect();
 try {
   await rows(`update private.billing_providers set enabled = true where sandbox`);
   await rows(`update private.billing_settings set enabled = true`);
+  await rows(`select private.set_bonus_programs(true)`);
   await rows(`update public.referral_settings set cash_open = true`);
   for (const [name, pair] of Object.entries(PAIRS)) {
     try {
