@@ -11,6 +11,7 @@ import {
   type SpaceFolderAside,
   type SpaceFolderCommand,
   type SpaceFolderFailure,
+  type SpaceFolderGone,
   type SpaceFolderNotice,
   type SpaceFolderPrepare
 } from '../../packages/shared/src/index.js';
@@ -31,6 +32,7 @@ export function aFolder(of: SpaceFolderPrepare, about: Partial<SpaceFolder> = {}
     person: of.person,
     name: 'Soty – Простір',
     phase: 'on',
+    why: null,
     listed: 40,
     total: 40,
     connection: 'good',
@@ -58,6 +60,7 @@ export function aFolder(of: SpaceFolderPrepare, about: Partial<SpaceFolder> = {}
 export class FakeProgram {
   folders: SpaceFolder[] = [];
   aside: SpaceFolderAside[] = [];
+  gone: SpaceFolderGone[] = [];
   failed: { team: string; person: string; why: SpaceFolderFailure } | null = null;
   /** What the page asked, in order. */
   readonly prepared: SpaceFolderPrepare[] = [];
@@ -120,8 +123,8 @@ export class FakeProgram {
   }
 
   private board() {
-    const { folders, aside, failed } = this;
-    return JSON.parse(JSON.stringify({ version: 1, folders, aside, failed })) as unknown;
+    const { folders, aside, gone, failed } = this;
+    return JSON.parse(JSON.stringify({ version: 1, folders, aside, gone, failed })) as unknown;
   }
 
   private refuse(name: string) {
@@ -152,6 +155,7 @@ export class FakeProgram {
     if (!input) throw new Error('SPACE_FOLDER_INVALID');
     this.connected.push(input);
     this.refuse('connect');
+    this.gone = this.gone.filter(({ team }) => team !== input.team);
     const here = this.folders.find(folder => folder.team === input.team);
     if (here) this.goes({ connection: 'good' });
     else if (this.takes === 'enable' || this.takes === 'on') {
@@ -177,6 +181,11 @@ export class FakeProgram {
     const folder = this.folders[0];
     if (command.action === 'sign-out') {
       this.leaves();
+      return;
+    }
+    if (command.action === 'close-gone') {
+      this.gone = this.gone.filter(({ team }) => team !== command.team);
+      this.speak();
       return;
     }
     if (!folder) return;

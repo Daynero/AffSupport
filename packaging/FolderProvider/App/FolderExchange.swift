@@ -7,6 +7,8 @@ struct FolderAsk: Codable, Equatable {
   enum Action: String, Codable {
     case prepare, connect, show, retry, answer, dismiss, limit, stay
     case showAside = "show-aside"
+    /// The word about a folder that has left is read.
+    case closeGone = "close-gone"
     case keepWhole = "keep-whole"
     case freeUp = "free-up"
     case turnOff = "turn-off"
@@ -119,6 +121,8 @@ struct FolderBoard: Encodable, Equatable {
     let person: String
     let name: String
     let phase: Phase
+    /// Of `leaving`, when it was not this person who wanted it: `other-person`.
+    @OrNull var why: String? = nil
     let listed: Int
     @OrNull var total: Int?
     let connection: String
@@ -139,6 +143,13 @@ struct FolderBoard: Encodable, Equatable {
     let person: String
     let files: Int
   }
+  struct Gone: Encodable, Equatable {
+    let team: String
+    let person: String
+    let why: String
+    /// Everything had been sent.
+    let safe: Bool
+  }
   struct Failed: Codable, Equatable {
     let team: String
     let person: String
@@ -149,6 +160,7 @@ struct FolderBoard: Encodable, Equatable {
   var version = 1
   var folders: [Folder] = []
   var aside: [Aside] = []
+  var gone: [Gone] = []
   @OrNull var failed: Failed? = nil
 }
 

@@ -5414,7 +5414,7 @@
     "file": "App/FolderKeeper.swift",
     "edits": [
       {
-        "find": "            await say(record, isByMac ? words.allKeptBySystem(isAll) : words.keptBySystem, kept)\n",
+        "find": "            await say(record, isTaken ? words.otherPerson(text) : text, kept)\n",
         "replace": ""
       }
     ],
@@ -12065,7 +12065,9 @@
         "replace": "          guard try self.mirror.isLive(id) else { return nil }\n"
       }
     ],
-    "tests": ["what is written into a file of somebody else while the same is being read is brought here"]
+    "tests": [
+      "what is written into a file of somebody else while the same is being read is brought here"
+    ]
   },
   {
     "rule": "The content that has gone into a file of somebody else is known",
@@ -12148,6 +12150,208 @@
     ],
     "tests": [
       "a file of somebody else in the place of one that went anew stays when that one is thrown away"
+    ]
+  },
+  {
+    "rule": "A folder that another person has taken is remembered",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "        if isTaken { try? remember(",
+        "replace": "        if false { try? remember("
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it",
+      "the word about another person does not call safe what was not sent"
+    ]
+  },
+  {
+    "rule": "The word about it outlives Soty",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    try cupboard.save(all)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it"
+    ]
+  },
+  {
+    "rule": "The word that was kept is read at the start",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    if !isLoaded { gone = cupboard.gone() }\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it"
+    ]
+  },
+  {
+    "rule": "A word that was read does not come back",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    try cupboard.save(rest)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it"
+    ]
+  },
+  {
+    "rule": "A folder that is on again needs no word",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    try? forgetGone(team, ask.person)\n",
+        "replace": ""
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it"
+    ]
+  },
+  {
+    "rule": "The word is of one person in one space",
+    "file": "App/FolderCupboard.swift",
+    "edits": [
+      {
+        "find": "self.team == team && self.person == person }",
+        "replace": "self.team == team }"
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it"
+    ]
+  },
+  {
+    "rule": "The word is also of the space",
+    "file": "App/FolderCupboard.swift",
+    "edits": [
+      {
+        "find": "self.team == team && self.person == person }",
+        "replace": "self.person == person }"
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it"
+    ]
+  },
+  {
+    "rule": "A folder has one word",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "gone.filter { !$0.isOf(one.team, one.person) } + [one]",
+        "replace": "gone + [one]"
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it"
+    ]
+  },
+  {
+    "rule": "The person hears that another one has signed in",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "      } else if isTaken, !isTold, let site {",
+        "replace": "      } else if isTaken, isTold, let site {"
+      }
+    ],
+    "tests": [
+      "a folder that has left because of another person is explained until its own person has read it",
+      "the word about another person does not call safe what was not sent"
+    ]
+  },
+  {
+    "rule": "Files put aside are not called safe",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "!isAll && !isTold && !FileManager.default.fileExists(atPath: leaving.aside.path)",
+        "replace": "!isAll && !isTold"
+      }
+    ],
+    "tests": ["the word about another person does not call safe what was not sent"]
+  },
+  {
+    "rule": "Files that macOS keeps are not called safe without a note either",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "!isAll && !isTold && !FileManager",
+        "replace": "!isAll && !FileManager"
+      }
+    ],
+    "tests": ["the word about another person does not call safe what was not sent"]
+  },
+  {
+    "rule": "Files of a space that went back to a copy are not called safe",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "!isAll && !isTold && !FileManager",
+        "replace": "!isTold && !FileManager"
+      }
+    ],
+    "tests": ["the word about another person does not call safe what was not sent"]
+  },
+  {
+    "rule": "Only another person is a reason to explain",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "leaving.why == .otherPerson && record.isAdded",
+        "replace": "record.isAdded"
+      }
+    ],
+    "tests": [
+      "a folder that its own person has sent away, or that never came, is not explained by another person"
+    ]
+  },
+  {
+    "rule": "A folder that never came has not left",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "leaving.why == .otherPerson && record.isAdded",
+        "replace": "leaving.why == .otherPerson"
+      }
+    ],
+    "tests": [
+      "a folder that its own person has sent away, or that never came, is not explained by another person"
+    ]
+  },
+  {
+    "rule": "A folder on its way out tells why",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "record.leaving?.why == .otherPerson ? \"other-person\" : nil",
+        "replace": "nil"
+      }
+    ],
+    "tests": ["a folder on its way out says that it goes because of another person"]
+  },
+  {
+    "rule": "A folder that its own person has sent away tells of nobody else",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "record.leaving?.why == .otherPerson ? \"other-person\" : nil",
+        "replace": "record.leaving != nil ? \"other-person\" : nil"
+      }
+    ],
+    "tests": [
+      "a folder that its own person has sent away, or that never came, is not explained by another person"
     ]
   }
 ]

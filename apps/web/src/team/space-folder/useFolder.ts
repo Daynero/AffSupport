@@ -416,6 +416,8 @@ export function useFolder({
     onAnswer,
     onTurnOn: () => void start(),
     onShow: show,
+    /** «Відкрити як папку», pressed outside the window. */
+    press,
     onTurnOff: turnOff,
     onWait: () => void leave('sent'),
     onSetAside: () => void leave('aside'),

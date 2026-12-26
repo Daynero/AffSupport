@@ -130,7 +130,7 @@ function said(line: Line, folder: SpaceFolder | null, words: FolderWords): [Reac
       ];
     }
     case 'leaving':
-      return [ring(0.3), t('teamSpaceFolderLeaving')];
+      return [ring(0.3), t(folder?.why ? 'teamSpaceFolderLeavingOther' : 'teamSpaceFolderLeaving')];
     case 'joining':
       return [ring(0.3), t('teamSpaceFolderJoining')];
     case 'update':

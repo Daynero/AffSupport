@@ -117,6 +117,19 @@ struct FolderWords {
     (isCopied ? "\(copied) " : "")
       + say("macOS відклала все, що було на цьому Mac", "macOS has put aside all that was on this Mac")
   }
+  var allSafe: String { say("Файли цілі, вони в Soty", "Your files are safe in Soty") }
+  /// To a person whose folder has left without them. `files`: what has become of these, as far as it is known.
+  func otherPerson(_ files: String?) -> String {
+    [
+      say(
+        "Папку прибрано з цього Mac: у Soty увійшла інша людина.",
+        "The folder has left this Mac: another person signed in to Soty."),
+      files.map { "\($0)." },
+      say(
+        "Щоб повернути папку, увійдіть своїм акаунтом і в меню „Простір“ натисніть „Відкрити як папку“.",
+        "To bring the folder back, sign in with your account and choose “Open as a folder” in the “Space” menu."),
+    ].compactMap { $0 }.joined(separator: " ")
+  }
   /// The folder stays until there is room.
   var noRoomAside: String {
     say(

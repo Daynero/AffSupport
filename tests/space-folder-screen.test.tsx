@@ -326,6 +326,77 @@ describe('who hears of the folder', () => {
     expect(address()).toBe('');
   });
 
+  describe('when another person has signed in on this Mac', () => {
+    const LEFT = 'Папку прибрано з цього Mac: у Soty увійшла інша людина.';
+    const SAFE = `${LEFT} Файли цілі, вони в Soty.`;
+    // The line keeps its words while it closes, out of reach.
+    const closed = () => expect(screen.getByText(SAFE).closest('[inert]')).toBeTruthy();
+    const open = () => expect(screen.getByText(SAFE).closest('[inert]')).toBeNull();
+    const gone = (about: { person?: string; safe?: boolean } = {}) => ({
+      team: TEAM.id,
+      person: PERSON,
+      why: 'other-person' as const,
+      safe: true,
+      ...about
+    });
+
+    it('says why the folder has left, and brings it back at one press', async () => {
+      program().gone = [gone()];
+      enter();
+      expect(await screen.findByText(SAFE)).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: t('teamSpaceFolderOpen') }));
+      expect(await screen.findByRole('dialog', { name: t('teamSpaceFolderTitle') })).toBeTruthy();
+      await waitFor(() => expect(program().connected).toHaveLength(1));
+      await waitFor(closed);
+    });
+
+    it('does not call the files safe when some were not sent', async () => {
+      program().gone = [gone({ safe: false })];
+      program().aside = [{ team: TEAM.id, person: PERSON, files: 2 }];
+      enter();
+      expect(await screen.findByText(LEFT)).toBeTruthy();
+      expect(screen.getByText('2 файли не надіслано, вони на цьому Mac')).toBeTruthy();
+    });
+
+    it('goes once it is read, and comes back when the program did not take it', async () => {
+      program().gone = [gone()];
+      program().refuses.set('close-gone', 'SPACE_FOLDER_FAILED');
+      enter();
+      await screen.findByText(SAFE);
+      const close = () => screen.getByRole('button', { name: t('teamClose') });
+      await userEvent.click(close());
+      await settle();
+      await waitFor(open);
+      await userEvent.click(close());
+      await waitFor(closed);
+      expect(program().asked('close-gone')).toHaveLength(2);
+      // Another time is another word.
+      program().gone = [gone()];
+      program().speak();
+      await waitFor(open);
+    });
+
+    it('says nothing to anybody else, nor while the folder is here', async () => {
+      program().gone = [gone({ person: OTHER })];
+      enter();
+      await settle();
+      expect(screen.queryByText(SAFE)).toBeNull();
+      program().gone = [gone()];
+      program().folders = [mine()];
+      program().speak();
+      await settle();
+      expect(screen.queryByText(SAFE)).toBeNull();
+    });
+
+    it('tells it in the window while the folder is on its way out', async () => {
+      program().folders = [mine({ phase: 'leaving', why: 'other-person' })];
+      enter({ address: true });
+      const why = 'Прибираємо папку: у Soty увійшла інша людина';
+      expect(await screen.findByText(why)).toBeTruthy();
+      expect(screen.queryByText('Вимикаємо папку')).toBeNull();
+    });
+  });
+
   it('asks again when the rights have changed, and believes the new answer', async () => {
     const view = enter();
     await settle();
