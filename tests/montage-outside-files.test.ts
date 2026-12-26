@@ -197,6 +197,13 @@ describe('a file that was uploaded, or was not', () => {
       durationMs: 1_500,
       volume: 0.4
     });
+    // Made longer: as long as the old clip can be, for the inserts under it are cut already.
+    const longer = { ...put, hook: { ...put.hook!, durationMs: 4_000 } };
+    const back = (durationMs: number) =>
+      withClipReturned(longer, LONG.key, [hooked], () => ({ durationMs })).hook?.durationMs;
+    expect(back(10_000)).toBe(4_000);
+    expect(back(3_000)).toBe(3_000);
+    expect(withClipReturned(longer, LONG.key, [hooked]).hook?.durationMs).toBe(2_000);
   });
 
   it('takes a new insert out', () => {

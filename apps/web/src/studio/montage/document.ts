@@ -487,7 +487,8 @@ export interface LaidFiles {
   target: 'hook' | number | null;
   /** What was laid, and where: enough to lay the same file there once more. */
   laid: readonly { clip: InsertClip; over: 'hook' | number | null; atMs: number }[];
-  refused: readonly { clip: InsertClip; why: FileRefusal; needMs: number }[];
+  /** `haveMs`: how much of the file can be shown; `needMs`: how much its place takes. */
+  refused: readonly { clip: InsertClip; why: FileRefusal; haveMs: number; needMs: number }[];
 }
 
 /** A clip may end this much sooner than what it replaces: a frame, not a hole. */
@@ -508,7 +509,7 @@ export function layFiles(
   let next = doc;
   let target: LaidFiles['target'] = null;
   const laid: { clip: InsertClip; over: 'hook' | number | null; atMs: number }[] = [];
-  const refused: { clip: InsertClip; why: FileRefusal; needMs: number }[] = [];
+  const refused: { clip: InsertClip; why: FileRefusal; haveMs: number; needMs: number }[] = [];
   let from = atMs;
   clips.forEach((clip, index) => {
     // Taken away while the file was being read: it goes where that insert stood.
@@ -518,8 +519,9 @@ export function layFiles(
       const span = spanOf(next, place, context.facts);
       const window = usableWindow(clip);
       const needMs = span ? span.endMs - span.startMs : 0;
-      if (window.endMs - window.startMs < needMs - SHORTER_BY_MS) {
-        refused.push({ clip, why: 'short', needMs });
+      const haveMs = window.endMs - window.startMs;
+      if (haveMs < needMs - SHORTER_BY_MS) {
+        refused.push({ clip, why: 'short', haveMs, needMs });
         from = span?.endMs ?? from;
         return;
       }
@@ -534,7 +536,7 @@ export function layFiles(
       const put =
         index === 0 && freeAt(next, from) ? putClip(next, clip, from, context) : putAfter();
       if (!put) {
-        refused.push({ clip, why: 'room', needMs: 0 });
+        refused.push({ clip, why: 'room', haveMs: 0, needMs: 0 });
         return;
       }
       next = put.doc;
@@ -581,12 +583,14 @@ export function withClipKey(doc: MontageDoc, from: string, to: string): MontageD
 
 /**
  * A clip taken out for good: what stood in its places stands again, a new insert goes. `before`:
- * the documents of this variation it was put into, the latest last.
+ * the documents of this variation it was put into, the latest last. `facts`: how long the old
+ * hook's clip is, for a hook made longer meanwhile.
  */
 export function withClipReturned(
   doc: MontageDoc,
   key: string,
-  before: readonly MontageDoc[]
+  before: readonly MontageDoc[],
+  facts: (key: string) => Pick<ClipFacts, 'durationMs'> | null = () => null
 ): MontageDoc {
   if (!filesOf(null, [doc]).includes(key)) return doc;
   const stood = before.flatMap(entry => entry.placements).filter(entry => entry.clipKey !== key);
@@ -644,12 +648,13 @@ export function withClipReturned(
   // What was set on it meanwhile is kept, its length too: the inserts stand where it ends.
   const first = Math.min(Infinity, ...next.placements.map(item => item.startMs));
   const cut = old.durationMs - hook.durationMs;
-  const whole = cut <= SHORTER_BY_MS && old.durationMs <= first;
+  const whole = cut >= 0 && cut <= SHORTER_BY_MS && old.durationMs <= first;
+  const room = Math.max(old.durationMs, (facts(old.clipKey)?.durationMs ?? 0) - old.offsetMs);
   return {
     ...next,
     hook: {
       ...old,
-      durationMs: whole ? old.durationMs : Math.min(hook.durationMs, old.durationMs),
+      durationMs: whole ? old.durationMs : Math.min(hook.durationMs, room),
       volume: hook.volume,
       frame: hook.frame
     }

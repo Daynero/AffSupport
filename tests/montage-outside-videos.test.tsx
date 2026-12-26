@@ -177,6 +177,19 @@ describe('a file on its way into the space', () => {
     expect(result.current.montage.canUndo).toBe(false);
   });
 
+  it('is taken under its new key when it got there while a block was held', async () => {
+    const { result, drop, upload } = open([docOf(placement(0, 0, 3_000, 'a'))]);
+    const key = await drop('x.mp4', 0);
+    const sending = await upload('x.mp4');
+    let release = () => {};
+    const released = new Promise<void>(go => (release = go));
+    const reading = result.current.outside.read([video('x.mp4')], () => released);
+    await act(async () => sending.done('real'));
+    release();
+    expect((await reading).map(item => item.key)).toEqual(['real']);
+    expect(key).not.toBe('real');
+  });
+
   it('leaves no step behind a drag that was put back', async () => {
     const { result, drop, upload, keys } = open([docOf(placement(0, 0, 3_000, 'a'))]);
     await drop('x.mp4', 0);

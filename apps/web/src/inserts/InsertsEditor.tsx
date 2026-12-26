@@ -416,7 +416,7 @@ export function InsertsEditor({
           foot: <RecipeFoot {...foot} />
         }}
         start={
-          <div className="montage-start" data-busy={bringing || undefined}>
+          <div className="montage-start">
             <Button color="primary" disabled={bringing} onClick={() => pick('video')}>
               {t(replacing ? 'reinsertStart' : 'montageStart')}
             </Button>

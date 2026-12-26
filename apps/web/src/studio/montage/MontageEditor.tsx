@@ -387,10 +387,9 @@ export function MontageEditor({
       atMs: number,
       variation = latest.current.montage.index
     ) => {
-      const read = await outside.read(files);
-      if (!read.length) return;
       // A block held at the moment goes on from the document of its start: the files wait for it.
-      await released();
+      const read = await outside.read(files, released);
+      if (!read.length) return;
       const now = latest.current;
       // It goes where it was let go, whatever variation is looked at by now.
       const index = Math.min(variation, now.montage.docs.length - 1);
@@ -420,7 +419,7 @@ export function MontageEditor({
           tone: 'warning',
           text: t('montageFileShort', {
             // Told apart also when they differ by less than is shown.
-            length: length({ startMs: 0, endMs: Math.floor(short.clip.durationMs / 100) * 100 }),
+            length: length({ startMs: 0, endMs: Math.floor(short.haveMs / 100) * 100 }),
             need: length({ startMs: 0, endMs: Math.ceil(short.needMs / 100) * 100 })
           })
         });

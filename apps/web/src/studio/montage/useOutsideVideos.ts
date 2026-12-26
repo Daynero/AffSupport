@@ -37,8 +37,11 @@ export interface OutsideVideos {
   media: SpaceMedia;
   /** The files taken here, for the clips' tab: the latest first. */
   clips: readonly ClipFacts[];
-  /** Reads the files; what cannot be used is told to the person and left out. */
-  read(files: readonly File[]): Promise<ClipFacts[]>;
+  /**
+   * Reads the files; what cannot be used is told to the person and left out. `ready`: what else
+   * to wait for; the files are looked up once more after it.
+   */
+  read(files: readonly File[], ready?: () => Promise<void>): Promise<ClipFacts[]>;
   /**
    * The clip stands in the montage: it goes into the space. `again` does the whole thing once
    * more, for the button beside a failure.
@@ -113,7 +116,7 @@ export function useOutsideVideos({
   );
 
   const read = useCallback(
-    async (files: readonly File[]) => {
+    async (files: readonly File[], ready?: () => Promise<void>) => {
       const { t: say, push: tell } = said.current;
       const videos = files.filter(isVideoFile);
       if (videos.length < files.length) tell({ tone: 'warning', text: say('montageFileNotVideo') });
@@ -143,6 +146,7 @@ export function useOutsideVideos({
           return clip;
         })
       );
+      await ready?.();
       // The others were still being read: one of them may be in the space by now, or not wanted.
       return found.flatMap((clip, index) => {
         if (!clip) return [];
@@ -216,7 +220,9 @@ export function useOutsideVideos({
           before.current.delete(clip.key);
           const runs = agains.current.get(clip.key) ?? [];
           agains.current.delete(clip.key);
-          change((doc, variation) => withClipReturned(doc, clip.key, stoodIn(stood, variation)));
+          change((doc, variation) =>
+            withClipReturned(doc, clip.key, stoodIn(stood, variation), space.facts)
+          );
           setClips(now => now.filter(item => item.key !== clip.key));
           if (alive.current) failure(clip.name, cause, () => runs.forEach(run => run(file)));
           locals.drop(clip.key);
@@ -265,17 +271,25 @@ export function useOutsideVideos({
     [read, send]
   );
 
-  const saved = useCallback<OutsideVideos['saved']>(docs => {
-    // What one of them replaced may be another that is still on its way: gone through again.
-    const settle = (doc: MontageDoc, variation: number) => {
-      let next = doc;
-      for (let round = 0; round <= before.current.size; round += 1)
-        for (const key of filesOf(null, [next]).filter(isLocalKey))
-          next = withClipReturned(next, key, stoodIn(before.current.get(key) ?? [], variation));
-      return next;
-    };
-    return docs.map(settle);
-  }, []);
+  const saved = useCallback<OutsideVideos['saved']>(
+    docs => {
+      // What one of them replaced may be another that is still on its way: gone through again.
+      const settle = (doc: MontageDoc, variation: number) => {
+        let next = doc;
+        for (let round = 0; round <= before.current.size; round += 1)
+          for (const key of filesOf(null, [next]).filter(isLocalKey))
+            next = withClipReturned(
+              next,
+              key,
+              stoodIn(before.current.get(key) ?? [], variation),
+              space.facts
+            );
+        return next;
+      };
+      return docs.map(settle);
+    },
+    [space]
+  );
 
   const pending = useCallback<OutsideVideos['pending']>(
     docs => filesOf(null, docs).filter(isLocalKey),
