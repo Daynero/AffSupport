@@ -8,6 +8,7 @@
 -- Run it as the role that applies migrations, on a connection of its own (not the pooler's transaction
 -- mode), outside a transaction: `psql -X -v ON_ERROR_STOP=1 -f`. The columns take their locks only when
 -- they are free. Then 500 rows at a time, each time a transaction; a row somebody holds is passed by.
+-- A copy whose material somebody holds may stop it (55P03, after 250 ms): run it again.
 -- Stop it whenever; run again, it goes on with what is still empty.
 --
 -- Back: supabase/rollback/20270331100000_team_pool_shares_prefill.sql, while the migration is not there.

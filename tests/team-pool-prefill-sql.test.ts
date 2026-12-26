@@ -122,8 +122,15 @@ it('ends in the same rows with it and without it, whatever happened in between',
   const late = await p.store(t, other, 1);
   copies.push(await p.copy(t, await p.catalog(t, buyer, late)));
   // The same bytes of another person, and the first one's file is gone: they changed hands.
-  const second = await p.admit(t, other, 1, shared);
-  const mine = second.materialId ?? (await p.finish(t, other, second.uploadId!, shared));
+  const theirs = await p.one<string>(
+    `insert into public.team_materials (team_id, parent_folder_id, name, kind, placement_state)
+     values ($1, $2, 'Theirs', 'folder', 'ready') returning id as r`,
+    [t.id, t.root]
+  );
+  const second = await p.admit(t, other, 1, shared, { parentMaterialId: theirs });
+  expect(second.kind).toBe('exists');
+  const mine = second.materialId!;
+  expect(mine).not.toBe(files.shared);
   const passed = await objectOf(mine);
   await p.trash(t, files.shared);
   await p.empty(t, files.shared);
