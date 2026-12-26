@@ -143,7 +143,7 @@ create function pg_temp.reported_creation(n int) returns text language sql as $$
   where c.team_id = pg_temp.team() and c.evidence->'ids' ? pg_temp.id(6,n)::text $$;
 create function pg_temp.checkpoint(n int, p_code text) returns void language sql as $$
   update private.catalog_generation_intents
-     set checkpoint=jsonb_build_object('videoPreparationPending',false,'variantsFailed',true,'safeErrorCode',p_code),
+     set checkpoint=checkpoint||jsonb_build_object('videoPreparationPending',false,'variantsFailed',true,'safeErrorCode',p_code),
          next_attempt_at=clock_timestamp()+interval '30 seconds'
    where id=pg_temp.id(6,n) $$;
 
