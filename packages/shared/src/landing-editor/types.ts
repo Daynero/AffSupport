@@ -5,8 +5,11 @@
  * (translates). Pure data: no DOM and no files here, so all three agree on one meaning.
  */
 
-/** Written into every project file; a file with another number is not opened as this version. */
-export const LANDING_PROJECT_VERSION = 1;
+/**
+ * The newest project file this version reads. One is written as 1 for as long as an older Soty could
+ * read it, and as 2 once it holds a place, an added field or a file of another kind.
+ */
+export const LANDING_PROJECT_VERSION = 2;
 export const LANDING_EDITOR_CAPABILITY = 'landing-editor-v1';
 /** Pictures and videos can be moved, aligned, removed, added, and changed into one another. */
 export const LANDING_LAYOUT_CAPABILITY = 'landing-layout-v1';

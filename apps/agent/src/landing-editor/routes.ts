@@ -4,10 +4,12 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
+  isAddedId,
   readLandingBoxes,
   readLandingExport,
   readLandingState,
-  type LandingEditorError
+  type LandingEditorError,
+  type LandingMedia
 } from '@video-compressor/shared';
 import { findDroppedSource } from '../files/dropped-source.js';
 import { selectLandingFolders, selectLandingZips } from '../files/picker.js';
@@ -106,7 +108,10 @@ export class LandingEditor {
     };
     const updating = (reply: FastifyReply) => reply.code(409).send({ error: 'UPDATE_PENDING' });
     const mediaOf = (project: LandingProject, mediaId: string) => {
-      const media = project.landing.media.find(one => one.id === mediaId);
+      const media: LandingMedia | undefined = isAddedId(mediaId)
+        ? // Not looked for in the saved state: a field just added gets its file before it is there.
+          { id: mediaId, kind: 'image', page: '', file: null, sprite: false }
+        : project.landing.media.find(one => one.id === mediaId);
       if (!media) throw new LandingFailure('LANDING_NOT_FOUND');
       return media;
     };
@@ -237,7 +242,8 @@ export class LandingEditor {
         return await answer(reply, 'LANDING_MEDIA_FAILED', async () => {
           const project = projects.get(request.params.id);
           const media = mediaOf(project, request.params.mediaId);
-          const fileSize = mediaKindOf(media) === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+          // A video may go in place of a picture; what is a picture is held to its own limit later.
+          const fileSize = media.kind === 'background' ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
           const part = await request.file({ limits: { fileSize } });
           if (!part) throw new LandingFailure('LANDING_MEDIA_TYPE');
           const upload = uploadPath(project.mediaDir);
@@ -280,7 +286,9 @@ export class LandingEditor {
           );
           // By the content: a program called `photo.jpg` is not handed out as a picture.
           const found = from && sniffMedia(await readHead(from));
-          if (!from || !found || found.kind !== mediaKindOf(media))
+          // A person's own file may be of either kind.
+          const known = file === undefined ? mediaKindOf(media) : project.files[file]!.kind;
+          if (!from || !found || found.kind !== known)
             throw new LandingFailure('LANDING_NOT_FOUND');
           const type = MIME[`.${found.extension}`] ?? 'application/octet-stream';
           // Its own ending stays when it says the same; `photo.command` gets the real one.

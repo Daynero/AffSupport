@@ -1,5 +1,6 @@
-import type { LandingMedia } from '@video-compressor/shared';
-import type { InlineCss, ParseCounters, Span, TextEdit } from './parse.js';
+import { LANDING_SIZE_LAYER, type LandingMedia } from '@video-compressor/shared';
+import type { InlineCss, ParseCounters } from './parse.js';
+import { applyEdits, type Span, type TextEdit } from './tree.js';
 
 /** Background pictures: one per file, wherever in the landing's CSS its address stands. */
 
@@ -142,16 +143,108 @@ export const PLAYER = 'soty-player';
 /** As high as its own picture: a tall video in a wide player's box would be a thin strip. */
 export const PLAYER_STYLE = 'height:auto;max-width:100%';
 
+/** The classes of an element that stands where one of another kind stood. */
+export const STANDS = {
+  /** A video in place of a picture. */
+  image: 'soty-was-img',
+  /** A picture in place of a video. */
+  video: 'soty-was-video',
+  /** A picture in place of a player. */
+  embed: 'soty-was-iframe'
+} as const;
+export type Stand = keyof typeof STANDS;
+const STAND_TAGS: Record<Stand, readonly [from: string, to: string]> = {
+  image: ['img', 'video'],
+  video: ['video', 'img'],
+  embed: ['iframe', 'img']
+};
+export const ALL_STANDS = Object.keys(STANDS) as Stand[];
+
+/** Classes by which a script finds pictures to load later and a style hides them until then. */
+export const LAZY_CLASS =
+  /^(?:lazy|lazyload(?:ed|ing)?|b-lazy|lozad|js-lazy|unveil|entered|loading)$/iu;
+
+/** By its own proportions unless the page says otherwise, and seen: a lazy one waits unseen. */
+export function standCss(stands: readonly Stand[]): string {
+  return stands
+    .map(stand => {
+      const [, tag] = STAND_TAGS[stand];
+      return (
+        `:where(${tag}.${STANDS[stand]}){max-width:100%;height:auto}` +
+        `@layer ${LANDING_SIZE_LAYER}{.${STANDS[stand]}{opacity:1!important}}`
+      );
+    })
+    .join('');
+}
+
+/** `a:is(b,c),d` is two selectors. */
+function selectorsOf(list: string): string[] {
+  const found: string[] = [];
+  let depth = 0;
+  let at = 0;
+  for (const [index, char] of [...list.split('')].entries()) {
+    if (char === '(' || char === '[') depth += 1;
+    else if (char === ')' || char === ']') depth -= 1;
+    else if (char === ',' && depth === 0) {
+      found.push(list.slice(at, index));
+      at = index + 1;
+    }
+  }
+  return [...found, list.slice(at)].map(one => one.trim());
+}
+
+/** The selectors of every rule that name the tag, the same ones with `next` in place of it. */
+function rulesFor(css: string, tag: string, next: string): { at: number; more: string[] }[] {
+  const rules = new RegExp(`(?<=^|[{};]|\\*\\/)([^{}@;]*\\b${tag}\\b[^{}@;]*)\\{`, 'giu');
+  // Not one in brackets: `:not(iframe)` says what the rule is not about.
+  const one = `(^|[\\s>+~])${tag}(?![\\w-])(?:\\[[^\\]]*\\])*`;
+  return [...css.matchAll(rules)].flatMap(match => {
+    const more = selectorsOf(match[1]!.replace(/\/\*[\s\S]*?\*\//gu, ''))
+      .filter(selector => new RegExp(one, 'iu').test(selector))
+      .map(selector => selector.replace(new RegExp(one, 'giu'), `$1${next}`));
+    return more.length ? [{ at: match.index + match[1]!.length, more }] : [];
+  });
+}
+
 /** `.box iframe{…}` has to hold for the `<video>` that stands there now. */
 export function playerCss(css: string): TextEdit[] {
-  const edits: TextEdit[] = [];
-  for (const match of css.matchAll(/(?<=^|[{};]|\*\/)([^{}@;]*\biframe\b[^{}@;]*)\{/giu)) {
-    const own = match[1]!.replace(/\/\*[\s\S]*?\*\//gu, '').split(',');
-    const more = own
-      .filter(one => /(?:^|[\s>+~(])iframe\b/iu.test(one))
-      .map(one => one.trim().replace(/(^|[\s>+~(])iframe(?:\[[^\]]*\])*/giu, `$1video.${PLAYER}`));
-    const at = match.index + match[1]!.length;
-    if (more.length) edits.push({ start: at, end: at, text: `,${more.join(',')}` });
-  }
-  return edits;
+  return rulesFor(css, 'iframe', `video.${PLAYER}`).map(({ at, more }) => ({
+    start: at,
+    end: at,
+    text: `,${more.join(',')}`
+  }));
+}
+
+/**
+ * The same for the other kinds, in a rule of its own after the page's: a browser that does not know
+ * `:where` drops the whole rule, and must not drop the page's with it. It weighs as much as the one
+ * it repeats. `edits` are what else changes in this CSS: they hold in the repeated words as well.
+ */
+export function standRules(
+  css: string,
+  stands: readonly Stand[],
+  edits: readonly TextEdit[] = []
+): TextEdit[] {
+  return stands.flatMap(stand => {
+    const [from, to] = STAND_TAGS[stand];
+    return rulesFor(css, from, `${to}:where(.${STANDS[stand]})`).flatMap(({ at, more }) => {
+      const end = /^\{[^{}]*\}/u.exec(css.slice(at, at + 20_000))?.[0].length;
+      if (!end) return [];
+      const body = applyEdits(css, edits, { start: at, end: at + end });
+      return [{ start: at + end, end: at + end, text: more.join(',') + body }];
+    });
+  });
+}
+
+/** The classes of every rule that draws a picture of the landing's own. */
+export function paintedClasses(css: string): string[] {
+  return cssAddresses(css).flatMap(({ start, sheet }) => {
+    const open = sheet ? -1 : css.lastIndexOf('{', start);
+    if (open < 0) return [];
+    const before = css.slice(Math.max(0, open - 2_000), open);
+    const selector = before.slice(
+      Math.max(...['{', '}', ';'].map(one => before.lastIndexOf(one))) + 1
+    );
+    return [...selector.matchAll(/\.(-?[_a-z][\w-]*)/giu)].map(match => match[1]!);
+  });
 }

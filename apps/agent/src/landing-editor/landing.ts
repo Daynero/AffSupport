@@ -5,12 +5,20 @@ import {
   type LandingBlock,
   type LandingHiddenField,
   type LandingLink,
-  type LandingMedia
+  type LandingMedia,
+  type LandingSpot
 } from '@video-compressor/shared';
 import { resolveReference } from '../landing/references.js';
 import { walkFiles } from '../landing/scan.js';
-import { cssAddresses, readBackgrounds, type CssBackgrounds, type CssSource } from './css.js';
+import {
+  cssAddresses,
+  paintedClasses,
+  readBackgrounds,
+  type CssBackgrounds,
+  type CssSource
+} from './css.js';
 import { landingHosts } from './hosts.js';
+import { landingSpots } from './layout.js';
 import { parsePage, SCHEME, type ParseCounters, type ParsedPage } from './parse.js';
 import { decodeText } from './text.js';
 
@@ -88,6 +96,10 @@ export interface Landing {
   /** Other sites the landing shows something from, as sources for the preview's policy. */
   hosts: string[];
   hidden: LandingHiddenField[];
+  /** What a picture or a video can be put beside. */
+  spots: LandingSpot[];
+  /** Classes whose rules draw a picture. */
+  painted: ReadonlySet<string>;
 }
 
 /** Where a link leads, by the same rule the page has for an address typed into it. */
@@ -219,6 +231,8 @@ export async function readLanding(root: string): Promise<Landing> {
     partial: Boolean(counters.cut) || unread.length > 0,
     hosts,
     hidden: parsed.flatMap(page => page.hidden),
+    spots: parsed.flatMap(page => landingSpots(page.page, page.places)),
+    painted: new Set(styles.flatMap(({ css }) => paintedClasses(css))),
     links: parsed.flatMap(page =>
       page.links.map(({ id, page: name, via, href }) => ({
         id,
@@ -244,7 +258,8 @@ export async function readLanding(root: string): Promise<Landing> {
           kind,
           page: name,
           file,
-          sprite
+          sprite,
+          ...(page.places.inline.has(id) ? { inline: true as const } : {})
         }))
       ),
       ...[...backgrounds.values()].map(one => one.media)

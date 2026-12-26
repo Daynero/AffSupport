@@ -446,6 +446,8 @@ describe('what the landing gets from the agent itself', () => {
       url: '/api/health',
       headers: { 'x-session-token': agent.token }
     });
-    expect(health.json().capabilities).toContain('landing-editor-v1');
+    expect(health.json().capabilities).toEqual(
+      expect.arrayContaining(['landing-editor-v1', 'landing-layout-v1'])
+    );
   });
 });

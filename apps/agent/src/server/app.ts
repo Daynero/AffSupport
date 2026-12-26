@@ -647,7 +647,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
       capability =>
         (capability !== 'native-app-updates-v1' || deps.nativeUpdates?.available() === true) &&
         (capability !== 'directory-intake' || modules.some(module => module.id === 'files')) &&
-        (capability !== 'landing-editor-v1' ||
+        ((capability !== 'landing-editor-v1' && capability !== 'landing-layout-v1') ||
           modules.some(module => module.id === 'landing-editor')) &&
         (capability !== 'space-part-relay' ||
           modules.some(module => module.id === 'team-workspace')) &&

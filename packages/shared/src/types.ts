@@ -954,6 +954,8 @@ export const AGENT_CAPABILITIES = [
   'landing-preview',
   /** The landing editor (097): `/api/landing-editor/`. An older agent asks to update Soty. */
   'landing-editor-v1',
+  /** It lays pictures and videos out anew: places, added fields, a file of another kind. */
+  'landing-layout-v1',
   'local-file-paths',
   'native-file-picker',
   'directory-intake',
