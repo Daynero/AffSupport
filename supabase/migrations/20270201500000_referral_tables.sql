@@ -3,6 +3,8 @@
 -- privileges revoked); the only way in or out is a security-definer function of the next file.
 
 -- A person's own code. Eight signs from an alphabet without look-alikes (no I, L, O, 0, 1).
+set local lock_timeout = '950ms';
+
 create table public.referral_codes (
   user_id uuid primary key references auth.users(id) on delete cascade,
   code text not null,

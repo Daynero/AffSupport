@@ -15,6 +15,7 @@
 -- No column is jsonb on purpose: such a table would need the task cleanup fence.
 -- Additive. Rollback: ROLLBACK.md.
 begin;
+set local lock_timeout = '1800ms';
 
 create table private.support_settings (
   id boolean primary key default true check (id),

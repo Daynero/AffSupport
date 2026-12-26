@@ -11,7 +11,7 @@
 
 -- The trigger and the foreign keys wait for the writers of live tables, and those behind them wait
 -- too: better to fail and be run again than to hold uploads.
-set local lock_timeout = '2s';
+set local lock_timeout = '600ms';
 
 insert into private.ai_features (id) values ('clip_looks');
 

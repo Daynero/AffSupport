@@ -12,7 +12,7 @@
 --   upload that is being let in, and two people running the pool cannot give the same gigabyte twice.
 --   Whoever moves a share says what they saw it at; if it is another by now, nothing changes.
 
-set local lock_timeout = '2s';
+set local lock_timeout = '300ms';
 
 -- 1. What is written down ------------------------------------------------------------------------
 

@@ -48,6 +48,8 @@
 -- Only this feature's own functions are replaced; no neighbour is. Reverse steps in ROLLBACK.md.
 
 -- 1. A lapsed candidate ----------------------------------------------------------------------------
+set local lock_timeout = '950ms';
+
 alter table private.catalog_reinsert_candidates drop constraint catalog_reinsert_candidates_state_check;
 alter table private.catalog_reinsert_candidates add constraint catalog_reinsert_candidates_state_check
   check (state in ('open', 'accepted', 'applied', 'declined', 'superseded', 'lapsed'));

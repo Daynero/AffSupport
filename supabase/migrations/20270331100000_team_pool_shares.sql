@@ -23,7 +23,28 @@
 -- It holds only for the team's plan and only while paying is open. Every other space keeps its one
 -- limit and every answer it had.
 
-set local lock_timeout = '2s';
+set local lock_timeout = '250ms';
+
+-- Every table that is there already and that this file locks, all at once or none. The locks are not
+-- waited for: while one of the tables is busy nothing is held, so nobody stands in a line behind this
+-- file. What follows is work only. Still busy after all the attempts, it stops as a lock wait does and
+-- can be run again.
+do $locks$
+begin
+  for attempt in 1..200 loop
+    begin
+      lock table public.team_invitations, public.space_objects, public.space_storage_reservations,
+        private.catalog_video_r2_copies, private.launch_creative_images in access exclusive mode nowait;
+      lock table public.teams, public.team_members, public.space_uploads, public.space_object_refs,
+        public.team_product_catalogs in share row exclusive mode nowait;
+      return;
+    exception when lock_not_available then
+      perform pg_sleep(0.05);
+    end;
+  end loop;
+  raise lock_not_available using message = 'canceling statement due to lock timeout';
+end
+$locks$;
 
 -- 1. What is written down ------------------------------------------------------------------------
 

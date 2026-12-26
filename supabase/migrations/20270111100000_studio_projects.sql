@@ -20,6 +20,8 @@
 --
 -- Forward-only: adds one sequence, one table and five functions. Reverse step in ROLLBACK.md.
 
+set local lock_timeout = '950ms';
+
 create sequence private.studio_projects_seq as bigint;
 revoke all on sequence private.studio_projects_seq from public, anon, authenticated;
 

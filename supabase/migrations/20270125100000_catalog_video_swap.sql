@@ -49,7 +49,7 @@
 -- go). Applying it twice fails on `create table`. Reverse steps in ROLLBACK.md.
 
 -- 1. Swaps ---------------------------------------------------------------------------------------
-set local lock_timeout = '2s';
+set local lock_timeout = '950ms';
 
 create table private.catalog_video_swaps (
   id uuid primary key default gen_random_uuid(),

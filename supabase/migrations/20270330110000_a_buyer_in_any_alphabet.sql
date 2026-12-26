@@ -4,6 +4,8 @@
 -- the same name. A buyer now takes what an offer takes, with its spaces still written as `_`.
 -- Buyers that exist, and every link already made, stay as they are.
 
+set local lock_timeout = '1950ms';
+
 alter table public.team_launch_buyers drop constraint if exists team_launch_buyers_value_check;
 alter table public.team_launch_buyers add constraint team_launch_buyers_value_check
   check (char_length(value) between 1 and 80 and value !~ '[[:cntrl:]]');

@@ -28,7 +28,7 @@
 --
 -- Drive spaces see no change. Additive; reverse steps in ROLLBACK.md.
 
-set lock_timeout = '2s';
+set lock_timeout = '600ms';
 
 create index if not exists catalog_video_r2_uses_source_material_id_ix
   on private.catalog_video_r2_uses (source_material_id);

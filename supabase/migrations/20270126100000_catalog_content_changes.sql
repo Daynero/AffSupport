@@ -27,7 +27,7 @@
 -- No existing function is changed. No begin/commit of its own: a rollback rehearsal stays one
 -- (the cron job is created only where pg_cron exists — do not rehearse it with begin…rollback).
 
-set local lock_timeout = '2s';
+set local lock_timeout = '1850ms';
 
 create table private.catalog_content_changes (
   change_id uuid primary key,

@@ -12,6 +12,8 @@
 --   closed   the space is not opened
 --   expired  the cursor of the first page leads nowhere any more
 --   ok       `after`: the key to ask the next page with, null on the last one
+set local lock_timeout = '1950ms';
+
 create function private.space_folder_list(
   p_team uuid, p_after uuid, p_cursor bigint, p_limit integer default 1000
 ) returns jsonb

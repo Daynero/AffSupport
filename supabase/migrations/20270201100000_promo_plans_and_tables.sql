@@ -8,6 +8,8 @@
 -- ---------------------------------------------------------------------------------------------
 -- A. Plans.
 
+set local lock_timeout = '450ms';
+
 alter table public.tariff_plans
   add column if not exists storage_gb_per_seat integer,
   add column if not exists cells_per_seat integer,

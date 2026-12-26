@@ -19,6 +19,7 @@
 -- * 13 places for subjects that had no article.
 
 begin;
+set local lock_timeout = '300ms';
 
 insert into public.knowledge_places (place) values
   ('start'), ('install'), ('finder'), ('space-storage'), ('space-history'), ('tariff'),

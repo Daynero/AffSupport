@@ -13,6 +13,8 @@
 --
 -- Additive: one index, one function, one cron job. Reverse step in ROLLBACK.md.
 
+set local lock_timeout = '1950ms';
+
 create index ai_jobs_running on private.ai_jobs (updated_at) where state = 'running';
 
 create function private.refund_stale_ai_jobs(

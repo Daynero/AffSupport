@@ -22,6 +22,8 @@
 -- The five functions are otherwise as 20261231400000, 20261227200000 (two of them), 20261206120000 and
 -- 20270221103000 left them.
 
+set local lock_timeout = '1950ms';
+
 create function private.space_upload_is_catalog_copy(p_team uuid, p_ingress text, p_key text)
 returns boolean language plpgsql stable security definer set search_path = '' as $$
 begin

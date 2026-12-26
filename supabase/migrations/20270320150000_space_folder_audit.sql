@@ -18,6 +18,8 @@
 
 -- 1. Where the audit stands, and what it has found ---------------------------------------------
 
+set local lock_timeout = '1950ms';
+
 create table private.space_folder_audits (
   team_id uuid primary key,
   -- The last row of the portion before; null: the next pass begins from the first one.

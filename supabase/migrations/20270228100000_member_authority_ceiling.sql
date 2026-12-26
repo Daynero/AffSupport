@@ -19,6 +19,7 @@
 -- Signatures, grants and error codes are unchanged, but for ALREADY_MEMBER of accept_invitation;
 -- the bodies are the current ones with the checks added. Reverse steps are in ROLLBACK.md.
 begin;
+set local lock_timeout = '950ms';
 
 -- May this person act on somebody of that role at all.
 create or replace function private.member_role_within(p_team uuid, p_actor uuid, p_role text)

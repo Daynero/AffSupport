@@ -15,6 +15,8 @@
 --
 -- Redefines `private.catalog_reinsert_targets` of 20270125100000 (the first condition only) and
 -- the schedule of two jobs. Can be applied twice. Reverse steps in ROLLBACK.md.
+set local lock_timeout = '1950ms';
+
 create or replace function private.catalog_reinsert_targets(p_team uuid, p_video uuid)
 returns table(catalog_material_id uuid, lane text, blocker text)
 language plpgsql stable security definer set search_path = '' as $$

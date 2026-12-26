@@ -12,7 +12,7 @@
 -- Additive; nothing existing is changed. ROLLBACK.md names the reverse step.
 
 begin;
-set local lock_timeout = '2s';
+set local lock_timeout = '1950ms';
 
 create table private.launch_draft_snapshots (
   id uuid primary key default gen_random_uuid(),

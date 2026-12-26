@@ -14,7 +14,7 @@
 
 -- A catalog of an R2 space that cannot be published now but can be later: the space is closed or
 -- the catalog is in the trash. Its job is neither late nor lost.
-set local lock_timeout = '2s';
+set local lock_timeout = '1900ms';
 
 create or replace function private.space_catalog_publication_parked(p_catalog uuid)
 returns boolean

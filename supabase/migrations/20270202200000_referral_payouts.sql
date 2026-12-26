@@ -16,6 +16,8 @@
 -- ---------------------------------------------------------------------------------------------
 -- Settings: 30 days of hold, a minimum payout, a switch for the USDT way.
 
+set local lock_timeout = '950ms';
+
 alter table public.referral_settings
   add column min_payout_usd numeric(10, 2) not null default 20,
   add column payouts_enabled boolean not null default true,
