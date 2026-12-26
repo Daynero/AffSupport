@@ -9,7 +9,7 @@
 "some_stay" = "Каталоги та їхні відео лишаться";
 "rest_goes" = "Решта зникне з простору для всіх";
 "some_go" = "Вибране зникне з простору";
-"folder_goes" = "Тека зникне з простору";
+"folder_goes" = "Папка зникне з простору";
 "file_goes" = "Файл зникне з простору";
 "for_all" = "Для всіх, не лише на цьому Mac";
 "delete_rest" = "Видалити решту";
@@ -20,11 +20,11 @@
 "other.release" = "Don’t Keep on This Computer";
 "other.open" = "Open in Soty";
 "other.kept" = "Kept on this computer";
-"other.catalog" = "Catalogue";
-"other.held" = "In a catalogue";
+"other.catalog" = "Catalog";
+"other.held" = "In a catalog";
 "other.no_right" = "You may not delete here";
 "other.who_may" = "Only the owner or an administrator can";
-"other.some_stay" = "Catalogues and their videos will stay";
+"other.some_stay" = "Catalogs and their videos will stay";
 "other.rest_goes" = "The rest will be gone from the space for everyone";
 "other.some_go" = "The selection will be gone from the space";
 "other.folder_goes" = "The folder will be gone from the space";

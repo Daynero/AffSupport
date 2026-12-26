@@ -13,9 +13,9 @@ export const OFFLINE_IS_LONG_MS = 60 * 60 * 1000;
 /** What stands in the way of every file at once. */
 export type Stopped = 'offline' | 'down' | 'plan';
 export const STOPPED: Record<Stopped, FolderKey> = {
-  offline: 'teamSpaceFolderOffline',
-  down: 'teamSpaceFolderDown',
-  plan: 'teamSpaceFolderPlan'
+  offline: 'Offline',
+  down: 'Down',
+  plan: 'Plan'
 };
 
 export function stoppedBy(folder: SpaceFolder): Stopped | null {
@@ -45,17 +45,17 @@ export function stuckChangesIn(folder: SpaceFolder, now: number): number | null 
 export type Fix = 'space-storage' | 'show' | 'again';
 /** Why a file did not go up and the one thing that helps, by the server's own word. */
 const PROBLEMS = new Map<string, { reason: FolderKey; fix: Fix | null }>([
-  ['QUOTA', { reason: 'teamSpaceFolderNoRoom', fix: 'space-storage' }],
-  ['TOO_LARGE', { reason: 'teamSpaceFolderTooLarge', fix: 'show' }],
-  ['BAD_NAME', { reason: 'teamSpaceFolderBadName', fix: 'show' }],
-  ['TOO_DEEP', { reason: 'teamSpaceFolderTooDeep', fix: 'show' }],
-  ['PROGRAM', { reason: 'teamSpaceFolderProgram', fix: 'show' }],
-  ['GONE', { reason: 'teamSpaceFolderExpired', fix: 'show' }],
+  ['QUOTA', { reason: 'NoRoom', fix: 'space-storage' }],
+  ['TOO_LARGE', { reason: 'TooLarge', fix: 'show' }],
+  ['BAD_NAME', { reason: 'BadName', fix: 'show' }],
+  ['TOO_DEEP', { reason: 'TooDeep', fix: 'show' }],
+  ['PROGRAM', { reason: 'Program', fix: 'show' }],
+  ['GONE', { reason: 'Expired', fix: 'show' }],
   // It leaves by itself once the program has closed it.
-  ['STILL_OPEN', { reason: 'teamSpaceFolderStillOpen', fix: null }]
+  ['STILL_OPEN', { reason: 'StillOpen', fix: null }]
 ]);
 export const problemOf = (code: string) =>
-  PROBLEMS.get(code) ?? { reason: 'teamSpaceFolderRefused' as const, fix: 'again' as const };
+  PROBLEMS.get(code) ?? { reason: 'Refused' as const, fix: 'again' as const };
 
 /** What the window is about. `leave` is asked by the page itself, before anything is told. */
 export type View =

@@ -3560,6 +3560,40 @@ private func vanishTests() {
       try same(desk.tree(), ["/d", "/d/f0"])
     }
   }
+  test("what went to the space anew and is thrown away while the same is being read goes there once more") { _ in
+    for isErased in [false, true] {
+      let desk = try await refusedDesk()
+      let new = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id
+      // The answer never came.
+      desk.reads = {
+        desk.reads = {}
+        if isErased { desk.space.erase(new) } else { desk.space.change(new, ["state": "trashed"]) }
+        _ = try await desk.folder.refresh()
+      }
+      try same(
+        try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"), .trouble(.unreachable), "\(isErased)")
+      let own = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"))
+      try same(own.id == new, false, "\(isErased)")
+      try same(own.contentV, try desk.place.content("last").id)
+      try same(desk.space.state(own.id), "active")
+    }
+  }
+  test("the same bytes are not the answer when somebody else has written meanwhile") { _ in
+    let desk = try await refusedDesk()
+    let new = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"))
+    // Under its own number, and only saved once more.
+    desk.reads = {
+      desk.reads = {}
+      desk.space.change(new.id, ["contentV": "v8"])
+      _ = try await desk.folder.refresh()
+    }
+    let save = { try await desk.edit(new.id, file: desk.live["f0"], base: new.contentV, home: "d") }
+    try same(try await save(), .trouble(.unreachable))
+    let reply = try await save()
+    guard case .item(let theirs, fetch: true) = reply else { throw Broken(description: "\(reply)") }
+    try same([theirs.id, theirs.contentV], [new.id, "v8"])
+    try same(desk.tree(), ["/d", "/d/f0"])
+  }
   test("what is written into a file of somebody else while the same is being read is brought here") { _ in
     let place = try Place()
     let desk = try await refusedDesk(theirs: try place.content("last").id)

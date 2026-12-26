@@ -320,7 +320,7 @@ describe('who hears of the folder', () => {
     await settle();
     // What did not go up is still this person's, and it is on this Mac.
     expect(screen.getByText('1 файл не надіслано, він на цьому Mac')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: t('teamSpaceFolderAsideShow') }));
+    await userEvent.click(screen.getByRole('button', { name: t('AsideShow') }));
     expect(program().asked('show-aside')).toHaveLength(1);
     await nothingSaid();
     expect(address()).toBe('');
@@ -358,7 +358,7 @@ describe('who hears of the folder', () => {
       expect(screen.getByText('2 файли не надіслано, вони на цьому Mac')).toBeTruthy();
     });
 
-    it('goes once it is read, and comes back when the program did not take it', async () => {
+    it('goes once it is read, and stays when the program did not take it', async () => {
       program().gone = [gone()];
       program().refuses.set('close-gone', 'SPACE_FOLDER_FAILED');
       enter();
@@ -443,7 +443,7 @@ describe('«Відкрити як папку»', () => {
     await choose(t('teamSpaceFolderOpen'));
     const window_ = await screen.findByRole('dialog', { name: t('teamSpaceFolderTitle') });
     expect(address()).toBe('spaceFolder=1');
-    expect(await within(window_).findByText(t('teamSpaceFolderPressEnable'))).toBeTruthy();
+    expect(await within(window_).findByText(t('PressEnable'))).toBeTruthy();
     expect(server().mounts).toEqual([
       {
         team: TEAM.id,
@@ -466,10 +466,10 @@ describe('«Відкрити як папку»', () => {
       }
     ]);
     program().goes({ phase: 'listing', listed: 1200, total: 2400 });
-    expect(within(window_).getByText(t('teamSpaceFolderListing'))).toBeTruthy();
+    expect(within(window_).getByText(t('Listing'))).toBeTruthy();
     expect(within(window_).getByText(/^1\s200 з 2\s400$/u)).toBeTruthy();
     program().goes({ phase: 'on' });
-    expect(within(window_).getByText(t('teamSpaceFolderSent'))).toBeTruthy();
+    expect(within(window_).getByText(t('Sent'))).toBeTruthy();
     // The program opens the folder by itself: the page does not open it a second time.
     expect(program().commands).toEqual([]);
   });
@@ -513,11 +513,11 @@ describe('«Відкрити як папку»', () => {
     await settle();
     breaks();
     await choose(t('teamSpaceFolderOpen'));
-    const text = t(why === 'any' ? 'teamSpaceFolderFailed' : 'teamSpaceFolderFailedNoRoom');
+    const text = t(why === 'any' ? 'Failed' : 'FailedNoRoom');
     expect(await screen.findByText(text)).toBeTruthy();
     program().takes = 'enable';
     await press(t('teamSpaceFolderOpen'));
-    expect(await screen.findByText(t('teamSpaceFolderPressEnable'))).toBeTruthy();
+    expect(await screen.findByText(t('PressEnable'))).toBeTruthy();
     // The words stay in the line while it closes, and the line is closed.
     expect(screen.getByText(text).closest('[inert]')).toBeTruthy();
   });
@@ -529,7 +529,7 @@ describe('«Відкрити як папку»', () => {
     enter();
     await settle();
     await choose(t('teamSpaceFolderOpen'));
-    expect(await screen.findByText(t('teamSpaceFolderFailed'))).toBeTruthy();
+    expect(await screen.findByText(t('Failed'))).toBeTruthy();
     answer();
     await settle();
     // `inert` and not absence: the button keeps its place while the steps are shown.
@@ -542,7 +542,7 @@ describe('«Відкрити як папку»', () => {
     enter();
     await settle();
     await choose(t('teamSpaceFolderOpen'));
-    expect(await screen.findByText(t('teamSpaceFolderPressEnable'))).toBeTruthy();
+    expect(await screen.findByText(t('PressEnable'))).toBeTruthy();
     expect(program().prepared.map(({ fresh }) => fresh)).toEqual([undefined, true]);
     expect(server().mounts.map(({ tokenHash }) => tokenHash)).toEqual([
       'b'.repeat(64),
@@ -555,7 +555,7 @@ describe('«Відкрити як папку»', () => {
     enter();
     await settle();
     await choose(t('teamSpaceFolderOpen'));
-    expect(await screen.findByText(t('teamSpaceFolderFailed'))).toBeTruthy();
+    expect(await screen.findByText(t('Failed'))).toBeTruthy();
     expect(program().connected).toEqual([]);
     expect(localStorage.getItem(FOLDER_COMPUTER)).toBeNull();
   });
@@ -653,10 +653,10 @@ describe('the window of a folder that works', () => {
       const buttons = within(window_).getAllByRole('button', { name });
       return buttons.filter(button => !scrolls?.contains(button) && !button.closest('[inert]'));
     };
-    expect(under(t('teamSpaceFolderShow'))).toHaveLength(1);
-    await userEvent.click(under(t('teamSpaceFolderTurnOff'))[0]);
-    expect(under(t('teamSpaceFolderWait'))).toHaveLength(1);
-    expect(under(t('teamSpaceFolderKeepHere'))).toHaveLength(1);
+    expect(under(t('Show'))).toHaveLength(1);
+    await userEvent.click(under(t('TurnOff'))[0]);
+    expect(under(t('Wait'))).toHaveLength(1);
+    expect(under(t('KeepHere'))).toHaveLength(1);
   });
 
   it('gives each problem its reason and the one thing that helps', async () => {
@@ -670,16 +670,14 @@ describe('the window of a folder that works', () => {
       ]
     });
     expect(within(window_).getByText('Не надіслано 4 файли')).toBeTruthy();
-    const problems = within(
-      within(window_).getByRole('list', { name: t('teamSpaceFolderNotSentList') })
-    );
+    const problems = within(within(window_).getByRole('list', { name: t('NotSentList') }));
     const at = (index: number) => within(problems.getAllByRole('listitem')[index]);
-    expect(at(0).getByText(t('teamSpaceFolderNoRoom'))).toBeTruthy();
+    expect(at(0).getByText(t('NoRoom'))).toBeTruthy();
     await userEvent.click(at(0).getByRole('button', { name: t('spaceStorageTitle') }));
     expect(storage).toHaveBeenCalledTimes(1);
-    await userEvent.click(at(1).getByRole('button', { name: t('teamSpaceFolderShow') }));
+    await userEvent.click(at(1).getByRole('button', { name: t('Show') }));
     expect(at(2).queryByRole('button')).toBeNull();
-    await userEvent.click(at(3).getByRole('button', { name: t('teamSpaceFolderAgain') }));
+    await userEvent.click(at(3).getByRole('button', { name: t('Again') }));
     expect(program().commands).toEqual([
       { team: TEAM.id, person: PERSON, action: 'show', file: 'big' },
       { team: TEAM.id, person: PERSON, action: 'retry', file: 'odd' }
@@ -691,23 +689,23 @@ describe('the window of a folder that works', () => {
       { unsent: 1, files: [file('full', 'QUOTA')] },
       { ...TEAM, role: 'editor' }
     );
-    expect(within(window_).getByText(t('teamSpaceFolderWhoFrees'))).toBeTruthy();
+    expect(within(window_).getByText(t('WhoFrees'))).toBeTruthy();
     expect(within(window_).queryByRole('button', { name: t('spaceStorageTitle') })).toBeNull();
   });
 
   it('sets the limit and frees room', async () => {
     const window_ = await open();
-    await press(t('teamSpaceFolderLimitIs', { limit: t('teamSpaceFolderLimitAuto') }));
+    await press(t('LimitIs', { limit: t('LimitAuto') }));
     await userEvent.click(
       await screen.findByRole('menuitemradio', {
-        name: t('teamSpaceFolderGigabytes', { size: '50' })
+        name: t('Gigabytes', { size: '50' })
       })
     );
     expect(program().asked('limit')).toEqual([
       { team: TEAM.id, person: PERSON, action: 'limit', limit: '50' }
     ]);
     expect(await within(window_).findByRole('button', { name: 'Межа: 50 ГБ' })).toBeTruthy();
-    await press(t('teamSpaceFolderFreeUp'));
+    await press(t('FreeUp'));
     expect(program().asked('free-up')).toHaveLength(1);
   });
 
@@ -731,7 +729,7 @@ describe('the window of a folder that works', () => {
     const window_ = await open();
     program().refuses.set('keep-whole', 'SPACE_FOLDER_FAILED');
     await userEvent.click(within(window_).getByRole('switch'));
-    expect(await screen.findByText(t('teamSpaceFolderActFailed'))).toBeTruthy();
+    expect(await screen.findByText(t('ActFailed'))).toBeTruthy();
     expect((within(window_).getByRole('switch') as HTMLInputElement).checked).toBe(false);
   });
 });
@@ -745,7 +743,7 @@ describe('turning the folder off', () => {
 
   it('is one press when everything has been sent', async () => {
     const window_ = await open();
-    await press(t('teamSpaceFolderTurnOff'));
+    await press(t('TurnOff'));
     expect(program().asked('turn-off')).toEqual([
       { team: TEAM.id, person: PERSON, action: 'turn-off', when: 'sent' }
     ]);
@@ -766,7 +764,7 @@ describe('turning the folder off', () => {
 
   it('asks about files that have not gone up, and «Назад» changes nothing', async () => {
     const window_ = await open({ unsent: 2, files: [file('a', null, 0.4), file('b')] });
-    await press(t('teamSpaceFolderTurnOff'));
+    await press(t('TurnOff'));
     expect(within(window_).getByText('Ще не надіслано 2 файли')).toBeTruthy();
     await press(t('previous'));
     expect(within(window_).getByText('Надсилається 2 файли')).toBeTruthy();
@@ -775,22 +773,20 @@ describe('turning the folder off', () => {
 
   it('waits for them, and can be called back while it waits', async () => {
     const window_ = await open({ unsent: 2, files: [file('a', null, 0.4), file('b')] });
-    await press(t('teamSpaceFolderTurnOff'));
-    await press(t('teamSpaceFolderWait'));
+    await press(t('TurnOff'));
+    await press(t('Wait'));
     expect(program().asked('turn-off')).toEqual([
       { team: TEAM.id, person: PERSON, action: 'turn-off', when: 'sent' }
     ]);
     await press(t('previous'));
     expect(program().asked('stay')).toHaveLength(1);
-    expect(
-      await within(window_).findByRole('button', { name: t('teamSpaceFolderTurnOff') })
-    ).toBeTruthy();
+    expect(await within(window_).findByRole('button', { name: t('TurnOff') })).toBeTruthy();
   });
 
   it('leaves them on this Mac and says where they are', async () => {
     await open({ unsent: 2, files: [file('a', 'QUOTA'), file('b')] });
-    await press(t('teamSpaceFolderTurnOff'));
-    await press(t('teamSpaceFolderKeepHere'));
+    await press(t('TurnOff'));
+    await press(t('KeepHere'));
     expect(program().asked('turn-off')).toEqual([
       { team: TEAM.id, person: PERSON, action: 'turn-off', when: 'aside' }
     ]);
@@ -799,11 +795,9 @@ describe('turning the folder off', () => {
 
   it('does not offer to wait for what will not go', async () => {
     const window_ = await open({ connection: 'offline', unsent: 2, files: [file('a'), file('b')] });
-    await press(t('teamSpaceFolderTurnOff'));
-    expect(within(window_).queryByRole('button', { name: t('teamSpaceFolderWait') })).toBeNull();
-    expect(
-      within(window_).getByRole('button', { name: t('teamSpaceFolderKeepHere') })
-    ).toBeTruthy();
+    await press(t('TurnOff'));
+    expect(within(window_).queryByRole('button', { name: t('Wait') })).toBeNull();
+    expect(within(window_).getByRole('button', { name: t('KeepHere') })).toBeTruthy();
   });
 });
 
@@ -838,8 +832,8 @@ describe('files that have left the folder', () => {
   });
 
   it.each([
-    ['delete', 'teamSpaceFolderDelete'],
-    ['put-back', 'teamSpaceFolderPutBack']
+    ['delete', 'Delete'],
+    ['put-back', 'PutBack']
   ] as const)('answers %s with the number that was on the screen', async (answer, button) => {
     await open();
     await press(t(button));
@@ -851,10 +845,10 @@ describe('files that have left the folder', () => {
   it('asks again with the new number when more has gone meanwhile', async () => {
     const window_ = await open();
     program().acts = false;
-    await press(t('teamSpaceFolderDelete'));
+    await press(t('Delete'));
     program().goes({ questions: [{ ...question, files: 200 }] });
     expect(within(window_).getByText(/зникло 200 файлів/u)).toBeTruthy();
-    await press(t('teamSpaceFolderPutBack'));
+    await press(t('PutBack'));
     expect(program().asked('answer').at(-1)).toMatchObject({ answer: 'put-back', shown: 200 });
   });
 });
@@ -881,7 +875,7 @@ describe('what has happened in the folder', () => {
     expect(
       within(window_).getByText('Каталог „Сукні“ лишився на старому відео. Нове поруч:')
     ).toBeTruthy();
-    await press(t('teamSpaceFolderSwap'));
+    await press(t('Swap'));
     await userEvent.click(await screen.findByRole('button', { name: `Сукні ${ITEM} ${NEW_ITEM}` }));
     expect(program().asked('dismiss')).toEqual([
       { team: TEAM.id, person: PERSON, action: 'dismiss', kind: 'replaced', number: 4 }
@@ -889,7 +883,7 @@ describe('what has happened in the folder', () => {
   });
 
   const eventButton = (name: string) =>
-    within(screen.getByRole('list', { name: t('teamSpaceFolderEvents') })).getByRole('button', {
+    within(screen.getByRole('list', { name: t('Events') })).getByRole('button', {
       name
     });
 
@@ -900,12 +894,12 @@ describe('what has happened in the folder', () => {
       entries: [entry({ names: ['Сукні'], newItem: NEW_ITEM, newName: 'new.mp4' })]
     });
     expect(within(window_).getByText('new.mp4')).toBeTruthy();
-    expect(eventButton(t('teamSpaceFolderSwap'))).toBeTruthy();
-    await userEvent.click(eventButton(t('teamSpaceFolderShow')));
+    expect(eventButton(t('Swap'))).toBeTruthy();
+    await userEvent.click(eventButton(t('Show')));
     expect(program().commands).toEqual([
       { team: TEAM.id, person: PERSON, action: 'show', item: NEW_ITEM }
     ]);
-    expect(eventButton(t('teamSpaceFolderSwap'))).toBeTruthy();
+    expect(eventButton(t('Swap'))).toBeTruthy();
   });
 
   it.each([{ reason: 'changed' }, { reason: 'kept' }, { reason: 'noRight' }] as const)(
@@ -913,10 +907,10 @@ describe('what has happened in the folder', () => {
     async ({ reason }) => {
       await open({ kind: 'returned', number: 1, entries: [entry({ reason })] });
       program().refuses.set('show', 'SPACE_FOLDER_NOT_FOUND');
-      await userEvent.click(eventButton(t('teamSpaceFolderShow')));
-      expect(await screen.findByText(t('teamSpaceFolderFileGone'))).toBeTruthy();
-      expect(screen.queryByText(t('teamSpaceFolderActFailed'))).toBeNull();
-      await userEvent.click(eventButton(t('teamSpaceFolderShow')));
+      await userEvent.click(eventButton(t('Show')));
+      expect(await screen.findByText(t('FileGone'))).toBeTruthy();
+      expect(screen.queryByText(t('ActFailed'))).toBeNull();
+      await userEvent.click(eventButton(t('Show')));
       expect(program().asked('show')).toEqual([
         { team: TEAM.id, person: PERSON, action: 'show', item: ITEM },
         { team: TEAM.id, person: PERSON, action: 'show', item: ITEM }
@@ -927,7 +921,7 @@ describe('what has happened in the folder', () => {
   it('leads to the catalogue that needs the video', async () => {
     catalogs({ catalogId: CATALOG, name: 'Сукні', videoId: ITEM, videoName: 'old.mp4' });
     await open({ kind: 'returned', number: 1, entries: [entry({ names: ['Сукні'] })] });
-    await press(t('teamSpaceFolderOpenIt'));
+    await press(t('OpenIt'));
     await waitFor(() =>
       expect(went).toHaveBeenCalledWith(expect.stringContaining(`catalog=${CATALOG}`))
     );
@@ -946,7 +940,7 @@ describe('what has happened in the folder', () => {
       ]
     });
     expect(within(window_).getByText('2 файли у кошику були в роботі')).toBeTruthy();
-    await press(t('teamSpaceFolderPutBack'), screen.getByRole('list', { name: 'Події' }));
+    await press(t('PutBack'), screen.getByRole('list', { name: 'Події' }));
     expect(restore).toHaveBeenCalledWith({
       teamId: TEAM.id,
       action: 'restore',
@@ -964,11 +958,11 @@ describe('what has happened in the folder', () => {
         entry({ item: NEW_ITEM, name: 'b.mp4', reason: 'changed' })
       ]
     });
-    const noRight = t('teamSpaceFolderNoRight');
-    const changed = t('teamSpaceFolderChanged');
+    const noRight = t('NoRight');
+    const changed = t('Changed');
     const close = (text: string) =>
       within(within(window_).getByText(text).closest('li')!).getByRole('button', {
-        name: t('teamSpaceFolderDismiss')
+        name: t('Dismiss')
       });
     await userEvent.click(close(noRight));
     expect(program().asked('dismiss')).toEqual([
@@ -977,7 +971,7 @@ describe('what has happened in the folder', () => {
     await waitFor(() => expect(within(window_).queryByText(noRight)).toBeNull());
     program().refuses.set('dismiss', 'SPACE_FOLDER_FAILED');
     await userEvent.click(close(changed));
-    expect(await screen.findByText(t('teamSpaceFolderActFailed'))).toBeTruthy();
+    expect(await screen.findByText(t('ActFailed'))).toBeTruthy();
     expect(within(window_).getByText(changed)).toBeTruthy();
   });
 });
@@ -992,7 +986,7 @@ describe('diagnostics', () => {
     enter();
     await settle();
     await choose(t('teamSpaceFolderOpen'));
-    await screen.findByText(t('teamSpaceFolderPressEnable'));
+    await screen.findByText(t('PressEnable'));
     program().goes({ phase: 'listing', total: 10 });
     program().goes({ phase: 'listing', listed: 5, total: 10 });
     program().goes({ phase: 'on' });
@@ -1017,7 +1011,7 @@ describe('diagnostics', () => {
     enter();
     await settle();
     await choose(t('teamSpaceFolderOpen'));
-    await screen.findByText(t('teamSpaceFolderFailedNoRoom'));
+    await screen.findByText(t('FailedNoRoom'));
     expect(events('operation_failed')).toMatchObject([
       {
         error_code: 'ADD_NO_ROOM',

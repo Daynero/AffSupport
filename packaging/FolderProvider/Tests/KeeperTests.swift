@@ -258,6 +258,8 @@ private func leavingTests() {
   test("the extension hears of the language that was chosen, and of each change once") { place in
     let home = Home(place)
     let group = place.file("group")
+    // macOS makes the place that the two share, whether there is a folder or not.
+    try FileManager.default.createDirectory(at: group, withIntermediateDirectories: true)
     await home.settle()
     try check(Speech(group: group) == nil, "nobody has asked for a folder")
     // Written before the system asks the extension anything.
@@ -294,19 +296,30 @@ private func leavingTests() {
     try Data(#"{"version":2,"language":"en","system":"uk","number":4}"#.utf8)
       .write(to: group.appendingPathComponent("language.json"))
     try check(Speech(group: group) == nil, "a file of a newer Soty")
+    // Whatever stands there, the number grows.
+    home.open(.uk)
+    try await hears(5, "uk")
+  }
+  test("the tables of the extension are read in the first language of the person that they have") { _ in
+    try same(
+      [["uk-UA", "en"], ["ru-RU", "uk-UA", "en"], ["ru-RU", "en-GB", "uk"], ["pl-PL"], []].map(Speech.tables),
+      [.uk, .uk, .en, .en, .en])
   }
   test("what the extension could not be told of the language is told later") { place in
     let home = Home(place)
     try await home.turnOn()
     let file = place.file("group/language.json")
-    try FileManager.default.removeItem(at: file)
-    try FileManager.default.createDirectory(at: file.appendingPathComponent("in the way"), withIntermediateDirectories: true)
+    let locked = { try FileManager.default.setAttributes([.posixPermissions: $0], ofItemAtPath: file.path) }
+    // It is there and cannot be read: what it says is not known, and it is not written over.
+    try locked(0)
     await home.keeper.speak(.en)
     await home.settle()
-    try check(Speech(group: place.file("group")) == nil)
-    try FileManager.default.removeItem(at: file)
+    try locked(0o600)
+    try same(Speech(group: place.file("group"))?.number, 1)
     await home.settle()
-    try same(Speech(group: place.file("group"))?.language, "en")
+    let speech = Speech(group: place.file("group"))
+    try same(speech?.language, "en")
+    try same(speech?.number, 2)
   }
   test("another language that is chosen while a folder leaves changes the notice and not the names on the disk") { place in
     for isBegun in [true, false] {
@@ -335,7 +348,7 @@ private func leavingTests() {
         ["new.txt", words.thrown, words.noteName])
       let note = try String(contentsOf: left[0].appendingPathComponent(words.noteName), encoding: .utf8)
       try check(note.contains(isBegun ? "вийшли із Soty" : "signed out of Soty"), note)
-      try check(note.contains(isBegun ? "У теці „З кошика“" : "“From the trash” has"), note)
+      try check(note.contains(isBegun ? "У папці „З кошика“" : "“From the trash” has"), note)
       try same(FolderAside.count(in: left[0]), 2, "the note is not one of the files")
       try same(home.mac.notices.last?.body, FolderWords(.en).notSent(2, thrown: 1))
     }
@@ -548,7 +561,11 @@ private func leavingTests() {
         try kept(home)
         try home.block(true)
       }),
-      ("the space went back to a copy", words.otherPerson(nil), { home in home.space.epoch = otherEpoch })
+      ("the space went back to a copy", words.otherPerson(nil), { home in home.space.epoch = otherEpoch }),
+      ("taken away in the settings of the Mac", words.otherPerson(nil), { home in
+        try home.put("new.txt", "new")
+        home.mac.lose(domain)
+      })
     ]
     for way in ways {
       let home = Home(try Place())

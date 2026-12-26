@@ -113,7 +113,6 @@ enum Phrase: Equatable {
   case folderShow
   case folderBringBack
   case folderFiles(Int)
-  case folderOneNotSentHere
   case folderNotSentHere(Int)
   case folderNotSent(Int)
   case folderPutAside(Int)
@@ -181,10 +180,21 @@ enum Phrase: Equatable {
         }
       case .catalogs(let count):
         switch Self.form(count) {
-        case .single: return ("catalogue", "каталог")
-        case .one: return ("catalogues", "каталог")
-        case .few: return ("catalogues", "каталоги")
-        case .many: return ("catalogues", "каталогів")
+        case .single: return ("catalog", "каталог")
+        case .one: return ("catalogs", "каталог")
+        case .few: return ("catalogs", "каталоги")
+        case .many: return ("catalogs", "каталогів")
+        }
+      }
+    }
+    /// What stands for the files in the same sentence.
+    var they: (en: String, uk: String) {
+      switch self {
+      case .files(let count), .catalogs(let count):
+        switch Self.form(count) {
+        case .single: return ("it is", "він")
+        case .one: return ("they are", "він")
+        case .few, .many: return ("they are", "вони")
         }
       }
     }
@@ -397,7 +407,7 @@ enum Phrase: Equatable {
     case .folderThrown: return ("From the trash", "З кошика")
     case .folderNoteName: return ("Why these files are here.txt", "Чому ці файли тут.txt")
     case .folderTurnedOff:
-      return ("The folder of the space was turned off.", "Теку простору вимкнули.")
+      return ("The folder of the space was turned off.", "Папку простору вимкнули.")
     case .folderSignedOut:
       return (
         "Somebody signed out of Soty on this computer.", "На цьому комп'ютері вийшли із Soty."
@@ -416,7 +426,7 @@ enum Phrase: Equatable {
     case .folderDeleted(let folder):
       return (
         "“\(folder)” has what you deleted. Soty may not have these files any more.",
-        "У теці „\(folder)“ те, що ви видалили. У Soty цих файлів уже може не бути."
+        "У папці „\(folder)“ те, що ви видалили. У Soty цих файлів уже може не бути."
       )
     case .folderTrashUnread:
       return (
@@ -431,7 +441,7 @@ enum Phrase: Equatable {
     case .folderAllPutAsideByMac:
       return (
         "Soty may not have even what was sent before. The folder was off on this Mac, and macOS put the files aside.",
-        "У Soty може не бути й того, що вже надіслалося. Теку вимкнули в налаштуваннях Mac, і файли відклала macOS."
+        "У Soty може не бути й того, що вже надіслалося. Папку вимкнули в налаштуваннях Mac, і файли відклала macOS."
       )
     case .folderNoteSpace(let space): return ("Space: \(space)", "Простір: \(space)")
     case .folderNeverDeleted: return ("Soty never deletes them.", "Soty їх ніколи не видаляє.")
@@ -449,13 +459,12 @@ enum Phrase: Equatable {
     case .folderFiles(let count):
       let files = Counted.files(count).both
       return ("\(count) \(files.en)", "\(count) \(files.uk)")
-    case .folderOneNotSentHere:
-      return ("1 file not sent, it is on this Mac", "1 файл не надіслано, він на цьому Mac")
     case .folderNotSentHere(let count):
       let files = Counted.files(count).both
+      let they = Counted.files(count).they
       return (
-        "\(count) \(files.en) not sent, they are on this Mac",
-        "\(count) \(files.uk) не надіслано, вони на цьому Mac"
+        "\(count) \(files.en) not sent, \(they.en) on this Mac",
+        "\(count) \(files.uk) не надіслано, \(they.uk) на цьому Mac"
       )
     case .folderNotSent(let count):
       let files = Counted.files(count).both
@@ -503,23 +512,23 @@ enum Phrase: Equatable {
       )
     case .folderQuestionMore:
       return (
-        "Delete them from the space for everybody? Answer in Soty",
+        "Delete them from the space for everyone? Answer in Soty",
         "Видалити їх із простору для всіх? Відповідь чекає у Soty"
       )
     case .folderInTrashUntil(let day):
       return ("In the trash of Soty until \(day)", "Лежать у кошику Soty до \(day)")
     case .folderCatalogsStay:
       return (
-        "The catalogues stay on the old videos. The new ones lie beside them",
+        "The catalogs stay on the old videos. The new ones lie beside them",
         "Каталоги лишились на старих відео. Нові лежать поруч"
       )
     case .folderCatalogStaysOn(let name):
       return (
-        "Catalogue \(name) stays on the old video", "Каталог \(name) лишився на старому відео"
+        "Catalog \(name) stays on the old video", "Каталог \(name) лишився на старому відео"
       )
     case .folderCatalogsStayOn(let names):
       return (
-        "Catalogues \(names) stay on the old video", "Каталоги \(names) лишились на старому відео"
+        "Catalogs \(names) stay on the old video", "Каталоги \(names) лишились на старому відео"
       )
     case .folderNewBeside(let name):
       return ("The new one is beside it: “\(name)”", "Нове поруч: „\(name)“")
@@ -552,28 +561,28 @@ enum Phrase: Equatable {
 
     case .folderCatalogNeeds(let name):
       return (
-        "Catalogue \(name) needs this video. Catalogues are deleted in Soty",
+        "Catalog \(name) needs this video. Catalogs are deleted in Soty",
         "Відео потрібне каталогу \(name). Каталог видаляють у Soty"
       )
     case .folderCatalogsNeed(let names):
       return (
-        "Catalogues \(names) need this video. Catalogues are deleted in Soty",
+        "Catalogs \(names) need this video. Catalogs are deleted in Soty",
         "Відео потрібне каталогам \(names). Каталоги видаляють у Soty"
       )
     case .folderCatalogStays:
       return (
-        "The catalogue stays. It is deleted in Soty", "Каталог лишиться. Видаляють його в Soty"
+        "The catalog stays. It is deleted in Soty", "Каталог лишиться. Видаляють його в Soty"
       )
     case .folderHasCatalog(let name):
       return (
-        "The folder has catalogue \(name). It stays with its video",
-        "У теці каталог \(name). Він і його відео лишаться"
+        "The folder has catalog \(name). It stays with its video",
+        "У папці каталог \(name). Він і його відео лишаться"
       )
     case .folderHasCatalogs(let count, let names):
       let catalogs = Counted.catalogs(count).both
       return (
         "The folder has \(count) \(catalogs.en): \(names). They stay with their videos",
-        "У теці \(count) \(catalogs.uk): \(names). Вони та їхні відео лишаться"
+        "У папці \(count) \(catalogs.uk): \(names). Вони та їхні відео лишаться"
       )
     case .folderAndMore(let names, let rest):
       return ("\(names) and \(rest) more", "\(names) і ще \(rest)")

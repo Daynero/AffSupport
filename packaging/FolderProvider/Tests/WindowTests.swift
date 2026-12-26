@@ -112,7 +112,7 @@ func windowTests() {
   }
 
   test("of a folder with catalogues the rest goes") { _ in
-    let title = "У теці 10 каталогів: „А“, „Б“ і ще 8"
+    let title = "У папці 10 каталогів: „А“, „Б“ і ще 8"
     let more = "Вони та їхні відео лишаться"
     let some = try folder(10, "А", "Б")
     try same(try window("Trash", some), Window(title: title, more: more, go: "delete_rest"))
@@ -205,7 +205,7 @@ func windowTests() {
     try same(
       try window("Trash", try folder(10, "А", "Б"), told: other),
       Window(
-        title: "The folder has 10 catalogues: “А”, “Б” and 8 more", more: "They stay with their videos",
+        title: "The folder has 10 catalogs: “А”, “Б” and 8 more", more: "They stay with their videos",
         go: "other.delete_rest"))
     try same(try menu(try face(), told: other), ["other.keep", "other.release", "other.open"])
     try same(try menu(try face(keep: true), told: other), ["other.release", "other.open"])

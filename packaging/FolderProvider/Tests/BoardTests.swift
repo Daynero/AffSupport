@@ -126,12 +126,12 @@ private func appTests() {
     try same(ukrainian.held(by: ["А", "Б", "В"]), "Відео потрібне каталогам „А“, „Б“ і ще 1. Каталоги видаляють у Soty")
     try same(ukrainian.catalog, "Каталог лишиться. Видаляють його в Soty")
     try same(
-      ukrainian.folder(10, first: ["А", "Б"]), "У теці 10 каталогів: „А“, „Б“ і ще 8. Вони та їхні відео лишаться")
-    try same(ukrainian.folder(1, first: ["А"]), "У теці каталог „А“. Він і його відео лишаться")
-    try same(ukrainian.folder(2, first: ["А", "Б"]), "У теці 2 каталоги: „А“, „Б“. Вони та їхні відео лишаться")
-    try same(english.held(by: ["A"]), "Catalogue “A” needs this video. Catalogues are deleted in Soty")
+      ukrainian.folder(10, first: ["А", "Б"]), "У папці 10 каталогів: „А“, „Б“ і ще 8. Вони та їхні відео лишаться")
+    try same(ukrainian.folder(1, first: ["А"]), "У папці каталог „А“. Він і його відео лишаться")
+    try same(ukrainian.folder(2, first: ["А", "Б"]), "У папці 2 каталоги: „А“, „Б“. Вони та їхні відео лишаться")
+    try same(english.held(by: ["A"]), "Catalog “A” needs this video. Catalogs are deleted in Soty")
     try same(
-      english.folder(10, first: ["A", "B"]), "The folder has 10 catalogues: “A”, “B” and 8 more. They stay with their videos")
+      english.folder(10, first: ["A", "B"]), "The folder has 10 catalogs: “A”, “B” and 8 more. They stay with their videos")
     let counted = [0, 1, 2, 4, 5, 11, 12, 14, 21, 22, 111, 112].map { Phrase.Counted.files($0).both }
     let (one, few, many) = ("файл", "файли", "файлів")
     try same(counted.map(\.uk), [many, one, few, few, many, many, many, many, one, few, many, many])

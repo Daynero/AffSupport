@@ -122,16 +122,23 @@ describe('the folder of a space', () => {
 
   it('says the same on the site and in the app', () => {
     for (const language of ['en', 'uk'] as const) {
-      expect(native('folderHasLeft')[language]).toBe(site(language, 'teamSpaceFolderOther'));
-      expect(`${native('folderAllSafe')[language]}.`).toBe(
-        site(language, 'teamSpaceFolderOtherSafe')
-      );
-      expect(native('folderOneNotSentHere')[language]).toBe(
-        site(language, 'teamSpaceFolderAsideOne', language === 'en' ? '1 file' : '1 файл')
-      );
-      expect(native('folderNotSentHere')[language]).toBe(
-        site(language, 'teamSpaceFolderAsideMany', String.raw`\(count) \(files.${language})`)
-      );
+      expect(native('folderHasLeft')[language]).toBe(site(language, 'Other'));
+      expect(`${native('folderAllSafe')[language]}.`).toBe(site(language, 'OtherSafe'));
+      const files = String.raw`\(count) \(files.${language})`;
+      const [it, they] = language === 'en' ? ['it is', 'they are'] : ['він', 'вони'];
+      const notSent = (who: string) =>
+        native('folderNotSentHere')[language]?.replace(String.raw`\(they.${language})`, who);
+      expect(notSent(it)).toBe(site(language, 'AsideOne', files));
+      expect(notSent(they)).toBe(site(language, 'AsideMany', files));
+    }
+  });
+
+  it('calls a thing by one name, as the site does', () => {
+    const tables = ['en', 'uk'].map(language =>
+      read(`packaging/FolderProvider/Extension/${language}.lproj/Localizable.strings`)
+    );
+    for (const text of [source, ...tables]) {
+      expect(text).not.toMatch(/catalogue|everybody|(?:^|[^\p{L}])те(?:к[аиу]|ці)(?!\p{L})/iu);
     }
   });
 

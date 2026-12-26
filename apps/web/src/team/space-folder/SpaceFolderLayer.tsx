@@ -1,6 +1,6 @@
 import { SPACE_MUTATION_BATCH } from '@video-compressor/shared';
 import { X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { spaceStorageApi } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -149,26 +149,14 @@ function Folder({
   const aside = heard?.board.aside.find(mine)?.files ?? 0;
 
   /* Somebody else signed in, and the folder left: the person did nothing for it. */
-  const gone = heard?.board.gone.find(mine) ?? null;
-  const [read, setRead] = useState(false);
-  useEffect(() => {
-    if (!gone) setRead(false);
-  }, [gone]);
-  const closeGone = async () => {
-    setRead(true);
-    if (await send({ action: 'close-gone' })) setRead(false);
-  };
+  const gone = heard?.board.gone.find(mine);
 
   return (
     <>
       <Row
         color="info"
         said={
-          gone && !read && view.view === 'off'
-            ? [t('teamSpaceFolderOther'), gone.safe && t('teamSpaceFolderOtherSafe')]
-                .filter(Boolean)
-                .join(' ')
-            : null
+          gone && view.view === 'off' ? t('Other') + (gone.safe ? ` ${t('OtherSafe')}` : '') : null
         }
         action={
           <>
@@ -177,7 +165,11 @@ function Folder({
                 {t('teamSpaceFolderOpen')}
               </Button>
             )}
-            <IconButton label={t('teamClose')} size="sm" onClick={() => void closeGone()}>
+            <IconButton
+              label={t('teamClose')}
+              size="sm"
+              onClick={() => void send({ action: 'close-gone' })}
+            >
               <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden />
             </IconButton>
           </>
@@ -187,7 +179,7 @@ function Folder({
         color="warning"
         said={
           aside
-            ? t(one(aside) ? 'teamSpaceFolderAsideOne' : 'teamSpaceFolderAsideMany', {
+            ? t(one(aside) ? 'AsideOne' : 'AsideMany', {
                 files: files(aside)
               })
             : null
@@ -199,7 +191,7 @@ function Folder({
             color="neutral"
             onClick={() => void send({ action: 'show-aside' })}
           >
-            {t('teamSpaceFolderAsideShow')}
+            {t('AsideShow')}
           </Button>
         }
       />

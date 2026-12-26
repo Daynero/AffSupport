@@ -617,12 +617,19 @@ final class SpaceFolder {
     _ row: SpaceItem, _ file: URL, savedAt: Date, in parent: String, _ progress: @escaping (Int64) -> Void
   ) async throws -> Reply {
     let base = try outbox.base(of: row.id)
+    func known() throws -> (content: String?, isLive: Bool) {
+      (try mirror.item(row.id)?.contentV, try mirror.isLive(row.id))
+    }
+    let before = try known()
     let content = try await finished(file, of: row.id)
     // What somebody else has written came here while this was being read, and this was not made from that. The system
     // asks again by itself, for nothing would ring for this file.
     guard try outbox.base(of: row.id) == base else { throw ContentId.Failure.fileChanged }
     // The answer to this very content was lost, or a program has saved the same bytes.
     if row.state == .active, row.contentV == content.id {
+      // Somebody may have written into it or thrown it away while this was being read, and the system has heard that
+      // before this answer.
+      guard try known() == before else { throw ContentId.Failure.fileChanged }
       try outbox.setBase(of: row.id, to: content.id)
       return .item(row, fetch: false)
     }

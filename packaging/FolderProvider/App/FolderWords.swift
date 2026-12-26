@@ -63,7 +63,7 @@ struct FolderWords {
   /// `thrown`: so many of them come from the trash of the folder.
   func notSent(_ count: Int, thrown: Int = 0) -> String {
     if thrown > 0 { return say(thrown < count ? .folderPutAside(count) : .folderPutAsideFromTrash(count)) }
-    return say(count == 1 ? .folderOneNotSentHere : .folderNotSentHere(count))
+    return say(.folderNotSentHere(count))
   }
   /// While the folder works. Which ones and why stands in its window.
   func unsent(_ count: Int) -> String { say(.folderNotSent(count)) }

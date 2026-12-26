@@ -11,7 +11,7 @@ actor FolderKeeper {
     var home = FileManager.default.homeDirectoryForCurrentUser
     var form = Face.form
     var language = InterfaceLanguage.ofSystem()
-    var system = InterfaceLanguage.ofSystem()
+    var system = Speech.tables()
   }
 
   /// A new extension is not known to the system at once.
@@ -692,6 +692,9 @@ actor FolderKeeper {
     // One that never came to the Finder does not leave it.
     let isTaken = leaving.why == .otherPerson && record.isAdded
     var isTold = false
+    // The person may have taken it away in the settings of the Mac before, or this was cut off after the system let go
+    // of it. What the system has kept then, nobody here has seen.
+    var isSeen = false
     let names = FolderWords(of: leaving.aside)
     do {
       let core = self.core(domain)
@@ -723,12 +726,13 @@ actor FolderKeeper {
             isTold = true
           }
         }
+        isSeen = true
       }
       // Asked while the board of the folder is still there.
       let isAll = isSetBack(record)
       let site = self.site(domain)
       // The note lies there also when it was macOS that had something to keep.
-      let isSafe = !isAll && !isTold && !FileManager.default.fileExists(atPath: leaving.aside.path)
+      let isSafe = isSeen && !isAll && !isTold && !FileManager.default.fileExists(atPath: leaving.aside.path)
       if leaving.why == .otherHistory {
         try startOver(domain)
       } else {

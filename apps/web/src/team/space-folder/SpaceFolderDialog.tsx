@@ -77,29 +77,21 @@ function steps(
     stages: [
       {
         id: 'join',
-        label: t('teamSpaceFolderStepJoin'),
+        label: t('StepJoin'),
         state: state(0),
         fraction: at === 0 ? step : undefined
       },
-      { id: 'enable', label: t('teamSpaceFolderStepEnable'), state: state(1) },
+      { id: 'enable', label: t('StepEnable'), state: state(1) },
       {
         id: 'list',
-        label: t('teamSpaceFolderStepList'),
+        label: t('StepList'),
         state: state(2),
         fraction: at === 2 && total ? listed / total : undefined
       }
     ],
-    label: t(
-      at === 0
-        ? 'teamSpaceFolderJoining'
-        : at === 1
-          ? 'teamSpaceFolderPressEnable'
-          : 'teamSpaceFolderListing'
-    ),
+    label: t(at === 0 ? 'Joining' : at === 1 ? 'PressEnable' : 'Listing'),
     detail:
-      at === 2 && total
-        ? t('teamSpaceFolderListed', { count: whole(listed), total: whole(total) })
-        : undefined
+      at === 2 && total ? t('Listed', { count: whole(listed), total: whole(total) }) : undefined
   };
 }
 
@@ -117,28 +109,25 @@ function said(line: Line, folder: SpaceFolder | null, words: FolderWords): [Reac
     case 'plan':
       return [<StoppedIcon why={line.id} />, waiting(t(STOPPED[line.id]), line.files)];
     case 'sending':
-      return [ring(line.fraction), t('teamSpaceFolderSending', { files: files(line.files) })];
+      return [ring(line.fraction), t('Sending', { files: files(line.files) })];
     case 'leave':
-      return [warning, t('teamSpaceFolderUnsent', { files: files(line.files) })];
+      return [warning, t('Unsent', { files: files(line.files) })];
     case 'refused':
-      return [warning, t('teamSpaceFolderNotSent', { files: files(line.files) })];
+      return [warning, t('NotSent', { files: files(line.files) })];
     case 'loading': {
       const { used, space } = folder?.storage ?? { used: 0, space: 0 };
-      return [
-        ring(line.fraction),
-        t('teamSpaceFolderLoading', { done: gb(used), total: gb(space) })
-      ];
+      return [ring(line.fraction), t('Loading', { done: gb(used), total: gb(space) })];
     }
     case 'leaving':
-      return [ring(0.3), t(folder?.why ? 'teamSpaceFolderLeavingOther' : 'teamSpaceFolderLeaving')];
+      return [ring(0.3), t(folder?.why ? 'LeavingOther' : 'Leaving')];
     case 'joining':
-      return [ring(0.3), t('teamSpaceFolderJoining')];
+      return [ring(0.3), t('Joining')];
     case 'update':
-      return [<CircleFadingArrowUp {...glyph} data-tone="warning" />, t('teamSpaceFolderOutdated')];
+      return [<CircleFadingArrowUp {...glyph} data-tone="warning" />, t('Outdated')];
     case 'power':
-      return [<PlugZap {...glyph} data-tone="warning" />, t('teamSpaceFolderPower')];
+      return [<PlugZap {...glyph} data-tone="warning" />, t('Power')];
     case 'sent':
-      return [<CircleCheck {...glyph} data-tone="success" />, t('teamSpaceFolderSent')];
+      return [<CircleCheck {...glyph} data-tone="success" />, t('Sent')];
   }
 }
 
@@ -171,7 +160,7 @@ function Question({
         <span>{gone(question.folder ?? folder, files)}</span>
         {until !== null && (
           <span className="sf-problem-who">
-            {t(one(files) ? 'teamSpaceFolderBackOne' : 'teamSpaceFolderBackMany', {
+            {t(one(files) ? 'BackOne' : 'BackMany', {
               date: date(until)
             })}
           </span>
@@ -189,7 +178,7 @@ function Question({
           disabled={answered === 'put-back'}
           onClick={() => onAnswer(question, 'delete')}
         >
-          {t('teamSpaceFolderDelete')}
+          {t('Delete')}
         </Button>
         <Button
           size="sm"
@@ -197,7 +186,7 @@ function Question({
           disabled={answered === 'delete'}
           onClick={() => onAnswer(question, 'put-back')}
         >
-          {t('teamSpaceFolderPutBack')}
+          {t('PutBack')}
         </Button>
       </div>
     </div>
@@ -290,10 +279,10 @@ export function SpaceFolderDialog({
             {folder && (
               <div className="sf-acts">
                 <Button variant="ghost" color="neutral" loading={leaving} onClick={onTurnOff}>
-                  {t('teamSpaceFolderTurnOff')}
+                  {t('TurnOff')}
                 </Button>
                 <Button disabled={leaving} onClick={outdated ? onUpdate : onShow}>
-                  {t(outdated ? 'teamSpaceFolderUpdate' : 'teamSpaceFolderShow')}
+                  {t(outdated ? 'Update' : 'Show')}
                 </Button>
               </div>
             )}
@@ -305,11 +294,11 @@ export function SpaceFolderDialog({
                 color={moving ? 'neutral' : 'primary'}
                 onClick={onSetAside}
               >
-                {t('teamSpaceFolderKeepHere')}
+                {t('KeepHere')}
               </Button>
               {moving && (
                 <Button loading={view === 'waiting'} onClick={onWait}>
-                  {t('teamSpaceFolderWait')}
+                  {t('Wait')}
                 </Button>
               )}
             </div>
@@ -345,7 +334,7 @@ export function SpaceFolderDialog({
           <div className="sf-failed">
             {failed && (
               <Alert color={failed === 'no-room' ? 'warning' : 'error'} live="alert">
-                {t(failed === 'no-room' ? 'teamSpaceFolderFailedNoRoom' : 'teamSpaceFolderFailed')}
+                {t(failed === 'no-room' ? 'FailedNoRoom' : 'Failed')}
               </Alert>
             )}
           </div>
@@ -364,7 +353,7 @@ export function SpaceFolderDialog({
                 label={progress.label}
                 detail={progress.detail}
                 active={starting}
-                stepsLabel={t('teamSpaceFolderSteps')}
+                stepsLabel={t('Steps')}
               />
             </span>
           </div>
@@ -374,7 +363,7 @@ export function SpaceFolderDialog({
           <div className="sf-where">
             <EnableArt folder={folder?.name ?? space} on={view === 'listing' || view === 'on'} />
             <Button variant="ghost" color="neutral" block onClick={onShow}>
-              {t('teamSpaceFolderShow')}
+              {t('Show')}
             </Button>
           </div>
         </Collapse>

@@ -147,24 +147,20 @@ const words = {
   ActFailed: ['That did not work, try again', 'Не вдалося, спробуйте ще раз']
 } as const;
 
-type OwnKey = `teamSpaceFolder${keyof typeof words & string}`;
+type OwnKey = keyof typeof words;
 
-/** The site's own words are known here as well. */
+/** The site's own words are known here as well: none of their keys begins with a capital. */
 export type FolderKey = OwnKey | TranslationKey;
-
-/** Undefined for a key of the site. */
-const own = (key: string) => words[key.split('teamSpaceFolder')[1] as keyof typeof words];
 
 export function translateFolder(
   language: Language,
   key: FolderKey,
   values: Record<string, string | number> = {}
 ): string {
-  const pair = own(key);
-  if (!pair) return translate(language, key as TranslationKey, values);
+  if (!(key in words)) return translate(language, key as TranslationKey, values);
   return Object.entries(values).reduce<string>(
     (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
-    pair[language === 'uk' ? 1 : 0]
+    words[key as OwnKey][language === 'uk' ? 1 : 0]
   );
 }
 

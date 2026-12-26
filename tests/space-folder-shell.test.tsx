@@ -95,7 +95,7 @@ it('is turned on from the menu «Простір», and its window is in the addr
   );
   const window_ = await screen.findByRole('dialog', { name: t('teamSpaceFolderTitle') });
   expect(window.location.search).toContain('spaceFolder=1');
-  expect(await within(window_).findByText(t('teamSpaceFolderPressEnable'))).toBeTruthy();
+  expect(await within(window_).findByText(t('PressEnable'))).toBeTruthy();
   await userEvent.click(within(window_).getByRole('button', { name: t('teamClose') }));
   await waitFor(() => expect(window.location.search).not.toContain('spaceFolder'));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -105,7 +105,7 @@ it('opens the window that the address names', async () => {
   played.program.folders = [aFolder({ team: TEAM.id, person: PERSON })];
   enter('?spaceFolder=1');
   const window_ = await screen.findByRole('dialog', { name: t('teamSpaceFolderTitle') });
-  expect(within(window_).getByText(t('teamSpaceFolderSent'))).toBeTruthy();
+  expect(within(window_).getByText(t('Sent'))).toBeTruthy();
 }, 20_000);
 
 it('is not in the menu nor at the address without the server’s yes', async () => {

@@ -26,8 +26,8 @@ export function StoppedIcon({ why }: { why: Stopped }) {
 
 const FIX = {
   'space-storage': 'spaceStorageTitle',
-  show: 'teamSpaceFolderShow',
-  again: 'teamSpaceFolderAgain'
+  show: 'Show',
+  again: 'Again'
 } as const satisfies Record<Fix, string>;
 
 /** Rows that open and close by themselves as things come and go. */
@@ -74,7 +74,7 @@ function ProblemRow({
           <CircleAlert strokeWidth={ICON_STROKE} aria-hidden="true" />
           {t(reason)}
         </span>
-        {others && <span className="sf-problem-who">{t('teamSpaceFolderWhoFrees')}</span>}
+        {others && <span className="sf-problem-who">{t('WhoFrees')}</span>}
       </span>
       {fix && !others && (
         <Button
@@ -104,17 +104,17 @@ export function SpaceFolderProblems({
   // A file that failed anew for another reason is another row: the reason of a row stays.
   const rows = files.map(file => ({ id: `${file.id} ${file.problem}`, file }));
   return (
-    <Rows items={rows} label={t('teamSpaceFolderNotSentList')}>
+    <Rows items={rows} label={t('NotSentList')}>
       {({ file }) => <ProblemRow file={file} {...fixes} />}
     </Rows>
   );
 }
 
 const ACT = {
-  swap: 'teamSpaceFolderSwap',
-  catalog: 'teamSpaceFolderOpenIt',
-  restore: 'teamSpaceFolderPutBack',
-  show: 'teamSpaceFolderShow'
+  swap: 'Swap',
+  catalog: 'OpenIt',
+  restore: 'PutBack',
+  show: 'Show'
 } as const satisfies Record<EventAct, string>;
 
 /** Names the button that was pressed. */
@@ -135,7 +135,7 @@ export function SpaceFolderEvents({
 }) {
   const { t } = useFolderWords();
   return (
-    <Rows items={events} label={t('teamSpaceFolderEvents')}>
+    <Rows items={events} label={t('Events')}>
       {event => (
         <div className="sf-problem is-event" data-acts={event.acts.length}>
           <span className="sf-problem-said">
@@ -160,12 +160,7 @@ export function SpaceFolderEvents({
               </Button>
             ))}
           </span>
-          <IconButton
-            label={t('teamSpaceFolderDismiss')}
-            title=""
-            size="sm"
-            onClick={() => onEventClose(event)}
-          >
+          <IconButton label={t('Dismiss')} title="" size="sm" onClick={() => onEventClose(event)}>
             <X size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </IconButton>
         </div>
@@ -178,7 +173,7 @@ export function SpaceFolderEvents({
 export function UnsentFiles({ files }: { files: readonly SpaceFolderFile[] }) {
   const { t } = useFolderWords();
   return (
-    <Rows items={files} label={t('teamSpaceFolderUnsentList')}>
+    <Rows items={files} label={t('UnsentList')}>
       {file => (
         <div className="sf-unsent">
           <EntryName name={file.name} />
@@ -189,14 +184,9 @@ export function UnsentFiles({ files }: { files: readonly SpaceFolderFile[] }) {
               aria-label={t(problemOf(file.problem).reason)}
             />
           ) : file.fraction ? (
-            <Progress
-              circular
-              size="sm"
-              value={file.fraction * 100}
-              label={t('teamSpaceFolderFileSending')}
-            />
+            <Progress circular size="sm" value={file.fraction * 100} label={t('FileSending')} />
           ) : (
-            <CloudUpload strokeWidth={ICON_STROKE} aria-label={t('teamSpaceFolderFileWaiting')} />
+            <CloudUpload strokeWidth={ICON_STROKE} aria-label={t('FileWaiting')} />
           )}
         </div>
       )}

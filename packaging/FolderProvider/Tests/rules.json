@@ -12519,7 +12519,7 @@
     "file": "Speech.swift",
     "edits": [
       {
-        "find": "number: (old?.number ?? 0) + 1)",
+        "find": "number: try last(group) + 1)",
         "replace": "number: 1)"
       }
     ],
@@ -12609,5 +12609,75 @@
     "tests": [
       "another language that is chosen while a folder leaves changes the notice and not the names on the disk"
     ]
+  },
+  {
+    "rule": "The same content is no answer about a file that has left meanwhile",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      guard try known() == before else { throw ContentId.Failure.fileChanged }\n",
+        "replace": "      guard try known().content == before.content else { throw ContentId.Failure.fileChanged }\n"
+      }
+    ],
+    "tests": [
+      "what went to the space anew and is thrown away while the same is being read goes there once more"
+    ]
+  },
+  {
+    "rule": "The same content is no answer about a file that was written meanwhile",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      guard try known() == before else { throw ContentId.Failure.fileChanged }\n",
+        "replace": "      guard try known().isLive == before.isLive else { throw ContentId.Failure.fileChanged }\n"
+      }
+    ],
+    "tests": ["the same bytes are not the answer when somebody else has written meanwhile"]
+  },
+  {
+    "rule": "The number grows also after what this Soty cannot read",
+    "file": "Speech.swift",
+    "edits": [
+      {
+        "find": "return (try? JSONDecoder().decode(Number.self, from: bytes))?.number ?? 0",
+        "replace": "return Speech(group: group)?.number ?? 0"
+      }
+    ],
+    "tests": ["the extension hears of the language that was chosen, and of each change once"]
+  },
+  {
+    "rule": "A file of the language that cannot be read now is not written over",
+    "file": "Speech.swift",
+    "edits": [
+      {
+        "find": "    } catch CocoaError.fileReadNoSuchFile {\n",
+        "replace": "    } catch {\n"
+      }
+    ],
+    "tests": ["what the extension could not be told of the language is told later"]
+  },
+  {
+    "rule": "The tables have a language of their own",
+    "file": "Speech.swift",
+    "edits": [
+      {
+        "find": ".ofSystem(Array(Bundle.preferredLocalizations(from: [\"en\", \"uk\"], forPreferences: preferred).prefix(1)))",
+        "replace": ".ofSystem(preferred)"
+      }
+    ],
+    "tests": [
+      "the tables of the extension are read in the first language of the person that they have"
+    ]
+  },
+  {
+    "rule": "What nobody has seen is not called safe",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "let isSafe = isSeen && !isAll",
+        "replace": "let isSafe = !isAll"
+      }
+    ],
+    "tests": ["the word about another person does not call safe what was not sent"]
   }
 ]

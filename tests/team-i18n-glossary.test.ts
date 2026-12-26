@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { translate } from '../apps/web/src/i18n';
-import {
-  folderCopy,
-  translateFolder,
-  type FolderKey
-} from '../apps/web/src/team/space-folder/folder-copy';
+import { folderCopy } from '../apps/web/src/team/space-folder/folder-copy';
 import { translationKeys } from './support/translation-keys';
 
 /**
@@ -17,12 +13,12 @@ import { translationKeys } from './support/translation-keys';
 
 const LOCALES = ['en', 'uk'] as const;
 
-/** The window of a space's folder keeps its words in its own chunk. */
-const KEYS = [...translationKeys, ...Object.keys(folderCopy('en'))] as FolderKey[];
-
-/** Every user-visible string, per locale. */
+/** Every user-visible string, per locale. The window of a space's folder keeps its words in its own chunk. */
 function everyString(locale: (typeof LOCALES)[number]) {
-  return KEYS.map(key => ({ key, value: translateFolder(locale, key) }));
+  return [
+    ...translationKeys.map(key => ({ key: key as string, value: translate(locale, key) })),
+    ...Object.entries(folderCopy(locale)).map(([key, value]) => ({ key, value: value as string }))
+  ];
 }
 
 /** Those of team mode. */
@@ -183,10 +179,11 @@ describe('loading strings', () => {
 
 describe('both bundles stay in step', () => {
   it('translates every team key in Ukrainian', () => {
+    const english = new Map(teamStrings('en').map(({ key, value }) => [key, value]));
     const untranslated = teamStrings('uk').filter(
-      ({ key, value }) =>
-        value === translateFolder('en', key) && !/^(Soty|GEO|Drive|BETA)/u.test(value)
+      ({ key, value }) => value === english.get(key) && !/^(Soty|GEO|Drive|BETA)/u.test(value)
     );
+    expect(english.size).toBe(teamStrings('uk').length);
     // A handful of proper nouns are identical in both; anything else is a
     // string someone forgot to translate.
     expect(untranslated.map(entry => entry.key).length).toBeLessThan(20);
