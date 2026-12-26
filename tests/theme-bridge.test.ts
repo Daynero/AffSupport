@@ -176,6 +176,15 @@ describe('the stylesheet entry', () => {
     expect(entry).not.toContain('montage-shadow');
   });
 
+  it.each(['montage-captions', 'montage-drop'])(
+    "keeps the Studio's %s sheet in the soty layer through its wrapper",
+    sheet => {
+      const lazy = readFileSync(path.join(root, `apps/web/src/styles/${sheet}.lazy.css`), 'utf8');
+      expect(lazy).toContain(`@import './${sheet}.css' layer(soty);`);
+      expect(entry).not.toContain(`${sheet}.css`);
+    }
+  );
+
   it("keeps the trash's sheet in the soty layer through its wrapper", () => {
     const lazy = readFileSync(path.join(root, 'apps/web/src/styles/trash.lazy.css'), 'utf8');
     expect(lazy).toContain("@import './trash.css' layer(soty);");
