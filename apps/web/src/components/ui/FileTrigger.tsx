@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } from 'react';
+import { forwardRef, useImperativeHandle, useRef, type ReactNode } from 'react';
 import { FileTrigger as AriaFileTrigger } from 'react-aria-components/FileTrigger';
 
 /**
@@ -26,7 +26,7 @@ import { FileTrigger as AriaFileTrigger } from 'react-aria-components/FileTrigge
 export type FileTriggerProps = {
   /** The files chosen, as an array; never called for an empty choice. */
   onSelect: (files: File[]) => void;
-  /** The picker was closed with nothing chosen. */
+  /** The picker opened through the ref was closed with nothing chosen. */
   onCancel?: () => void;
   /** A folder instead of files (`webkitdirectory`). */
   acceptDirectory?: boolean;
@@ -70,20 +70,13 @@ export const FileTrigger = forwardRef<FileTriggerHandle, FileTriggerProps>(funct
         // The same reset React Aria makes on a press: without it a second pick
         // of the same file fires no change and looks like a dead button.
         if (node.value) node.value = '';
+        // React hears this event from a dialog only.
+        node.oncancel = onCancel ?? null;
         node.click();
       }
     }),
-    []
+    [onCancel]
   );
-  const cancel = useRef(onCancel);
-  cancel.current = onCancel;
-  // React hears this event from a dialog only.
-  useEffect(() => {
-    const node = input.current;
-    const listen = () => cancel.current?.();
-    node?.addEventListener('cancel', listen);
-    return () => node?.removeEventListener('cancel', listen);
-  }, []);
   const choose = (list: FileList | null) => {
     const files = list ? Array.from(list) : [];
     if (files.length > 0) onSelect(files);
