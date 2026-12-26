@@ -355,20 +355,6 @@
   width: var(--montage-stepper-width);
 }
 
-/* On or off at the row's start, how much at its end, and the slider under both. */
-.montage-row-blur {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.montage-row-wide {
-  min-width: 0;
-  padding-block-start: var(--space-1);
-}
-
 /* The library's field is wider than the column; narrowed, minus, number and plus fit it. */
 .montage-row > .ui-input-number.is-steppers .ui-input-number-group input {
   width: var(--montage-number-width);
@@ -632,24 +618,6 @@
   inset: 0;
   overflow: hidden;
   will-change: transform;
-}
-
-/* The blur is measured by the picture's short side, so it hides as much on a phone's screen as in
-   the file; the second filter gives the edges back what the first took (player.ts). It is only on
-   the clip that is seen: of a hidden one, a browser without a graphics card makes a black square. */
-.montage-layer[data-blur][data-shown] {
-  filter: blur(calc(var(--montage-blur) * 1cqmin)) var(--montage-edges);
-  clip-path: inset(-0.5px);
-}
-
-.montage-layer[data-glide] {
-  transition: --montage-blur var(--motion-base) var(--ease-out-curve);
-}
-
-.montage-layer-edges {
-  position: absolute;
-  width: 0;
-  height: 0;
 }
 
 .montage-layer-inside {
@@ -1270,23 +1238,6 @@
   inset: 0 0 var(--montage-wave);
   display: flex;
   overflow: hidden;
-  pointer-events: none;
-}
-
-/* A blurred clip's frames are blurred with it, and stay inside their part of the block. */
-.montage-frames[style] {
-  clip-path: inset(0);
-}
-
-.montage-clip-mark {
-  position: absolute;
-  inset-block-start: var(--space-1);
-  inset-inline-end: var(--space-1);
-  display: grid;
-  padding: calc(var(--space-1) / 2);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--color-neutral-surface) 78%, transparent);
-  color: var(--color-neutral-text);
   pointer-events: none;
 }
 

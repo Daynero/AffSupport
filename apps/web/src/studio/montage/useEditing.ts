@@ -66,6 +66,10 @@ export interface Editing {
 
 const seed = () => Date.now() % 1_000_000;
 const ALONE: readonly MontageBlock[] = [];
+/** A number typed and not confirmed is for what was selected: it goes there before the next is. */
+const confirmTyped = () => {
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+};
 
 export function useEditing({
   montage,
@@ -94,6 +98,7 @@ export function useEditing({
 
   const select = useCallback(
     (target: MontageSelection, from: MontageDoc = doc) => {
+      confirmTyped();
       setHeld(target);
       setSeveral(ALONE);
       const span = spanOf(from, target, context.facts);
@@ -106,6 +111,7 @@ export function useEditing({
 
   // Several are taken to be changed together: the picture stays on what the person looks at.
   const choose = (blocks: readonly MontageBlock[], lead: MontageBlock | null) => {
+    confirmTyped();
     setSeveral(blocks.length > 1 ? blocks : ALONE);
     setHeld(lead);
   };

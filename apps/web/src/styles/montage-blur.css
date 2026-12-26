@@ -1,0 +1,58 @@
+/* Blur on the Studio's clips: the picture, the timeline and the row that sets it. */
+
+/* How blurred a clip on the Studio's picture is, in hundredths of the picture's short side:
+   registered so that the blur grows and goes instead of jumping. */
+@property --montage-blur {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+/* On or off at the row's start, how much at its end, and the slider under both. */
+.montage-row-blur {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.montage-row-wide {
+  min-width: 0;
+  padding-block-start: var(--space-1);
+}
+
+/* The blur is measured by the picture's short side, so it hides as much on a phone's screen as in
+   the file; the second filter gives the edges back what the first took (player.ts). It is only on
+   the clip that is seen: of a hidden one, a browser without a graphics card makes a black square. */
+.montage-layer[data-blur][data-shown] {
+  filter: blur(calc(var(--montage-blur) * 1cqmin)) var(--montage-edges);
+  clip-path: inset(-0.5px);
+}
+
+.montage-layer[data-glide] {
+  transition: --montage-blur var(--motion-base) var(--ease-out-curve);
+}
+
+.montage-layer-edges {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* A blurred clip's frames are blurred with it, and stay inside their part of the block. */
+.montage-frames[style] {
+  clip-path: inset(0);
+}
+
+.montage-clip-mark {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  display: grid;
+  padding: calc(var(--space-1) / 2);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-neutral-surface) 78%, transparent);
+  color: var(--color-neutral-text);
+  pointer-events: none;
+}

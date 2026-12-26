@@ -20,6 +20,8 @@ import {
   pickHookClip,
   rerollInsertPlacement,
   usableWindow,
+  blurredLike,
+  ownBlur,
   withBlurOf,
   type InsertClip,
   type InsertFrame,
@@ -205,7 +207,7 @@ function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[])
  * What an insert is, apart from whose hand it is of, whether its clip was seen before, and its
  * blur: hiding what a clip shows says nothing of where the clip belongs.
  */
-const lookOf = ({ byHand: _, reused: __, blur: ___, ...look }: InsertPlacement) =>
+const lookOf = ({ byHand: _, reused: __, blur: ___, blurOwn: ____, ...look }: InsertPlacement) =>
   JSON.stringify(look);
 
 /**
@@ -225,30 +227,28 @@ export function byHand(before: MontageDoc, after: MontageDoc): MontageDoc {
     changed = true;
     if (!same) return { ...item, byHand: true as const };
     // Dragged away and back: it is as much the person's as it was before.
-    return withBlurOf({ ...old, reused: item.reused }, item.blur);
+    return blurredLike({ ...old, reused: item.reused }, item);
   });
   return changed ? { ...after, placements } : after;
 }
 
 /**
  * The blur of inserts laid anew: the one the same clip had, else the one its folder had when all
- * of it was blurred, else the whole montage; the strongest where they differ. Where nothing was
- * hidden, it is the one it came with: the words of the wish.
+ * of it was blurred, else the whole montage; the strongest where they differ, also from the one
+ * it came with, which is what the words of the wish say.
  */
-function blurredAs(
+export function blurredAs(
   before: readonly InsertPlacement[],
   laid: readonly InsertPlacement[]
 ): readonly InsertPlacement[] {
-  const most = (items: readonly InsertPlacement[]) =>
-    Math.max(0, ...items.map(item => item.blur ?? 0));
   const whole = (items: readonly InsertPlacement[]) =>
-    items.every(item => item.blur) ? most(items) : 0;
+    items.length && items.every(item => item.blur) ? items : null;
   const items = laid.map(item => {
     const same = before.filter(entry => entry.clipKey === item.clipKey);
-    const blur = same.length
-      ? most(same)
-      : whole(before.filter(entry => entry.folder === item.folder)) || whole(before);
-    return blur ? withBlurOf(item, blur) : item;
+    const like = same.length
+      ? same
+      : (whole(before.filter(entry => entry.folder === item.folder)) ?? whole(before) ?? []);
+    return blurredLike(item, item, ...like);
   });
   return items.every((item, at) => item === laid[at]) ? laid : items;
 }
@@ -658,18 +658,26 @@ export function withClipReturned(
       // Not moved since: the very insert that stood there, with what was set on it meanwhile.
       if (item.startMs === old.startMs && whole)
         return [
-          withBlurOf({ ...old, volume: item.volume, zoom: item.zoom, frame: item.frame }, item.blur)
+          blurredLike(
+            { ...old, volume: item.volume, zoom: item.zoom, frame: item.frame },
+            old,
+            item
+          )
         ];
       return [
-        {
-          ...item,
-          clipKey: old.clipKey,
-          folder: old.folder,
-          also: old.also,
-          clipOffsetMs: old.clipOffsetMs + into,
-          loop: old.loop,
-          endMs: item.startMs + span
-        }
+        blurredLike(
+          {
+            ...item,
+            clipKey: old.clipKey,
+            folder: old.folder,
+            also: old.also,
+            clipOffsetMs: old.clipOffsetMs + into,
+            loop: old.loop,
+            endMs: item.startMs + span
+          },
+          old,
+          item
+        )
       ];
     })
   );
@@ -684,14 +692,15 @@ export function withClipReturned(
   const room = Math.max(old.durationMs, (facts(old.clipKey)?.durationMs ?? 0) - old.offsetMs);
   return {
     ...next,
-    hook: withBlurOf(
+    hook: blurredLike(
       {
         ...old,
         durationMs: whole ? old.durationMs : Math.min(hook.durationMs, room),
         volume: hook.volume,
         frame: hook.frame
       },
-      hook.blur
+      old,
+      hook
     )
   };
 }
@@ -711,14 +720,16 @@ export function rerollInsert(
     doc,
     next.map(item =>
       item === after
-        ? {
-            ...item,
-            ...(before.volume === undefined ? {} : { volume: before.volume }),
-            // Where the person put the picture is theirs, whichever clip fills it.
-            ...(before.frame ? { frame: before.frame } : {}),
-            // And what is hidden stays hidden.
-            ...(before.blur ? { blur: before.blur } : {})
-          }
+        ? // What is hidden stays hidden.
+          blurredLike(
+            {
+              ...item,
+              ...(before.volume === undefined ? {} : { volume: before.volume }),
+              // Where the person put the picture is theirs, whichever clip fills it.
+              ...(before.frame ? { frame: before.frame } : {})
+            },
+            before
+          )
         : item
     )
   );

@@ -48,6 +48,8 @@ export interface MontageHook {
   frame?: InsertFrame;
   /** How blurred it is, a whole percent from 1 to 100; absent, it is not. */
   blur?: number;
+  /** How much of it stays without the words of the wish; absent, all of it. */
+  blurOwn?: number;
 }
 
 /** A track under the whole video, from `offsetMs` of its file, repeated to the end. */

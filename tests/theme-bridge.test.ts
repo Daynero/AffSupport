@@ -176,7 +176,7 @@ describe('the stylesheet entry', () => {
     expect(entry).not.toContain('montage-shadow');
   });
 
-  it.each(['montage-captions', 'montage-drop'])(
+  it.each(['montage-blur', 'montage-captions', 'montage-drop'])(
     "keeps the Studio's %s sheet in the soty layer through its wrapper",
     sheet => {
       const lazy = readFileSync(path.join(root, `apps/web/src/styles/${sheet}.lazy.css`), 'utf8');

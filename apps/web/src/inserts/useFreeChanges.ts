@@ -18,16 +18,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   insertHookPool,
   pickOpenings,
-  readBlurWish,
-  wishedBlurs,
-  wishedHookBlur,
-  withBlurOf,
-  type BlurRule,
+  blurredLike,
+  withBlurSaid,
   type FoundInserts,
   type InsertClip,
   type InsertsAnswer,
   type InsertWord
 } from '@video-compressor/shared';
+import { readBlurWish, wishedBlurs, wishedHookBlur, type BlurRule } from './blur-wish';
 import {
   insertClipOf,
   laidAround,
@@ -129,19 +127,17 @@ function rewished(
   const room = { folders: blurFoldersOf(setup, doc.placements), totalMs: length };
   const said = wishedBlurs(doc.placements, before, room);
   const says = wishedBlurs(doc.placements, rules, room);
-  const now = (had: number | undefined, before: number | undefined, after: number | undefined) =>
-    had === before ? after : Math.max(had ?? 0, after ?? 0);
   const placements = doc.placements.map((item, at) => {
     const old = was.placements.find(entry => entry.slotIndex === item.slotIndex);
-    if (said[at] !== says[at]) return withBlurOf(item, now(old?.blur, said[at], says[at]));
-    return old ? withBlurOf(item, old.blur) : item;
+    if (said[at] !== says[at]) return withBlurSaid(item, says[at], old ?? item);
+    return old ? blurredLike(item, old) : item;
   });
   let { hook } = doc;
   if (hook) {
     const hookSaid = wishedHookBlur(before, hook.durationMs);
     const hookSays = wishedHookBlur(rules, hook.durationMs);
-    if (hookSaid !== hookSays) hook = withBlurOf(hook, now(was.hook?.blur, hookSaid, hookSays));
-    else if (was.hook) hook = withBlurOf(hook, was.hook.blur);
+    if (hookSaid !== hookSays) hook = withBlurSaid(hook, hookSays, was.hook ?? hook);
+    else if (was.hook) hook = blurredLike(hook, was.hook);
   }
   const same = hook === doc.hook && placements.every((item, at) => item === doc.placements[at]);
   return same ? doc : { ...doc, hook, placements };
@@ -270,10 +266,16 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           const hook = picks[index]?.hook;
           if (!hook) return doc;
           const next = withHook(doc, hook, { hookGapMs: gapOf(setup) });
-          const blur = next.hook ? wishedHookBlur(rules, next.hook.durationMs) : undefined;
           return {
             ...next,
-            hook: next.hook && blur ? withBlurOf(next.hook, blur) : next.hook,
+            // Another clip hides what the one before it hid.
+            hook:
+              next.hook &&
+              withBlurSaid(
+                next.hook,
+                wishedHookBlur(rules, next.hook.durationMs),
+                doc.hook ?? undefined
+              ),
             hookText: setup.hook.text
           };
         });

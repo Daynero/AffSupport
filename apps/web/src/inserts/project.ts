@@ -12,14 +12,15 @@ import {
   INSERT_BLUR_MAX,
   insertBlur,
   parseFoundInserts,
-  readBlurWish,
   steadyTiming,
   withBlurOf,
+  type Blurred,
   type FoundInserts,
   type InsertCaptionStyle,
   type InsertsAnswer,
   type InsertZoom
 } from '@video-compressor/shared';
+import { readBlurWish } from './blur-wish';
 import { studioDevice } from '../studio/device';
 import type { MovieJob, MovieRecord } from '../studio/export/types';
 import type { ClipFacts, MontageDoc, Picked } from '../studio/montage/types';
@@ -534,12 +535,13 @@ function voice(value: unknown): ProjectVoice | null | undefined {
  * read hid something: it is the strongest, never none.
  */
 function steadyBlurs(entry: MontageDoc): MontageDoc {
-  const steady = <T extends { blur?: unknown }>(item: T) =>
+  const steady = <T extends { blur?: unknown; blurOwn?: unknown }>(item: T) =>
     withBlurOf(
-      item as T & { blur?: number },
+      item as T & Blurred,
       item.blur === undefined || (isNum(item.blur) && item.blur >= 0)
         ? insertBlur(item.blur)
-        : INSERT_BLUR_MAX
+        : INSERT_BLUR_MAX,
+      isNum(item.blurOwn) ? Math.max(0, item.blurOwn) : undefined
     );
   const placements = entry.placements.map(steady);
   const hook = entry.hook && steady(entry.hook);

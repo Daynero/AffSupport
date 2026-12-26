@@ -1,0 +1,179 @@
+/**
+ * One promise over every phrase: a folder or an insert that was asked to be blurred is never left
+ * open, whatever else the reading makes of the words.
+ */
+import { describe, expect, it } from 'vitest';
+import { readBlurWish, wishedBlurs } from '../apps/web/src/inserts/blur-wish';
+
+const FOLDERS = [
+  { name: 'Адалт' },
+  { name: 'Місто', description: 'city, город' },
+  { name: 'Природа', description: 'nature' }
+];
+/** Six inserts of four seconds; the folders go round: Адалт, Місто, Природа. */
+const SIX = Array.from({ length: 6 }, (_, index) => ({
+  startMs: 2_000 + index * 5_000,
+  endMs: 6_000 + index * 5_000,
+  folder: FOLDERS[index % 3]!.name
+}));
+const blurs = (wish: string, folders: { name: string; description?: string }[] = FOLDERS) =>
+  wishedBlurs(SIX, readBlurWish(wish).rules, { folders, totalMs: 32_000 }).map(blur => blur ?? 0);
+const PLAIN = FOLDERS.map(({ name }) => ({ name }));
+
+describe('the phrases the review found', () => {
+  it.each([
+    ['адалт з блюром 90%, текст без блюру', [90, 0, 0, 90, 0, 0]],
+    ['адалт блюр 90%, текст без блюру', [90, 0, 0, 90, 0, 0]],
+    ['розмий усі на 80, товар не розмивай', [80, 80, 80, 80, 80, 80]],
+    ['адалт с блюром 80%, город без блюра', [80, 0, 0, 80, 0, 0]],
+    ['adult with blur 80%, city without blur', [80, 0, 0, 80, 0, 0]],
+    ['розмий усі, крім обличчя', [50, 50, 50, 50, 50, 50]],
+    ['розмий усі на 80, місто з обличчям без блюру', [80, 80, 80, 80, 80, 80]]
+  ])('nothing is taken off by a name nobody knows: %s', (wish, expected) => {
+    expect(blurs(wish as string, PLAIN)).toEqual(expected);
+  });
+
+  it.each([
+    ['розмий адалт та природу', [50, 0, 50, 50, 0, 50]],
+    ['розмий адалт і природу на 90%', [90, 0, 90, 90, 0, 90]],
+    ['розмий адалт на 90% і природу', [90, 0, 90, 90, 0, 90]],
+    ['адалт і природа з блюром 90%', [90, 0, 90, 90, 0, 90]],
+    ['адалт, природа з блюром 90%', [90, 0, 90, 90, 0, 90]],
+    ['blur adult and nature', [50, 0, 50, 50, 0, 50]],
+    ['розмий 1-шу та 3-тю', [50, 0, 50, 0, 0, 0]],
+    ['розмий 2-гу і 4-ту вставки', [0, 50, 0, 50, 0, 0]],
+    ['місто без блюру адалт з блюром 90%', [90, 0, 0, 90, 0, 0]],
+    ['розмий адалт і обличчя', [50, 50, 50, 50, 50, 50]],
+    ['розмий адалт, динамічний монтаж', [50, 0, 0, 50, 0, 0]],
+    ['розмий адалт і зроби темп швидше', [50, 0, 0, 50, 0, 0]]
+  ])('a list is one request: %s', (wish, expected) => {
+    expect(blurs(wish as string)).toEqual(expected);
+  });
+
+  it.each([
+    ['блюр на 5-10 секунді', [50, 50, 0, 0, 0, 0]],
+    ['блюр на 5-10 секундах', [50, 50, 0, 0, 0, 0]],
+    ['розмий з 5-ї по 10-ту секунду', [50, 50, 0, 0, 0, 0]],
+    ['розмий останню секунду', [0, 0, 0, 0, 0, 0]],
+    ['блюр 5', [50, 50, 50, 50, 50, 50]],
+    ['блюр 0.5 на адалт', [50, 0, 0, 50, 0, 0]],
+    ['блюр 0,5 на адалт', [50, 0, 0, 50, 0, 0]],
+    ['розмий адалт 5', [50, 0, 0, 50, 0, 0]],
+    ['розмий на 50-60', [60, 60, 60, 60, 60, 60]],
+    ['розмий вставки 5, 12', [0, 0, 0, 0, 50, 0]]
+  ])('numbers and seconds: %s', (wish, expected) => {
+    expect(blurs(wish as string)).toEqual(expected);
+  });
+
+  it.each([
+    ['не показуй адалт без блюру', [50, 0, 0, 50, 0, 0]],
+    ['адалт не можна показувати без блюру', [50, 0, 0, 50, 0, 0]],
+    ['усі без блюру, крім адалту', [50, 0, 0, 50, 0, 0]],
+    ['адалт на 90 розмий, усі на 30 розмий', [90, 30, 30, 90, 30, 30]],
+    ['розмий адалт на 90. Без блюру', [90, 0, 0, 90, 0, 0]],
+    ['місто без блюру, адалт на 90%', [90, 0, 0, 90, 0, 0]],
+    ['не сильно розмий адалт', [75, 0, 0, 75, 0, 0]]
+  ])('a doubtful «no» uncovers nothing: %s', (wish, expected) => {
+    expect(blurs(wish as string)).toEqual(expected);
+  });
+
+  it.each([
+    ['розмий усі, крім адалту і природи', [0, 50, 0, 0, 50, 0]],
+    ['розмий усі, місто не розмивай', [50, 0, 50, 50, 0, 50]],
+    ['розмий усі на 40, але не першу', [0, 40, 40, 40, 40, 40]],
+    ['blur all, but adult at 90', [90, 50, 50, 90, 50, 50]],
+    ['усі розмий, місто і природу не розмивай', [50, 0, 0, 50, 0, 0]],
+    ['зніми блюр з міста, решту розмий', [50, 0, 50, 50, 0, 50]]
+  ])('a plain «no» about what is known does: %s', (wish, expected) => {
+    expect(blurs(wish as string)).toEqual(expected);
+  });
+});
+
+const LANGUAGES = [
+  {
+    folders: ['Адалт', 'Місто', 'Природа', 'Кухня'],
+    said: ['адалт', 'місто', 'природу', 'кухню'],
+    first: ['розмий', 'заблюр', 'блюр на', 'зроби блюр на', 'розмиття на', 'додай сильний блюр на'],
+    last: ['з блюром', 'розмий', 'блюр', 'розмити', 'треба заблюрити', 'у блюрі', 'з розмиттям'],
+    and: [' і ', ' та ', ', ', ', а також ', ' й '],
+    at: ['', ' на 90%', ' 90%', ' на 90', ' до 90 відсотків', ' сильно'],
+    aside: [
+      '',
+      ', місто частіше',
+      '. Далі природа',
+      ', темп швидкий',
+      ', текст без блюру',
+      ' і покажи більше кухні',
+      '. Музику не блюр',
+      ', без тексту'
+    ]
+  },
+  {
+    folders: ['Адалт', 'Город', 'Природа', 'Кухня'],
+    said: ['адалт', 'город', 'природу', 'кухню'],
+    first: ['размой', 'заблюрь', 'блюр на', 'сделай размытие на', 'размыть'],
+    last: ['с блюром', 'размой', 'блюр', 'размыть', 'надо размыть'],
+    and: [' и ', ', ', ', а также '],
+    at: ['', ' на 90%', ' 90 процентов', ' на 90'],
+    aside: ['', ', чаще город', '. Потом природа', ', текст без блюра', ' и покажи больше кухни']
+  },
+  {
+    folders: ['Adult', 'City', 'Nature', 'Kitchen'],
+    said: ['adult', 'city', 'nature', 'the kitchen'],
+    first: ['blur', 'please blur', 'add blur to', 'put a strong blur on', 'blurring on'],
+    last: ['with blur', 'blurred', 'with a blur', 'should be blurred'],
+    and: [' and ', ', ', ', and ', ' and also '],
+    at: ['', ' at 90%', ' 90%', ' to 90 percent'],
+    aside: ['', ', more city', '. Then nature', ', text without blur', ' and show more kitchen']
+  }
+];
+
+/** Every way to name one, two or three of the folders. */
+const LISTS = [[0], [1], [2], [0, 1], [2, 0], [3, 1], [0, 1, 2], [3, 2, 1]];
+
+function* phrases() {
+  for (const one of LANGUAGES)
+    for (const list of LISTS)
+      for (const and of list.length > 1 ? one.and : [''])
+        for (const at of one.at)
+          for (const aside of one.aside) {
+            const said = list
+              .map(index => one.said[index])
+              .join(', ')
+              .replace(/, (?=[^,]*$)/u, and);
+            for (const word of one.first) yield { one, list, wish: `${word} ${said}${at}${aside}` };
+            for (const word of one.last) {
+              yield { one, list, wish: `${said} ${word}${at}${aside}` };
+              if (list.length === 1 && at)
+                yield {
+                  one,
+                  list,
+                  wish: `${one.said[(list[0]! + 1) % 4]} без блюру ${said} ${word}${at}`
+                };
+            }
+          }
+}
+
+describe('phrases made from every part', () => {
+  it('leave no named folder open, and leave no word of blur to the model', () => {
+    const open: string[] = [];
+    const twice: string[] = [];
+    let count = 0;
+    for (const { one, list, wish } of phrases()) {
+      count += 1;
+      const folders = one.folders.map(name => ({ name }));
+      const items = folders.map(({ name }, index) => ({
+        startMs: index * 5_000,
+        endMs: index * 5_000 + 4_000,
+        folder: name
+      }));
+      const { rest, rules } = readBlurWish(wish);
+      const got = wishedBlurs(items, rules, { folders, totalMs: 20_000 });
+      if (list.some(index => (got[index] ?? 0) < 50)) open.push(`${wish} → ${got.join()}`);
+      if (readBlurWish(rest).rest !== rest) twice.push(`${wish} → ${rest}`);
+    }
+    expect(count).toBeGreaterThan(5_000);
+    expect(open.slice(0, 20)).toEqual([]);
+    expect(twice.slice(0, 20)).toEqual([]);
+  });
+});

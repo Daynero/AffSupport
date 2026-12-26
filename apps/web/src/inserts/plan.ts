@@ -14,11 +14,8 @@ import {
   DEFAULT_VOICE_VOLUME,
   insertHookPool,
   pickOpenings,
-  readBlurWish,
   themePools,
-  wishedBlurs,
-  wishedHookBlur,
-  withBlurOf,
+  withBlurSaid,
   type FolderSights,
   type InsertFolder,
   type InsertPlacement,
@@ -28,9 +25,10 @@ import {
   type SpokenPhrase,
   type ThemePool
 } from '@video-compressor/shared';
+import { readBlurWish, wishedBlurs, wishedHookBlur } from './blur-wish';
 import { teamErrorMessageFor } from '../team/errors';
 import type { TranslationKey } from '../i18n';
-import { insertClipOf } from '../studio/montage/document';
+import { blurredAs, insertClipOf } from '../studio/montage/document';
 import type { ClipFacts, MontageDoc, MontageHook, MontageTracks } from '../studio/montage/types';
 import {
   activeGroups,
@@ -261,7 +259,7 @@ function blurredByWish(
   if (!rules.length) return placements;
   const folders = blurFoldersOf(setup, placements);
   const blurs = wishedBlurs(placements, rules, { folders, totalMs });
-  return placements.map((item, at) => withBlurOf(item, blurs[at]));
+  return placements.map((item, at) => withBlurSaid(item, blurs[at]));
 }
 
 /** The inserts of every document, around the hook it has. */
@@ -324,15 +322,29 @@ export function composedDocs(
   const docs = openings
     .map(({ hook, music }, index): MontageDoc => {
       const base = current[index] ?? current[0] ?? blankDoc();
-      const blur = hook ? wishedHookBlur(rules, hook.durationMs) : undefined;
       return {
         ...base,
-        hook: hook && blur ? withBlurOf<MontageHook>(hook, blur) : hook,
+        hook:
+          hook &&
+          withBlurSaid<MontageHook>(
+            hook,
+            wishedHookBlur(rules, hook.durationMs),
+            base.hook ?? undefined
+          ),
         hookText: hook ? setup.hook.text : '',
         music
       };
     })
     .slice(standing.length);
   const inserts = insertsOf(source, docs);
-  return [...standing, ...docs.map((doc, index) => ({ ...doc, placements: inserts[index] }))];
+  return [
+    ...standing,
+    ...docs.map((doc, index) => ({
+      ...doc,
+      // The clips are new, and what the person hid stays hidden.
+      placements: [
+        ...blurredAs(current[standing.length + index]?.placements ?? [], inserts[index]!)
+      ]
+    }))
+  ];
 }

@@ -19,6 +19,7 @@ import {
   splitInsert,
   undone,
   withBlur,
+  withClipReturned,
   type MontageContext
 } from '../apps/web/src/studio/montage/document';
 import { Inspector } from '../apps/web/src/studio/montage/Inspector';
@@ -120,6 +121,36 @@ describe('the document', () => {
     // What the words ask of the new place is not lost to a clip that was not hidden before.
     const asked = fresh.map(item => ({ ...item, blur: 50 }));
     expect(blurs(laidAround(three(), asked))).toEqual([50, 50]);
+  });
+
+  it('is never weaker than the words of the wish on inserts laid anew', () => {
+    const before = docOf([placement(0, 0, 4_000, { blur: 30 })]);
+    const laid = [placement(0, 0, 4_000, { blur: 90 }), placement(1, 5_000, 9_000, { blur: 30 })];
+    expect(laidAround(before, laid).placements.map(item => item.blur)).toEqual([90, 30]);
+  });
+
+  it('comes back with a clip that returns to its place, the strongest of the two', () => {
+    const hook = (clipKey: string, blur?: number) => ({
+      clipKey,
+      durationMs: 3_000,
+      offsetMs: 0,
+      ...(blur ? { blur } : {})
+    });
+    const was = docOf([placement(0, 5_000, 9_000, { blur: 80 })], { hook: hook('old', 70) });
+    const put = (startMs: number, blur?: number) =>
+      docOf(
+        [placement(0, startMs, startMs + 4_000, { clipKey: 'new', ...(blur ? { blur } : {}) })],
+        {
+          hook: hook('new', blur)
+        }
+      );
+    // Left where it stood, and moved since.
+    for (const startMs of [5_000, 12_000]) {
+      const bare = withClipReturned(put(startMs), 'new', [was]);
+      expect([bare.placements[0].blur, bare.hook?.blur]).toEqual([80, 70]);
+      const more = withClipReturned(put(startMs, 95), 'new', [was]);
+      expect([more.placements[0].blur, more.hook?.blur]).toEqual([95, 95]);
+    }
   });
 
   it('is told to the player', () => {

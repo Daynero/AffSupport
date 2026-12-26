@@ -102,6 +102,18 @@ describe('the wish', () => {
     expect(composeKey(setup('розмий все'))).toBe(composeKey(setup('')));
   });
 
+  it.each([
+    'адалт з блюром 90% місто без блюру',
+    'адалт блюр 90% місто блюр 30%',
+    'адалт розмитий блюром'
+  ])('reads the key of «%s» the same however often it is read', wish => {
+    const once = parseProjectData({
+      ...blankData(setup(wish)),
+      composed: composeKey(setup(wish))
+    })!;
+    expect(once.composed).toBe(composeKey(setup(wish)));
+  });
+
   it('keeps a montage paid for with the whole text, and steadies stored blurs', () => {
     const recipe = setup('місто 70%. Розмий все');
     const old = JSON.parse(composeKey(setup('')));
@@ -191,6 +203,29 @@ describe('words of blur changed on a montage', () => {
     expect(blurs(result.current.montage.docs)[0]).toEqual([0, 80]);
     type(result, ['місто', 'розмий усі на 90']);
     expect(blurs(result.current.montage.docs)[0]).toEqual([90, 90]);
+  });
+
+  it.each([
+    [80, ['', 'розмий усі на 90', 'місто'], 80],
+    [50, ['', 'розмий усі', 'місто'], 50],
+    [30, ['', 'розмий усі', 'місто частіше'], 30],
+    [80, ['', 'розмий усі на 90', 'розмий усі на 20'], 80]
+  ])('a blur of %i set by hand outlives the words %j', (own, wishes, left) => {
+    vi.useFakeTimers();
+    const hook = { clipKey: 'h', durationMs: 1500, offsetMs: 0, blur: own };
+    const doc = { ...blankDoc(), hook, placements: [{ ...placement(0), blur: own }] };
+    const { result } = renderHook(() => {
+      const montage = useMontage({ docs: [doc], blank: blankDoc(), composed: true });
+      const free = useFreeChanges({ montage, scope: 's', composition: null, untouched: null });
+      return { montage, free };
+    });
+    wishes.slice(1).forEach((wish, at) => {
+      act(() => result.current.free.recipeEdited(setup(wishes[at]), setup(wish)));
+      // Each is a step of its own: the person stopped typing between them.
+      act(() => void vi.advanceTimersByTime(TYPING_SETTLE_MS));
+    });
+    expect(result.current.montage.docs[0].placements[0].blur).toBe(left);
+    expect(result.current.montage.docs[0].hook?.blur).toBe(left);
   });
 
   it('takes off what the words no longer ask for, and leaves the rest alone', () => {
