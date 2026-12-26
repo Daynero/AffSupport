@@ -310,6 +310,9 @@ describe('a picture carried by hand', () => {
   it('is not carried faster than a hand can', async () => {
     const { carry } = await open();
     const undo = screen.getByRole<HTMLButtonElement>('button', { name: word('landingEditorUndo') });
+    // All within one second, however slow the machine is.
+    const now = performance.now();
+    vi.spyOn(performance, 'now').mockReturnValue(now);
     for (let i = 0; i < 20; i += 1) carry('m1', i % 2 ? 10 : 50, 'after');
     let steps = 0;
     for (; !undo.disabled && steps < 30; steps += 1) fireEvent.click(undo);
