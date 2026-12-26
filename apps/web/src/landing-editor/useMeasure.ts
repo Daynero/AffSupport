@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   hasSize,
+  isGone,
+  isPlaced,
   onPage,
   type LandingBox,
   type LandingEditState,
@@ -53,9 +55,14 @@ export function useMeasure(
   );
   /** Pictures with a size of the person's that is known only where the stage showed them. */
   const guessed = useCallback(() => {
-    const { media } = current();
+    const state = current();
+    // An added field has no original to be measured.
     return view.media.filter(
-      item => measurable(item) && media[item.id]?.scale !== undefined && unknown(item.id)
+      item =>
+        measurable(item) &&
+        !isGone(state, item.id) &&
+        (state.media[item.id]?.scale !== undefined || isPlaced(state, item.id)) &&
+        unknown(item.id)
     );
   }, [current, unknown, view.media]);
 

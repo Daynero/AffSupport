@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { LandingMedia, LandingRect } from '@video-compressor/shared';
+import {
+  isAddedId,
+  restoreMedia,
+  type LandingEditState,
+  type LandingMedia,
+  type LandingMediaChange,
+  type LandingMediaFile,
+  type LandingRect
+} from '@video-compressor/shared';
 
 /** Where a picture stands on the stage, in the screen's own pixels. */
 export interface ScreenRect {
@@ -13,7 +21,7 @@ export interface ScreenRect {
 const ROOMY_WIDTH = 240;
 const ROOMY_HEIGHT = 120;
 /** Narrower than this, the buttons are icons alone. */
-export const WORDS_WIDTH = 420;
+export const WORDS_WIDTH = 540;
 
 /** Smaller than this, a sign on each picture would hide a page full of icons. */
 const SIGN_SIDE = 48;
@@ -69,17 +77,29 @@ export function mediaAt(
 const MOVING = /\.(?:mp4|m4v|mov|webm|mkv|avi)$/iu;
 const STILL = /\.(?:jpe?g|png|webp|gif|avif|svg|heic|heif|bmp|tiff?)$/iu;
 
-export const wantsVideo = (media: LandingMedia) => media.kind === 'video' || media.kind === 'embed';
+const isMoving = (file: File) => file.type.startsWith('video/') || MOVING.test(file.name);
+const isStill = (file: File) => file.type.startsWith('image/') || STILL.test(file.name);
 
-export const acceptedTypes = (media: LandingMedia) =>
-  wantsVideo(media) ? ['video/*'] : ['image/*'];
-
-/** A video goes in the place of a video, a picture in the place of a picture. */
-export function fits(media: LandingMedia, file: File): boolean {
-  return wantsVideo(media)
-    ? file.type.startsWith('video/') || MOVING.test(file.name)
-    : file.type.startsWith('image/') || STILL.test(file.name);
+/** What stands there now: a video may have come in the place of a picture, or the other way. */
+export function kindNow(
+  media: LandingMedia,
+  change: LandingMediaChange | undefined,
+  files: Readonly<Record<string, LandingMediaFile>>
+): LandingMedia['kind'] {
+  if (media.kind === 'background' || !change?.file) return media.kind;
+  return files[change.file]?.kind ?? (media.kind === 'embed' ? 'video' : media.kind);
 }
+
+/** Only a picture can be a background; anywhere else goes whatever a person has. */
+export const acceptedTypes = (media: LandingMedia) =>
+  media.kind === 'background' ? ['image/*'] : ['image/*', 'video/*'];
+
+export const fits = (media: LandingMedia, file: File) =>
+  !media.sprite && (isStill(file) || (media.kind !== 'background' && isMoving(file)));
+
+/** Of the kind that stood there: an older Soty takes in no other. */
+export const isSameKind = (media: LandingMedia, file: File) =>
+  media.kind === 'video' || media.kind === 'embed' ? isMoving(file) : isStill(file);
 
 /** The length of a video, read beside the frame, which cannot tell it. */
 export function useVideoDuration(url: string | null): number | null {
@@ -100,4 +120,22 @@ export function useVideoDuration(url: string | null): number | null {
     };
   }, [url]);
   return known && known.url === url ? known.seconds : null;
+}
+
+/** The one removed is put back as it was, whatever was done to the rest of the landing since. */
+export function putBackMedia(
+  state: LandingEditState,
+  before: LandingEditState,
+  id: string
+): LandingEditState {
+  if (!isAddedId(id)) return restoreMedia(state, id);
+  const { added, places, media } = before;
+  // Its number may have gone to another one meanwhile.
+  if (!added[id] || state.added[id]) return state;
+  return {
+    ...state,
+    added: { ...state.added, [id]: added[id] },
+    ...(places[id] ? { places: { ...state.places, [id]: places[id] } } : {}),
+    ...(media[id] ? { media: { ...state.media, [id]: media[id] } } : {})
+  };
 }

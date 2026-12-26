@@ -1,21 +1,58 @@
-import { useState } from 'react';
-import { Download, Play, RefreshCw, RotateCcw, SlidersHorizontal, Undo2 } from 'lucide-react';
-import type { LandingMedia, LandingMediaChange } from '@video-compressor/shared';
+import { useRef, useState } from 'react';
+import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  Download,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+  Upload
+} from 'lucide-react';
+import {
+  LANDING_ALIGNS,
+  LANDING_SCALE_MAX,
+  type LandingAlign,
+  type LandingMedia,
+  type LandingMediaChange,
+  type LandingPlace,
+  type LandingStepKey
+} from '@video-compressor/shared';
 import { ICON_STROKE } from '../components/icons';
-import { Badge, Button, IconButton, Spinner } from '../components/ui/index';
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  IconButton,
+  Spinner,
+  type MenuEntry
+} from '../components/ui/index';
 import { useI18n } from '../i18n';
+import { Corner, type Anchor } from './Corner';
+import { Grip, type GripActions } from './Grip';
 import { bearsSign, isRoomy, useVideoDuration, WORDS_WIDTH, type ScreenRect } from './media';
 import { SizeSlider, type SeenSize } from './SizeSlider';
 
 const ICON = { size: 18, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 /** Room for the buttons that stand beside a small picture. */
-const BESIDE_WIDTH = 340;
+const BESIDE_WIDTH = 460;
 /** As high as a row a finger can press. */
 export const OUTSIDE_HEIGHT = 56;
 /** «Reset» joins the row once something is changed, and its word needs room too. */
 const RESET_WIDTH = 120;
 /** The sign of a small picture, with the air around it. */
 const SIGN_WIDTH = 60;
+
+const ALIGNS = {
+  left: { label: 'landingEditorAlignLeft', Icon: AlignLeft },
+  center: { label: 'landingEditorAlignCenter', Icon: AlignCenter },
+  right: { label: 'landingEditorAlignRight', Icon: AlignRight },
+  full: { label: 'landingEditorAlignFull', Icon: AlignJustify }
+} as const;
 
 const clock = (seconds: number) => {
   const whole = Math.round(seconds);
@@ -32,12 +69,25 @@ export interface MediaActions {
   /** Back to the size it comes with; the file stays. */
   resetSize: (media: LandingMedia) => void;
   settle: () => void;
+  drag: (media: LandingMedia, ...to: Parameters<GripActions['onDrag']>) => void;
+  step: (media: LandingMedia, key: LandingStepKey) => void;
+  /** null: as the page itself puts it. */
+  align: (media: LandingMedia, align: LandingAlign | null) => void;
+  /** Back to the place it came in. */
+  home: (media: LandingMedia) => void;
+  remove: (media: LandingMedia) => void;
 }
 
 /** Soty's buttons over one picture of the landing (097). */
 export function MediaTools({
   media,
+  kind,
   change,
+  place: put,
+  added,
+  carried,
+  corner,
+  anchor,
   rect,
   held,
   stage,
@@ -55,7 +105,17 @@ export function MediaTools({
   onSizing
 }: {
   media: LandingMedia;
+  /** What stands there now. */
+  kind: LandingMedia['kind'];
   change: LandingMediaChange | undefined;
+  place: LandingPlace | undefined;
+  /** The landing did not have it. */
+  added: boolean;
+  /** The arrows carry it. */
+  carried: boolean;
+  /** Its lower corner is in sight. */
+  corner: boolean;
+  anchor: Anchor;
   rect: ScreenRect;
   /** Where the buttons wait while the size changes: the picture runs from under the pointer. */
   held: ScreenRect | null;
@@ -86,7 +146,9 @@ export function MediaTools({
   const [focused, setFocused] = useState(false);
   const place = held ?? rect;
   const roomy = isRoomy(place);
-  const video = media.kind === 'video' || (media.kind === 'embed' && Boolean(change?.file));
+  const video = kind === 'video';
+  const [aligning, setAligning] = useState(false);
+  const alignAnchor = useRef<HTMLSpanElement>(null);
 
   const frame = (over || drawnWords) && (
     <span
@@ -96,7 +158,7 @@ export function MediaTools({
       style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
     />
   );
-  if (hidden && !held && !focused) return over ? frame : null;
+  if (hidden && !held && !focused && !aligning) return over ? frame : null;
 
   if (media.sprite)
     return roomy ? (
@@ -110,8 +172,8 @@ export function MediaTools({
     ) : null;
 
   // A press on a player does not choose it, so its buttons cannot wait for that.
-  const player = media.kind === 'embed' && !change?.file;
-  if (!roomy && !selected && !held && !busy && !focused && !player)
+  const player = kind === 'embed';
+  if (!roomy && !selected && !held && !busy && !focused && !aligning && !player)
     return (
       <>
         {frame}
@@ -152,7 +214,7 @@ export function MediaTools({
     roomy &&
     place.width >= WORDS_WIDTH + (change?.file ? RESET_WIDTH : 0) &&
     media.kind !== 'background';
-  const under = !roomy || (outside && media.kind === 'image');
+  const under = !roomy || (outside && kind === 'image');
   const beside = {
     left: Math.max(
       0,
@@ -192,27 +254,42 @@ export function MediaTools({
       </IconButton>
     );
 
+  /** Where it came it stands as the page puts it; anywhere else in the middle, till told. */
+  const align = put?.align ?? (put?.to || added ? 'center' : null);
+  const aligns = (): MenuEntry[] => [
+    ...LANDING_ALIGNS.map(side => ({
+      id: side,
+      label: t(ALIGNS[side].label),
+      checked: align === side,
+      onSelect: () => actions.align(media, side)
+    })),
+    ...(put?.align || (put?.to && !added)
+      ? ([
+          'separator',
+          { id: 'home', label: t('landingEditorHome'), onSelect: () => actions.home(media) }
+        ] satisfies MenuEntry[])
+      : [])
+  ];
+  const AlignIcon = ALIGNS[align ?? 'center'].Icon;
+  const carries = media.kind !== 'background';
+  const resizes = kind === 'image' || video;
+
   return (
     <>
       {frame}
       <div
         className="landing-editor-tools"
         role="group"
+        data-media={media.id}
         aria-label={t(
-          media.kind === 'embed'
+          kind === 'embed'
             ? 'landingEditorPlayer'
-            : media.kind === 'video'
+            : kind === 'video'
               ? 'landingEditorVideo'
               : 'landingEditorPicture'
         )}
         data-place={
-          under
-            ? 'beside'
-            : media.kind === 'background'
-              ? 'corner'
-              : media.kind === 'image'
-                ? 'bottom'
-                : 'top'
+          under ? 'beside' : kind === 'background' ? 'corner' : kind === 'image' ? 'bottom' : 'top'
         }
         data-tight={(!under && place.width < BESIDE_WIDTH) || undefined}
         onFocus={() => setFocused(true)}
@@ -225,11 +302,9 @@ export function MediaTools({
             : { left: place.left, top: place.top, width: place.width, height: place.height }
         }
       >
-        {media.kind !== 'image' && media.kind !== 'background' && (
+        {kind !== 'image' && kind !== 'background' && (
           <Badge size="sm" leading={<Play size={14} fill="currentColor" aria-hidden="true" />}>
-            {t(
-              media.kind === 'embed' && !change?.file ? 'landingEditorPlayer' : 'landingEditorVideo'
-            )}
+            {t(kind === 'embed' ? 'landingEditorPlayer' : 'landingEditorVideo')}
             {duration !== null && ` · ${clock(duration)}`}
           </Badge>
         )}
@@ -239,16 +314,30 @@ export function MediaTools({
           </Badge>
         )}
         <div className="landing-editor-plate">
+          {carries && (
+            <Grip
+              carried={carried}
+              disabled={busy}
+              onDrag={(phase, x, y) => actions.drag(media, phase, x, y)}
+              onStep={key => actions.step(media, key)}
+            />
+          )}
           {(media.file || change?.file) &&
             button(t('landingEditorDownload'), <Download {...ICON} />, () =>
               actions.download(media)
             )}
           {button(
-            t('landingEditorReplace'),
-            busy ? <Spinner size="sm" /> : <RefreshCw {...ICON} />,
+            t(added && !change?.file ? 'landingEditorChoose' : 'landingEditorReplace'),
+            busy ? (
+              <Spinner size="sm" />
+            ) : added && !change?.file ? (
+              <Upload {...ICON} />
+            ) : (
+              <RefreshCw {...ICON} />
+            ),
             () => actions.pick(media)
           )}
-          {(media.kind === 'image' || video) && (
+          {resizes && (
             <SizeSlider
               scale={change?.scale ?? null}
               limit={limit}
@@ -274,8 +363,54 @@ export function MediaTools({
           )}
           {change?.file &&
             button(t('landingEditorReset'), <Undo2 {...ICON} />, () => actions.reset(media))}
+          {carries && (!media.inline || put?.to) && (
+            <span ref={alignAnchor}>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                color="neutral"
+                label={t('landingEditorAlign')}
+                aria-haspopup="menu"
+                aria-expanded={aligning}
+                disabled={busy}
+                onClick={() => setAligning(before => !before)}
+              >
+                <AlignIcon {...ICON} />
+              </IconButton>
+              <DropdownMenu
+                open={aligning}
+                onClose={() => setAligning(false)}
+                anchor={alignAnchor}
+                label={t('landingEditorAlign')}
+                items={aligning ? aligns() : []}
+              />
+            </span>
+          )}
+          {carries && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              label={t('landingEditorRemove')}
+              onClick={() => actions.remove(media)}
+            >
+              <Trash2 {...ICON} />
+            </IconButton>
+          )}
         </div>
       </div>
+      {resizes && corner && !busy && (
+        <Corner
+          rect={rect}
+          anchor={anchor}
+          scale={seen ? Math.round((seen.width / seen.of) * 100) : (change?.scale ?? 100)}
+          limit={limit ?? LANDING_SCALE_MAX}
+          onLive={scale => actions.live(media, scale)}
+          onCommit={(scale, run) => actions.scale(media, scale, run)}
+          onSettle={actions.settle}
+          onDragging={onSizing}
+        />
+      )}
     </>
   );
 }

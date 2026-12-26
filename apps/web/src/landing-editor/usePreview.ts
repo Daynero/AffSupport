@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import type { LandingPageMessage, LandingRect } from '@video-compressor/shared';
+import type {
+  LandingEditState,
+  LandingPageMessage,
+  LandingRect,
+  LandingStepKey,
+  LandingTarget
+} from '@video-compressor/shared';
 import {
   FrameDiff,
   pageUrl,
   postToFrame,
   takeFrameMessage,
   type FrameContent,
+  type FrameLayout,
   type FrameMode,
   type SizeTrial
 } from './frame';
@@ -26,6 +33,11 @@ const OPEN_MS = 15_000;
 const HAND_MS = 500;
 /** More edits than this in a second, and the rest are thrown away. */
 const MOST_EDITS = 5;
+/** How long the frame may look for the middle of what is seen. */
+const MIDDLE_MS = 500;
+/** A page opened anew that does not say it is scrolled is shown as it stands. */
+const RESUME_MS = 2_500;
+const MOST_ASKS = 4;
 
 /**
  * The person has pressed something in the last seconds, here or in the frame: the browser counts
@@ -39,7 +51,24 @@ export interface StageControl {
   editing: () => boolean;
   /** Takes what is typed, as a click elsewhere would. */
   finish: () => Promise<void>;
+  /** The place across the page nearest to the middle of what is seen. */
+  middle: () => Promise<LandingTarget | null>;
 }
+
+/** A picture on its way: where it would stand if it were let go now, and next to what words. */
+export interface Carry {
+  id: string;
+  to: LandingTarget | null;
+  near: string;
+}
+
+const isSame = (one: LandingTarget | null, other: LandingTarget | null) =>
+  one?.at === other?.at && one?.side === other?.side;
+
+/** The frame is not believed: only what this page has goes only where this page has a place. */
+export const mayStand = ({ spots, media }: FrameLayout, id: string | null, to: LandingTarget) =>
+  (id === null || media.includes(id)) &&
+  spots.some(({ at, sides }) => at === to.at && sides.includes(to.side));
 
 export interface PreviewHandle extends StageControl {
   frame: RefObject<HTMLIFrameElement | null>;
@@ -56,6 +85,14 @@ export interface PreviewHandle extends StageControl {
   moving: ReadonlySet<string>;
   /** The link under the pointer. */
   link: LandingRect | null;
+  /** The picture being carried. */
+  carry: Carry | null;
+  /** Carries it by a handle of Soty's own; the place is in the pixels of the page. */
+  drag: (id: string, phase: 'move' | 'drop' | 'cancel', x?: number, y?: number) => void;
+  /** Carries it with the keys. */
+  step: (id: string, key: LandingStepKey) => void;
+  /** Opened anew over the page that is seen, it stands and looks the same as that one. */
+  resumed: boolean;
   send: (message: LandingPageMessage) => void;
 }
 
@@ -74,10 +111,14 @@ export function usePreview({
   trial,
   page,
   mode,
+  opened,
+  resume,
   onEdit,
   onEditing,
   onSelect,
   onGo,
+  onMove,
+  onScroll,
   returnFocus
 }: {
   content: FrameContent;
@@ -85,6 +126,10 @@ export function usePreview({
   trial: SizeTrial | null;
   page: string;
   mode: FrameMode;
+  /** The landing as it was laid out when the frame was opened. */
+  opened: LandingEditState;
+  /** How far to scroll it before it is shown; null: not now. */
+  resume: (() => number) | null;
   /**
    * `language`: the one the block stood in when the person began to type. `group`: one step of
    * Undo; edits nobody made by hand are all one, so they cannot push the real steps out.
@@ -94,6 +139,9 @@ export function usePreview({
   onSelect: (mediaId: string | null) => void;
   /** A link was pressed with Ctrl or ⌘. */
   onGo: (linkId: string) => void;
+  /** A picture was put next to something else. */
+  onMove: (mediaId: string, to: LandingTarget) => void;
+  onScroll: (y: number) => void;
   /** Text is no longer being typed: the page's own shortcuts should work again. */
   returnFocus: () => void;
 }): PreviewHandle {
@@ -104,14 +152,31 @@ export function usePreview({
   const [rects, setRects] = useState<readonly LandingRect[]>([]);
   const [moving, setMoving] = useState<ReadonlySet<string>>(() => new Set());
   const [link, setLink] = useState<LandingRect | null>(null);
-  const [diff] = useState(() => new FrameDiff());
+  const [diff] = useState(() => new FrameDiff(opened));
   const [stuck, setStuck] = useState(false);
   const [drawn, setDrawn] = useState(false);
   /** The landing went to another address by itself, so its scripts are off. */
   const [still, setStill] = useState(false);
-  const { language } = content;
-  const handlers = useRef({ onEdit, onEditing, onSelect, onGo, returnFocus, language });
-  handlers.current = { onEdit, onEditing, onSelect, onGo, returnFocus, language };
+  const [carry, setCarry] = useState<Carry | null>(null);
+  const [resumed, setResumed] = useState(false);
+  const { language, layout } = content;
+  const latest = {
+    onEdit,
+    onEditing,
+    onSelect,
+    onGo,
+    onMove,
+    onScroll,
+    returnFocus,
+    language,
+    layout,
+    resume
+  };
+  const handlers = useRef(latest);
+  handlers.current = latest;
+  /** As `carry`; `asked`: the person took hold of a handle here, so the frame may answer. */
+  const carried = useRef<{ now: Carry | null; asked: string | null }>({ now: null, asked: null });
+  const middleTold = useRef<(to: LandingTarget | null) => void>(() => {});
   // Set only by a press with the focus in the frame, so a script cannot edit by itself.
   const typing = useRef<{ blockId: string; language: string } | null>(null);
   const finished = useRef<() => void>(() => {});
@@ -151,7 +216,9 @@ export function usePreview({
     let readyTimer = 0;
     let focusTimer = 0;
     let editedAt: number[] = [];
+    let movedTimes: number[] = [];
     let group = '';
+    let asks = 0;
     const openTimer = window.setTimeout(() => setStuck(true), OPEN_MS);
 
     const listen = (event: MessageEvent) => {
@@ -166,6 +233,7 @@ export function usePreview({
         // The page loaded anew under the hands: nothing is typed in it.
         setTyping(null);
         setLink(null);
+        setCarry((carried.current.now = null));
         const wait = Math.max(0, readyAt + READY_GAP_MS - performance.now());
         window.clearTimeout(readyTimer);
         readyTimer = window.setTimeout(() => {
@@ -215,6 +283,35 @@ export function usePreview({
       } else if (message.type === 'link') setLink(message.rect);
       else if (message.type === 'go') {
         if (inFrame && byHand()) handlers.current.onGo(message.linkId);
+      } else if (message.type === 'spot') {
+        const { now, asked } = carried.current;
+        const { id, to, near } = message;
+        if (id === null) return setCarry((carried.current.now = null));
+        // Taken by a hand: later the browser forgets the press, however long it is carried.
+        if (now?.id !== id && asked !== id && !(inFrame && byHand())) return;
+        const { layout } = handlers.current;
+        if (!layout.media.includes(id) || (to && !mayStand(layout, id, to))) return;
+        setCarry((carried.current.now = { id, to, near }));
+      } else if (message.type === 'move') {
+        const { now } = carried.current;
+        const { id, to } = message;
+        carried.current.asked = null;
+        if (now?.id !== id || !isSame(now.to, to)) return;
+        const at = performance.now();
+        movedTimes = movedTimes.filter(time => at - time < 1000);
+        if (movedTimes.length >= MOST_EDITS || !mayStand(handlers.current.layout, id, to)) return;
+        movedTimes.push(at);
+        handlers.current.onMove(id, to);
+      } else if (message.type === 'middle') middleTold.current(message.to);
+      else if (message.type === 'scrolled') {
+        handlers.current.onScroll(message.y);
+        const { resume } = handlers.current;
+        if (!message.asked || !resume) return;
+        // The page that is seen went on meanwhile.
+        if (Math.abs(resume() - message.y) > 1 && asks < MOST_ASKS) {
+          asks += 1;
+          postToFrame(frame.current, channel, { type: 'scroll', y: resume() });
+        } else setResumed(true);
       }
     };
     window.addEventListener('message', listen);
@@ -233,9 +330,54 @@ export function usePreview({
 
   useEffect(() => {
     if (!loads) return;
+    const spots = layout.spots.map(({ at, sides }) => ({ at, sides }));
+    send({ type: 'spots', spots, media: [...layout.media], placed: { ...layout.placed } });
+  }, [loads, layout, send]);
+
+  useEffect(() => {
+    if (!loads) return;
     const message = diff.next(content, trial);
     if (message) send(message);
   }, [loads, edits, content, trial, diff, send]);
+
+  const waits = resume !== null;
+  useEffect(() => {
+    if (!loads || !waits || resumed) return;
+    send({ type: 'scroll', y: handlers.current.resume?.() ?? 0 });
+    const timer = window.setTimeout(() => setResumed(true), RESUME_MS);
+    return () => window.clearTimeout(timer);
+  }, [loads, waits, resumed, send]);
+
+  const drag = useCallback<PreviewHandle['drag']>(
+    (id, phase, x = 0, y = 0) => {
+      if (phase === 'move') carried.current.asked = id;
+      else if (phase === 'cancel') carried.current.asked = null;
+      send({ type: 'drag', id, phase, x, y });
+    },
+    [send]
+  );
+  const step = useCallback<PreviewHandle['step']>(
+    (id, key) => {
+      if (key === 'cancel') carried.current.asked = null;
+      else if (key !== 'drop') carried.current.asked = id;
+      send({ type: 'step', id, key });
+    },
+    [send]
+  );
+  const middle = useCallback(
+    () =>
+      new Promise<LandingTarget | null>(resolve => {
+        const answer = (to: LandingTarget | null) => {
+          window.clearTimeout(timer);
+          middleTold.current = () => {};
+          resolve(to && mayStand(handlers.current.layout, null, to) ? to : null);
+        };
+        const timer = window.setTimeout(() => answer(null), MIDDLE_MS);
+        middleTold.current = answer;
+        send({ type: 'middle' });
+      }),
+    [send]
+  );
 
   const editing = useCallback(() => typing.current !== null, []);
   const finish = useCallback(() => {
@@ -251,7 +393,7 @@ export function usePreview({
   }, []);
 
   const src = useMemo(
-    () => pageUrl(content.previewUrl, page, channel, still),
+    () => pageUrl(content.previewUrl, page, channel, { still }),
     [content.previewUrl, page, channel, still]
   );
   const ready = loads > 0;
@@ -279,8 +421,13 @@ export function usePreview({
     rects,
     moving,
     link,
+    carry,
+    drag,
+    step,
+    resumed,
     send,
     editing,
-    finish
+    finish,
+    middle
   };
 }

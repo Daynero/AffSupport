@@ -1,4 +1,5 @@
 import {
+  isGone,
   landingPictureReasons,
   LANDING_PICTURE_MAX_CHARS,
   LANDING_PICTURE_MAX_EDGE,
@@ -24,7 +25,8 @@ export function picturesLeft(
   const byFile = new Map<string, string[]>();
   for (const { id, kind, file, sprite } of media) {
     if (!file || sprite || (kind !== 'image' && kind !== 'background')) continue;
-    if (state.media[id]?.file || lookedAt(state, id) || skipped.has(id)) continue;
+    if (isGone(state, id) || state.media[id]?.file || lookedAt(state, id) || skipped.has(id))
+      continue;
     const same = byFile.get(file);
     if (same) same.push(id);
     else byFile.set(file, [id]);

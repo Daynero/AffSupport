@@ -1,6 +1,10 @@
 import '../styles/landing-editor.lazy.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LANDING_EDITOR_CAPABILITY, type LandingProjectView } from '@video-compressor/shared';
+import {
+  LANDING_EDITOR_CAPABILITY,
+  LANDING_LAYOUT_CAPABILITY,
+  type LandingProjectView
+} from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { trackToolReady } from '../analytics/readiness';
@@ -116,6 +120,9 @@ function Workspace({
 }) {
   const { t } = useI18n();
   const toasts = useOptionalToasts();
+  const { capabilities } = useAgent();
+  // Nothing is known of a Soty that does not answer now.
+  const lays = !connected || capabilities.includes(LANDING_LAYOUT_CAPABILITY);
   const [view, setView] = useState<LandingProjectView | null>(null);
   const [opened, setOpened] = useState(0);
   // Opened at the start and waiting for the address to take its id: not asked for twice.
@@ -177,6 +184,7 @@ function Workspace({
       flow={flow}
       connected={connected}
       update={outdated && <UpdateSoty size="sm" />}
+      renewal={!lays && <UpdateSoty size="sm" />}
       onLeave={() => onLeave('home')}
       onReload={() =>
         void openRecent(view.id).then(show, error =>
