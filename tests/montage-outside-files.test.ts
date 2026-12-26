@@ -123,6 +123,17 @@ describe('layFiles', () => {
   });
 });
 
+describe('a file let go inside the hook', () => {
+  it('takes the room between the hook and the first insert', () => {
+    const before = doc([placement(0, 8_000, 11_000)], true);
+    const laid = layFiles(before, [LONG], null, 1_000, context);
+    expect(laid.refused).toEqual([]);
+    const put = laid.doc.placements.find(item => item.clipKey === LONG.key);
+    expect(put?.startMs).toBeGreaterThanOrEqual(2_000);
+    expect(put?.endMs).toBeLessThanOrEqual(8_000);
+  });
+});
+
 describe('a file that was uploaded, or was not', () => {
   const before = doc([placement(0, 5_000, 8_000)]);
   const laid = layFiles(before, [LONG], 0, 6_000, context).doc;
@@ -161,6 +172,31 @@ describe('a file that was uploaded, or was not', () => {
     const second = layFiles(first, [LONG], 1, 11_000, context).doc;
     const back = withClipReturned(second, LONG.key, [two, first]);
     expect(back.placements.map(item => item.clipKey)).toEqual(['clip-0', 'clip-1']);
+  });
+
+  it('gives the old insert its whole length back where the file was a frame shorter', () => {
+    const near = { ...LONG, key: 'local:near', durationMs: 2_970 };
+    const put = layFiles(before, [near], 0, 6_000, context).doc;
+    expect(at(put, 0)?.endMs).toBeLessThan(8_000);
+    const next = rewritten(
+      edited(historyOf(before), () => put),
+      entry => withClipReturned(entry, near.key, [before])
+    );
+    expect(next.now.placements).toEqual(before.placements);
+    expect(next.past).toEqual([]);
+  });
+
+  it('gives the old hook back with what was set on the new one meanwhile', () => {
+    const hooked = doc([placement(0, 5_000, 8_000)], true);
+    const put = layFiles(hooked, [LONG], 'hook', 0, context).doc;
+    expect(put.hook?.clipKey).toBe(LONG.key);
+    expect(withClipReturned(put, LONG.key, [hooked]).hook).toMatchObject(hooked.hook!);
+    const later = { ...put, hook: { ...put.hook!, durationMs: 1_500, volume: 0.4 } };
+    expect(withClipReturned(later, LONG.key, [hooked]).hook).toMatchObject({
+      clipKey: 'h',
+      durationMs: 1_500,
+      volume: 0.4
+    });
   });
 
   it('takes a new insert out', () => {
@@ -223,6 +259,25 @@ describe('the library with files from the computer', () => {
     locals.settle(clip.key, facts);
     space.remember([{ ...facts, contentId: 'other' }]);
     expect(locals.media.url('real')).toBe('https://space/real');
+  });
+
+  it('plays from the space once the disk does not give the file any more', async () => {
+    const { space, locals } = make();
+    const gone = new File(['x'], 'b.mp4', { type: 'video/mp4', lastModified: 6 });
+    const clip = locals.add(gone, facts);
+    locals.settle(clip.key, facts);
+    const url = locals.media.url('real');
+    locals.media.hold([{ key: 'real' } as Parameters<SpaceMedia['hold']>[0][number]]);
+    expect(space.hold).toHaveBeenLastCalledWith([]);
+
+    await locals.media.renew();
+    expect(locals.media.url('real')).toBe(url);
+
+    gone.slice = () =>
+      ({ arrayBuffer: () => Promise.reject(new DOMException('', 'NotReadableError')) }) as never;
+    await locals.media.renew();
+    expect(locals.media.url('real')).toBe('https://space/real');
+    expect(space.hold).toHaveBeenLastCalledWith([{ key: 'real' }]);
   });
 
   it('knows the same file again: before it is in the space, and after', () => {

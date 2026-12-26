@@ -51,6 +51,7 @@ import { MontageFrame } from './MontageFrame';
 import type { ClipFacts, ClipThemes, MontageDoc, MontagePlayer, MontageSelection } from './types';
 import { UploadNote } from './UploadNote';
 import { useEditing } from './useEditing';
+import { usePointerRelease } from './usePointerRelease';
 import type { OutsideVideos } from './useOutsideVideos';
 import type { MontageHandle } from './useMontage';
 
@@ -346,17 +347,19 @@ export function MontageEditor({
 
   const own = useMemo(() => {
     const picked = new Set([...pool.clips, ...pool.hooks].map(entry => entry.key));
-    return outside.clips
-      .filter(entry => !picked.has(entry.key))
-      .map(entry => ({ ...entry, folder: t('launchCreativeComputer') }));
-  }, [outside.clips, pool.clips, pool.hooks, t]);
+    return outside.clips.filter(entry => !picked.has(entry.key));
+  }, [outside.clips, pool.clips, pool.hooks]);
   const pooled = useMemo<readonly ClipFacts[]>(() => {
     if (selection !== 'hook') return pool.clips;
     const own = pool.hooks.map(entry => ({ ...entry, folder: pool.hooksTitle }));
     const seen = new Set(own.map(entry => entry.key));
     return [...own, ...pool.clips.filter(entry => !seen.has(entry.key))];
   }, [pool.clips, pool.hooks, pool.hooksTitle, selection]);
-  const clips = useMemo(() => [...own, ...pooled], [own, pooled]);
+  // The heading is this language's word; the document keeps the folder's own name.
+  const clips = useMemo(
+    () => [...own.map(entry => ({ ...entry, folder: t('launchCreativeComputer') })), ...pooled],
+    [own, pooled, t]
+  );
   const used = useMemo(() => new Set(filesOf(null, [doc])), [doc]);
   const inUse =
     (typeof selection === 'number'
@@ -365,7 +368,7 @@ export function MontageEditor({
         ? doc.hook?.clipKey
         : null) ?? null;
   const pick = (key: string) => {
-    const clip = clips.find(entry => entry.key === key);
+    const clip = [...own, ...pooled].find(entry => entry.key === key);
     if (!clip) return;
     outside.into(key, doc, montage.index);
     editing.put(insertClipOf(clip));
@@ -376,6 +379,7 @@ export function MontageEditor({
   // Reading a file takes a moment: what it is laid into is what stands there by then.
   const latest = useRef({ montage, context, editing });
   latest.current = { montage, context, editing };
+  const released = usePointerRelease();
   const takeFiles = useCallback(
     async (
       files: readonly File[],
@@ -385,6 +389,8 @@ export function MontageEditor({
     ) => {
       const read = await outside.read(files);
       if (!read.length) return;
+      // A block held at the moment goes on from the document of its start: the files wait for it.
+      await released();
       const now = latest.current;
       // It goes where it was let go, whatever variation is looked at by now.
       const index = Math.min(variation, now.montage.docs.length - 1);
@@ -413,15 +419,16 @@ export function MontageEditor({
         push({
           tone: 'warning',
           text: t('montageFileShort', {
-            length: length({ startMs: 0, endMs: short.clip.durationMs }),
-            need: length({ startMs: 0, endMs: short.needMs })
+            // Told apart also when they differ by less than is shown.
+            length: length({ startMs: 0, endMs: Math.floor(short.clip.durationMs / 100) * 100 }),
+            need: length({ startMs: 0, endMs: Math.ceil(short.needMs / 100) * 100 })
           })
         });
       }
       if (refused.some(({ why }) => why === 'room'))
         push({ tone: 'info', text: t('montageNoRoom') });
     },
-    [outside, push, t, locale]
+    [outside, push, t, locale, released]
   );
   /** Where a press on a clip's tile would put it. */
   const takeHere = (files: readonly File[]) => {
@@ -439,7 +446,8 @@ export function MontageEditor({
     drag: clipDrag,
     active: shown,
     covered,
-    ready: mainKey !== null && totalMs > 0,
+    chosen: mainKey !== null,
+    ready: totalMs > 0,
     onHeld: files => {
       heldFiles.current = files;
     },

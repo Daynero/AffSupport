@@ -179,20 +179,21 @@ export function ExportPopover({
             </Button>
           )}
         </div>
-        {held && (
-          <div className="montage-export-row" role="status">
-            <span className="montage-source-copy">
-              <span className="montage-muted">
-                {t('montageExportUpload', { percent: held.percent })}
-              </span>
-            </span>
-            <IconButton size="sm" label={t('cancel')} onClick={held.cancel}>
-              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </IconButton>
-          </div>
-        )}
-        {(running || waiting.length > 0 || results.length > 0) && (
+        {(held || running || waiting.length > 0 || results.length > 0) && (
           <ul className="montage-export-list">
+            {held && (
+              <li className="montage-export-row">
+                <Thumb library={library} file={cover} />
+                <span className="montage-source-copy">
+                  <span className="montage-muted">
+                    {t('montageExportUpload', { percent: held.percent })}
+                  </span>
+                </span>
+                <IconButton size="sm" label={t('cancel')} onClick={held.cancel}>
+                  <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
+              </li>
+            )}
             {running && (
               <li>
                 <RunningRow run={running} library={library} cover={cover} />

@@ -546,7 +546,10 @@ export function layFiles(
     from = stands?.endMs ?? from;
 
     function putAfter() {
-      const starts = next.placements.map(item => item.endMs).filter(end => end > from);
+      const starts = [
+        next.hook?.durationMs ?? 0,
+        ...next.placements.map(item => item.endMs)
+      ].filter(end => end > from);
       for (const at of [from, ...starts.sort((a, b) => a - b)]) {
         if (at >= context.totalMs || !freeAt(next, at)) continue;
         const put = putClip(next, clip, at, context);
@@ -609,8 +612,17 @@ export function withClipReturned(
       if (!old) return [];
       const into = own ? 0 : item.startMs - old.startMs;
       const span = Math.min(item.endMs - item.startMs, old.endMs - old.startMs - into);
+      const cut = old.endMs - item.endMs;
+      // The file may have ended a frame sooner; the old one has its end back if it is still free.
+      const whole =
+        cut === 0 ||
+        (cut > 0 &&
+          cut <= SHORTER_BY_MS &&
+          !doc.placements.some(
+            entry => entry.startMs >= item.endMs && entry.startMs < old.endMs && entry !== item
+          ));
       // Not moved since: the very insert that stood there, with what was set on it meanwhile.
-      if (item.startMs === old.startMs && item.endMs === old.endMs)
+      if (item.startMs === old.startMs && whole)
         return [{ ...old, volume: item.volume, zoom: item.zoom, frame: item.frame }];
       return [
         {
@@ -625,10 +637,23 @@ export function withClipReturned(
       ];
     })
   );
-  if (next.hook?.clipKey !== key) return next;
-  const hook =
-    before.filter(entry => entry.hook && entry.hook.clipKey !== key).at(-1)?.hook ?? null;
-  return { ...next, hook };
+  const { hook } = next;
+  if (hook?.clipKey !== key) return next;
+  const old = before.filter(entry => entry.hook && entry.hook.clipKey !== key).at(-1)?.hook;
+  if (!old) return { ...next, hook: null };
+  // What was set on it meanwhile is kept, its length too: the inserts stand where it ends.
+  const first = Math.min(Infinity, ...next.placements.map(item => item.startMs));
+  const cut = old.durationMs - hook.durationMs;
+  const whole = cut <= SHORTER_BY_MS && old.durationMs <= first;
+  return {
+    ...next,
+    hook: {
+      ...old,
+      durationMs: whole ? old.durationMs : Math.min(hook.durationMs, old.durationMs),
+      volume: hook.volume,
+      frame: hook.frame
+    }
+  };
 }
 
 /** The folder's least seen other clip in an insert's place; the same document when none is left. */

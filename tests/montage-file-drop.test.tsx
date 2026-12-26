@@ -40,6 +40,7 @@ function mount(more: Partial<FileDropInput> = {}) {
       drag,
       active: true,
       covered: false,
+      chosen: true,
       ready: true,
       ...calls,
       ...more
@@ -98,9 +99,16 @@ describe('files over the montage', () => {
   });
 
   it('are the main video while there is none', () => {
-    mount({ ready: false });
+    mount({ chosen: false, ready: false });
     fire('drop', at('.montage-timeline'));
     expect(calls.onMain).toHaveBeenCalledOnce();
+  });
+
+  it('do not replace the main video while its length is not known yet', () => {
+    mount({ ready: false });
+    expect(fire('dragover', at('.montage-timeline')).effect).toBe('none');
+    fire('drop', at('.montage-timeline'));
+    none();
   });
 
   it('go along the timeline as a clip of the panel does', () => {

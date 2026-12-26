@@ -198,7 +198,12 @@ export function useOutsideVideos({
           agains.current.delete(clip.key);
           before.current.delete(clip.key);
           change(doc => withClipKey(doc, clip.key, materialId));
-          setClips(now => now.map(item => (item.key === clip.key ? facts : item)));
+          // The space may have had it under this key already: the same video by another name.
+          setClips(now =>
+            now
+              .map(item => (item.key === clip.key ? facts : item))
+              .filter((item, at, all) => all.findIndex(({ key }) => key === item.key) === at)
+          );
           if (contentId === null) void space.refresh([materialId]);
           log('saved', 'success');
           return materialId;

@@ -33,7 +33,9 @@ export interface FileDropInput {
   active: boolean;
   /** A window of the tool's own is open over the montage: files are not for it. */
   covered: boolean;
-  /** There is a video to put clips over. */
+  /** The main video is chosen: until then, that is what a file is. */
+  chosen: boolean;
+  /** Its length is known: clips can be put over it. */
   ready: boolean;
   /** Let go on the timeline: `drag.drop()` follows and says where. */
   onHeld(files: File[]): void;
@@ -65,7 +67,8 @@ export function useFileDrop(input: FileDropInput): void {
       if (!root || !target || live.current.covered) return null;
       // The window a video is chosen in stands over the montage: what falls there is chosen.
       if (!root.contains(target)) return target.closest(CHOOSER) ? 'main' : null;
-      if (!live.current.ready) return 'main';
+      if (!live.current.chosen) return 'main';
+      if (!live.current.ready) return null;
       if (target.closest('.montage-timeline')) return 'timeline';
       if (target.closest('.montage-stage')) return 'stage';
       return target.closest('.montage-panel') ? 'panel' : null;

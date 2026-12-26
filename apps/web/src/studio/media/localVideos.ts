@@ -28,6 +28,8 @@ interface Local {
   sent: number | null;
   /** What the space knows it as; null until it has the file. */
   stored: ClipFacts | null;
+  /** Moved, changed or deleted on the disk since: it is played from the space. */
+  unread: boolean;
 }
 
 export interface LocalVideos {
@@ -69,15 +71,43 @@ export function createLocalVideos(space: SpaceMedia): LocalVideos {
     return taken && now && now !== taken ? undefined : local;
   };
 
+  /** The same, while the disk still gives it. The pictures are in memory and need no disk. */
+  const played = (key: string) => {
+    const local = onDisk(key);
+    return local?.unread && !isLocalKey(key) ? undefined : local;
+  };
+  let held: Parameters<SpaceMedia['hold']>[0] = [];
+  const hold = () => space.hold(held.filter(file => !played(file.key) && !isLocalKey(file.key)));
+
   const media: SpaceMedia = {
     ...space,
     facts: key => (isLocalKey(key) ? (locals.get(key)?.facts ?? null) : space.facts(key)),
-    url: key => onDisk(key)?.url ?? (isLocalKey(key) ? null : space.url(key)),
-    hold: files => space.hold(files.filter(file => !onDisk(file.key) && !isLocalKey(file.key))),
+    url: key => played(key)?.url ?? (isLocalKey(key) ? null : space.url(key)),
+    hold: files => {
+      held = files;
+      hold();
+    },
+    renew: async () => {
+      // A player was refused: perhaps by the disk and not by the space.
+      const stored = [...new Set(locals.values())].filter(local => local.stored && !local.unread);
+      await Promise.all(
+        stored.map(async local => {
+          await local.file
+            .slice(0, 1)
+            .arrayBuffer()
+            .catch(() => (local.unread = true));
+        })
+      );
+      if (stored.some(local => local.unread)) {
+        hold();
+        tell();
+      }
+      return space.renew();
+    },
     tile: key => onDisk(key)?.tile ?? (isLocalKey(key) ? null : space.tile(key)),
     sprite: key => onDisk(key)?.sprite ?? (isLocalKey(key) ? null : space.sprite(key)),
     peaks: key => {
-      const local = onDisk(key);
+      const local = played(key);
       if (!local) return isLocalKey(key) ? Promise.resolve(null) : space.peaks(key);
       local.peaks ??=
         local.file.size > PEAKS_MAX_BYTES
@@ -117,7 +147,8 @@ export function createLocalVideos(space: SpaceMedia): LocalVideos {
         sprite: null,
         peaks: null,
         sent: null,
-        stored: null
+        stored: null,
+        unread: false
       });
       tell();
       return known;

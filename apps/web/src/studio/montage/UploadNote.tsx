@@ -18,8 +18,12 @@ export function UploadNote({
   const { t } = useI18n();
   const now = useSyncExternalStore(library.subscribe, percent, () => null);
   return (
-    <span className="montage-upload" role="status" data-shown={now === null ? undefined : 'true'}>
-      {now === null ? '' : t('montageUploading', { percent: now })}
+    <span className="montage-upload" data-shown={now === null ? undefined : 'true'}>
+      <span aria-hidden="true">{now === null ? '' : t('montageUploading', { percent: now })}</span>
+      {/* Said once, not at every percent. */}
+      <span className="visually-hidden" role="status">
+        {now === null ? '' : t('launchCreativeUploading')}
+      </span>
     </span>
   );
 }

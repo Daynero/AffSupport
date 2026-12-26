@@ -1376,13 +1376,13 @@
   opacity: 1;
 }
 
-.ui-modal:has(.team-task-picker-dialog) {
+.modal:has(.team-task-picker-dialog) {
   outline: 2px dashed transparent;
   outline-offset: calc(-1 * var(--space-2));
   transition: outline-color var(--motion-base) var(--ease-fade);
 }
 
-.ui-modal[data-files='main'] {
+.modal:has(.team-task-picker-dialog)[data-files='main'] {
   outline-color: var(--color-primary-solid);
 }
 
