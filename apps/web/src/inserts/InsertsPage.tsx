@@ -74,6 +74,7 @@ export default function InsertsPage({
               size="sm"
               variant="ghost"
               color="neutral"
+              className="montage-bar-back"
               aria-label={t('montageBack')}
               leading={<ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
               onClick={close}

@@ -25,25 +25,19 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
  * which is not hypothetical: the first version of the test for this checker ran
  * in two vitest projects at once and truncated the stylesheet to two lines.
  */
+const WEB_SRC = path.join(root, 'apps/web/src');
+// Every sheet of the web, those that lie beside their components too. They are checked as one
+// text, so a token a sheet names is looked up where it is declared.
 const STYLESHEETS = process.argv[2]
   ? [path.resolve(process.argv[2])]
-  : [
-      path.join(root, 'apps/web/src/styles.css'),
-      // A tool's own sheet is loaded after the shared one and uses its tokens; checked as
-      // one text so a token it names is looked up where it is declared.
-      ...readdirSync(path.join(root, 'apps/web/src/styles'))
-        .filter(entry => entry.endsWith('.css'))
-        .sort()
-        .map(entry => path.join(root, 'apps/web/src/styles', entry))
-    ];
-const WEB_SRC = path.join(root, 'apps/web/src');
+  : sourceFiles(WEB_SRC, /\.css$/u);
 
-function sourceFiles(directory) {
+function sourceFiles(directory, wanted = /\.(?:ts|tsx)$/u) {
   const found = [];
-  for (const entry of readdirSync(directory)) {
+  for (const entry of readdirSync(directory).sort()) {
     const candidate = path.join(directory, entry);
-    if (statSync(candidate).isDirectory()) found.push(...sourceFiles(candidate));
-    else if (/\.(?:ts|tsx)$/u.test(entry)) found.push(candidate);
+    if (statSync(candidate).isDirectory()) found.push(...sourceFiles(candidate, wanted));
+    else if (wanted.test(entry)) found.push(candidate);
   }
   return found;
 }
