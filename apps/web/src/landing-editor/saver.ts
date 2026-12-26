@@ -44,8 +44,11 @@ function same(a: unknown, b: unknown): boolean {
     )
   );
 }
-const sameState = (sent: LandingEditState, there: LandingEditState) =>
-  same(readLandingState(sent) ?? sent, readLandingState(there) ?? there);
+/** A Soty of before keeps no words of the pictures and leaves them out of what it gives back. */
+const sameState = (sent: LandingEditState, there: Partial<LandingEditState>) => {
+  const mine = there.drawn === undefined ? { ...sent, drawn: {} } : sent;
+  return same(readLandingState(mine) ?? mine, readLandingState(there) ?? there);
+};
 
 /** Saves the edits one after another, a moment after the last one, and only the newest of them. */
 export class LandingSaver {

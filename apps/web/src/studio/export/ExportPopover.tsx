@@ -38,6 +38,8 @@ export interface ExportPopoverProps {
   current: number;
   library: MediaLibrary;
   disabled: boolean;
+  /** It was asked for and waits until a video from this computer is in the space. */
+  held?: { percent: number; cancel(): void } | null;
   /** Making the montage comes first yet, so another button is the one to press. */
   quiet?: boolean;
   /** Stands in place of the button while a video cannot be made here; null when it can. */
@@ -55,6 +57,7 @@ export function ExportPopover({
   current,
   library,
   disabled,
+  held = null,
   quiet = false,
   agent = null,
   onPickFolder,
@@ -164,7 +167,7 @@ export function ExportPopover({
             <Button
               block
               color="primary"
-              disabled={selected.length === 0}
+              disabled={selected.length === 0 || held !== null}
               onClick={() => {
                 model.start(selected);
                 setChosen(null);
@@ -176,8 +179,21 @@ export function ExportPopover({
             </Button>
           )}
         </div>
-        {(running || waiting.length > 0 || results.length > 0) && (
+        {(held || running || waiting.length > 0 || results.length > 0) && (
           <ul className="montage-export-list">
+            {held && (
+              <li className="montage-export-row">
+                <Thumb library={library} file={cover} />
+                <span className="montage-source-copy">
+                  <span className="montage-muted">
+                    {t('montageExportUpload', { percent: held.percent })}
+                  </span>
+                </span>
+                <IconButton size="sm" label={t('cancel')} onClick={held.cancel}>
+                  <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </IconButton>
+              </li>
+            )}
             {running && (
               <li>
                 <RunningRow run={running} library={library} cover={cover} />

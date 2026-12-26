@@ -7,6 +7,7 @@ import {
   LANDING_MAX_ADDED,
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_BLOCKS,
+  LANDING_MAX_DRAWN_CHARS,
   LANDING_MAX_LANGUAGES,
   LANDING_MAX_LINKS,
   LANDING_MAX_MEDIA,
@@ -22,6 +23,7 @@ import {
   type LandingMedia,
   type LandingMediaChange,
   type LandingPage,
+  type LandingPictureWords,
   type LandingPlace,
   type LandingSpot,
   type LandingEditState
@@ -270,6 +272,15 @@ function readAdded(value: unknown): { page: string } | null {
   return page && page.length <= 1_000 ? { page } : null;
 }
 
+export function readPictureWords(value: unknown): LandingPictureWords | null {
+  const source = dict(value, 4);
+  const words = text(LANDING_MAX_DRAWN_CHARS)(source?.text);
+  if (!words?.trim()) return null;
+  const { language } = source!;
+  if (language !== null && !isLandingLanguage(language)) return null;
+  return { text: words, language };
+}
+
 /** Reads a state from a request or a project file; null when any part of it does not fit. */
 export function readLandingState(value: unknown): LandingEditState | null {
   const source = dict(value, 20);
@@ -299,6 +310,10 @@ export function readLandingState(value: unknown): LandingEditState | null {
       : mapValues(source.pictures, MAX_PLACES, isLandingId, item =>
           typeof item === 'boolean' ? item : null
         );
+  const drawn =
+    source.drawn === undefined
+      ? {}
+      : mapValues(source.drawn, MAX_PLACES, isLandingId, readPictureWords);
   // Nor has one saved before links could be changed.
   const links =
     source.links === undefined
@@ -324,8 +339,8 @@ export function readLandingState(value: unknown): LandingEditState | null {
     languageKey,
     readForms
   );
-  if (!templates || !translations || !edits || !media || !pictures || !links) return null;
-  if (!places || !added) return null;
+  if (!templates || !translations || !edits || !media || !links) return null;
+  if (!pictures || !drawn || !places || !added) return null;
   if (!person || !product || !price || !oldPrice || !short) return null;
   const entities: LandingEntities = { person: { ...person, short }, product, price, oldPrice };
   return {
@@ -337,6 +352,7 @@ export function readLandingState(value: unknown): LandingEditState | null {
     entities,
     media,
     pictures,
+    drawn,
     links,
     places,
     added

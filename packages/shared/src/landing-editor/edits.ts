@@ -20,6 +20,7 @@ import {
   type LandingForms,
   type LandingMediaChange,
   type LandingPage,
+  type LandingPictureWords,
   type LandingEditState
 } from './types.js';
 
@@ -399,14 +400,25 @@ export function resetMedia(state: LandingEditState, mediaId: string): LandingEdi
   return changeMedia(state, mediaId, { file: undefined, scale: undefined });
 }
 
-/** Which pictures have words drawn on them; a newer look replaces what an older one found. */
+/** What is drawn on the pictures, null for no words; a newer look replaces an older one. */
 export function applyPictures(
   state: LandingEditState,
-  found: Record<string, boolean>
+  found: Record<string, LandingPictureWords | null>
 ): LandingEditState {
   const entries = Object.entries(found);
-  if (entries.every(([mediaId, text]) => state.pictures[mediaId] === text)) return state;
-  return { ...state, pictures: { ...state.pictures, ...found } };
+  const known = ([mediaId, words]: (typeof entries)[number]) =>
+    state.pictures[mediaId] === Boolean(words) &&
+    state.drawn[mediaId]?.text === words?.text &&
+    state.drawn[mediaId]?.language === words?.language;
+  if (entries.every(known)) return state;
+  const pictures = { ...state.pictures };
+  const drawn = { ...state.drawn };
+  for (const [mediaId, words] of entries) {
+    pictures[mediaId] = Boolean(words);
+    if (words) drawn[mediaId] = words;
+    else delete drawn[mediaId];
+  }
+  return { ...state, pictures, drawn };
 }
 
 /** The pages with their `<title>` as it reads now: after a replacement, or in another language. */

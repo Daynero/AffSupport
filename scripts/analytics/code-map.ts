@@ -710,6 +710,11 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     check:
       'The person flipped «Запускати Soty під час входу» on the page: enabled is the choice, confirmed whether the host applied it within 6 s, status what the system says (blocked + task-manager = Task Manager → Startup apps; requires-approval = System Settings → Login Items). boot:started carries startReason (login, manual, update, install, restart or unknown) and loginItem for every run; the native side is LoginItem in the Windows host and the macOS launcher.'
   },
+  'boot:interface_language_changed': {
+    files: ['apps/agent/src/interface-language/service.ts', AGENT_INDEX],
+    check:
+      'A signed-in page told the local app the language the person chose; previous=system: the first time. The menu follows within 3 s, from interface-language.json in the support directory (LanguageChoice in the macOS launcher, InterfaceLanguageSource in the Windows host). boot:started carries interfaceLanguage for every run.'
+  },
   'team:space_folder_asked': {
     files: ['apps/agent/src/space-folder/service.ts', AGENT_INDEX],
     check:

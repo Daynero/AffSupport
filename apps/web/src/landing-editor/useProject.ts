@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  amend,
   commit,
   endGroup,
   redo,
@@ -28,6 +29,8 @@ export interface ProjectHandle {
   current: () => LandingEditState;
   /** One step of Undo; changes with the same `group` are one step together. */
   change: (edit: (state: LandingEditState) => LandingEditState, group?: string) => void;
+  /** What was found out about the steps there are: no step of its own. */
+  learn: (edit: (state: LandingEditState) => LandingEditState) => void;
   settle: () => void;
   undo: () => void;
   redo: () => void;
@@ -49,7 +52,10 @@ export function useProject(
   /** The local app had closed the project and opened it anew, maybe at another address. */
   onReopened: (previewUrl: string) => void
 ): ProjectHandle {
-  const [history, setHistory] = useState<LandingHistory>(() => startHistory(view.state));
+  const [history, setHistory] = useState<LandingHistory>(() =>
+    // A Soty of before says nothing of the words drawn on pictures.
+    startHistory({ ...view.state, drawn: view.state.drawn ?? {} })
+  );
   const [boxes, setBoxes] = useState(view.boxes);
   const [files, setFiles] = useState(view.files);
   const [status, setStatus] = useState<SaveStatus>('saved');
@@ -94,6 +100,8 @@ export function useProject(
       current: () => latest.current.present,
       change: (edit: (state: LandingEditState) => LandingEditState, group?: string) =>
         put(commit(latest.current, edit(latest.current.present), group ?? null)),
+      learn: (edit: (state: LandingEditState) => LandingEditState) =>
+        put(amend(latest.current, edit)),
       settle: () => put(endGroup(latest.current)),
       undo: () => put(undo(latest.current)),
       redo: () => put(redo(latest.current)),

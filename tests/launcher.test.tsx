@@ -125,13 +125,16 @@ describe('Soty product launcher', () => {
   });
 
   it('drains an older Agent without exposing a port error to the user', async () => {
-    const [launcher, agent, handoff] = await Promise.all([
+    const [launcher, words, agent, handoff] = await Promise.all([
       readFile('packaging/Launcher.swift', 'utf8'),
+      readFile('packaging/MenuBar/Words.swift', 'utf8'),
       readFile('apps/agent/src/index.ts', 'utf8'),
       readFile('apps/agent/src/update/handoff.ts', 'utf8')
     ]);
-    expect(launcher).toContain('Soty will finish updating after the current task.');
-    expect(launcher).toContain('Restart Soty now…');
+    expect(launcher).toContain('.updateAfterTask');
+    expect(words).toContain('Soty will finish updating after the current task.');
+    expect(launcher).toContain('say(.restartSotyNow)');
+    expect(words).toContain('Restart Soty now…');
     expect(launcher).not.toContain('An old Agent process is still using port 43120.');
     expect(launcher).toContain('requestPreviousAgentDrain(fallbackWhenIdle: false)');
     expect(launcher).toContain('X-Wishly-Update-Token');

@@ -11,6 +11,7 @@ import type {
   LandingEditState,
   LandingHighlight,
   LandingLink,
+  LandingMedia,
   LandingProjectView,
   LandingReplace
 } from '@video-compressor/shared';
@@ -53,6 +54,7 @@ import { editorAttempt, reportSaveFailure } from './diagnostics';
 import { ExportDialog } from './ExportDialog';
 import type { FrameContent } from './frame';
 import { landingLanguages, useWords } from './language';
+import { fits } from './media';
 import { historyKey } from './keys';
 import type { Review } from './matches';
 import { MeasureFrame } from './MeasureFrame';
@@ -112,7 +114,15 @@ export function LandingEditor({
   useRootMark('landingOpen');
   const toasts = useOptionalToasts();
   const push = toasts?.push;
-  const say = useCallback((text: string) => void push?.({ tone: 'error', text }), [push]);
+  const say = useCallback(
+    (text: string, again?: () => void) =>
+      void push?.({
+        tone: 'error',
+        text,
+        ...(again ? { action: { label: t('landingEditorAgain'), run: again } } : {})
+      }),
+    [push, t]
+  );
   const fail = useCallback(
     (error: unknown, fallback: TranslationKey) => say(t(failureKey(error, fallback))),
     [say, t]
@@ -294,7 +304,7 @@ export function LandingEditor({
       setBusyMedia(new Set());
       push?.({ tone: 'info', text: t('landingEditorReplaceStopped') });
     }
-    const began = ai.stop();
+    const began = ai.stopForStep();
     if (began) {
       from.push(began);
       push?.({ tone: 'info', text: t('landingEditorAiStopped') });
@@ -399,6 +409,11 @@ export function LandingEditor({
     }
   };
 
+  const download = (item: LandingMedia) =>
+    void downloadMedia(view.id, item.id, current().media[item.id]?.file).catch(error =>
+      fail(error, 'landingEditorDownloadFailed')
+    );
+
   const working = () => ai.working() || uploads.current.size > 0;
   const close = () => {
     // An answer or a file on its way is still to be written.
@@ -448,18 +463,19 @@ export function LandingEditor({
   /** Looks the places over with the person first, unless the only one is in front of them. */
   const replaceAll = (
     wanted: LandingReplace,
-    apply: (leaveOut: ReadonlySet<string>) => void,
-    only?: () => void
+    apply: (leaveOut: ReadonlySet<string>, count: number) => void,
+    { only, cost }: { only?: () => void; cost?: string | undefined } = {}
   ) => {
     const rows = findMatches(current(), view, wanted);
     const inSight = [null, language, sourceLanguage(current())];
     if (!rows.length || (rows.length === 1 && rows[0]!.page === page)) {
-      if (rows.every(row => inSight.includes(row.language))) return apply(new Set());
+      if (rows.every(row => inSight.includes(row.language))) return apply(new Set(), rows.length);
     }
     lookOver({
       title: t('landingEditorReplaceAll'),
       rows,
-      apply,
+      apply: leaveOut => apply(leaveOut, rows.length - leaveOut.size),
+      ...(cost ? { cost } : {}),
       ...(only ? { only } : {})
     });
   };
@@ -470,7 +486,7 @@ export function LandingEditor({
     replaceAll(
       wanted,
       leaveOut => change(before => replaceEverywhere(before, view, wanted, leaveOut)),
-      here
+      { only: here }
     );
   };
 
@@ -489,7 +505,7 @@ export function LandingEditor({
         onDevice={next => repaint(() => setDevice(next))}
         outline={outline}
         onOutline={() => setOutline(before => !before)}
-        canUndo={project.canUndo || ai.run !== null || busyMedia.size > 0}
+        canUndo={project.canUndo || ai.stopsForStep || busyMedia.size > 0}
         onUndo={takeBack}
         onRedo={putBack}
         onResetAll={touched ? () => setResetting(true) : null}
@@ -613,10 +629,7 @@ export function LandingEditor({
                 onAddress={setAddress}
                 onBox={(id, box) => addBoxes({ [id]: [...(boxes[id] ?? []).filter(hasSize), box] })}
                 actions={{
-                  download: item =>
-                    void downloadMedia(view.id, item.id, current().media[item.id]?.file).catch(
-                      error => fail(error, 'landingEditorDownloadFailed')
-                    ),
+                  download,
                   reset: item => change(before => resetMedia(before, item.id)),
                   scale: (item, scale, move) =>
                     change(
@@ -665,6 +678,11 @@ export function LandingEditor({
             pages.open(shared && onPage(shared, page) ? page : at, id);
           }}
           onReplaceAll={replaceAll}
+          busyMedia={busyMedia}
+          onDownload={download}
+          onReplacePicture={(item, file) =>
+            fits(item, file) ? void replace(item.id, file) : say(t('landingEditorMediaType'))
+          }
         />
       </div>
       <ExportDialog

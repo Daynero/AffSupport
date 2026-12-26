@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { WidgetTranslate } from './widget-strings';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Language } from '../i18n';
+import { widgetTranslator } from './widget-i18n';
 import type { ActivityClient } from './activity-client';
 import {
   ActivityWidget,
@@ -13,7 +14,8 @@ import { exposeWidgetApi, observeWidgetSize, postToShell } from './widget-bridge
 
 export interface WidgetAppProps {
   client: ActivityClient;
-  t: WidgetTranslate;
+  /** What it opens in; the shell may name another one later. */
+  language: Language;
   platform?: WidgetPlatform;
   initialMode?: WidgetMode;
 }
@@ -31,12 +33,22 @@ export interface WidgetAppProps {
  * - With nothing in the feed the page says so on a card: the window opens from the icon at
  *   any time, and never hides itself for being empty.
  */
-export function WidgetApp({ client, t, platform = 'mac', initialMode = 'list' }: WidgetAppProps) {
+export function WidgetApp({
+  client,
+  language: initialLanguage,
+  platform = 'mac',
+  initialMode = 'list'
+}: WidgetAppProps) {
   const { snapshot, apply, unreachable } = useActivityPolling(client);
   const [mode, setMode] = useState<WidgetMode>(initialMode);
+  const [language, setLanguage] = useState<Language>(initialLanguage);
+  const t = useMemo(() => widgetTranslator(language), [language]);
   const stage = useRef<HTMLDivElement>(null);
 
-  useEffect(() => exposeWidgetApi(setMode), []);
+  useEffect(() => exposeWidgetApi(setMode, setLanguage), []);
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
   useEffect(() => (stage.current ? observeWidgetSize(stage.current) : undefined), []);
 
   const state = snapshot ? widgetState(snapshot) : null;

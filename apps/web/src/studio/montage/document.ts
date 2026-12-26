@@ -99,6 +99,35 @@ export function settled(history: MontageHistory): MontageHistory {
   return { past: pushed(history.past, anchor), now: history.now, future: [], anchor: null };
 }
 
+/**
+ * Every document of a history changed in place: the files behind them have other keys now, and
+ * that is nobody's edit. Steps that no longer differ from the one beside them are taken out.
+ */
+export function rewritten(
+  history: MontageHistory,
+  change: (doc: MontageDoc) => MontageDoc
+): MontageHistory {
+  const past = history.past.map(change);
+  const now = change(history.now);
+  const future = history.future.map(change);
+  const anchor = history.anchor && change(history.anchor);
+  if (
+    now === history.now &&
+    anchor === history.anchor &&
+    past.every((doc, at) => doc === history.past[at]) &&
+    future.every((doc, at) => doc === history.future[at])
+  )
+    return history;
+  const first = anchor ?? now;
+  return {
+    past: past.filter((doc, at) => !sameDoc(doc, past[at + 1] ?? first)),
+    now,
+    // The last one is the next to be redone.
+    future: future.filter((doc, at) => !sameDoc(doc, future[at + 1] ?? now)),
+    anchor
+  };
+}
+
 export function undone(history: MontageHistory): MontageHistory {
   const step = history.past.at(-1);
   if (!step) return history;
@@ -447,6 +476,189 @@ export function putClip(
     }
   ]);
   return { slot, doc: context.zoom ? withZoom(laid, context.zoom, slot) : laid };
+}
+
+/** Why a file from the computer was not laid. */
+export type FileRefusal = 'short' | 'room';
+
+export interface LaidFiles {
+  doc: MontageDoc;
+  /** What the first of them became; null when none was laid. */
+  target: 'hook' | number | null;
+  /** What was laid, and where: enough to lay the same file there once more. */
+  laid: readonly { clip: InsertClip; over: 'hook' | number | null; atMs: number }[];
+  /** `haveMs`: how much of the file can be shown; `needMs`: how much its place takes. */
+  refused: readonly { clip: InsertClip; why: FileRefusal; haveMs: number; needMs: number }[];
+}
+
+/** A clip may end this much sooner than what it replaces: a frame, not a hole. */
+const SHORTER_BY_MS = 50;
+
+/**
+ * Files from the computer let go at one place: the first takes it (an insert, the hook, or the
+ * free room), each of the others the first free room after the one before. A file never covers
+ * less than what it replaces did: a shorter one is refused, and what stood there stays.
+ */
+export function layFiles(
+  doc: MontageDoc,
+  clips: readonly InsertClip[],
+  over: 'hook' | number | null,
+  atMs: number,
+  context: MontageContext
+): LaidFiles {
+  let next = doc;
+  let target: LaidFiles['target'] = null;
+  const laid: { clip: InsertClip; over: 'hook' | number | null; atMs: number }[] = [];
+  const refused: { clip: InsertClip; why: FileRefusal; haveMs: number; needMs: number }[] = [];
+  let from = atMs;
+  clips.forEach((clip, index) => {
+    // Taken away while the file was being read: it goes where that insert stood.
+    const place = index > 0 || (over === 'hook' ? !next.hook : !hasSlot(next, over)) ? null : over;
+    let slot: 'hook' | number;
+    if (place !== null) {
+      const span = spanOf(next, place, context.facts);
+      const window = usableWindow(clip);
+      const needMs = span ? span.endMs - span.startMs : 0;
+      const haveMs = window.endMs - window.startMs;
+      if (haveMs < needMs - SHORTER_BY_MS) {
+        refused.push({ clip, why: 'short', haveMs, needMs });
+        from = span?.endMs ?? from;
+        return;
+      }
+      const before = next.placements.find(item => item.slotIndex === place);
+      // It stays an insert of its folder: «another clip» goes on choosing from there.
+      next =
+        place === 'hook'
+          ? withHookClip(next, clip, context)
+          : replaceClip(next, place, { ...clip, folder: before?.folder ?? clip.folder });
+      slot = place;
+    } else {
+      const put =
+        index === 0 && freeAt(next, from) ? putClip(next, clip, from, context) : putAfter();
+      if (!put) {
+        refused.push({ clip, why: 'room', haveMs: 0, needMs: 0 });
+        return;
+      }
+      next = put.doc;
+      slot = put.slot;
+    }
+    const stands = spanOf(next, slot, context.facts);
+    laid.push({ clip, over: place, atMs: stands?.startMs ?? from });
+    target ??= slot;
+    from = stands?.endMs ?? from;
+
+    function putAfter() {
+      const starts = [
+        next.hook?.durationMs ?? 0,
+        ...next.placements.map(item => item.endMs)
+      ].filter(end => end > from);
+      for (const at of [from, ...starts.sort((a, b) => a - b)]) {
+        if (at >= context.totalMs || !freeAt(next, at)) continue;
+        const put = putClip(next, clip, at, context);
+        // `putClip` may move it back into room before the place; the order dropped is kept.
+        const start = put?.doc.placements.find(item => item.slotIndex === put.slot)?.startMs;
+        if (put && start !== undefined && start >= from) return put;
+      }
+      return null;
+    }
+  });
+  return { doc: next, target, laid, refused };
+}
+
+const hasSlot = (doc: MontageDoc, slot: number | 'hook' | null) =>
+  doc.placements.some(item => item.slotIndex === slot);
+const freeAt = (doc: MontageDoc, atMs: number) =>
+  atMs >= (doc.hook?.durationMs ?? 0) &&
+  !doc.placements.some(item => atMs >= item.startMs && atMs < item.endMs);
+
+/** The same clip under another key: its file has been uploaded. */
+export function withClipKey(doc: MontageDoc, from: string, to: string): MontageDoc {
+  if (!filesOf(null, [doc]).includes(from)) return doc;
+  const next = withPlacements(
+    doc,
+    doc.placements.map(item => (item.clipKey === from ? { ...item, clipKey: to } : item))
+  );
+  return next.hook?.clipKey === from ? { ...next, hook: { ...next.hook, clipKey: to } } : next;
+}
+
+/**
+ * A clip taken out for good: what stood in its places stands again, a new insert goes. `before`:
+ * the documents of this variation it was put into, the latest last. `facts`: how long the old
+ * hook's clip is, for a hook made longer meanwhile.
+ */
+export function withClipReturned(
+  doc: MontageDoc,
+  key: string,
+  before: readonly MontageDoc[],
+  facts: (key: string) => Pick<ClipFacts, 'durationMs'> | null = () => null
+): MontageDoc {
+  if (!filesOf(null, [doc]).includes(key)) return doc;
+  const stood = before.flatMap(entry => entry.placements).filter(entry => entry.clipKey !== key);
+  const mine = new Set(
+    doc.placements.filter(item => item.clipKey === key).map(item => item.slotIndex)
+  );
+  const next = withPlacements(
+    doc,
+    doc.placements.flatMap(item => {
+      if (item.clipKey !== key) return [item];
+      const own = stood.filter(entry => entry.slotIndex === item.slotIndex).at(-1);
+      // Cut off from the insert that took the place: the old one goes on through the cut.
+      const old =
+        own ??
+        stood
+          .filter(
+            entry =>
+              mine.has(entry.slotIndex) &&
+              item.startMs > entry.startMs &&
+              item.startMs < entry.endMs
+          )
+          .at(-1);
+      if (!old) return [];
+      const into = own ? 0 : item.startMs - old.startMs;
+      const span = Math.min(item.endMs - item.startMs, old.endMs - old.startMs - into);
+      const cut = old.endMs - item.endMs;
+      // The file may have ended a frame sooner; the old one has its end back if it is still free.
+      const whole =
+        cut === 0 ||
+        (cut > 0 &&
+          cut <= SHORTER_BY_MS &&
+          !doc.placements.some(
+            entry => entry.startMs >= item.endMs && entry.startMs < old.endMs && entry !== item
+          ));
+      // Not moved since: the very insert that stood there, with what was set on it meanwhile.
+      if (item.startMs === old.startMs && whole)
+        return [{ ...old, volume: item.volume, zoom: item.zoom, frame: item.frame }];
+      return [
+        {
+          ...item,
+          clipKey: old.clipKey,
+          folder: old.folder,
+          also: old.also,
+          clipOffsetMs: old.clipOffsetMs + into,
+          loop: old.loop,
+          endMs: item.startMs + span
+        }
+      ];
+    })
+  );
+  const { hook } = next;
+  if (hook?.clipKey !== key) return next;
+  const old = before.filter(entry => entry.hook && entry.hook.clipKey !== key).at(-1)?.hook;
+  if (!old) return { ...next, hook: null };
+  // What was set on it meanwhile is kept, its length too: the inserts stand where it ends.
+  const first = Math.min(Infinity, ...next.placements.map(item => item.startMs));
+  const cut = old.durationMs - hook.durationMs;
+  const whole = cut >= 0 && cut <= SHORTER_BY_MS && old.durationMs <= first;
+  const room = Math.max(old.durationMs, (facts(old.clipKey)?.durationMs ?? 0) - old.offsetMs);
+  return {
+    ...next,
+    hook: {
+      ...old,
+      durationMs: whole ? old.durationMs : Math.min(hook.durationMs, room),
+      volume: hook.volume,
+      frame: hook.frame
+    }
+  };
 }
 
 /** The folder's least seen other clip in an insert's place; the same document when none is left. */

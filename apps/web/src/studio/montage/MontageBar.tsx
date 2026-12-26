@@ -80,6 +80,7 @@ export function MontageBar({
           size="sm"
           variant="ghost"
           color="neutral"
+          className="montage-bar-back"
           aria-label={t('montageBack')}
           leading={<ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
           onClick={onBack}
@@ -109,7 +110,13 @@ export function MontageBar({
       </div>
       <div className="montage-bar-side is-end">
         {unsaved && (
-          <Button size="sm" variant="soft" color="error" onClick={onSave}>
+          <Button
+            size="sm"
+            variant="soft"
+            color="error"
+            className="montage-bar-unsaved"
+            onClick={onSave}
+          >
             {t('studioUnsaved')}
           </Button>
         )}

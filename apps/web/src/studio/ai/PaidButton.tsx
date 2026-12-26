@@ -52,6 +52,7 @@ export function PaidButton({
     <>
       <Button
         block={!foot}
+        className={foot ? undefined : 'montage-paid'}
         size={foot ? 'md' : undefined}
         color={foot && quiet ? 'neutral' : 'primary'}
         variant={quiet ? 'soft' : 'solid'}

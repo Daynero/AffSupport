@@ -61,21 +61,17 @@ describe('Finder extension hint', () => {
   });
 
   it('says one short sentence and one button, in Ukrainian or English', () => {
-    const hint = between(launcher, 'private func finderExtensionHint(', '\n}\n');
-    expect(hint).toContain('Locale.preferredLanguages');
-    expect(hint).toContain('hasPrefix("uk")');
-    expect(hint).toContain('"Меню Finder не ввімкнене."');
-    expect(hint).toContain('"Відкрити налаштування"');
-    expect(hint).toContain('"Не зараз"');
-    expect(hint).toContain('"The Finder menu is turned off."');
-    expect(hint).toContain('"Open Settings"');
-    expect(hint).toContain('"Not now"');
+    const words = readFileSync('packaging/MenuBar/Words.swift', 'utf8');
+    expect(words).toContain('("The Finder menu is turned off.", "Меню Finder не ввімкнене.")');
+    expect(words).toContain('("Open Settings", "Відкрити налаштування")');
+    expect(words).toContain('("Not now", "Не зараз")');
     const offer = between(
       launcher,
       'private func scheduleFinderIntegrationOffer()',
       '@objc private func quit()'
     );
-    expect(offer).toContain('finderExtensionHint()');
+    for (const phrase of ['.finderHint', '.finderHintOpen', '.finderHintLater'])
+      expect(offer).toContain(`self.say(${phrase})`);
     expect(offer).toContain('self.manageFinderIntegration()');
     expect(offer).not.toContain('informativeText');
   });

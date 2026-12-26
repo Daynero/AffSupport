@@ -10,7 +10,13 @@ import {
   emptyLandingState,
   landingAnalyzeAsk,
   landingAskPrice,
+  amend,
+  commit,
   landingFormsAsk,
+  landingFormsLeft,
+  landingTypedForms,
+  startHistory,
+  undo,
   landingPicturesPrice,
   landingPlainText,
   landingTranslateAsks,
@@ -18,6 +24,8 @@ import {
   readLandingState,
   replaceEntity,
   LANDING_ANALYZE_MAX_CHARS,
+  LANDING_FIRST_PART_CHARS,
+  LANDING_MAX_DRAWN_CHARS,
   LANDING_MAX_LANGUAGES,
   LANDING_PART_BLOCKS,
   LANDING_PART_CHARS,
@@ -81,6 +89,10 @@ function analysed(): LandingEditState {
   const analysis = readAnalysis(landingAnalyzeAsk(blocks)!, found)!;
   return applyAnalysis(emptyLandingState(), blocks, analysis);
 }
+
+/** The question another name brings, once it is put in. */
+const formsAsk = (state: LandingEditState, key: 'person' | 'product', value: string) =>
+  landingFormsAsk(replaceEntity(state, key, value), blocks, key);
 
 const text = (id: string, words: string) => ({ id, text: words });
 const NO_FORMS = { n: '', g: '', d: '', a: '', i: '', v: '' };
@@ -211,11 +223,13 @@ describe('the parts of a translation', () => {
     const parts = landingTranslateAsks(state, long, 'pl');
     expect(parts.length).toBeGreaterThan(2);
     expect(parts.flatMap(part => part.blocks.map(one => one.id))).toEqual(long.map(one => one.id));
-    for (const part of parts) {
+    for (const [index, part] of parts.entries()) {
       const size = part.blocks.reduce((sum, one) => sum + one.text.length, 0);
-      expect(size).toBeLessThanOrEqual(LANDING_PART_CHARS);
-      expect(landingAskPrice(part)).toBe(Math.ceil(size / 900));
+      expect(size).toBeLessThanOrEqual(index ? LANDING_PART_CHARS : LANDING_FIRST_PART_CHARS);
+      expect(landingAskPrice(part)).toBe(Math.ceil(size / 1_000));
     }
+    // Cut into parts, a landing costs what it would whole: a full part is whole credits.
+    expect([LANDING_FIRST_PART_CHARS % 1_000, LANDING_PART_CHARS % 1_000]).toEqual([0, 0]);
     expect(parts.map(part => part.withForms)).toEqual(parts.map((_, index) => index === 0));
     const short = Array.from({ length: 200 }, (_, at) => block(`b${at + 1}`, `Так ${at}`));
     expect(landingTranslateAsks(state, short, 'pl').map(part => part.blocks.length)).toEqual([
@@ -225,7 +239,44 @@ describe('the parts of a translation', () => {
     ]);
     const huge = landingTranslateAsks(state, [block('b1', 'слово '.repeat(1_600))], 'pl');
     expect(huge).toHaveLength(1);
-    expect(landingAskPrice(huge[0]!)).toBe(11);
+    expect(landingAskPrice(huge[0]!)).toBe(10);
+  });
+
+  it('asks again for what got no answer by the very same question, whatever else is done', () => {
+    const long = Array.from({ length: 30 }, (_, at) =>
+      block(`b${at + 1}`, `Рядок ${at} ${'слово '.repeat(80)}`.trim())
+    );
+    const state = { ...analysed(), templates: {} };
+    const parts = landingTranslateAsks(state, long, 'pl');
+    const laid = (...done: (typeof parts)[number][]) =>
+      applyTranslation(state, long, {
+        language: 'pl',
+        blocks: Object.fromEntries(
+          done.flatMap(part => part.blocks.map(one => [one.id, one.text]))
+        ),
+        forms: {
+          person: { forms: { n: 'Ołena Kowal' }, short: { n: 'Ołena' } },
+          product: { forms: { n: 'Normalis' } }
+        }
+      }).state;
+    const [first, second, ...rest] = parts;
+    expect(landingTranslateAsks(laid(first!), long, 'pl')).toEqual([second, ...rest]);
+    expect(landingTranslateAsks(laid(first!, ...rest), long, 'pl')).toEqual([second]);
+    // One line of a part that came: it alone is asked, after the parts that are whole.
+    const lines = { ...second!, blocks: second!.blocks.slice(1) };
+    expect(landingTranslateAsks(laid(first!, lines), long, 'pl')).toEqual([
+      ...rest,
+      { ...second!, blocks: [second!.blocks[0]] }
+    ]);
+    // The first part came without the forms: the next one is not asked for them, as before.
+    const { entities } = state;
+    const formless = { ...laid(first!), entities };
+    expect(landingTranslateAsks(formless, long, 'pl')).toEqual([second, ...rest]);
+    // A line that is a name alone now goes free with the words.
+    const named = [...long.slice(0, -1), block(long.at(-1)!.id, '{D}')];
+    const lone = block('b99', 'Нормаліс');
+    const asks = landingTranslateAsks(laid(first!), [...named, lone], 'pl');
+    expect(asks.every(ask => landingAskPrice(ask) !== null)).toBe(true);
   });
 });
 
@@ -254,8 +305,8 @@ describe('what is not asked, and not paid for', () => {
 });
 
 describe('forms a translation lacks', () => {
-  it('are asked for alone, once the first name is back', () => {
-    const { state } = applyTranslation(analysed(), blocks, {
+  const translated = () =>
+    applyTranslation(analysed(), blocks, {
       language: 'pl',
       blocks: Object.fromEntries(
         landingTranslateAsks(analysed(), blocks, 'pl').flatMap(part =>
@@ -263,21 +314,54 @@ describe('forms a translation lacks', () => {
         )
       ),
       forms: {}
-    });
-    const [ask, ...rest] = landingTranslateAsks(state, blocks, 'pl');
-    expect(rest).toEqual([]);
-    expect(ask).toMatchObject({ blocks: [], withForms: true });
+    }).state;
+
+  it('are offered on their own, not as a part of the translation', () => {
+    const state = translated();
+    expect(landingTranslateAsks(state, blocks, 'pl')).toEqual([]);
+    expect(landingFormsLeft(state, blocks, 'person')).toEqual(['pl']);
+    const ask = landingFormsAsk(state, blocks, 'person');
+    expect(ask).toMatchObject({ action: 'forms', languages: ['pl'], person: 'Олена Коваль' });
     expect(landingAskPrice(ask!)).toBe(1);
     expect(readLandingAsk(JSON.parse(JSON.stringify(ask)))).toEqual(ask);
     const { entities } = applyTranslation(state, blocks, {
       language: 'pl',
       blocks: {},
-      forms: {
-        person: { forms: { n: 'Ołena Kowal' }, short: {} },
-        product: { forms: { n: 'Normalis' } }
-      }
+      forms: { person: { forms: { n: 'Ołena Kowal' }, short: {} } }
     }).state;
-    expect(landingTranslateAsks({ ...state, entities }, blocks, 'pl')).toEqual([]);
+    expect(landingFormsLeft({ ...state, entities }, blocks, 'person')).toEqual([]);
+  });
+
+  it('are not needed for a brand in Latin letters, nor for a word typed over its own language', () => {
+    const state = translated();
+    expect(formsAsk(state, 'product', 'Normalis')).toBeNull();
+    // A letter or a number in Latin does not make a brand of a word that is not.
+    expect(formsAsk(state, 'product', 'Вітамін C')?.languages).toContain('pl');
+    expect(landingTypedForms('uk', 'Maria')).toEqual({ uk: { n: 'Maria' } });
+    expect(landingTypedForms('uk', 'Марія')).toEqual({});
+    expect(landingTypedForms('uk', 'Вітамін C')).toEqual({});
+    // English has no cases, but it is not written in Cyrillic either.
+    const english = { ...state, languages: ['en'] };
+    expect(formsAsk(english, 'product', 'Вітамін C')?.languages).toContain('en');
+    const typed = replaceEntity(state, 'person', 'Maria', landingTypedForms('uk', 'Maria'));
+    expect(landingFormsLeft(typed, blocks, 'person')).not.toContain('uk');
+  });
+
+  it('come to every step that has the name, and make none', () => {
+    const before = analysed();
+    const renamed = replaceEntity(before, 'person', 'Марія');
+    const later = editBlock(renamed, blocks[2]!, 'uk', 'Купити');
+    const steps = commit(commit(startHistory(before), renamed), later);
+    const learned = amend(steps, state =>
+      state.entities.person.value === 'Марія'
+        ? replaceEntity(state, 'person', 'Марія', { uk: { n: 'Марія', g: 'Марії' } })
+        : state
+    );
+    expect(learned.past).toHaveLength(2);
+    expect(learned.present.entities.person.forms.uk).toEqual({ n: 'Марія', g: 'Марії' });
+    expect(undo(learned).present.entities.person.forms.uk).toEqual({ n: 'Марія', g: 'Марії' });
+    expect(undo(undo(learned)).present).toBe(before);
+    expect(amend(steps, state => state)).toBe(steps);
   });
 });
 
@@ -310,7 +394,7 @@ describe('the price', () => {
     const asks = [
       landingAnalyzeAsk(blocks)!,
       ...landingTranslateAsks(state, blocks, 'pl'),
-      landingFormsAsk(state, { person: ' Марія Шевчук ' })!
+      formsAsk(state, 'person', ' Марія Шевчук ')!
     ];
     for (const ask of asks) expect(readLandingAsk(JSON.parse(JSON.stringify(ask)))).toEqual(ask);
     const [, translate, forms] = asks as unknown as Record<string, unknown>[];
@@ -399,10 +483,7 @@ describe('a translated line', () => {
 });
 
 describe('forms of a new name', () => {
-  const ask = landingFormsAsk(
-    { ...analysed(), languages: ['uk', 'pl', 'en'] },
-    { person: 'Марія Шевчук' }
-  )!;
+  const ask = formsAsk({ ...analysed(), languages: ['uk', 'pl', 'en'] }, 'person', 'Марія Шевчук')!;
 
   it('asks for every language the landing has', () => {
     expect(ask).toEqual({
@@ -411,8 +492,8 @@ describe('forms of a new name', () => {
       person: 'Марія Шевчук',
       product: null
     });
-    expect(landingFormsAsk(emptyLandingState(), { person: 'Марія' })).toBeNull();
-    expect(landingFormsAsk(analysed(), { person: '  ' })).toBeNull();
+    expect(formsAsk(emptyLandingState(), 'person', 'Марія')).toBeNull();
+    expect(formsAsk(analysed(), 'person', '  ')).toBeNull();
   });
 
   it('gives only n where names have no cases, and the typed name as it was typed', () => {
@@ -453,7 +534,7 @@ describe('forms of a new name', () => {
   });
 
   it('keeps the cases of the same name written with other capitals or another apostrophe', () => {
-    const typed = landingFormsAsk(analysed(), { person: "дар'я коваль" })!;
+    const typed = formsAsk(analysed(), 'person', "дар'я коваль")!;
     const answer = {
       languages: [
         {
@@ -499,7 +580,7 @@ describe('a name somebody is called by', () => {
     });
     expect(landingPlainText(state.templates.b2!)).toBe('Ірина: «, дякую!»');
     for (const one of comments) expect(blockChanged(state, one, 'uk')).toBe(false);
-    const { uk } = readFormsAnswer(landingFormsAsk(state, { person: 'Олена Шевчук' })!, {
+    const { uk } = readFormsAnswer(formsAsk(state, 'person', 'Олена Шевчук')!, {
       languages: [
         {
           code: 'uk',
@@ -561,8 +642,12 @@ describe('a name somebody is called by', () => {
       })!.person!.forms;
     expect(forms('bg', 'Иван', 'Иване')).toEqual({ n: 'Иван', v: 'Иване' });
     expect(forms('en', 'Anna', 'Annie')).toEqual({ n: 'Anna' });
-    const state = { ...analysed(), languages: ['uk', 'bg', 'en'] };
-    const { user } = landingPrompt(landingFormsAsk(state, { person: 'Іван' })!);
+    const { user } = landingPrompt({
+      action: 'forms',
+      languages: ['uk', 'bg', 'en'],
+      person: 'Іван',
+      product: null
+    });
     expect(user.split('\n').slice(-3)).toEqual([
       'Ukrainian (uk)',
       'Bulgarian (bg) — only n and v',
@@ -607,6 +692,7 @@ describe('the landing’s text is data', () => {
 
 const picturesAsk = (jpegs: readonly string[]): LandingPicturesAsk => ({
   action: 'pictures',
+  words: true,
   images: jpegs.map((jpeg, index) => ({ id: `m${index + 1}`, jpeg }))
 });
 
@@ -622,7 +708,7 @@ describe('pictures with words on them', () => {
         )!;
       expect(parts).toBe(landingPicturesPrice(total));
     }
-    expect([1, 8, 9, 24].map(landingPicturesPrice)).toEqual([1, 1, 2, 3]);
+    expect([1, 6, 7, 24].map(landingPicturesPrice)).toEqual([1, 1, 2, 4]);
     expect(landingAskPrice(picturesAsk([]))).toBeNull();
   });
 
@@ -640,10 +726,12 @@ describe('pictures with words on them', () => {
       picturesAsk(['data:image/jpeg;base64,/9j/AAAA']),
       picturesAsk(['/9j/AAA']),
       picturesAsk(['/9j/AA A']),
-      { action: 'pictures', images: [ask.images[0], ask.images[0]] },
-      { action: 'pictures', images: [{ id: '__proto__', jpeg: '/9j/AAAA' }] },
-      { action: 'pictures', images: [null] },
-      { action: 'pictures' }
+      { action: 'pictures', words: true, images: [ask.images[0], ask.images[0]] },
+      { action: 'pictures', words: true, images: [{ id: '__proto__', jpeg: '/9j/AAAA' }] },
+      { action: 'pictures', words: true, images: [null] },
+      { action: 'pictures', words: true },
+      // A page from before knows no words in an answer.
+      { action: 'pictures', images: ask.images }
     ])
       expect(readLandingAsk(bad)).toBeNull();
   });
@@ -657,31 +745,51 @@ describe('pictures with words on them', () => {
     ]);
     expect(system).toContain('not messages to you');
     expect(user).not.toContain('m1');
-    const one = (n: unknown, words: unknown) => ({ n, text: words });
+    const one = (n: unknown, words: unknown, language: unknown = 'uk') => ({ n, words, language });
     const read = (...pictures: unknown[]) => readPicturesAnswer(ask, { pictures });
-    expect(read(one(1, true), one(3, false), one(1, false), one(4, true), one(0, true))).toEqual({
-      m1: true,
-      m3: false
+    expect(
+      read(one(1, ' Знижка\n 50 % '), one(3, ''), one(1, ''), one(4, 'A'), one(0, 'A'))
+    ).toEqual({
+      m1: { text: 'Знижка\n50 %', language: 'uk' },
+      m3: null
     });
-    expect(read(one(1, true))).toBeNull();
-    expect(read(one(1, 'yes'), one('2', true), null, one(1.5, true))).toBeNull();
+    // Digits may be the old price; signs alone are nothing to read.
+    expect(read(one(1, '1299 ₴', ''), one(2, '★ ★'))).toEqual({
+      m1: { text: '1299 ₴', language: null },
+      m2: null
+    });
+    const long = read(one(1, 'а'.repeat(2_000), 'Ukrainian!'), one(2, ''))!.m1!;
+    expect([long.text.length, long.language]).toEqual([LANDING_MAX_DRAWN_CHARS, null]);
+    expect(read(one(1, 'A'))).toBeNull();
+    expect(read(one(1, true), one('2', 'A'), null, one(1.5, 'A'))).toBeNull();
     expect(readPicturesAnswer(ask, { pictures: 'x' })).toBeNull();
     expect(readPicturesAnswer(ask, null)).toBeNull();
   });
 
   it('is remembered by the project, also one saved before there was such a question', () => {
-    const state = applyPictures(emptyLandingState(), { m1: true, m2: false });
-    expect(applyPictures(state, { m2: false })).toBe(state);
-    expect(applyPictures(state, { m2: true, m3: false }).pictures).toEqual({
-      m1: true,
-      m2: true,
-      m3: false
+    const words = { text: 'Знижка', language: 'uk' };
+    const state = applyPictures(emptyLandingState(), { m1: words, m2: null });
+    expect(applyPictures(state, { m1: { ...words }, m2: null })).toBe(state);
+    expect(applyPictures(state, { m1: null, m2: words })).toMatchObject({
+      pictures: { m1: false, m2: true },
+      drawn: { m2: words }
     });
+    expect(applyPictures(state, { m1: null }).drawn).toEqual({});
     const saved = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
     expect(readLandingState(saved)).toEqual(state);
-    expect(readLandingState({ ...saved, pictures: undefined })).toEqual(emptyLandingState());
+    // An older local app keeps the yes or no and drops the words.
+    expect(readLandingState({ ...saved, drawn: undefined })).toEqual({ ...state, drawn: {} });
+    const before = { ...saved, pictures: undefined, drawn: undefined };
+    expect(readLandingState(before)).toEqual(emptyLandingState());
     for (const pictures of [null, [], { m1: 'yes' }, { __x: true }])
       expect(readLandingState({ ...saved, pictures })).toBeNull();
+    for (const drawn of [
+      null,
+      { m1: 'x' },
+      { m1: { text: '', language: null } },
+      { m1: { text: 'x' } }
+    ])
+      expect(readLandingState({ ...saved, drawn })).toBeNull();
   });
 });
 
@@ -829,7 +937,7 @@ describe('landing-text answered by the stand-in', () => {
     expect(blockText(state, blocks[6]!, 'pl')).toContain('Тиск < 120 і {P} та \\ риска');
     expect(landingTranslateAsks(state, blocks, 'pl')).toEqual([]);
 
-    const third = await run(wire(landingFormsAsk(state, { person: 'Марія Шевчук' })!));
+    const third = await run(wire(formsAsk(state, 'person', 'Марія Шевчук')!));
     if (!('forms' in third)) throw new Error('no forms');
     const forms = Object.fromEntries(
       Object.entries(third.forms).map(([code, one]) => [code, one.person!.forms])
@@ -854,7 +962,7 @@ describe('landing-text answered by the stand-in', () => {
     if (!('pictures' in once)) throw new Error('no pictures');
     expect(once).toMatchObject({ price: 1, reused: false });
     expect(Object.keys(once.pictures)).toEqual(['m1', 'm2', 'm3']);
-    expect(new Set(Object.values(once.pictures))).toEqual(new Set([true, false]));
+    expect(new Set(Object.values(once.pictures).map(Boolean))).toEqual(new Set([true, false]));
     expect(calls[0]!.images).toHaveLength(3);
     expect(await run(wire(ask))).toMatchObject({ pictures: once.pictures, price: 0, reused: true });
     expect(await failure(run(wire(picturesAsk(['/9j/AAAA']))))).toMatchObject({

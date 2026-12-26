@@ -15,6 +15,7 @@ import {
   type StitcherEvent,
   type TranscriptionEvent
 } from '../packages/shared/src/types.js';
+import { InterfaceLanguageService } from '../apps/agent/src/interface-language/service.js';
 import { EntitlementGate } from '../apps/agent/src/entitlement/entitlement.js';
 import { EstimationWorker } from '../apps/agent/src/estimate/worker.js';
 import { ImageAssetStore } from '../apps/agent/src/images/store.js';
@@ -68,7 +69,9 @@ afterEach(async () => {
   }
 });
 
-async function makeServer(options: { entitlementPublicKey?: string } = {}) {
+async function makeServer(
+  options: { entitlementPublicKey?: string; interfaceLanguage?: boolean } = {}
+) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'wishly-agent-http-'));
   const webRoot = path.join(dir, 'web');
   await mkdir(webRoot, { recursive: true });
@@ -202,6 +205,9 @@ async function makeServer(options: { entitlementPublicKey?: string } = {}) {
     requestUpdateDrain: targetBuildId => requestedUpdateBuilds.push(targetBuildId),
     allowedOrigins,
     entitlementGate,
+    interfaceLanguage: options.interfaceLanguage
+      ? new InterfaceLanguageService({ directory: dir, supported: true, system: 'uk' })
+      : undefined,
     config: {
       environment: 'production' as const,
       host: '127.0.0.1',
@@ -289,6 +295,39 @@ describe('agent HTTP surface', () => {
       payload: {}
     });
     expect(invalid.statusCode).toBe(supported ? 400 : 501);
+  });
+
+  it('takes the language of the local app from a signed-in page of Soty alone', async () => {
+    const post = (app: Awaited<ReturnType<typeof makeServer>>, headers: Record<string, string>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/interface-language',
+        headers,
+        payload: { language: 'en' }
+      });
+    const read = async (app: Awaited<ReturnType<typeof makeServer>>) =>
+      (
+        await app.inject({ url: '/api/interface-language', headers: { 'x-session-token': TOKEN } })
+      ).json();
+
+    const app = await makeServer({ interfaceLanguage: true });
+    expect((await post(app, {})).statusCode).toBe(401);
+    expect(
+      (await post(app, { 'x-session-token': TOKEN, origin: 'https://evil.example' })).statusCode
+    ).toBe(403);
+    expect(await read(app)).toEqual({ language: null });
+    expect((await post(app, { 'x-session-token': TOKEN, origin: ALLOWED_ORIGIN })).statusCode).toBe(
+      200
+    );
+    expect(await read(app)).toEqual({ language: 'en' });
+
+    // Paired, but nobody is signed in there.
+    const gated = await makeServer({
+      interfaceLanguage: true,
+      entitlementPublicKey: entitlementKit().publicKeyBase64
+    });
+    const refused = await post(gated, { 'x-session-token': TOKEN });
+    expect(refused.json()).toEqual({ error: 'ENTITLEMENT_REQUIRED' });
   });
 
   it('reports the host platform on both health routes (031 FR-053)', async () => {
@@ -531,6 +570,24 @@ describe('agent HTTP surface', () => {
       // Anything else is not passed on: the query is the menu-bar window's, not a redirector.
       const other = await app.inject({ url: '/local/widget?mode=%2F%2Fevil.example' });
       expect(other.headers.location).toBe(`http://127.0.0.1:43120/widget.html#agentToken=${TOKEN}`);
+    });
+
+    it('opens the widget page in the language of the menu', async () => {
+      const app = await makeServer({ interfaceLanguage: true });
+      const open = async (url: string) => (await app.inject({ url })).headers.location;
+      expect(await open('/local/widget')).toBe(
+        `http://127.0.0.1:43120/widget.html?lang=uk#agentToken=${TOKEN}`
+      );
+      const told = await app.inject({
+        method: 'POST',
+        url: '/api/interface-language',
+        headers: { 'x-session-token': TOKEN },
+        payload: { language: 'en' }
+      });
+      expect(told.json()).toEqual({ language: 'en' });
+      expect(await open('/local/widget?mode=pill')).toBe(
+        `http://127.0.0.1:43120/widget.html?mode=pill&lang=en#agentToken=${TOKEN}`
+      );
     });
 
     it('lets the menu-bar window reach the widget through /local, which it pairs through', async () => {

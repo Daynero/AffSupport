@@ -1002,6 +1002,7 @@ describe('work on a piece that a new reading does not find', () => {
       edits: { [und]: { [block]: 'Mine' } },
       media: { [media]: { scale: 150 } },
       pictures: { [media]: true },
+      drawn: { [media]: { text: 'Same', language: 'en' } },
       links: { [link]: 'https://two.example/' }
     };
     const boxes = { [media]: [{ v: 400, w: 100, h: 50, x: 0 }] };

@@ -146,6 +146,24 @@
   white-space: nowrap;
 }
 
+/* The way out keeps its width: the name beside it is what gives way. */
+.montage-bar-back {
+  flex: none;
+}
+
+/* The action and its price are read whole: words longer than the panel take a second line. */
+.ui-button.montage-paid {
+  height: auto;
+  padding-block: var(--space-1-5);
+  white-space: normal;
+}
+
+.montage-paid > .ui-button-label {
+  min-width: 0;
+  text-align: center;
+  text-wrap: balance;
+}
+
 /* The name's own box: it shrinks with the name, and keeps the room at its end where a tool's
    guide pin stands (094), so a long name never pushes the pin onto the variations. */
 .montage-bar-name {
@@ -1305,6 +1323,88 @@
   display: block;
 }
 
+/* How far a file from this computer has gone into the space. */
+.montage-clip-upload {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  overflow: hidden;
+  height: var(--space-1);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.montage-clip-upload > i {
+  display: block;
+  height: 100%;
+  background: var(--color-primary-solid);
+  transform-origin: left center;
+  transition: transform var(--motion-base) var(--ease-out-curve);
+}
+
+.montage-upload {
+  grid-area: 1 / 1;
+  place-self: end center;
+  z-index: 2;
+  margin-bottom: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-raised);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(var(--space-2));
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-base) var(--ease-out-curve);
+}
+
+.montage-upload[data-shown] {
+  opacity: 1;
+  transform: none;
+}
+
+.montage-start {
+  grid-area: 1 / 1;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+}
+
+/* Files are held over a place that takes them. */
+.montage-panel,
+.montage-stage {
+  position: relative;
+}
+
+.montage-panel::after,
+.montage-stage::after {
+  content: '';
+  position: absolute;
+  inset: var(--space-1);
+  border: 2px dashed var(--color-primary-solid);
+  border-radius: var(--radius-md);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+.montage[data-files='panel'] .montage-panel::after,
+.montage:is([data-files='stage'], [data-files='main']) .montage-stage::after {
+  opacity: 1;
+}
+
+.modal:has(.team-task-picker-dialog) {
+  outline: 2px dashed transparent;
+  outline-offset: calc(-1 * var(--space-2));
+  transition: outline-color var(--motion-base) var(--ease-fade);
+}
+
+.modal:has(.team-task-picker-dialog)[data-files='main'] {
+  outline-color: var(--color-primary-solid);
+}
+
 /* No room for it: the lane says so with the pointer. */
 .montage-timeline[data-drop='blocked'] :is(.montage-strip, .montage-clip, .montage-clip-body) {
   cursor: not-allowed;
@@ -1498,10 +1598,22 @@
     background: var(--color-neutral-bg);
   }
 
+  /* The arrow alone: its word stood under the name (the button keeps its accessible name). */
+  .montage-bar-back > .ui-button-label {
+    display: none;
+  }
+
+  /* «Not saved» with what stands beside it is as wide as the screen: a line of its own. */
+  .montage-bar-side.is-end:has(> .montage-bar-unsaved) {
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
   /* The variations take a line of their own: beside the name there is room for neither. */
   .montage-bar > :nth-child(2) {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
     /* The whole line and not the tabs' width: it scrolls, so it would cut their frame on its way. */
     justify-content: safe center;
     overflow-x: auto;

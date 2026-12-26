@@ -104,8 +104,7 @@ export function TopBar({
     { value: 'tablet', name: t('landingEditorTablet'), Icon: Tablet },
     { value: 'phone', name: t('landingEditorPhone'), Icon: Smartphone }
   ] as const;
-  const stoppable =
-    run?.action === 'translate' && (run.stopping === true || run.done + 1 < run.total);
+  const stoppable = run?.action === 'translate';
   const stopLabel = t(run?.stopping ? 'studioStopping' : 'landingEditorStop');
   const exportLabel =
     exporting === null ? t('landingEditorExport') : `${t('landingEditorExport')} · ${exporting} %`;
@@ -236,7 +235,11 @@ export function TopBar({
                 onClick={() => setOpen(before => !before)}
               >
                 {run?.action === 'translate' && run.subject
-                  ? `${languageName(run.subject)} · ${run.done}/${run.total}`
+                  ? t('landingEditorTranslating', {
+                      language: languageName(run.subject),
+                      done: run.done,
+                      total: run.total
+                    })
                   : t('landingEditorTranslate')}
               </Button>
             )}
@@ -250,7 +253,7 @@ export function TopBar({
             maxHeight={420}
             items={open ? items() : []}
           />
-          {/* The part already asked is paid for and still comes; no further one is. */}
+          {/* The parts already asked are paid for and still come; no further one is asked. */}
           {stoppable && (
             <span className="landing-editor-rest" ref={fadeAway}>
               {narrow ? (

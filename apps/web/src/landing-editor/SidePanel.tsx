@@ -6,16 +6,26 @@ import {
   countOwn,
   findMatches,
   hiddenWithOldWords,
+  landingPicturesToReplace,
+  landingReworked,
   replaceEverywhere,
   type LandingEntityKey,
   type LandingHighlight,
+  type LandingMedia,
   type LandingReplace
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
-import { Button, Card, IconButton, Input } from '../components/ui/index';
+import { Button, Card, IconButton, Input, Spinner } from '../components/ui/index';
 import { isAnalyzed, useWords } from './language';
-import { hasDrawnWords } from './pictures';
-import { analyzePrice, namePrice, type LandingAi, type NameKey } from './useLandingAi';
+import { PictureList } from './PictureList';
+import {
+  analyzePrice,
+  formsPrice,
+  namePrice,
+  type AiRun,
+  type LandingAi,
+  type NameKey
+} from './useLandingAi';
 import type { ProjectHandle } from './useProject';
 
 const EYE = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
@@ -77,10 +87,29 @@ function PanelCard({
   );
 }
 
+/** Work under way: what is being done, and the way to end it. */
+function Working({ text, onStop }: { text: string; onStop: () => void }) {
+  const { t } = useWords();
+  return (
+    <div className="landing-editor-working">
+      <Spinner size="sm" />
+      <span role="status">{text}</span>
+      <Button size="sm" variant="ghost" color="neutral" onClick={onStop}>
+        {t('landingEditorStop')}
+      </Button>
+    </div>
+  );
+}
+
+const Failed = ({ text }: { text: string }) => (
+  <small className="landing-editor-failed" role="alert">
+    {text}
+  </small>
+);
+
 /** One line: what to put in, and the button that puts it everywhere. */
 function ReplaceRow({
   label,
-  busy,
   disabled,
   note,
   cost,
@@ -88,7 +117,6 @@ function ReplaceRow({
   onReplace
 }: {
   label: string;
-  busy?: boolean;
   disabled?: boolean;
   note?: string | undefined;
   cost?: string | undefined;
@@ -104,7 +132,7 @@ function ReplaceRow({
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (typed && !busy && !disabled) onReplace(typed, () => put(''));
+    if (typed && !disabled) onReplace(typed, () => put(''));
   };
   return (
     <form className="landing-editor-row" onSubmit={submit}>
@@ -115,13 +143,7 @@ function ReplaceRow({
         maxLength={200}
         onChange={event => put(event.target.value)}
       />
-      <Button
-        type="submit"
-        variant="outline"
-        color="neutral"
-        loading={busy}
-        disabled={!typed || disabled}
-      >
+      <Button type="submit" variant="outline" color="neutral" disabled={!typed || disabled}>
         {cost && typed ? `${t('landingEditorReplace')} · ${cost}` : t('landingEditorReplace')}
       </Button>
       {note && typed && <small className="landing-editor-note">{note}</small>}
@@ -138,7 +160,10 @@ export function SidePanel({
   query,
   onQuery,
   onPlace,
-  onReplaceAll
+  onReplaceAll,
+  busyMedia,
+  onDownload,
+  onReplacePicture
 }: {
   project: ProjectHandle;
   ai: LandingAi;
@@ -150,10 +175,18 @@ export function SidePanel({
   onQuery: (query: string) => void;
   /** A block or a picture to bring into view. */
   onPlace: (id: string, page: string) => void;
-  /** Shows every place of the change first, when there are several. */
-  onReplaceAll: (change: LandingReplace, apply: (leaveOut: ReadonlySet<string>) => void) => void;
+  /** Shows every place of the change first, when there are several; `count` of them were changed. */
+  onReplaceAll: (
+    change: LandingReplace,
+    apply: (leaveOut: ReadonlySet<string>, count: number) => void,
+    options?: { cost?: string | undefined }
+  ) => void;
+  /** Pictures whose new file is on its way. */
+  busyMedia: ReadonlySet<string>;
+  onDownload: (media: LandingMedia) => void;
+  onReplacePicture: (media: LandingMedia, file: File) => void;
 }) {
-  const { t, price } = useWords();
+  const { t, price, replacedPlaces } = useWords();
   const { state, change, view } = project;
   const { blocks } = view;
   const [names, setNames] = useState<Record<NameKey, string>>({ person: '', product: '' });
@@ -162,12 +195,20 @@ export function SidePanel({
     () => (query.trim() ? countOwn(state, blocks, language, query) : null),
     [state, blocks, language, query]
   );
-  /** A name whose cases could not be made: it still goes in as it is typed. */
-  const [refused, setRefused] = useState<{
-    key: NameKey;
+  /** The last change made here, until the next one. */
+  const [replaced, setReplaced] = useState<{
+    key: LandingEntityKey | 'own';
     value: string;
-    clear: () => void;
+    count: number;
   } | null>(null);
+  const showReplaced = (key: LandingEntityKey | 'own', value: string, count: number) =>
+    setReplaced(count ? { key, value, count } : null);
+  /** Undone, or something else is looked for: it is no longer so. */
+  const stillReplaced = (key: LandingEntityKey | 'own') =>
+    replaced?.key === key &&
+    (key === 'own'
+      ? Boolean(found) && query === replaced.value
+      : state.entities[key].value === replaced.value);
   const last = useRef(new Map<string, string>());
   /** The place after the one shown last, round and round. */
   const step = (of: string, places: readonly { id: string; page: string }[]) => {
@@ -210,8 +251,9 @@ export function SidePanel({
   };
   const replacePrice = (key: 'price' | 'oldPrice', value: string, clear: () => void) => {
     const wanted: LandingReplace = { kind: 'entity', language, key, value };
-    onReplaceAll(wanted, leaveOut => {
+    onReplaceAll(wanted, (leaveOut, count) => {
       change(before => replaceEverywhere(before, view, wanted, leaveOut));
+      showReplaced(key, value, count);
       clear();
     });
   };
@@ -226,13 +268,42 @@ export function SidePanel({
     );
   };
 
+  /** What the last change here did, and the way to the places it went to. */
+  const outcome = (
+    key: LandingEntityKey | 'own',
+    places: () => readonly LandingReplace[],
+    card: LandingHighlight = key
+  ) =>
+    replaced &&
+    stillReplaced(key) && (
+      <div className="landing-editor-row landing-editor-outcome">
+        <small role="status">{replacedPlaces(replaced.count)}</small>
+        <Button
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          onClick={() => {
+            if (!shown.has(card)) onShow(card);
+            nextMatch(card, places());
+          }}
+        >
+          {t('landingEditorShowPlaces')}
+        </Button>
+      </div>
+    );
+  const failure = (action: AiRun['action'], subject: string | null = null) =>
+    ai.failed?.action === action && ai.failed.subject === subject ? ai.failed.text : null;
+
   const nameCard = (key: NameKey, title: string, label: string) => {
-    const cost = ai.offered && names[key] ? namePrice(state, key, names[key]) : null;
+    const typed = names[key];
+    const cost =
+      ai.offered && typed && !run ? namePrice(state, blocks, key, typed, language) : null;
     const short = ai.missing(cost);
-    const put = (value: string, plain: boolean, clear: () => void) =>
-      onReplaceAll({ kind: 'entity', language, key, value }, leaveOut =>
-        ai.rename(key, value, plain, clear, leaveOut, () => setRefused({ key, value, clear }))
-      );
+    const shownCost = cost !== null && !short ? price(cost) : undefined;
+    const making = run?.action === 'forms' && run.subject === key;
+    const lacking = ai.offered && !run ? formsPrice(state, blocks, key) : null;
+    const lackingShort = ai.missing(lacking);
+    const failed = lacking === null ? null : failure('forms', key);
     return (
       <PanelCard
         tone={key}
@@ -246,27 +317,41 @@ export function SidePanel({
         {isFound(key) && (
           <ReplaceRow
             label={label}
-            busy={run?.action === 'forms' && run.subject === key}
-            disabled={run !== null}
-            cost={cost !== null && !short ? price(cost) : undefined}
+            cost={shownCost}
             note={
               short
                 ? `${t('landingEditorNoCases')} · ${t('studioShort', { count: short })}`
                 : undefined
             }
             onChange={value => setNames(all => ({ ...all, [key]: value }))}
-            onReplace={(value, clear) => put(value, short > 0, clear)}
+            onReplace={(value, clear) =>
+              onReplaceAll(
+                { kind: 'entity', language, key, value },
+                (leaveOut, count) => {
+                  // Without a price on the button nothing is paid for.
+                  const plain = shownCost === undefined;
+                  ai.rename(key, value, { typedIn: language, plain, leaveOut });
+                  showReplaced(key, value, count);
+                  clear();
+                },
+                { cost: shownCost }
+              )
+            }
           />
         )}
-        {refused?.key === key && refused.value === names[key] && (
+        {outcome(key, () => asItIs(key))}
+        {making && <Working text={t('landingEditorMakingForms')} onStop={ai.halt} />}
+        {failed && <Failed text={failed} />}
+        {lacking !== null && (
           <Button
             size="sm"
-            variant="ghost"
-            color="neutral"
-            disabled={run !== null}
-            onClick={() => put(refused.value, true, refused.clear)}
+            variant="soft"
+            className="landing-editor-step"
+            disabled={lackingShort > 0}
+            title={lackingShort ? t('studioShort', { count: lackingShort }) : undefined}
+            onClick={() => ai.addForms(key)}
           >
-            {t('landingEditorReplacePlain')}
+            {`${t(failed ? 'landingEditorAgain' : 'landingEditorAddForms')} · ${price(lacking)}`}
           </Button>
         )}
       </PanelCard>
@@ -275,9 +360,9 @@ export function SidePanel({
 
   const analysis = !ai.offered || isAnalyzed(state) ? null : analyzePrice(blocks);
   const analysisShort = ai.missing(analysis);
-  const drawn = useMemo(
-    () => view.media.filter(item => hasDrawnWords(state, item.id)),
-    [view.media, state]
+  const old = useMemo(
+    () => landingPicturesToReplace(state, view.media, language),
+    [state, view.media, language]
   );
   const pages = view.pages.length;
   const allPages = pages > 1 && (
@@ -290,7 +375,10 @@ export function SidePanel({
     .map(({ name, value, page }) => `${name || '?'}=${value} (${page})`)
     .join(', ');
   const looking = run?.action === 'pictures';
-  const look = ai.offered ? ai.picturesPrice : null;
+  // Before anything was replaced or translated, no picture can have fallen behind.
+  const reworked = landingReworked(state, language);
+  const look = ai.offered && reworked ? ai.picturesPrice : null;
+  const allFit = reworked && !old.length && Object.keys(state.pictures).length > 0;
   const lookShort = ai.missing(look);
 
   return (
@@ -325,19 +413,23 @@ export function SidePanel({
                 />
               </>
             )}
+            {outcome('price', () => asItIs('price'))}
+            {outcome('oldPrice', () => asItIs('oldPrice'), 'price')}
           </PanelCard>
         </>
       ) : (
         analysis !== null && (
           <Card role="panel" className="landing-editor-card">
-            <Button
-              block
-              loading={run?.action === 'analyze'}
-              disabled={run !== null || analysisShort > 0}
-              onClick={ai.analyze}
-            >
-              {`${t('landingEditorAnalyze')} · ${price(analysis)}`}
-            </Button>
+            {run?.action === 'analyze' ? (
+              <Working text={t('landingEditorAnalyzing')} onStop={ai.halt} />
+            ) : (
+              <>
+                {failure('analyze') && <Failed text={failure('analyze')!} />}
+                <Button block disabled={run !== null || analysisShort > 0} onClick={ai.analyze}>
+                  {`${t(failure('analyze') ? 'landingEditorAgain' : 'landingEditorAnalyze')} · ${price(analysis)}`}
+                </Button>
+              </>
+            )}
             {allPages}
             {analysisShort > 0 && (
               <small className="landing-editor-note">
@@ -354,42 +446,50 @@ export function SidePanel({
           })}
         </small>
       )}
-      {(look !== null || looking || drawn.length > 0) && (
+      {(look !== null || looking || allFit || old.length > 0) && (
         <Card
           as="section"
           role="panel"
           className="landing-editor-card"
-          {...(drawn.length
-            ? {
-                title: t('landingEditorDrawnWordsTitle'),
-                aside: (
-                  <>
-                    <span className="landing-editor-count">{drawn.length}</span>
-                    <IconButton
-                      size="sm"
-                      label={t('landingEditorNextPicture')}
-                      onClick={() => step('pictures', drawn)}
-                    >
-                      <ArrowDown {...EYE} />
-                    </IconButton>
-                  </>
-                )
-              }
+          title={t('landingEditorOldPictures')}
+          {...(old.length
+            ? { aside: <span className="landing-editor-count">{old.length}</span> }
             : {})}
         >
-          {(look !== null || looking) && (
-            <Button
-              block
-              variant="outline"
-              color="neutral"
-              loading={looking}
-              disabled={run !== null || lookShort > 0}
-              onClick={ai.lookAtPictures}
-            >
-              {`${t('landingEditorFindDrawnWords')} · ${
-                looking ? `${run.done}/${run.total}` : price(look ?? 0)
-              }`}
-            </Button>
+          {old.length > 0 && (
+            <PictureList
+              project={view.id}
+              list={old}
+              busy={busyMedia}
+              onPlace={onPlace}
+              onDownload={onDownload}
+              onReplace={onReplacePicture}
+            />
+          )}
+          {allFit && look === null && !looking && (
+            <small className="landing-editor-note" role="status">
+              {t('landingEditorPicturesFit')}
+            </small>
+          )}
+          {looking && (
+            <Working
+              text={t('landingEditorLooking', { done: run.done, total: run.total })}
+              onStop={ai.halt}
+            />
+          )}
+          {look !== null && !looking && (
+            <>
+              {failure('pictures') && <Failed text={failure('pictures')!} />}
+              <Button
+                block
+                variant="outline"
+                color="neutral"
+                disabled={run !== null || lookShort > 0}
+                onClick={ai.lookAtPictures}
+              >
+                {`${t(failure('pictures') ? 'landingEditorAgain' : 'landingEditorCheckPictures')} · ${price(look)}`}
+              </Button>
+            </>
           )}
           {(look !== null || looking) && allPages}
           {lookShort > 0 && (
@@ -418,13 +518,16 @@ export function SidePanel({
           disabled={!found}
           onReplace={(value, clear) => {
             const wanted: LandingReplace = { kind: 'own', language, query, by: value };
-            onReplaceAll(wanted, leaveOut => {
+            onReplaceAll(wanted, (leaveOut, count) => {
               change(before => replaceEverywhere(before, view, wanted, leaveOut));
+              showReplaced('own', value, count);
               clear();
-              onQuery('');
+              // What was put in is what is looked at now.
+              onQuery(value);
             });
           }}
         />
+        {outcome('own', () => [{ kind: 'own', language, query, by: query }])}
       </PanelCard>
     </aside>
   );

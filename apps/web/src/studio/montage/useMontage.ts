@@ -14,6 +14,7 @@ import {
   edited,
   historyOf,
   redone,
+  rewritten,
   settled,
   undone,
   type MontageHistory
@@ -41,6 +42,12 @@ export interface MontageHandle extends MontageModel {
   editAll(change: (doc: MontageDoc, index: number) => MontageDoc, live?: boolean): void;
   /** Ends a live `editAll`, and leaves alone what the person is dragging or typing. */
   settleAll(): void;
+  /**
+   * The files behind the documents changed: every step of the history, and no step of its own.
+   * It stays in force: a drag that began before it goes on from the document of its start, and
+   * what that makes is changed the same way.
+   */
+  rewrite(change: (doc: MontageDoc, index: number) => MontageDoc): void;
   /** Every document (`kept`) as it is now: what is typed or dragged at the moment is in them. */
   snapshot(): MontageDoc[];
 }
@@ -96,9 +103,13 @@ export function useMontage(input: {
       if (histories.some((history, at) => history !== now.histories[at]))
         commit({ ...now, histories });
     };
-    const onCurrent = (step: (history: MontageHistory) => MontageHistory) => {
+    /** Every `rewrite` so far, for the documents still made out of older ones. */
+    const rewrites: ((doc: MontageDoc, index: number) => MontageDoc)[] = [];
+    const mended = (doc: MontageDoc, at: number) =>
+      rewrites.reduce((next, make) => make(next, at), doc);
+    const onCurrent = (step: (history: MontageHistory, at: number) => MontageHistory) => {
       const current = shownIndex(ref.current, wanted.current);
-      change((history, at) => (at === current ? step(history) : history));
+      change((history, at) => (at === current ? step(history, at) : history));
     };
     /** One change made in several variations: the documents it ended in, and what it was. */
     const together = new WeakMap<MontageDoc, symbol>();
@@ -121,7 +132,9 @@ export function useMontage(input: {
     // A change to one variation is the person's own: what it does to an insert is their choice.
     const edit: MontageEdit = (make, live) => {
       settleAll();
-      onCurrent(history => edited(history, doc => byHand(history.anchor ?? doc, make(doc)), live));
+      onCurrent((history, at) =>
+        edited(history, doc => byHand(history.anchor ?? doc, mended(make(doc), at)), live)
+      );
     };
     /** Undo and redo: where the step on screen was one of several, the others go with it. */
     const travel = (
@@ -161,7 +174,8 @@ export function useMontage(input: {
         commit({
           histories: docs.map((doc, at) => {
             const history = now.histories[at];
-            return history ? edited(history, () => doc) : historyOf(doc);
+            const next = mended(doc, at);
+            return history ? edited(history, () => next) : historyOf(next);
           }),
           index: Math.min(now.index, docs.length - 1),
           composed: true
@@ -172,7 +186,18 @@ export function useMontage(input: {
         // Under a drag it is a part of the drag: that one ends it, and is still told by its start.
         const dragged = !going && ref.current.histories.some(entry => entry.anchor !== null);
         going = Boolean(live) && !dragged;
-        changeTogether((history, at) => edited(history, doc => make(doc, at), live));
+        changeTogether((history, at) => edited(history, doc => mended(make(doc, at), at), live));
+      },
+      rewrite: (make: (doc: MontageDoc, index: number) => MontageDoc) => {
+        rewrites.push(make);
+        const of = (doc: MontageDoc, at: number) => {
+          const next = make(doc, at);
+          // A step several variations took together stays one.
+          const shared = together.get(doc);
+          if (shared) together.set(next, shared);
+          return next;
+        };
+        change((history, at) => rewritten(history, doc => of(doc, at)));
       },
       snapshot: () => ref.current.histories.map(history => history.now)
     };

@@ -35,7 +35,13 @@ internal sealed class TrayApplication : ApplicationContext
   /// <summary>login, manual, update or install — see <see cref="StartReasonFrom"/>.</summary>
   private readonly string startReason;
   private readonly LoginItem loginItem;
-  private ToolStripMenuItem? loginItemMenuItem;
+  private readonly InterfaceLanguageSource language;
+  private readonly ToolStripMenuItem openMenuItem = new();
+  private readonly ToolStripMenuItem versionMenuItem = new() { Enabled = false };
+  private readonly ToolStripMenuItem loginItemMenuItem = new() { CheckOnClick = false };
+  private readonly ToolStripMenuItem quitMenuItem = new();
+  /// <summary>What the tooltip says after the name, if anything.</summary>
+  private Phrase? trayState;
 
   private readonly System.Windows.Forms.Timer startupTimer;
   private readonly System.Windows.Forms.Timer handoffTimer;
@@ -79,7 +85,12 @@ internal sealed class TrayApplication : ApplicationContext
       // On for released builds; a beta or dev build on a developer's machine is not.
       enabledByDefault: HostConfig.ReleaseChannel == "stable"
     );
+    language = new InterfaceLanguageSource(
+      FirstLaunch.SupportDirectory(HostConfig.SupportDirectoryName)
+    );
+    language.Refresh();
     notifyIcon = BuildTrayIcon();
+    RenderTexts();
 
     handoffTimer = new System.Windows.Forms.Timer { Interval = 250 };
     handoffTimer.Tick += (_, _) => ContinueHandoff();
@@ -106,29 +117,76 @@ internal sealed class TrayApplication : ApplicationContext
   private NotifyIcon BuildTrayIcon()
   {
     var menu = new ContextMenuStrip();
-    menu.Items.Add("Open Soty", null, (_, _) => OpenInterface());
-    var versionItem = new ToolStripMenuItem(
-      $"Version {HostConfig.ExpectedVersion} · build {HostConfig.ExpectedBuildNumber}"
-    )
-    {
-      Enabled = false
-    };
-    menu.Items.Add(versionItem);
-    loginItemMenuItem = new ToolStripMenuItem("Start Soty when I sign in") { CheckOnClick = false };
+    openMenuItem.Click += (_, _) => OpenInterface();
     loginItemMenuItem.Click += (_, _) => ToggleLoginItem();
+    quitMenuItem.Click += async (_, _) => await QuitRequestedAsync();
+    menu.Items.Add(openMenuItem);
+    menu.Items.Add(versionMenuItem);
     menu.Items.Add(loginItemMenuItem);
-    menu.Opening += (_, _) => RefreshLoginItemMenu();
     menu.Items.Add(new ToolStripSeparator());
-    menu.Items.Add($"Quit {HostConfig.ApplicationName}", null, async (_, _) => await QuitRequestedAsync());
+    menu.Items.Add(quitMenuItem);
+    menu.Opening += (_, _) =>
+    {
+      PollLanguage();
+      RefreshLoginItemMenu();
+    };
 
     return new NotifyIcon
     {
       Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application,
-      Text = HostConfig.ApplicationName,
       ContextMenuStrip = menu,
       Visible = true
     };
   }
+
+  // MARK: Language (Words.cs, InterfaceLanguageSource.cs)
+
+  private string Say(Phrase phrase) => phrase.In(language.Current);
+
+  /// <summary>A control's text is set only when it differs, so nothing flickers.</summary>
+  private void SetText(ToolStripItem item, Phrase phrase)
+  {
+    var text = Say(phrase);
+    if (item.Text != text) item.Text = text;
+  }
+
+  private void RenderTexts()
+  {
+    SetText(openMenuItem, Words.OpenSoty);
+    SetText(versionMenuItem, Words.Version(HostConfig.ExpectedVersion, HostConfig.ExpectedBuildNumber));
+    SetText(quitMenuItem, Words.Quit(HostConfig.ApplicationName));
+    RefreshLoginItemMenu();
+    RenderTooltip();
+  }
+
+  private void RenderTooltip()
+  {
+    var text = trayState is null
+      ? HostConfig.ApplicationName
+      : $"{HostConfig.ApplicationName} — {Say(trayState)}";
+    if (notifyIcon.Text != text) notifyIcon.Text = text;
+  }
+
+  private void ShowState(Phrase state)
+  {
+    trayState = state;
+    RenderTooltip();
+  }
+
+  private void PollLanguage()
+  {
+    if (language.Refresh()) RenderTexts();
+  }
+
+  private static Phrase Describe(AgentHealth health) =>
+    Words.RunningBuild(
+      health.Version is { } version ? Phrase.AsIs(version) : Words.LegacyVersion,
+      health.BuildNumber is { } number ? Words.BuildNumber(number) : Words.UnknownBuild,
+      health.ApiVersion is { } api ? Phrase.AsIs($"{api}") : Words.UnknownApi,
+      health.SourceRevision is { Length: > 0 } source
+        ? Phrase.AsIs(source[..Math.Min(12, source.Length)])
+        : Words.UnknownSource
+    );
 
   private async Task StartupAsync()
   {
@@ -261,8 +319,8 @@ internal sealed class TrayApplication : ApplicationContext
         return;
       }
       ShowFailure(
-        "Another copy owns the Agent lock but is not responding.",
-        $"Quit the existing tray Agent and open version {HostConfig.ExpectedVersion} again."
+        Words.AnotherCopySilent,
+        Words.QuitExistingAndOpen(HostConfig.ExpectedVersion)
       );
       return;
     }
@@ -280,8 +338,8 @@ internal sealed class TrayApplication : ApplicationContext
       else
       {
         ShowFailure(
-          "The existing Agent did not become ready.",
-          $"Running: {AgentHealthClient.Describe(health)}."
+          Words.ExistingNotReady,
+          Words.Running(Describe(health))
         );
       }
       return;
@@ -292,13 +350,13 @@ internal sealed class TrayApplication : ApplicationContext
   private void OfferRunningVersionRestart(AgentHealth health)
   {
     var choice = MessageBox.Show(
-      $"""
-      A different Agent build is still running ({AgentHealthClient.Describe(health)}).
-      Installed: {HostConfig.ExpectedVersion}, build {HostConfig.ExpectedBuildNumber}, API {HostConfig.ExpectedApiVersion}.
-
-      Restarting activates the installed update. An active compression would be marked interrupted and can be retried safely.
-      """,
-      "Restart the updated Agent?",
+      Say(Words.DifferentBuildRunning(
+        Describe(health),
+        HostConfig.ExpectedVersion,
+        HostConfig.ExpectedBuildNumber,
+        $"{HostConfig.ExpectedApiVersion}"
+      )),
+      Say(Words.RestartUpdatedQuestion),
       MessageBoxButtons.YesNo,
       MessageBoxIcon.Warning
     );
@@ -375,8 +433,8 @@ internal sealed class TrayApplication : ApplicationContext
     {
       handoffTimer.Stop();
       ShowFailure(
-        "The previous Agent did not stop.",
-        $"Quit it from the tray (or end it in Task Manager), then open version {HostConfig.ExpectedVersion} again."
+        Words.PreviousDidNotStop,
+        Words.QuitPreviousAndOpen(HostConfig.ExpectedVersion)
       );
     }
   }
@@ -398,8 +456,8 @@ internal sealed class TrayApplication : ApplicationContext
       }
       else
       {
-        var message = $"An old Agent process is still using port {HostConfig.AgentPort}.";
-        var details = $"Running: {AgentHealthClient.Describe(health)}. Quit the old Agent and try again.";
+        var message = Words.PortInUse($"{HostConfig.AgentPort}");
+        var details = Words.QuitOldAndRetry(Describe(health));
         // Another copy of Soty serves this port. After a crash that is no question for the
         // person: look again later, less and less often.
         if (restartingAgent) RecoverAgent(AgentRestartPolicy.Failure.Stopped, message, details);
@@ -421,7 +479,7 @@ internal sealed class TrayApplication : ApplicationContext
   /// Quietly starts the agent again after a pause, or — when a restart cannot help — says why
   /// Soty cannot work.
   /// </summary>
-  private void RecoverAgent(AgentRestartPolicy.Failure failure, string message, string details)
+  private void RecoverAgent(AgentRestartPolicy.Failure failure, Phrase message, Phrase details)
   {
     if (isTerminating || restartTimer.Enabled) return;
     var pause = restartPolicy.PauseAfter(
@@ -444,7 +502,7 @@ internal sealed class TrayApplication : ApplicationContext
     {
       wait = TimeSpan.FromSeconds(30);
     }
-    notifyIcon.Text = $"{HostConfig.ApplicationName} — restarting";
+    ShowState(Words.Restarting);
     restartTimer.Interval = (int)wait.TotalMilliseconds;
     restartTimer.Start();
   }
@@ -477,9 +535,8 @@ internal sealed class TrayApplication : ApplicationContext
     {
       RecoverAgent(
         AgentRestartPolicy.Failure.FilesMissing,
-        "The bundled media runtime is unavailable.",
-        "Reinstall Soty. Your local queue and original files are safe.\n\n"
-          + $"Missing: {string.Join(", ", missing)}"
+        Words.RuntimeUnavailable,
+        Words.ReinstallMissing(string.Join(", ", missing))
       );
       return;
     }
@@ -497,8 +554,8 @@ internal sealed class TrayApplication : ApplicationContext
     {
       RecoverAgent(
         AgentRestartPolicy.Failure.Stopped,
-        "The bundled agent runtime could not be started.",
-        error.Message
+        Words.RuntimeNotStarted,
+        Phrase.AsIs(error.Message)
       );
       return;
     }
@@ -533,8 +590,8 @@ internal sealed class TrayApplication : ApplicationContext
 
     RecoverAgent(
       AgentRestartPolicy.Failure.Stopped,
-      $"The local agent exited with status {exitCode}.",
-      output
+      Words.AgentExited(exitCode),
+      Phrase.AsIs(output)
     );
   }
 
@@ -580,7 +637,7 @@ internal sealed class TrayApplication : ApplicationContext
       agentReady = true;
       restartingAgent = false;
       restartPolicy.BecameReady(TimeSpan.FromMilliseconds(Environment.TickCount64));
-      notifyIcon.Text = $"{HostConfig.ApplicationName} — ready";
+      ShowState(Words.Ready);
       OpenSiteOnFirstLaunch();
     }
     else if (
@@ -605,10 +662,8 @@ internal sealed class TrayApplication : ApplicationContext
       if (!tools.Ffmpeg) blocked.Add("ffmpeg.exe");
       if (!tools.Ffprobe) blocked.Add("ffprobe.exe");
       ShowFailure(
-        "Windows blocked Soty's media engine.",
-        $"Blocked: {string.Join(", ", blocked)}.\n\n"
-          + "Open Windows Security → Protection history and allow the blocked Soty files, "
-          + "or ask your administrator to allow the Soty installation folder. Then start Soty again."
+        Words.MediaEngineBlocked,
+        Words.AllowBlocked(string.Join(", ", blocked))
       );
     }
     else if (health is not null && !AgentHealthClient.MatchesExpectedBuild(health))
@@ -617,8 +672,8 @@ internal sealed class TrayApplication : ApplicationContext
       // It took the port, so this agent is about to exit; its exit brings the next look.
       if (restartingAgent) return;
       ShowFailure(
-        "A different Agent answered the readiness check.",
-        $"Running: {AgentHealthClient.Describe(health)}; expected build {HostConfig.ExpectedBuildId}."
+        Words.DifferentAgentAnswered,
+        Words.RunningExpected(Describe(health), HostConfig.ExpectedBuildId)
       );
     }
     else if (readinessAttempts >= MaxReadinessAttempts)
@@ -630,8 +685,8 @@ internal sealed class TrayApplication : ApplicationContext
       agent = null;
       RecoverAgent(
         AgentRestartPolicy.Failure.NotReady,
-        "The local agent did not become ready.",
-        output
+        Words.AgentNotReady,
+        Phrase.AsIs(output)
       );
     }
   }
@@ -650,6 +705,7 @@ internal sealed class TrayApplication : ApplicationContext
     if (isTerminating || restartingIntoInstalledBuild) return;
     // The same 3-second tick applies a choice made on the page and notices one made in
     // Task Manager. Only the copy that owns the lock speaks for this computer.
+    PollLanguage();
     if (ownsInstanceLock) PollLoginItem();
     var installed = await ReadInstalledReleaseAsync();
     if (!InstalledBuildDiffers(installed) || installed?.SourceRevision is null) return;
@@ -676,8 +732,8 @@ internal sealed class TrayApplication : ApplicationContext
   private void OfferInstalledBuildRestart(string installedBuildId)
   {
     var choice = MessageBox.Show(
-      $"Restart now to activate build {installedBuildId}? If compression is active, choose No to finish it first; the Agent will restart automatically afterward.",
-      "An Agent update was installed",
+      Say(Words.RestartToActivate(installedBuildId)),
+      Say(Words.UpdateInstalled),
       MessageBoxButtons.YesNo,
       MessageBoxIcon.Information
     );
@@ -690,9 +746,13 @@ internal sealed class TrayApplication : ApplicationContext
     restartingIntoInstalledBuild = true;
     try
     {
-      var executablePath =
-        Environment.ProcessPath
-        ?? throw new InvalidOperationException("The host executable path is unknown.");
+      var executablePath = Environment.ProcessPath;
+      if (executablePath is null)
+      {
+        restartingIntoInstalledBuild = false;
+        ShowFailure(Words.UpdateNotRestarted, Words.HostPathUnknown);
+        return;
+      }
       var startInfo = new ProcessStartInfo(executablePath)
       {
         WorkingDirectory = resourceRoot,
@@ -705,7 +765,7 @@ internal sealed class TrayApplication : ApplicationContext
     catch (Exception error)
     {
       restartingIntoInstalledBuild = false;
-      ShowFailure("The installed update could not be restarted.", error.Message);
+      ShowFailure(Words.UpdateNotRestarted, Phrase.AsIs(error.Message));
     }
   }
 
@@ -752,12 +812,11 @@ internal sealed class TrayApplication : ApplicationContext
 
   private void RefreshLoginItemMenu()
   {
-    if (loginItemMenuItem is null) return;
     loginItemMenuItem.Checked = loginItem.Status == "enabled";
-    loginItemMenuItem.Text =
-      loginItem.Status == "blocked"
-        ? "Start Soty when I sign in (off in Task Manager)"
-        : "Start Soty when I sign in";
+    SetText(
+      loginItemMenuItem,
+      loginItem.Status == "blocked" ? Words.StartAtSignInBlocked : Words.StartAtSignIn
+    );
   }
 
   private void ToggleLoginItem()
@@ -765,7 +824,7 @@ internal sealed class TrayApplication : ApplicationContext
     if (loginItem.Status == "blocked")
     {
       MessageBox.Show(
-        "Soty is turned off in Task Manager → Startup apps. Turn Soty on there, and it starts when you sign in.",
+        Say(Words.TurnedOffInTaskManager),
         HostConfig.ApplicationName,
         MessageBoxButtons.OK,
         MessageBoxIcon.Information
@@ -859,8 +918,8 @@ internal sealed class TrayApplication : ApplicationContext
     if (health?.Busy == true)
     {
       var choice = MessageBox.Show(
-        "Soty is still processing media. Quitting now marks the active job as interrupted; it can be retried safely later.\n\nQuit anyway?",
-        $"Quit {HostConfig.ApplicationName}?",
+        Say(Words.StillProcessing),
+        Say(Words.QuitQuestion(HostConfig.ApplicationName)),
         MessageBoxButtons.YesNo,
         MessageBoxIcon.Warning
       );
@@ -887,12 +946,14 @@ internal sealed class TrayApplication : ApplicationContext
     }
   }
 
-  private void ShowFailure(string message, string details)
+  private void ShowFailure(Phrase message, Phrase details)
   {
     if (isTerminating) return;
+    var text = Say(message);
+    var more = Say(details);
     MessageBox.Show(
-      string.IsNullOrEmpty(details) ? message : $"{message}\n\n{details}",
-      $"{HostConfig.ApplicationName} could not start",
+      string.IsNullOrEmpty(more) ? text : $"{text}\n\n{more}",
+      Say(Words.CouldNotStart(HostConfig.ApplicationName)),
       MessageBoxButtons.OK,
       MessageBoxIcon.Error
     );

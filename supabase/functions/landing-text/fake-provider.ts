@@ -162,7 +162,9 @@ function pictures(images: NonNullable<ClaudeRequest['images']>): unknown {
   return {
     pictures: images.map(({ data }, index) => ({
       n: index + 1,
-      text: [...data].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1
+      ...([...data].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1
+        ? { words: 'Знижка 50 % лише сьогодні', language: 'uk' }
+        : { words: '', language: '' })
     }))
   };
 }

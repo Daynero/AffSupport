@@ -20,13 +20,15 @@ import {
   type ReactNode,
   type RefObject
 } from 'react';
-import { ContextMenu, SearchField, Spinner } from '../../components/ui/index';
+import { Button, ContextMenu, FileTrigger, SearchField, Spinner } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { prefersReducedMotion } from '../../lib/navigation';
 import { useSprite, useTile } from '../media/hooks';
 import { spriteBackground } from '../media/sprites';
 import { formatTimelineMs } from '../time';
 import type { ClipDrag } from './clipDrag';
+import { FILE_DRAG_KEY } from './fileDrop';
+import { VIDEO_FILES } from './useOutsideVideos';
 import type { ClipFacts, ClipSprite, ClipThemes, MediaLibrary } from './types';
 
 export interface ClipsPanelProps {
@@ -44,6 +46,8 @@ export interface ClipsPanelProps {
   /** Stands instead of the search while there is nothing to search. */
   empty?: ReactNode;
   onPick(key: string): void;
+  /** Videos from the computer, put where a press on a tile would put its clip. */
+  onFiles(files: File[]): void;
   /** A tile can be dragged onto the timeline; the pointer's path is reported here. */
   drag: ClipDrag;
 }
@@ -88,6 +92,7 @@ export function ClipsPanel({
   themes,
   empty,
   onPick,
+  onFiles,
   drag
 }: ClipsPanelProps) {
   const { t } = useI18n();
@@ -152,6 +157,11 @@ export function ClipsPanel({
             aria-label={t('montageFindClip')}
           />
         )}
+        <FileTrigger acceptedFileTypes={VIDEO_FILES} onSelect={onFiles}>
+          <Button block size="sm" variant="soft">
+            {t('launchCreativeComputer')}
+          </Button>
+        </FileTrigger>
         {loading && (
           <div className="montage-clips-loading">
             <Spinner label={t('montageReading')} />
@@ -237,7 +247,8 @@ function ClipDragImage({ drag }: { drag: ClipDrag }) {
     () =>
       drag.subscribe(event => {
         const node = image.current;
-        if (!node) return;
+        // Files from the computer have the system's own picture under the pointer.
+        if (!node || event.key === FILE_DRAG_KEY) return;
         if (event.type === 'drop' || event.type === 'cancel') {
           delete node.dataset.shown;
           return;

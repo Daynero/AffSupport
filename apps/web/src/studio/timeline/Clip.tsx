@@ -12,6 +12,7 @@
 import { memo, useRef, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { INSERT_VOLUME_MAX } from '@video-compressor/shared';
 import type { MediaLibrary } from '../montage/types';
+import { ClipUpload } from '../montage/UploadNote';
 import { Filmstrip } from './Filmstrip';
 import type { BlockController, ClipId } from './gestures';
 import { usePeaks, Wave } from './Wave';
@@ -172,6 +173,7 @@ export const Clip = memo(function Clip({
           {...handlers}
         />
       )}
+      {library.sending && <ClipUpload library={library} clipKey={clipKey} />}
       {selected && kind !== 'music' ? grips : null}
     </div>
   );

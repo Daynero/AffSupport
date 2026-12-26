@@ -16,6 +16,7 @@ import {
   type LandingBox,
   type LandingEditState,
   type LandingMediaChange,
+  type LandingPictureWords,
   type LandingMediaFile,
   type LandingPlace,
   type LandingProjectView,
@@ -81,6 +82,7 @@ interface KeptBlock {
 interface KeptMedia {
   change?: LandingMediaChange;
   picture?: boolean;
+  drawn?: LandingPictureWords;
   boxes?: LandingBox[];
   place?: LandingPlace;
 }
@@ -384,6 +386,7 @@ function keptMedia({ state, boxes }: ProjectFile, id: string): KeptMedia | undef
   const kept: KeptMedia = {
     ...(state.media[id] ? { change: state.media[id] } : {}),
     ...(state.pictures[id] === undefined ? {} : { picture: state.pictures[id] }),
+    ...(state.drawn[id] ? { drawn: state.drawn[id] } : {}),
     ...(boxes[id] ? { boxes: boxes[id] } : {}),
     ...(state.places[id] ? { place: state.places[id] } : {})
   };
@@ -491,6 +494,7 @@ function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null 
         ...only(added.found, kept => kept.change)
       },
       pictures: only(shown.found, kept => kept.picture),
+      drawn: only(shown.found, kept => kept.drawn),
       links: Object.fromEntries(led.found),
       places: only(placed, kept => kept.place),
       added: only(added.found, ({ page }) => ({ page }))
@@ -564,6 +568,7 @@ function fitsLanding(
     texts.every(one => known(one, blocks)) &&
     known(state.links, new Set(landing.links.map(link => link.id))) &&
     known(state.pictures, shown) &&
+    known(state.drawn, shown) &&
     known(state.places, shown) &&
     Object.values(state.added).every(({ page }) => landing.pages.has(page)) &&
     Object.entries(state.media).every(([id, { file }]) => {
@@ -587,11 +592,12 @@ async function readProject(folder: string) {
   const next = { ...(moved ?? { ...file, links: storedLinks(landing) }) };
   // What a model said of a picture is no loss; older apps kept it for pictures that are gone.
   const shown = new Set([...landing.media.map(({ id }) => id), ...Object.keys(next.state.added)]);
+  const here = <Value>(all: Record<string, Value>) =>
+    Object.fromEntries(Object.entries(all).filter(([id]) => shown.has(id)));
   next.state = {
     ...next.state,
-    pictures: Object.fromEntries(
-      Object.entries(next.state.pictures).filter(([id]) => shown.has(id))
-    )
+    pictures: here(next.state.pictures),
+    drawn: here(next.state.drawn)
   };
   if (!fitsLanding(landing, next.state, next.files)) throw new LandingFailure('LANDING_UNREADABLE');
   next.version = versionOf(next);

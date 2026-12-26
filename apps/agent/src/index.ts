@@ -126,6 +126,11 @@ import { createUpdateHandoff, nextWrite } from './update/handoff.js';
 import { NativeAppUpdateService } from './update/service.js';
 import { syncUpdateStateFiles } from './update/receipt.js';
 import { loginItemServiceFromEnvironment } from './login-item/service.js';
+import {
+  InterfaceLanguageService,
+  systemLanguageFromEnvironment
+} from './interface-language/service.js';
+import { setAgentLanguage } from './interface-language/words.js';
 import { SpaceFolderService } from './space-folder/service.js';
 
 // Persisted across restarts on purpose: a per-boot token silently unpairs
@@ -170,6 +175,17 @@ const loginItem = loginItemServiceFromEnvironment(
     })
 );
 const loginItemAtBoot = await loginItem.observation();
+const interfaceLanguage = new InterfaceLanguageService({
+  directory: applicationSupportRoot(),
+  supported: hasCapability('interface-language-v1'),
+  system: systemLanguageFromEnvironment(),
+  onChange: (language, previous) =>
+    diagnosticsLog.record('boot', 'interface_language_changed', {
+      language,
+      previous: previous ?? 'system'
+    })
+});
+setAgentLanguage(() => interfaceLanguage.current);
 // A space as a folder: the host has the folders, and the agent carries words between it and the page.
 const spaceFolder = new SpaceFolderService({
   directory: path.join(applicationSupportRoot(), 'space-folder'),
@@ -197,6 +213,7 @@ diagnosticsLog.record('boot', 'started', {
   // How this run began (login / manual / update / install / unknown) and whether the system
   // starts Soty at sign-in: the two facts that say if the computer brings Soty back by itself.
   startReason: loginItem.startReason,
+  interfaceLanguage: interfaceLanguage.current,
   loginItem: loginItem.supported ? (loginItemAtBoot?.status ?? 'unreported') : 'unsupported'
 });
 const bootProbes = {
@@ -1470,6 +1487,7 @@ const app = await buildServer({
   power: powerGovernor,
   powerSampler,
   loginItem,
+  interfaceLanguage,
   spaceFolder,
   channelHub,
   webRoot: path.resolve(here, '../../web/dist'),
