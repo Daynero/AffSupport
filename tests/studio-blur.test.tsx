@@ -422,7 +422,7 @@ describe('on the page', () => {
       const row = view.container.querySelector('.montage-row-blur')!;
       for (const part of ['.ui-input-with-suffix', '.ui-input-number', '.ui-input-number-group']) {
         const style = getComputedStyle(row.querySelector(part)!);
-        expect([part, style.minWidth, style.maxWidth]).toEqual([part, '0', '100%']);
+        expect([part, style.minWidth, style.maxWidth]).toEqual([part, '0px', '100%']);
       }
     } finally {
       sheet.remove();
