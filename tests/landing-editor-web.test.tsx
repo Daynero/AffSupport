@@ -833,7 +833,7 @@ describe('pictures', () => {
 
     const input = row()!.querySelector<HTMLInputElement>('input[type=file]')!;
     const put = (file: File) => fireEvent.change(input, { target: { files: [file] } });
-    put(new File(['x'], 'clip.mp4', { type: 'video/mp4' }));
+    put(new File(['x'], 'terms.pdf', { type: 'application/pdf' }));
     expect(mocks.upload).not.toHaveBeenCalled();
     put(new File(['x'], 'new.png', { type: 'image/png' }));
     await waitFor(() => expect(row()).toBeNull());

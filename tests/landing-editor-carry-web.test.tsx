@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addPlace,
   alignPlace,
+  applyAnalysis,
   changeMedia,
   emptyLandingState,
   movePlace,
   readFrameMessage,
   removeMedia,
+  replaceEntity,
   type LandingEditState,
   type LandingMedia,
   type LandingPageMessage,
@@ -433,6 +435,35 @@ describe('a Soty that cannot lay out a page yet', () => {
     await waitFor(() => expect(lastState().media).toEqual({ m1: { file: 'new.png' } }), {
       timeout: 2000
     });
+  });
+
+  it('is asked for as well when a video is put from the list of pictures to replace', async () => {
+    const words = { text: 'ВИГАДИН лікує', language: 'uk' };
+    const analysed = applyAnalysis(emptyLandingState(), [], {
+      language: 'uk',
+      product: { value: 'Вигадин', forms: { n: 'Вигадин' } }
+    } as Parameters<typeof applyAnalysis>[2]);
+    const state = {
+      ...replaceEntity(analysed, 'product', 'Казкин'),
+      pictures: { m1: true },
+      drawn: { m1: words }
+    };
+    const put = () => {
+      const row = screen.getByText(words.text).closest('li')!;
+      fireEvent.change(row.querySelector('input[type=file]')!, {
+        target: { files: [new File(['x'], 'clip.mp4', { type: 'video/mp4' })] }
+      });
+    };
+    await open(state, <button>Newer Soty</button>);
+    put();
+    expect(screen.queryByRole('button', { name: 'Newer Soty' })).toBeTruthy();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    cleanup();
+    mocks.upload.mockResolvedValue({ file: 'clip.mp4', kind: 'video', poster: null, size: 1 });
+    await open(state);
+    put();
+    await waitFor(() => expect(screen.queryByText(words.text)).toBeNull());
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
   });
 });
 
