@@ -297,6 +297,13 @@ request, across macOS, Windows and Linux — so a green run locally and a green
 run there mean the same thing. `--gates=<group>` runs one phase group, which is
 how the CI jobs split the work.
 
+Two repository variables decide where and when those jobs run, and with neither
+set nothing differs: `SOTY_LINUX_RUNNER` names the repository's own Linux runner,
+and `SOTY_MAC_WINDOWS_CHECKS=by-label` keeps the Mac and Windows jobs for the
+pull requests labelled `verify-mac` or `verify-windows`. They exist for a private
+repository, where GitHub bills its runners by the minute; what each check costs,
+and how to prepare the runner, is in [`docs/CI-RUNNERS.md`](docs/CI-RUNNERS.md).
+
 A gate that hangs fails rather than holding the command open, and each carries
 its own timeout.
 
@@ -307,7 +314,8 @@ npm run check:cloud                       # or: -- --base origin/<line>
 ```
 
 Commit, then run this instead of tests and types on the owner's Mac. It checks
-the commit on GitHub's Linux runners: the tests related to what the branch
+the commit on GitHub's Linux runners, or on the repository's own when
+`SOTY_LINUX_RUNNER` names one: the tests related to what the branch
 changed, all types, and the format and lint of the changed files. It waits,
 prints the failures and exits with the verdict; `-- --no-wait` prints only the
 link. The base is the branch's upstream; when that is the branch itself, name

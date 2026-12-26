@@ -8,10 +8,26 @@
 # The Node version is read from `.nvmrc` rather than pinned here. Three
 # workflows previously pinned literals, two of which disagreed with the version
 # file and with each other; a test now fails any workflow that pins one.
+#
+# Two repository variables decide where and when the jobs run, and with neither set
+# nothing here differs from before (docs/CI-RUNNERS.md):
+#
+#   SOTY_LINUX_RUNNER        the label of the repository's own Linux runner. The Linux jobs
+#                            go there; without it they stay on GitHub's.
+#   SOTY_MAC_WINDOWS_CHECKS  `by-label` keeps the Mac and Windows jobs for the pull requests
+#                            labelled `verify-mac` or `verify-windows`, and a push to main
+#                            then runs the Linux jobs only. Anything else, and they run as
+#                            before, on every pull request and on main.
+#
+# They exist for a private repository, where GitHub bills its runners by the minute and a
+# minute of a Mac costs ten of Linux.
 name: verify
 
 on:
   pull_request:
+    # `labeled`, so that the label which asks for the Mac or Windows jobs starts them at
+    # once and does not wait for the next push.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
 
@@ -25,7 +41,7 @@ permissions:
 jobs:
   static:
     name: static
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SOTY_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -42,7 +58,7 @@ jobs:
   # too: this job adds an early answer, it does not stand in for them.
   test-linux:
     name: test-linux
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SOTY_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -89,6 +105,9 @@ jobs:
   # release-windows.yml; a test checks that the jobs own every shard once.
   test-macos:
     name: test-macos
+    if: >-
+      vars.SOTY_MAC_WINDOWS_CHECKS != 'by-label' ||
+      contains(github.event.pull_request.labels.*.name, 'verify-mac')
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
@@ -131,7 +150,9 @@ jobs:
     # After the jobs that decide a merge, not beside them: they need the Macs first.
     # Whatever those said, coverage is still measured.
     needs: [build, test-macos]
-    if: ${{ !cancelled() }}
+    if: >-
+      ${{ !cancelled() && (vars.SOTY_MAC_WINDOWS_CHECKS != 'by-label' ||
+      contains(github.event.pull_request.labels.*.name, 'verify-mac')) }}
     runs-on: macos-latest
     # Coverage needs the whole suite in one job: the suite's own 90 minutes, and setup.
     timeout-minutes: 105
@@ -167,6 +188,9 @@ jobs:
   # longer than the 90 minutes the suite may take, with nothing failing.
   test-windows:
     name: test-windows
+    if: >-
+      vars.SOTY_MAC_WINDOWS_CHECKS != 'by-label' ||
+      contains(github.event.pull_request.labels.*.name, 'verify-windows')
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -210,6 +234,12 @@ jobs:
 
   build:
     name: build
+    # Either label: the two builds are seven minutes together, and one job with both is
+    # what coverage waits for.
+    if: >-
+      vars.SOTY_MAC_WINDOWS_CHECKS != 'by-label' ||
+      contains(github.event.pull_request.labels.*.name, 'verify-mac') ||
+      contains(github.event.pull_request.labels.*.name, 'verify-windows')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -233,7 +263,7 @@ jobs:
     # than on every push.
     if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'e2e')
     # GitHub's Linux runners provide Docker for the local Supabase database.
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SOTY_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
