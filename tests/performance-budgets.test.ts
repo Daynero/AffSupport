@@ -409,6 +409,14 @@ const FEATURE_BETA_2512_2_LAZY_ALLOWANCE = 11_150;
 // styles went to the Studio's own sheet; 129 B stay, within its limit. t10k allowed the measure and
 // 640 B for a build's own spread (about 400 B), and no more than 7 000 B: the spread is left 621 B.
 const FEATURE_BETA_2512_3_LAZY_ALLOWANCE = 7_000;
+// The fourth batch of 2026-12-25 (integration/beta-2512-4): videos dropped from the computer onto the
+// Studio, pictures and videos replaced in the landing editor, the local app in the language of Soty, and
+// the fixes that followed the third batch. Measured in CI on the merged tree b10a8b4cd (two builds, the
+// same figure), gzip: the total is over by 8 366 B, 053 by 8 355 B, growth by 6 681 B, shared by 6 527 B.
+// It is lazy code: the first screen had grown by 736 B, three blocks of the Studio's styles went to the
+// Studio's own sheets, and it weighs 5 B less than before the batch. The brief allows the measure and
+// 640 B for a build's own spread: the spread is left 634 B.
+const FEATURE_BETA_2512_4_LAZY_ALLOWANCE = 9_000;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -913,6 +921,7 @@ describeRequiring(
         FEATURE_BETA_2512_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
+        FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1099,6 +1108,7 @@ describeRequiring(
             FEATURE_BETA_2512_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
+            FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1191,6 +1201,7 @@ describeRequiring(
             FEATURE_BETA_2512_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
+            FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1249,6 +1260,7 @@ describeRequiring(
         FEATURE_BETA_2512_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
+        FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(
