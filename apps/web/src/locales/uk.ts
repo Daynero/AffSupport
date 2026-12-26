@@ -6795,6 +6795,7 @@ export const uk: Record<keyof typeof en, string> = {
   landingEditorAddedAll: 'Більше медіа не додати',
   landingEditorNoPlace: 'Тут немає місця для медіа',
   landingEditorAlign: 'Вирівнювання',
+  landingEditorFree: 'Вільно',
   landingEditorAlignLeft: 'Ліворуч',
   landingEditorAlignCenter: 'По центру',
   landingEditorAlignRight: 'Праворуч',

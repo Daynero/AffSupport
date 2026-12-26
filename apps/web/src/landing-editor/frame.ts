@@ -3,6 +3,7 @@ import {
   changeMedia,
   isAddedId,
   isGone,
+  isLaid,
   isPlaced,
   LANDING_BRIDGE_VERSION,
   mediaNow,
@@ -14,6 +15,7 @@ import {
   type LandingBox,
   type LandingEditState,
   type LandingFrameMessage,
+  type LandingFreeOn,
   type LandingHighlight,
   type LandingMedia,
   type LandingMediaFile,
@@ -72,10 +74,13 @@ export interface FrameLayout {
   media: readonly string[];
   /** Media that were: those of one place in their order. */
   placed: Readonly<Record<string, LandingTarget>>;
+  /** Media over the page, by the kind of screen. */
+  free: Readonly<Record<LandingFreeOn, string[]>>;
 }
 
 /** A background is not a thing to carry, and a piece of a common picture is not one by itself. */
-export const isCarried = ({ kind, sprite }: LandingMedia) => kind !== 'background' && !sprite;
+export const isCarried = ({ kind, sprite, fixed }: LandingMedia) =>
+  kind !== 'background' && !sprite && !fixed;
 
 export function frameLayout(
   state: LandingEditState,
@@ -96,7 +101,11 @@ export function frameLayout(
     own,
     spots: here,
     media: here.length ? carried : [],
-    placed: Object.fromEntries(placed)
+    placed: Object.fromEntries(placed),
+    free: {
+      free: carried.filter(id => state.places[id]?.free),
+      phone: carried.filter(id => state.places[id]?.phone)
+    }
   };
 }
 
@@ -137,6 +146,7 @@ export class FrameDiff {
   private css = '';
   private language = '';
   private placed = new Map<string, string>();
+  private sides: string | null = null;
 
   /** `opened`: the landing as it was laid out when the frame opened; the rest is told to it. */
   constructor(private readonly opened: LandingEditState | null = null) {}
@@ -148,6 +158,7 @@ export class FrameDiff {
     this.css = '';
     this.language = '';
     this.placed.clear();
+    this.sides = null;
     for (const [id, { to }] of Object.entries(this.opened?.places ?? {}))
       if (to) this.placed.set(id, `${to.at} ${to.side}`);
   }
@@ -188,7 +199,7 @@ export class FrameDiff {
     content: FrameContent,
     trial: SizeTrial | null = null
   ): Extract<LandingPageMessage, { type: 'render' }> | null {
-    const { state, language, previewUrl, files, boxes } = content;
+    const { state, language, previewUrl, files } = content;
     const blocks: Extract<LandingPageMessage, { type: 'render' }>['blocks'] = {};
     for (const block of content.blocks) {
       if (block.attribute) continue;
@@ -201,8 +212,7 @@ export class FrameDiff {
 
     const media: Record<string, LandingShown | null> = {};
     const replaced = new Map<string, string>();
-    let css = this.hidden(content);
-    for (const [id, { file, scale }] of Object.entries(state.media)) {
+    for (const [id, { file }] of Object.entries(state.media)) {
       if (file) {
         const poster = files[file]?.poster;
         const change: LandingShown = {
@@ -213,17 +223,8 @@ export class FrameDiff {
         replaced.set(id, JSON.stringify(change));
         if (this.media.get(id) !== replaced.get(id)) media[id] = change;
       }
-      if (scale && id !== trial?.id && !isPlaced(state, id))
-        css += sizeOf(id, scale, boxes[id] ?? [], Boolean(file));
     }
-    css += this.places(content, trial);
-    if (trial && !isPlaced(state, trial.id))
-      css += sizeOf(
-        trial.id,
-        trial.scale,
-        [...(boxes[trial.id] ?? []), ...(trial.box ? [trial.box] : [])],
-        Boolean(state.media[trial.id]?.file)
-      );
+    const css = this.sizes(content, trial);
     for (const id of this.media.keys()) if (!replaced.has(id)) media[id] = null;
     this.media = replaced;
 
@@ -235,9 +236,39 @@ export class FrameDiff {
       !Object.keys(blocks).length &&
       !Object.keys(media).length;
     if (same) return null;
+    const sides = JSON.stringify(
+      Object.entries(state.places).map(([id, { align, free, phone }]) => [id, align, free, phone])
+    );
+    const turn = this.sides !== null && this.sides !== sides;
+    this.sides = sides;
     this.css = css;
     this.language = language;
-    return { type: 'render', blocks, media, css, language, ...(places ? { places } : {}) };
+    return {
+      type: 'render',
+      blocks,
+      media,
+      css,
+      language,
+      ...(turn ? { turn } : {}),
+      ...(places ? { places } : {})
+    };
+  }
+
+  /** Every size and side of the page, as one text. */
+  sizes(content: FrameContent, trial: SizeTrial | null = null): string {
+    const { state, boxes } = content;
+    let css = this.hidden(content);
+    for (const [id, { file, scale }] of Object.entries(state.media))
+      if (scale && id !== trial?.id && !isPlaced(state, id))
+        css += sizeOf(id, scale, boxes[id] ?? [], Boolean(file));
+    if (trial && !isPlaced(state, trial.id))
+      css += sizeOf(
+        trial.id,
+        trial.scale,
+        [...(boxes[trial.id] ?? []), ...(trial.box ? [trial.box] : [])],
+        Boolean(state.media[trial.id]?.file)
+      );
+    return css + this.places(content, trial);
   }
 
   /** The sizes of those that were moved, aligned or added. */
@@ -247,7 +278,7 @@ export class FrameDiff {
       ? { ...boxes, [trial.id]: [...(boxes[trial.id] ?? []), trial.box] }
       : boxes;
     const css = placeCss(tried, layout.own, known, pictureOf);
-    const placed = mediaNow(layout.own, state).filter(({ id }) => isPlaced(state, id));
+    const placed = mediaNow(layout.own, state).filter(({ id }) => isLaid(state, id));
     return css && `${css}${placed.map(({ id }) => pictureOf(id)).join()}${AT_ONCE}`;
   }
 }

@@ -156,11 +156,11 @@ describe('a state with places', () => {
     [{ to: null }],
     [{ align: 'top' }],
     [{ gone: false }],
-    [{ free: { x: 1001, y: 0 } }],
+    [{ free: { x: 100_001, y: 0 } }],
     [{ free: { x: 0, y: 100_001 } }],
     [{ free: { x: null, y: 0 } }],
     [{ free: { x: 0 } }],
-    [{ phone: { x: 0, y: 0 } }],
+    [{ phone: { x: 0 } }],
     [[]]
   ])('is refused with the place %j', place => {
     expect(read({ places: { m1: place } })).toBeNull();

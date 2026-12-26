@@ -391,19 +391,25 @@ export function arrange({ page, places }: ParsedPage, state: LandingEditState): 
   const away = new Set<string>();
   const queues = new Map<number, Record<LandingSide, string[]>>();
   const last: string[] = [];
+  const ends = [...places.spots].filter(([, { sides }]) => sides.includes('after'));
+  /** Where a page that cannot be added to at its end takes what has lost its place. */
+  const end = places.tail === null ? ends.at(-1)?.[0] : undefined;
   for (const id of new Set([...Object.keys(state.places), ...Object.keys(state.added)])) {
-    const { to, gone } = state.places[id] ?? {};
+    const { to: asked, gone } = state.places[id] ?? {};
     const added = state.added[id];
     if (added ? added.page !== page || gone : !places.units.has(id)) continue;
     if (gone) {
       away.add(id);
       continue;
     }
-    const spot = to && places.spots.get(to.at);
-    if (!to || !spot?.sides.includes(to.side)) {
-      if (added && places.tail !== null) last.push(id);
-      continue;
-    }
+    const stands = asked && places.spots.get(asked.at)?.sides.includes(asked.side);
+    if (!stands && added && places.tail !== null) last.push(id);
+    const to = stands
+      ? asked
+      : added && end !== undefined
+        ? { at: end, side: 'after' as const }
+        : null;
+    if (!to) continue;
     if (!added) away.add(id);
     const queue = queues.get(to.at) ?? { before: [], after: [], left: [], right: [] };
     queue[to.side].push(id);

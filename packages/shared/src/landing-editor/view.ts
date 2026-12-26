@@ -10,6 +10,7 @@ import {
   type LandingBlock,
   type LandingEntityKey,
   type LandingEditState,
+  type LandingFreeOn,
   type LandingPlace,
   type LandingSide,
   type LandingSpot
@@ -99,6 +100,11 @@ export type LandingFrameMessage =
   | { type: 'spot'; id: string | null; to: LandingTarget | null; near: string }
   /** It was let go there. Soty decides whether it goes. */
   | { type: 'move'; id: string; to: LandingTarget }
+  /**
+   * Over the page it stands so far from its place now: carried there, or the answer to `free`.
+   * `x` in per cent of the width it is seen with.
+   */
+  | { type: 'free'; id: string; x: number; y: number }
   /** The answer to `middle`: the place nearest to the middle of what is seen. */
   | { type: 'middle'; to: LandingTarget | null }
   /** How far the page is scrolled; `asked`: the answer to `scroll`, with the pictures there drawn. */
@@ -124,6 +130,8 @@ export type LandingPageMessage =
       /** Sizes, as `scaleCss` and `placeCss` wrote them. */
       css: string;
       language: string;
+      /** Something changed its side or came out of the flow: the page turns into that. */
+      turn?: boolean;
       /** Moved since the frame opened: put there at once, until it is opened anew laid out. */
       places?: Record<string, LandingTarget>;
     }
@@ -136,7 +144,11 @@ export type LandingPageMessage =
       spots: Pick<LandingSpot, 'at' | 'sides'>[];
       media: string[];
       placed: Record<string, LandingTarget>;
+      /** Those over the page: on a computer, on a phone. */
+      free: Record<LandingFreeOn, string[]>;
     }
+  /** Out of the flow with these sizes: how far from its new place is it seen now? */
+  | { type: 'free'; id: string; css: string }
   /** The handle in Soty's own layer is dragged: the pointer in the pixels of the page. */
   | { type: 'drag'; id: string; phase: 'move' | 'drop' | 'cancel'; x: number; y: number }
   | { type: 'step'; id: string; key: LandingStepKey }
@@ -234,6 +246,11 @@ export function readFrameMessage(value: unknown, channel: string): LandingFrameM
   if (data.type === 'move') {
     const to = readTarget(data.to);
     return to && isLandingId(data.id) ? { type: 'move', id: data.id, to } : null;
+  }
+  if (data.type === 'free') {
+    const { id, x, y } = data;
+    if (!isLandingId(id) || !length(x, -1_000_000) || !length(y, -1_000_000)) return null;
+    return { type: 'free', id, x, y };
   }
   if (data.type === 'middle') return { type: 'middle', to: readTarget(data.to) };
   if (data.type === 'scrolled')

@@ -259,7 +259,10 @@ export async function readLanding(root: string): Promise<Landing> {
           page: name,
           file,
           sprite,
-          ...(page.places.inline.has(id) ? { inline: true as const } : {})
+          ...(page.places.inline.has(id) ? { inline: true as const } : {}),
+          ...(page.places.units.has(id) || sprite || kind === 'background'
+            ? {}
+            : { fixed: true as const })
         }))
       ),
       ...[...backgrounds.values()].map(one => one.media)

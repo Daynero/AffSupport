@@ -9,6 +9,8 @@ import {
 } from 'react';
 import type {
   LandingEditState,
+  LandingFree,
+  LandingFreeOn,
   LandingHighlight,
   LandingLink,
   LandingMedia,
@@ -25,7 +27,10 @@ import {
   changeMediaAt,
   editBlock,
   findMatches,
+  freeOn,
+  freePlace,
   hasSize,
+  homePlace,
   isGone,
   landingChanged,
   linkTarget,
@@ -67,7 +72,7 @@ import { fits, isSameKind, kindNow, putBackMedia } from './media';
 import { MeasureFrame } from './MeasureFrame';
 import { failureKey } from './messages';
 import { PagePath, PagesPanel } from './PagesPanel';
-import { Preview, type Device } from './Preview';
+import { DEVICE_WIDTH, Preview, type Device } from './Preview';
 import { RenewalAlert } from './RenewalAlert';
 import { ReviewDialog } from './ReviewDialog';
 import { SidePanel } from './SidePanel';
@@ -418,6 +423,10 @@ export function LandingEditor({
     const item = media.find(one => one.id === id);
     if (item && isCarried(item) && !frozen) change(before => movePlace(before, id, to));
   };
+  const float = (id: string, free: LandingFree, on: LandingFreeOn) => {
+    const item = media.find(one => one.id === id);
+    if (item && isCarried(item) && !frozen) change(before => freePlace(before, id, free, on));
+  };
   const add = async () => {
     if (frozen) return;
     if (renew) return renew();
@@ -726,6 +735,7 @@ export function LandingEditor({
                 onHands={setHands}
                 onScroll={y => scrolled.current.set(path, y)}
                 onMove={move}
+                onFree={float}
                 onRenew={renew}
                 control={path === page && role === 'live' ? stage : null}
                 content={content}
@@ -761,18 +771,23 @@ export function LandingEditor({
                     dropUploads([item.id]);
                     change(before => resetMedia(before, item.id));
                   },
-                  align: (item, side) =>
-                    renew ? renew() : change(before => alignPlace(before, item.id, side)),
-                  home: item =>
-                    renew
-                      ? renew()
-                      : change(before =>
-                          movePlace(alignPlace(before, item.id, null), item.id, null)
-                        ),
+                  align: (item, side) => {
+                    if (renew) return renew();
+                    const on = freeOn(DEVICE_WIDTH[device]);
+                    // On this screen it goes back into the flow; on the others it is as it was.
+                    change(before =>
+                      alignPlace(on ? freePlace(before, item.id, null, on) : before, item.id, side)
+                    );
+                  },
+                  home: item => (renew ? renew() : change(before => homePlace(before, item.id))),
                   remove,
                   scale: (item, scale, move) =>
                     change(
-                      before => changeMedia(before, item.id, { scale }),
+                      // An older Soty knows a hundred only as «no size».
+                      before =>
+                        changeMedia(before, item.id, {
+                          scale: renewal && scale === 100 ? undefined : scale
+                        }),
                       `scale:${item.id}:${move}`
                     ),
                   resetSize: item =>

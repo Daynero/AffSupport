@@ -5,6 +5,7 @@ import {
   AlignLeft,
   AlignRight,
   Download,
+  Move,
   Play,
   RefreshCw,
   RotateCcw,
@@ -17,6 +18,7 @@ import {
   LANDING_ALIGNS,
   LANDING_SCALE_MAX,
   type LandingAlign,
+  type LandingFreeOn,
   type LandingMedia,
   type LandingMediaChange,
   type LandingPlace,
@@ -73,6 +75,8 @@ export interface MediaActions {
   step: (media: LandingMedia, key: LandingStepKey) => void;
   /** null: as the page itself puts it. */
   align: (media: LandingMedia, align: LandingAlign | null) => void;
+  /** Over the page, out of the flow. */
+  free: (media: LandingMedia) => void;
   /** Back to the place it came in. */
   home: (media: LandingMedia) => void;
   remove: (media: LandingMedia) => void;
@@ -84,6 +88,7 @@ export function MediaTools({
   kind,
   change,
   place: put,
+  on,
   added,
   carried,
   corner,
@@ -109,6 +114,8 @@ export function MediaTools({
   kind: LandingMedia['kind'];
   change: LandingMediaChange | undefined;
   place: LandingPlace | undefined;
+  /** Which free place this screen goes by; null: there is none on it. */
+  on: LandingFreeOn | null;
   /** The landing did not have it. */
   added: boolean;
   /** The arrows carry it. */
@@ -255,23 +262,36 @@ export function MediaTools({
     );
 
   /** Where it came it stands as the page puts it; anywhere else in the middle, till told. */
-  const align = put?.align ?? (put?.to || added ? 'center' : null);
+  const free = Boolean(on && put?.[on]);
+  const align = free ? null : (put?.align ?? (put?.to || added ? 'center' : null));
+  /** In the middle of a text there are no sides to go to. */
+  const sides = !media.inline || put?.to ? LANDING_ALIGNS : [];
   const aligns = (): MenuEntry[] => [
-    ...LANDING_ALIGNS.map(side => ({
+    ...sides.map(side => ({
       id: side,
       label: t(ALIGNS[side].label),
       checked: align === side,
       onSelect: () => actions.align(media, side)
     })),
-    ...(put?.align || (put?.to && !added)
+    ...(on
+      ? [
+          {
+            id: 'free',
+            label: t('landingEditorFree'),
+            checked: free,
+            onSelect: () => free || actions.free(media)
+          }
+        ]
+      : []),
+    ...(put?.align || put?.free || put?.phone || (put?.to && !added)
       ? ([
           'separator',
           { id: 'home', label: t('landingEditorHome'), onSelect: () => actions.home(media) }
         ] satisfies MenuEntry[])
       : [])
   ];
-  const AlignIcon = ALIGNS[align ?? 'center'].Icon;
-  const carries = media.kind !== 'background';
+  const AlignIcon = free ? Move : ALIGNS[align ?? 'center'].Icon;
+  const carries = media.kind !== 'background' && !media.fixed;
   const resizes = kind === 'image' || video;
 
   return (
@@ -363,7 +383,7 @@ export function MediaTools({
           )}
           {change?.file &&
             button(t('landingEditorReset'), <Undo2 {...ICON} />, () => actions.reset(media))}
-          {carries && (!media.inline || put?.to) && (
+          {carries && (sides.length > 0 || on || put?.phone || put?.free) && (
             <span ref={alignAnchor}>
               <IconButton
                 size="sm"
@@ -399,7 +419,8 @@ export function MediaTools({
           )}
         </div>
       </div>
-      {resizes && corner && !busy && (
+      {/* Under the hand it may well leave the stage: the picture grows on. */}
+      {resizes && (corner || held) && !busy && (
         <Corner
           rect={rect}
           anchor={anchor}

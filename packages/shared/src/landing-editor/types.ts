@@ -75,6 +75,8 @@ export interface LandingMedia {
   pages?: string[];
   /** It stands among the words of a text: a line of its own there would break the sentence. */
   inline?: true;
+  /** Its tag is never closed: nobody knows where it ends, so it can be neither moved nor removed. */
+  fixed?: true;
 }
 
 export interface LandingPage {
@@ -129,6 +131,16 @@ export type LandingSide = (typeof LANDING_SIDES)[number];
 export const LANDING_ALIGNS = ['left', 'center', 'right', 'full'] as const;
 export type LandingAlign = (typeof LANDING_ALIGNS)[number];
 
+/** How far from its place, per cent or pixels. */
+export const LANDING_MAX_FREE = 1e5;
+/** Which of the two a screen goes by. */
+export type LandingFreeOn = 'free' | 'phone';
+/** `x` in per cent of the original width of the picture, `y` in pixels. */
+export interface LandingFree {
+  x: number;
+  y: number;
+}
+
 /**
  * Where a picture or a video stands now. `to` names the piece of the page it is put next to by the
  * place of that piece's tag in the landing's own HTML. The HTML never changes, so the piece counts
@@ -137,8 +149,10 @@ export type LandingAlign = (typeof LANDING_ALIGNS)[number];
 export interface LandingPlace {
   to?: { at: number; side: LandingSide };
   align?: LandingAlign;
-  /** Away from its place: `x` in per cent of the width there, `y` in pixels. */
-  free?: { x: number; y: number };
+  /** Over the page on a computer, this far from its place; on other screens it stays in the flow. */
+  free?: LandingFree;
+  /** The same on a phone. */
+  phone?: LandingFree;
   /** Taken off the page; its file and size are kept for when it comes back. */
   gone?: true;
 }

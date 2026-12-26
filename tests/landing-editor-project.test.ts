@@ -689,11 +689,12 @@ describe('a project with pictures moved', () => {
   it('refuses a place of a stranger and an added field on no page', async () => {
     const project = await open();
     const none = emptyLandingState();
-    for (const state of [
-      { ...none, places: { m9: { gone: true as const } } },
+    const refused: LandingEditState[] = [
+      { ...none, places: { m9: { gone: true } } },
       { ...none, places: { n1: { to: place('<p>One') } } },
       { ...none, added: { n1: { page: 'other.html' } } }
-    ])
+    ];
+    for (const state of refused)
       await expect(project.save({ revision: 0, state })).rejects.toMatchObject({
         code: 'LANDING_STATE_INVALID'
       });

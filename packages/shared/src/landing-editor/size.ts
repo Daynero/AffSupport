@@ -116,7 +116,9 @@ export function scaleLimit(box: LandingBox): number {
 }
 
 /** Where one kind of screen ends and the next begins: a phone, a tablet, a computer. */
-const KINDS = [600, 1024] as const;
+export const LANDING_PHONE_TO = 600;
+export const LANDING_WIDE_FROM = 1024;
+const KINDS = [LANDING_PHONE_TO, LANDING_WIDE_FROM] as const;
 
 /** The screens a size is written for: from the kind of the narrowest known to that of the widest. */
 export function reach(boxes: readonly { v: number }[]): { from: number; to: number } {

@@ -6825,6 +6825,7 @@ export const en = {
   landingEditorAddedAll: 'No more media can be added',
   landingEditorNoPlace: 'There is no place for media here',
   landingEditorAlign: 'Alignment',
+  landingEditorFree: 'Free',
   landingEditorAlignLeft: 'Left',
   landingEditorAlignCenter: 'Center',
   landingEditorAlignRight: 'Right',

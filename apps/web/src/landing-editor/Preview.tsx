@@ -3,6 +3,9 @@ import {
   boxAt,
   sizeReaches,
   hasSize,
+  freeOn,
+  freePlace,
+  isLaid,
   isPlaced,
   LANDING_ADDED_BOXES,
   linkHref,
@@ -10,6 +13,8 @@ import {
   scaleLimit,
   type LandingBox,
   type LandingEditState,
+  type LandingFree,
+  type LandingFreeOn,
   type LandingLink,
   type LandingMedia,
   type LandingSite,
@@ -103,6 +108,7 @@ export function Preview({
   onHands,
   onScroll,
   onMove,
+  onFree,
   onRenew,
   onReplace,
   onDropRefused,
@@ -153,6 +159,7 @@ export function Preview({
   onHands: (busy: boolean) => void;
   onScroll: (y: number) => void;
   onMove: (mediaId: string, to: LandingTarget) => void;
+  onFree: (mediaId: string, free: LandingFree, on: LandingFreeOn) => void;
   /** Soty here is too old for this: it asks for a newer one. null: it is not. */
   onRenew: (() => void) | null;
   onReplace: (media: LandingMedia, file: File) => void;
@@ -163,7 +170,7 @@ export function Preview({
   onAddress: (link: LandingLink, href: string | null) => void;
   /** The original box of a picture the unseen frame has not measured, as it stands here. */
   onBox: (mediaId: string, box: LandingBox) => void;
-  actions: Omit<MediaActions, 'live' | 'pick' | 'drag' | 'step'>;
+  actions: Omit<MediaActions, 'live' | 'pick' | 'drag' | 'step' | 'free'>;
 }) {
   const { t } = useI18n();
   // A page out of sight takes in what changed when it comes back.
@@ -222,6 +229,14 @@ export function Preview({
       onSelect(id);
       setTold(t('landingEditorMoved'));
       onMove(id, to);
+    },
+    onFree: (id, { x, y }) => {
+      const kind = freeOn(DEVICE_WIDTH[device]);
+      if (!kind) return;
+      onSelect(id);
+      setTold(t('landingEditorMoved'));
+      // Kept in the widths of the original: a new size does not move it.
+      onFree(id, { x: (x * (content.state.media[id]?.scale ?? 100)) / 100, y }, kind);
     },
     onScroll: y => active && onScroll(y),
     onGo: id => {
@@ -349,12 +364,15 @@ export function Preview({
   }, [active]);
 
   const { state, files, previewUrl, boxes } = content;
+  const on = freeOn(natural);
+  /** Over the page on this screen. */
+  const floats = (id: string) => Boolean(on && state.places[id]?.[on]);
   /** Read before the slider first moves the picture: after that it is not the original. */
   const own = useRef<{ id: string; box: LandingBox } | null>(null);
   const readOwn = (id: string) => {
     const kept = own.current;
     // Moved or aligned, it does not stand as it came.
-    if (isPlaced(state, id)) return;
+    if (isLaid(state, id)) return;
     if ((kept?.id === id && kept.box.v === natural) || boxAt(boxes[id] ?? [], natural)) return;
     // Changed already, and here too: what is seen is not the original.
     if (state.media[id]?.scale !== undefined && sizeReaches(boxes[id] ?? [], natural)) return;
@@ -364,9 +382,9 @@ export function Preview({
   };
   /** What the slider must know of this screen: how far it goes, and what the picture really is. */
   const sizeOf = (id: string) => {
-    const placed = isPlaced(state, id);
+    const placed = isPlaced(state, id) || floats(id);
     // As wide as its place: there is nothing to grow into.
-    if (state.places[id]?.align === 'full') return { limit: 100, seen: null };
+    if (state.places[id]?.align === 'full' && !floats(id)) return { limit: 100, seen: null };
     const original =
       boxAt((state.added[id] ? LANDING_ADDED_BOXES : boxes[id]) ?? [], natural) ??
       (own.current?.id === id ? own.current.box : undefined);
@@ -382,6 +400,7 @@ export function Preview({
   };
   /** What stays in place while the corner is pulled. */
   const anchorOf = (id: string): Anchor => {
+    if (floats(id)) return 'left';
     const align = state.places[id]?.align;
     if (align) return align === 'full' ? 'left' : align;
     if (isPlaced(state, id)) return 'center';
@@ -426,6 +445,20 @@ export function Preview({
     preview.step(item.id, key);
   };
   const phone = device === 'phone';
+  const floatNow = (item: LandingMedia) => {
+    if (onRenew) return onRenew();
+    if (!on) return;
+    readOwn(item.id);
+    const known = own.current?.id === item.id ? own.current.box : null;
+    own.current = null;
+    if (known) onBox(item.id, known);
+    onSelect(item.id);
+    preview.float(item.id, {
+      ...content,
+      state: freePlace(state, item.id, { x: 0, y: 0 }, on),
+      boxes: known ? { ...boxes, [item.id]: [...(boxes[item.id] ?? []), known] } : boxes
+    });
+  };
   /** The buttons of a picture inside the link stand under it, where those of the link would be. */
   const linkRoom = (at: ScreenRect): ScreenRect => {
     const taken =
@@ -499,6 +532,7 @@ export function Preview({
                     kind={kindNow(item, state.media[item.id], files)}
                     change={state.media[item.id]}
                     place={state.places[item.id]}
+                    on={on}
                     added={Boolean(state.added[item.id])}
                     carried={byKeys && carry?.id === item.id}
                     corner={hasCorner(item.id)}
@@ -528,6 +562,7 @@ export function Preview({
                       pick: one => setPicking({ ...one }),
                       drag: dragTo,
                       step: stepTo,
+                      free: floatNow,
                       live: (one, next) => {
                         readOwn(one.id);
                         const box =

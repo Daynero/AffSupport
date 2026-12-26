@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   hasSize,
   isGone,
-  isPlaced,
+  isLaid,
   onPage,
   type LandingBox,
   type LandingEditState,
@@ -61,7 +61,7 @@ export function useMeasure(
       item =>
         measurable(item) &&
         !isGone(state, item.id) &&
-        (state.media[item.id]?.scale !== undefined || isPlaced(state, item.id)) &&
+        (state.media[item.id]?.scale !== undefined || isLaid(state, item.id)) &&
         unknown(item.id)
     );
   }, [current, unknown, view.media]);

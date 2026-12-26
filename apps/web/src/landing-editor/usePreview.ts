@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type {
   LandingEditState,
+  LandingFree,
   LandingPageMessage,
   LandingRect,
   LandingStepKey,
@@ -91,6 +92,8 @@ export interface PreviewHandle extends StageControl {
   drag: (id: string, phase: 'move' | 'drop' | 'cancel', x?: number, y?: number) => void;
   /** Carries it with the keys. */
   step: (id: string, key: LandingStepKey) => void;
+  /** Takes it out of the flow with these places, seen where it is seen now. */
+  float: (id: string, places: FrameContent) => void;
   /** Opened anew over the page that is seen, it stands and looks the same as that one. */
   resumed: boolean;
   send: (message: LandingPageMessage) => void;
@@ -118,6 +121,7 @@ export function usePreview({
   onSelect,
   onGo,
   onMove,
+  onFree,
   onScroll,
   returnFocus
 }: {
@@ -141,6 +145,8 @@ export function usePreview({
   onGo: (linkId: string) => void;
   /** A picture was put next to something else. */
   onMove: (mediaId: string, to: LandingTarget) => void;
+  /** Over the page: so far from its place, `x` in per cent of the width it is seen with. */
+  onFree: (mediaId: string, free: LandingFree) => void;
   onScroll: (y: number) => void;
   /** Text is no longer being typed: the page's own shortcuts should work again. */
   returnFocus: () => void;
@@ -166,6 +172,7 @@ export function usePreview({
     onSelect,
     onGo,
     onMove,
+    onFree,
     onScroll,
     returnFocus,
     language,
@@ -175,7 +182,11 @@ export function usePreview({
   const handlers = useRef(latest);
   handlers.current = latest;
   /** As `carry`; `asked`: the person took hold of a handle here, so the frame may answer. */
-  const carried = useRef<{ now: Carry | null; asked: string | null }>({ now: null, asked: null });
+  const carried = useRef<{ now: Carry | null; asked: string | null; floating: string | null }>({
+    now: null,
+    asked: null,
+    floating: null
+  });
   const middleTold = useRef<(to: LandingTarget | null) => void>(() => {});
   // Set only by a press with the focus in the frame, so a script cannot edit by itself.
   const typing = useRef<{ blockId: string; language: string } | null>(null);
@@ -286,7 +297,10 @@ export function usePreview({
       } else if (message.type === 'spot') {
         const { now, asked } = carried.current;
         const { id, to, near } = message;
-        if (id === null) return setCarry((carried.current.now = null));
+        if (id === null) {
+          carried.current.asked = null;
+          return setCarry((carried.current.now = null));
+        }
         // Taken by a hand: later the browser forgets the press, however long it is carried.
         if (now?.id !== id && asked !== id && !(inFrame && byHand())) return;
         const { layout } = handlers.current;
@@ -297,11 +311,26 @@ export function usePreview({
         const { id, to } = message;
         carried.current.asked = null;
         if (now?.id !== id || !isSame(now.to, to)) return;
+        // One hold, one move: the next one needs a hand again.
+        setCarry((carried.current.now = null));
         const at = performance.now();
         movedTimes = movedTimes.filter(time => at - time < 1000);
         if (movedTimes.length >= MOST_EDITS || !mayStand(handlers.current.layout, id, to)) return;
         movedTimes.push(at);
         handlers.current.onMove(id, to);
+      } else if (message.type === 'free') {
+        const { now, floating } = carried.current;
+        const { id, x, y } = message;
+        const { media, free } = handlers.current.layout;
+        const over = free.free.includes(id) || free.phone.includes(id);
+        if (!media.includes(id) || (floating !== id && !(over && now?.id === id))) return;
+        carried.current.floating = carried.current.asked = null;
+        setCarry((carried.current.now = null));
+        const at = performance.now();
+        movedTimes = movedTimes.filter(time => at - time < 1000);
+        if (movedTimes.length >= MOST_EDITS) return;
+        movedTimes.push(at);
+        handlers.current.onFree(id, { x, y });
       } else if (message.type === 'middle') middleTold.current(message.to);
       else if (message.type === 'scrolled') {
         handlers.current.onScroll(message.y);
@@ -331,7 +360,13 @@ export function usePreview({
   useEffect(() => {
     if (!loads) return;
     const spots = layout.spots.map(({ at, sides }) => ({ at, sides }));
-    send({ type: 'spots', spots, media: [...layout.media], placed: { ...layout.placed } });
+    send({
+      type: 'spots',
+      spots,
+      media: [...layout.media],
+      placed: { ...layout.placed },
+      free: layout.free
+    });
   }, [loads, layout, send]);
 
   useEffect(() => {
@@ -363,6 +398,13 @@ export function usePreview({
       send({ type: 'step', id, key });
     },
     [send]
+  );
+  const float = useCallback<PreviewHandle['float']>(
+    (id, places) => {
+      carried.current.floating = id;
+      send({ type: 'free', id, css: diff.sizes(places) });
+    },
+    [diff, send]
   );
   const middle = useCallback(
     () =>
@@ -424,6 +466,7 @@ export function usePreview({
     carry,
     drag,
     step,
+    float,
     resumed,
     send,
     editing,

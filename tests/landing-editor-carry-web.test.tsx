@@ -240,7 +240,7 @@ describe('a picture carried by hand', () => {
     const { sent } = page;
     // In the frame it stands there already, before anything is opened.
     await waitFor(() =>
-      expect(sent.findLast(one => one.type === 'render')).toMatchObject({
+      expect(sent.filter(one => one.type === 'render').at(-1)).toMatchObject({
         places: { m1: { at: 50, side: 'after' } }
       })
     );
@@ -383,7 +383,7 @@ describe('a file of another kind', () => {
     const { sent } = await open();
     dropFile(50, new File(['x'], 'new.mp4', { type: 'video/mp4' }));
     await waitFor(() =>
-      expect(sent.findLast(one => one.type === 'render')).toMatchObject({
+      expect(sent.filter(one => one.type === 'render').at(-1)).toMatchObject({
         media: { m1: { url: `${BASE}m/new.mp4`, kind: 'video' } }
       })
     );

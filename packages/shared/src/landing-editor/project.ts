@@ -5,6 +5,7 @@ import {
   LANDING_CASES,
   LANDING_ENTITY_KEYS,
   LANDING_MAX_ADDED,
+  LANDING_MAX_FREE,
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_BLOCKS,
   LANDING_MAX_DRAWN_CHARS,
@@ -24,6 +25,7 @@ import {
   type LandingMediaChange,
   type LandingPage,
   type LandingPictureWords,
+  type LandingFreeOn,
   type LandingPlace,
   type LandingSpot,
   type LandingEditState
@@ -235,9 +237,9 @@ const MAX_AT = 1e8;
  * a newer Soty must not lose a part of its layout by being saved here.
  */
 export function readLandingPlace(value: unknown): LandingPlace | null {
-  const source = dict(value, 4);
+  const source = dict(value, 5);
   if (!source) return null;
-  const { to, align, free, gone, ...unknown } = source;
+  const { to, align, free, phone, gone, ...unknown } = source;
   if (Object.keys(unknown).length) return null;
   const place: LandingPlace = {};
   if (to !== undefined) {
@@ -252,12 +254,13 @@ export function readLandingPlace(value: unknown): LandingPlace | null {
     if (!known) return null;
     place.align = known;
   }
-  if (free !== undefined) {
-    const { x, y, ...more } = dict(free, 2) ?? {};
-    const within = (one: unknown, most: number): one is number =>
-      typeof one === 'number' && Number.isFinite(one) && Math.abs(one) <= most;
-    if (Object.keys(more).length || !within(x, 1_000) || !within(y, 1e5)) return null;
-    place.free = { x, y };
+  for (const [on, given] of Object.entries({ free, phone })) {
+    if (given === undefined) continue;
+    const { x, y, ...more } = dict(given, 2) ?? {};
+    const within = (one: unknown): one is number =>
+      typeof one === 'number' && Number.isFinite(one) && Math.abs(one) <= LANDING_MAX_FREE;
+    if (Object.keys(more).length || !within(x) || !within(y)) return null;
+    place[on as LandingFreeOn] = { x, y };
   }
   if (gone !== undefined) {
     if (gone !== true) return null;

@@ -2,6 +2,7 @@ import path from 'node:path';
 import {
   LANDING_UNKNOWN_LANGUAGE,
   isGone,
+  isLaid,
   isPlaced,
   landingHref,
   placeCss,
@@ -243,7 +244,7 @@ export function buildLanding(
       );
     const scale = state.media[media.id]?.scale;
     const sized =
-      isPlaced(state, media.id) ||
+      isLaid(state, media.id) ||
       (scale && scaleCss('x', scale, boxes[media.id] ?? [], Boolean(change)))
         ? sizeClass(media.id)
         : null;

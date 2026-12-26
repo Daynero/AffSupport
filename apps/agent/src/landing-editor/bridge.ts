@@ -3,8 +3,10 @@ import {
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_NEAR,
   LANDING_MAX_RECTS,
+  LANDING_PHONE_TO,
   LANDING_SIZE_MARGINS,
-  LANDING_SIZE_RULES
+  LANDING_SIZE_RULES,
+  LANDING_WIDE_FROM
 } from '@video-compressor/shared';
 import { LAZY_CLASS, PLAYER, PLAYER_STYLE, STANDS } from './css.js';
 import { LAYOUT_CSS } from './layout.js';
@@ -713,6 +715,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   const sidesAt = new Map();
   let movable = new Set();
   let placed = new Map();
+  let free = { free: [], phone: [] };
+  /** Over the page on a screen like this one. */
+  const isFree = id =>
+    (innerWidth >= ${LANDING_WIDE_FROM} ? free.free : innerWidth < ${LANDING_PHONE_TO} ? free.phone : []).includes(id);
   const putOf = id => find('data-soty-put', id);
   /** A picture with the link or the \`<picture>\` it is the only thing in. */
   const unitOf = id => {
@@ -740,6 +746,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const list = [];
     for (const node of document.querySelectorAll('[data-soty-at],[data-soty-put]')) {
       if (unit && unit.contains(node)) continue;
+      if (isFree(node.getAttribute('data-soty-media'))) continue;
       const put = node.getAttribute('data-soty-put');
       const to = put && placed.get(put);
       const at = put ? to?.at : Number(node.getAttribute('data-soty-at'));
@@ -804,7 +811,69 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     drawLine();
     if (first || !same) send({ type: 'spot', id: carry.id, to, near: words(to) });
   };
+  /** Where a thing over the page may go: what lies past these edges is not seen. */
+  const roomFor = (node, w, h) => {
+    const room = { left: 0, top: 0, right: screenWidth(), bottom: document.documentElement.scrollHeight };
+    let holds = false;
+    for (let up = node.parentElement; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
+      const css = getComputedStyle(up);
+      holds ||= css.position !== 'static' || css.transform !== 'none';
+      if (!holds || (css.overflowX === 'visible' && css.overflowY === 'visible')) continue;
+      const box = pageBox(up);
+      room.left = Math.max(room.left, box.left);
+      room.top = Math.max(room.top, box.top);
+      room.right = Math.min(room.right, box.left + box.width);
+      room.bottom = Math.min(room.bottom, box.top + box.height);
+    }
+    const within = (value, from, to) => Math.max(from, Math.min(value, to));
+    return (x, y) => ({ x: within(x, room.left, room.right - w), y: within(y, room.top, room.bottom - h) });
+  };
+  const pageBox = node => {
+    const { left, top, width, height } = node.getBoundingClientRect();
+    return { left: left + scrollX, top: top + scrollY, width, height };
+  };
+  /** Put down over the page, and held there until Soty has written it into the sizes. */
+  let held = null;
+  const unhold = () => {
+    held?.style.removeProperty('translate');
+    held = null;
+  };
+  /** Its point in the flow and its place now, both on the page. */
+  const lift = node => {
+    unhold();
+    const box = pageBox(node);
+    node.style.setProperty('translate', 'none', 'important');
+    const base = pageBox(node);
+    node.style.removeProperty('translate');
+    return { node, box, base, within: roomFor(node, box.width, box.height) };
+  };
+  const floatTo = (x, y) => {
+    const { node, base, within } = carry.free;
+    const at = (carry.free.at = within(x, y));
+    node.style.setProperty('translate', at.x - base.left + 'px ' + (at.y - base.top) + 'px', 'important');
+  };
+  const tellFree = (id, { box, base, at }) =>
+    send({ type: 'free', id, x: ((at.x - base.left) / box.width) * 100, y: at.y - base.top });
+  /** Asked for by its button: how far from its point in the flow it has to be to stay as it is. */
+  const floatNow = (id, css) => {
+    const node = find('data-soty-media', id);
+    if (!node) return;
+    const before = sizes.textContent;
+    const was = pageBox(node);
+    sizes.textContent = css;
+    loosen(css);
+    const base = pageBox(node);
+    const at = roomFor(node, base.width, base.height)(was.left, was.top);
+    sizes.textContent = before;
+    loosen(before);
+    if (base.width > 0) tellFree(id, { box: base, base, at });
+  };
   const aim = () => {
+    if (carry.free) {
+      if (carry.keys) return;
+      const { box, from } = carry.free;
+      return floatTo(box.left + carry.x + scrollX - from.x, box.top + carry.y + scrollY - from.y);
+    }
     if (carry.keys) return drawLine();
     ghost.style.transform = 'translate(' + (carry.x + 14) + 'px,' + (carry.y + 14) + 'px)';
     setSpot(under(carry.unit, carry.x, carry.y));
@@ -823,6 +892,14 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     flush();
     stop(true);
     getSelection()?.removeAllRanges();
+    if (isFree(id)) {
+      const node = find('data-soty-media', id);
+      carry = { id, unit, keys, x, y, to: null, free: { ...lift(node), from: { x: x + scrollX, y: y + scrollY } } };
+      document.documentElement.classList.add('soty-carrying');
+      if (!keys) creep();
+      send({ type: 'spot', id, to: null, near: '' });
+      return true;
+    }
     carry = { id, unit, keys, x, y, to: null };
     unit.setAttribute('data-soty-carried', '');
     document.documentElement.classList.add('soty-carrying');
@@ -840,13 +917,21 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   };
   const letGo = drop => {
     if (!carry) return;
-    const { id, unit, to, timer } = carry;
+    const { id, unit, to, timer, free: over } = carry;
     carry = null;
     cancelAnimationFrame(timer);
     unit.removeAttribute('data-soty-carried');
     document.documentElement.classList.remove('soty-carrying');
     line.remove();
     ghost.remove();
+    if (over?.at) {
+      held = over.node;
+      if (drop) {
+        tellFree(id, over);
+        // Not taken: it does not stand there.
+        setTimeout(() => { if (held === over.node && !carry) unhold(); }, 1500);
+      } else unhold();
+    }
     if (drop && to) send({ type: 'move', id, to });
     send({ type: 'spot', id: null, to: null, near: '' });
   };
@@ -868,10 +953,19 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     while (open.length) close(open.pop());
     return stops;
   };
+  const NUDGE = 8;
   const step = (id, key) => {
     if (key === 'cancel') return letGo(false);
     if (key === 'drop') return letGo(true);
     if (!carry && !take(id, true)) return;
+    if (carry.free) {
+      const { box, at = { x: box.left, y: box.top }, node } = carry.free;
+      const [x, y] = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[key];
+      floatTo(at.x + x * NUDGE, at.y + y * NUDGE);
+      const seen = node.getBoundingClientRect();
+      if (seen.top < 0 || seen.bottom > innerHeight) scrollBy({ top: y * NUDGE, behavior: 'instant' });
+      return;
+    }
     const { unit, to } = carry;
     const stops = stopsFor(unit);
     let at = to ? stops.findIndex(one => one.at === to.at && (one.side === to.side || /left|right/.test(to.side))) : -1;
@@ -1200,18 +1294,20 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const render = () => quietly(() => {
       document.documentElement.lang = message.language;
       if (!message.places) sizes.textContent = message.css;
+      unhold();
       for (const [id, pieces] of Object.entries(message.blocks)) { shown.set(id, pieces); draw(id); }
       for (const [id, change] of Object.entries(message.media)) swap(id, change);
       loosen(message.css);
       queue();
     });
     const lay = () => quietly(() => travel(() => {
+      sizes.textContent = message.css;
       for (const [id, to] of Object.entries(message.places)) place(id, to);
     }));
     if (message.type === 'render') {
       const other = language !== null && language !== message.language;
       language = message.language;
-      if (other) dissolve(render);
+      if (other || (message.turn && !held)) dissolve(render);
       else render();
       if (message.places) lay();
     } else if (message.type === 'mode') {
@@ -1231,6 +1327,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       for (const { at, sides } of message.spots) sidesAt.set(at, sides);
       movable = new Set(message.media);
       placed = new Map(Object.entries(message.placed));
+      free = message.free;
       document.documentElement.classList.toggle('soty-moves', movable.size > 0);
     } else if (message.type === 'drag') {
       if (message.phase !== 'move') return letGo(message.phase === 'drop');
@@ -1239,6 +1336,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       carry.y = message.y;
       aim();
     } else if (message.type === 'step') step(message.id, message.key);
+    else if (message.type === 'free') quietly(() => floatNow(message.id, message.css));
     else if (message.type === 'middle') send({ type: 'middle', to: middleOf() });
     else if (message.type === 'scroll') settleAt(message.y);
   }, true);

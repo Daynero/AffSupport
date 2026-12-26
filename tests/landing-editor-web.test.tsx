@@ -120,7 +120,7 @@ const picture = (id: string, extra: Partial<LandingMedia> = {}): LandingMedia =>
 });
 const media = [picture('m1'), picture('m2', { kind: 'embed', file: null })];
 /** Nothing of the page is moved. */
-const layout = { own: media, spots: [], media: [], placed: {} };
+const layout = { own: media, spots: [], media: [], placed: {}, free: { free: [], phone: [] } };
 
 const analysis = {
   language: 'uk',

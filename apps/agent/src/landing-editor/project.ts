@@ -7,6 +7,7 @@ import {
   emptyLandingState,
   isAddedId,
   isLandingLanguage,
+  LANDING_MAX_ADDED,
   LANDING_PROJECT_VERSION,
   LANDING_UNKNOWN_LANGUAGE,
   readLandingBoxes,
@@ -430,8 +431,10 @@ function carryAdded({ state, lost }: ProjectFile, landing: Landing) {
     taken.add(free);
     all.push([free, kept]);
   }
-  const here = ([, { page }]: [string, KeptAdded]) => landing.pages.has(page);
-  return { found: all.filter(here), left: Object.fromEntries(all.filter(one => !here(one))) };
+  // More than a project holds would not open at all: the rest wait on.
+  const here = all.filter(([, { page }]) => landing.pages.has(page)).slice(0, LANDING_MAX_ADDED);
+  const found = new Set(here.map(([id]) => id));
+  return { found: here, left: Object.fromEntries(all.filter(([id]) => !found.has(id))) };
 }
 
 /** A newer app may read the same page into other pieces: edits move to the same words. */
@@ -517,12 +520,13 @@ const lostWork = ({ blocks, media, links, added = {} }: LostWork) =>
 
 /**
  * 1 for as long as an older Soty loses nothing by opening the project: it would drop the places
- * without a word, and refuse the whole project for a video in place of a picture.
+ * and the width of the original given to another file without a word, and refuse the whole project
+ * for a video in place of a picture.
  */
 function versionOf({ state, media, files, lost }: ProjectFile): number {
   const strange = (kind: string | undefined, change: LandingMediaChange | undefined) => {
     const file = change?.file === undefined ? undefined : files[change.file];
-    return file !== undefined && file.kind !== fileKindFor(kind);
+    return file !== undefined && (file.kind !== fileKindFor(kind) || change?.scale === 100);
   };
   const kinds = new Map(media.map(({ id, kind }) => [id, kind]));
   const waiting = Object.entries(lost?.media ?? {});

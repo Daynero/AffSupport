@@ -9,6 +9,7 @@ export function RenewalAlert({ action, onClose }: { action: ReactNode; onClose: 
   return (
     <Alert
       color="warning"
+      live="alert"
       className="landing-editor-alert"
       title={t('toolRunsInSotyUpdate')}
       action={

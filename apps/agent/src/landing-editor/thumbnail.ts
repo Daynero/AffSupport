@@ -116,7 +116,8 @@ export class LandingThumbnails {
     const kept = await fileInside(folder, `${THUMBNAILS}/${name}`);
     if (kept) return kept;
     if (!(await this.prepare(folder))) return null;
-    return this.keep(folder, name, previewUrl, page);
+    // Kept for good, so of the page as it came: what is moved on it now may be back in a minute.
+    return this.keep(folder, name, previewUrl, page, '?original=1');
   }
 
   /** The folder for the pictures and a browser to draw them; false when there is neither. */
@@ -130,8 +131,8 @@ export class LandingThumbnails {
     return !this.closed && this.renderer.availability().available;
   }
 
-  private async keep(folder: string, name: string, previewUrl: string, page: string) {
-    const address = previewUrl + 'p/' + page.split('/').map(encodeURIComponent).join('/');
+  private async keep(folder: string, name: string, previewUrl: string, page: string, query = '') {
+    const address = previewUrl + 'p/' + page.split('/').map(encodeURIComponent).join('/') + query;
     const picture = await this.draw(address, previewUrl);
     const target = path.join(folder, THUMBNAILS, name);
     const draft = path.join(folder, THUMBNAILS, `.${randomBytes(8).toString('hex')}.jpg`);
