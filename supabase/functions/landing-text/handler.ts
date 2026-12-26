@@ -20,8 +20,8 @@ import {
 
 /**
  * The landing editor's four questions (097), paid in чарунки: which names and prices a landing is
- * about, its text in another language, the case forms of a new name, and which of its pictures have
- * words drawn on them.
+ * about, its text in another language, the case forms of a new name, and the words drawn on its
+ * pictures.
  *
  * Only words and small copies of pictures leave the machine: no markup, no addresses, no file
  * names, and nothing is logged. What the model is asked and how its answer is checked is model.ts;

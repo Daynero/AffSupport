@@ -115,6 +115,15 @@ export interface LandingMediaChange {
   scale?: number;
 }
 
+/** The words drawn on a picture, as a model read them. */
+export interface LandingPictureWords {
+  text: string;
+  /** null when the words are of no language: a name, a number. */
+  language: string | null;
+}
+/** Names, prices and the headline are what is asked for; a page of small print is cut. */
+export const LANDING_MAX_DRAWN_CHARS = 500;
+
 /** A form's hidden field: ids, tokens, addresses and sums for a payment. It is never rewritten. */
 export interface LandingHiddenField {
   page: string;
@@ -141,6 +150,11 @@ export interface LandingEditState {
    * landing's own picture, so a replaced file does not change it.
    */
   pictures: Record<string, boolean>;
+  /**
+   * What those words are, by media. Beside `pictures` and not in it: an older local app refuses a
+   * whole project over an answer it does not know, and drops a field it does not know in silence.
+   */
+  drawn: Record<string, LandingPictureWords>;
   /** New addresses, by link. */
   links: Record<string, string>;
 }
@@ -167,6 +181,7 @@ export function emptyLandingState(): LandingEditState {
     },
     media: {},
     pictures: {},
+    drawn: {},
     links: {}
   };
 }

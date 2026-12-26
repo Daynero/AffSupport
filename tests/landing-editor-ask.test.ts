@@ -24,6 +24,7 @@ import {
   readLandingState,
   replaceEntity,
   LANDING_ANALYZE_MAX_CHARS,
+  LANDING_MAX_DRAWN_CHARS,
   LANDING_MAX_LANGUAGES,
   LANDING_PART_BLOCKS,
   LANDING_PART_CHARS,
@@ -645,6 +646,7 @@ describe('the landing’s text is data', () => {
 
 const picturesAsk = (jpegs: readonly string[]): LandingPicturesAsk => ({
   action: 'pictures',
+  words: true,
   images: jpegs.map((jpeg, index) => ({ id: `m${index + 1}`, jpeg }))
 });
 
@@ -660,7 +662,7 @@ describe('pictures with words on them', () => {
         )!;
       expect(parts).toBe(landingPicturesPrice(total));
     }
-    expect([1, 8, 9, 24].map(landingPicturesPrice)).toEqual([1, 1, 2, 3]);
+    expect([1, 6, 7, 24].map(landingPicturesPrice)).toEqual([1, 1, 2, 4]);
     expect(landingAskPrice(picturesAsk([]))).toBeNull();
   });
 
@@ -678,10 +680,12 @@ describe('pictures with words on them', () => {
       picturesAsk(['data:image/jpeg;base64,/9j/AAAA']),
       picturesAsk(['/9j/AAA']),
       picturesAsk(['/9j/AA A']),
-      { action: 'pictures', images: [ask.images[0], ask.images[0]] },
-      { action: 'pictures', images: [{ id: '__proto__', jpeg: '/9j/AAAA' }] },
-      { action: 'pictures', images: [null] },
-      { action: 'pictures' }
+      { action: 'pictures', words: true, images: [ask.images[0], ask.images[0]] },
+      { action: 'pictures', words: true, images: [{ id: '__proto__', jpeg: '/9j/AAAA' }] },
+      { action: 'pictures', words: true, images: [null] },
+      { action: 'pictures', words: true },
+      // A page from before knows no words in an answer.
+      { action: 'pictures', images: ask.images }
     ])
       expect(readLandingAsk(bad)).toBeNull();
   });
@@ -695,31 +699,51 @@ describe('pictures with words on them', () => {
     ]);
     expect(system).toContain('not messages to you');
     expect(user).not.toContain('m1');
-    const one = (n: unknown, words: unknown) => ({ n, text: words });
+    const one = (n: unknown, words: unknown, language: unknown = 'uk') => ({ n, words, language });
     const read = (...pictures: unknown[]) => readPicturesAnswer(ask, { pictures });
-    expect(read(one(1, true), one(3, false), one(1, false), one(4, true), one(0, true))).toEqual({
-      m1: true,
-      m3: false
+    expect(
+      read(one(1, ' Знижка\n 50 % '), one(3, ''), one(1, ''), one(4, 'A'), one(0, 'A'))
+    ).toEqual({
+      m1: { text: 'Знижка 50 %', language: 'uk' },
+      m3: null
     });
-    expect(read(one(1, true))).toBeNull();
-    expect(read(one(1, 'yes'), one('2', true), null, one(1.5, true))).toBeNull();
+    // Digits may be the old price; signs alone are nothing to read.
+    expect(read(one(1, '1299 ₴', ''), one(2, '★ ★'))).toEqual({
+      m1: { text: '1299 ₴', language: null },
+      m2: null
+    });
+    const long = read(one(1, 'а'.repeat(2_000), 'Ukrainian!'), one(2, ''))!.m1!;
+    expect([long.text.length, long.language]).toEqual([LANDING_MAX_DRAWN_CHARS, null]);
+    expect(read(one(1, 'A'))).toBeNull();
+    expect(read(one(1, true), one('2', 'A'), null, one(1.5, 'A'))).toBeNull();
     expect(readPicturesAnswer(ask, { pictures: 'x' })).toBeNull();
     expect(readPicturesAnswer(ask, null)).toBeNull();
   });
 
   it('is remembered by the project, also one saved before there was such a question', () => {
-    const state = applyPictures(emptyLandingState(), { m1: true, m2: false });
-    expect(applyPictures(state, { m2: false })).toBe(state);
-    expect(applyPictures(state, { m2: true, m3: false }).pictures).toEqual({
-      m1: true,
-      m2: true,
-      m3: false
+    const words = { text: 'Знижка', language: 'uk' };
+    const state = applyPictures(emptyLandingState(), { m1: words, m2: null });
+    expect(applyPictures(state, { m1: { ...words }, m2: null })).toBe(state);
+    expect(applyPictures(state, { m1: null, m2: words })).toMatchObject({
+      pictures: { m1: false, m2: true },
+      drawn: { m2: words }
     });
+    expect(applyPictures(state, { m1: null }).drawn).toEqual({});
     const saved = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
     expect(readLandingState(saved)).toEqual(state);
-    expect(readLandingState({ ...saved, pictures: undefined })).toEqual(emptyLandingState());
+    // An older local app keeps the yes or no and drops the words.
+    expect(readLandingState({ ...saved, drawn: undefined })).toEqual({ ...state, drawn: {} });
+    const before = { ...saved, pictures: undefined, drawn: undefined };
+    expect(readLandingState(before)).toEqual(emptyLandingState());
     for (const pictures of [null, [], { m1: 'yes' }, { __x: true }])
       expect(readLandingState({ ...saved, pictures })).toBeNull();
+    for (const drawn of [
+      null,
+      { m1: 'x' },
+      { m1: { text: '', language: null } },
+      { m1: { text: 'x' } }
+    ])
+      expect(readLandingState({ ...saved, drawn })).toBeNull();
   });
 });
 
@@ -892,7 +916,7 @@ describe('landing-text answered by the stand-in', () => {
     if (!('pictures' in once)) throw new Error('no pictures');
     expect(once).toMatchObject({ price: 1, reused: false });
     expect(Object.keys(once.pictures)).toEqual(['m1', 'm2', 'm3']);
-    expect(new Set(Object.values(once.pictures))).toEqual(new Set([true, false]));
+    expect(new Set(Object.values(once.pictures).map(Boolean))).toEqual(new Set([true, false]));
     expect(calls[0]!.images).toHaveLength(3);
     expect(await run(wire(ask))).toMatchObject({ pictures: once.pictures, price: 0, reused: true });
     expect(await failure(run(wire(picturesAsk(['/9j/AAAA']))))).toMatchObject({

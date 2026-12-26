@@ -6,15 +6,18 @@ import {
   countOwn,
   findMatches,
   hiddenWithOldWords,
+  landingPicturesToReplace,
+  landingReworked,
   replaceEverywhere,
   type LandingEntityKey,
   type LandingHighlight,
+  type LandingMedia,
   type LandingReplace
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import { Button, Card, IconButton, Input, Spinner } from '../components/ui/index';
 import { isAnalyzed, useWords } from './language';
-import { hasDrawnWords } from './pictures';
+import { PictureList } from './PictureList';
 import {
   analyzePrice,
   formsPrice,
@@ -157,7 +160,10 @@ export function SidePanel({
   query,
   onQuery,
   onPlace,
-  onReplaceAll
+  onReplaceAll,
+  busyMedia,
+  onDownload,
+  onReplacePicture
 }: {
   project: ProjectHandle;
   ai: LandingAi;
@@ -175,6 +181,10 @@ export function SidePanel({
     apply: (leaveOut: ReadonlySet<string>, count: number) => void,
     options?: { cost?: string | undefined }
   ) => void;
+  /** Pictures whose new file is on its way. */
+  busyMedia: ReadonlySet<string>;
+  onDownload: (media: LandingMedia) => void;
+  onReplacePicture: (media: LandingMedia, file: File) => void;
 }) {
   const { t, price, replacedPlaces } = useWords();
   const { state, change, view } = project;
@@ -348,9 +358,9 @@ export function SidePanel({
 
   const analysis = !ai.offered || isAnalyzed(state) ? null : analyzePrice(blocks);
   const analysisShort = ai.missing(analysis);
-  const drawn = useMemo(
-    () => view.media.filter(item => hasDrawnWords(state, item.id)),
-    [view.media, state]
+  const old = useMemo(
+    () => landingPicturesToReplace(state, view.media, language),
+    [state, view.media, language]
   );
   const pages = view.pages.length;
   const allPages = pages > 1 && (
@@ -363,7 +373,10 @@ export function SidePanel({
     .map(({ name, value, page }) => `${name || '?'}=${value} (${page})`)
     .join(', ');
   const looking = run?.action === 'pictures';
-  const look = ai.offered ? ai.picturesPrice : null;
+  // Before anything was replaced or translated, no picture can have fallen behind.
+  const reworked = landingReworked(state, language);
+  const look = ai.offered && reworked ? ai.picturesPrice : null;
+  const allFit = reworked && !old.length && Object.keys(state.pictures).length > 0;
   const lookShort = ai.missing(look);
 
   return (
@@ -431,29 +444,31 @@ export function SidePanel({
           })}
         </small>
       )}
-      {(look !== null || looking || drawn.length > 0) && (
+      {(look !== null || looking || allFit || old.length > 0) && (
         <Card
           as="section"
           role="panel"
           className="landing-editor-card"
-          {...(drawn.length
-            ? {
-                title: t('landingEditorDrawnWordsTitle'),
-                aside: (
-                  <>
-                    <span className="landing-editor-count">{drawn.length}</span>
-                    <IconButton
-                      size="sm"
-                      label={t('landingEditorNextPicture')}
-                      onClick={() => step('pictures', drawn)}
-                    >
-                      <ArrowDown {...EYE} />
-                    </IconButton>
-                  </>
-                )
-              }
+          title={t('landingEditorOldPictures')}
+          {...(old.length
+            ? { aside: <span className="landing-editor-count">{old.length}</span> }
             : {})}
         >
+          {old.length > 0 && (
+            <PictureList
+              project={view.id}
+              list={old}
+              busy={busyMedia}
+              onPlace={onPlace}
+              onDownload={onDownload}
+              onReplace={onReplacePicture}
+            />
+          )}
+          {allFit && look === null && !looking && (
+            <small className="landing-editor-note" role="status">
+              {t('landingEditorPicturesFit')}
+            </small>
+          )}
           {looking && (
             <Working
               text={t('landingEditorLooking', { done: run.done, total: run.total })}
@@ -470,7 +485,7 @@ export function SidePanel({
                 disabled={run !== null || lookShort > 0}
                 onClick={ai.lookAtPictures}
               >
-                {`${t(failure('pictures') ? 'landingEditorAgain' : 'landingEditorFindDrawnWords')} · ${price(look)}`}
+                {`${t(failure('pictures') ? 'landingEditorAgain' : 'landingEditorCheckPictures')} · ${price(look)}`}
               </Button>
             </>
           )}

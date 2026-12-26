@@ -675,6 +675,64 @@
   animation: ui-fade-in var(--motion-fast) var(--ease-fade);
 }
 
+/* A picture that still says the old thing: what it looks like, why it is here, what to do. */
+.landing-editor-pictures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-editor-pictures > li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+.landing-editor-side .landing-editor-picture {
+  display: block;
+  height: auto;
+  padding: 0;
+}
+
+.landing-editor-picture .landing-editor-thumbnail {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+}
+
+.landing-editor-picture .landing-editor-thumbnail > img {
+  object-fit: contain;
+  object-position: center;
+  animation: ui-fade-in var(--motion-fast) var(--ease-fade);
+}
+
+.landing-editor-drawn {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.landing-editor-drawn > strong {
+  color: var(--color-warning-text);
+}
+
+.landing-editor-drawn > q {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.landing-editor-pictures .landing-editor-row {
+  grid-column: 1 / -1;
+}
+
 /* What the change costs stands apart from the number of its places. */
 .landing-editor-whole {
   margin-right: auto;

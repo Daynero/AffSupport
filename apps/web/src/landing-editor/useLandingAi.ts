@@ -568,13 +568,12 @@ export function useLandingAi(
     () => picturesLeft(view.media, project.state, unread),
     [view.media, project.state, unread]
   );
-  /** Looks for words drawn on the landing's own pictures. */
+  /** Reads the words drawn on the landing's own pictures. */
   const lookAtPictures = useCallback(() => {
     const total = left.length;
     if (!total) return;
     start({ action: 'pictures', subject: null, done: 0, total }, async mine => {
       const attempt = editorAttempt('pictures', flow);
-      const group = `pictures:${crypto.randomUUID()}`;
       const broken: string[] = [];
       let images: LandingPicturesAsk['images'] = [];
       let failure: unknown = null;
@@ -598,15 +597,16 @@ export function useLandingAi(
         if (gone()) return attempt.canceled();
         if (images.length) {
           try {
-            const { pictures } = await ask({ action: 'pictures', images }, mine);
+            const { pictures } = await ask({ action: 'pictures', words: true, images }, mine);
             if (mine.stopped) return attempt.canceled();
             failures.worked();
-            const found: Record<string, boolean> = {};
+            const found: LandingTextAnswers['pictures']['pictures'] = {};
             for (const same of left) {
               const words = pictures[same[0]!];
-              if (typeof words === 'boolean') for (const id of same) found[id] = words;
+              if (words !== undefined) for (const id of same) found[id] = words;
             }
-            change(state => applyPictures(state, found), group);
+            // No step of Undo: what was paid for is not to be asked again.
+            learn(state => applyPictures(state, found));
           } catch (caught) {
             failure = caught;
             if (failures.again(caught)) break;
@@ -621,7 +621,7 @@ export function useLandingAi(
       else if (failure) attempt.failed(failure);
       else attempt.done(total);
     });
-  }, [ask, change, flow, left, start, tellFailure, view.id]);
+  }, [ask, flow, learn, left, start, tellFailure, view.id]);
 
   /** How many чарунки a price is short of; 0 when there are enough or it cannot be told. */
   const missing = (price: number | null) =>

@@ -17,7 +17,7 @@ import { leaveCopy } from '../lib/auto-crossfade';
 import { sourceUrl, mediaUrl, type FrameContent, type FrameMode, type SizeTrial } from './frame';
 import { acceptedTypes, fits, isRoomy, mediaAt, screenRects, type ScreenRect } from './media';
 import { MediaTools, OUTSIDE_HEIGHT, type MediaActions } from './MediaTools';
-import { hasDrawnWords } from './pictures';
+import { hasOldWords } from './pictures';
 import { LinkTools, useLinger, type ShownLink } from './LinkTools';
 import { usePreview, type StageControl } from './usePreview';
 
@@ -361,7 +361,7 @@ export function Preview({
                     outside={phone}
                     {...sizeOf(item.id)}
                     busy={busyMedia.has(item.id)}
-                    drawnWords={hasDrawnWords(state, item.id)}
+                    drawnWords={hasOldWords(state, item.id, content.language)}
                     over={over === item.id}
                     videoUrl={videoUrl(item)}
                     actions={{

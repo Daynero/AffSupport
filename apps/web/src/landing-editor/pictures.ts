@@ -1,13 +1,18 @@
 import {
+  landingPictureReasons,
   LANDING_PICTURE_MAX_CHARS,
   LANDING_PICTURE_MAX_EDGE,
   type LandingEditState,
   type LandingMedia
 } from '@video-compressor/shared';
 
-/** Words are drawn on the landing's own picture, and that picture is still there. */
-export const hasDrawnWords = (state: LandingEditState, mediaId: string) =>
-  state.pictures[mediaId] === true && !state.media[mediaId]?.file;
+/** What is drawn on the landing's own picture no longer goes with its text. */
+export const hasOldWords = (state: LandingEditState, mediaId: string, language: string) =>
+  landingPictureReasons(state, mediaId, language).length > 0;
+
+/** A look taken before the words themselves were kept told only that there are some. */
+const lookedAt = (state: LandingEditState, mediaId: string) =>
+  state.pictures[mediaId] === false || state.drawn[mediaId] !== undefined;
 
 /** Pictures nobody has looked at yet; the ones cut from the same file are asked about once. */
 export function picturesLeft(
@@ -19,7 +24,7 @@ export function picturesLeft(
   const byFile = new Map<string, string[]>();
   for (const { id, kind, file, sprite } of media) {
     if (!file || sprite || (kind !== 'image' && kind !== 'background')) continue;
-    if (state.media[id]?.file || state.pictures[id] !== undefined || skipped.has(id)) continue;
+    if (state.media[id]?.file || lookedAt(state, id) || skipped.has(id)) continue;
     const same = byFile.get(file);
     if (same) same.push(id);
     else byFile.set(file, [id]);

@@ -18,7 +18,8 @@ import {
   type LandingBlock,
   type LandingCase,
   type LandingEditState,
-  type LandingForms
+  type LandingForms,
+  type LandingPictureWords
 } from './types.js';
 import { isLandingId } from './view.js';
 
@@ -62,9 +63,11 @@ export interface LandingFormsAsk {
   product: string | null;
 }
 
-/** Which pictures have words drawn on them, for a person to redraw: Soty only points them out. */
+/** The words drawn on pictures: Soty points out the ones a person has to replace. */
 export interface LandingPicturesAsk {
   action: 'pictures';
+  /** The words are wanted. A page from before asked only whether there are any: refused unpaid. */
+  words: true;
   /** `id` is the media's; `jpeg` is base64 without a `data:` prefix, made small by the page. */
   images: { id: string; jpeg: string }[];
 }
@@ -85,8 +88,8 @@ export interface LandingTextAnswers {
   analyze: { analysis: LandingAnalysis };
   translate: { translation: LandingTranslation };
   forms: { forms: Record<string, LandingEntityForms> };
-  /** A picture the model gave no answer for has no key. */
-  pictures: { pictures: Record<string, boolean> };
+  /** null: no words on it. A picture the model gave no answer for has no key. */
+  pictures: { pictures: Record<string, LandingPictureWords | null> };
 }
 
 /** Most characters of the landing the search for names and prices reads. */
@@ -411,7 +414,7 @@ export function landingFormsAsk(
 const LANGUAGES_PER_CREDIT = 3;
 const ANALYZE_CHARS_PER_CREDIT = 12_000;
 /** Divides LANDING_PICTURES_PER_ASK, so the parts add up to the price of the whole. */
-const PICTURES_PER_CREDIT = 8;
+const PICTURES_PER_CREDIT = 6;
 
 /** The price of looking at this many pictures, all parts together, before any is made small. */
 export function landingPicturesPrice(count: number): number {
@@ -429,8 +432,8 @@ export function landingPicturesPrice(count: number): number {
  *   12 000 characters read are one more;
  * - forms: about 350 tokens a language, fewer where names have no cases, and as many of thinking:
  *   one credit for three languages;
- * - pictures: at most 550 tokens each at 640 px, so 24 are 13 000 in and up to 2 000 out, $0.0023:
- *   one credit for eight.
+ * - pictures: at most 550 tokens each at 640 px, so 24 are 13 000 in, and with the words of each
+ *   up to 5 000 out, $0.0038: one credit for six.
  */
 export function landingAskPrice(ask: LandingAsk): number | null {
   if (ask.action === 'forms') {
@@ -482,6 +485,7 @@ export function readLandingAsk(value: unknown): LandingAsk | null {
   }
 
   if (raw.action === 'pictures') {
+    if (raw.words !== true) return null;
     if (!Array.isArray(raw.images) || raw.images.length > LANDING_PICTURES_PER_ASK) return null;
     const images: LandingPicturesAsk['images'] = [];
     for (const item of raw.images) {
@@ -489,7 +493,7 @@ export function readLandingAsk(value: unknown): LandingAsk | null {
       if (!isLandingId(id) || !isJpeg(jpeg) || images.some(image => image.id === id)) return null;
       images.push({ id, jpeg });
     }
-    const ask: LandingPicturesAsk = { action: 'pictures', images };
+    const ask: LandingPicturesAsk = { action: 'pictures', words: true, images };
     return landingAskPrice(ask) === null ? null : ask;
   }
 

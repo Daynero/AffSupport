@@ -15,6 +15,7 @@ import {
   LANDING_MAX_LANGUAGES,
   LANDING_MEASURE_WIDTHS,
   linkTarget,
+  replaceEntity,
   type LandingBlock,
   type LandingEditState,
   type LandingMedia,
@@ -753,42 +754,68 @@ describe('pictures', () => {
       picture('m5', { file: null }),
       picture('m6', { kind: 'video' }),
       picture('m7'),
-      picture('m8')
+      picture('m8'),
+      picture('m9'),
+      picture('m10')
     ];
-    const state = { ...analysed(), media: { m7: { file: 'new.png' } }, pictures: { m8: false } };
-    expect(picturesLeft(all, state, new Set())).toEqual([['m1', 'm3']]);
-    expect(picturesLeft(all, state, new Set(['m1', 'm3']))).toEqual([]);
+    const state = {
+      ...analysed(),
+      media: { m7: { file: 'new.png' } },
+      // Of m10 it is known from before that it has words, but not which.
+      pictures: { m8: false, m9: true, m10: true },
+      drawn: { m9: { text: 'Вигадин', language: null } }
+    };
+    expect(picturesLeft(all, state, new Set())).toEqual([['m1', 'm3'], ['m10']]);
+    expect(picturesLeft(all, state, new Set(['m1', 'm3', 'm10']))).toEqual([]);
   });
 
-  it('marks a picture with words on it until another file takes its place', async () => {
+  const looks = () => `${word('landingEditorCheckPictures')} · ${cost(landingPicturesPrice(1))}`;
+  const lookButton = () => screen.queryByRole('button', { name: looks() });
+  const renamed = () => replaceEntity(analysed(), 'product', 'Казкин');
+
+  it('offers to check pictures only once something was replaced', async () => {
+    open(analysed());
+    expect(screen.queryByText(word('landingEditorOldPictures'))).toBeNull();
+    cleanup();
+    open(renamed());
+    expect(screen.getByText(word('landingEditorOldPictures'))).toBeTruthy();
+    expect(lookButton()).toBeTruthy();
+  });
+
+  it('lists a picture with the old name until another file takes its place', async () => {
     mocks.picture.mockResolvedValue(new Blob(['x']));
     mocks.jpeg.mockResolvedValue('/9j/AAAA');
-    mocks.ask.mockResolvedValue({ pictures: { m1: true } });
+    const words = { text: 'ВИГАДИН лікує', language: 'uk' };
+    mocks.ask.mockResolvedValue({ pictures: { m1: words } });
     mocks.upload.mockResolvedValue({ file: 'new.png', kind: 'image', poster: null, size: 10 });
-    const { load, sent } = open();
+    const { load, sent } = open(renamed());
     await load();
-    const price = landingPicturesPrice(1);
-    const name = `${word('landingEditorFindDrawnWords')} · ${cost(price)}`;
-    fireEvent.click(screen.getByRole('button', { name }));
+    expect(within(tools()).queryByText(word('landingEditorDrawnWords'))).toBeNull();
+    fireEvent.click(lookButton()!);
     expect(await within(tools()).findByText(word('landingEditorDrawnWords'))).toBeTruthy();
     expect(mocks.ask.mock.calls[0]![0]).toMatchObject({
-      price,
-      body: { action: 'pictures', images: [{ id: 'm1', jpeg: '/9j/AAAA' }] }
+      price: landingPicturesPrice(1),
+      body: { action: 'pictures', words: true, images: [{ id: 'm1', jpeg: '/9j/AAAA' }] }
     });
-    expect(screen.queryByRole('button', { name })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: word('landingEditorNextPicture') }));
+    expect(lookButton()).toBeNull();
+    const row = () => screen.queryByText(words.text)?.closest('li') ?? null;
+    const old = translate('en', 'landingEditorWasProduct', { was: 'ВИГАДИН' });
+    expect(within(row()!).getByText(old)).toBeTruthy();
+    fireEvent.click(within(row()!).getByRole('button', { name: /ВИГАДИН/u }));
     await waitFor(() =>
       expect(sent.some(message => message.type === 'scrollTo' && message.id === 'm1')).toBe(true)
     );
+    // What was paid for is no step of its own: Undo cannot take it away.
+    expect(undoButton()).toHaveProperty('disabled', true);
 
-    const drop = new Event('drop', { bubbles: true, cancelable: true });
-    const file = new File(['x'], 'new.png', { type: 'image/png' });
-    const dataTransfer = { types: ['Files'], files: [file] };
-    Object.assign(drop, { clientX: 50, clientY: 50, dataTransfer });
-    act(() => void window.dispatchEvent(drop));
-    await waitFor(() =>
-      expect(within(tools()).queryByText(word('landingEditorDrawnWords'))).toBeNull()
-    );
+    const input = row()!.querySelector<HTMLInputElement>('input[type=file]')!;
+    const put = (file: File) => fireEvent.change(input, { target: { files: [file] } });
+    put(new File(['x'], 'clip.mp4', { type: 'video/mp4' }));
+    expect(mocks.upload).not.toHaveBeenCalled();
+    put(new File(['x'], 'new.png', { type: 'image/png' }));
+    await waitFor(() => expect(row()).toBeNull());
+    expect(within(tools()).queryByText(word('landingEditorDrawnWords'))).toBeNull();
+    expect(screen.getByText(word('landingEditorPicturesFit'))).toBeTruthy();
   }, 20_000);
 
   it('keeps one measured box a width, and only for pictures the page has', async () => {
@@ -1564,7 +1591,7 @@ describe('a landing of several pages', () => {
     const query = screen.getByLabelText(word('landingEditorFind'));
     fireEvent.change(query, { target: { value: 'Вигадин' } });
     const field = screen.getByLabelText(word('landingEditorReplaceWith'));
-    fireEvent.change(field, { target: { value: 'Казкин' } });
+    fireEvent.change(field, { target: 'Казкин' });
     const button = within(field.closest('form')!).getByRole('button');
     await waitFor(() => expect(button).toHaveProperty('disabled', false));
     fireEvent.click(button);
@@ -1857,12 +1884,14 @@ describe('without a bought space', () => {
   beforeEach(() => primeCellsVisible(false));
 
   it('offers no AI step and names no price, and keeps editing and export', () => {
+    open(replaceEntity(analysed(), 'product', 'Казкин'));
+    expect(screen.queryByText(word('landingEditorOldPictures'))).toBeNull();
+    cleanup();
     open(emptyLandingState());
     const named = (key: 'landingEditorAnalyze' | 'landingEditorTranslate') =>
       screen.queryByRole('button', { name: new RegExp(word(key), 'u') });
     expect(named('landingEditorAnalyze')).toBeNull();
     expect(named('landingEditorTranslate')).toBeNull();
-    expect(screen.queryByText(new RegExp(word('landingEditorFindDrawnWords'), 'u'))).toBeNull();
     expect(undoButton()).toBeTruthy();
     expect(screen.getByRole('button', { name: word('landingEditorExport') })).toBeTruthy();
   });
