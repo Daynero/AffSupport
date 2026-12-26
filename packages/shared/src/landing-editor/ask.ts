@@ -357,13 +357,18 @@ const LETTERS: Record<string, string> = {
   Kore: '[\\p{Script=Hangul}\\p{Script=Han}]'
 };
 
-/** Whether the name is in letters this language is not written in; false where it cannot be told. */
+/**
+ * Whether the name is in letters this language is not written in; false where it cannot be told.
+ * A Latin letter beside others says nothing: «Вітамін C» is a word in Cyrillic.
+ */
 function inOtherLetters(name: string, language: string): boolean {
   if (!/\p{L}/u.test(name)) return false;
+  const letters = name.replace(/\p{Script=Latin}/gu, '');
+  const own = /\p{L}/u.test(letters) ? letters : name;
   try {
     const { script } = new Intl.Locale(language).maximize();
     if (!script) return false;
-    return !new RegExp(LETTERS[script] ?? `\\p{Script=${script}}`, 'u').test(name);
+    return !new RegExp(LETTERS[script] ?? `\\p{Script=${script}}`, 'u').test(own);
   } catch {
     return false;
   }

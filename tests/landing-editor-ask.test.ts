@@ -330,6 +330,7 @@ describe('forms a translation lacks', () => {
     expect(formsAsk(state, 'product', 'Вітамін C')?.languages).toContain('pl');
     expect(landingTypedForms('uk', 'Maria')).toEqual({ uk: { n: 'Maria' } });
     expect(landingTypedForms('uk', 'Марія')).toEqual({});
+    expect(landingTypedForms('uk', 'Вітамін C')).toEqual({});
     const typed = replaceEntity(state, 'person', 'Maria', landingTypedForms('uk', 'Maria'));
     expect(landingFormsLeft(typed, blocks, 'person')).not.toContain('uk');
   });

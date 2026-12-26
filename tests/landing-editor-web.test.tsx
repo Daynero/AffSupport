@@ -246,6 +246,8 @@ beforeEach(async () => {
   await loadLanguage('en');
   localStorage.setItem('language', 'en');
   mocks.available = 1000;
+  // jsdom has neither.
+  Object.assign(URL, { createObjectURL: () => 'blob:picture', revokeObjectURL: () => undefined });
   let revision = 1;
   mocks.save.mockImplementation(async () => ({ revision: ++revision }));
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1440);
@@ -836,12 +838,18 @@ describe('pictures', () => {
     mocks.jpeg.mockResolvedValue('/9j/AAAA');
     let answer!: (value: unknown) => void;
     mocks.ask.mockReturnValue(new Promise(resolve => (answer = resolve)));
-    const { load } = open(renamed());
+    const { load, type } = open(renamed());
     await load();
     fireEvent.click(lookButton()!);
     await waitFor(() => expect(mocks.ask).toHaveBeenCalledOnce());
     // Nothing of the person's own to take back.
     expect(undoButton()).toHaveProperty('disabled', true);
+    type('b3', 'Лише завтра');
+    await waitFor(() => expect(undoButton()).toHaveProperty('disabled', false));
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(undoButton()).toHaveProperty('disabled', true));
+    const signal = mocks.ask.mock.calls[0]![2] as AbortSignal;
+    expect(signal.aborted).toBe(false);
     await act(async () => answer({ pictures: { m1: { text: 'ВИГАДИН', language: 'uk' } } }));
     expect(await screen.findByText('ВИГАДИН')).toBeTruthy();
   }, 20_000);
@@ -1654,7 +1662,7 @@ describe('a landing of several pages', () => {
     const query = screen.getByLabelText(word('landingEditorFind'));
     fireEvent.change(query, { target: { value: 'Вигадин' } });
     const field = screen.getByLabelText(word('landingEditorReplaceWith'));
-    fireEvent.change(field, { target: 'Казкин' });
+    fireEvent.change(field, { target: { value: 'Казкин' } });
     const button = within(field.closest('form')!).getByRole('button');
     await waitFor(() => expect(button).toHaveProperty('disabled', false));
     fireEvent.click(button);
