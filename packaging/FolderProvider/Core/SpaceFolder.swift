@@ -15,6 +15,8 @@ final class SpaceFolder {
     var isHere: (URL) -> Bool = Stillness.isHere
     /// Whose file lies there; nil when nobody can say.
     var holder: (URL) async -> String? = { _ in nil }
+    /// Of a large film it takes seconds, and the space goes on meanwhile.
+    var read: (URL) async throws -> FileContent = { try FileContent(of: $0) }
   }
   /// The id of the space itself, for a `World` that is made before the folder is: the system has a name of its own
   /// for it.
@@ -156,9 +158,9 @@ final class SpaceFolder {
         // Nothing is written over what somebody else has there: it lies beside that. Unless it is the very content that
         // has gone into it, and the answer to that was lost.
         if try self.outbox.isGuest(id) {
-          let content = try FileContent(of: file).id
-          // It may have changed while this was being read.
-          let row = try self.mirror.item(id) ?? row
+          let content = try await self.world.read(file).id
+          // It may have changed while this was being read, or somebody may have thrown it away.
+          guard let row = try self.mirror.item(id), try self.mirror.isLive(id) else { return nil }
           if row.contentV == content {
             try self.outbox.setBase(of: id, to: content)
             return .item(row, fetch: false)
@@ -616,8 +618,9 @@ final class SpaceFolder {
   ) async throws -> Reply {
     let base = try outbox.base(of: row.id)
     let content = try await finished(file, of: row.id)
-    // What somebody else has written came here while this was being read, and this was not made from that.
-    guard try outbox.base(of: row.id) == base else { throw Trouble.waits }
+    // What somebody else has written came here while this was being read, and this was not made from that. The system
+    // asks again by itself, for nothing would ring for this file.
+    guard try outbox.base(of: row.id) == base else { throw ContentId.Failure.fileChanged }
     // The answer to this very content was lost, or a program has saved the same bytes.
     if row.state == .active, row.contentV == content.id {
       try outbox.setBase(of: row.id, to: content.id)
@@ -1209,6 +1212,9 @@ final class SpaceFolder {
           if let address { return address }
           return try await self.client.download(id, contentV: version).url
         }, progress: progress)
+      // The system asks for it by its own number, so what went anew lies here by itself. It has to be known before the
+      // base is: the old one may be handed over once more, and would be written over what has just come.
+      if try outbox.hasGoneAnew(as: id) { try outbox.stands(id) }
       try outbox.setBase(of: id, to: version)
       try keepLastCopy(broughtNow: first.item)
       guard try isBesideItsFolder(id), var thrown = try outbox.inBin(id) else { return (file, first.item) }
@@ -1411,7 +1417,7 @@ final class SpaceFolder {
       try wakes(now.addingTimeInterval(Stillness.still))
       throw Trouble.unfinished
     }
-    let content = try FileContent(of: file)
+    let content = try await world.read(file)
     try outbox.unwatch(item)
     try stillOpen(watched, false)
     return content

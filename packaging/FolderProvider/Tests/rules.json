@@ -12015,11 +12015,57 @@
     "file": "SpaceFolder.swift",
     "edits": [
       {
-        "find": "    guard try outbox.base(of: row.id) == base else { throw Trouble.waits }\n",
+        "find": "    guard try outbox.base(of: row.id) == base else { throw ContentId.Failure.fileChanged }\n",
         "replace": "    _ = base\n"
       }
     ],
     "tests": ["what comes from somebody else while a file is being read is not written over"]
+  },
+  {
+    "rule": "After something has come while a file was being read the system asks again by itself",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "    guard try outbox.base(of: row.id) == base else { throw ContentId.Failure.fileChanged }\n",
+        "replace": "    guard try outbox.base(of: row.id) == base else { throw Trouble.waits }\n"
+      }
+    ],
+    "tests": ["what comes from somebody else while a file is being read is not written over"]
+  },
+  {
+    "rule": "What the system brings by its own number lies here by itself",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "      if try outbox.hasGoneAnew(as: id) { try outbox.stands(id) }\n",
+        "replace": ""
+      }
+    ],
+    "tests": ["what the system has brought by its new number is not written over with the old file"]
+  },
+  {
+    "rule": "What somebody else has thrown away while the same was being read is not the answer",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          guard let row = try self.mirror.item(id), try self.mirror.isLive(id) else { return nil }\n",
+        "replace": "          let row = try self.mirror.item(id) ?? row\n"
+      }
+    ],
+    "tests": [
+      "a file of somebody else that goes while the same is being read does not take the old one along"
+    ]
+  },
+  {
+    "rule": "What somebody else has written while the same was being read is seen",
+    "file": "SpaceFolder.swift",
+    "edits": [
+      {
+        "find": "          guard let row = try self.mirror.item(id), try self.mirror.isLive(id) else { return nil }\n",
+        "replace": "          guard try self.mirror.isLive(id) else { return nil }\n"
+      }
+    ],
+    "tests": ["what is written into a file of somebody else while the same is being read is brought here"]
   },
   {
     "rule": "The content that has gone into a file of somebody else is known",
