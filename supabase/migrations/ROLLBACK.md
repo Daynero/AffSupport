@@ -8152,6 +8152,12 @@ places can stay: a place without a video is not shown to anyone.
 
 ## 20270331100000 — the team's pool
 
+Before it, while people work, `supabase/prefill/20270331100000_team_pool_shares.sql` may write whose every
+file is (`psql -X -v ON_ERROR_STOP=1 -f`, its own connection): two empty columns and batches of 500. The
+migration ends the same without it and only holds its locks longer; past two seconds it is cancelled whole.
+Taken back before the migration by `supabase/rollback/20270331100000_team_pool_shares_prefill.sql`, which
+refuses after it. `tests/team-pool-prefill-sql.test.ts` compares both ways row by row.
+
 `supabase/rollback/20270331100000_team_pool_shares.sql` with `psql -v ON_ERROR_STOP=1`, as the role that
 applied the migration; later migrations of the pool go back before it, and it goes back before 099
 (`20270225*`), whose functions it asks. One transaction: it puts the five
