@@ -36,6 +36,8 @@ const HAND_MS = 500;
 const MOST_EDITS = 5;
 /** How long the frame may look for the middle of what is seen. */
 const MIDDLE_MS = 500;
+/** How long the page may take to say where a picture lifted by its button is. */
+const FLOAT_MS = 2000;
 /** A page opened anew that does not say it is scrolled is shown as it stands. */
 const RESUME_MS = 2_500;
 const MOST_ASKS = 4;
@@ -403,9 +405,14 @@ export function usePreview({
     },
     [send]
   );
+  const floatTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(floatTimer.current), []);
   const float = useCallback<PreviewHandle['float']>(
     (id, places) => {
       carried.current.floating = id;
+      window.clearTimeout(floatTimer.current);
+      // An answer that never came is not waited for: later the page would move it by itself.
+      floatTimer.current = window.setTimeout(() => (carried.current.floating = null), FLOAT_MS);
       send({ type: 'free', id, css: diff.sizes(places) });
     },
     [diff, send]

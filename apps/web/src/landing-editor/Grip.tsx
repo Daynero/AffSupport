@@ -47,6 +47,13 @@ export function Grip({
   };
   const ending = useRef(end);
   ending.current = end;
+  // Undo may take the picture away, and its buttons with it.
+  useEffect(
+    () => () => {
+      if (tell.current.carried) tell.current.onStep('cancel');
+    },
+    []
+  );
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !press.current?.away) return;

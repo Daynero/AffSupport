@@ -96,6 +96,7 @@ export function MediaTools({
   change,
   place: put,
   on,
+  movable,
   added,
   carried,
   corner,
@@ -124,6 +125,8 @@ export function MediaTools({
   place: LandingPlace | undefined;
   /** Which free place this screen goes by; null: there is none on it. */
   on: LandingFreeOn | null;
+  /** There is somewhere to carry it. */
+  movable: boolean;
   /** The landing did not have it. */
   added: boolean;
   /** The arrows carry it. */
@@ -349,7 +352,7 @@ export function MediaTools({
           </Badge>
         )}
         <div className="landing-editor-plate">
-          {carries && (
+          {carries && movable && (
             <Grip
               carried={carried}
               disabled={busy}

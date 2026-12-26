@@ -364,6 +364,47 @@ describe('a picture carried by hand', () => {
     await waitFor(() => expect(lastState().media.m1!.scale).toBeLessThan(100));
   });
 
+  it('holds nothing back when undo takes away the field on its way', async () => {
+    const { say, sent } = await open();
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorAdd') }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: 'middle' }));
+    say({ type: 'middle', to: { at: 10, side: 'after' } });
+    await waitFor(() => expect(frames()).toHaveLength(2));
+    const next = stand(frames()[1]!);
+    next.say({ type: 'ready' });
+    next.say({
+      type: 'rects',
+      rects: [{ id: 'n1', x: 0, y: 0, w: 800, h: 180, visible: true }]
+    });
+    await waitFor(() => expect(frames()).toHaveLength(1));
+    const grip = within(await tools('n1')).getByRole('button', { name: word('landingEditorMove') });
+    act(() => grip.focus());
+    fireEvent.keyDown(grip, { key: 'ArrowDown' });
+    next.say({ type: 'spot', id: 'n1', to: { at: 50, side: 'left' }, near: '' });
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorUndo') }));
+    await waitFor(() =>
+      expect(next.sent.some(one => one.type === 'step' && one.key === 'cancel')).toBe(true)
+    );
+    next.say({ type: 'spot', id: null, to: null, near: '' });
+    // The page without the field is opened: no hand is on the old one.
+    await waitFor(() => expect(frames()).toHaveLength(2), { timeout: 3000 });
+  });
+
+  it('lets the buttons go when the page never took it', async () => {
+    await open();
+    const button = () =>
+      document.querySelector<HTMLElement>('.landing-editor-tools[data-media="m1"]')!;
+    const grip = within(await tools('m1')).getByRole('button', { name: word('landingEditorMove') });
+    act(() => grip.focus());
+    fireEvent.keyDown(grip, { key: 'ArrowDown' });
+    // Another change of the places is to be opened, and it is when nobody holds the page.
+    press(await tools('m2'), 'landingEditorRemove');
+    expect(button()).toBeTruthy();
+    await act(async () => void (await new Promise(resolve => setTimeout(resolve, 300))));
+    expect(frames()).toHaveLength(1);
+    await waitFor(() => expect(frames()).toHaveLength(2), { timeout: 3000 });
+  });
+
   it('is carried by the handle with the keys, and says where to', async () => {
     const { sent, say } = await open();
     const grip = within(await tools('m1')).getByRole('button', { name: word('landingEditorMove') });

@@ -48,6 +48,8 @@ export const DEVICE_WIDTH: Record<Device, number> = { phone: 390, tablet: 834, d
 const HELD_MS = 500;
 /** The page takes this long to settle in another width; its buttons come back after that. */
 const TURN_MS = 320;
+/** The page answers a hand on the handle by then, or it has nothing to carry. */
+const ANSWER_MS = 1000;
 
 /** What is taken off the screen goes out where it stood. */
 export const fadeAway = (node: HTMLElement | null) => () => leaveCopy(node, 'is-leaving');
@@ -185,13 +187,17 @@ export function Preview({
   const [held, setHeld] = useState(false);
   const [over, setOver] = useState<string | null>(null);
   /** Under a hand the buttons stay where they were taken, wherever the picture goes. */
-  const [pinned, setPinned] = useState<{ id: string; rect: ScreenRect } | null>(null);
+  const [pinned, setPinned] = useState<{
+    id: string;
+    rect: ScreenRect;
+    carried: boolean;
+  } | null>(null);
   /** The arrows carry it: the buttons stay in sight, since the focus is on them. */
   const [byKeys, setByKeys] = useState(false);
   const letting = useRef(0);
   const pin = (id: string, rect: ScreenRect) => {
     window.clearTimeout(letting.current);
-    setPinned(before => (before?.id === id ? before : { id, rect }));
+    setPinned(before => (before?.id === id ? before : { id, rect, carried: true }));
   };
   /** Not before the picture has come to its place: till then nobody knows where that is. */
   const unpin = () => {
@@ -203,12 +209,15 @@ export function Preview({
   };
   useEffect(() => () => window.clearTimeout(letting.current), []);
   const picker = useRef<FileTriggerHandle>(null);
+  const chosenFor = useRef<LandingMedia | null>(null);
   // The picker outlives the buttons: they come and go with the page while it is open.
   const [picking, setPicking] = useState<LandingMedia | null>(null);
   useEffect(() => {
     if (!picking) return;
+    chosenFor.current = picking;
     picker.current?.open();
     // Not every browser tells that the picker was closed; a press here can only come after it.
+    // The file may come later still, so what it is for is kept.
     const closed = () => setPicking(null);
     window.addEventListener('pointerdown', closed, true);
     return () => window.removeEventListener('pointerdown', closed, true);
@@ -279,6 +288,16 @@ export function Preview({
   useEffect(() => {
     if (active) told.current.onHands(hands);
   }, [active, hands]);
+  const astray = Boolean(pinned?.carried) && carry === null;
+  useEffect(() => {
+    if (!astray) return;
+    // The page loaded anew, or never took it: nothing else would let the buttons go.
+    const timer = window.setTimeout(() => {
+      setPinned(null);
+      setByKeys(false);
+    }, ANSWER_MS);
+    return () => window.clearTimeout(timer);
+  }, [astray]);
   useEffect(() => {
     if (!carry?.to) return;
     const near = carry.near || t('landingEditorPicture');
@@ -462,6 +481,8 @@ export function Preview({
     }
     preview.step(item.id, key);
   };
+  /** A page may have no place at all. With an older Soty the handle asks for the new one. */
+  const movable = (id: string) => Boolean(onRenew) || content.layout.media.includes(id);
   const phone = device === 'phone';
   const floatNow = (item: LandingMedia) => {
     if (onRenew) return onRenew();
@@ -551,7 +572,8 @@ export function Preview({
                     kind={kindNow(item, state.media[item.id], files)}
                     change={state.media[item.id]}
                     place={state.places[item.id]}
-                    on={on}
+                    on={movable(item.id) ? on : null}
+                    movable={movable(item.id)}
                     added={Boolean(state.added[item.id])}
                     carried={byKeys && carry?.id === item.id}
                     corner={hasCorner(item.id)}
@@ -564,7 +586,7 @@ export function Preview({
                       window.clearTimeout(letting.current);
                       // However small it gets, its buttons stay.
                       if (on) onSelect(item.id);
-                      setPinned(on ? { id: item.id, rect } : null);
+                      setPinned(on ? { id: item.id, rect, carried: false } : null);
                       if (!on) setTrial(null);
                     }}
                     stage={box}
@@ -650,7 +672,7 @@ export function Preview({
         allowsMultiple={false}
         acceptedFileTypes={picking ? acceptedTypes(picking) : []}
         onSelect={([file]) => {
-          if (picking) put(picking, file);
+          if (chosenFor.current) put(chosenFor.current, file);
           setPicking(null);
         }}
         onCancel={() => setPicking(null)}
