@@ -206,6 +206,7 @@ function originalJob(job: TranscriptionJob): TranscriptionJob {
     'preview',
     'error',
     'errorCode',
+    'errorCause',
     'errorDetails',
     'batchId',
     'createdAt',
@@ -891,6 +892,7 @@ export class TranscriptionQueue {
       job.progress = null;
       job.error = null;
       job.errorCode = null;
+      delete job.errorCause;
       job.errorDetails = null;
       job.text = null;
       job.characters = null;
@@ -1268,12 +1270,15 @@ export class TranscriptionQueue {
         job.text = null;
       } else if (transitionJob(job, 'failed')) {
         job.progress = null;
-        job.error =
-          result.failedStage === 'extract'
-            ? 'The audio track could not be prepared.'
-            : 'The transcription engine failed.';
         job.errorCode = transcriptionRunErrorCode(result);
+        job.error =
+          job.errorCode === 'NO_AUDIO_TRACK'
+            ? 'The file has no audio track.'
+            : result.failedStage === 'extract'
+              ? 'The audio track could not be prepared.'
+              : 'The transcription engine failed.';
         failureDetail = transcriptionFailureDetail(result);
+        job.errorCause = failureDetail.cause;
         job.errorDetails = result.stderr.slice(-4_000) || result.spawnErrorCode;
         job.finishedAt = Date.now();
       }
@@ -1367,6 +1372,9 @@ export function transcriptionRunErrorCode(result: {
   stderr: string;
 }): TranscriptionErrorCode {
   if (result.spawnErrorCode) return 'MEDIA_TOOL_UNAVAILABLE';
+  if (result.failedStage === 'extract' && /^NO_AUDIO_TRACK\b/u.test(result.stderr)) {
+    return 'NO_AUDIO_TRACK';
+  }
   if (/no space left on device/i.test(result.stderr)) return 'DISK_FULL';
   return result.failedStage === 'extract' ? 'AUDIO_EXTRACT_FAILED' : 'TRANSCRIBE_FAILED';
 }
