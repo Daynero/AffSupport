@@ -462,6 +462,8 @@ it('keeps the chosen SUB values on one line inside their button, with the full l
     const hinted = button.closest('[title]')!;
     expect(hinted).not.toBe(button);
     expect(hinted.getAttribute('title')).toBe('① Catalog name · ② Creative');
+    // The box is as wide as the column, or the words would widen it instead of being cut.
+    expect(getComputedStyle(hinted).width).toBe('100%');
 
     view.rerender(field([]));
     expect(button.closest('[title]')).toBeNull();
