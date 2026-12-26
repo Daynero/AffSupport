@@ -176,6 +176,23 @@ describe('more than one month of money', () => {
     60_000
   );
 
+  it.each<[string, (number | '+')[], number]>([
+    ['$40 and $20', ['+', '+', 40, 20], 2000],
+    ['$20 and $40', ['+', '+', 20, 40], 2000],
+    ['$60 and $40', ['+', '+', 60, 40], 4000]
+  ])(
+    'two months given, more of them paid by %s: the rest waits for the next one',
+    async (_name, presses, waits) => {
+      const id = await play('2026-12-26', presses);
+      pass(((await daysLeft(id)) - 1) * DAY);
+      await asAdmin('public.admin_extend_space_tariff($1, 1)', [id]);
+      const cents = await left(id);
+      expect(cents).toBeGreaterThan(waits * 0.95);
+      expect(cents).toBeLessThan(waits * 1.05 + 100);
+    },
+    60_000
+  );
+
   it('money that comes in another week does not land on the days that are gone', async () => {
     const id = await play('2026-12-26', ['+', '+', 40]);
     pass(45 * DAY);

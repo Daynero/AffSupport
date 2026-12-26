@@ -145,6 +145,7 @@ declare
   joins_from date;
   joins_cost numeric;
   takes integer;
+  spares jsonb;
   -- How many months' money is more than a price above the list.
   in_deal integer;
   -- The first day of the deal that goes on: only its days can still change hands.
@@ -269,7 +270,12 @@ begin
         if ahead_of_plan and months = 1 and step.amount < 5 * price_then and open_from is not null then
           -- The window offers the next month while days of the deal have no sum of their own: it is for those,
           -- as many months of them as it buys.
-          select count(*) into takes from unnest(fell, joined) as x(d, j) where x.j and x.d >= open_from;
+          -- A sum gives only the days that its money does not cover.
+          select coalesce(jsonb_object_agg(o.id, o.spare), '{}'), coalesce(sum(o.spare), 0) into spares, takes
+          from (select x.id, least(count(*) filter (where x.j and x.d >= open_from),
+                       31 * greatest(0, round(count(*) / 30.4375)
+                         - greatest(1, round((sums ->> x.id::text)::numeric / price))))::integer as spare
+                from unnest(whose, fell, joined) as x(id, d, j) group by x.id) as o;
           room := greatest(1, round(step.amount / price)) * (step.covers_until - step.covers_from);
           if takes > room + 3 then
             takes := room;
@@ -279,14 +285,16 @@ begin
           select array_agg(case when x.mine then step.payment else x.id end order by x.i),
                  array_agg(x.j and not x.mine order by x.i)
           into whose, joined
-          from (select w.id, w.j, w.i, w.free and row_number() over (partition by w.free order by w.d desc) <= takes
+          from (select w.id, w.j, w.i, w.spare and row_number() over (partition by w.spare order by w.d desc) <= takes
                        as mine
-                from (select v.*, coalesce(v.j and v.d >= open_from, false) as free
-                      from unnest(whose, fell, joined) with ordinality as v(id, d, j, i)) as w) as x;
+                from (select v.*, coalesce(v.free and row_number() over (partition by v.id, v.free order by v.d desc)
+                               <= (spares ->> v.id::text)::integer, false) as spare
+                      from (select u.*, coalesce(u.j and u.d >= open_from, false) as free
+                            from unnest(whose, fell, joined) with ordinality as u(id, d, j, i)) as v) as w) as x;
           worths := worths || jsonb_build_object(step.payment::text, step.amount);
-          -- What is left of the month still waits.
-          joins_from := step.covers_from + case when takes >= step.covers_until - step.covers_from - 3
-            then step.covers_until - step.covers_from else takes end;
+          -- What it buys beside them still waits, a month at the most.
+          joins_from := step.covers_until - case when room - takes <= 3 then 0
+            else least(room - takes, step.covers_until - step.covers_from) end;
         end if;
         select whose || coalesce(array_agg(step.payment order by d), '{}'), paid_day || coalesce(array_agg(d order by d), '{}'),
                fell || coalesce(array_agg(case when d < coalesce(had, tariff.ends_on) then d end order by d), '{}'),
