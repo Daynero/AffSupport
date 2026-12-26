@@ -50,6 +50,7 @@ export function SubBuilder({
     [next[index], next[target]] = [next[target], next[index]];
     changed(next);
   };
+  const chosen = selected.map((v, i) => `${order[i]} ${t(labels[v])}`).join(' · ');
   return (
     <FormField
       className="launch-sub-field"
@@ -65,15 +66,15 @@ export function SubBuilder({
         id={id}
         ref={anchor}
         variant="secondary"
+        block
+        title={chosen || undefined}
         disabled={disabled}
         aria-label={slot.toUpperCase()}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
       >
-        {selected.length
-          ? selected.map((v, i) => `${order[i]} ${t(labels[v])}`).join(' · ')
-          : t('launchesSelect')}
+        {chosen || t('launchesSelect')}
       </Button>
       <Popover
         open={open && !disabled}
