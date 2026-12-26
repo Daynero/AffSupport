@@ -79,15 +79,37 @@ export function lastJsonLine(output) {
 }
 
 /**
+ * A migration waits for a busy table no longer than its own `lock_timeout`, so that people's writes
+ * do not queue behind it. It then leaves nothing of itself, and `db push` goes on from it. Only that
+ * stop (and a deadlock, which ends the same way) is repeated, and only this many times.
+ */
+export const LOCK_STOPS = Object.freeze({ total: 60, same: 15, pauseMs: 2000 });
+
+export function isLockStop(error) {
+  const text = [error?.message, error?.stderr, error?.stdout].filter(part => typeof part === 'string').join('\n');
+  // The first code is the error itself. The words alone would not do: the CLI prints the statement
+  // after the error, and 20270331100000 has the same words in its own text.
+  return ['55P03', '40P01'].includes(/SQLSTATE ([0-9A-Z]{5})/u.exec(text)?.[1] ?? '');
+}
+
+/**
  * @param {{
  *   projectRef: string,
  *   targetId: string,
  *   root?: string,
  *   accessToken: string,
- *   run?: (args: readonly string[]) => string | Promise<string>
+ *   run?: (args: readonly string[]) => string | Promise<string>,
+ *   lockStops?: { total: number, same: number, pauseMs: number }
  * }} options
  */
-export function createSupabaseBackendAdapter({ projectRef, targetId, root = process.cwd(), accessToken, run }) {
+export function createSupabaseBackendAdapter({
+  projectRef,
+  targetId,
+  root = process.cwd(),
+  accessToken,
+  run,
+  lockStops = LOCK_STOPS
+}) {
   if (!projectRef) throw new SupabaseBackendError('TARGET_MISMATCH', 'no project ref');
   if (!accessToken && !run) throw new SupabaseBackendError('ACCESS_UNAVAILABLE', 'no Supabase access token');
 
@@ -154,6 +176,28 @@ export function createSupabaseBackendAdapter({ projectRef, targetId, root = proc
     return JSON.parse(await cli(['functions', 'list', '--project-ref', projectRef, '-o', 'json']));
   }
 
+  async function pushPending() {
+    let stoppedAt = '';
+    let same = 0;
+    for (let stop = 1; ; stop += 1) {
+      try {
+        await cli(['db', 'push', '--linked', '--skip-vault', '--include-all', '--yes']);
+        return;
+      } catch (error) {
+        if (!isLockStop(error)) throw error;
+        const next = (await remoteMigrations()).find(row => row.local && !row.remote)?.local ?? '';
+        same = next === stoppedAt ? same + 1 : 1;
+        stoppedAt = next;
+        if (stop >= lockStops.total || same >= lockStops.same)
+          throw new SupabaseBackendError(
+            'GATE_FAILED',
+            `the database stayed busy: ${stop} stops, the last ${same} at ${next}. What is applied stays; run the step again later.`
+          );
+        await new Promise(resolve => setTimeout(resolve, lockStops.pauseMs));
+      }
+    }
+  }
+
   function verifyLocal(change, appliedMigrations) {
     if (change.kind === 'migration')
       return appliedMigrations.has(change.id)
@@ -206,7 +250,7 @@ export function createSupabaseBackendAdapter({ projectRef, targetId, root = proc
         if (!migrationBatch) {
           // The caller has already validated the exact pending set, all digests
           // and compatibility. Include reviewed gaps before later remote IDs too.
-          await cli(['db', 'push', '--linked', '--skip-vault', '--include-all', '--yes']);
+          await pushPending();
           migrationBatch = await remoteMigrations();
         }
         if (!migrationBatch?.some(row => row.remote === change.id))

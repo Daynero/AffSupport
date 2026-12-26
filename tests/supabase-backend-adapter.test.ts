@@ -268,6 +268,84 @@ describe('the Supabase backend adapter', () => {
     expect(calls.filter(args => args[0] === 'db')).toHaveLength(2);
   });
 
+  describe('a push that a busy table stops', () => {
+    const LOCK =
+      'ERROR: canceling statement due to lock timeout (SQLSTATE 55P03)\nAt statement: 1\nalter table x';
+    /** `stops[n]` is what the n-th push fails with, and the migration it stands at. */
+    function busy(stops: { error: string; at?: string; plain?: boolean }[], limits = {}) {
+      let pushes = 0;
+      let at = '001';
+      const adapter = createSupabaseBackendAdapter({
+        projectRef: 'ref',
+        targetId: 'production',
+        accessToken: 'token',
+        lockStops: { total: 60, same: 15, pauseMs: 0, ...limits },
+        run: args => {
+          const done = pushes > 0 && pushes > stops.length;
+          if (args[0] !== 'db')
+            return JSON.stringify({
+              migrations: ['001', '002', '003'].map(id => ({
+                local: id,
+                remote: done || id < at ? id : ''
+              }))
+            });
+          const stop = stops[pushes];
+          pushes += 1;
+          if (!stop) return '';
+          at = stop.at ?? '001';
+          throw stop.plain
+            ? new Error(`Command failed: npx supabase db push\n${stop.error}`)
+            : Object.assign(new Error('Command failed'), {
+                stdout: JSON.stringify({ error: { code: 'DbPushError', message: stop.error } })
+              });
+        }
+      });
+      return {
+        apply: () => adapter.apply({ kind: 'migration', id: '001' }),
+        pushes: () => pushes
+      };
+    }
+
+    it('is repeated until it lands, whichever way the CLI says it', async () => {
+      const push = busy([
+        { error: LOCK },
+        { error: LOCK, plain: true },
+        { error: 'ERROR: deadlock detected (SQLSTATE 40P01)' }
+      ]);
+      expect(await push.apply()).toMatchObject({ ok: true });
+      expect(push.pushes()).toBe(4);
+    });
+
+    it('is not repeated for another error, even one that prints the words of a lock stop', async () => {
+      for (const error of [
+        'ERROR: column "a" does not exist (SQLSTATE 42703)',
+        'ERROR: relation "x" does not exist (SQLSTATE 42P01)\nAt statement: 1\n' +
+          "raise lock_not_available using message = 'canceling statement due to lock timeout'",
+        'failed to connect'
+      ]) {
+        const push = busy([{ error }]);
+        await expect(push.apply()).rejects.toThrow(error.split('\n')[0]);
+        expect(push.pushes()).toBe(1);
+      }
+    });
+
+    it('gives up at the limit for one migration and at the limit for all', async () => {
+      const stop = (at: string) => ({ error: LOCK, at });
+      const same = busy(Array(9).fill(stop('002')), { same: 3 });
+      await expect(same.apply()).rejects.toMatchObject({
+        code: 'GATE_FAILED',
+        message: expect.stringContaining('the last 3 at 002')
+      });
+      expect(same.pushes()).toBe(3);
+
+      // A step forward starts the count for one again, not the count for all.
+      const moving = ['001', '001', '002', '002', '003', '003'].map(stop);
+      const all = busy(moving, { same: 3, total: 5 });
+      await expect(all.apply()).rejects.toMatchObject({ code: 'GATE_FAILED' });
+      expect(all.pushes()).toBe(5);
+    });
+  });
+
   it('reports the structured CLI failure without dumping its surrounding output', async () => {
     const adapter = createSupabaseBackendAdapter({
       projectRef: 'ref',
