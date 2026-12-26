@@ -1,100 +1,113 @@
-# One branch, checked on Linux: the tests related to its changes, and the types.
+# The space folder on a Mac: its core and its extension are built and tested here and not on a laptop.
 #
-# `npm run check:cloud` (scripts/cloud-check.mjs) pushes a commit to
-# cloud-check/<base commit>/<branch>-<sha> and waits for this. It is the quick
-# answer while a change is being made; verify.yml still decides what is merged.
-#
-# A push starts it, not a dispatch: GitHub dispatches only workflows that are on
-# the default branch, and work here lives on a line that reaches it at a release.
-name: cloud-check
+# It signs nothing, publishes nothing and has no secrets. The examples in
+# packaging/FolderProvider/Examples are shared by every client of the folder, so
+# the second job holds packages/shared against the same numbers.
+name: space-folder-mac
 
 on:
   push:
     branches: ['cloud-check/**']
 
+concurrency:
+  group: space-folder-mac-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
-  plan:
-    name: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      base: ${{ steps.base.outputs.base }}
-      runners: ${{ steps.plan.outputs.runners }}
-    steps:
-      - uses: actions/checkout@v5
-      - id: base
-        run: |
-          base="$(echo "$GITHUB_REF_NAME" | cut -d/ -f2)"
-          echo "$base" | grep -Eq '^[0-9a-f]{40}$'
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-          git fetch --quiet --depth=1 origin "$base"
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .nvmrc
-      - id: plan
-        run: node scripts/cloud-check-run.mjs plan "${{ steps.base.outputs.base }}"
-
-  types:
-    name: types
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # tsc over the tests needs more than node's default heap on a hosted runner.
-    env:
-      NODE_OPTIONS: --max-old-space-size=6144
-      BASE: ${{ needs.plan.outputs.base }}
-    steps:
-      - uses: actions/checkout@v5
-      - run: git fetch --quiet --depth=1 origin "$BASE"
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: node scripts/cloud-check-run.mjs types "$BASE"
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: cloud-check-types
-          path: cloud-check-types.json
-          if-no-files-found: ignore
-
-  tests:
-    name: tests
-    needs: plan
-    if: needs.plan.outputs.runners != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  core:
+    # Every rule is a build of its own. Thirds of them run beside each other, and each stays far from the limit: a half
+    # of 1,083 did not fit into it on a slow machine.
+    name: core (${{ matrix.part }})
+    runs-on: macos-15
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
-    env:
-      BASE: ${{ needs.plan.outputs.base }}
+        part: ['1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@v5
-      - run: git fetch --quiet --depth=1 origin "$BASE"
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - run: uname -m && xcrun swiftc --version
+      - name: The core stands by itself
+        run: >-
+          xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0
+          packaging/MenuBar/Words.swift packaging/FolderProvider/Core/*.swift
+      # Machines with macOS are few: one run says all that is wrong, also when the core is.
+      - name: The extension is built, unsigned
+        if: ${{ !cancelled() && matrix.part == '1/3' }}
+        run: |
+          packaging/FolderProvider/build.sh "$RUNNER_TEMP" test.app.folder-provider test.app.folders 1.2.3 45
+          built="$RUNNER_TEMP/SotyFolderProvider.appex/Contents"
+          plutil -lint packaging/FolderProvider/Extension/FolderProvider.entitlements
+          if grep -n local.video "$built/Info.plist"; then exit 1; fi
+          vtool -show-build "$built/MacOS/SotyFolderProvider" | grep 'minos 13.0'
+          nm "$built/MacOS/SotyFolderProvider" | grep -F 'OBJC_CLASS_$_FolderProvider'
+      - name: The tests, and every rule taken away
+        if: ${{ !cancelled() }}
+        run: node packaging/FolderProvider/Tests/prove-rules.mjs ${{ matrix.part }}
+
+  launcher:
+    name: launcher
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run build -w @video-compressor/shared
-      - name: Install media test dependencies
-        # Homebrew's ffmpeg is the one the Mac jobs use. Ubuntu's own is 6.1, older than the
-        # 7.1.1 Soty ships, and it never finishes a body whose sound starts late.
+      - run: npm run build -w packages/shared
+      - name: The launcher is built with the folders in it, as a package builds it
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libarchive-tools
-          /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
-          sudo ln -sf /home/linuxbrew/.linuxbrew/bin/ffmpeg /home/linuxbrew/.linuxbrew/bin/ffprobe /usr/local/bin/
-          ffmpeg -version | head -1
-      - run: node scripts/cloud-check-run.mjs tests "$BASE" ${{ matrix.runner }}
-      - uses: actions/upload-artifact@v6
-        if: always()
+          app="$RUNNER_TEMP/Soty.app"
+          mkdir -p "$app/Contents/MacOS"
+          node scripts/render-launcher.mjs packaging/Launcher.swift "$RUNNER_TEMP/Launcher.generated.swift" \
+            AGENT_PORT=1 APP_NAME=Soty INSTANCE_LOCK_NAME=test SUPPORT_DIRECTORY_NAME=test \
+            PUBLIC_SITE_ORIGIN=https://site.test APP_VERSION=1.2.3 BUILD_NUMBER=45 BUILD_ID=test API_VERSION=1 \
+            RELEASE_CHANNEL=stable SOURCE_REVISION=test AGENT_ENTITLEMENT_PUBLIC_KEY=test
+          target=$(node scripts/lib/macos-target.mjs swift production --arch=arm64)
+          zsh scripts/compile-native-launcher.sh "$RUNNER_TEMP/Launcher.generated.swift" \
+            "$app/Contents/MacOS/SotyAgent" "$target" "$app" arm64
+          vtool -show-build "$app/Contents/MacOS/SotyAgent" | grep 'minos 13.0'
+      # No team and no key of a team are here, so the signature is ad-hoc and the group is of a team that is not there.
+      - name: The app is signed without the folder and with it, and both are verified
+        run: |
+          app="$RUNNER_TEMP/Soty.app"
+          id=$(node scripts/environment-meta.mjs production bundle-id)
+          cp packaging/Info.plist "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 1.2.3' -c 'Set :CFBundleVersion 45' \
+            "$app/Contents/Info.plist"
+          zsh scripts/build-finder-extension.sh "$app" "$id.finder-extension" "Soty Finder" "Soty Finder Action" \
+            1.2.3 45 "$RUNNER_TEMP/FinderSync.generated.swift" "" arm64
+          export SOTY_SIGNING_IDENTITY=- SOTY_SKIP_NOTARIZATION=1
+          zsh scripts/sign-mac-app.sh "$app"
+          zsh scripts/verify-folder-provider.sh "$app" arm64 | grep 'No folder'
+          test -z "$(codesign -d --entitlements - --xml "$app" 2>/dev/null | grep '<key>')"
+          zsh scripts/add-folder-provider.sh "$app" "$id" ABCDEFGHIJ sb_publishable_test 1.2.3 45 arm64
+          plutil -p "$app/Contents/Info.plist"
+          zsh scripts/sign-mac-app.sh "$app"
+          zsh scripts/verify-folder-provider.sh "$app" arm64 ABCDEFGHIJ
+      - name: The rules of signing
+        if: ${{ !cancelled() }}
+        run: npx vitest run tests/mac-signing-chain.test.ts tests/mac-signing-policy.test.ts tests/macos-static-qualification.test.ts tests/space-folder-packaging.test.ts tests/environment-packaging.test.ts tests/finder-integration.test.ts tests/launcher-menu-bar.test.ts
+
+  examples:
+    name: examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          name: cloud-check-tests-${{ matrix.runner }}
-          path: cloud-check-tests-${{ matrix.runner }}.json
-          if-no-files-found: ignore
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --project=unit tests/space-folder-examples.test.ts tests/space-folder-agent.test.ts tests/space-folder-packaging.test.ts tests/platform.test.ts tests/analytics-code-map.test.ts tests/workflow-contract.test.ts
+      - run: npx eslint packaging/FolderProvider apps/agent/src/space-folder tests/space-folder-*.test.ts tests/mac*-sign*.test.ts tests/macos-static-qualification.test.ts
+      - run: npx prettier --check packaging/FolderProvider apps/agent/src/space-folder tests/space-folder-*.test.ts tests/mac*-sign*.test.ts tests/macos-static-qualification.test.ts .github/workflows/space-folder-mac.yml .github/workflows/release-macos.yml specs/048-macos-apple-trust/contracts/signing-chain.md specs/006-windows-release-rollout/contracts/agent-capabilities.md
