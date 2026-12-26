@@ -127,7 +127,15 @@ describe('pictures that fell behind the text', () => {
     ['299 грн', '199 грн', '1 299 грн', null],
     ['100 zł', '89 zł', '100% naturalny', null],
     ['500 грн', '400 грн', 'Капсули 500 мг', null],
-    ['39,90 €', '39,50 €', 'nur 39,50 €', null]
+    ['39,90 €', '39,50 €', 'nur 39,50 €', null],
+    ['S/ 89', 'S/ 79', 'Solo S/ 89', 'S/ 89'],
+    ['49 KM', '39 KM', 'samo 49 KM', '49 KM'],
+    ['49,-', '39,-', 'nur 49,-', '49,-'],
+    ['49 KM', '39 KM', '49 godina', null],
+    ['299 грн', '199 грн', '598\n299 грн', '299 грн'],
+    ['299 грн', '199 грн', '599 грн 299 грн', '299 грн'],
+    ['30 zł', '20 zł', '49 zł 30 kapsułek', null],
+    ['500 грн', '400 грн', '500 капсул', null]
   ])('takes %s, now %s, for the price in «%s»: %s', (from, to, text, was) => {
     expect(why(priced(from, to), text, 'pl', 'pl')).toEqual(was ? [{ why: 'price', was }] : []);
   });
@@ -148,7 +156,11 @@ describe('pictures that fell behind the text', () => {
     ['Γιώργος', 'Ο ΓΙΩΡΓΟΣ λέει', 'ΓΙΩΡΓΟΣ'],
     ['Jörg Weiß', 'Dr. JÖRG WEISS rät', 'JÖRG WEISS'],
     ['María del Carmen Ruiz', 'Salud del corazón', null],
-    ['María del Carmen Ruiz', 'Dra. RUIZ', 'RUIZ']
+    ['María del Carmen Ruiz', 'Dra. RUIZ', 'RUIZ'],
+    ['Sofía Peña', 'Vale la pena', null],
+    ['Sofía Peña', 'Vale la pena, dice Peña', 'Peña'],
+    ['Ali Yılmaz', 'Dr. Yilmaz', 'Yilmaz'],
+    ['ნინო ბერიძე', 'ბერიძე', 'ბერიძე']
   ])('finds %s in «%s»: %s', (name, text, was) => {
     expect(why(called(name, 'Іван Казкин'), text)).toEqual(was ? [{ why: 'person', was }] : []);
   });

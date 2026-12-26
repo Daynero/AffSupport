@@ -718,6 +718,7 @@
 }
 
 .landing-editor-drawn > strong {
+  font-size: var(--text-md);
   color: var(--color-warning-text);
 }
 

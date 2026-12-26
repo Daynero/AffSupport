@@ -52,7 +52,10 @@ export function useProject(
   /** The local app had closed the project and opened it anew, maybe at another address. */
   onReopened: (previewUrl: string) => void
 ): ProjectHandle {
-  const [history, setHistory] = useState<LandingHistory>(() => startHistory(view.state));
+  const [history, setHistory] = useState<LandingHistory>(() =>
+    // A Soty of before says nothing of the words drawn on pictures.
+    startHistory({ ...view.state, drawn: view.state.drawn ?? {} })
+  );
   const [boxes, setBoxes] = useState(view.boxes);
   const [files, setFiles] = useState(view.files);
   const [status, setStatus] = useState<SaveStatus>('saved');

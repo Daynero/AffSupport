@@ -268,6 +268,15 @@ describe('the parts of a translation', () => {
       ...rest,
       { ...second!, blocks: [second!.blocks[0]] }
     ]);
+    // The first part came without the forms: the next one is not asked for them, as before.
+    const { entities } = state;
+    const formless = { ...laid(first!), entities };
+    expect(landingTranslateAsks(formless, long, 'pl')).toEqual([second, ...rest]);
+    // A line that is a name alone now goes free with the words.
+    const named = [...long.slice(0, -1), block(long.at(-1)!.id, '{D}')];
+    const lone = block('b99', 'Нормаліс');
+    const asks = landingTranslateAsks(laid(first!), [...named, lone], 'pl');
+    expect(asks.every(ask => landingAskPrice(ask) !== null)).toBe(true);
   });
 });
 
@@ -331,6 +340,9 @@ describe('forms a translation lacks', () => {
     expect(landingTypedForms('uk', 'Maria')).toEqual({ uk: { n: 'Maria' } });
     expect(landingTypedForms('uk', 'Марія')).toEqual({});
     expect(landingTypedForms('uk', 'Вітамін C')).toEqual({});
+    // English has no cases, but it is not written in Cyrillic either.
+    const english = { ...state, languages: ['en'] };
+    expect(formsAsk(english, 'product', 'Вітамін C')?.languages).toContain('en');
     const typed = replaceEntity(state, 'person', 'Maria', landingTypedForms('uk', 'Maria'));
     expect(landingFormsLeft(typed, blocks, 'person')).not.toContain('uk');
   });
@@ -738,7 +750,7 @@ describe('pictures with words on them', () => {
     expect(
       read(one(1, ' Знижка\n 50 % '), one(3, ''), one(1, ''), one(4, 'A'), one(0, 'A'))
     ).toEqual({
-      m1: { text: 'Знижка 50 %', language: 'uk' },
+      m1: { text: 'Знижка\n50 %', language: 'uk' },
       m3: null
     });
     // Digits may be the old price; signs alone are nothing to read.

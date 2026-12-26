@@ -308,28 +308,40 @@ export function landingTranslateAsks(
   const rest = whole.filter(part => part.some(done)).flat();
   // The lines left of parts already answered go together: one by one they would cost more.
   const left = new Map<string, LandingAskBlock[]>();
+  const leftNameless: LandingAskBlock[] = [];
   for (const block of rest) {
     if (done(block) || own(block)) continue;
+    if (!hasLandingWords(block.text)) {
+      leftNameless.push(block);
+      continue;
+    }
     const same = left.get(block.text);
     if (same) same.push(block);
     else left.set(block.text, [block]);
   }
-  const parts = [
-    ...untouched.map(part => part.filter(block => !own(block))),
-    ...cutParts(left.values())
-  ].filter(part => part.length > 0);
+  const again = untouched.map(part => part.filter(block => !own(block)));
+  const others = cutParts(left.values());
+  const parts = [...again, ...others].filter(part => part.length > 0);
+  // A line of a name alone costs nothing beside words.
+  if (leftNameless.length) {
+    const last = parts.at(-1);
+    if (last) last.push(...leftNameless);
+    else parts.push(leftNameless);
+  }
   const formless =
     (names.person !== null && !person.forms[to]?.n) ||
     (names.product !== null && !product.forms[to]?.n);
   const worded = parts.some(part => part.some(({ text }) => hasLandingWords(text)));
+  // The forms are asked with the first part or with a new one; a later part keeps its question.
+  const carrier = worded ? (untouched[0] === whole[0] ? again[0] : others[0]) : parts[0];
   const wantsForms = formless || !worded;
-  return parts.map((part, index) => ({
+  return parts.map(part => ({
     action: 'translate',
     from,
     to,
     blocks: part,
     names,
-    withForms: index === 0 && wantsForms
+    withForms: wantsForms && part === carrier
   }));
 }
 

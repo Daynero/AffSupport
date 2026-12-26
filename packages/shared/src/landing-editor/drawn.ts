@@ -46,8 +46,15 @@ const foldLetter = (letter: string) =>
     .replace(/ß/gu, 'ss');
 const fold = (text: string) => Array.from(plain(text), foldLetter).join('');
 
-/** The name as it stands in the words, whole and in any capitals; null when it is not there. */
-function standing(words: string, name: string): string | null {
+/** Begins small where names begin with a capital; Georgian, say, has no such rule. */
+const SMALL =
+  /^(?=\p{Ll})[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/u;
+
+/**
+ * The name as it stands in the words, whole and in any capitals; null when it is not there.
+ * `proper`: a surname alone may be a word too, so «Vale la pena» does not have the name «Peña».
+ */
+function standing(words: string, name: string, proper = false): string | null {
   const wanted = fold(name);
   if (!wanted) return null;
   const text = plain(words);
@@ -61,23 +68,28 @@ function standing(words: string, name: string): string | null {
     folded += same;
     at += letter.length;
   }
-  const whole = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(wanted)}(?![\\p{L}\\p{N}])`, 'u');
-  const found = whole.exec(folded);
-  if (!found) return null;
-  return text.slice(from[found.index], from[found.index + wanted.length] ?? text.length);
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(wanted)}(?![\\p{L}\\p{N}])`, 'gu');
+  for (const { index } of folded.matchAll(whole)) {
+    const found = text.slice(from[index], from[index + wanted.length] ?? text.length);
+    if (!proper || !SMALL.test(found)) return found;
+  }
+  return null;
 }
 
 const partsOf = (name: string) => plain(name).split(' ');
 /** «del», «von» and «dos» are words of their language, not somebody's name. */
-const isNamePart = (part: string) => part.length > 2 && /^[\p{Lu}\p{Lo}]/u.test(part);
+const isNamePart = (part: string) => part.length > 2 && /^\p{L}/u.test(part) && !SMALL.test(part);
 
 const replaced = (state: LandingEditState, key: LandingEntityKey) => {
   const { found, value } = state.entities[key];
   return found !== null && found !== value;
 };
 
-/** Every spelling the replaced name had in the landing, the longest first. */
-function oldNames(state: LandingEditState, key: 'person' | 'product'): string[] {
+/** Every spelling the replaced name had in the landing, the longest first; `proper`: a part of it. */
+function oldNames(
+  state: LandingEditState,
+  key: 'person' | 'product'
+): { name: string; proper: boolean }[] {
   const entity = state.entities[key];
   if (!replaced(state, key)) return [];
   const forms = (all: LandingEditState['entities']['person']['short'] = {}) =>
@@ -97,17 +109,24 @@ function oldNames(state: LandingEditState, key: 'person' | 'product'): string[] 
       : [];
   return [...new Set([...names, ...parts])]
     .filter(name => !standing(entity.value, name))
-    .sort((a, b) => b.length - a.length);
+    .sort((a, b) => b.length - a.length)
+    .map(name => ({ name, proper: !names.includes(name) }));
 }
 
 const NUMBER = new RegExp(LANDING_AMOUNT, 'gu');
 const CURRENCY =
   '\\p{Sc}|(?<!\\p{L})(?:грн|гривень|гривні|uah|руб|rub|лв|лева|bgn|тг|kzt|сом|лей|леев|mdl|zł|zl|pln|kč|kc|czk|lei|ron|eur|euro|euros|usd|chf|gbp|huf|ft|tl|kr|sek|nok|dkk|rsd|дин|rm|rp|php|aed)(?!\\p{L})';
-const CURRENCY_BEFORE = new RegExp(`(?:${CURRENCY})\\s?$`, 'iu');
-const CURRENCY_AFTER = new RegExp(`^\\s?(?:${CURRENCY})`, 'iu');
+const KNOWN_CURRENCY = new RegExp(CURRENCY, 'iu');
+/** What the landing itself writes beside its price, «S/» or «49,-», when no currency known is there. */
+function ownCurrency(price: string, side: 'before' | 'after'): string {
+  if (KNOWN_CURRENCY.test(price)) return CURRENCY;
+  const [before = '', after = ''] = plain(price).split(new RegExp(LANDING_AMOUNT, 'u'));
+  const own = (side === 'before' ? before : after).trim();
+  return own ? `${CURRENCY}|(?<!\\p{L})${escapeRegExp(own)}(?!\\p{L})` : CURRENCY;
+}
 /** A share, a dose, a weight or a count is no price. */
 const MEASURE =
-  /^\s?(?:[%‰°]|(?:мг|мл|мкг|г|кг|л|мм|см|м|шт|ккал|mg|ml|mcg|g|kg|l|mm|cm|m|kcal|pcs|szt|stk|st|adet|ks|db)(?!\p{L}))/iu;
+  /^\s?(?:[%‰°]|(?:мг|мл|мкг|г|кг|л|мм|см|м|шт|ккал|mg|ml|mcg|g|kg|l|mm|cm|m|kcal|pcs|szt|stk|st|adet|ks|db|(?:капс|табл|kaps|caps|cáps|tabl|відгук|отзыв)\p{L}*)(?!\p{L}))/iu;
 const amountOf = (price: string) => {
   const [written] = price.match(NUMBER) ?? [];
   return written ? landingAmount(written) : null;
@@ -119,13 +138,17 @@ function oldPrice(state: LandingEditState, key: 'price' | 'oldPrice', words: str
   const { price, oldPrice: before } = state.entities;
   const amount = amountOf(state.entities[key].found!);
   if (!amount || [price.value, before.value].some(value => amountOf(value) === amount)) return null;
+  const { found: old } = state.entities[key];
+  const currencyAhead = new RegExp(`(?<!\\d\\s?)(?:${ownCurrency(old!, 'before')})\\s?$`, 'iu');
+  const currencyBehind = new RegExp(`^\\s?(?:${ownCurrency(old!, 'after')})`, 'iu');
   // Line by line: two numbers one under the other are not one.
   for (const line of words.split(/[\n\r]+/u).map(plain))
     for (const { 0: found, index } of line.matchAll(NUMBER)) {
       if (landingAmount(found) !== amount) continue;
       const end = index + found.length;
-      const ahead = CURRENCY_BEFORE.exec(line.slice(0, index))?.[0] ?? '';
-      const behind = CURRENCY_AFTER.exec(line.slice(end))?.[0] ?? '';
+      const behind = currencyBehind.exec(line.slice(end))?.[0] ?? '';
+      // One currency is enough: the one ahead may belong to the number before it.
+      const ahead = behind ? '' : (currencyAhead.exec(line.slice(0, index))?.[0] ?? '');
       if (ahead || behind) return `${ahead}${found}${behind}`;
       if (Number(amount) >= 100 && !MEASURE.test(line.slice(end))) return found;
     }
@@ -145,7 +168,7 @@ export function landingPictureReasons(
   if (!drawn || state.media[mediaId]?.file) return [];
   const reasons: LandingPictureReason[] = [];
   for (const why of ['person', 'product'] as const) {
-    const was = oldNames(state, why).map(name => standing(drawn.text, name));
+    const was = oldNames(state, why).map(({ name, proper }) => standing(drawn.text, name, proper));
     const first = was.find(Boolean);
     if (first) reasons.push({ why, was: first });
   }

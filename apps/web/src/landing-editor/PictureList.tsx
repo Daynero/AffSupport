@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Download, ImageIcon, Replace } from 'lucide-react';
 import type {
   LandingMedia,
@@ -77,6 +77,22 @@ function useSmoothHeight(rows: string) {
   return box;
 }
 
+/** The row that had the focus is gone with its picture: the next one takes it. */
+function useFocusKept(box: RefObject<HTMLUListElement | null>, rows: string) {
+  const at = useRef(-1);
+  useLayoutEffect(() => {
+    const list = box.current?.children;
+    if (at.current < 0 || !list?.length || document.activeElement !== document.body) return;
+    list[Math.min(at.current, list.length - 1)]
+      ?.querySelector('button')
+      ?.focus({ preventScroll: true });
+  }, [box, rows]);
+  return (target: Element) => {
+    const row = target.closest('li');
+    at.current = row ? [...box.current!.children].indexOf(row) : -1;
+  };
+}
+
 /** The pictures that still say what the text no longer says, and what to do about each. */
 export function PictureList({
   project,
@@ -96,13 +112,16 @@ export function PictureList({
 }) {
   const { t, languageName } = useWords();
   const urls = usePictures(project, list);
-  const box = useSmoothHeight(list.map(({ media }) => media.id).join('\n'));
+  const rows = list.map(({ media }) => media.id).join('\n');
+  const box = useSmoothHeight(rows);
+  const onFocused = useFocusKept(box, rows);
   const told = ({ why, was }: LandingPictureReason) =>
     why === 'language'
       ? t('landingEditorWasLanguage', { was: languageName(was) })
-      : t(WAS[why], { was });
+      : // A price is not torn apart at the end of a line.
+        t(WAS[why], { was: /price/iu.test(why) ? was.replace(/\s/gu, '\u00a0') : was });
   return (
-    <ul ref={box} className="landing-editor-pictures">
+    <ul ref={box} className="landing-editor-pictures" onFocus={event => onFocused(event.target)}>
       {list.map(({ media, words, reasons }) => (
         <li key={media.id}>
           <Button

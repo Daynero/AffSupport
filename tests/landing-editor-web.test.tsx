@@ -477,7 +477,7 @@ describe('saving that goes wrong', () => {
 
   it('takes no conflict from a Soty that keeps no words of the pictures', async () => {
     const drawn = { m1: { text: 'Вигадин', language: null } };
-    const { drawn: _, ...stored } = second;
+    const stored = { ...second, drawn: undefined };
     const send = vi
       .fn()
       .mockRejectedValueOnce(new Error('REVISION_CONFLICT'))
@@ -853,6 +853,15 @@ describe('pictures', () => {
     await act(async () => answer({ pictures: { m1: { text: 'ВИГАДИН', language: 'uk' } } }));
     expect(await screen.findByText('ВИГАДИН')).toBeTruthy();
   }, 20_000);
+
+  it('opens with a Soty that says nothing of the words on pictures', async () => {
+    const state = renamed();
+    const { drawn, ...before } = state;
+    expect(drawn).toEqual({});
+    const { load } = open(state, vi.fn(), projectView(before as typeof state));
+    await load();
+    expect(lookButton()).toBeTruthy();
+  });
 
   it('does not write an answer without words into the landing', async () => {
     mocks.picture.mockResolvedValue(new Blob(['x']));
