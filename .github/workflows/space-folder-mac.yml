@@ -38,14 +38,15 @@ permissions:
 
 jobs:
   core:
-    # Every rule is a build of its own. Halves of them run beside each other, and each stays far from the limit.
+    # Every rule is a build of its own. Thirds of them run beside each other, and each stays far from the limit: a half
+    # of 1,083 did not fit into it on a slow machine.
     name: core (${{ matrix.part }})
     runs-on: macos-15
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/2', '2/2']
+        part: ['1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -58,7 +59,7 @@ jobs:
           packaging/MenuBar/Words.swift packaging/FolderProvider/Core/*.swift
       # Machines with macOS are few: one run says all that is wrong, also when the core is.
       - name: The extension is built, unsigned
-        if: ${{ !cancelled() && matrix.part == '1/2' }}
+        if: ${{ !cancelled() && matrix.part == '1/3' }}
         run: |
           packaging/FolderProvider/build.sh "$RUNNER_TEMP" test.app.folder-provider test.app.folders 1.2.3 45
           built="$RUNNER_TEMP/SotyFolderProvider.appex/Contents"
