@@ -61,7 +61,7 @@ it('evaluates only static string concatenation and preserves escaped and Unicode
 });
 
 it('rebuilds keys that share more than one character can count, and picks a free separator', () => {
-  const long = 'k'.repeat(60);
+  const long = 'Kk'.repeat(60);
   const keys = [`${long}a`, `${long}b`, 'z'];
   const source = (name: string, value: string) =>
     `export const ${name} = {${keys.map(key => `${key}:${JSON.stringify(value)}`).join(',')}};`;
@@ -69,6 +69,27 @@ it('rebuilds keys that share more than one character can count, and picks a free
   expect(Object.keys(reconstruct(compact, 'en'))).toEqual(keys);
   expect(reconstruct(compact, 'en')[`${long}b`]).toBe('a\n\u001fb');
   expect(reconstruct(compact, 'uk').z).toBe('');
+});
+
+it('rebuilds a key that begins, ends or repeats inside its neighbour', () => {
+  const keys = [
+    'aBc',
+    'aBcD',
+    'aB',
+    'aBcd',
+    'a',
+    'A',
+    'AB',
+    'a_b1C',
+    'a_b1',
+    '$x',
+    'їжакЇжак',
+    'їжак'
+  ];
+  const source = (name: string) =>
+    `export const ${name} = {${keys.map((key, index) => `"${key}":"${index}"`).join(',')}};`;
+  const rebuilt = reconstruct(compactLocaleSources(source('en'), source('uk')), 'en');
+  expect(Object.entries(rebuilt)).toEqual(keys.map((key, index) => [key, String(index)]));
 });
 
 it('creates own data properties without invoking inherited setters', () => {
