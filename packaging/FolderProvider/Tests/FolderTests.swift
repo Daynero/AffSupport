@@ -25,6 +25,8 @@ final class Desk {
     set { seeking.withLock { happening = newValue } }
   }
   private var happening: (String) async -> Void = { _ in }
+  /// Happens while the content of a file is being read, before its end.
+  var reads: () async throws -> Void = {}
   /// What the system was asked the place of.
   private(set) var sought: [String] = []
   private let seeking = NSLock()
@@ -58,7 +60,11 @@ final class Desk {
         return self.live[id]
       },
       isHere: { [unowned self] file in !self.distant.contains(file.lastPathComponent) && Stillness.isHere(file) },
-      holder: { [unowned self] file in self.holders[file.lastPathComponent] })
+      holder: { [unowned self] file in self.holders[file.lastPathComponent] },
+      read: { [unowned self] file in
+        try await self.reads()
+        return try FileContent(of: file)
+      })
     close()
     folder = try SpaceFolder(folder: place.folder, client: client, world: world)
     if !isDeaf { try await hear() }
@@ -3473,22 +3479,85 @@ private func vanishTests() {
     try same(back.contentV, try desk.place.content("last").id)
     try same(desk.tree(), ["/d", "/d/f0", "/d/f0 2"])
   }
+  /// Somebody else writes into it, and the system brings that by its number, before it has asked for the news.
+  func brings(_ id: String, _ text: String, _ desk: Desk) async throws {
+    let version = try desk.place.content(text).id
+    desk.space.change(id, ["contentV": version])
+    let temporary = desk.place.file("temporary")
+    try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+    let storage = Storage([{ _, file in try Storage.add(text, to: file) }])
+    _ = try await desk.folder.content(of: id, into: temporary, loader: storage, site: nil)
+  }
   test("what comes from somebody else while a file is being read is not written over") { _ in
     let desk = try await refusedDesk()
     let new = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id
     // The answer never came, and the person has gone on writing.
     desk.live["f0"] = try desk.lies("f0", "last and more")
-    var isRead = false
-    desk.seeks = { id in
-      guard id == new, !isRead else { return }
-      isRead = true
-      desk.space.change(new, ["contentV": "v8"])
-      _ = try? await desk.folder.refresh()
-      try? desk.folder.outbox.setBase(of: new, to: "v8")
+    desk.reads = {
+      desk.reads = {}
+      _ = try await desk.folder.refresh()
+      try await brings(new, "theirs", desk)
     }
-    try same(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"), .trouble(.waits))
-    try same(isRead, true)
-    try same(desk.space.live().first { $0["id"] as? String == new }?["contentV"] as? String, "v8")
+    // The system asks again by itself, and nobody has to ring.
+    try same(
+      try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"), .trouble(.unreachable))
+    let their = try desk.place.content("theirs").id
+    try same(desk.space.live().first { $0["id"] as? String == new }?["contentV"] as? String, their)
+    let own = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"))
+    try same(own.contentV, try desk.place.content("last and more").id)
+    try same(desk.space.live().first { $0["id"] as? String == new }?["contentV"] as? String, their)
+    try same(desk.tree(), ["/d", "/d/f0", "/d/f0 2"])
+    try same(try desk.folder.board.state().problems, [])
+  }
+  test("what the system has brought by its new number is not written over with the old file") { _ in
+    let desk = try await refusedDesk()
+    let new = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id
+    // The answer never came, and the system is too busy to say where the new one lies.
+    try await brings(new, "theirs", desk)
+    // The very content that has gone there needs no place beside it, and what the person has written since does.
+    for (text, tree) in [("last", ["/d", "/d/f0"]), ("last and more", ["/d", "/d/f0", "/d/f0 2"])] {
+      desk.live["f0"] = try desk.lies("f0", text)
+      for _ in 0..<2 {
+        _ = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"))
+        try same(
+          desk.space.live().first { $0["id"] as? String == new }?["contentV"] as? String,
+          try desk.place.content("theirs").id, text)
+        try same(desk.tree(), tree, text)
+      }
+    }
+  }
+  test("a file of somebody else that goes while the same is being read does not take the old one along") { _ in
+    for isErased in [false, true] {
+      let place = try Place()
+      let desk = try await refusedDesk(theirs: try place.content("last").id)
+      try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, "e")
+      // The answer never came.
+      desk.reads = {
+        desk.reads = {}
+        if isErased { desk.space.erase("e") } else { desk.space.change("e", ["state": "trashed"]) }
+        _ = try await desk.folder.refresh()
+      }
+      let own = try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d"))
+      try same(own.id == "e", false, "\(isErased)")
+      try same(own.contentV, try desk.place.content("last").id)
+      try same(desk.space.state(own.id), "active")
+      try same(desk.tree(), ["/d", "/d/f0"])
+    }
+  }
+  test("what is written into a file of somebody else while the same is being read is brought here") { _ in
+    let place = try Place()
+    let desk = try await refusedDesk(theirs: try place.content("last").id)
+    try same(try shown(try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")).id, "e")
+    // The answer never came.
+    desk.reads = {
+      desk.reads = {}
+      desk.space.change("e", ["contentV": "v8"])
+      _ = try await desk.folder.refresh()
+    }
+    let reply = try await desk.edit("f0", file: desk.live["f0"], base: "v1", home: "d")
+    guard case .item(let theirs, fetch: true) = reply else { throw Broken(description: "\(reply)") }
+    try same([theirs.id, theirs.contentV], ["e", "v8"])
+    try same(desk.tree(), ["/d", "/d/f0"])
   }
   test("the news count as heard even when nothing can be written down about them") { _ in
     let desk = try await refusedDesk()

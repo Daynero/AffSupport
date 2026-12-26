@@ -273,6 +273,12 @@ extension Outbox {
     ) { $0.text(0) }.compactMap { $0 }.filter(isAlone)
     if !new.isEmpty { try database.transaction { for item in new { try stands(item) } } }
   }
+  /// Something that Soty had erased went to the space under this number.
+  func hasGoneAnew(as item: String) throws -> Bool {
+    try !database.rows(
+      "select 1 from created where item = ? and template >= 'lost:' and template < 'lost;' limit 1", item
+    ) { $0.int(0) }.isEmpty
+  }
   func isGuest(_ item: String) throws -> Bool {
     try !database.rows("select 1 from guests where item = ?", item) { $0.int(0) }.isEmpty
   }
