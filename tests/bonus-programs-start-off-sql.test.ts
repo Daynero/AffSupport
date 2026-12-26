@@ -47,7 +47,7 @@ async function broughtAndPaid(referrer: string): Promise<string> {
     `with tariff as (insert into public.space_tariffs (owner_email, owner_id, plan_code, ends_on)
                      select email, id, 'solo', private.kyiv_today() + 30 from auth.users where id = $1
                      returning id)
-     select private.record_tariff_payment(id, 20, private.kyiv_today(), null) from tariff`,
+     select private.record_tariff_payment(id, 20, private.kyiv_today(), null, null, null) from tariff`,
     [user]
   );
   return user;
