@@ -6331,3 +6331,17 @@ Undo: `drop trigger team_material_links_inherit_labels on public.team_material_l
 the added `copy_material_labels` lines and the finalize/count blocks from the four functions
 (`pg_get_functiondef`, run as `create or replace`), then drop the two helpers. Links already
 copied stay and are harmless. `scripts/lib/space-copy/plan.mjs` tolerates the missing count.
+
+## 20270128600000 — a full space is told as «no room», not «could not process»
+
+Adds `private.space_variant_run_out_of_room(uuid)`, `private.space_creation_out_of_room(uuid)`,
+`private.quick_catalog_row_out_of_room()` and the trigger `quick_catalog_row_out_of_room` on
+`private.quick_catalog_rows`; replaces `private.close_failed_space_creation_videos(integer)`
+(last body 20261231936000), `private.catalog_intent_variants_failed_park()` (20261231997000) and
+`private.vady_user_failure_codes()` (20261231996970), and adds the code to the list of
+`public.analytics_catalog_generations` (20261221190000). No table changes and no row is rewritten.
+Undo, in this order: `drop trigger quick_catalog_row_out_of_room on private.quick_catalog_rows;`, run
+the three replaced functions' earlier bodies from the files above as `create or replace` (and
+`alter function private.catalog_intent_variants_failed_park() security invoker;`), then drop the three
+added functions. The view may keep the code; without it creations of a full space read `UNKNOWN`. Creations already closed with `STORAGE_QUOTA_EXCEEDED` stay so; every web build since
+R2 spaces knows that code. An interrupted creation already parked keeps `next_attempt_at = infinity`.
