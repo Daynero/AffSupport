@@ -328,6 +328,19 @@ describe('a code the program does not take', () => {
     await waitFor(() => expect(client.requests).toHaveLength(1));
     expect(activated()).toHaveLength(1);
   });
+
+  it('a friend’s code while the program is off does not hold the payment', async () => {
+    answers({ ok: false, code: 'CODE_AT_PAYMENT' });
+    const client = refusing('REFERRAL_OFF');
+    open(client, ORDER);
+    await type(FRIEND_CODE);
+    await pay();
+    expect((await screen.findByRole('alert')).textContent).toBe('Цей код тут не діє');
+    expect(client.requests).toHaveLength(0);
+    await pay();
+    await waitFor(() => expect(client.requests).toHaveLength(1));
+    expect(activated()).toHaveLength(1);
+  });
 });
 
 describe('a code typed before the sign-in', () => {
