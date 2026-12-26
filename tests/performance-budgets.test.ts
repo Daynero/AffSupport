@@ -419,6 +419,19 @@ const FEATURE_BETA_2512_3_LAZY_ALLOWANCE = 7_000;
 // grown by 736 B, three blocks of the Studio's styles went to the Studio's own sheets, and it is within
 // 30 B of what it was. t10k allowed the measure and 610 B for a build's own spread (about 400 B).
 const FEATURE_BETA_2512_4_LAZY_ALLOWANCE = 9_700;
+// The blur of inserts in the Studio (feat/studio-blur, the last branch of the fourth batch), 2026-12-26.
+// Measured in CI on 909f5fe50, the tree the batch was fast-forwarded to (run 51966205962, two builds, the
+// same figure), gzip: the total 2 175 543 B is over by 9 110 B, shared by 7 310 B, 053 by 9 138 B, growth
+// from the 045 base by 7 464 B. 9 795 B of the total are the blur: its slider and marks, the drawing, and
+// about 5 kB that read the words of the wish. Those come with the inserts and not in a file of their own:
+// were that file not to load, what a person hid would be shown. It is lazy code, its styles are in the
+// Studio's own sheet; the first screen grew by 69 B (icons), within its limit, which is not raised.
+// t10k allowed 9 600 B for the total, and for each other sum the measure and 610 B for a build's own
+// spread (about 400 B). One number for all four would loosen the shared sum by 1 800 B for nothing.
+const FEATURE_STUDIO_BLUR_TOTAL_ALLOWANCE = 9_600;
+const FEATURE_STUDIO_BLUR_SHARED_ALLOWANCE = 7_920;
+const FEATURE_STUDIO_BLUR_053_ALLOWANCE = 9_748;
+const FEATURE_STUDIO_BLUR_045_GROWTH_ALLOWANCE = 8_074;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -924,6 +937,7 @@ describeRequiring(
         FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
+        FEATURE_STUDIO_BLUR_TOTAL_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1111,6 +1125,7 @@ describeRequiring(
             FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
+            FEATURE_STUDIO_BLUR_053_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1204,6 +1219,7 @@ describeRequiring(
             FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
+            FEATURE_STUDIO_BLUR_045_GROWTH_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1263,6 +1279,7 @@ describeRequiring(
         FEATURE_BETA_2512_2_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
+        FEATURE_STUDIO_BLUR_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(
