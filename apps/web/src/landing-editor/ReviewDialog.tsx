@@ -18,7 +18,7 @@ export function ReviewDialog({
   pages: readonly LandingPage[];
   onClose: () => void;
 }) {
-  const { t, languageName } = useWords();
+  const { t, languageName, replacePlaces } = useWords();
   const { rows } = review;
   const [without, setWithout] = useState<ReadonlySet<string>>(
     () => new Set(rows.filter(row => row.replaced).map(row => row.id))
@@ -55,6 +55,11 @@ export function ReviewDialog({
       size="lg"
       footer={
         <>
+          {review.cost && (
+            <small className="landing-editor-whole">
+              {t('landingEditorWholePrice', { price: review.cost })}
+            </small>
+          )}
           <Button variant="outline" color="neutral" onClick={onClose}>
             {t('cancel')}
           </Button>
@@ -77,7 +82,7 @@ export function ReviewDialog({
               review.apply(without);
             }}
           >
-            {`${t('landingEditorReplace')} · ${chosen}`}
+            {replacePlaces(chosen)}
           </Button>
         </>
       }

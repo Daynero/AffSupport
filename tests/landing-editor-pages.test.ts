@@ -5,6 +5,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  applyPictures,
   changeLink,
   changeMedia,
   emptyLandingState,
@@ -733,7 +734,9 @@ describe('a project whose landing changed under it', () => {
     const source = { name: 'site', kind: 'folder', path: from, beside: root } as const;
     const { id, folder, landing } = await projects.open(source);
     const state = changeLink(
-      { ...emptyLandingState(), pictures: { [landing.media[0]!.id]: true } },
+      applyPictures(emptyLandingState(), {
+        [landing.media[0]!.id]: { text: 'One', language: 'en' }
+      }),
       landing.links[0]!,
       'https://x.example/'
     );
@@ -749,6 +752,7 @@ describe('a project whose landing changed under it', () => {
     const picture = view.media.find(one => one.file === 'a.png')!;
     expect(view.state.links).toEqual({ [link.id]: 'https://x.example/' });
     expect(view.state.pictures).toEqual({ [picture.id]: true });
+    expect(view.state.drawn).toEqual({ [picture.id]: { text: 'One', language: 'en' } });
   });
 });
 
