@@ -1,8 +1,11 @@
 import { LANDING_SCALE_MAX, LANDING_SCALE_MIN, readLandingRoom, type LandingBox } from './size.js';
 import { landingHref } from './site.js';
 import {
+  LANDING_ALIGNS,
   LANDING_CASES,
   LANDING_ENTITY_KEYS,
+  LANDING_MAX_ADDED,
+  LANDING_MAX_FREE,
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_BLOCKS,
   LANDING_MAX_DRAWN_CHARS,
@@ -10,6 +13,7 @@ import {
   LANDING_MAX_LINKS,
   LANDING_MAX_MEDIA,
   LANDING_MAX_VALUE_CHARS,
+  LANDING_SIDES,
   LANDING_UNKNOWN_LANGUAGE,
   type LandingBlock,
   type LandingEntities,
@@ -21,8 +25,12 @@ import {
   type LandingMediaChange,
   type LandingPage,
   type LandingPictureWords,
+  type LandingFreeOn,
+  type LandingPlace,
+  type LandingSpot,
   type LandingEditState
 } from './types.js';
+import { isAddedId } from './place.js';
 import { isLandingId } from './view.js';
 
 /** The local app's answers and requests under `/api/landing-editor/`. */
@@ -53,6 +61,8 @@ export interface LandingProjectView {
   damaged?: string;
   /** Hidden fields of the forms: shown to a person, never changed. */
   hidden?: LandingHiddenField[];
+  /** Where a picture or a video can be put. An older agent does not say. */
+  spots?: LandingSpot[];
   /** Original boxes of the media by id; empty until the page has measured them. */
   boxes: Record<string, LandingBox[]>;
   /** Files a person brought in, by their name in `media/`. A state names them; Undo may too. */
@@ -212,8 +222,57 @@ function readMediaChange(value: unknown): LandingMediaChange | null {
     return null;
   return {
     ...(file === undefined ? {} : { file: file as string }),
-    ...(scale === undefined || scale === 100 ? {} : { scale: scale as number })
+    ...(scale === undefined || (scale === 100 && file === undefined)
+      ? {}
+      : { scale: scale as number })
   };
+}
+
+/** The landing's own media and the added ones; each may have a file, a size and a place. */
+const MAX_PLACES = LANDING_MAX_MEDIA + LANDING_MAX_ADDED;
+const MAX_AT = 1e8;
+
+/**
+ * One place, field by field. Anything it does not know is refused rather than dropped: a project of
+ * a newer Soty must not lose a part of its layout by being saved here.
+ */
+export function readLandingPlace(value: unknown): LandingPlace | null {
+  const source = dict(value, 5);
+  if (!source) return null;
+  const { to, align, free, phone, gone, ...unknown } = source;
+  if (Object.keys(unknown).length) return null;
+  const place: LandingPlace = {};
+  if (to !== undefined) {
+    const { at, side, ...more } = dict(to, 2) ?? {};
+    const known = LANDING_SIDES.find(one => one === side);
+    if (Object.keys(more).length || !known) return null;
+    if (!Number.isInteger(at) || (at as number) < 0 || (at as number) > MAX_AT) return null;
+    place.to = { at: at as number, side: known };
+  }
+  if (align !== undefined) {
+    const known = LANDING_ALIGNS.find(one => one === align);
+    if (!known) return null;
+    place.align = known;
+  }
+  for (const [on, given] of Object.entries({ free, phone })) {
+    if (given === undefined) continue;
+    const { x, y, ...more } = dict(given, 2) ?? {};
+    const within = (one: unknown): one is number =>
+      typeof one === 'number' && Number.isFinite(one) && Math.abs(one) <= LANDING_MAX_FREE;
+    if (Object.keys(more).length || !within(x) || !within(y)) return null;
+    place[on as LandingFreeOn] = { x, y };
+  }
+  if (gone !== undefined) {
+    if (gone !== true) return null;
+    place.gone = true;
+  }
+  return place;
+}
+
+function readAdded(value: unknown): { page: string } | null {
+  const { page, ...more } = dict(value, 1) ?? {};
+  if (Object.keys(more).length || typeof page !== 'string') return null;
+  return page && page.length <= 1_000 ? { page } : null;
 }
 
 export function readPictureWords(value: unknown): LandingPictureWords | null {
@@ -246,23 +305,32 @@ export function readLandingState(value: unknown): LandingEditState | null {
     readTemplates
   );
   const edits = mapValues(source.edits, LANDING_MAX_LANGUAGES + 1, languageKey, readTemplates);
-  const media = mapValues(source.media, LANDING_MAX_MEDIA, isLandingId, readMediaChange);
+  const media = mapValues(source.media, MAX_PLACES, isLandingId, readMediaChange);
   // A project saved before pictures were looked at has no such field.
   const pictures =
     source.pictures === undefined
       ? {}
-      : mapValues(source.pictures, LANDING_MAX_MEDIA, isLandingId, item =>
+      : mapValues(source.pictures, MAX_PLACES, isLandingId, item =>
           typeof item === 'boolean' ? item : null
         );
   const drawn =
     source.drawn === undefined
       ? {}
-      : mapValues(source.drawn, LANDING_MAX_MEDIA, isLandingId, readPictureWords);
+      : mapValues(source.drawn, MAX_PLACES, isLandingId, readPictureWords);
   // Nor has one saved before links could be changed.
   const links =
     source.links === undefined
       ? {}
       : mapValues(source.links, LANDING_MAX_LINKS, isLandingId, landingHref);
+  // Nor one saved before pictures could be moved and added.
+  const places =
+    source.places === undefined
+      ? {}
+      : mapValues(source.places, MAX_PLACES, isLandingId, readLandingPlace);
+  const added =
+    source.added === undefined
+      ? {}
+      : mapValues(source.added, LANDING_MAX_ADDED, isAddedId, readAdded);
   const given = dict(source.entities, LANDING_ENTITY_KEYS.length);
   const person = readEntity(given?.person);
   const product = readEntity(given?.product);
@@ -275,7 +343,7 @@ export function readLandingState(value: unknown): LandingEditState | null {
     readForms
   );
   if (!templates || !translations || !edits || !media || !links) return null;
-  if (!pictures || !drawn) return null;
+  if (!pictures || !drawn || !places || !added) return null;
   if (!person || !product || !price || !oldPrice || !short) return null;
   const entities: LandingEntities = { person: { ...person, short }, product, price, oldPrice };
   return {
@@ -288,12 +356,14 @@ export function readLandingState(value: unknown): LandingEditState | null {
     media,
     pictures,
     drawn,
-    links
+    links,
+    places,
+    added
   };
 }
 
 export function readLandingBoxes(value: unknown): Record<string, LandingBox[]> | null {
-  return mapValues(value, LANDING_MAX_MEDIA, isLandingId, item => {
+  return mapValues(value, MAX_PLACES, isLandingId, item => {
     if (!Array.isArray(item) || item.length > 20) return null;
     const boxes: LandingBox[] = [];
     for (const one of item) {

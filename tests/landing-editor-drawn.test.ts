@@ -7,6 +7,7 @@ import {
   landingPictureReasons,
   landingPicturesToReplace,
   landingReworked,
+  removeMedia,
   replaceEntity,
   type LandingBlock,
   type LandingEntityKey,
@@ -191,5 +192,7 @@ describe('pictures that fell behind the text', () => {
     expect(listed(changeMedia(state, 'm3', { file: 'new.png' }))).toEqual(['m1']);
     // Another size is still the same picture.
     expect(listed(changeMedia(state, 'm3', { scale: 50 }))).toEqual(['m1', 'm3']);
+    // Nobody has to replace what is no longer on the page.
+    expect(listed(removeMedia(state, 'm3'))).toEqual(['m1']);
   });
 });

@@ -1,11 +1,15 @@
 import {
   LANDING_BRIDGE_VERSION,
   LANDING_MAX_BLOCK_CHARS,
+  LANDING_MAX_NEAR,
   LANDING_MAX_RECTS,
+  LANDING_PHONE_TO,
   LANDING_SIZE_MARGINS,
-  LANDING_SIZE_RULES
+  LANDING_SIZE_RULES,
+  LANDING_WIDE_FROM
 } from '@video-compressor/shared';
-import { PLAYER, PLAYER_STYLE } from './css.js';
+import { LAZY_CLASS, PLAYER, PLAYER_STYLE, STANDS } from './css.js';
+import { LAYOUT_CSS } from './layout.js';
 import { LAZY_SOURCES } from './parse.js';
 
 /**
@@ -61,7 +65,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   const sizes = document.createElement('style');
   style.textContent = [
     '.soty-outline [data-soty-id]:not([data-soty-hidden]){outline:1px dashed rgb(120 120 130 / .55);outline-offset:3px}',
-    '.soty-outline [data-soty-media]{outline:1px dashed rgb(120 120 130 / .55);outline-offset:3px}',
+    '${LAYOUT_CSS}',
+    '.soty-outline [data-soty-media]:not([data-soty-empty]){outline:1px dashed rgb(120 120 130 / .55);outline-offset:3px}',
     '[data-soty-id]:hover{cursor:text}',
     '[data-soty-id][contenteditable]{outline:2px solid rgb(99 102 241)!important;outline-offset:3px}',
     'soty-hit{display:inline;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}',
@@ -69,6 +74,13 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     '.soty-hl-product soty-hit[data-h=product]{background:rgb(20 184 166 / .3)}',
     '.soty-hl-price soty-hit[data-h=price],.soty-hl-oldPrice soty-hit[data-h=oldPrice]{background:rgb(234 179 8 / .35)}',
     '.soty-hl-own soty-hit[data-h=own]{background:rgb(236 72 153 / .3)}',
+    '.soty-moves [data-soty-media]{cursor:grab}',
+    '.soty-carrying,.soty-carrying *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}',
+    '[data-soty-carried]{opacity:.4!important}',
+    'soty-line,soty-ghost{position:fixed;z-index:2147483647;top:0;left:0;margin:0;pointer-events:none}',
+    'soty-line{border-radius:2px;background:rgb(99 102 241);box-shadow:0 0 0 1px rgb(255 255 255 / .8);transition:opacity .15s}',
+    'soty-ghost{overflow:hidden;width:120px;height:80px;border-radius:8px;background:rgb(99 102 241 / .35) center/cover;box-shadow:0 4px 16px rgb(0 0 0 / .3);opacity:.9}',
+    '@media (prefers-reduced-motion:reduce){soty-line{transition:none}}',
     '::view-transition{pointer-events:none!important}',
     '::view-transition-old(root),::view-transition-new(root){animation-duration:.22s!important}',
     '@media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none!important}}'
@@ -151,7 +163,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
 
   const original = new WeakMap();
   const LAZY = [...${JSON.stringify(LAZY_SOURCES)}, 'data-srcset'];
-  const KEEP = ['src', 'srcset', 'poster', 'style', 'controls', 'loop', 'autoplay', 'muted', ...LAZY];
+  const KEEP = ['src', 'srcset', 'poster', 'style', 'controls', 'loop', 'autoplay', 'muted', 'data-soty-empty', ...LAZY];
   const remember = node => {
     if (!original.has(node)) original.set(node, KEEP.map(name => [name, node.getAttribute(name)]));
   };
@@ -190,51 +202,93 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     }
     const node = find('data-soty-media', id);
     if (!node) return;
-    if (node.localName === 'iframe' || node.hasAttribute('data-soty-stand')) {
-      swapEmbed(id, node, change);
+    if (!node.hasAttribute('data-soty-stand')) natives.set(id, node);
+    const native = natives.get(id);
+    if (!native) return;
+    const embed = native.localName === 'iframe';
+    if (change && (embed || isVideo(change) !== (native.localName === 'video'))) {
+      const next = embed && isVideo(change) ? playerFor(native, change) : standIn(native, change);
+      next.setAttribute('data-soty-stand', '');
+      trade(node === native ? outer(native) : node, next);
+      if (next.localName === 'video') wake(next);
       return;
     }
-    remember(node);
-    restore(node);
-    const sources = node.localName === 'img'
-      ? node.closest('picture')?.querySelectorAll('source') ?? []
-      : node.querySelectorAll('source');
+    if (node !== native) trade(node, outer(native));
+    if (embed) return;
+    remember(native);
+    restore(native);
+    const sources = native.localName === 'img'
+      ? native.closest('picture')?.querySelectorAll('source') ?? []
+      : native.querySelectorAll('source');
     for (const source of sources) {
       remember(source);
       restore(source);
       if (change) for (const name of ['src', 'srcset', ...LAZY]) source.removeAttribute(name);
     }
     if (change) {
-      for (const name of ['srcset', ...LAZY]) node.removeAttribute(name);
-      node.setAttribute('src', change.url);
-      if (node.localName === 'video') {
-        if (change.poster) node.setAttribute('poster', change.poster);
-        else node.removeAttribute('poster');
+      for (const name of ['srcset', 'data-soty-empty', ...LAZY]) native.removeAttribute(name);
+      native.setAttribute('src', change.url);
+      if (native.localName === 'video') {
+        if (change.poster) native.setAttribute('poster', change.poster);
+        else native.removeAttribute('poster');
       }
     }
-    if (node.localName === 'video') node.load();
+    if (native.localName === 'video') native.load();
   };
 
-  const players = new Map();
-  const swapEmbed = (id, node, change) => {
-    if (node.localName === 'iframe') players.set(id, node);
-    let next = players.get(id);
-    if (change) {
-      next = document.createElement('video');
-      next.controls = true;
-      next.playsInline = true;
-      next.src = change.url;
+  /** The landing's own elements by their id: one of another kind may stand where they were. */
+  const natives = new Map();
+  const isVideo = change =>
+    change.kind ? change.kind === 'video' : /\.(?:mp4|webm|mov|m4v)$/i.test(change.url);
+  const outer = node => (node.localName === 'img' && node.closest('picture')) || node;
+  /** A block keeps its own nodes: the next time it is drawn it has to have the new one. */
+  const trade = (node, next) => {
+    for (const { marks } of blocks.values())
+      for (const [n, one] of marks) if (one === node) marks.set(n, next);
+    node.replaceWith(next);
+  };
+  /** A video that was put somewhere else in the page stands still until it is told to go on. */
+  const wake = video => {
+    if (video.muted && video.autoplay) video.play().catch(() => {});
+  };
+  const named = (native, next) => {
+    for (const from of [outer(native), native])
+      for (const { name, value } of [...from.attributes])
+        if (/^data-soty-(?!empty|carried)/.test(name)) next.setAttribute(name, value);
+  };
+  const playerFor = (native, change) => {
+    const next = document.createElement('video');
+    next.controls = true;
+    next.playsInline = true;
+    next.src = change.url;
+    if (change.poster) next.poster = change.poster;
+    for (const name of ['id', 'width', 'height'])
+      if (native.hasAttribute(name)) next.setAttribute(name, native.getAttribute(name));
+    if (!native.hasAttribute('width')) next.setAttribute('width', '300');
+    next.className = (native.className + ' ${PLAYER}').trim();
+    next.style.cssText = (native.getAttribute('style') || '') + ';${PLAYER_STYLE}';
+    named(native, next);
+    return next;
+  };
+  const STANDS = { img: '${STANDS.image}', video: '${STANDS.video}', iframe: '${STANDS.embed}' };
+  /** A video in place of a picture, or a picture in place of anything that moves. */
+  const standIn = (native, change) => {
+    const video = isVideo(change);
+    const next = document.createElement(video ? 'video' : 'img');
+    for (const name of ['id', 'style'])
+      if (native.hasAttribute(name)) next.setAttribute(name, native.getAttribute(name));
+    const classes = [...native.classList].filter(one => !${LAZY_CLASS}.test(one));
+    if (!native.hasAttribute('data-soty-empty')) classes.push(STANDS[native.localName]);
+    if (classes.length) next.className = classes.join(' ');
+    named(native, next);
+    if (video) {
+      for (const name of ['autoplay', 'muted', 'loop', 'playsinline']) next.setAttribute(name, '');
+      // The word alone does not silence one made by a script, and with sound it may not start.
+      next.muted = true;
       if (change.poster) next.poster = change.poster;
-      const player = players.get(id);
-      for (const name of ['id', 'width', 'height'])
-        if (player.hasAttribute(name)) next.setAttribute(name, player.getAttribute(name));
-      if (!player.hasAttribute('width')) next.setAttribute('width', '300');
-      next.className = (player.className + ' ${PLAYER}').trim();
-      next.style.cssText = (player.getAttribute('style') || '') + ';${PLAYER_STYLE}';
-      next.setAttribute('data-soty-media', id);
-      next.setAttribute('data-soty-stand', '');
-    }
-    if (next && next !== node) node.replaceWith(next);
+    } else next.alt = '';
+    next.src = change.url;
+    return next;
   };
 
   /** As laid out: a picture that grows on its way into view is drawn smaller for a while. */
@@ -291,6 +345,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   const rects = () => {
     queued = false;
     tellLink();
+    tellScroll(false);
+    if (carry) aim();
     const list = [];
     for (const node of document.querySelectorAll('[data-soty-media],[data-soty-bg]')) {
       const one = drawn(node, node.getAttribute('data-soty-media') || node.getAttribute('data-soty-bg'));
@@ -634,6 +690,417 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     send({ type: 'measured', width: screenWidth(), boxes });
   };
 
+  let lastY = -1;
+  const tellScroll = asked => {
+    const y = Math.max(0, scrollY);
+    if (!asked && y === lastY) return;
+    lastY = y;
+    send({ type: 'scrolled', y, asked });
+  };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  /** A page opened anew over the old one: scrolled as that was, and shown once it looks the same. */
+  const settleAt = async y => {
+    const go = () => scrollTo({ top: y, behavior: 'instant' });
+    go();
+    if (document.readyState !== 'complete')
+      await Promise.race([new Promise(resolve => addEventListener('load', resolve, { once: true })), wait(1500)]);
+    go();
+    const seen = [...document.images].filter(one => drawn(one, '').visible);
+    await Promise.race([Promise.all(seen.map(one => one.decode().catch(() => {}))), wait(600)]);
+    go();
+    requestAnimationFrame(() => requestAnimationFrame(() => tellScroll(true)));
+  };
+
+  /** What may be carried and where to, as Soty said; \`placed\`: what stands by another already. */
+  const sidesAt = new Map();
+  let movable = new Set();
+  let placed = new Map();
+  let free = { free: [], phone: [] };
+  /** Over the page on a screen like this one. */
+  const isFree = id =>
+    (innerWidth >= ${LANDING_WIDE_FROM} ? free.free : innerWidth < ${LANDING_PHONE_TO} ? free.phone : []).includes(id);
+  const putOf = id => find('data-soty-put', id);
+  /** A picture with the link or the \`<picture>\` it is the only thing in. */
+  const unitOf = id => {
+    const put = putOf(id);
+    if (put) return put;
+    let unit = find('data-soty-media', id);
+    while (unit && !unit.hasAttribute('data-soty-at')) {
+      const up = unit.parentElement;
+      if (!up || !/^(?:a|picture)$/.test(up.localName) || up.textContent.trim()) break;
+      unit = up;
+    }
+    return unit;
+  };
+  /** Those that stand at this side of this piece already, in their order. */
+  const queueAt = (to, but) =>
+    [...placed].filter(([id, one]) => id !== but && one.at === to.at && one.side === to.side)
+      .map(([id]) => putOf(id)).filter(Boolean);
+  const nextTo = (node, step) => {
+    let one = node[step];
+    while (one && ((one.nodeType === 3 && !one.data.trim()) || one.nodeType === 8)) one = one[step];
+    return one;
+  };
+  /** Everything the unit can be put next to. */
+  const targets = unit => {
+    const list = [];
+    for (const node of document.querySelectorAll('[data-soty-at],[data-soty-put]')) {
+      if (unit && unit.contains(node)) continue;
+      if (isFree(node.getAttribute('data-soty-media'))) continue;
+      const put = node.getAttribute('data-soty-put');
+      const to = put && placed.get(put);
+      const at = put ? to?.at : Number(node.getAttribute('data-soty-at'));
+      let sides = put ? to && [to.side] : sidesAt.get(at);
+      if (!sides) continue;
+      if (unit && !put)
+        sides = sides.filter(side =>
+          !(side === 'before' && nextTo(node, 'previousSibling') === unit) &&
+          !(side === 'after' && nextTo(node, 'nextSibling') === unit));
+      const box = node.getBoundingClientRect();
+      if (sides.length && box.width > 1 && box.height > 1) list.push({ node, at, sides, box });
+    }
+    return list;
+  };
+  const isIn = (box, x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  const under = (unit, x, y) => {
+    if (isIn(unit.getBoundingClientRect(), x, y)) return null;
+    let found = null;
+    let least = [Infinity, Infinity];
+    for (const one of targets(unit)) {
+      const { box } = one;
+      const away = Math.max(box.top - y, y - box.bottom, 0) * 2 + Math.max(box.left - x, x - box.right, 0);
+      const area = box.width * box.height;
+      if (away > least[0] || (away === least[0] && area >= least[1])) continue;
+      found = one;
+      least = [away, area];
+    }
+    if (!found) return null;
+    const { at, sides, box } = found;
+    const edge = Math.min(box.width / 4, 160);
+    const across = x < box.left + edge ? 'left' : x > box.right - edge ? 'right' : null;
+    const along = y < box.top + box.height / 2 ? 'before' : 'after';
+    const side = [across, along].find(one => sides.includes(one)) || sides[0];
+    return { at, side };
+  };
+
+  const line = document.createElement('soty-line');
+  const ghost = document.createElement('soty-ghost');
+  let carry = null;
+  const drawLine = () => {
+    const { to, id } = carry;
+    const last = to && queueAt(to, id).pop();
+    const node = last || (to && find('data-soty-at', to.at));
+    line.style.opacity = node ? '1' : '0';
+    if (!node) return;
+    const box = node.getBoundingClientRect();
+    const late = last || to.side === 'after' || to.side === 'right';
+    const upright = to.side === 'left' || to.side === 'right';
+    const x = upright ? (late ? box.right : box.left) - 2 : box.left;
+    const y = upright ? box.top : (late ? box.bottom : box.top) - 2;
+    line.style.width = (upright ? 4 : box.width) + 'px';
+    line.style.height = (upright ? box.height : 4) + 'px';
+    line.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  };
+  const words = to => {
+    const node = to && (find('data-soty-at', to.at) || queueAt(to).pop());
+    return node ? (node.innerText ?? node.textContent).replace(/\s+/g, ' ').trim().slice(0, ${LANDING_MAX_NEAR}) : '';
+  };
+  const setSpot = (to, first) => {
+    const same = carry.to?.at === to?.at && carry.to?.side === to?.side;
+    carry.to = to;
+    drawLine();
+    if (first || !same) send({ type: 'spot', id: carry.id, to, near: words(to) });
+  };
+  /** Where a thing over the page may go: what lies past these edges is not seen. */
+  const roomFor = (node, w, h) => {
+    const room = { left: 0, top: 0, right: screenWidth(), bottom: document.documentElement.scrollHeight };
+    let holds = false;
+    for (let up = node.parentElement; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
+      const css = getComputedStyle(up);
+      holds ||= css.position !== 'static' || css.transform !== 'none';
+      if (!holds || (css.overflowX === 'visible' && css.overflowY === 'visible')) continue;
+      const box = pageBox(up);
+      room.left = Math.max(room.left, box.left);
+      room.top = Math.max(room.top, box.top);
+      room.right = Math.min(room.right, box.left + box.width);
+      room.bottom = Math.min(room.bottom, box.top + box.height);
+    }
+    const within = (value, from, to) => Math.max(from, Math.min(value, to));
+    return (x, y) => ({ x: within(x, room.left, room.right - w), y: within(y, room.top, room.bottom - h) });
+  };
+  const pageBox = node => {
+    const { left, top, width, height } = node.getBoundingClientRect();
+    return { left: left + scrollX, top: top + scrollY, width, height };
+  };
+  /** Put down over the page, and held there until Soty has written it into the sizes. */
+  let held = null;
+  const unhold = () => {
+    held?.style.removeProperty('translate');
+    held = null;
+  };
+  /** Its point in the flow and its place now, both on the page. */
+  const lift = node => {
+    unhold();
+    const box = pageBox(node);
+    node.style.setProperty('translate', 'none', 'important');
+    const base = pageBox(node);
+    node.style.removeProperty('translate');
+    return { node, box, base, within: roomFor(node, box.width, box.height) };
+  };
+  const floatTo = (x, y) => {
+    const { node, base, within } = carry.free;
+    const at = (carry.free.at = within(x, y));
+    node.style.setProperty('translate', at.x - base.left + 'px ' + (at.y - base.top) + 'px', 'important');
+  };
+  const tellFree = (id, { box, base, at }) =>
+    send({ type: 'free', id, x: ((at.x - base.left) / box.width) * 100, y: at.y - base.top });
+  /** Asked for by its button: how far from its point in the flow it has to be to stay as it is. */
+  const floatNow = (id, css) => {
+    const node = find('data-soty-media', id);
+    if (!node) return;
+    const before = sizes.textContent;
+    const was = pageBox(node);
+    sizes.textContent = css;
+    loosen(css);
+    const base = pageBox(node);
+    const at = roomFor(node, base.width, base.height)(was.left, was.top);
+    sizes.textContent = before;
+    loosen(before);
+    if (base.width > 0) tellFree(id, { box: base, base, at });
+  };
+  const aim = () => {
+    if (carry.free) {
+      if (carry.keys) return;
+      const { box, from } = carry.free;
+      return floatTo(box.left + carry.x + scrollX - from.x, box.top + carry.y + scrollY - from.y);
+    }
+    if (carry.keys) return drawLine();
+    ghost.style.transform = 'translate(' + (carry.x + 14) + 'px,' + (carry.y + 14) + 'px)';
+    setSpot(under(carry.unit, carry.x, carry.y));
+  };
+  const EDGE = 72;
+  const creep = () => {
+    if (!carry || carry.keys) return;
+    const { y } = carry;
+    const past = y < EDGE ? y - EDGE : y > innerHeight - EDGE ? y - innerHeight + EDGE : 0;
+    if (past) scrollBy({ top: Math.max(-24, Math.min(24, past / 4)), behavior: 'instant' });
+    carry.timer = requestAnimationFrame(creep);
+  };
+  const take = (id, keys, x = 0, y = 0) => {
+    const unit = movable.has(id) && unitOf(id);
+    if (!unit) return false;
+    flush();
+    stop(true);
+    getSelection()?.removeAllRanges();
+    if (isFree(id)) {
+      const node = find('data-soty-media', id);
+      carry = { id, unit, keys, x, y, to: null, free: { ...lift(node), from: { x: x + scrollX, y: y + scrollY } } };
+      document.documentElement.classList.add('soty-carrying');
+      if (!keys) creep();
+      send({ type: 'spot', id, to: null, near: '' });
+      return true;
+    }
+    carry = { id, unit, keys, x, y, to: null };
+    unit.setAttribute('data-soty-carried', '');
+    document.documentElement.classList.add('soty-carrying');
+    document.documentElement.append(line);
+    line.style.opacity = '0';
+    if (!keys) {
+      const node = find('data-soty-media', id);
+      const picture = node.currentSrc && node.localName === 'img' ? node.currentSrc : node.poster;
+      ghost.style.backgroundImage = picture ? 'url("' + picture.replace(/["\\\n]/g, '\\$&') + '")' : '';
+      document.documentElement.append(ghost);
+      creep();
+    }
+    setSpot(null, true);
+    return true;
+  };
+  const letGo = drop => {
+    if (!carry) return;
+    const { id, unit, to, timer, free: over } = carry;
+    carry = null;
+    cancelAnimationFrame(timer);
+    unit.removeAttribute('data-soty-carried');
+    document.documentElement.classList.remove('soty-carrying');
+    line.remove();
+    ghost.remove();
+    if (over?.at) {
+      held = over.node;
+      if (drop) {
+        tellFree(id, over);
+        // Not taken: it does not stand there.
+        setTimeout(() => { if (held === over.node && !carry) unhold(); }, 1500);
+      } else unhold();
+    }
+    if (drop && to) send({ type: 'move', id, to });
+    send({ type: 'spot', id: null, to: null, near: '' });
+  };
+
+  /** The places one after another down the page: what ends here comes before what begins next. */
+  const stopsFor = unit => {
+    const stops = [];
+    const open = [];
+    const close = one => {
+      const next = nextTo(one.node, 'nextSibling');
+      const told = next?.nodeType === 1 && sidesAt.get(Number(next.getAttribute('data-soty-at') ?? -1))?.includes('before');
+      if (one.sides.includes('after') && !told) stops.push({ ...one, side: 'after' });
+    };
+    for (const one of targets(unit)) {
+      while (open.length && !open[open.length - 1].node.contains(one.node)) close(open.pop());
+      if (one.sides.includes('before')) stops.push({ ...one, side: 'before' });
+      open.push(one);
+    }
+    while (open.length) close(open.pop());
+    return stops;
+  };
+  const NUDGE = 8;
+  const step = (id, key) => {
+    if (key === 'cancel') return letGo(false);
+    if (key === 'drop') return letGo(true);
+    if (!carry && !take(id, true)) return;
+    if (carry.free) {
+      const { box, at = { x: box.left, y: box.top }, node } = carry.free;
+      const [x, y] = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[key];
+      floatTo(at.x + x * NUDGE, at.y + y * NUDGE);
+      const seen = node.getBoundingClientRect();
+      if (seen.top < 0 || seen.bottom > innerHeight) scrollBy({ top: y * NUDGE, behavior: 'instant' });
+      return;
+    }
+    const { unit, to } = carry;
+    const stops = stopsFor(unit);
+    let at = to ? stops.findIndex(one => one.at === to.at && (one.side === to.side || /left|right/.test(to.side))) : -1;
+    // Not on its way yet: from where it stands.
+    const passed = stops.filter(({ node, side }) => {
+      const where = node.compareDocumentPosition(unit);
+      return where & 4 && !(side === 'after' && where & 16);
+    }).length;
+    let next = null;
+    if (key === 'up' || key === 'down') {
+      at = at < 0 ? (key === 'down' ? passed : passed - 1) : at + (key === 'down' ? 1 : -1);
+      next = stops[at] && { at: stops[at].at, side: stops[at].side };
+    } else {
+      const here = at < 0 ? [stops[passed], stops[passed - 1]].find(one => one && sidesAt.get(one.at)?.includes(key)) : stops[at];
+      const back = to && /left|right/.test(to.side) && to.side !== key;
+      if (here && back) next = { at: here.at, side: here.side };
+      else if (here && sidesAt.get(here.at)?.includes(key)) next = { at: here.at, side: key };
+    }
+    if (!next) return;
+    setSpot(next);
+    const box = line.getBoundingClientRect();
+    if (box.top < EDGE || box.bottom > innerHeight - EDGE)
+      scrollBy({ top: box.top + box.height / 2 - innerHeight / 2, behavior: calm() ? 'instant' : 'smooth' });
+  };
+
+  /** The place across the page that is nearest to the middle of what is seen. */
+  const middleOf = () => {
+    let found = null;
+    let least = Infinity;
+    for (const { node, at, sides, box } of targets(null)) {
+      if (node.hasAttribute('data-soty-put') || node.parentElement?.closest('[data-soty-id]')) continue;
+      for (const side of ['before', 'after']) {
+        if (!sides.includes(side)) continue;
+        const y = side === 'before' ? box.top : box.bottom;
+        const away = Math.abs(y - innerHeight / 2) + Math.max(0, 1 - box.width / innerWidth) * 200;
+        if (away >= least) continue;
+        least = away;
+        found = { at, side };
+      }
+    }
+    return found;
+  };
+
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Everything in sight travels to where the change puts it. */
+  const travel = work => {
+    const before = new Map();
+    if (!calm())
+      for (const node of document.querySelectorAll('[data-soty-at],[data-soty-put],[data-soty-media]')) {
+        const box = node.getBoundingClientRect();
+        if (box.width > 0 && box.bottom > -innerHeight && box.top < 2 * innerHeight) before.set(node, box);
+      }
+    work();
+    const gone = [];
+    for (const [node, was] of before) {
+      if (gone.length > 80) break;
+      if (!node.isConnected || gone.some(one => one.contains(node))) continue;
+      const box = node.getBoundingClientRect();
+      const [x, y] = [was.left - box.left, was.top - box.top];
+      if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
+      gone.push(node);
+      const { transform } = getComputedStyle(node);
+      const rest = transform === 'none' ? '' : ' ' + transform;
+      const run = node.animate(
+        [{ transform: 'translate(' + x + 'px,' + y + 'px)' + rest }, { transform: transform }],
+        { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' }
+      );
+      // These say nothing to the page when they end, and the buttons would stay where they were.
+      run.finished.then(queue, queue);
+    }
+  };
+  /** Its own marks stay in the words it is taken from: they are read and written by them. */
+  const leave = unit => {
+    const root = unit.closest('[data-soty-id]');
+    const marks = root && nodesOf(root.getAttribute('data-soty-id'))?.marks;
+    const hollow = node => {
+      const n = node.getAttribute('data-soty-m');
+      const inner = [...node.children].flatMap(hollow);
+      if (n === null) return inner;
+      const left = document.createElement('soty-gone');
+      left.setAttribute('data-soty-m', n);
+      if (node.hasAttribute('data-soty-atom')) {
+        left.setAttribute('data-soty-atom', '');
+        left.style.setProperty('display', 'none', 'important');
+      } else left.style.display = 'contents';
+      left.append(...inner);
+      marks?.set(n, left);
+      node.removeAttribute('data-soty-m');
+      node.removeAttribute('data-soty-atom');
+      return [left];
+    };
+    unit.replaceWith(...(unit.localName === 'media-put' ? [] : hollow(unit)));
+    for (const node of [unit, ...unit.querySelectorAll('[data-soty-at]')]) node.removeAttribute('data-soty-at');
+  };
+  const place = (id, to) => {
+    const unit = unitOf(id);
+    const last = queueAt(to, id).pop();
+    const by = find('data-soty-at', to.at);
+    placed.delete(id);
+    placed.set(id, to);
+    if (!unit || (!by && !last) || (by && unit.contains(by))) return;
+    const row = unit.parentElement;
+    leave(unit);
+    let put = unit;
+    if (unit.localName !== 'media-put') {
+      put = document.createElement('media-put');
+      put.className = 'media-put-' + id.replace(/^m/, '');
+      put.setAttribute('data-soty-put', id);
+      put.append(unit);
+    }
+    // Nothing is beside it any more.
+    if (row?.localName === 'media-row' && row.children.length === 1) row.replaceWith(...row.childNodes);
+    if (!by) last.after(put);
+    else {
+      const held = by.parentElement;
+      let seat = held?.localName === 'media-put' && !held.hasAttribute('data-soty-put') ? held : by;
+      let beam = seat.parentElement?.localName === 'media-row' ? seat.parentElement : null;
+      if (!beam && (to.side === 'left' || to.side === 'right')) {
+        beam = document.createElement('media-row');
+        seat.replaceWith(beam);
+        if (/^(?:a|picture|img|video|iframe)$/.test(seat.localName)) {
+          const own = document.createElement('media-put');
+          own.append(seat);
+          seat = own;
+        }
+        beam.append(seat);
+      }
+      if (to.side === 'left') seat.before(put);
+      else if (to.side === 'right') beam.append(put);
+      else if (to.side === 'before') (beam || seat).before(put);
+      else (last || beam || seat).after(put);
+    }
+    for (const video of put.querySelectorAll('video')) wake(video);
+  };
+
   const stop = keep => {
     const root = editing;
     if (!root) return;
@@ -653,6 +1120,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   addEventListener('click', event => {
     let at = target(event);
     if (!event.isTrusted || !at) return;
+    if (hushed) {
+      hushed = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     flush();
     // A held change redraws the words: the click then lands on what stands there now.
     if (!at.isConnected) at = document.elementFromPoint(event.clientX, event.clientY);
@@ -693,6 +1166,54 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     }
     send({ type: 'focus', blockId: id, mediaId: null });
   }, true);
+  /** A picture is carried by itself with a mouse; under a finger it scrolls the page as before. */
+  const FAR = 6;
+  let press = null;
+  /** The press ended a move, and is no click. */
+  let hushed = false;
+  addEventListener('pointerdown', event => {
+    press = null;
+    hushed = false;
+    if (!event.isTrusted || event.button !== 0 || event.pointerType === 'touch' || event.ctrlKey || event.metaKey) return;
+    const node = target(event)?.closest('[data-soty-media]');
+    const id = node?.getAttribute('data-soty-media');
+    if (!id || !movable.has(id)) return;
+    // A carousel would turn under the hand, and wait for ever for the end of its own swipe.
+    event.stopImmediatePropagation();
+    press = { id, x: event.clientX, y: event.clientY, pointer: event.pointerId };
+  }, true);
+  addEventListener('pointermove', event => {
+    if (!event.isTrusted || press?.pointer !== event.pointerId) return;
+    event.stopImmediatePropagation();
+    const { clientX: x, clientY: y } = event;
+    if (!carry) {
+      if (Math.hypot(x - press.x, y - press.y) < FAR) return;
+      // From where it was pressed: a quick hand is far from there already.
+      if (!take(press.id, false, press.x, press.y)) { press = null; return; }
+      hushed = true;
+      try { document.documentElement.setPointerCapture(event.pointerId); } catch {}
+    }
+    carry.x = x;
+    carry.y = y;
+    aim();
+  }, true);
+  for (const [name, drop] of [['pointerup', true], ['pointercancel', false]])
+    addEventListener(name, event => {
+      if (!event.isTrusted || press?.pointer !== event.pointerId) return;
+      event.stopImmediatePropagation();
+      press = null;
+      letGo(drop);
+    }, true);
+  for (const name of ['mousedown', 'mousemove', 'mouseup'])
+    addEventListener(name, event => {
+      if (!event.isTrusted || (!press && !(hushed && carry))) return;
+      // The words being typed keep the focus till it is known what the press is: taking it ends them.
+      if (name === 'mousedown' && editing) event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  addEventListener('selectstart', event => { if (press) event.preventDefault(); }, true);
+  // The browser's own carrying of a picture would look like a file brought from outside.
+  addEventListener('dragstart', event => { if (movable.size) event.preventDefault(); }, true);
   addEventListener('pointerover', event => point(linkAt(target(event))), true);
   // A finger lifted from a link has not gone away from it.
   addEventListener('pointerout', event => { if (!event.relatedTarget && event.pointerType !== 'touch') point(null); }, true);
@@ -701,6 +1222,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   addEventListener('submit', event => event.preventDefault(), true);
   addEventListener('focusout', event => { if (editing && event.target === editing) stop(true); }, true);
   addEventListener('keydown', event => {
+    if (carry && event.isTrusted) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.key === 'Escape') { press = null; letGo(false); }
+      return;
+    }
     if (!editing || !event.isTrusted) return;
     event.stopImmediatePropagation();
     if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); stop(true); }
@@ -772,17 +1299,23 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     flush();
     const render = () => quietly(() => {
       document.documentElement.lang = message.language;
-      sizes.textContent = message.css;
+      if (!message.places) sizes.textContent = message.css;
+      unhold();
       for (const [id, pieces] of Object.entries(message.blocks)) { shown.set(id, pieces); draw(id); }
       for (const [id, change] of Object.entries(message.media)) swap(id, change);
       loosen(message.css);
       queue();
     });
+    const lay = () => quietly(() => travel(() => {
+      sizes.textContent = message.css;
+      for (const [id, to] of Object.entries(message.places)) place(id, to);
+    }));
     if (message.type === 'render') {
       const other = language !== null && language !== message.language;
       language = message.language;
-      if (other) dissolve(render);
+      if (other || (message.turn && !held)) dissolve(render);
       else render();
+      if (message.places) lay();
     } else if (message.type === 'mode') {
       const mark = () => {
         const list = document.documentElement.classList;
@@ -795,6 +1328,23 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       const node = find('data-soty-id', message.id) || find('data-soty-media', message.id) || find('data-soty-bg', message.id);
       node?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     } else if (message.type === 'measure') measure();
+    else if (message.type === 'spots') {
+      sidesAt.clear();
+      for (const { at, sides } of message.spots) sidesAt.set(at, sides);
+      movable = new Set(message.media);
+      placed = new Map(Object.entries(message.placed));
+      free = message.free;
+      document.documentElement.classList.toggle('soty-moves', movable.size > 0);
+    } else if (message.type === 'drag') {
+      if (message.phase !== 'move') return letGo(message.phase === 'drop');
+      if (!carry && !take(message.id, false, message.x, message.y)) return;
+      carry.x = message.x;
+      carry.y = message.y;
+      aim();
+    } else if (message.type === 'step') step(message.id, message.key);
+    else if (message.type === 'free') quietly(() => floatNow(message.id, message.css));
+    else if (message.type === 'middle') send({ type: 'middle', to: middleOf() });
+    else if (message.type === 'scroll') settleAt(message.y);
   }, true);
 
   const start = () => {
@@ -804,6 +1354,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     addEventListener('resize', queue);
     // The load of a picture never reaches the window.
     document.addEventListener('load', queue, true);
+    document.addEventListener('loadedmetadata', queue, true);
     addEventListener('load', queue);
     // A page's own transition brings a picture to its new size long after the rule is there.
     for (const end of ['transitionend', 'transitioncancel', 'animationend']) document.addEventListener(end, queue, true);

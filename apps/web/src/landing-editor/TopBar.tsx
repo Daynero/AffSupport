@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Download,
+  ImagePlus,
   Languages,
   Monitor,
   MoreHorizontal,
@@ -48,6 +49,7 @@ export function TopBar({
   onDevice,
   outline,
   onOutline,
+  onAdd,
   canUndo,
   onUndo,
   onRedo,
@@ -64,6 +66,8 @@ export function TopBar({
   onDevice: (device: Device) => void;
   outline: boolean;
   onOutline: () => void;
+  /** A new empty place for a picture or a video. */
+  onAdd: () => void;
   /** There is a step to take back, or work to stop. */
   canUndo: boolean;
   onUndo: () => void;
@@ -123,6 +127,7 @@ export function TopBar({
           },
           'separator'
         ] satisfies MenuEntry[])),
+    { id: 'add', label: t('landingEditorAdd'), disabled: frozen, onSelect: onAdd },
     {
       id: 'outline',
       label: t('landingEditorOutline'),
@@ -294,6 +299,16 @@ export function TopBar({
       <span className="landing-editor-spacer" />
       {!narrow && (
         <>
+          <Button
+            size="sm"
+            variant="outline"
+            color="neutral"
+            leading={<ImagePlus {...ICON} />}
+            disabled={frozen}
+            onClick={onAdd}
+          >
+            {t('landingEditorAdd')}
+          </Button>
           <Button
             size="sm"
             variant={outline ? 'soft' : 'outline'}

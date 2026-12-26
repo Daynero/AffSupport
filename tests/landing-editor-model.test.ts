@@ -26,6 +26,7 @@ import {
   replaceOwn,
   resetMedia,
   sameTemplateShape,
+  LANDING_SIZE_LAYER,
   scaleCss,
   sizeReaches,
   scaledBox,
@@ -316,6 +317,24 @@ describe('size', () => {
     expect(css).not.toContain('margin-left');
     // The landing's own `!important` under an id loses too.
     expect(css).toMatch(/^\.a(:not\(#_\)){4}\{/u);
+  });
+
+  it('wins over important rules in layers and a width a script keeps writing', () => {
+    const css = scaleCss('.a', 50, [{ v: 1440, w: 400, h: 200, x: 700 }]);
+    const [plain, layered] = css.split(`@layer ${LANDING_SIZE_LAYER}{`);
+    expect(layered).toBe(`${plain}}`);
+    for (const side of ['min', 'max'])
+      expect(plain).toContain(`${side}-width:min(200px, 50vw)!important`);
+  });
+
+  it('takes a hundred of another file for the width of the original', () => {
+    const boxes = [{ v: 1440, w: 400, h: 200, x: 700 }];
+    expect(scaleCss('.a', 100, boxes)).toBe('');
+    expect(scaleCss('.a', 100, boxes, true)).toContain('width:min(400px, 100vw)!important');
+    const state = changeMedia(emptyLandingState(), 'm1', { file: 'a.webp', scale: 100 });
+    expect(state.media.m1).toEqual({ file: 'a.webp', scale: 100 });
+    expect(readLandingState(JSON.parse(JSON.stringify(state)))).toEqual(state);
+    expect(changeMedia(state, 'm1', { scale: undefined }).media.m1).toEqual({ file: 'a.webp' });
   });
 
   it('stops where the picture would be cut, and says so in per cent', () => {

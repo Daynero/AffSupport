@@ -3,9 +3,11 @@ import { open, readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { LANDING_SIZE_LAYER, type LandingEditState } from '@video-compressor/shared';
 import { LANDING_BRIDGE_SOURCE } from './bridge.js';
-import { cssEdits, inlineCssEdits, playerCss } from './css.js';
+import { ALL_STANDS, cssEdits, inlineCssEdits, playerCss, standCss, standRules } from './css.js';
 import { LandingFiles, type Landing } from './landing.js';
+import { arrange, layoutEdits } from './layout.js';
 import { applyEdits, attributeText, parsePage, type ParsedPage, type TextEdit } from './parse.js';
 import type { LandingBuild } from './build.js';
 import { cssToUtf8, decodeText } from './text.js';
@@ -51,6 +53,8 @@ export interface PreviewSources {
   landing: Landing;
   /** Files a person put in place of the landing's. */
   mediaDir: string;
+  /** The edits as last saved: the frame opens with everything already in its place. */
+  state?: () => LandingEditState;
   /** Pages of Soty that may show the preview. */
   frameAncestors: readonly string[];
   /** The saved edits, shown as the finished landing would be: for the card's picture only. */
@@ -106,40 +110,67 @@ export async function fileInside(root: string, relative: string): Promise<string
 const rootedIn = (prefix: string) => (address: string) =>
   /^\s*\/(?!\/)/u.test(address) ? `${prefix}p${address.trim()}` : null;
 
-/** The page for the frame: the bridge first, then the ids it works by. Never used for export. */
+/** An added field until it gets a file: a dashed box of the shape it is taken to have. */
+const EMPTY_FIELD =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">' +
+      '<rect x="2" y="2" width="476" height="356" rx="14" fill="rgb(120,120,130)" fill-opacity=".12"' +
+      ' stroke="rgb(120,120,130)" stroke-opacity=".7" stroke-width="3" stroke-dasharray="12 9"/>' +
+      '<path d="M240 150v60M210 180h60" stroke="rgb(120,120,130)" stroke-width="5"' +
+      ' stroke-linecap="round"/></svg>'
+  );
+
+/**
+ * The page for the frame: the bridge first, then the ids it works by. Never used for export. With
+ * a state the media stand as it says; what they show is told to the bridge by the page of Soty.
+ */
 export function annotatePage(
   parsed: ParsedPage,
   prefix: string,
-  backgrounds: Record<string, string>
+  backgrounds: Record<string, string>,
+  layout?: { state: LandingEditState; painted: ReadonlySet<string> }
 ): string {
-  const at = new Map<number, string>();
-  const insert = (offset: number, text: string) => at.set(offset, (at.get(offset) ?? '') + text);
-  const { html } = parsed;
+  const edits: TextEdit[] = [];
+  const insert = (offset: number, text: string, into = edits) =>
+    into.push({ start: offset, end: offset, text });
+  const { html, places } = parsed;
+  // A piece that stands elsewhere is not a part of its text there, nor a place to put things by.
+  const away = layout ? arrange(parsed, layout.state).away : new Set<string>();
+  const left = [...away].map(id => places.units.get(id)!);
+  const isAway = (start: number) => left.some(unit => start >= unit.start && start < unit.end);
   const afterName = (start: number) =>
     start + (/^<[^\s/>]+/u.exec(html.slice(start, start + 80))?.[0].length ?? 1);
   for (const media of parsed.media)
     insert(afterName(media.tag.start), ` data-soty-media="${media.id}"`);
   for (const link of parsed.links)
     insert(afterName(link.tag.start), ` data-soty-link="${link.id}"`);
+  for (const { at, tag } of places.spots.values())
+    if (!isAway(at)) insert(afterName(tag.start), ` data-soty-at="${at}"`);
+  const opens: TextEdit[] = [];
+  const closes: TextEdit[] = [];
   for (const block of parsed.blocks) {
     if (block.attribute) continue;
     if (block.host) insert(afterName(block.host.start), ` data-soty-id="${block.id}"`);
     else {
-      // After the end of a block that stops at the same place, before everything else there.
-      insert(block.span.start, `<soty-run data-soty-id="${block.id}" style="display:contents">`);
-      insert(block.span.end, '</soty-run>');
+      const run = `<soty-run data-soty-id="${block.id}" style="display:contents">`;
+      insert(block.span.start, run, opens);
+      insert(block.span.end, '</soty-run>', closes);
     }
     for (const [n, { open, close }] of block.places)
-      insert(afterName(open.start), ` data-soty-m="${n}"${close ? '' : ' data-soty-atom'}`);
+      if (!isAway(open.start))
+        insert(afterName(open.start), ` data-soty-m="${n}"${close ? '' : ' data-soty-atom'}`);
   }
   const data = JSON.stringify(backgrounds).replace(/</gu, '\\u003c');
-  at.set(
-    parsed.headStart,
-    `<script src="${prefix}bridge.js"></script>` +
-      `<script type="application/json" data-soty-backgrounds>${data}</script>` +
-      (at.get(parsed.headStart) ?? '')
-  );
-  const edits: TextEdit[] = [...at].map(([offset, text]) => ({ start: offset, end: offset, text }));
+  const head: TextEdit = {
+    start: parsed.headStart,
+    end: parsed.headStart,
+    text:
+      // The kinds are all here: the bridge puts a video for a picture without a new page.
+      `<style>@layer ${LANDING_SIZE_LAYER};</style><style>${standCss(ALL_STANDS)}</style>` +
+      `<script src="${prefix}bridge.js"></script>` +
+      `<script type="application/json" data-soty-backgrounds>${data}</script>`
+  };
   // Only the frame's copy needs this: in the export such an address stays as it was.
   const rooted = rootedIn(prefix);
   for (const { attribute, span, value, srcset } of parsed.rooted) {
@@ -152,13 +183,26 @@ export function annotatePage(
     edits.push(...inlineCssEdits(css, rooted, attributeText, true));
     if (css.attribute) continue;
     // A video put where a player was has to look the same here as in the export.
-    for (const { start, end, text } of playerCss(css.css))
+    for (const { start, end, text } of standInCss(css.css, rooted))
       edits.push({ start: start + css.span.start, end: end + css.span.start, text });
   }
   // Such a page would leave the frame by itself, and there would be nothing to edit.
   for (const span of parsed.refreshes)
     edits.push({ ...span, text: attributeText('http-equiv', 'x-refresh') });
-  return applyEdits(html, edits);
+  const { inner, puts } = layout
+    ? layoutEdits(parsed, edits, {
+        ...layout,
+        frame: true,
+        field: id => `<img data-soty-media="${id}" data-soty-empty src="${EMPTY_FIELD}" alt="">`
+      })
+    : { inner: edits, puts: [] };
+  // At one point: a text that ends there, what is put between, a text that begins.
+  return applyEdits(html, [head, ...inner, ...closes, ...puts, ...opens]);
+}
+
+/** What a page's CSS says of players, pictures and videos, said of what may stand for them. */
+function standInCss(css: string, rooted: (address: string) => string | null): TextEdit[] {
+  return [...playerCss(css), ...standRules(css, ALL_STANDS, cssEdits(css, rooted, true))];
 }
 
 function sameSecret(given: string, secret: string): boolean {
@@ -249,9 +293,12 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
     }
     let parts: string[];
     let still: boolean;
+    let asItCame: boolean;
     try {
       const { pathname, searchParams } = new URL(request.url ?? '/', origin);
       still = searchParams.has('soty-still');
+      // Sizes are measured on the landing as it came, wherever its pictures stand by now.
+      asItCame = searchParams.get('original') === '1';
       parts = pathname.slice(1).split('/').map(decodeURIComponent);
     } catch {
       return notFound();
@@ -295,7 +342,10 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
         backgrounds[LandingFiles.key(`${prefix}p/${file}`)] = id;
       response.setHeader('Content-Type', MIME['.html']!);
       if (still) response.setHeader('Content-Security-Policy', stillPolicy);
-      response.end(annotatePage(page, prefix, backgrounds));
+      const state = asItCame ? undefined : sources.state?.();
+      response.end(
+        annotatePage(page, prefix, backgrounds, state && { state, painted: landing.painted })
+      );
       return;
     }
     const file = await fileInside(landing.root, known);
@@ -308,7 +358,10 @@ export async function startPreview(sources: PreviewSources): Promise<PreviewServ
       response.end(
         css
           ? cssToUtf8(
-              applyEdits(text, [...cssEdits(text, rootedIn(prefix), true), ...playerCss(text)])
+              applyEdits(text, [
+                ...cssEdits(text, rootedIn(prefix), true),
+                ...standInCss(text, rootedIn(prefix))
+              ])
             )
           : text
       );

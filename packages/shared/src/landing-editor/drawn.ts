@@ -1,5 +1,6 @@
 import { sourceLanguage } from './edits.js';
 import { LANDING_AMOUNT, landingAmount } from './own.js';
+import { isGone } from './place.js';
 import {
   LANDING_UNKNOWN_LANGUAGE,
   type LandingEditState,
@@ -165,7 +166,7 @@ export function landingPictureReasons(
 ): LandingPictureReason[] {
   const drawn = state.drawn[mediaId];
   // The words were read from the landing's own picture, not from the one put in its place.
-  if (!drawn || state.media[mediaId]?.file) return [];
+  if (!drawn || state.media[mediaId]?.file || isGone(state, mediaId)) return [];
   const reasons: LandingPictureReason[] = [];
   for (const why of ['person', 'product'] as const) {
     const was = oldNames(state, why).map(({ name, proper }) => standing(drawn.text, name, proper));

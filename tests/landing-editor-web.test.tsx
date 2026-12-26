@@ -119,6 +119,8 @@ const picture = (id: string, extra: Partial<LandingMedia> = {}): LandingMedia =>
   ...extra
 });
 const media = [picture('m1'), picture('m2', { kind: 'embed', file: null })];
+/** Nothing of the page is moved. */
+const layout = { own: media, spots: [], media: [], placed: {}, free: { free: [], phone: [] } };
 
 const analysis = {
   language: 'uk',
@@ -593,7 +595,7 @@ describe('pictures', () => {
   const drawn = (say: (data: object) => void, w: number) =>
     say({ type: 'rects', rects: [{ id: 'm1', x: 0, y: 0, w, h: w / 2, visible: true, own: w }] });
 
-  it('changes the size as one step, and a double click gives the original back', async () => {
+  it('changes the size as one step, and only its button gives the original back', async () => {
     const { load, renders, say } = open();
     await load();
     expect(within(tools()).queryByRole('button', { name: word('landingEditorReset') })).toBeNull();
@@ -607,9 +609,14 @@ describe('pictures', () => {
     fireEvent.keyDown(slider(), { key: 'End' });
     drawn(say, 2400);
     expect(await within(tools()).findByText('300 %')).toBeTruthy();
+    // Two quick presses are two presses: they once threw the size away.
     fireEvent.doubleClick(slider());
+    expect(within(tools()).getByText('300 %')).toBeTruthy();
+    const reset = { name: word('landingEditorResetSize') };
+    fireEvent.click(within(tools()).getByRole('button', reset));
     drawn(say, 800);
     expect(await within(tools()).findByText('100 %')).toBeTruthy();
+    expect(within(tools()).queryByRole('button', reset)).toBeNull();
   });
 
   it('says the per cent that is seen, not the one that was asked for', async () => {
@@ -675,7 +682,7 @@ describe('pictures', () => {
     act(() => void window.dispatchEvent(drop));
     await waitFor(() =>
       expect(renders().at(-1)!.media).toEqual({
-        m1: { url: 'http://127.0.0.1:4999/secret/m/new.png', poster: null }
+        m1: { url: 'http://127.0.0.1:4999/secret/m/new.png', poster: null, kind: 'image' }
       })
     );
     expect(mocks.upload).toHaveBeenCalledWith('p1', 'm1', file);
@@ -729,7 +736,8 @@ describe('pictures', () => {
       files: {},
       language: 'uk',
       query: '',
-      previewUrl: 'http://127.0.0.1:4999/secret/'
+      previewUrl: 'http://127.0.0.1:4999/secret/',
+      layout
     };
     expect(new FrameDiff().next(content)!.css).toContain('height:auto!important');
     const own = { ...content, state: { ...state, media: { m1: { scale: 50 } } } };
@@ -825,7 +833,7 @@ describe('pictures', () => {
 
     const input = row()!.querySelector<HTMLInputElement>('input[type=file]')!;
     const put = (file: File) => fireEvent.change(input, { target: { files: [file] } });
-    put(new File(['x'], 'clip.mp4', { type: 'video/mp4' }));
+    put(new File(['x'], 'terms.pdf', { type: 'application/pdf' }));
     expect(mocks.upload).not.toHaveBeenCalled();
     put(new File(['x'], 'new.png', { type: 'image/png' }));
     await waitFor(() => expect(row()).toBeNull());
@@ -977,7 +985,8 @@ describe('pictures', () => {
       files: {},
       language: 'uk',
       query: '',
-      previewUrl: 'http://127.0.0.1:4999/secret/'
+      previewUrl: 'http://127.0.0.1:4999/secret/',
+      layout
     };
     const box = { v: 390, w: 300, h: 150, x: 195 };
     const css = new FrameDiff().next(content, { id: 'm1', scale: 50, box })!.css;
@@ -1030,6 +1039,15 @@ describe('a small picture and a narrow window', () => {
     ).toBeTruthy();
   });
 
+  it('has a sign on a small picture that brings its buttons', async () => {
+    const { load, say } = open();
+    await load();
+    say(small);
+    await waitFor(() => expect(picture()).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorTune') }));
+    expect(within(picture()!).getByRole('slider')).toBeTruthy();
+  });
+
   it('keeps the slider under the keys when its picture gets small', async () => {
     const { load, say } = open();
     await load();
@@ -1066,7 +1084,7 @@ describe('a small picture and a narrow window', () => {
       say({ type: 'focus', blockId: null, mediaId: 'm1' });
       fireEvent.keyDown(within(picture()!).getByRole('slider'), { key: 'PageDown' });
       expect(
-        within(picture()!).getByRole('button', { name: word('landingEditorReset') })
+        within(picture()!).getByRole('button', { name: word('landingEditorResetSize') })
       ).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: word('landingEditorMore') }));
       expect(
@@ -1554,7 +1572,8 @@ describe('paid steps', () => {
       files: {},
       language: 'de',
       query: '',
-      previewUrl: 'http://127.0.0.1:4999/secret/'
+      previewUrl: 'http://127.0.0.1:4999/secret/',
+      layout
     };
     expect(JSON.stringify(diff.next(content)!.blocks.b3)).toContain('Nur morgen');
     expect(diff.next(content)).toBeNull();

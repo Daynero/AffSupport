@@ -17,10 +17,13 @@ import { promisify } from 'node:util';
 import { crc32 } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addPlace,
   changeMedia,
   editBlock,
   emptyLandingState,
   LANDING_UNKNOWN_LANGUAGE,
+  movePlace,
+  removeMedia,
   type LandingEditState,
   type LandingExportRequest,
   type LandingExportView,
@@ -347,7 +350,9 @@ describeRequiring(binaries, 'replacing media', () => {
     expect(html).toContain('src="img/a-2.png"');
     expect(html).toContain('srcset="img/a-2.png');
     expect(html).toContain('class="media-scale-');
-    expect(html.match(/<style>/gu)).toHaveLength(1);
+    // The layer is named before anything of the landing's own.
+    expect(html.match(/<style>/gu)).toHaveLength(2);
+    expect(html.indexOf('@layer soty-size;')).toBeLessThan(html.indexOf('</head>'));
     expect(made.get('img/a-2.png')).toEqual(png);
     expect(made.get('css/a.css')!.toString()).toBe('.hero{background:url("../img/bg-2.jpg")}\n');
     // The second page still shows the old picture; nothing asks for the old background.
@@ -405,16 +410,57 @@ describeRequiring(binaries, 'replacing media', () => {
     expect(made.has('old.webm')).toBe(false);
   });
 
-  it('refuses a file of another kind and one that only begins like a picture', async () => {
+  it('refuses what is no picture or video, and a video where CSS draws', async () => {
     const { view, call } = await openUpload(LANDING);
-    const id = view.media[0]!.id;
+    const { id } = view.media[0]!;
+    const background = view.media.find(one => one.kind === 'background')!;
     const text = await put(call, view, id, Buffer.from('<html>not a picture</html>'));
     expect(text.reply.json()).toEqual({ error: 'LANDING_MEDIA_TYPE' });
-    const video = await put(call, view, id, await clip());
+    const video = await put(call, view, background.id, await clip());
     expect(video.reply.json()).toEqual({ error: 'LANDING_MEDIA_TYPE' });
     const empty = await put(call, view, id, Buffer.from('89504e470d0a1a0a', 'hex'));
     expect(empty.reply.json()).toEqual({ error: 'LANDING_MEDIA_FAILED' });
+    // As big as a video may be, and a picture all the same.
+    const huge = Buffer.alloc(33 * 1024 * 1024);
+    (await picture('red', 'red.png')).copy(huge);
+    expect((await put(call, view, id, huge)).reply.json()).toEqual({ error: 'LANDING_TOO_LARGE' });
     expect(await readdir(path.join(downloads(), 'Landing.soty-landing', 'media'))).toEqual([]);
+  });
+
+  it('takes a video for a picture and a file for a field nobody has saved yet', async () => {
+    const { view, call } = await openUpload(LANDING);
+    const { id } = view.media[0]!;
+    const mp4 = await clip();
+    const video = (await put(call, view, id, mp4)).file;
+    expect(video.kind).toBe('video');
+    const png = await picture('red', 'red.png');
+    const image = (await put(call, view, 'n1', png)).file;
+    expect(image.kind).toBe('image');
+    for (const name of ['n', 'n1x', 'n12345678', 'm99'])
+      expect((await put(call, view, name, png)).reply.statusCode).toBe(404);
+
+    const at = LANDING['index.html']!.toString().indexOf('<h1>');
+    const added = addPlace(emptyLandingState(), 'index.html', { at, side: 'after' });
+    let state = changeMedia(added.state, 'n1', { file: image.file });
+    state = changeMedia(state, id, { file: video.file });
+    await save(call, view, state);
+    for (const [one, { file }, bytes] of [
+      [id, video, mp4],
+      ['n1', image, png]
+    ] as const) {
+      const got = await call('GET', `projects/${view.id}/media/${one}/file?file=${file}`);
+      expect(got.statusCode).toBe(200);
+      expect(got.rawPayload).toEqual(bytes);
+    }
+    expect((await call('GET', `projects/${view.id}/media/n1/file`)).statusCode).toBe(404);
+
+    await finishExport(call, view.id, AS_IS);
+    const made = await readLandingZip(path.join(downloads(), 'Landing.zip'));
+    const html = made.get('index.html')!.toString();
+    expect(html).toMatch(/<\/h1><media-put class="media-put-n1"><img src="index-2\.png"/u);
+    expect(html).toMatch(/<video src="img\/a-2\.mp4" [^>]*autoplay muted loop playsinline>/u);
+    expect(made.get('index-2.png')).toEqual(png);
+    expect(made.get('img/a-2.mp4')).toEqual(mp4);
   });
 
   it('keeps the old picture for a page in windows-1251 that cannot be changed', async () => {
@@ -594,6 +640,185 @@ describeRequiring(binaries, 'compression', () => {
     );
     expect(files.has('img/a.png')).toBe(true);
     expect(files.get('img/a.png')!.includes('made by somebody')).toBe(false);
+  });
+});
+
+describe('a project with pictures moved', () => {
+  const HTML = '<div><img src="a.png"></div><p>One</p><img src="b.png"><p>Two</p>';
+  const open = async (files: LandingFixture = { 'index.html': HTML }) => {
+    const from = await writeLandingFolder(path.join(root, 'site'), files);
+    return opener().open({ name: 'site', kind: 'folder', path: from, beside: root });
+  };
+  const stored = async (folder: string) =>
+    JSON.parse(await readFile(path.join(folder, 'project.json'), 'utf8')) as {
+      version: number;
+      files: object;
+      lost?: { media: object; added?: object };
+    };
+  const place = (text: string) => ({ at: HTML.indexOf(text), side: 'after' as const });
+
+  it('is closed to an older Soty only while that one would lose something', async () => {
+    const project = await open();
+    expect((await stored(project.folder)).version).toBe(1);
+    let revision = 0;
+    const versionWith = async (state: LandingEditState) => {
+      revision = await project.save({ revision, state });
+      return (await stored(project.folder)).version;
+    };
+    const none = emptyLandingState();
+    expect(await versionWith(changeMedia(none, 'm1', { scale: 50 }))).toBe(1);
+    expect(await versionWith(movePlace(none, 'm1', place('<p>One')))).toBe(2);
+    expect(await versionWith(removeMedia(none, 'm1'))).toBe(2);
+    expect(await versionWith(addPlace(none, 'index.html', place('<p>One')).state)).toBe(2);
+    expect(await versionWith(none)).toBe(1);
+
+    // Nothing but a video in place of a picture: the older one would refuse the whole project.
+    const picture = { file: 'a.png', kind: 'image', poster: null, size: 1 } as const;
+    await project.addFile(picture);
+    await project.addFile({ file: 'b.mp4', kind: 'video', poster: null, size: 1 });
+    expect(await versionWith(changeMedia(none, 'm1', { file: 'a.png' }))).toBe(1);
+    expect(await versionWith(changeMedia(none, 'm1', { file: 'b.mp4' }))).toBe(2);
+    // And so it stays while the piece it belongs to is not found.
+    await opener().close(project.id);
+    await writeFile(path.join(project.folder, 'source', 'index.html'), '<p>One</p>');
+    const without = await opener().openRecent(project.id);
+    expect(without.view()).toMatchObject({ lost: true, state: { media: {} } });
+    expect((await stored(project.folder)).version).toBe(2);
+  });
+
+  it('refuses a place of a stranger and an added field on no page', async () => {
+    const project = await open();
+    const none = emptyLandingState();
+    const refused: LandingEditState[] = [
+      { ...none, places: { m9: { gone: true } } },
+      { ...none, places: { n1: { to: place('<p>One') } } },
+      { ...none, added: { n1: { page: 'other.html' } } }
+    ];
+    for (const state of refused)
+      await expect(project.save({ revision: 0, state })).rejects.toMatchObject({
+        code: 'LANDING_STATE_INVALID'
+      });
+  });
+
+  it('keeps the places while the page is read otherwise, and their order', async () => {
+    const project = await open({
+      'index.html': HTML,
+      'two.html': '<p>Three</p>',
+      'a.png': 'a',
+      'b.png': 'b',
+      'c.png': 'c'
+    });
+    const { id, folder } = project;
+    let state = movePlace(emptyLandingState(), 'm2', place('<p>Two'));
+    state = addPlace(state, 'index.html', place('<p>Two')).state;
+    state = addPlace(state, 'two.html', { at: 0, side: 'after' }).state;
+    state = movePlace(state, 'm1', place('<p>Two'));
+    await project.save({ revision: 0, state });
+    await opener().close(id);
+
+    const source = path.join(folder, 'source');
+    await writeFile(path.join(source, 'index.html'), HTML.replace('<img src="b.png">', ''));
+    await rename(path.join(source, 'two.html'), path.join(source, 'two.txt'));
+    const without = (await opener().openRecent(id)).view();
+    expect(without.lost).toBe(true);
+    expect(Object.keys(without.state.places)).toEqual(['n1', 'm1']);
+    expect(without.state.added).toEqual({ n1: { page: 'index.html' } });
+    const { lost, version } = await stored(folder);
+    expect(version).toBe(2);
+    expect(Object.values(lost!.media)).toEqual([{ place: { to: place('<p>Two') } }]);
+    expect(lost!.added).toEqual({
+      n2: { page: 'two.html', place: { to: { at: 0, side: 'after' } } }
+    });
+    await opener().close(id);
+
+    // A picture before the others: the same ones have other numbers now.
+    await writeFile(path.join(source, 'index.html'), `<img src="c.png">${HTML}`);
+    await rename(path.join(source, 'two.txt'), path.join(source, 'two.html'));
+    const again = (await opener().openRecent(id)).view();
+    expect(again.lost).toBeUndefined();
+    expect(Object.keys(again.state.places)).toEqual(['n1', 'm2', 'm3', 'n2']);
+    expect(again.state.added).toEqual(state.added);
+  });
+
+  it('is closed to an older Soty that would lose the width given to another file', async () => {
+    const project = await open();
+    const file = `${'a'.repeat(16)}.webp`;
+    await writeFile(path.join(project.mediaDir, file), 'a');
+    await project.addFile({ file, kind: 'image', poster: null, size: 1 });
+    const versionWith = async (revision: number, scale: number) => {
+      const state = { ...emptyLandingState(), media: { m1: { file, scale } } };
+      await project.save({ revision, state });
+      return (await stored(project.folder)).version;
+    };
+    expect(await versionWith(0, 100)).toBe(2);
+    expect(await versionWith(1, 50)).toBe(1);
+  });
+
+  it('opens with more added fields than it holds, and keeps the rest waiting', async () => {
+    const project = await open();
+    const { id, folder } = project;
+    let state = emptyLandingState();
+    for (let i = 0; i < 150; i += 1) state = addPlace(state, 'index.html', place('<p>Two')).state;
+    await project.save({ revision: 0, state });
+    await opener().close(id);
+    const written = await stored(folder);
+    const added = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [`n${i + 1}`, { page: 'index.html' }])
+    );
+    await writeFile(
+      path.join(folder, 'project.json'),
+      JSON.stringify({ ...written, version: 2, lost: { blocks: {}, media: {}, links: {}, added } })
+    );
+    // They come back when the page is read otherwise.
+    await writeFile(path.join(folder, 'source', 'index.html'), `${HTML}<p>Three</p>`);
+    const again = await opener().openRecent(id);
+    expect(Object.keys(again.view().state.added)).toHaveLength(200);
+    await again.save({ revision: again.view().revision, state: again.view().state });
+    expect(Object.keys((await stored(folder)).lost!.added!)).toHaveLength(50);
+  });
+
+  it('drops a waiting place that makes no sense, not the project', async () => {
+    const project = await open();
+    const { id, folder } = project;
+    await opener().close(id);
+    const written = await stored(folder);
+    const name = '0 ["index.html","image","gone.png"]';
+    await writeFile(
+      path.join(folder, 'project.json'),
+      JSON.stringify({
+        ...written,
+        lost: {
+          media: { [name]: { change: { scale: 50 }, place: { to: { at: -1, side: 'up' } } } },
+          added: { x: { page: 'index.html' }, n1: { page: 7 } }
+        }
+      })
+    );
+    const again = await opener().openRecent(id);
+    expect(again.view()).toMatchObject({ lost: true });
+    await again.save({ revision: 0, state: emptyLandingState() });
+    expect((await stored(folder)).lost).toMatchObject({
+      media: { [name]: { change: { scale: 50 } } }
+    });
+    expect((await stored(folder)).version).toBe(1);
+  });
+
+  it('opens its frame laid out as saved, and as it came when that is asked for', async () => {
+    const project = await open();
+    const { spots, previewUrl } = project.view();
+    expect(spots).toContainEqual({
+      page: 'index.html',
+      at: HTML.indexOf('<p>One'),
+      sides: ['before', 'after', 'left', 'right']
+    });
+    const page = async (query = '') => (await fetch(`${previewUrl}p/index.html${query}`)).text();
+    const before = await page();
+    expect(before).not.toContain('<media-put');
+    await project.save({
+      revision: 0,
+      state: movePlace(emptyLandingState(), 'm1', place('<p>One'))
+    });
+    expect(await page('?soty-channel=x')).toContain('</p><media-put class="media-put-1"');
+    expect(await page('?soty-channel=x&original=1')).toBe(before);
   });
 });
 

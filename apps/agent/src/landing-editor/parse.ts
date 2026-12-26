@@ -19,6 +19,27 @@ import {
   type LandingEditState,
   LANDING_MAX_TITLE_CHARS
 } from '@video-compressor/shared';
+import {
+  applyEdits,
+  ATOMS,
+  attribute,
+  CLOSED,
+  endTag,
+  isBlank,
+  isComment,
+  isElement,
+  isInline,
+  isText,
+  spanOf,
+  startTag,
+  type ChildNode,
+  type Element,
+  type Span,
+  type TextEdit
+} from './tree.js';
+import { layoutEdits, readPlaces, type LayoutSources, type PagePlaces } from './layout.js';
+
+export { applyEdits, type Span, type TextEdit } from './tree.js';
 
 /**
  * Reads a landing's HTML into blocks of text and media, and writes changes back into the same file.
@@ -26,21 +47,6 @@ import {
  * The file is never printed again from a tree: `parse5` only says where things stand, and a change
  * replaces that piece of the text. Whatever nobody touched stays as it was, byte for byte.
  */
-
-type Node = DefaultTreeAdapterTypes.Node;
-type ChildNode = DefaultTreeAdapterTypes.ChildNode;
-type Element = DefaultTreeAdapterTypes.Element;
-type TextNode = DefaultTreeAdapterTypes.TextNode;
-
-export interface Span {
-  start: number;
-  end: number;
-}
-
-/** A replacement of one piece of the file. */
-export interface TextEdit extends Span {
-  text: string;
-}
 
 interface MarkPlace {
   /** The start tag of a mark; the whole of an atom. */
@@ -81,6 +87,8 @@ export interface ParsedMedia extends LandingMedia {
   /** The element's start tag, and the whole element for a player that a file takes the place of. */
   tag: Span;
   element: Span;
+  /** The whole `<picture>` it is in. */
+  picture: Span | null;
   places: MediaPlace[];
   /** `class`, `id`, `style`, `width`, `height`: what a player hands on to the video after it. */
   looks: AttributePlace[];
@@ -130,6 +138,8 @@ export interface ParsedPage {
   hidden: LandingHiddenField[];
   /** `http-equiv` of every `<meta>` that sends the visitor on by itself. */
   refreshes: Span[];
+  /** Where its media may stand, and what goes with each. */
+  places: PagePlaces;
 }
 
 /** Numbers go on from page to page, so every id is one of a kind in the landing. */
@@ -147,17 +157,6 @@ export interface ParseCounters {
 /** Turns an address on the page into a file of the landing, or null. */
 export type ResolveAddress = (address: string, base: string | null) => string | null;
 
-const INLINE = new Set(
-  'a abbr b big cite del em font i ins label mark nobr q s small span strike strong sub sup time u'.split(
-    ' '
-  )
-);
-const ATOMS = new Set(['br', 'wbr', 'img', 'picture', 'svg', 'input']);
-const CLOSED = new Set(
-  'script style noscript template textarea iframe object embed video audio canvas svg math'.split(
-    ' '
-  )
-);
 const EMBED =
   /^\s*(?:https?:)?\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be|player\.vimeo\.com)\//iu;
 /** Where lazy pictures keep the address their script moves into `src` later. */
@@ -178,53 +177,12 @@ const MACROS = /\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\$?\{[A-Za-z_][\w.:-]*\}/gu;
 const SPACES = /[\t\n\f\r ]+/gu;
 const EDGES = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu;
 
-const isElement = (node: Node): node is Element => 'tagName' in node;
-const isText = (node: Node): node is TextNode => node.nodeName === '#text';
-const isComment = (node: Node) => node.nodeName === '#comment';
-
-function spanOf(node: ChildNode): Span | null {
-  const at = node.sourceCodeLocation;
-  if (!at) return null;
-  // parse5 drops the first line break of `<pre>`, and an `&lt;` right after it loses its place.
-  const parent = node.parentNode;
-  if (isText(node) && parent?.nodeName === 'pre' && parent.childNodes[0] === node) {
-    const tag = startTag(parent as Element);
-    if (tag && tag.end < at.startOffset && at.startOffset - tag.end < 40)
-      return { start: tag.end, end: at.endOffset };
-  }
-  return { start: at.startOffset, end: at.endOffset };
-}
-
-function startTag(element: Element): Span | null {
-  const at = element.sourceCodeLocation;
-  if (!at) return null;
-  // Without an end tag parse5 gives the element's own place as the start tag's for void ones.
-  const tag = at.startTag ?? (element.childNodes.length ? null : at);
-  return tag ? { start: tag.startOffset, end: tag.endOffset } : null;
-}
-
-function endTag(element: Element): Span | null {
-  const at = element.sourceCodeLocation?.endTag;
-  return at ? { start: at.startOffset, end: at.endOffset } : null;
-}
-
-function attribute(element: Element, name: string): string | null {
-  return element.attrs.find(one => one.name === name)?.value ?? null;
-}
-
 function attributePlace(element: Element, name: string): AttributePlace | null {
   const value = attribute(element, name);
   const at = element.sourceCodeLocation?.attrs?.[name];
   return value !== null && at
     ? { attribute: name, value, span: { start: at.startOffset, end: at.endOffset } }
     : null;
-}
-
-/** Marks and words all the way down: nothing in it starts a paragraph or a box of its own. */
-function isInline(node: ChildNode): boolean {
-  if (!isElement(node)) return true;
-  if (ATOMS.has(node.tagName)) return true;
-  return INLINE.has(node.tagName) && node.childNodes.every(isInline);
 }
 
 function hasWords(node: ChildNode): boolean {
@@ -237,9 +195,6 @@ function inPre(node: ChildNode): boolean {
     if (up.nodeName === 'pre') return true;
   return false;
 }
-
-/** Spaces HTML drops at an edge; `&nbsp;` is not one of them. */
-const isBlank = (node: ChildNode) => isText(node) && !/[^\t\n\f\r ]/u.test(node.value);
 
 /**
  * Markup where only words should be. A stray end tag is no loss, since nothing was open for it,
@@ -499,7 +454,8 @@ export function parsePage(
     element: Element,
     kind: LandingMedia['kind'],
     main: string | null,
-    places: MediaPlace[]
+    places: MediaPlace[],
+    picture: Element | null = null
   ) => {
     const tag = startTag(element);
     const whole = spanOf(element);
@@ -518,6 +474,7 @@ export function parsePage(
       tagName: element.tagName,
       tag,
       element: whole,
+      picture: picture && spanOf(picture),
       places,
       looks: LOOKS.flatMap(name => attributePlace(element, name) ?? [])
     });
@@ -549,7 +506,7 @@ export function parsePage(
         .find(one => one.kind === 'srcset')
         ?.value.trim()
         .split(/[\s,]+/u)[0];
-      if (places.length) addMedia(element, 'image', main(own) ?? first ?? null, places);
+      if (places.length) addMedia(element, 'image', main(own) ?? first ?? null, places, picture);
     } else if (element.tagName === 'video') {
       const own = files(element);
       const sources = sourcesOf(element);
@@ -744,6 +701,7 @@ export function parsePage(
     counters.blocks += 1;
     blocks.push({ id: `b${counters.blocks}`, page, ...draft });
   }
+  const texts = blocks.filter(block => !block.attribute).map(block => block.span);
   return {
     page,
     html,
@@ -764,32 +722,14 @@ export function parsePage(
     headStart,
     headEnd,
     lang,
-    charset
+    charset,
+    places: readPlaces(html, document, media, texts, copied)
   };
 }
 
 /** After the doctype, for a page that never wrote its `<html>`. */
 function documentStart(html: string): number {
   return /^\uFEFF?(?:\s|<!--[\s\S]*?-->|<!doctype[^>]*>)*/iu.exec(html)?.[0].length ?? 0;
-}
-
-/**
- * Applies replacements in the order they stand. One that falls inside a piece already replaced goes
- * with that piece; one that adds text at its edge stays.
- */
-export function applyEdits(text: string, edits: readonly TextEdit[], within?: Span): string {
-  const { start, end } = within ?? { start: 0, end: text.length };
-  let result = '';
-  let at = start;
-  const ordered = edits
-    .filter(edit => edit.start >= start && edit.end <= end)
-    .sort((a, b) => a.start - b.start || a.end - b.end);
-  for (const edit of ordered) {
-    if (edit.start < at) continue;
-    result += text.slice(at, edit.start) + edit.text;
-    at = edit.end;
-  }
-  return result + text.slice(at, end);
 }
 
 export function attributeText(name: string, value: string): string {
@@ -799,12 +739,14 @@ export function attributeText(name: string, value: string): string {
 /**
  * The page with a person's texts in this language. `inner` are the changes inside tags (pictures,
  * styles, classes): those standing inside a rewritten block go into the block's own markup.
+ * `layout` moves the media, with whatever changes in their tags.
  */
 export function writePage(
   parsed: ParsedPage,
   state: LandingEditState,
   language: string,
-  inner: readonly TextEdit[]
+  inner: readonly TextEdit[],
+  layout?: LayoutSources
 ): string {
   const { html } = parsed;
   const attributes: TextEdit[] = [];
@@ -816,14 +758,16 @@ export function writePage(
       const value = templateText(blockNodes(state, block, language), state.entities, words);
       attributes.push({ ...block.span, text: attributeText(block.attribute, value) });
     }
-  const small = [...inner, ...attributes];
+  const { inner: small, puts } = layout
+    ? layoutEdits(parsed, [...inner, ...attributes], layout)
+    : { inner: [...inner, ...attributes], puts: [] };
   for (const block of changed) {
     if (block.attribute) continue;
     const markup = new Map<number, { open: string; close: string }>();
     for (const [n, { open, close }] of block.places)
       markup.set(n, {
         open: applyEdits(html, small, open),
-        close: close ? html.slice(close.start, close.end) : ''
+        close: close ? applyEdits(html, small, close) : ''
       });
     const words = blockLanguage(state, block, language);
     const text = templateHtml(blockNodes(state, block, language), state.entities, words, markup);
@@ -835,5 +779,5 @@ export function writePage(
       ? edit.start > text.start && edit.end < text.end
       : edit.start >= text.start && edit.end <= text.end;
   const outside = small.filter(edit => !texts.some(text => within(edit, text)));
-  return applyEdits(html, [...texts, ...outside]);
+  return applyEdits(html, [...texts, ...outside, ...puts]);
 }

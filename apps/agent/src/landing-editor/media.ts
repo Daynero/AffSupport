@@ -181,8 +181,10 @@ export async function takeMedia(
   const draft = path.join(mediaDir, `.${id}`);
   try {
     const type = sniffMedia(await readHead(upload));
-    const kind = mediaKindOf(media);
-    if (!type || type.kind !== kind || media.sprite) throw new LandingFailure('LANDING_MEDIA_TYPE');
+    // CSS draws no video, and a sheet of small pictures has no other of its kind.
+    if (!type || media.sprite || (media.kind === 'background' && type.kind !== 'image'))
+      throw new LandingFailure('LANDING_MEDIA_TYPE');
+    const { kind } = type;
     const { size } = await stat(upload);
     if (size > (kind === 'image' ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES))
       throw new LandingFailure('LANDING_TOO_LARGE');

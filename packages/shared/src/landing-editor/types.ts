@@ -5,12 +5,19 @@
  * (translates). Pure data: no DOM and no files here, so all three agree on one meaning.
  */
 
-/** Written into every project file; a file with another number is not opened as this version. */
-export const LANDING_PROJECT_VERSION = 1;
+/**
+ * The newest project file this version reads. One is written as 1 for as long as an older Soty could
+ * read it, and as 2 once it holds a place, an added field or a file of another kind.
+ */
+export const LANDING_PROJECT_VERSION = 2;
 export const LANDING_EDITOR_CAPABILITY = 'landing-editor-v1';
+/** Pictures and videos can be moved, aligned, removed, added, and changed into one another. */
+export const LANDING_LAYOUT_CAPABILITY = 'landing-layout-v1';
 
 export const LANDING_MAX_BLOCKS = 5_000;
 export const LANDING_MAX_MEDIA = 2_000;
+/** Fields a person added; they are counted apart from what the landing came with. */
+export const LANDING_MAX_ADDED = 200;
 export const LANDING_MAX_LINKS = 5_000;
 export const LANDING_MAX_BLOCK_CHARS = 5_000;
 export const LANDING_MAX_LANGUAGES = 20;
@@ -66,6 +73,10 @@ export interface LandingMedia {
   sprite: boolean;
   /** Every page it is seen on, when a stylesheet shares it among several. */
   pages?: string[];
+  /** It stands among the words of a text: a line of its own there would break the sentence. */
+  inline?: true;
+  /** Its tag is never closed: nobody knows where it ends, so it can be neither moved nor removed. */
+  fixed?: true;
 }
 
 export interface LandingPage {
@@ -115,6 +126,44 @@ export interface LandingMediaChange {
   scale?: number;
 }
 
+export const LANDING_SIDES = ['before', 'after', 'left', 'right'] as const;
+export type LandingSide = (typeof LANDING_SIDES)[number];
+export const LANDING_ALIGNS = ['left', 'center', 'right', 'full'] as const;
+export type LandingAlign = (typeof LANDING_ALIGNS)[number];
+
+/** How far from its place, per cent or pixels. */
+export const LANDING_MAX_FREE = 1e5;
+/** Which of the two a screen goes by. */
+export type LandingFreeOn = 'free' | 'phone';
+/** `x` in per cent of the original width of the picture, `y` in pixels. */
+export interface LandingFree {
+  x: number;
+  y: number;
+}
+
+/**
+ * Where a picture or a video stands now. `to` names the piece of the page it is put next to by the
+ * place of that piece's tag in the landing's own HTML. The HTML never changes, so the piece counts
+ * from its first place even when it was moved itself: nothing can go round in a circle.
+ */
+export interface LandingPlace {
+  to?: { at: number; side: LandingSide };
+  align?: LandingAlign;
+  /** Over the page on a computer, this far from its place; on other screens it stays in the flow. */
+  free?: LandingFree;
+  /** The same on a phone. */
+  phone?: LandingFree;
+  /** Taken off the page; its file and size are kept for when it comes back. */
+  gone?: true;
+}
+
+/** A piece of the page something can be put next to; `at` is where its tag begins. */
+export interface LandingSpot {
+  page: string;
+  at: number;
+  sides: LandingSide[];
+}
+
 /** The words drawn on a picture, as a model read them. */
 export interface LandingPictureWords {
   text: string;
@@ -157,6 +206,10 @@ export interface LandingEditState {
   drawn: Record<string, LandingPictureWords>;
   /** New addresses, by link. */
   links: Record<string, string>;
+  /** By media. Of several next to one piece on one side, they stand in the order of these keys. */
+  places: Record<string, LandingPlace>;
+  /** Fields the landing did not have: `n1`, `n2`… Until one gets a file it is not in the export. */
+  added: Record<string, { page: string }>;
 }
 
 /** The language key edits are kept under while the landing's own language is unknown. */
@@ -182,6 +235,8 @@ export function emptyLandingState(): LandingEditState {
     media: {},
     pictures: {},
     drawn: {},
-    links: {}
+    links: {},
+    places: {},
+    added: {}
   };
 }

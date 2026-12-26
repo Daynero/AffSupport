@@ -1,8 +1,13 @@
 import path from 'node:path';
 import {
   LANDING_UNKNOWN_LANGUAGE,
+  isGone,
+  isLaid,
+  isPlaced,
   landingHref,
+  placeCss,
   renameFound,
+  LANDING_SIZE_LAYER,
   scaleCss,
   sourceLanguage,
   type LandingBox,
@@ -10,8 +15,20 @@ import {
   type LandingEntities,
   type LandingMediaFile
 } from '@video-compressor/shared';
-import { cssEdits, inlineCssEdits, PLAYER, PLAYER_STYLE, playerCss } from './css.js';
+import {
+  ALL_STANDS,
+  cssEdits,
+  inlineCssEdits,
+  LAZY_CLASS,
+  PLAYER,
+  PLAYER_STYLE,
+  playerCss,
+  standCss,
+  standRules,
+  STANDS
+} from './css.js';
 import { baseFile, LandingFiles, type Landing } from './landing.js';
+import { mediaClass, type LayoutSources } from './layout.js';
 import {
   applyEdits,
   attributeText,
@@ -169,9 +186,17 @@ export function buildLanding(
   const texts = new Map<string, string>();
   const foreign = language !== sourceLanguage(state) && language !== LANDING_UNKNOWN_LANGUAGE;
   const fileFor = (id: string) => {
-    const file = state.media[id]?.file;
+    const file = isGone(state, id) ? undefined : state.media[id]?.file;
     return file ? files[file] : undefined;
   };
+  /** The new file is of another kind, so another element has to show it. */
+  const standFor = ({ id, kind }: ParsedMedia) => {
+    const change = fileFor(id);
+    const now = change && (kind === 'image' ? 'image' : 'video') !== change.kind;
+    return now && kind !== 'background' ? kind : null;
+  };
+  const addedOn = (page: ParsedPage) =>
+    Object.keys(state.added).filter(id => state.added[id]!.page === page.page);
 
   const backgrounds = new Map<string, string>();
   for (const [id, { file }] of landing.backgrounds) {
@@ -199,7 +224,7 @@ export function buildLanding(
         page.foreign &&
         (compress ||
           backgrounds.size > 0 ||
-          page.media.some(({ id }) => fileFor(id)) ||
+          [...page.media.map(({ id }) => id), ...addedOn(page)].some(fileFor) ||
           page.links.some(({ id }) => {
             const href = state.links[id];
             return href !== undefined && !SCHEME.test(href) && !/^[#{]/u.test(href);
@@ -218,8 +243,29 @@ export function buildLanding(
         media.file ?? path.posix.basename(page.page)
       );
     const scale = state.media[media.id]?.scale;
-    const sized = scale && scaleCss('x', scale, boxes[media.id] ?? []) ? sizeClass(media.id) : null;
+    const sized =
+      isLaid(state, media.id) ||
+      (scale && scaleCss('x', scale, boxes[media.id] ?? [], Boolean(change)))
+        ? sizeClass(media.id)
+        : null;
 
+    const stand = standFor(media);
+    if (change && stand) {
+      if (media.file) replaced.add(media.file);
+      const looks = new Map(media.looks.map(({ attribute, value }) => [attribute, value]));
+      const own = (looks.get('class') ?? '').split(/\s+/u).filter(one => !LAZY_CLASS.test(one));
+      const style = looks.get('style');
+      return [
+        {
+          ...(media.picture ?? media.element),
+          text: standing(change, file => addressOf(put(file), here, ''), {
+            class: [...own, STANDS[stand], sized].filter(Boolean).join(' '),
+            id: looks.get('id'),
+            style: sized && style ? looseStyle(style) : style
+          })
+        }
+      ];
+    }
     if (change && media.kind === 'embed') {
       const looks = new Map(media.looks.map(({ attribute, value }) => [attribute, value]));
       looks.set('class', [looks.get('class'), PLAYER, sized].filter(Boolean).join(' '));
@@ -281,9 +327,12 @@ export function buildLanding(
     return edits;
   };
 
-  const players = [...landing.pages.values()].some(page =>
-    page.media.some(media => media.kind === 'embed' && fileFor(media.id))
+  const allMedia = [...landing.pages.values()].flatMap(page => page.media);
+  const players = allMedia.some(
+    media => media.kind === 'embed' && fileFor(media.id)?.kind === 'video'
   );
+  const stands = ALL_STANDS.filter(stand => allMedia.some(media => standFor(media) === stand));
+  for (const { id, file } of allMedia) if (file && isGone(state, id)) replaced.add(file);
   const written = new Map<ParsedPage, TextEdit[]>();
   for (const page of landing.pages.values()) {
     const here = page.base === null ? page.page : (baseFile(page.page, page.base) ?? page.page);
@@ -311,21 +360,49 @@ export function buildLanding(
           ...inlineCssEdits({ ...css, css: looseStyle(css.css) }, replace, attributeText, free)
         );
       else edits.push(...inlineCssEdits(css, replace, attributeText, free));
-      if (players && !css.attribute)
-        for (const { start, end, text } of playerCss(css.css))
-          edits.push({ start: start + css.span.start, end: end + css.span.start, text });
+      if (css.attribute) continue;
+      const own = [
+        ...(players ? playerCss(css.css) : []),
+        ...standRules(css.css, stands, cssEdits(css.css, replace, free))
+      ];
+      for (const { start, end, text } of own)
+        edits.push({ start: start + css.span.start, end: end + css.span.start, text });
     }
-    const sizes = page.media
-      .map(({ id }) =>
-        scaleCss(
-          `.${sizeClass(id)}`,
-          state.media[id]?.scale ?? 100,
-          boxes[id] ?? [],
-          // As in the preview: another file is as high as its own proportions make it.
-          Boolean(fileFor(id))
+    const sizes =
+      page.media
+        .filter(({ id }) => !isPlaced(state, id) && !isGone(state, id))
+        .map(({ id }) =>
+          scaleCss(
+            `.${sizeClass(id)}`,
+            state.media[id]?.scale ?? 100,
+            boxes[id] ?? [],
+            // As in the preview: another file is as high as its own proportions make it.
+            state.media[id]?.scale !== undefined && Boolean(fileFor(id))
+          )
         )
-      )
-      .join('');
+        .join('') +
+      placeCss(
+        {
+          ...state,
+          added: Object.fromEntries(
+            addedOn(page)
+              .filter(fileFor)
+              .map(id => [id, state.added[id]!])
+          )
+        },
+        page.media,
+        boxes,
+        id => `.${sizeClass(id)}`
+      );
+    const strange = standCss(
+      stands.filter(stand => page.media.some(media => standFor(media) === stand))
+    );
+    if (sizes || strange)
+      edits.push({
+        start: page.headStart,
+        end: page.headStart,
+        text: `<style>@layer ${LANDING_SIZE_LAYER};${strange}</style>`
+      });
     if (sizes)
       edits.push({ start: page.headEnd, end: page.headEnd, text: `<style>${sizes}</style>` });
     if (foreign && page.lang && page.lang.value !== language) {
@@ -334,15 +411,28 @@ export function buildLanding(
     }
     written.set(page, edits);
   }
+  const layoutOf = (page: ParsedPage): LayoutSources => ({
+    state,
+    painted: landing.painted,
+    field: id => {
+      const change = fileFor(id);
+      if (!change) return null;
+      const here = page.base === null ? page.page : (baseFile(page.page, page.base) ?? page.page);
+      const beside = path.posix.basename(page.page);
+      const address = (file: string) =>
+        addressOf(places.put(file, path.posix.dirname(here), beside), here, '');
+      return standing(change, address, { class: sizeClass(id) });
+    }
+  });
   const pageText = (page: ParsedPage, more: TextEdit[] = []) =>
-    writePage(page, state, language, [...more, ...written.get(page)!]);
+    writePage(page, state, language, [...more, ...written.get(page)!], layoutOf(page));
   const changed = new Set(
     [...landing.pages.values()].filter(page => pageText(page) !== page.html).map(one => one.page)
   );
 
   for (const { file, css, utf8 } of landing.stylesheets.values()) {
     const edits = cssEdits(css, inCss(file, null));
-    if (players) edits.push(...playerCss(css));
+    edits.push(...standRules(css, stands, edits), ...(players ? playerCss(css) : []));
     if (edits.length)
       texts.set(file, utf8 ? applyEdits(css, edits) : cssToUtf8(applyEdits(css, edits)));
   }
@@ -377,7 +467,22 @@ export function buildLanding(
 
 /** An important word of the element's own would win over the size, wherever that is written. */
 const looseStyle = (style: string) => style.replace(/!\s*important/giu, '');
-const sizeClass = (mediaId: string) => `media-scale-${mediaId.replace(/\D/gu, '')}`;
+const sizeClass = (mediaId: string) => mediaClass('media-scale', mediaId);
+
+/** The element of a file where the landing had none of that kind. A video there is a living picture. */
+function standing(
+  { file, kind, poster }: LandingMediaFile,
+  address: (file: string) => string,
+  looks: Record<string, string | undefined>
+): string {
+  const own = Object.entries(looks)
+    .flatMap(([name, value]) => (value ? [` ${attributeText(name, value)}`] : []))
+    .join('');
+  const src = attributeText('src', address(file));
+  if (kind === 'image') return `<img ${src}${own} alt="">`;
+  const still = poster ? ` ${attributeText('poster', address(poster))}` : '';
+  return `<video ${src}${still}${own} autoplay muted loop playsinline></video>`;
+}
 
 /** What the page says of its encoding has to be true of the file written now. */
 function charsetEdits({ html, charset, headStart }: ParsedPage, written: string): TextEdit[] {

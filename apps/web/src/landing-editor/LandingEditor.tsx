@@ -9,23 +9,35 @@ import {
 } from 'react';
 import type {
   LandingEditState,
+  LandingFree,
+  LandingFreeOn,
   LandingHighlight,
   LandingLink,
   LandingMedia,
   LandingProjectView,
-  LandingReplace
+  LandingReplace,
+  LandingTarget
 } from '@video-compressor/shared';
 import {
+  addPlace,
+  alignPlace,
   changeLink,
   changedPages,
   changeMedia,
   changeMediaAt,
   editBlock,
   findMatches,
+  freeOn,
+  freePlace,
   hasSize,
+  homePlace,
+  isGone,
   landingChanged,
   linkTarget,
+  mediaNow,
+  movePlace,
   onPage,
+  removeMedia,
   replaceEverywhere,
   resetLanding,
   resetMedia,
@@ -52,15 +64,16 @@ import {
 import { pictureOnItsWay } from '../studio/landings';
 import { editorAttempt, reportSaveFailure } from './diagnostics';
 import { ExportDialog } from './ExportDialog';
-import type { FrameContent } from './frame';
+import { frameLayout, isCarried, type FrameContent } from './frame';
 import { landingLanguages, useWords } from './language';
-import { fits } from './media';
 import { historyKey } from './keys';
 import type { Review } from './matches';
+import { fits, isSameKind, kindNow, putBackMedia } from './media';
 import { MeasureFrame } from './MeasureFrame';
 import { failureKey } from './messages';
 import { PagePath, PagesPanel } from './PagesPanel';
-import { Preview, type Device } from './Preview';
+import { DEVICE_WIDTH, Preview, type Device } from './Preview';
+import { RenewalAlert } from './RenewalAlert';
 import { ReviewDialog } from './ReviewDialog';
 import { SidePanel } from './SidePanel';
 import { TopBar } from './TopBar';
@@ -73,6 +86,8 @@ import { useNarrow } from './useNarrow';
 import { usePages } from './usePages';
 import type { StageControl } from './usePreview';
 import { useProject } from './useProject';
+import { useSeat } from './useSeat';
+import { useSheets } from './useSheets';
 
 /** Kept in the browser once the note about other sites' scripts has been said. */
 const SCRIPTS_NOTED = 'soty.landingEditor.scriptsNoted';
@@ -94,6 +109,7 @@ export function LandingEditor({
   flow,
   connected,
   update,
+  renewal,
   onLeave,
   onReload
 }: {
@@ -105,6 +121,8 @@ export function LandingEditor({
   connected: boolean;
   /** Soty here has become too old for the editor: the way to a newer one. */
   update?: ReactNode;
+  /** It works, but cannot move, add or remove a picture yet: the way to one that can. */
+  renewal?: ReactNode;
   onLeave: () => void;
   /** Reads the project again, as it is on the disk. */
   onReload: () => void;
@@ -161,6 +179,8 @@ export function LandingEditor({
     if (view.partial) push({ tone: 'info', text: t('landingEditorPartial'), sticky: true });
     if (view.lost) push({ tone: 'info', text: t('landingEditorLost'), sticky: true });
   }, [push, t, view]);
+  /** An older Soty that was updated under an open landing tells them when it is back. */
+  const [spots, setSpots] = useState(view.spots);
   const project = useProject(view, code => reportSaveFailure(code, flow), setServed);
   const { state, boxes, files, change, current, addBoxes, addFile, settle, undo, redo, flush } =
     project;
@@ -220,6 +240,7 @@ export function LandingEditor({
       next => {
         if (!live.current) return;
         setServed(next.previewUrl);
+        setSpots(next.spots);
         setReloads(count => count + 1);
       },
       error => live.current && fail(error, 'landingEditorOpenFailed')
@@ -285,6 +306,7 @@ export function LandingEditor({
       next => {
         if (!live.current) return;
         setServed(next.previewUrl);
+        setSpots(next.spots);
         void flush();
       },
       error => live.current && fail(error, 'landingEditorOpenFailed')
@@ -293,6 +315,11 @@ export function LandingEditor({
 
   /** Files on their way, by the picture they go to; `from`: the landing as it was then. */
   const uploads = useRef(new Map<string, { from: LandingEditState }>());
+  /** What they were for is taken away or put back as it was: they must not come after that. */
+  const dropUploads = (ids: Iterable<string>) => {
+    for (const id of ids) uploads.current.delete(id);
+    setBusyMedia(new Set(uploads.current.keys()));
+  };
   /**
    * Work under way would end after Undo or Redo and take the steps ahead away, so it is stopped.
    * True when that was all there was to take back.
@@ -340,10 +367,21 @@ export function LandingEditor({
     () => view.blocks.filter(block => block.page === page),
     [view.blocks, page]
   );
-  const media = useMemo(() => view.media.filter(item => onPage(item, page)), [view.media, page]);
+  const { added, places } = state;
+  const siteMedia = useMemo(
+    () => mediaNow(view.media, current()).filter(item => !isGone(current(), item.id)),
+    // Of the whole state these two alone tell which media there are.
+    [view.media, current, added, places]
+  );
+  const media = useMemo(() => siteMedia.filter(item => onPage(item, page)), [siteMedia, page]);
+  const canLay = !renewal && spots !== undefined;
+  const layout = useMemo(
+    () => frameLayout(current(), view.media, canLay ? spots : [], page),
+    [current, view.media, canLay, spots, page, added, places]
+  );
   const content = useMemo<FrameContent>(
-    () => ({ state, blocks, boxes, files, language, query: sought, previewUrl }),
-    [state, blocks, boxes, files, language, sought, previewUrl]
+    () => ({ state, blocks, boxes, files, language, query: sought, previewUrl, layout }),
+    [state, blocks, boxes, files, language, sought, previewUrl, layout]
   );
   const mode = useMemo(
     () => ({
@@ -357,6 +395,76 @@ export function LandingEditor({
     [outline, shown]
   );
 
+  /** Asked for what the Soty here cannot do yet. */
+  const [asking, setAsking] = useState(false);
+  const renew = renewal ? () => setAsking(true) : null;
+  const [selected, setSelected] = useState<Readonly<Record<string, string | null>>>({});
+  const select = (path: string, id: string | null) =>
+    setSelected(before => (before[path] === id ? before : { ...before, [path]: id }));
+
+  /** The painted page is kept past the limit: it is what is in sight meanwhile. */
+  const inFrames = pages.kept.includes(painted) ? pages.kept : [...pages.kept, painted];
+  const [hands, setHands] = useState(false);
+  const scrolled = useRef(new Map<string, number>());
+  const { shown: sheets, arrived } = useSheets({
+    pages: inFrames,
+    page,
+    base: `${previewUrl} ${reloads}`,
+    media: view.media,
+    state,
+    current,
+    saved: project.status === 'saved' && !project.dirty(),
+    held: editing || hands,
+    flush
+  });
+  const { stages, seat } = useSeat();
+
+  const move = (id: string, to: LandingTarget) => {
+    const item = media.find(one => one.id === id);
+    if (item && isCarried(item) && !frozen) change(before => movePlace(before, id, to));
+  };
+  const float = (id: string, free: LandingFree, on: LandingFreeOn) => {
+    const item = media.find(one => one.id === id);
+    if (item && isCarried(item) && !frozen) change(before => freePlace(before, id, free, on));
+  };
+  const add = async () => {
+    if (frozen) return;
+    if (renew) return renew();
+    await stage.current?.finish();
+    const seen = await stage.current?.middle();
+    if (!live.current) return;
+    // A page of one long block has nothing to stand by in the middle: it goes to the end then.
+    const last = layout.spots.filter(({ sides }) => sides.includes('after')).at(-1);
+    const to = seen ?? (last && { at: last.at, side: 'after' as const });
+    if (!to) return void push?.({ tone: 'info', text: t('landingEditorNoPlace') });
+    const { state: next, id } = addPlace(current(), page, to);
+    if (!id) return void push?.({ tone: 'info', text: t('landingEditorAddedAll') });
+    change(() => next);
+    setOutline(true);
+    select(page, id);
+  };
+  const remove = ({ id }: LandingMedia) => {
+    if (renew) return renew();
+    dropUploads([id]);
+    const before = current();
+    change(now => removeMedia(now, id));
+    const after = current();
+    // The button is gone with it, and the focus would fall out of the page.
+    stage.current?.focus();
+    push?.({
+      tone: 'info',
+      text: t('landingEditorRemoved'),
+      action: {
+        label: t('landingEditorUndo'),
+        run: () => {
+          // Nothing was done since: as if it had not been removed. Else it alone comes back.
+          if (current() === after && !working()) undo();
+          else change(now => putBackMedia(now, before, id));
+        }
+      }
+    });
+  };
+
   const replace = async (mediaId: string, file: File) => {
     // A file dropped on the window reaches even a stage that is shut.
     if (frozen || uploads.current.has(mediaId)) return;
@@ -367,13 +475,13 @@ export function LandingEditor({
     setBusyMedia(before => new Set(before).add(mediaId));
     try {
       const saved = await uploadMedia(view.id, mediaId, file);
-      if (!wanted()) return attempt.canceled();
+      if (!wanted() || isGone(current(), mediaId)) return attempt.canceled();
       attempt.done(1);
       // Left meanwhile, the file still takes its place: the saver writes it.
       addFile(saved);
       const step = `file:${crypto.randomUUID()}`;
       change(before => changeMedia(before, mediaId, { file: saved.file }), step);
-      const others = sameMedia(view.media, mediaId).filter(
+      const others = sameMedia(view.media, mediaId, saved.kind, current()).filter(
         one => current().media[one.id]?.file !== saved.file
       );
       if (live.current && others.length)
@@ -494,6 +602,12 @@ export function LandingEditor({
   // One text is the title at most: whatever else the page has, a script writes it.
   const empty = !media.length && blocks.filter(block => !block.attribute).length <= 1;
 
+  /** With the kind of what stands there now: the export asks about the formats there are. */
+  const exported = useMemo(
+    () => siteMedia.map(item => ({ ...item, kind: kindNow(item, state.media[item.id], files) })),
+    [siteMedia, state.media, files]
+  );
+
   return (
     <div className="landing-editor" ref={root}>
       <TopBar
@@ -505,6 +619,7 @@ export function LandingEditor({
         onDevice={next => repaint(() => setDevice(next))}
         outline={outline}
         onOutline={() => setOutline(before => !before)}
+        onAdd={() => void add()}
         canUndo={project.canUndo || ai.stopsForStep || busyMedia.size > 0}
         onUndo={takeBack}
         onRedo={putBack}
@@ -556,6 +671,9 @@ export function LandingEditor({
           </Alert>
         )
       )}
+      {asking && renewal && connected && (
+        <RenewalAlert action={renewal} onClose={() => setAsking(false)} />
+      )}
       {empty && (
         <Alert
           color="warning"
@@ -576,6 +694,9 @@ export function LandingEditor({
             changed={changed}
             onOpen={path => pages.open(path)}
             onReset={path => {
+              dropUploads(
+                mediaNow(view.media, current()).flatMap(m => (onPage(m, path) ? m.id : []))
+              );
               change(before => resetPage(before, view, path));
               setWiped({ page: path, left: current() });
             }}
@@ -593,18 +714,32 @@ export function LandingEditor({
               onBack={pages.back}
             />
           )}
-          <div className="landing-editor-stages">
+          <div className="landing-editor-stages" ref={stages}>
             {/* In sight only while no page is painted: the styles decide that. */}
             <div className="landing-editor-waiting">
               <Spinner size="md" />
             </div>
-            {/* The painted page is kept past the limit: it is what is in sight meanwhile. */}
-            {(pages.kept.includes(painted) ? pages.kept : [...pages.kept, painted]).map(path => (
+            {sheets.map(({ page: path, turn, role, state: opened }) => (
               <Preview
-                key={`${path} ${previewUrl} ${reloads}`}
-                active={path === page}
-                behind={path === painted && path !== page}
-                control={path === page ? stage : null}
+                key={`${path} ${turn}`}
+                active={path === page && role === 'live'}
+                behind={path === painted && path !== page && role === 'live'}
+                coming={role === 'coming'}
+                leaving={role === 'leaving'}
+                opened={opened}
+                resume={
+                  role === 'coming' && !editing && !hands
+                    ? () => scrolled.current.get(path) ?? 0
+                    : null
+                }
+                selected={selected[path] ?? null}
+                onSelect={id => select(path, id)}
+                onHands={setHands}
+                onScroll={y => scrolled.current.set(path, y)}
+                onMove={move}
+                onFree={float}
+                onRenew={renew}
+                control={path === page && role === 'live' ? stage : null}
                 content={content}
                 site={{ ...view, pages: sitePages }}
                 media={media}
@@ -613,10 +748,14 @@ export function LandingEditor({
                 mode={mode}
                 busyMedia={busyMedia}
                 covered={exportOpen || Boolean(review)}
-                target={path === page ? pages.target : null}
+                target={path === page && role === 'live' ? pages.target : null}
                 onTarget={pages.reached}
                 onReady={() => visit(path)}
-                onShown={() => setPainted(path)}
+                onShown={() => {
+                  if (role !== 'coming') return setPainted(path);
+                  seat();
+                  arrived(turn);
+                }}
                 onReopen={reopen}
                 onEditing={setEditing}
                 onEdit={(blockId, text, typedIn, group) => {
@@ -630,11 +769,33 @@ export function LandingEditor({
                 onBox={(id, box) => addBoxes({ [id]: [...(boxes[id] ?? []).filter(hasSize), box] })}
                 actions={{
                   download,
-                  reset: item => change(before => resetMedia(before, item.id)),
+                  reset: item => {
+                    dropUploads([item.id]);
+                    change(before => resetMedia(before, item.id));
+                  },
+                  align: (item, side) => {
+                    if (renew) return renew();
+                    const on = freeOn(DEVICE_WIDTH[device]);
+                    // On this screen it goes back into the flow; on the others it is as it was.
+                    change(before =>
+                      alignPlace(on ? freePlace(before, item.id, null, on) : before, item.id, side)
+                    );
+                  },
+                  home: item => (renew ? renew() : change(before => homePlace(before, item.id))),
+                  remove,
                   scale: (item, scale, move) =>
                     change(
-                      before => changeMedia(before, item.id, { scale }),
+                      // An older Soty knows a hundred only as «no size».
+                      before =>
+                        changeMedia(before, item.id, {
+                          scale: renewal && scale === 100 ? undefined : scale
+                        }),
                       `scale:${item.id}:${move}`
+                    ),
+                  resetSize: item =>
+                    change(
+                      before => changeMedia(before, item.id, { scale: undefined }),
+                      `size:${crypto.randomUUID()}`
                     ),
                   settle
                 }}
@@ -675,9 +836,11 @@ export function LandingEditor({
           onReplaceAll={replaceAll}
           busyMedia={busyMedia}
           onDownload={download}
-          onReplacePicture={(item, file) =>
-            fits(item, file) ? void replace(item.id, file) : say(t('landingEditorMediaType'))
-          }
+          onReplacePicture={(item, file) => {
+            if (!fits(item, file)) return say(t('landingEditorMediaType'));
+            if (renew && !isSameKind(item, file)) return renew();
+            void replace(item.id, file);
+          }}
         />
       </div>
       <ExportDialog
@@ -686,7 +849,7 @@ export function LandingEditor({
         name={view.name}
         languages={languages}
         blocks={view.blocks}
-        media={view.media}
+        media={exported}
         exporting={exporting}
         state={state}
         onReveal={code =>
@@ -724,6 +887,7 @@ export function LandingEditor({
         onCancel={() => setResetting(false)}
         onConfirm={() => {
           setResetting(false);
+          dropUploads([...uploads.current.keys()]);
           change(resetLanding);
         }}
       />

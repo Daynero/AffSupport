@@ -9,8 +9,6 @@ import {
 import { Slider } from '../components/ui/index';
 import { useI18n } from '../i18n';
 
-/** Two presses this close are one gesture, and one step of Undo. */
-const DOUBLE_MS = 600;
 /** A run of arrow presses is one step until the keys rest. */
 const REST_MS = 800;
 /** Page Up and Page Down. */
@@ -33,7 +31,8 @@ export function SizeSlider({
   onSettle,
   onDragging
 }: {
-  scale: number;
+  /** null: no size of the person's, and the picture is as wide as it comes. */
+  scale: number | null;
   limit?: number;
   seen: SeenSize | null;
   disabled: boolean;
@@ -55,13 +54,15 @@ export function SizeSlider({
   // The end of the slider is the end of the room, and not the hundred it would stick to near it.
   const at = (next: number) => (next >= max ? limit : Math.min(limit, sliderToScale(next)));
   // Another device may have given it more than there is room for on this one.
-  const scale = Math.min(written, limit);
+  const scale = Math.min(written ?? 100, limit);
   const asked = position === null ? scale : at(position);
   // The number is of the picture that is seen, whatever the landing's own rules make of it.
   const shown =
     seen && Math.abs(seen.width - (seen.of * asked) / 100) > Math.max(1.5, seen.of * 0.015)
       ? Math.round((seen.width / seen.of) * 100)
       : asked;
+  /** From where the arrows go: another file may stand there narrower than the original. */
+  const from = written === null ? Math.min(shown, limit) : scale;
 
   useEffect(
     () => () => {
@@ -73,9 +74,9 @@ export function SizeSlider({
     []
   );
 
-  const write = (next: number, within: number, reset = false) => {
+  const write = (next: number, within: number) => {
     // No more room here: the larger size another screen was given stays its own.
-    if (!reset && written > limit && next === limit) return;
+    if (written !== null && written > limit && next === limit) return;
     const now = performance.now();
     if (now - run.current.at > within) run.current.id = crypto.randomUUID();
     run.current.at = now;
@@ -91,14 +92,7 @@ export function SizeSlider({
   };
 
   return (
-    <span
-      className="landing-editor-size"
-      onDoubleClick={() => {
-        setPosition(null);
-        onDragging(false);
-        write(100, DOUBLE_MS, true);
-      }}
-    >
+    <span className="landing-editor-size">
       <Slider
         size="sm"
         min={-1}
@@ -121,13 +115,13 @@ export function SizeSlider({
         onKeyDown={event => {
           const next =
             event.key === 'ArrowRight' || event.key === 'ArrowUp'
-              ? stepScale(scale, 1)
+              ? stepScale(from, 1)
               : event.key === 'ArrowLeft' || event.key === 'ArrowDown'
-                ? stepScale(scale, -1)
+                ? stepScale(from, -1)
                 : event.key === 'PageUp'
-                  ? stepScale(scale, 1, PAGE_STEP)
+                  ? stepScale(from, 1, PAGE_STEP)
                   : event.key === 'PageDown'
-                    ? stepScale(scale, -1, PAGE_STEP)
+                    ? stepScale(from, -1, PAGE_STEP)
                     : event.key === 'Home'
                       ? LANDING_SCALE_MIN
                       : event.key === 'End'

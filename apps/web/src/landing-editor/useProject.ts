@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   amend,
   commit,
+  emptyLandingState,
   endGroup,
   redo,
   startHistory,
@@ -53,8 +54,8 @@ export function useProject(
   onReopened: (previewUrl: string) => void
 ): ProjectHandle {
   const [history, setHistory] = useState<LandingHistory>(() =>
-    // A Soty of before says nothing of the words drawn on pictures.
-    startHistory({ ...view.state, drawn: view.state.drawn ?? {} })
+    // An older Soty leaves out what it does not know of.
+    startHistory({ ...emptyLandingState(), ...view.state })
   );
   const [boxes, setBoxes] = useState(view.boxes);
   const [files, setFiles] = useState(view.files);

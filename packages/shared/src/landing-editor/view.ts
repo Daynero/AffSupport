@@ -6,9 +6,14 @@ import {
   LANDING_ENTITY_KEYS,
   LANDING_MAX_BLOCK_CHARS,
   LANDING_MAX_MEDIA,
+  LANDING_SIDES,
   type LandingBlock,
   type LandingEntityKey,
-  type LandingEditState
+  type LandingEditState,
+  type LandingFreeOn,
+  type LandingPlace,
+  type LandingSide,
+  type LandingSpot
 } from './types.js';
 
 /**
@@ -61,6 +66,8 @@ export function blockPieces(
 
 export const LANDING_BRIDGE_VERSION = 1;
 export const LANDING_MAX_RECTS = 500;
+/** The words a spot is known by, for a person who hears where a picture is going. */
+export const LANDING_MAX_NEAR = 60;
 
 export interface LandingRect {
   id: string;
@@ -73,6 +80,11 @@ export interface LandingRect {
   own?: number;
 }
 
+/** Where a picture may be put: one of the sides of a piece of the page. */
+export type LandingTarget = NonNullable<LandingPlace['to']>;
+/** A key on the handle of a picture: the next place, a side of it, the end of the move. */
+export type LandingStepKey = 'up' | 'down' | 'left' | 'right' | 'drop' | 'cancel';
+
 export type LandingFrameMessage =
   | { type: 'ready' }
   | { type: 'rects'; rects: LandingRect[] }
@@ -83,10 +95,30 @@ export type LandingFrameMessage =
   /** Opening a link was asked for with Ctrl or ⌘; Soty decides where it leads by its own list. */
   | { type: 'go'; linkId: string }
   /** The answer to `measure`: original boxes on a screen `width` wide. */
-  | { type: 'measured'; width: number; boxes: LandingMeasured[] };
+  | { type: 'measured'; width: number; boxes: LandingMeasured[] }
+  /** A picture is being carried and would stand here; `id` is null once it is let go. */
+  | { type: 'spot'; id: string | null; to: LandingTarget | null; near: string }
+  /** It was let go there. Soty decides whether it goes. */
+  | { type: 'move'; id: string; to: LandingTarget }
+  /**
+   * Over the page it stands so far from its place now: carried there, or the answer to `free`.
+   * `x` in per cent of the width it is seen with.
+   */
+  | { type: 'free'; id: string; x: number; y: number }
+  /** The answer to `middle`: the place nearest to the middle of what is seen. */
+  | { type: 'middle'; to: LandingTarget | null }
+  /** How far the page is scrolled; `asked`: the answer to `scroll`, with the pictures there drawn. */
+  | { type: 'scrolled'; y: number; asked: boolean };
 
 /** One picture on the screen just measured. */
 export type LandingMeasured = Omit<LandingBox, 'v'> & { id: string };
+
+/** A new file as the frame shows it; an older Soty is not told its `kind` and goes by the address. */
+export interface LandingShown {
+  url: string;
+  poster: string | null;
+  kind?: 'image' | 'video';
+}
 
 export type LandingPageMessage =
   | {
@@ -94,14 +126,34 @@ export type LandingPageMessage =
       /** Only the blocks that changed since the last message. */
       blocks: Record<string, LandingPiece[]>;
       /** Replaced files, by address in the preview server; null puts the original back. */
-      media: Record<string, { url: string; poster: string | null } | null>;
-      /** Sizes, as `scaleCss` wrote them. */
+      media: Record<string, LandingShown | null>;
+      /** Sizes, as `scaleCss` and `placeCss` wrote them. */
       css: string;
       language: string;
+      /** Something changed its side or came out of the flow: the page turns into that. */
+      turn?: boolean;
+      /** Moved since the frame opened: put there at once, until it is opened anew laid out. */
+      places?: Record<string, LandingTarget>;
     }
   | { type: 'mode'; outline: boolean; highlight: LandingHighlight[] }
   | { type: 'scrollTo'; id: string }
-  | { type: 'measure' };
+  | { type: 'measure' }
+  /** What may be carried on this page, and to where; `placed` are those that already were. */
+  | {
+      type: 'spots';
+      spots: Pick<LandingSpot, 'at' | 'sides'>[];
+      media: string[];
+      placed: Record<string, LandingTarget>;
+      /** Those over the page: on a computer, on a phone. */
+      free: Record<LandingFreeOn, string[]>;
+    }
+  /** Out of the flow with these sizes: how far from its new place is it seen now? */
+  | { type: 'free'; id: string; css: string }
+  /** The handle in Soty's own layer is dragged: the pointer in the pixels of the page. */
+  | { type: 'drag'; id: string; phase: 'move' | 'drop' | 'cancel'; x: number; y: number }
+  | { type: 'step'; id: string; key: LandingStepKey }
+  | { type: 'middle' }
+  | { type: 'scroll'; y: number };
 
 export type LandingEnvelope<Message> = Message & { v: number; channel: string };
 
@@ -130,6 +182,13 @@ function readRect(value: unknown): LandingRect | null {
   if (!length(x, -1_000_000) || !length(y, -1_000_000) || !length(w) || !length(h)) return null;
   const own = length(rect.own) ? { own: rect.own } : {};
   return { id, x, y, w, h, visible: rect.visible === true, ...own };
+}
+
+function readTarget(value: unknown): LandingTarget | null {
+  const to = record(value);
+  if (!to || !Number.isSafeInteger(to.at) || (to.at as number) < 0) return null;
+  if (!(LANDING_SIDES as readonly unknown[]).includes(to.side)) return null;
+  return { at: to.at as number, side: to.side as LandingSide };
 }
 
 export function readFrameMessage(value: unknown, channel: string): LandingFrameMessage | null {
@@ -177,6 +236,25 @@ export function readFrameMessage(value: unknown, channel: string): LandingFrameM
     }
     return { type: 'measured', width: data.width, boxes };
   }
+  if (data.type === 'spot') {
+    if (data.id === null) return { type: 'spot', id: null, to: null, near: '' };
+    const to = data.to === null ? null : readTarget(data.to);
+    if (!isLandingId(data.id) || (data.to !== null && !to)) return null;
+    const near = typeof data.near === 'string' ? data.near.slice(0, LANDING_MAX_NEAR) : '';
+    return { type: 'spot', id: data.id, to, near };
+  }
+  if (data.type === 'move') {
+    const to = readTarget(data.to);
+    return to && isLandingId(data.id) ? { type: 'move', id: data.id, to } : null;
+  }
+  if (data.type === 'free') {
+    const { id, x, y } = data;
+    if (!isLandingId(id) || !length(x, -1_000_000) || !length(y, -1_000_000)) return null;
+    return { type: 'free', id, x, y };
+  }
+  if (data.type === 'middle') return { type: 'middle', to: readTarget(data.to) };
+  if (data.type === 'scrolled')
+    return length(data.y) ? { type: 'scrolled', y: data.y, asked: data.asked === true } : null;
   return null;
 }
 

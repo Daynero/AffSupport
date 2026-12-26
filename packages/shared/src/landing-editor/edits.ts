@@ -1,3 +1,4 @@
+import { isAddedId } from './place.js';
 import {
   entitySurfaces,
   escapeLandingText,
@@ -379,12 +380,15 @@ export function changeMedia(
   mediaId: string,
   change: { file?: string | undefined; scale?: number | undefined }
 ): LandingEditState {
+  // A file may still be on its way to a field already removed, and no state with it can be saved.
+  if (isAddedId(mediaId) && !state.added[mediaId]) return state;
   const before = state.media[mediaId] ?? {};
   const file = 'file' in change ? change.file : before.file;
   const scale = 'scale' in change ? change.scale : before.scale;
   const next: LandingMediaChange = {
     ...(file ? { file } : {}),
-    ...(scale !== undefined && scale !== 100 ? { scale } : {})
+    // Of another file a hundred is a size too: as wide as the original was.
+    ...(scale !== undefined && (scale !== 100 || file) ? { scale } : {})
   };
   if (next.file === before.file && next.scale === before.scale) return state;
   const others = without(state.media, mediaId);

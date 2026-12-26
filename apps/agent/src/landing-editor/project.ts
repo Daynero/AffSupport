@@ -5,10 +5,13 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import {
   emptyLandingState,
+  isAddedId,
   isLandingLanguage,
+  LANDING_MAX_ADDED,
   LANDING_PROJECT_VERSION,
   LANDING_UNKNOWN_LANGUAGE,
   readLandingBoxes,
+  readLandingPlace,
   readLandingState,
   sourceLanguage,
   type LandingBox,
@@ -16,6 +19,7 @@ import {
   type LandingMediaChange,
   type LandingPictureWords,
   type LandingMediaFile,
+  type LandingPlace,
   type LandingProjectView,
   type LandingRecentProject,
   type LandingSaveRequest
@@ -81,6 +85,14 @@ interface KeptMedia {
   picture?: boolean;
   drawn?: LandingPictureWords;
   boxes?: LandingBox[];
+  place?: LandingPlace;
+}
+
+/** A field a person added to a page that is not read now. */
+interface KeptAdded {
+  page: string;
+  change?: LandingMediaChange;
+  place?: LandingPlace;
 }
 
 /**
@@ -91,6 +103,7 @@ interface LostWork {
   blocks: Record<string, KeptBlock>;
   media: Record<string, KeptMedia>;
   links: Record<string, string>;
+  added?: Record<string, KeptAdded>;
 }
 
 interface ProjectFile {
@@ -177,7 +190,18 @@ function readLost(value: unknown): LostWork {
     Object.fromEntries(
       Object.entries(isObject(all) ? all : {}).filter(([, one]) => fits(one))
     ) as Record<string, T>;
-  const { blocks, media, links } = (isObject(value) ? value : {}) as Partial<LostWork>;
+  const { blocks, media, links, added } = (isObject(value) ? value : {}) as Partial<LostWork>;
+  // A place that makes no sense goes alone: the file and the size it came with are still work.
+  const placed = <T extends { place?: LandingPlace }>(all: Record<string, T>) =>
+    Object.fromEntries(
+      Object.entries(all).map(([name, { place, ...rest }]) => {
+        const read = place === undefined ? null : readLandingPlace(place);
+        return [name, (read ? { ...rest, place: read } : rest) as T];
+      })
+    );
+  const fields = Object.entries(placed(part<KeptAdded>(added, isObject))).filter(
+    ([id, { page }]) => isAddedId(id) && typeof page === 'string'
+  );
   return {
     blocks: Object.fromEntries(
       Object.entries(part<object>(blocks, isObject)).map(([name, one]) => [
@@ -185,8 +209,9 @@ function readLost(value: unknown): LostWork {
         readKeptBlock(one)
       ])
     ),
-    media: part<KeptMedia>(media, isObject),
-    links: part<string>(links, one => typeof one === 'string')
+    media: placed(part<KeptMedia>(media, isObject)),
+    links: part<string>(links, one => typeof one === 'string'),
+    ...(fields.length ? { added: Object.fromEntries(fields) } : {})
   };
 }
 
@@ -363,7 +388,8 @@ function keptMedia({ state, boxes }: ProjectFile, id: string): KeptMedia | undef
     ...(state.media[id] ? { change: state.media[id] } : {}),
     ...(state.pictures[id] === undefined ? {} : { picture: state.pictures[id] }),
     ...(state.drawn[id] ? { drawn: state.drawn[id] } : {}),
-    ...(boxes[id] ? { boxes: boxes[id] } : {})
+    ...(boxes[id] ? { boxes: boxes[id] } : {}),
+    ...(state.places[id] ? { place: state.places[id] } : {})
   };
   return Object.keys(kept).length ? kept : undefined;
 }
@@ -384,6 +410,33 @@ function textsOf(
   return all;
 }
 
+/**
+ * Added fields hang on their page alone. One whose page is not read now waits with the rest, and
+ * gets a new number when its own was given to another meanwhile.
+ */
+function carryAdded({ state, lost }: ProjectFile, landing: Landing) {
+  const all = Object.entries(state.added).map(([id, { page }]): [string, KeptAdded] => [
+    id,
+    {
+      page,
+      ...(state.media[id] ? { change: state.media[id] } : {}),
+      ...(state.places[id] ? { place: state.places[id] } : {})
+    }
+  ]);
+  const taken = new Set(all.map(([id]) => id));
+  let number = 0;
+  for (const [id, kept] of Object.entries(lost?.added ?? {})) {
+    let free = id;
+    while (taken.has(free)) free = `n${(number += 1)}`;
+    taken.add(free);
+    all.push([free, kept]);
+  }
+  // More than a project holds would not open at all: the rest wait on.
+  const here = all.filter(([, { page }]) => landing.pages.has(page)).slice(0, LANDING_MAX_ADDED);
+  const found = new Set(here.map(([id]) => id));
+  return { found: here, left: Object.fromEntries(all.filter(([id]) => !found.has(id))) };
+}
+
 /** A newer app may read the same page into other pieces: edits move to the same words. */
 function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null {
   const blocks = storedBlocks(landing);
@@ -394,7 +447,8 @@ function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null 
   if (
     same(blocks, file.blocks) &&
     same(media, file.media) &&
-    (file.links === null || same(links, file.links))
+    (file.links === null || same(links, file.links)) &&
+    Object.values(file.state.added).every(({ page }) => landing.pages.has(page))
   )
     return null;
   const { state, lost } = file;
@@ -407,18 +461,26 @@ function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null 
     id => keptBlock(state, id),
     lost?.blocks
   );
-  const shown = carry(
-    named(file.media, mediaName),
-    named(media, mediaName),
-    id => keptMedia(file, id),
-    lost?.media
-  );
+  const [mediaBefore, mediaNow] = [named(file.media, mediaName), named(media, mediaName)];
+  const shown = carry(mediaBefore, mediaNow, id => keptMedia(file, id), lost?.media);
+  const added = carryAdded(file, landing);
   const led = carry(
     named(file.links ?? [], linkName),
     named(links, linkName),
     id => state.links[id],
     lost?.links
   );
+  // Those put beside one piece stand in the order of the list, so the order goes along as well.
+  const turns = new Map(Object.keys(state.places).map((id, turn) => [id, turn]));
+  const idsBefore = new Map(
+    [...mediaBefore].flatMap(([name, id]) =>
+      mediaNow.has(name) ? [[mediaNow.get(name)!, id]] : []
+    )
+  );
+  const turnOf = (id: string) => turns.get(idsBefore.get(id) ?? id) ?? Infinity;
+  const placed = [...shown.found, ...(added.found as [string, KeptMedia][])]
+    .filter(([, kept]) => kept.place)
+    .sort(([a], [b]) => (turnOf(a) === turnOf(b) ? 0 : turnOf(a) - turnOf(b)));
   return {
     ...file,
     blocks,
@@ -430,20 +492,65 @@ function followLanding(file: ProjectFile, landing: Landing): ProjectFile | null 
       templates: only(texts.found, kept => kept.template),
       translations: textsOf(texts.found, 'translations', state),
       edits: textsOf(texts.found, 'edits', state),
-      media: only(shown.found, kept => kept.change),
+      media: {
+        ...only(shown.found, kept => kept.change),
+        ...only(added.found, kept => kept.change)
+      },
       pictures: only(shown.found, kept => kept.picture),
       drawn: only(shown.found, kept => kept.drawn),
-      links: Object.fromEntries(led.found)
+      links: Object.fromEntries(led.found),
+      places: only(placed, kept => kept.place),
+      added: only(added.found, ({ page }) => ({ page }))
     },
-    lost: { blocks: texts.left, media: shown.left, links: led.left }
+    lost: {
+      blocks: texts.left,
+      media: shown.left,
+      links: led.left,
+      ...(Object.keys(added.left).length ? { added: added.left } : {})
+    }
   };
 }
 
 /** Whether something a person made waits for a piece; a model's look at a picture is not that. */
-const lostWork = ({ blocks, media, links }: LostWork) =>
+const lostWork = ({ blocks, media, links, added = {} }: LostWork) =>
   Object.keys(blocks).length > 0 ||
   Object.keys(links).length > 0 ||
-  Object.values(media).some(one => one.change);
+  Object.keys(added).length > 0 ||
+  Object.values(media).some(one => one.change ?? one.place);
+
+/**
+ * 1 for as long as an older Soty loses nothing by opening the project: it would drop the places
+ * and the width of the original given to another file without a word, and refuse the whole project
+ * for a video in place of a picture.
+ */
+function versionOf({ state, media, files, lost }: ProjectFile): number {
+  const strange = (kind: string | undefined, change: LandingMediaChange | undefined) => {
+    const file = change?.file === undefined ? undefined : files[change.file];
+    return file !== undefined && (file.kind !== fileKindFor(kind) || change?.scale === 100);
+  };
+  const kinds = new Map(media.map(({ id, kind }) => [id, kind]));
+  const waiting = Object.entries(lost?.media ?? {});
+  const newer =
+    Object.keys(state.places).length > 0 ||
+    Object.keys(state.added).length > 0 ||
+    Object.keys(lost?.added ?? {}).length > 0 ||
+    Object.entries(state.media).some(([id, change]) => strange(kinds.get(id), change)) ||
+    waiting.some(([name, { place, change }]) => place || strange(kindInName(name), change));
+  return newer ? LANDING_PROJECT_VERSION : 1;
+}
+
+const fileKindFor = (kind: string | undefined) =>
+  kind === 'video' || kind === 'embed' ? 'video' : 'image';
+
+/** Lost pieces are known by what they were: `0 ["index.html","video","v/a.mp4"]`. */
+function kindInName(name: string): string | undefined {
+  try {
+    const what = JSON.parse(name.slice(name.indexOf(' ') + 1)) as unknown;
+    return Array.isArray(what) && typeof what[1] === 'string' ? what[1] : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** A state may name only what this landing has: an export must not meet a stranger. */
 function fitsLanding(
@@ -455,6 +562,7 @@ function fitsLanding(
     Object.keys(all).every(id => ids.has(id));
   const blocks = new Set(landing.blocks.map(block => block.id));
   const media = new Map(landing.media.map(one => [one.id, one]));
+  const shown = new Set([...media.keys(), ...Object.keys(state.added)]);
   const texts = [
     state.templates,
     ...Object.values(state.translations),
@@ -463,13 +571,15 @@ function fitsLanding(
   return (
     texts.every(one => known(one, blocks)) &&
     known(state.links, new Set(landing.links.map(link => link.id))) &&
-    known(state.pictures, media) &&
-    known(state.drawn, media) &&
+    known(state.pictures, shown) &&
+    known(state.drawn, shown) &&
+    known(state.places, shown) &&
+    Object.values(state.added).every(({ page }) => landing.pages.has(page)) &&
     Object.entries(state.media).every(([id, { file }]) => {
+      if (!shown.has(id) || file === undefined) return shown.has(id);
+      if (!Object.hasOwn(files, file)) return false;
       const one = media.get(id);
-      if (!one || file === undefined) return Boolean(one);
-      const kind = one.kind === 'video' || one.kind === 'embed' ? 'video' : 'image';
-      return !one.sprite && Object.hasOwn(files, file) && files[file]!.kind === kind;
+      return !one?.sprite && (one?.kind !== 'background' || files[file]!.kind === 'image');
     })
   );
 }
@@ -485,7 +595,7 @@ async function readProject(folder: string) {
   if (moved && !readLandingState(moved.state)) throw new LandingFailure('LANDING_UNREADABLE');
   const next = { ...(moved ?? { ...file, links: storedLinks(landing) }) };
   // What a model said of a picture is no loss; older apps kept it for pictures that are gone.
-  const shown = new Set(landing.media.map(({ id }) => id));
+  const shown = new Set([...landing.media.map(({ id }) => id), ...Object.keys(next.state.added)]);
   const here = <Value>(all: Record<string, Value>) =>
     Object.fromEntries(Object.entries(all).filter(([id]) => shown.has(id)));
   next.state = {
@@ -494,6 +604,7 @@ async function readProject(folder: string) {
     drawn: here(next.state.drawn)
   };
   if (!fitsLanding(landing, next.state, next.files)) throw new LandingFailure('LANDING_UNREADABLE');
+  next.version = versionOf(next);
   return { file, landing, moved, next };
 }
 
@@ -537,8 +648,16 @@ export class LandingProject {
     await sweep(mediaDir, LEFT_IN_MEDIA);
     await sweep(path.join(folder, THUMBNAILS), LEFT_IN_MEDIA);
     await sweep(path.dirname(folder), LEFT_BESIDE);
-    const preview = await startPreview({ landing, mediaDir, frameAncestors });
-    return new LandingProject(folder, await realpath(folder), landing, file, preview);
+    const opened: { project?: LandingProject } = {};
+    const state = () => opened.project?.state ?? next.state;
+    const preview = await startPreview({ landing, mediaDir, frameAncestors, state });
+    return (opened.project = new LandingProject(
+      folder,
+      await realpath(folder),
+      landing,
+      file,
+      preview
+    ));
   }
 
   get id() {
@@ -565,7 +684,7 @@ export class LandingProject {
 
   view(): LandingProjectView {
     const { id, revision, name, boxes, files, state, renamed, damaged, lost } = this.file;
-    const { pages, links, blocks, media } = this.landing;
+    const { pages, links, blocks, media, spots } = this.landing;
     return {
       id,
       revision,
@@ -584,6 +703,7 @@ export class LandingProject {
       links,
       blocks,
       media,
+      spots,
       ...(this.landing.partial ? { partial: true as const } : {}),
       ...(lost && lostWork(lost) ? { lost: true as const } : {}),
       ...(renamed?.length ? { renamed } : {}),
@@ -603,7 +723,8 @@ export class LandingProject {
     const next = this.last
       .catch(() => {})
       .then(async () => {
-        const file = change(this.file);
+        const changed = change(this.file);
+        const file = { ...changed, version: versionOf(changed) };
         try {
           await writeFileSafely(path.join(this.folder, PROJECT_FILE), JSON.stringify(file));
         } catch (error) {
@@ -722,7 +843,7 @@ async function createProject(
       throw new LandingFailure(landing.unread.length ? 'LANDING_UNREADABLE' : 'LANDING_NO_HTML');
     await mkdir(path.join(temporary, 'media'));
     const file: ProjectFile = {
-      version: LANDING_PROJECT_VERSION,
+      version: 1,
       id: randomBytes(16).toString('hex'),
       name,
       revision: 0,

@@ -113,7 +113,7 @@ export function MeasureFrame({
       sandbox="allow-scripts"
       allow=""
       referrerPolicy="no-referrer"
-      src={pageUrl(previewUrl, page, channel)}
+      src={pageUrl(previewUrl, page, channel, { original: true })}
       width={size.width}
       height={size.height}
     />

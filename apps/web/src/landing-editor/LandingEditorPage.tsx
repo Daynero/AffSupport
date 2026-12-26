@@ -1,6 +1,10 @@
 import '../styles/landing-editor.lazy.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LANDING_EDITOR_CAPABILITY, type LandingProjectView } from '@video-compressor/shared';
+import {
+  LANDING_EDITOR_CAPABILITY,
+  LANDING_LAYOUT_CAPABILITY,
+  type LandingProjectView
+} from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
 import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { trackToolReady } from '../analytics/readiness';
@@ -116,7 +120,12 @@ function Workspace({
 }) {
   const { t } = useI18n();
   const toasts = useOptionalToasts();
+  const { capabilities } = useAgent();
   const [view, setView] = useState<LandingProjectView | null>(null);
+  // One that does not answer now is what it was, or what the landing it opened tells of it.
+  const laid = useRef<boolean | null>(null);
+  if (connected) laid.current = capabilities.includes(LANDING_LAYOUT_CAPABILITY);
+  const lays = laid.current ?? (!view || view.spots !== undefined);
   const [opened, setOpened] = useState(0);
   // Opened at the start and waiting for the address to take its id: not asked for twice.
   const arriving = useRef<LandingProjectView | null>(null);
@@ -177,6 +186,7 @@ function Workspace({
       flow={flow}
       connected={connected}
       update={outdated && <UpdateSoty size="sm" />}
+      renewal={!lays && <UpdateSoty size="sm" />}
       onLeave={() => onLeave('home')}
       onReload={() =>
         void openRecent(view.id).then(show, error =>
