@@ -9,8 +9,11 @@
 
 import {
   DEFAULT_INSERT_HOOK,
+  insertBlur,
   parseFoundInserts,
+  readBlurWish,
   steadyTiming,
+  withBlurOf,
   type FoundInserts,
   type InsertCaptionStyle,
   type InsertsAnswer,
@@ -115,7 +118,7 @@ export const RESULTS_LIMIT = 50;
 
 /**
  * What the montage is paid for: the video, the folders that are on with their descriptions, the
- * wish. The rhythm, the motion, the hook, the music, «do not repeat» and where to save are not
+ * wish without its words of blur, which are carried out for nothing. The rhythm, the motion, the hook, the music, «do not repeat» and where to save are not
  * in it: changing them never asks for a new montage. Nor is the number of variations: fewer are
  * fewer of the ones there are, and more are paid for by themselves.
  */
@@ -123,14 +126,22 @@ export function composeKey(setup: InsertsSetup): string {
   const folders = activeGroups(setup.folders)
     .map(group => [group.id, group.description.trim()] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return JSON.stringify([setup.voice?.id ?? null, folders, setup.wish.trim()]);
+  return JSON.stringify([setup.voice?.id ?? null, folders, paidWish(setup.wish)]);
 }
 
-/** A key as it is made now, from one kept when the number of variations was its fourth part. */
+/** The part of a wish the model is asked with. */
+const paidWish = (wish: string) => readBlurWish(wish.trim()).rest.trim();
+
+/**
+ * A key as it is made now, from one kept when the number of variations was its fourth part, or
+ * when the words of blur were part of the wish.
+ */
 function composeKeyOf(kept: string): string {
   try {
     const parts: unknown = JSON.parse(kept);
-    return Array.isArray(parts) && parts.length === 4 ? JSON.stringify(parts.slice(0, 3)) : kept;
+    if (!Array.isArray(parts) || (parts.length !== 3 && parts.length !== 4)) return kept;
+    const [voice, folders, wish] = parts;
+    return JSON.stringify([voice, folders, typeof wish === 'string' ? paidWish(wish) : wish]);
   } catch {
     return kept;
   }
@@ -516,6 +527,15 @@ function voice(value: unknown): ProjectVoice | null | undefined {
   };
 }
 
+/** A stored document with every blur a whole percent, or gone when it is none. */
+function steadyBlurs(entry: MontageDoc): MontageDoc {
+  const steady = <T extends { blur?: number }>(item: T) => withBlurOf(item, insertBlur(item.blur));
+  const placements = entry.placements.map(steady);
+  const hook = entry.hook && steady(entry.hook);
+  const same = hook === entry.hook && placements.every((item, at) => item === entry.placements[at]);
+  return same ? entry : { ...entry, placements, hook };
+}
+
 /**
  * The project's data as stored. Null for anything of another shape: a project that cannot be
  * read is left alone, never rebuilt. Facts, jobs and results that cannot be read are dropped
@@ -539,7 +559,7 @@ export function parseProjectData(value: unknown): InsertsProjectData | null {
     answer: answer(value.answer),
     voice: parsedVoice,
     facts: Array.isArray(value.facts) ? value.facts.filter(fact) : [],
-    docs,
+    docs: docs.map(steadyBlurs),
     variation: Math.min(Math.max(0, variation), Math.max(0, count - 1)),
     at: isNum(value.at) ? value.at : 0,
     job: job(value.job) ? value.job : null,

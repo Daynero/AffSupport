@@ -11,6 +11,8 @@
 
 import { memo, useRef, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { INSERT_VOLUME_MAX } from '@video-compressor/shared';
+import { Droplet } from 'lucide-react';
+import { ICON_STROKE } from '../../components/icons';
 import type { MediaLibrary } from '../montage/types';
 import { ClipUpload } from '../montage/UploadNote';
 import { Filmstrip } from './Filmstrip';
@@ -37,7 +39,11 @@ export interface ClipProps {
   wrapMs?: number;
   volume: number;
   muted: boolean;
+  /** Percent; its frames are blurred here too, and a small mark says so. */
+  blur?: number;
   selected: boolean;
+  /** It can be trimmed: it is selected, and alone. */
+  trims: boolean;
   gone: boolean;
   /** The burned captions under it may not carry over whole: marked by the warning colour. */
   doubt?: boolean;
@@ -76,7 +82,9 @@ export const Clip = memo(function Clip({
   wrapMs,
   volume,
   muted,
+  blur,
   selected,
+  trims,
   gone,
   doubt = false,
   reading,
@@ -147,6 +155,7 @@ export const Clip = memo(function Clip({
           lengthMs={lengthMs}
           offsetMs={offsetMs}
           full={peaks === null}
+          blur={blur}
         />
       ) : null}
       {peaks ? (
@@ -173,8 +182,13 @@ export const Clip = memo(function Clip({
           {...handlers}
         />
       )}
+      {blur ? (
+        <span className="montage-clip-mark" aria-hidden="true">
+          <Droplet size={12} strokeWidth={ICON_STROKE} />
+        </span>
+      ) : null}
       {library.sending && <ClipUpload library={library} clipKey={clipKey} />}
-      {selected && kind !== 'music' ? grips : null}
+      {trims && kind !== 'music' ? grips : null}
     </div>
   );
 });

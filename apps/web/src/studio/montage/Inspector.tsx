@@ -9,6 +9,8 @@
 
 import {
   CAPTION_STYLES,
+  INSERT_BLUR_DEFAULT,
+  INSERT_BLUR_MAX,
   INSERT_CAPTION_SCALE_RANGE,
   INSERT_HOOK_MAX_SECONDS,
   INSERT_FRAME_SCALE_MAX,
@@ -20,7 +22,7 @@ import {
   type InsertCaptionStyle,
   type InsertPlacement
 } from '@video-compressor/shared';
-import { Ban, Dices, Replace, RotateCcw } from 'lucide-react';
+import { Ban, CopyCheck, Dices, Replace, RotateCcw } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   Button,
@@ -28,15 +30,27 @@ import {
   Input,
   InputNumber,
   RadioGroup,
-  Slider
+  Slider,
+  Switch
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { useRef } from 'react';
 import { CAPTION_FONT_FAMILY } from '../preview/captionDraw';
 import type { TranslationKey } from '../../i18n';
-import { dragInsert, withFrame, withHookLength, withZoom, type MontageContext } from './document';
+import {
+  blocksOf,
+  blursOf,
+  dragInsert,
+  withBlur,
+  withFrame,
+  withHookLength,
+  withZoom,
+  type MontageContext
+} from './document';
 import { CaptionList, type CaptionFocus, type CaptionListProps } from './CaptionList';
 import type {
   MediaLibrary,
+  MontageBlock,
   MontageClock,
   MontageDoc,
   MontageEdit,
@@ -48,6 +62,9 @@ import type { MontageItem } from './useEditing';
 export interface InspectorProps {
   doc: MontageDoc;
   selection: MontageSelection;
+  /** Several blocks selected together; empty for one or none. */
+  group?: readonly MontageBlock[];
+  onSelectAll?(): void;
   context: MontageContext;
   library: MediaLibrary;
   edit: MontageEdit;
@@ -109,11 +126,29 @@ export function Inspector(props: InspectorProps) {
       ? doc.placements.find(item => item.slotIndex === selection)
       : undefined;
   const nameOf = (key: string) => library.facts(key)?.name ?? '';
+  const group = props.group ?? [];
+  const blur = (targets: readonly MontageBlock[]) => (
+    <BlurRows doc={doc} targets={targets} edit={props.edit} settle={props.settle} />
+  );
+  const all = blocksOf(doc).length;
+  const selectAll = all > 1 && group.length < all ? props.onSelectAll : undefined;
+
+  if (group.length)
+    return (
+      <>
+        <Head name={t('montageSelected', { count: group.length })} onSelectAll={selectAll} />
+        <div className="montage-scroll">
+          <section className="montage-section">
+            <ul className="montage-rows">{blur(group)}</ul>
+          </section>
+        </div>
+      </>
+    );
 
   if (placement)
     return (
       <>
-        <Head name={nameOf(placement.clipKey)} />
+        <Head name={nameOf(placement.clipKey)} onSelectAll={selectAll} />
         <div className="montage-scroll">
           <section className="montage-section">
             <Actions
@@ -177,6 +212,7 @@ export function Inspector(props: InspectorProps) {
                 settle={props.settle}
                 target={placement.slotIndex}
               />
+              {blur([placement.slotIndex])}
             </ul>
           </section>
         </div>
@@ -187,7 +223,7 @@ export function Inspector(props: InspectorProps) {
     const { hook } = doc;
     return (
       <>
-        <Head name={nameOf(hook.clipKey)} />
+        <Head name={nameOf(hook.clipKey)} onSelectAll={selectAll} />
         <div className="montage-scroll">
           <section className="montage-section">
             <Actions
@@ -218,6 +254,7 @@ export function Inspector(props: InspectorProps) {
                 />
               </SettingRow>
               <FrameRow frame={hook.frame} edit={props.edit} settle={props.settle} target="hook" />
+              {blur(['hook'])}
             </ul>
           </section>
         </div>
@@ -404,12 +441,18 @@ function StyleSample({ style, word }: { style: DrawnCaptionStyle; word: string }
 
 // ---------------------------------------------------------------- the pieces
 
-function Head({ name }: { name: string }) {
+function Head({ name, onSelectAll }: { name: string; onSelectAll?: () => void }) {
+  const { t } = useI18n();
   return (
     <div className="montage-inspector-head">
       <span className="montage-name" title={name}>
         {name}
       </span>
+      {onSelectAll && (
+        <IconButton size="sm" label={t('montageSelectAll')} onClick={onSelectAll}>
+          <CopyCheck size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      )}
     </div>
   );
 }
@@ -484,6 +527,70 @@ function FrameRow({
         </IconButton>
       </div>
     </SettingRow>
+  );
+}
+
+/**
+ * The blur of what is selected: one number for all of it. Where the clips differ, the field says
+ * from what to what, and the first move makes them one.
+ */
+function BlurRows({
+  doc,
+  targets,
+  edit,
+  settle
+}: {
+  doc: MontageDoc;
+  targets: readonly MontageBlock[];
+  edit: MontageEdit;
+  settle(): void;
+}) {
+  const { t } = useI18n();
+  const blurs = blursOf(doc, targets);
+  const most = Math.max(0, ...blurs);
+  const least = Math.min(most, ...blurs);
+  // Turned off and on again, it is what it was.
+  const last = useRef(INSERT_BLUR_DEFAULT);
+  if (most > 0) last.current = most;
+  const put = (percent: number, live?: boolean) =>
+    edit(current => withBlur(current, targets, percent), live);
+  return (
+    <>
+      <SettingRow label={t('montageBlur')}>
+        <div className="montage-row-blur">
+          <Switch
+            size="sm"
+            aria-label={t('montageBlur')}
+            checked={most > 0}
+            onChange={on => put(on ? last.current : 0)}
+          />
+          <InputNumber
+            size="sm"
+            suffix="%"
+            aria-label={t('montageBlurStrength')}
+            value={least === most ? most : Number.NaN}
+            placeholder={least === most ? undefined : `${least}–${most}`}
+            min={0}
+            max={INSERT_BLUR_MAX}
+            step={1}
+            onChange={next => Number.isFinite(next) && put(next)}
+          />
+        </div>
+      </SettingRow>
+      <li className="montage-row-wide">
+        <Slider
+          size="sm"
+          aria-label={t('montageBlurStrength')}
+          min={0}
+          max={INSERT_BLUR_MAX}
+          step={1}
+          value={most}
+          formatOptions={{ style: 'unit', unit: 'percent' }}
+          onChange={value => put(value, true)}
+          onChangeEnd={settle}
+        />
+      </li>
+    </>
   );
 }
 

@@ -48,7 +48,7 @@ import type { VoiceoverAnalysis } from './api';
 import { appendJournal, exportOutputName, exportUses } from './job';
 import { exportFailure, RUN_ERROR_KEYS } from './plan';
 import { RESULTS_LIMIT } from './project';
-import { handOverRender, renderRunOf, startSpaceRender } from './render';
+import { assertAppBlurs, handOverRender, renderRunOf, startSpaceRender } from './render';
 
 /** What the project remembers of the exports: the one that runs and the ones that ended. */
 export interface Ledger {
@@ -391,6 +391,7 @@ export function useMovieExport(options: MovieExportOptions): ExportModel {
               // agent remembers what it made, but would make it once more if it were told to.
               if (sent && (await agentHas(url))) return;
               const options = sent ? await again() : run;
+              await assertAppBlurs(options, controller.signal);
               controller.signal.throwIfAborted();
               sent = true;
               await requestBody(url, {

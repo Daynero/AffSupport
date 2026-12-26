@@ -70,7 +70,7 @@ const CONTRACTS: Record<Version, Record<string, number>> = {
   '1.7.2': { teamWorkspace: 2, teamCleanDelivery: 1 },
   '1.8.2': V182,
   '1.8.5': V182,
-  '1.8.6': { ...V182, reinsert: 1, inserts: 1 }
+  '1.8.6': { ...V182, reinsert: 1, inserts: 1, insertBlur: 1 }
 };
 
 /** The mock's release brings what the line has and no published version does yet. */

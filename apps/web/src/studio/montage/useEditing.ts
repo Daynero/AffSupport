@@ -12,6 +12,7 @@ import type { InsertClip } from '@video-compressor/shared';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import {
+  blocksOf,
   duplicateInsert,
   neighbourOf,
   putClip,
@@ -25,13 +26,25 @@ import {
   without,
   type MontageContext
 } from './document';
-import type { MontageClock, MontageDoc, MontageModel, MontageSelection } from './types';
+import type {
+  MontageBlock,
+  MontageClock,
+  MontageDoc,
+  MontageModel,
+  MontageSelection
+} from './types';
 
 /** What can be swapped for another, or taken out. */
 export type MontageItem = number | 'hook' | 'music';
 
 export interface Editing {
   selection: MontageSelection;
+  /** All that is selected when that is several blocks, `selection` among them; else empty. */
+  group: readonly MontageBlock[];
+  /** Adds a block to what is selected or takes it out; `through`: with all that lie between. */
+  pick(target: MontageBlock, through: boolean): void;
+  /** The hook and every insert. */
+  selectAll(): void;
   /**
    * What is selected is what the picture shows: the playhead goes to its start. `from`: the
    * document that has just been made, when the selection changes together with it.
@@ -39,6 +52,7 @@ export interface Editing {
   select(target: MontageSelection, from?: MontageDoc): void;
   /** Another clip in its place, picked as the montage picks them. */
   reroll(target: MontageItem): void;
+  /** Takes it out; one of several selected goes with the others. */
   remove(target: MontageItem): void;
   /** Puts a clip into what is selected, else where the playhead stands. */
   put(clip: InsertClip): void;
@@ -51,6 +65,7 @@ export interface Editing {
 }
 
 const seed = () => Date.now() % 1_000_000;
+const ALONE: readonly MontageBlock[] = [];
 
 export function useEditing({
   montage,
@@ -67,17 +82,20 @@ export function useEditing({
   const { doc, edit } = montage;
 
   const [held, setHeld] = useState<MontageSelection>(null);
+  const [several, setSeveral] = useState<readonly MontageBlock[]>(ALONE);
+  const there = (target: MontageBlock) =>
+    target === 'hook' ? doc.hook !== null : doc.placements.some(item => item.slotIndex === target);
   // A step back may take the selected block away; the selection then is nothing.
+  const left = several.every(there) ? several : several.filter(there);
+  const group = left.length > 1 ? left : ALONE;
+  const isBlock = typeof held === 'number' || held === 'hook';
   const selection: MontageSelection =
-    (typeof held === 'number' && !doc.placements.some(item => item.slotIndex === held)) ||
-    (held === 'hook' && !doc.hook) ||
-    (held === 'music' && !doc.music)
-      ? null
-      : held;
+    (isBlock && !there(held)) || (held === 'music' && !doc.music) ? (left[0] ?? null) : held;
 
   const select = useCallback(
     (target: MontageSelection, from: MontageDoc = doc) => {
       setHeld(target);
+      setSeveral(ALONE);
       const span = spanOf(from, target, context.facts);
       if (!clock || clock.playing() || !span) return;
       const now = clock.now();
@@ -85,6 +103,33 @@ export function useEditing({
     },
     [doc, context, clock]
   );
+
+  // Several are taken to be changed together: the picture stays on what the person looks at.
+  const choose = (blocks: readonly MontageBlock[], lead: MontageBlock | null) => {
+    setSeveral(blocks.length > 1 ? blocks : ALONE);
+    setHeld(lead);
+  };
+
+  const pick = (target: MontageBlock, through: boolean) => {
+    const lead = typeof selection === 'number' || selection === 'hook' ? selection : null;
+    if (lead === null) return choose([target], target);
+    if (through) {
+      const all = blocksOf(doc);
+      const [from, to] = [all.indexOf(lead), all.indexOf(target)].sort((a, b) => a - b);
+      return choose(all.slice(from, to! + 1), lead);
+    }
+    const had = group.length ? group : [lead];
+    if (!had.includes(target)) return choose([...had, target], target);
+    const rest = had.filter(block => block !== target);
+    choose(rest, lead === target ? (rest.at(-1) ?? null) : lead);
+  };
+
+  const selectAll = () => {
+    const all = blocksOf(doc);
+    if (!all.length) return;
+    const lead = all.find(block => block === selection);
+    choose(all, lead ?? all[0]!);
+  };
 
   const reroll = (target: MontageItem) => {
     const next =
@@ -98,6 +143,11 @@ export function useEditing({
   };
 
   const remove = (target: MontageItem) => {
+    if (group.some(block => block === target)) {
+      const rest = group.reduce(without, doc);
+      edit(() => rest);
+      return select(null, rest);
+    }
     const next = without(doc, target);
     edit(() => next);
     select(neighbourOf(doc, target), next);
@@ -140,5 +190,5 @@ export function useEditing({
     select(laid.slot, laid.doc);
   };
 
-  return { selection, select, reroll, remove, put, split, duplicate, drop };
+  return { selection, group, pick, selectAll, select, reroll, remove, put, split, duplicate, drop };
 }

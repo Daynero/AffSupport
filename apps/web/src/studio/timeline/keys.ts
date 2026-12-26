@@ -30,6 +30,7 @@ export type TimelineKey =
   | { kind: 'zoom'; direction: -1 | 1 }
   | { kind: 'fit' }
   | { kind: 'deselect' }
+  | { kind: 'all' }
   | { kind: 'mute' };
 
 export interface KeyLike {
@@ -53,6 +54,7 @@ export function timelineKey(event: KeyLike, selection: MontageSelection): Timeli
     if (code === 'KeyY') return { kind: 'redo' };
     if (code === 'KeyB') return { kind: 'split' };
     if (code === 'KeyD') return { kind: 'duplicate' };
+    if (code === 'KeyA') return { kind: 'all' };
     return null;
   }
   switch (code) {

@@ -31,6 +31,13 @@
   inherits: false;
   initial-value: 0;
 }
+/* How blurred a clip on the Studio's picture is, in hundredths of the picture's short side:
+   registered so that the blur grows and goes instead of jumping. */
+@property --montage-blur {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
 /* The honey arc round a hexagon glyph (Finder widget), 0…100 of the rim: registered so the arc grows
    on a curve between two readings of the agent instead of jumping. */
 @property --hex-arc {
@@ -418,6 +425,7 @@
   --montage-drag-image: 72px;
   --montage-foot-height: 54px;
   --montage-number-width: 40px;
+  --montage-blur-width: 72px;
   --montage-name-width: 320px;
   --montage-popfields-width: 272px;
   --montage-inspector-max: 220px;

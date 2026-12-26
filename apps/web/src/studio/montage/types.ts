@@ -46,6 +46,8 @@ export interface MontageHook {
   volume?: number;
   /** Where it stands in the picture; absent, it fills the frame. */
   frame?: InsertFrame;
+  /** How blurred it is, a whole percent from 1 to 100; absent, it is not. */
+  blur?: number;
 }
 
 /** A track under the whole video, from `offsetMs` of its file, repeated to the end. */
@@ -76,6 +78,9 @@ export interface MontageDoc {
 
 /** What the person has taken hold of: an insert by its slot, or one of the single things. */
 export type MontageSelection = number | 'hook' | 'music' | 'captions' | null;
+
+/** What can be taken hold of together with others: an insert, or the hook. */
+export type MontageBlock = number | 'hook';
 
 /** What a volume line belongs to. */
 export type MontageVolumeTarget = number | 'hook' | 'voice' | 'music';
@@ -238,6 +243,8 @@ export interface PreviewOverlay {
   volume: number;
   /** Where the clip stands in the picture; absent, it fills the frame. */
   frame?: InsertFrame;
+  /** How blurred it is, percent (`insertBlurShare`); absent, it is not. */
+  blur?: number;
 }
 
 /** Everything the preview plays, in the finished video's time (document.ts `previewSourceOf`). */

@@ -292,6 +292,35 @@ describe('montage player', () => {
     frame?.(0);
   };
 
+  it('has the blur on a clip before it is shown, and lets it glide only on the screen', () => {
+    const blurred = (blur?: number) => [
+      overlay(1, 1000, 4000),
+      { ...overlay(2, 4000, 7000), ...(blur ? { blur } : {}) }
+    ];
+    start(blurred(50));
+    const layer = holding('clip2')!.closest<HTMLElement>('.montage-layer')!;
+    const amount = () => Number(layer.style.getPropertyValue('--montage-blur'));
+    expect(layer.style.visibility).toBe('hidden');
+    expect(layer.dataset).toMatchObject({ blur: 'true' });
+    expect(layer.dataset.glide).toBeUndefined();
+    const half = amount();
+    expect(half).toBeGreaterThan(1);
+
+    player.seek(5000);
+    expect(layer.style.visibility).toBe('visible');
+    expect(layer.dataset.glide).toBeUndefined();
+    player.load(sourceOf(blurred(100)));
+    expect(layer.dataset.glide).toBe('true');
+    expect(amount()).toBeGreaterThan(half);
+
+    // Taken off, the filter leaves only when the blur has run out.
+    player.load(sourceOf(blurred()));
+    expect(amount()).toBe(0);
+    expect(layer.dataset.blur).toBe('true');
+    layer.dispatchEvent(new Event('transitionend'));
+    expect(layer.dataset.blur).toBeUndefined();
+  });
+
   it('plays off a lag of an insert, and seeks only one that is far behind', () => {
     start([overlay(0, 4000, 12000)]);
     const clip = holding('clip0')!;

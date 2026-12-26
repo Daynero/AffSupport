@@ -277,6 +277,8 @@ export interface RenderedHook extends InsertHook {
   volume?: number;
   /** Where the hook stands in the picture; absent, it fills the frame. */
   frame?: InsertFrame;
+  /** How blurred it is, percent; absent, it is not. */
+  blur?: number;
 }
 
 /** Every clip one export reads: its inserts, its hook and its music, each once. */

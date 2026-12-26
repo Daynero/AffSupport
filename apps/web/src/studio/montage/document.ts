@@ -20,6 +20,7 @@ import {
   pickHookClip,
   rerollInsertPlacement,
   usableWindow,
+  withBlurOf,
   type InsertClip,
   type InsertFrame,
   type InsertPlacement,
@@ -35,6 +36,7 @@ import {
 } from './placements';
 import type {
   ClipFacts,
+  MontageBlock,
   MontageDoc,
   MontageHook,
   MontageSelection,
@@ -199,8 +201,12 @@ function withPlacements(doc: MontageDoc, placements: readonly InsertPlacement[])
   };
 }
 
-/** What an insert is, apart from whose hand it is of and whether its clip was seen before. */
-const lookOf = ({ byHand: _, reused: __, ...look }: InsertPlacement) => JSON.stringify(look);
+/**
+ * What an insert is, apart from whose hand it is of, whether its clip was seen before, and its
+ * blur: hiding what a clip shows says nothing of where the clip belongs.
+ */
+const lookOf = ({ byHand: _, reused: __, blur: ___, ...look }: InsertPlacement) =>
+  JSON.stringify(look);
 
 /**
  * The document after a person's own change to it: the inserts that are not what they were in
@@ -219,9 +225,29 @@ export function byHand(before: MontageDoc, after: MontageDoc): MontageDoc {
     changed = true;
     if (!same) return { ...item, byHand: true as const };
     // Dragged away and back: it is as much the person's as it was before.
-    return { ...old, reused: item.reused };
+    return withBlurOf({ ...old, reused: item.reused }, item.blur);
   });
   return changed ? { ...after, placements } : after;
+}
+
+/**
+ * The blur of inserts laid anew: the one the same clip had, else the one its whole folder had,
+ * else the one of the whole montage; where these differ, the one it came with.
+ */
+function blurredAs(
+  before: readonly InsertPlacement[],
+  laid: readonly InsertPlacement[]
+): readonly InsertPlacement[] {
+  const one = (items: readonly InsertPlacement[]) =>
+    items.length > 0 && items.every(item => item.blur === items[0]!.blur) ? items[0]! : null;
+  const items = laid.map(item => {
+    const as =
+      before.find(entry => entry.clipKey === item.clipKey) ??
+      one(before.filter(entry => entry.folder === item.folder)) ??
+      one(before);
+    return as ? withBlurOf(item, as.blur) : item;
+  });
+  return items.every((item, at) => item === laid[at]) ? laid : items;
 }
 
 /**
@@ -229,7 +255,8 @@ export function byHand(before: MontageDoc, after: MontageDoc): MontageDoc {
  * where and as they are, and a new one that would lie on one of them takes the longest room left
  * beside it, or is not laid when that is too short for an insert to be seen.
  */
-export function laidAround(doc: MontageDoc, laid: readonly InsertPlacement[]): MontageDoc {
+export function laidAround(doc: MontageDoc, anew: readonly InsertPlacement[]): MontageDoc {
+  const laid = blurredAs(doc.placements, anew);
   const own = doc.placements.filter(item => item.byHand).sort((a, b) => a.startMs - b.startMs);
   if (!own.length) return { ...doc, placements: laid };
   const taken = new Set(own.map(item => item.slotIndex));
@@ -627,7 +654,9 @@ export function withClipReturned(
           ));
       // Not moved since: the very insert that stood there, with what was set on it meanwhile.
       if (item.startMs === old.startMs && whole)
-        return [{ ...old, volume: item.volume, zoom: item.zoom, frame: item.frame }];
+        return [
+          withBlurOf({ ...old, volume: item.volume, zoom: item.zoom, frame: item.frame }, item.blur)
+        ];
       return [
         {
           ...item,
@@ -652,12 +681,15 @@ export function withClipReturned(
   const room = Math.max(old.durationMs, (facts(old.clipKey)?.durationMs ?? 0) - old.offsetMs);
   return {
     ...next,
-    hook: {
-      ...old,
-      durationMs: whole ? old.durationMs : Math.min(hook.durationMs, room),
-      volume: hook.volume,
-      frame: hook.frame
-    }
+    hook: withBlurOf(
+      {
+        ...old,
+        durationMs: whole ? old.durationMs : Math.min(hook.durationMs, room),
+        volume: hook.volume,
+        frame: hook.frame
+      },
+      hook.blur
+    )
   };
 }
 
@@ -680,7 +712,9 @@ export function rerollInsert(
             ...item,
             ...(before.volume === undefined ? {} : { volume: before.volume }),
             // Where the person put the picture is theirs, whichever clip fills it.
-            ...(before.frame ? { frame: before.frame } : {})
+            ...(before.frame ? { frame: before.frame } : {}),
+            // And what is hidden stays hidden.
+            ...(before.blur ? { blur: before.blur } : {})
           }
         : item
     )
@@ -835,6 +869,33 @@ export function withFrame(
   };
 }
 
+/** One blur for all of these at once, percent; 0 takes it off. */
+export function withBlur(
+  doc: MontageDoc,
+  targets: readonly MontageBlock[],
+  percent: number
+): MontageDoc {
+  const placements = doc.placements.map(item =>
+    targets.includes(item.slotIndex) ? withBlurOf(item, percent) : item
+  );
+  const hook = doc.hook && targets.includes('hook') ? withBlurOf(doc.hook, percent) : doc.hook;
+  const same = hook === doc.hook && placements.every((item, at) => item === doc.placements[at]);
+  return same ? doc : { ...doc, hook, placements };
+}
+
+/** The blur of each of these, percent, 0 for none. */
+export function blursOf(doc: MontageDoc, targets: readonly MontageBlock[]): number[] {
+  const inserts = doc.placements.filter(item => targets.includes(item.slotIndex));
+  const hook = doc.hook && targets.includes('hook') ? [doc.hook] : [];
+  return [...hook, ...inserts].map(item => item.blur ?? 0);
+}
+
+/** The hook and the inserts in the order they are seen. */
+export function blocksOf(doc: MontageDoc): MontageBlock[] {
+  const inserts = [...doc.placements].sort((a, b) => a.startMs - b.startMs);
+  return [...(doc.hook ? (['hook'] as const) : []), ...inserts.map(item => item.slotIndex)];
+}
+
 /** Where the selected thing starts and ends, as drawn. */
 export function spanOf(
   doc: MontageDoc,
@@ -906,7 +967,8 @@ export function previewSourceOf(
         offsetMs: hook.offsetMs,
         zoom: 'none',
         volume: lane * clipVolume(hook.volume),
-        ...(hook.frame ? { frame: hook.frame } : {})
+        ...(hook.frame ? { frame: hook.frame } : {}),
+        ...(hook.blur ? { blur: hook.blur } : {})
       });
     for (const item of [...doc.placements].sort((a, b) => a.startMs - b.startMs))
       overlays.push({
@@ -917,7 +979,8 @@ export function previewSourceOf(
         offsetMs: item.clipOffsetMs,
         zoom: item.zoom,
         volume: lane * clipVolume(item.volume),
-        ...(item.frame ? { frame: item.frame } : {})
+        ...(item.frame ? { frame: item.frame } : {}),
+        ...(item.blur ? { blur: item.blur } : {})
       });
   }
   const cues = cuesOfDoc(doc, input);

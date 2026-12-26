@@ -18,7 +18,7 @@
  * last picture stays on the screen until the same moment is here from the new address.
  */
 
-import { cuesAt } from '@video-compressor/shared';
+import { cuesAt, insertBlurShare } from '@video-compressor/shared';
 import { cuesKey, drawCaptionCues, type CaptionContext } from './captionDraw';
 import { overlayFrameAt } from '../montage/document';
 import { studioAttempt } from '../diagnostics';
@@ -104,6 +104,7 @@ interface Layer {
     still: string;
     scale: string;
     place: string;
+    blur: string;
     volume: string;
   };
 }
@@ -111,9 +112,42 @@ interface Layer {
 /** A picture this close to where it should be is not sought again. */
 const SAME_PLACE_MS = 120;
 
+/**
+ * The second half of a clip's blur. The browser fades a blurred picture out at its edges, for
+ * beyond them there is nothing; this divides it by what is left there, so the edges are whole,
+ * and cuts what came out of the box. The export does the same (`blurFilter` of the agent).
+ */
+function makeEdges(id: string): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'montage-layer-edges');
+  svg.setAttribute('aria-hidden', 'true');
+  const filter = document.createElementNS(NS, 'filter');
+  const whole = { x: '0', y: '0', width: '1', height: '1' };
+  for (const [name, value] of Object.entries({
+    id,
+    ...whole,
+    'color-interpolation-filters': 'sRGB'
+  }))
+    filter.setAttribute(name, value);
+  const transfer = document.createElementNS(NS, 'feComponentTransfer');
+  const alpha = document.createElementNS(NS, 'feFuncA');
+  alpha.setAttribute('type', 'linear');
+  alpha.setAttribute('slope', '255');
+  transfer.append(alpha);
+  filter.append(transfer);
+  svg.append(filter);
+  return svg;
+}
+let players = 0;
+
 export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
   const root = document.createElement('div');
   root.className = 'montage-layers';
+  players += 1;
+  const edges = `montage-edges-${players}`;
+  root.style.setProperty('--montage-edges', `url("#${edges}")`);
+  root.append(makeEdges(edges));
 
   const makeLayer = (): Layer => {
     const wrap = document.createElement('div');
@@ -145,7 +179,16 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
       overlay: null,
       shown: false,
       renewing: false,
-      wrote: { wrap: '', video: '', frame: '', still: '', scale: '', place: '', volume: '' }
+      wrote: {
+        wrap: '',
+        video: '',
+        frame: '',
+        still: '',
+        scale: '',
+        place: '',
+        blur: '',
+        volume: ''
+      }
     };
   };
 
@@ -451,6 +494,24 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     });
   }
 
+  /**
+   * A clip's blur, a share of the picture's short side: its box is the picture's until the frame
+   * scales it, and the blur is scaled with it. `glide`: this very clip is on the screen already,
+   * and goes over to the new blur; any other has it at once, before anybody sees the clip.
+   */
+  function setBlur(layer: Layer, item: PreviewOverlay, glide: boolean): void {
+    const share = insertBlurShare(item.blur);
+    write(layer, 'blur', `${item.id}|${share}`, () => {
+      const { style, dataset } = layer.wrap;
+      if (glide) dataset.glide = 'true';
+      else delete dataset.glide;
+      // On its way to none the filter stays: it is taken off when there is nothing left of it.
+      if (share > 0) dataset.blur = 'true';
+      else if (!glide) delete dataset.blur;
+      style.setProperty('--montage-blur', (share * 100).toFixed(4));
+    });
+  }
+
   // ------------------------------------------------------------ the overlays
 
   /** The overlays that should be loaded at `ms`: the one on screen, then the next two. */
@@ -567,11 +628,15 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
           refresh(layer);
           seekLayer(layer, item.offsetMs);
         }
-        if (item) paintFrame(layer, item.key, item.offsetMs, false);
+        if (item) {
+          setBlur(layer, item, false);
+          paintFrame(layer, item.key, item.offsetMs, false);
+        }
         continue;
       }
       const { clipMs, scale } = overlayFrameAt(item, ms);
       if (jumped) refresh(layer);
+      setBlur(layer, item, layer.shown && layer.wrote.blur.startsWith(`${item.id}|`));
       const ready = hasPicture(layer);
       layer.shown = true;
       if (playing && !jumped) follow(layer, clipMs);
@@ -812,6 +877,10 @@ export function createMontagePlayer(library: MediaLibrary): MontagePlayer {
     disposers.push(() => element.removeEventListener(type, handler));
   };
 
+  for (const layer of overlays)
+    on(layer.wrap, 'transitionend', () => {
+      if (layer.wrote.blur.endsWith('|0')) delete layer.wrap.dataset.blur;
+    });
   for (const layer of [main, ...overlays]) {
     on(layer.video, 'waiting', () => refresh(layer));
     on(layer.video, 'loadedmetadata', () => flushPending(layer));

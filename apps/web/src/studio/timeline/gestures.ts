@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { INSERT_VOLUME_MAX, type CaptionCue } from '@video-compressor/shared';
+import { currentBrowserPlatform } from '../../lib/platform';
 import type { TimelineGrip } from '../montage/placements';
 import {
   dragInsert,
@@ -19,6 +20,7 @@ import {
   type MontageContext
 } from '../montage/document';
 import type {
+  MontageBlock,
   MontageClock,
   MontageDoc,
   MontageEdit,
@@ -59,6 +61,10 @@ export interface GestureInput {
   settle: () => void;
   selection: MontageSelection;
   onSelect: (target: MontageSelection) => void;
+  /** Several blocks selected together; empty for one or none. */
+  group: readonly MontageBlock[];
+  /** A press with ⌘ or Ctrl (one more, one less) or with Shift (`through`: all up to it). */
+  onPick: ((target: MontageBlock, through: boolean) => void) | null;
   clock: MontageClock;
   totalMs: number;
   phrases: readonly CaptionCue[];
@@ -180,13 +186,36 @@ export function useGestures(input: GestureInput) {
     showSnap(landed && snap ? snap.point : null);
   };
 
+  const pressed = useRef(false);
+  useEffect(() => {
+    const release = () => {
+      pressed.current = false;
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    return () => {
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+    };
+  }, []);
+
   const controller = useMemo<BlockController>(
     () => ({
       down(event, id, grip, volume, waveHeight) {
         if (event.button !== 0) return;
         event.stopPropagation();
+        const { doc, clock, phrases, selection, onSelect, group, onPick, view } = latest.current;
+        // The press also focuses the block, and that must not select it alone again.
+        pressed.current = true;
+        const adds = currentBrowserPlatform() === 'macos' ? event.metaKey : event.ctrlKey;
+        if (
+          onPick &&
+          (adds || event.shiftKey) &&
+          (grip === 'move' || grip === 'volume') &&
+          (typeof id === 'number' || id === 'hook')
+        )
+          return onPick(id, !adds);
         event.currentTarget.setPointerCapture?.(event.pointerId);
-        const { doc, clock, phrases, selection, onSelect, view } = latest.current;
         hold.current = {
           pointer: event.pointerId,
           id,
@@ -203,7 +232,7 @@ export function useGestures(input: GestureInput) {
           points: [clock.now(), ...phrases.flatMap(cue => [cue.startMs, cue.endMs])],
           moved: false
         };
-        if (id !== 'main' && selection !== id) onSelect(id);
+        if (id !== 'main' && (selection !== id || group.length)) onSelect(id);
       },
       move(event) {
         const h = hold.current;
@@ -238,7 +267,9 @@ export function useGestures(input: GestureInput) {
       },
       holding: () => hold.current !== null,
       focus(id) {
-        const { selection, onSelect } = latest.current;
+        const { selection, onSelect, group } = latest.current;
+        // A closed menu gives the focus back to one of several: they stay selected.
+        if (pressed.current || group.some(block => block === id)) return;
         if (id !== 'main' && selection !== id) onSelect(id);
       },
       resetVolume(id) {

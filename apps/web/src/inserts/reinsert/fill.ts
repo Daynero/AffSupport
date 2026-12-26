@@ -32,7 +32,10 @@ export function reinsertPlaces(
 export interface FillSource {
   /** Where the journal («do not repeat») is kept. */
   scope: string;
-  setup: Pick<InsertsSetup, 'timing' | 'zoom' | 'rememberAcrossJobs' | 'variations'>;
+  setup: Pick<
+    InsertsSetup,
+    'timing' | 'zoom' | 'rememberAcrossJobs' | 'variations' | 'wish' | 'folders'
+  >;
   /** The moment of the fill: what the journal knew before it counts, and it seeds the choice. */
   at: number;
   words: readonly InsertWord[];

@@ -27,6 +27,8 @@ export interface TimelineToolsProps {
   redo: () => void;
   /** An insert or the hook is selected: it can be swapped or taken out. */
   canAct: boolean;
+  /** One of them is: several are taken out together, but not swapped. */
+  canReroll: boolean;
   reroll: () => void;
   /** The playhead stands on an insert with room for both halves. */
   canSplit: boolean;
@@ -74,7 +76,7 @@ export function TimelineTools(props: TimelineToolsProps) {
       <IconButton
         size="sm"
         label={t('insertsReroll')}
-        disabled={!props.canAct}
+        disabled={!props.canReroll}
         onClick={props.reroll}
       >
         {icon(Dices)}

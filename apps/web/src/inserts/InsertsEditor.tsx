@@ -14,7 +14,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   frameMs,
+  insertBlurSupported,
   insertsExportSupported,
+  runBlurs,
   reinsertSupported,
   type FoundInserts
 } from '@video-compressor/shared';
@@ -157,6 +159,10 @@ export function InsertsEditor({
         }
       : {})
   });
+  // A blurred clip is rendered only by an app that blurs; any variation may be exported.
+  const blurReady =
+    insertBlurSupported(toolContracts) ||
+    !montage.docs.some(doc => !doc.tracks.insertsHidden && runBlurs(doc));
   // Inserts stand on the timeline, or were made: the montage is past its first step.
   const begun = data.composed !== null || montage.docs.some(entry => entry.placements.length > 0);
   const keep = useCallback(
@@ -453,7 +459,7 @@ export function InsertsEditor({
             // A finished video has its captions in the picture: its words are not in the file.
             disabled={!(replacing || analysis) || !montage.made}
             quiet={!begun}
-            agent={agentReady ? null : <AgentNote />}
+            agent={agentReady && blurReady ? null : <AgentNote />}
             onPickFolder={() => setPicking('destination')}
           />
         }

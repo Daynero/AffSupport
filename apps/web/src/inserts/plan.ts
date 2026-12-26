@@ -14,7 +14,11 @@ import {
   DEFAULT_VOICE_VOLUME,
   insertHookPool,
   pickOpenings,
+  readBlurWish,
   themePools,
+  wishedBlurs,
+  wishedHookBlur,
+  withBlurOf,
   type FolderSights,
   type InsertFolder,
   type InsertPlacement,
@@ -27,7 +31,7 @@ import {
 import { teamErrorMessageFor } from '../team/errors';
 import type { TranslationKey } from '../i18n';
 import { insertClipOf } from '../studio/montage/document';
-import type { ClipFacts, MontageDoc, MontageTracks } from '../studio/montage/types';
+import type { ClipFacts, MontageDoc, MontageHook, MontageTracks } from '../studio/montage/types';
 import {
   activeGroups,
   distinctFolderNames,
@@ -195,7 +199,8 @@ export function planRequest(input: {
       text,
       atSeconds: Math.round(startMs / 100) / 10
     })),
-    wish: input.setup.wish.trim(),
+    // What the wish says of blur is carried out here, for nothing: the model is not told of it.
+    wish: readBlurWish(input.setup.wish).rest.trim(),
     ...(input.language ? { language: input.language } : {})
   };
 }
@@ -206,7 +211,7 @@ export function planRequest(input: {
 export interface MontageSource {
   /** Where the journal («do not repeat») is kept. */
   scope: string;
-  setup: Pick<InsertsSetup, 'timing' | 'zoom' | 'rememberAcrossJobs'>;
+  setup: Pick<InsertsSetup, 'timing' | 'zoom' | 'rememberAcrossJobs' | 'wish' | 'folders'>;
   answer: InsertsAnswer;
   /** When the montage was composed. */
   at: number;
@@ -226,13 +231,46 @@ export interface MontageSource {
 const historyOf = ({ scope, setup, at }: Pick<MontageSource, 'scope' | 'setup' | 'at'>) =>
   setup.rememberAcrossJobs ? readJournal(scope).filter(use => use.usedAt < at) : [];
 
+/**
+ * The folders a wish of blur may name: those that were read, with what the person wrote of them,
+ * and the themes inside them as the inserts name them.
+ */
+export function blurFoldersOf(
+  setup: Pick<InsertsSetup, 'folders'>,
+  placements: readonly Pick<InsertPlacement, 'folder'>[]
+): { name: string; description?: string }[] {
+  const described = new Map(
+    groupsOf(setup.folders).map(group => [group.id, group.description.trim()])
+  );
+  const read = readFolders(setup).map(({ id, name }) => ({
+    name,
+    description: described.get(id)
+  }));
+  const names = new Set(read.map(folder => folder.name));
+  const themes = new Set(placements.map(item => item.folder).filter(name => !names.has(name)));
+  return [...read, ...[...themes].map(name => ({ name }))];
+}
+
+/** Inserts just laid, blurred as the wish says. */
+function blurredByWish(
+  placements: InsertPlacement[],
+  setup: Pick<InsertsSetup, 'wish' | 'folders'>,
+  totalMs: number
+): InsertPlacement[] {
+  const { rules } = readBlurWish(setup.wish ?? '');
+  if (!rules.length) return placements;
+  const folders = blurFoldersOf(setup, placements);
+  const blurs = wishedBlurs(placements, rules, { folders, totalMs });
+  return placements.map((item, at) => withBlurOf(item, blurs[at]));
+}
+
 /** The inserts of every document, around the hook it has. */
 export function insertsOf(
   source: MontageSource,
   docs: readonly Pick<MontageDoc, 'hook'>[]
 ): InsertPlacement[][] {
   const { setup, answer, at, words, durationMs, standing = [] } = source;
-  return cutInserts(
+  const cut = cutInserts(
     {
       answer,
       words,
@@ -250,6 +288,7 @@ export function insertsOf(
     },
     docs.map(doc => doc.hook)
   );
+  return cut.map(placements => blurredByWish(placements, setup, durationMs));
 }
 
 /**
@@ -281,10 +320,17 @@ export function composedDocs(
     history: historyOf(source),
     standing: current
   });
+  const { rules } = readBlurWish(setup.wish ?? '');
   const docs = openings
     .map(({ hook, music }, index): MontageDoc => {
       const base = current[index] ?? current[0] ?? blankDoc();
-      return { ...base, hook, hookText: hook ? setup.hook.text : '', music };
+      const blur = hook ? wishedHookBlur(rules, hook.durationMs) : undefined;
+      return {
+        ...base,
+        hook: hook && blur ? withBlurOf<MontageHook>(hook, blur) : hook,
+        hookText: hook ? setup.hook.text : '',
+        music
+      };
     })
     .slice(standing.length);
   const inserts = insertsOf(source, docs);

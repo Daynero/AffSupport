@@ -39,6 +39,7 @@ import {
 } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import {
+  blocksOf,
   dragInsert,
   shownEndMs,
   spanOf,
@@ -51,6 +52,7 @@ import { useClock } from '../montage/clock';
 import type { TimelineGrip } from '../montage/placements';
 import type {
   MediaLibrary,
+  MontageBlock,
   MontageClock,
   MontageDoc,
   MontageEdit,
@@ -91,6 +93,10 @@ export interface TimelineProps {
   clock: MontageClock;
   selection: MontageSelection;
   onSelect(target: MontageSelection): void;
+  /** Several blocks selected together, `selection` among them; empty for one or none. */
+  group?: readonly MontageBlock[];
+  onPick?(target: MontageBlock, through: boolean): void;
+  onSelectAll?(): void;
   edit: MontageEdit;
   settle(): void;
   actions: {
@@ -120,6 +126,7 @@ export interface TimelineProps {
 const icon = (Glyph: typeof Eye, size = ICON_SIZE) => (
   <Glyph size={size} strokeWidth={ICON_STROKE} aria-hidden="true" />
 );
+const ALONE: readonly MontageBlock[] = [];
 const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
 
 /** Keys that are pressed once, however long they are held. */
@@ -133,6 +140,7 @@ const ONCE: ReadonlySet<TimelineKey['kind']> = new Set([
   'redo',
   'mute',
   'fit',
+  'all',
   'deselect'
 ]);
 
@@ -155,6 +163,9 @@ export function Timeline(props: TimelineProps) {
     clock,
     selection,
     onSelect,
+    group = ALONE,
+    onPick = null,
+    onSelectAll,
     edit,
     settle,
     actions,
@@ -176,7 +187,9 @@ export function Timeline(props: TimelineProps) {
       [doc, context]
     )
   );
-  const canDuplicate = typeof selection === 'number';
+  const grouped = group.length > 0;
+  const canDuplicate = typeof selection === 'number' && !grouped;
+  const canSelectAll = onSelectAll !== undefined && doc.placements.length + (doc.hook ? 1 : 0) > 1;
   // One handler for the life of the lane: with a new one every phrase would be drawn again on
   // each change of the montage.
   const select = useRef(onSelect);
@@ -216,6 +229,8 @@ export function Timeline(props: TimelineProps) {
     settle,
     selection,
     onSelect,
+    group,
+    onPick,
     clock,
     totalMs,
     phrases,
@@ -402,13 +417,13 @@ export function Timeline(props: TimelineProps) {
         clock.seek(action.to === 'start' ? 0 : totalMs);
         break;
       case 'nudge':
-        nudge(action.edge, action.deltaMs);
+        if (!grouped) nudge(action.edge, action.deltaMs);
         break;
       case 'remove':
         if (block !== null) actions.remove(block);
         break;
       case 'reroll':
-        if (block !== null) actions.reroll(block);
+        if (block !== null && !grouped) actions.reroll(block);
         break;
       case 'split':
         if (canSplit) actions.split();
@@ -430,6 +445,9 @@ export function Timeline(props: TimelineProps) {
         break;
       case 'deselect':
         onSelect(null);
+        break;
+      case 'all':
+        if (canSelectAll) onSelectAll();
         break;
       case 'mute':
         mute();
@@ -522,12 +540,17 @@ export function Timeline(props: TimelineProps) {
     const replace = entry('replace', t('montageReplace'), () => actions.replace(target));
     const remove = entry('remove', t('insertsRemove'), () => actions.remove(target), false, true);
     if (target === 'music') return [another, 'separator', remove];
-    if (target === 'hook') return [another, replace, 'separator', remove];
+    const every: MenuItem[] = canSelectAll
+      ? [entry('all', t('montageSelectAll'), onSelectAll, group.length === blocksOf(doc).length)]
+      : [];
+    if (grouped) return [...every, 'separator', remove];
+    if (target === 'hook') return [another, replace, ...every, 'separator', remove];
     return [
       entry('split', t('montageSplit'), actions.split, !canSplit),
       another,
       replace,
       entry('duplicate', t('quickCatalogDuplicate'), actions.duplicate),
+      ...every,
       'separator',
       remove
     ];
@@ -542,7 +565,7 @@ export function Timeline(props: TimelineProps) {
     if (typeof target === 'number' && !Number.isInteger(target)) return;
     event.preventDefault();
     // Selected first, so «Дублювати» and «Розрізати» act on what was pointed at.
-    if (selection !== target) onSelect(target);
+    if (selection !== target && !group.some(entry => entry === target)) onSelect(target);
     // From the keyboard (Shift+F10) the browser reports no position: the block's corner is it.
     const box = host.getBoundingClientRect();
     const keyboard = event.clientX === 0 && event.clientY === 0;
@@ -567,7 +590,7 @@ export function Timeline(props: TimelineProps) {
     offsetMs: number,
     volume: number,
     muted: boolean,
-    extra: { reused?: boolean; wrapMs?: number; doubt?: boolean } = {}
+    extra: { reused?: boolean; wrapMs?: number; doubt?: boolean; blur?: number } = {}
   ) => {
     const facts = context.facts(clipKey);
     const name = facts?.name ?? clipKey;
@@ -579,7 +602,8 @@ export function Timeline(props: TimelineProps) {
         clipKey={clipKey}
         label={[
           `${name}, ${words.span({ startMs, endMs })}`,
-          extra.doubt ? t('reinsertDoubt') : null
+          extra.doubt ? t('reinsertDoubt') : null,
+          extra.blur ? t('montageBlurred', { percent: extra.blur }) : null
         ]
           .filter(Boolean)
           .join(', ')}
@@ -597,7 +621,9 @@ export function Timeline(props: TimelineProps) {
         wrapMs={extra.wrapMs}
         volume={volume}
         muted={muted}
-        selected={selection === id}
+        blur={extra.blur}
+        selected={selection === id || group.some(entry => entry === id)}
+        trims={selection === id && !grouped}
         gone={facts?.gone === true}
         reading={gestures.reading?.id === id ? gestures.reading.percent : null}
         library={library}
@@ -628,6 +654,7 @@ export function Timeline(props: TimelineProps) {
         undo={actions.undo}
         redo={actions.redo}
         canAct={block !== null}
+        canReroll={block !== null && !grouped}
         reroll={() => block !== null && actions.reroll(block)}
         remove={() => block !== null && actions.remove(block)}
         canSplit={canSplit}
@@ -740,7 +767,8 @@ export function Timeline(props: TimelineProps) {
                       hook.durationMs,
                       hook.offsetMs,
                       hook.volume ?? 1,
-                      tracks.insertsMuted
+                      tracks.insertsMuted,
+                      { blur: hook.blur }
                     )
                   : null}
                 {empty
@@ -757,6 +785,7 @@ export function Timeline(props: TimelineProps) {
                         tracks.insertsMuted,
                         {
                           reused: item.reused,
+                          blur: item.blur,
                           doubt: overlapsDoubt(
                             item.startMs,
                             shownEndMs(item, context.facts(item.clipKey)?.durationMs),

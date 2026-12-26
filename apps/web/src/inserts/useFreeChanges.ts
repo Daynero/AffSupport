@@ -18,6 +18,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   insertHookPool,
   pickOpenings,
+  readBlurWish,
+  wishedBlurs,
+  wishedHookBlur,
+  withBlurOf,
+  type BlurRule,
   type FoundInserts,
   type InsertClip,
   type InsertsAnswer,
@@ -35,7 +40,7 @@ import type { MontageHandle } from '../studio/montage/useMontage';
 import type { ClipFacts, MontageDoc } from '../studio/montage/types';
 import { studioAttempt } from '../studio/diagnostics';
 import type { InsertsSetup } from './job';
-import { insertsOf } from './plan';
+import { blurFoldersOf, insertsOf } from './plan';
 import { filledDocs, reinsertPlaces } from './reinsert/fill';
 
 /** What the project's `composed` says when the inserts were laid on the found places for nothing. */
@@ -101,6 +106,44 @@ export const TYPING_SETTLE_MS = 600;
 const gapOf = (setup: InsertsSetup) => Math.round(setup.timing.leadInSeconds * 1000);
 const hookFolderOf = ({ hook }: InsertsSetup) => (hook.source === 'folder' ? hook.folder : null);
 
+/** What each document had blurred before the words of blur began to change. */
+interface BlurBefore {
+  rules: readonly BlurRule[];
+  docs: readonly MontageDoc[];
+}
+
+/**
+ * A document after the wish says something else of blur. Only what the words now say differently
+ * is changed; whatever they leave as it was stays as the person has it.
+ */
+function rewished(
+  doc: MontageDoc,
+  was: MontageDoc,
+  before: readonly BlurRule[],
+  setup: InsertsSetup,
+  totalMs: number | undefined
+): MontageDoc {
+  const { rules } = readBlurWish(setup.wish);
+  const length = totalMs ?? Math.max(0, ...doc.placements.map(item => item.endMs));
+  const room = { folders: blurFoldersOf(setup, doc.placements), totalMs: length };
+  const said = wishedBlurs(doc.placements, before, room);
+  const says = wishedBlurs(doc.placements, rules, room);
+  const placements = doc.placements.map((item, at) => {
+    if (said[at] !== says[at]) return withBlurOf(item, says[at]);
+    const old = was.placements.find(entry => entry.slotIndex === item.slotIndex);
+    return old ? withBlurOf(item, old.blur) : item;
+  });
+  let { hook } = doc;
+  if (hook) {
+    const hookSaid = wishedHookBlur(before, hook.durationMs);
+    const hookSays = wishedHookBlur(rules, hook.durationMs);
+    if (hookSaid !== hookSays) hook = withBlurOf(hook, hookSays);
+    else if (was.hook) hook = withBlurOf(hook, was.hook.blur);
+  }
+  const same = hook === doc.hook && placements.every((item, at) => item === doc.placements[at]);
+  return same ? doc : { ...doc, hook, placements };
+}
+
 export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
   const kept = useRef(options);
   kept.current = options;
@@ -124,7 +167,9 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       music: start?.music?.id ?? null,
       rhythm: false
     };
-    let going: 'line' | 'rhythm' | null = null;
+    let going: 'line' | 'rhythm' | 'blur' | null = null;
+    /** Kept while the words of blur go on changing: each letter is read against the same start. */
+    let blurBefore: BlurBefore | null = null;
     /** Replace-inserts: the places, and whether the montage still waits for its first fill. */
     const fill = { ...first };
 
@@ -138,6 +183,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
       if (!going) return;
       clearTimeout(still.current);
       going = null;
+      blurBefore = null;
       kept.current.montage.settleAll();
       applied();
     };
@@ -216,14 +262,17 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           hooks: insertHookPool(known.hooks.clips.map(insertClipOf), known.clips.map(insertClipOf))
         });
         // The line goes with the hook: a montage without one has none written yet.
+        const { rules } = readBlurWish(setup.wish);
         edit((doc, index) => {
           const hook = picks[index]?.hook;
-          return hook
-            ? {
-                ...withHook(doc, hook, { hookGapMs: gapOf(setup) }),
-                hookText: setup.hook.text
-              }
-            : doc;
+          if (!hook) return doc;
+          const next = withHook(doc, hook, { hookGapMs: gapOf(setup) });
+          const blur = next.hook ? wishedHookBlur(rules, next.hook.durationMs) : undefined;
+          return {
+            ...next,
+            hook: next.hook && blur ? withBlurOf(next.hook, blur) : next.hook,
+            hookText: setup.hook.text
+          };
         });
       }
       if (asked.music !== null && known.music.folderId === asked.music) {
@@ -258,10 +307,25 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
         const { text } = after.hook;
         const line = text !== before.hook.text;
         const rhythm = JSON.stringify(after.timing) !== JSON.stringify(before.timing);
+        const rulesBefore = readBlurWish(before.wish).rules;
+        const blur =
+          after.wish !== before.wish &&
+          JSON.stringify(rulesBefore) !== JSON.stringify(readBlurWish(after.wish).rules);
         // Any other change ends one that goes on first, so it is a step of its own.
-        if (!line && !rhythm) settle();
+        if (!line && !rhythm && !blur) settle();
         if (line) editOn('line', doc => (doc.hook ? { ...doc, hookText: text } : doc));
         if (rhythm) asked.rhythm = kept.current.composition !== null;
+
+        if (blur) {
+          if (going !== 'blur') {
+            settle();
+            blurBefore = { rules: rulesBefore, docs: kept.current.montage.snapshot() };
+          }
+          const start = blurBefore!;
+          editOn('blur', (doc, index) =>
+            rewished(doc, start.docs[index] ?? doc, start.rules, after, context?.totalMs)
+          );
+        }
 
         if (after.zoom !== before.zoom) edit(doc => withZoom(doc, after.zoom));
 

@@ -9,13 +9,16 @@
 
 import {
   clipVolume,
+  insertBlurSupported,
   INSERTS_MAX_PLACEMENTS,
   INSERTS_RUN_MAX_CLIPS,
+  runBlurs,
+  type HealthResponse,
   type InsertPlacement,
   type InsertsRunOptions,
   type TeamProcessStartResult
 } from '@video-compressor/shared';
-import { startTeamAgentProcess } from '../api/client';
+import { request, startTeamAgentProcess } from '../api/client';
 import { overLink } from '../api/over-link';
 import { teamApi } from '../api/team';
 import { mapLimited } from '../lib/map-limited';
@@ -55,6 +58,19 @@ export function renderedOf(doc: MontageDoc): Rendered {
     shown && doc.hook ? { ...doc.hook, volume: lane * clipVolume(doc.hook.volume) } : null;
   const music = doc.music ? { clipKey: doc.music.clipKey, offsetMs: doc.music.offsetMs } : null;
   return { placements, hook, music };
+}
+
+/**
+ * A run that blurs goes only to an app that can: an older one would read it without the blur and
+ * show what the person hid. Asked of the app that is there now, right before it is handed to.
+ */
+export async function assertAppBlurs(
+  run: Pick<Rendered, 'placements' | 'hook'>,
+  signal?: AbortSignal
+): Promise<void> {
+  if (!runBlurs(run)) return;
+  const health = await request<Partial<HealthResponse>>('/api/health', 'GET', signal);
+  if (!insertBlurSupported(health.toolContracts ?? {})) throw new Error('AGENT_UPDATE_REQUIRED');
 }
 
 export interface RenderRunInput {
@@ -99,6 +115,9 @@ export async function renderRunOf(input: RenderRunInput): Promise<RenderRun> {
   // The app would refuse these too, but only after every permit was asked for.
   if (placements.length > INSERTS_MAX_PLACEMENTS) throw new Error('INSERTS_TOO_MANY_INSERTS');
   if (keys.length > INSERTS_RUN_MAX_CLIPS) throw new Error('INSERTS_TOO_MANY_CLIPS');
+  // Said before the captions are drawn and any permit is asked for.
+  if (runBlurs({ placements, hook }))
+    await overLink(() => assertAppBlurs({ placements, hook }, signal), { signal });
   input.onGrants?.(0, keys.length);
 
   // The captions are drawn here, by the same code that draws them in the preview: the same lines
@@ -183,11 +202,13 @@ export function startSpaceRender(input: SpaceRenderInput): Promise<TeamProcessSt
 
 /** Hands an opened run to the app. The answer comes when the run ends, or is lost on the way. */
 export function handOverRender(started: TeamProcessStartResult, run: InsertsRunOptions) {
-  return startTeamAgentProcess({
-    operationId: started.operationId,
-    toolId: 'inserts',
-    options: run,
-    sourceGrant: started.sourceGrant,
-    finalizeGrant: started.finalizeGrant
-  });
+  const hand = () =>
+    startTeamAgentProcess({
+      operationId: started.operationId,
+      toolId: 'inserts',
+      options: run,
+      sourceGrant: started.sourceGrant,
+      finalizeGrant: started.finalizeGrant
+    });
+  return runBlurs(run) ? assertAppBlurs(run).then(hand) : hand();
 }

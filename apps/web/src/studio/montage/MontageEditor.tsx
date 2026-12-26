@@ -317,7 +317,7 @@ export function MontageEditor({
   // ------------------------------------------------------------ the clips
 
   const editing = useEditing({ montage, context, clock: player });
-  const { selection } = editing;
+  const { selection, group } = editing;
   // A phrase on the lane seeks the playhead to its start and selects the captions: the list then
   // stands on that line.
   const selectFromTimeline = useCallback(
@@ -561,7 +561,7 @@ export function MontageEditor({
                 <FrameBox
                   clock={player}
                   overlays={source.overlays}
-                  selection={selection}
+                  selection={group.length ? null : selection}
                   onSelect={editing.select}
                   edit={montage.edit}
                   settle={montage.settle}
@@ -593,6 +593,8 @@ export function MontageEditor({
           <Inspector
             doc={doc}
             selection={selection}
+            group={group}
+            onSelectAll={editing.selectAll}
             context={context}
             library={media}
             edit={montage.edit}
@@ -623,6 +625,9 @@ export function MontageEditor({
             clock={player}
             selection={selection}
             onSelect={selectFromTimeline}
+            group={group}
+            onPick={editing.pick}
+            onSelectAll={editing.selectAll}
             edit={montage.edit}
             settle={montage.settle}
             actions={{

@@ -6,6 +6,7 @@
  */
 
 import { memo, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { insertBlurShare } from '@video-compressor/shared';
 import { spriteBackground, spriteFrameAt } from '../media/sprites';
 import type { MediaLibrary } from '../montage/types';
 import { ViewContext } from './view';
@@ -19,7 +20,12 @@ export interface FilmstripProps {
   offsetMs: number;
   /** No sound under the frames: they take the block's whole height. */
   full: boolean;
+  /** The clip's blur, percent: its frames here hide what the picture hides. */
+  blur?: number;
 }
+
+/** Under this a small frame would look sharp, and the block would not say it is blurred. */
+const BLUR_LEAST_PX = 0.8;
 
 /** The tiles that cover [`fromPx`, `toPx`) of a block, as a first index and a count. */
 export function tileWindow(
@@ -40,7 +46,8 @@ export const Filmstrip = memo(function Filmstrip({
   startMs,
   lengthMs,
   offsetMs,
-  full
+  full,
+  blur
 }: FilmstripProps) {
   const sprite = useSyncExternalStore(
     library.subscribe,
@@ -65,8 +72,14 @@ export const Filmstrip = memo(function Filmstrip({
     (fromMs - startMs) * scale,
     (toMs - startMs) * scale
   );
+  const blurPx = insertBlurShare(blur) * Math.min(tilePx, height);
   return (
-    <span ref={box} className={className} aria-hidden="true">
+    <span
+      ref={box}
+      className={className}
+      aria-hidden="true"
+      style={blurPx > 0 ? { filter: `blur(${Math.max(BLUR_LEAST_PX, blurPx)}px)` } : undefined}
+    >
       {first > 0 ? <i className="montage-frame-gap" style={{ width: first * tilePx }} /> : null}
       {Array.from({ length: count }, (_, step) => {
         const index = first + step;
