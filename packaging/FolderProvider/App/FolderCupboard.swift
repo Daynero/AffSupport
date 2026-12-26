@@ -203,6 +203,10 @@ final class FolderCupboard {
   /// Nobody has asked for a folder on this computer yet, and Soty does nothing about folders.
   var isUsed: Bool { FileManager.default.fileExists(atPath: group.appendingPathComponent("installation").path) }
 
+  func speak(_ language: InterfaceLanguage, system: InterfaceLanguage) throws {
+    try Speech.save(language, system: system, group: group)
+  }
+
   private var leftFile: URL { group.appendingPathComponent("aside.json") }
   func left() -> [FolderLeft] {
     (try? Data(contentsOf: leftFile)).flatMap { try? JSONDecoder().decode([FolderLeft].self, from: $0) } ?? []

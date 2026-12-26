@@ -504,7 +504,7 @@ private func useTests() {
     try check(desk.isLive(["f0", "f1"]))
   }
   test("the notice says where the file was in use, and stays clear without a name") { _ in
-    func text(_ launches: [String], _ tasks: [String]?, _ language: String = "uk") -> String {
+    func text(_ launches: [String], _ tasks: [String]?, _ language: InterfaceLanguage = .uk) -> String {
       let entry = Board.Entry(item: "x", name: "x.mp4", reason: .launched(launches), tasks: tasks)
       return FolderWords(language).event(.init(kind: .launched, entries: [entry])).body
     }
@@ -519,13 +519,13 @@ private func useTests() {
     ]
     for (launches, tasks, ukrainian, english) in table {
       try same(text(launches, tasks), ukrainian)
-      try same(text(launches, tasks, "en"), english)
+      try same(text(launches, tasks, .en), english)
     }
   }
   test("one notice about several files says whether launches or tasks had them") { _ in
     func text(_ all: [(launches: [String], tasks: [String]?)]) -> String {
       let entries = all.map { Board.Entry(item: "x", name: "x", reason: .launched($0.launches), tasks: $0.tasks) }
-      return FolderWords("uk").event(.init(kind: .launched, entries: entries)).body
+      return FolderWords(.uk).event(.init(kind: .launched, entries: entries)).body
     }
     try same(text([(["А"], nil), (["Б"], nil)]), "Були в запусках")
     try same(text([([], ["А"]), ([], ["Б"])]), "Були в завданнях")

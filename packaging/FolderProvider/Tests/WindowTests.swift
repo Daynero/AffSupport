@@ -18,12 +18,17 @@ private func extensionSettings() throws -> Fields {
 }
 
 /// The first that fits any of the chosen files; its own count is of those that fitted the condition around it.
-private func window(_ action: String, _ faces: Face...) throws -> Window? {
+private func window(_ action: String, _ faces: Face..., told: Fields = ["isOther": false]) throws -> Window? {
+  try window(action, faces.map(\.facts), told)
+}
+private func window(_ action: String, _ facts: [Fields], _ told: Fields?) throws -> Window? {
   func look(_ list: [Fields], _ chosen: [Fields]) throws -> Window? {
     for one in list {
       let rule = NSPredicate(format: one["ActivationRule"] as? String ?? "")
       let fitting = chosen.filter {
-        rule.evaluate(with: ["action": action, "sourceItemsCount": chosen.count, "sourceItem": $0])
+        var all: Fields = ["action": action, "sourceItemsCount": chosen.count, "sourceItem": $0]
+        all["domainUserInfo"] = told
+        return rule.evaluate(with: all)
       }
       guard let first = fitting.first else { continue }
       if let inner = one["SubInteractions"] as? [Fields] {
@@ -44,38 +49,47 @@ private func window(_ action: String, _ faces: Face...) throws -> Window? {
     return nil
   }
   let settings = try extensionSettings()
-  return try look(settings["NSFileProviderUserInteractions"] as? [Fields] ?? [], faces.map { ["userInfo": $0.facts] })
+  return try look(settings["NSFileProviderUserInteractions"] as? [Fields] ?? [], facts.map { ["userInfo": $0] })
 }
 
-private func menu(_ faces: Face...) throws -> [String] {
-  let items = faces.map { ["userInfo": $0.facts] }
+private func menu(_ faces: Face..., told: Fields? = ["isOther": false]) throws -> [String] {
+  var all: Fields = ["fileproviderItems": faces.map { ["userInfo": $0.facts] }]
+  all["domainUserInfo"] = told
   return try (extensionSettings()["NSExtensionFileProviderActions"] as? [Fields] ?? []).compactMap { action in
     let rule = NSPredicate(format: action["NSExtensionFileProviderActionActivationRule"] as? String ?? "")
-    guard rule.evaluate(with: ["fileproviderItems": items]) else { return nil }
-    return (action["NSExtensionFileProviderActionIdentifier"] as? String)?.components(separatedBy: ".").last
+    guard rule.evaluate(with: all) else { return nil }
+    let id = action["NSExtensionFileProviderActionIdentifier"] as? String
+    // The code that is called reads its last part, and the name is a line of the table.
+    let name = action["NSExtensionFileProviderActionName"] as? String ?? ""
+    guard id?.hasSuffix(".folder-provider.\(name)") == true else { throw Broken(description: "\(id ?? "") is \(name)") }
+    return name
   }
 }
 
 private func face(
-  _ kind: String = "file", mayGo: Bool = true, isHeld: Bool = false, catalogs: Int = 0, _ warning: String? = nil,
+  _ kind: String = "file", mayGo: Bool = true, isHeld: Bool = false, catalogs: Int = 0,
+  _ warning: ((Phrases) -> String)? = nil,
   inBin: Bool = false, keep: Bool? = nil
 ) throws -> Face {
   Face(
     item: try decode(row("one", kind)), version: "1.0", isHeld: isHeld, mayGo: mayGo, catalogs: catalogs,
-    warning: warning, nameInBin: inBin ? "one" : nil, keep: keep)
+    warning: warning?(Phrases(.uk)), otherWarning: warning?(Phrases(.en)), nameInBin: inBin ? "one" : nil, keep: keep)
 }
 
 func windowTests() {
   test("what the system is told of a file changes together with its form") { _ in
-    let told = ["catalogs", "isCatalog", "isFolder", "isHeld", "isInBin", "isKept", "mayGo", "warning", "warningMore"]
+    let told = [
+      "catalogs", "isCatalog", "isFolder", "isHeld", "isInBin", "isKept", "mayGo", "otherWarning", "otherWarningMore",
+      "warning", "warningMore",
+    ]
+    // The other language came without a new form: the windows of a file that has none of it yet are those of macOS.
     try same(try face().facts.keys.sorted(), told, "raise Face.form with it")
     try same(Face.form, 1)
   }
-  let ukrainian = Phrases("uk")
   let ways = ["Trash", "Delete", "MoveOut"]
-  func video(_ names: String...) throws -> Face { try face(isHeld: true, ukrainian.held(by: names)) }
+  func video(_ names: String...) throws -> Face { try face(isHeld: true) { $0.held(by: names) } }
   func folder(_ count: Int, _ names: String...) throws -> Face {
-    try face("folder", catalogs: count, ukrainian.folder(count, first: names))
+    try face("folder", catalogs: count) { $0.folder(count, first: names) }
   }
 
   test("who may not delete hears that before anything happens") { _ in
@@ -92,7 +106,7 @@ func windowTests() {
         try window(way, try video("Реклама 2. Нова")),
         Window(title: "Відео потрібне каталогу „Реклама 2. Нова“", more: "Каталог видаляють у Soty", go: nil), way)
       try same(
-        try window(way, try face("catalog", isHeld: true, ukrainian.catalog)),
+        try window(way, try face("catalog", isHeld: true, \.catalog)),
         Window(title: "Каталог лишиться", more: "Видаляють його в Soty", go: nil), way)
     }
   }
@@ -127,16 +141,19 @@ func windowTests() {
       return (fields["Alert"] as? Fields).map { [$0] } ?? fields.values.flatMap(alerts)
     }
     let all = alerts(try extensionSettings()["NSFileProviderUserInteractions"] ?? [])
-    try same(all.count, 9)
+    try same(all.count, 18)
     for alert in all {
       let more = alert["LocalizedSubTitle"]
       try check(more is Fields || (more as? String)?.isEmpty == false, "\(alert["LocalizedTitle"] ?? "")")
     }
-    for phrases in [ukrainian, Phrases("en")] {
-      let folders = [phrases.folder(1, first: ["A"]), phrases.folder(3, first: ["A", "B"])]
-      for warning in [phrases.held(by: ["A"]), phrases.held(by: ["A", "B"]), phrases.catalog] + folders {
-        let facts = try face(isHeld: true, warning).facts
-        for line in ["warning", "warningMore"] { try check((facts[line] as? String)?.isEmpty == false, warning) }
+    let warnings: [(Phrases) -> String] = [
+      { $0.held(by: ["A"]) }, { $0.held(by: ["A", "B"]) }, \.catalog, { $0.folder(1, first: ["A"]) },
+      { $0.folder(3, first: ["A", "B"]) },
+    ]
+    for (number, warning) in warnings.enumerated() {
+      let facts = try face(isHeld: true, warning).facts
+      for line in ["warning", "warningMore", "otherWarning", "otherWarningMore"] {
+        try check((facts[line] as? String)?.isEmpty == false, "\(line) of \(number)")
       }
     }
   }
@@ -164,6 +181,58 @@ func windowTests() {
     try same(try menu(try face(inBin: true)), [])
   }
 
+  test("in the other language there are the same windows, menu and badges") { _ in
+    let other: Fields = ["isOther": true]
+    let one: [Face] = [
+      try face(), try face("folder"), try face(mayGo: false), try video("А"), try video("А", "Б", "В"), try folder(1, "А"),
+      try folder(10, "А", "Б"), try face("catalog", isHeld: true, \.catalog), try face(inBin: true),
+    ]
+    func put(_ text: String) -> String { "other.\(text)" }
+    for way in ways + ["Copy", "Rename"] {
+      for chosen in one.map({ [$0] }) + one.map({ [one[0], $0] }) {
+        let facts = chosen.map(\.facts)
+        let mine = try window(way, facts, ["isOther": false])
+        let its = try window(way, facts, other)
+        try same(its?.go, mine?.go.map(put), way)
+        guard let mine else { try same(its, nil, way); continue }
+        // Either a line of the table, or what is said of this very file.
+        let warning = chosen[0].facts
+        let isFile = mine.title == warning["warning"] as? String
+        try same(its?.title, isFile ? warning["otherWarning"] as? String : put(mine.title), way)
+        try same(its?.more, isFile ? warning["otherWarningMore"] as? String : put(mine.more), way)
+      }
+    }
+    try same(
+      try window("Trash", try folder(10, "А", "Б"), told: other),
+      Window(
+        title: "The folder has 10 catalogues: “А”, “Б” and 8 more", more: "They stay with their videos",
+        go: "other.delete_rest"))
+    try same(try menu(try face(), told: other), ["other.keep", "other.release", "other.open"])
+    try same(try menu(try face(keep: true), told: other), ["other.release", "other.open"])
+    try same(try menu(try face(inBin: true), told: other), [])
+
+    let badges = (try extensionSettings()["NSFileProviderDecorations"] as? [Fields] ?? []).map { badge -> String in
+      let (id, name) = (badge["Identifier"] as? String ?? "", badge["Label"] as? String ?? "")
+      return id.hasSuffix(".folder-provider.\(name)") ? name : "\(id) is \(name)"
+    }
+    try same(badges, ["kept", "catalog", "held", "other.kept", "other.catalog", "other.held"])
+  }
+
+  test("a system that says nothing of the language gets its own windows and menu") { _ in
+    let held = try video("А")
+    let mine = try window("Trash", held)
+    try check(mine != nil, "no window")
+    try same(try window("Trash", [held.facts], nil), mine, "nothing is told of the folder")
+    // A file that was shown before there was a second text: the first says it, and nothing goes unasked.
+    for shown in [held, try folder(2, "А", "Б")] {
+      let old = shown.facts.filter { !$0.key.hasPrefix("other") }
+      for way in ways {
+        try same(try window(way, [old], ["isOther": true]), try window(way, shown), "an old file, \(way)")
+      }
+    }
+    try same(try menu(try face(), told: nil), ["keep", "release", "open"])
+  }
+
   test("every text of the windows and of the menu is there in both languages") { _ in
     var wanted: Set<String> = []
     func collect(_ value: Any, _ key: String = "") {
@@ -173,11 +242,16 @@ func windowTests() {
       if let text = value as? String, texts.contains(key) { wanted.insert(text) }
     }
     collect(try extensionSettings())
-    try same(wanted.count, 18)
+    try same(wanted.count, 36)
+    var tables: [[String: String]] = []
     for language in ["en", "uk"] {
       let file = URL(fileURLWithPath: "Extension/\(language).lproj/Localizable.strings")
       let table = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: String]
       try same(Set((table ?? [:]).filter { !$0.value.isEmpty }.map(\.key)), wanted, language)
+      tables.append(table ?? [:])
+    }
+    for (one, other) in [(tables[0], tables[1]), (tables[1], tables[0])] {
+      for name in one.keys where !name.hasPrefix("other.") { try same(one["other.\(name)"], other[name], name) }
     }
   }
 }

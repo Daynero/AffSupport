@@ -42,6 +42,7 @@ final class Listing: NSObject, NSFileProviderEnumerator {
   func enumerateChanges(for observer: NSFileProviderChangeObserver, from anchor: NSFileProviderSyncAnchor) {
     let (connection, id) = (self.connection, self.id)
     connection.isAsked()
+    Connection.voice.listen()
     let since = String(decoding: anchor.rawValue, as: UTF8.self)
     run {
       do {

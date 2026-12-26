@@ -17,7 +17,7 @@ final class FolderService {
   private var work: [Task<Void, Never>] = []
 
   /// `support`: where the agent of this Soty keeps its files.
-  init?(support: URL) {
+  init?(support: URL, language: InterfaceLanguage) {
     let info = Bundle.main.infoDictionary ?? [:]
     guard let group = info["SotyFolderGroup"] as? String, Self.isOurs(group),
       let plugins = Bundle.main.builtInPlugInsURL,
@@ -31,7 +31,7 @@ final class FolderService {
     cupboard = FolderCupboard(group: place)
     keeper = FolderKeeper(
       cupboard: cupboard, mac: system, transport: WebTransport(),
-      world: .init(language: Locale.preferredLanguages.first), key: info["SotyFolderKey"] as? String, wire: socket)
+      world: .init(language: language), key: info["SotyFolderKey"] as? String, wire: socket)
   }
 
   /// Without the right to the group, or signed by another team than the one it is named after, the system would ask the
@@ -53,6 +53,9 @@ final class FolderService {
     else { return nil }
     return (facts as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
   }
+
+  /// Another language was chosen in Soty.
+  func speak(_ language: InterfaceLanguage) { Task { [keeper] in await keeper.speak(language) } }
 
   /// Files that were opened in the Finder. The system may have to fetch them first.
   func openFiles(_ files: [URL]) {

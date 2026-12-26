@@ -191,7 +191,7 @@ func asideTests() {
     try FolderAside.save(found.filter { $0.path != ["b.txt"] }, into: aside)
   }
   test("the note says why, and where macOS has a copy") { _ in
-    let words = FolderWords("uk")
+    let words = FolderWords(.uk)
     let all: [FolderRecord.Farewell] = [.turnedOff, .signedOut, .otherPerson, .rightLost, .otherHistory]
     let notes = all.map { words.noteText($0, space: "Студія", kept: nil) }
     try same(Set(notes).count, all.count)
@@ -202,7 +202,7 @@ func asideTests() {
     let whole = words.noteText(.otherHistory, space: "Студія", kept: kept, isAll: true, isByMac: true)
     try check(whole.contains("/copy") && whole.contains("відновили з копії") && !whole.contains("Тут лежить"), whole)
     try same(words.notSent(3), "3 файли не надіслано, вони на цьому Mac")
-    try same(FolderWords("en").notSent(1), "1 file not sent; it is on this Mac")
+    try same(FolderWords(.en).notSent(1), "1 file not sent, it is on this Mac")
     try same(words.notSent(1, thrown: 1), "1 файл з кошика відкладено на цьому Mac")
     try same(words.notSent(3, thrown: 1), "3 файли відкладено на цьому Mac")
     let mixed = words.noteText(.turnedOff, space: "Студія", kept: nil, isThrown: true)

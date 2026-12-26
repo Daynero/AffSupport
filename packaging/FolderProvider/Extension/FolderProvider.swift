@@ -5,7 +5,9 @@ import UniformTypeIdentifiers
 /// The system asks here. Every question is answered exactly once, also when nobody waits for the answer any more, and
 /// what the answer is, the core says.
 @objc(FolderProvider)
-final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileProviderCustomAction {
+final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileProviderCustomAction,
+  NSFileProviderDomainState
+{
   /// Spotlight, and the antivirus programs whose names are known. The system compares the whole name of the program.
   private static let readers = [
     "mds", "mds_stores", "mdworker", "mdworker_shared", "mdbulkimport", "XProtect", "XprotectService", "wdavdaemon",
@@ -33,6 +35,10 @@ final class FolderProvider: NSObject, NSFileProviderReplicatedExtension, NSFileP
       opened = nil
     }
   }
+
+  /// What the conditions of Info.plist read of the folder as a whole.
+  var userInfo: [AnyHashable: Any] { ["isOther": Connection.voice.isOther] }
+  var domainVersion: NSFileProviderDomainVersion { Connection.voice.version }
 
   /// Looked for again each time there is none: the person may have signed in meanwhile.
   private func connection() throws -> Connection {

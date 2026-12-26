@@ -23,8 +23,8 @@ final class Storage: Loader {
   var ranges: [String?] { asked.map { $0.value(forHTTPHeaderField: "range") } }
 }
 
-private let ukrainian = Phrases("uk-UA")
-private let english = Phrases("en")
+private let ukrainian = Phrases(.uk)
+private let english = Phrases(.en)
 
 func boardTests() {
   appTests()
@@ -132,9 +132,10 @@ private func appTests() {
     try same(english.held(by: ["A"]), "Catalogue “A” needs this video. Catalogues are deleted in Soty")
     try same(
       english.folder(10, first: ["A", "B"]), "The folder has 10 catalogues: “A”, “B” and 8 more. They stay with their videos")
-    try same(Phrases(nil).catalog, english.catalog)
-    let words = [0, 1, 2, 4, 5, 11, 12, 14, 21, 22, 111, 112].map { Phrases.plural($0, "1", "2", "5") }
-    try same(words, ["5", "1", "2", "2", "5", "5", "5", "5", "1", "2", "5", "5"])
+    let counted = [0, 1, 2, 4, 5, 11, 12, 14, 21, 22, 111, 112].map { Phrase.Counted.files($0).both }
+    let (one, few, many) = ("файл", "файли", "файлів")
+    try same(counted.map(\.uk), [many, one, few, few, many, many, many, many, one, few, many, many])
+    try same(counted.map(\.en), counted.indices.map { $0 == 1 ? "file" : "files" })
   }
   test("the folder of one space is found by what the system calls it") { place in
     for domain in ["", "..", "a/b", "../x", "a b", "é"] {

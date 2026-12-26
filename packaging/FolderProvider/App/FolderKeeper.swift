@@ -10,7 +10,8 @@ actor FolderKeeper {
     var chance: () -> Double = { .random(in: 0..<1) }
     var home = FileManager.default.homeDirectoryForCurrentUser
     var form = Face.form
-    var language: String?
+    var language = InterfaceLanguage.ofSystem()
+    var system = InterfaceLanguage.ofSystem()
   }
 
   /// A new extension is not known to the system at once.
@@ -83,7 +84,9 @@ actor FolderKeeper {
   private let mac: FolderMac
   private let transport: Transport
   private let world: World
-  private let words: FolderWords
+  private var words: FolderWords
+  /// What the extension has been told of it.
+  private var spoken: InterfaceLanguage?
   private var live: [String: Live] = [:]
   private var failed: FolderBoard.Failed?
   private var left: (at: Date, found: [FolderBoard.Aside]) = (.distantPast, [])
@@ -306,6 +309,7 @@ actor FolderKeeper {
     isTicking = true
     defer { isTicking = false }
     load()
+    speakUp()
     cupboard.sweep(now: now)
     let known = try? await mac.domains()
     for stranger in known ?? [] where live[stranger.id] == nil && !read(stranger.id) { adopt(stranger) }
@@ -316,6 +320,16 @@ actor FolderKeeper {
       live.values.contains {
         !($0.unsent.isEmpty && $0.new.isEmpty) && $0.state.connection == .good && $0.record.leaving == nil
       })
+  }
+
+  /// Another language was chosen in Soty.
+  func speak(_ language: InterfaceLanguage) { words = FolderWords(language) }
+  /// The menu and the windows of the Finder are the extension's.
+  private func speakUp() {
+    let language = words.phrases.language
+    guard spoken != language, (try? cupboard.speak(language, system: world.system)) != nil else { return }
+    spoken = language
+    for (domain, one) in live where one.record.isAdded && one.record.leaving == nil { signal(domain) }
   }
 
   /// The computer has slept, and nothing it knows about the connection is true.
@@ -678,6 +692,7 @@ actor FolderKeeper {
     // One that never came to the Finder does not leave it.
     let isTaken = leaving.why == .otherPerson && record.isAdded
     var isTold = false
+    let names = FolderWords(of: leaving.aside)
     do {
       let core = self.core(domain)
       // Nobody will answer these any more, and nothing is deleted without an answer.
@@ -724,7 +739,7 @@ actor FolderKeeper {
       if count > 0, leaving.isToShow {
         await mac.show(leaving.aside)
       } else if count > 0 {
-        let thrown = FolderAside.count(in: leaving.aside.appendingPathComponent(words.thrown))
+        let thrown = FolderAside.count(in: leaving.aside.appendingPathComponent(names.thrown))
         let text = isAll ? words.laidAside(count) : words.notSent(count, thrown: thrown)
         await say(record, isTaken ? words.otherPerson(text) : text, leaving.aside)
       } else if isTaken, !isTold, let site {
@@ -784,7 +799,7 @@ actor FolderKeeper {
     guard let leaving = record.leaving, let ground = await mac.place(domain, nil) else {
       throw FolderAside.Unfinished(isRoom: false)
     }
-    let folder = words.thrown
+    let folder = FolderWords(of: leaving.aside).thrown
     // It may take minutes, and the page is answered meanwhile.
     let (isAny, isRead) = try await Task.detached { () throws -> (Bool, Bool) in
       let thrown = try aside.findThrown(in: ground, as: folder)
@@ -801,6 +816,7 @@ actor FolderKeeper {
   private func note(_ record: FolderRecord, kept: URL?, isByMac: Bool = false) throws {
     guard let leaving = record.leaving else { return }
     try FileManager.default.createDirectory(at: leaving.aside, withIntermediateDirectories: true)
+    let words = FolderWords(of: leaving.aside)
     let thrown = FolderAside.count(in: leaving.aside.appendingPathComponent(words.thrown))
     let text = words.noteText(
       leaving.why, space: record.name, kept: kept, isAll: isSetBack(record), isByMac: isByMac,

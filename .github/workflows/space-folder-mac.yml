@@ -10,6 +10,7 @@ on:
     branches: ['feat/space-folder*', 'integration/space-folder*', 'feat/inserts-auto-broll', 'main']
     paths: &paths
       - 'packaging/FolderProvider/**'
+      - 'packaging/MenuBar/Words.swift'
       - 'packaging/Launcher.swift'
       - 'packaging/macos/entitlements/**'
       - 'packaging/FinderExtension/**'
@@ -52,7 +53,9 @@ jobs:
           node-version-file: .nvmrc
       - run: uname -m && xcrun swiftc --version
       - name: The core stands by itself
-        run: xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0 packaging/FolderProvider/Core/*.swift
+        run: >-
+          xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0
+          packaging/MenuBar/Words.swift packaging/FolderProvider/Core/*.swift
       # Machines with macOS are few: one run says all that is wrong, also when the core is.
       - name: The extension is built, unsigned
         if: ${{ !cancelled() && matrix.part == '1/2' }}

@@ -18,7 +18,7 @@ import { translationKeys } from './support/translation-keys';
 const LOCALES = ['en', 'uk'] as const;
 
 /** The window of a space's folder keeps its words in its own chunk. */
-const KEYS = [...translationKeys, ...Object.keys(folderCopy.en)] as FolderKey[];
+const KEYS = [...translationKeys, ...Object.keys(folderCopy('en'))] as FolderKey[];
 
 /** Every user-visible string, per locale. */
 function everyString(locale: (typeof LOCALES)[number]) {

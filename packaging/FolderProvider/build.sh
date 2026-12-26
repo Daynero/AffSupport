@@ -15,7 +15,7 @@ swift_target=$(node "$source/../../scripts/lib/macos-target.mjs" swift productio
 contents="$plugins/SotyFolderProvider.appex/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 
-xcrun swiftc "$source"/Core/*.swift "$source"/Extension/*.swift \
+xcrun swiftc "$source"/../MenuBar/Words.swift "$source"/Core/*.swift "$source"/Extension/*.swift \
   -o "$contents/MacOS/SotyFolderProvider" \
   -O -swift-version 5 \
   -target "$swift_target" \

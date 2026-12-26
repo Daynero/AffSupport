@@ -60,7 +60,7 @@ describe('language selection and dictionaries', () => {
     // The window of a space's folder keeps its words in its own chunk (`folder-copy.ts`).
     const declaredTeamKeys = new Set<string>([
       ...translationKeys.filter(key => key.startsWith('team')),
-      ...Object.keys(folderCopy.en)
+      ...Object.keys(folderCopy('en'))
     ]);
     const usedTeamKeys = new Set<string>();
     for (const path of await teamUiSourceFiles()) {

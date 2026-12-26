@@ -2,7 +2,8 @@ import Foundation
 
 /// Every word a person reads in the macOS app and in its Finder menu, in both languages: nowhere
 /// else (`tests/native-words.test.ts`). The Windows twin is `packaging/windows/SotyAgentHost/Words.cs`.
-/// The folder of a space has its own words, in `packaging/FolderProvider`.
+/// The folder of a space takes its words from here too. Only the menu, the badges and the windows of the Finder about it
+/// stand in the tables of its extension, `packaging/FolderProvider/Extension/*.lproj`: macOS reads them there by itself.
 enum InterfaceLanguage: String {
   case en, uk
 
@@ -89,6 +90,105 @@ enum Phrase: Equatable {
   case menuCompressTrim
   case menuConvert
   case menuTranscribe
+  // The folder of a space, on the disk
+  case folderAside
+  case folderThrown
+  case folderNoteName
+  // In the note beside the files
+  case folderTurnedOff
+  case folderSignedOut
+  case folderOtherPerson
+  case folderRightLost
+  case folderCopied
+  case folderNeverSent
+  case folderDeleted(String)
+  case folderTrashUnread
+  case folderAllMayBeMissing
+  case folderAllPutAsideByMac
+  case folderNoteSpace(String)
+  case folderNeverDeleted
+  case folderAllLiesAt(String)
+  case folderKeptAt(String)
+  // In its notices
+  case folderShow
+  case folderBringBack
+  case folderFiles(Int)
+  case folderOneNotSentHere
+  case folderNotSentHere(Int)
+  case folderNotSent(Int)
+  case folderPutAside(Int)
+  case folderPutAsideFromTrash(Int)
+  case folderKeptBySystem
+  case folderAllKeptBySystem
+  case folderAllSafe
+  case folderHasLeft
+  case folderHowToBringBack
+  case folderNoRoomAside
+  case folderQuestion(Int, String)
+  case folderQuestionMore
+  case folderInTrashUntil(String)
+  case folderCatalogsStay
+  case folderCatalogStaysOn(String)
+  case folderCatalogsStayOn(String)
+  case folderNewBeside(String)
+  case folderAreBack
+  case folderIsBack
+  case folderWereInLaunches
+  case folderWereInTasks
+  case folderWereInBoth
+  case folderFileWasIn(String)
+  case folderInLaunch
+  case folderInLaunchNamed(String)
+  case folderInLaunches
+  case folderInLaunchesNamed(String)
+  case folderInTask
+  case folderInTaskNamed(String)
+  case folderInTasks
+  case folderInTasksNamed(String)
+  case folderAnd(String, String)
+  case folderNoRight
+  case folderChanged
+  // In its windows of the Finder
+  case folderCatalogNeeds(String)
+  case folderCatalogsNeed(String)
+  case folderCatalogStays
+  case folderHasCatalog(String)
+  case folderHasCatalogs(Int, String)
+  case folderAndMore(String, Int)
+
+  /// A noun as it stands after its number. English has two forms of it, and Ukrainian three.
+  enum Counted {
+    case files(Int)
+    case catalogs(Int)
+
+    private enum Form { case single, one, few, many }
+    private static func form(_ count: Int) -> Form {
+      if count == 1 { return .single }
+      switch (count % 10, count % 100) {
+      case (1, let tens) where tens != 11: return .one
+      case (2...4, let tens) where !(12...14).contains(tens): return .few
+      default: return .many
+      }
+    }
+    var both: (en: String, uk: String) {
+      switch self {
+      case .files(let count):
+        switch Self.form(count) {
+        case .single: return ("file", "файл")
+        case .one: return ("files", "файл")
+        case .few: return ("files", "файли")
+        case .many: return ("files", "файлів")
+        }
+      case .catalogs(let count):
+        switch Self.form(count) {
+        case .single: return ("catalogue", "каталог")
+        case .one: return ("catalogues", "каталог")
+        case .few: return ("catalogues", "каталоги")
+        case .many: return ("catalogues", "каталогів")
+        }
+      }
+    }
+  }
 
   enum FinderDeed: Equatable {
     case transcribe, compress, compressTrim, convert
@@ -291,6 +391,192 @@ enum Phrase: Equatable {
     case .menuCompressTrim: return ("Compress and trim", "Стиснути й обрізати")
     case .menuConvert: return ("Convert", "Конвертувати")
     case .menuTranscribe: return ("Transcribe", "Транскрибувати")
+
+    // The Ukrainian words of the folder are those of its design, and the English ones are their translation.
+    case .folderAside: return ("Soty – not sent", "Soty – не надіслано")
+    case .folderThrown: return ("From the trash", "З кошика")
+    case .folderNoteName: return ("Why these files are here.txt", "Чому ці файли тут.txt")
+    case .folderTurnedOff:
+      return ("The folder of the space was turned off.", "Теку простору вимкнули.")
+    case .folderSignedOut:
+      return (
+        "Somebody signed out of Soty on this computer.", "На цьому комп'ютері вийшли із Soty."
+      )
+    case .folderOtherPerson:
+      return ("Another person signed in to Soty.", "У Soty увійшла інша людина.")
+    case .folderRightLost:
+      return ("There is no access to the space any more.", "Доступу до простору більше немає.")
+    case .folderCopied:
+      return ("The space was restored from a copy.", "Простір відновили з копії.")
+    case .folderNeverSent:
+      return (
+        "Soty does not have these files: they had not been sent. They are only on this computer.",
+        "Цих файлів немає у Soty: вони не встигли надіслатися. Вони лежать лише на цьому комп'ютері."
+      )
+    case .folderDeleted(let folder):
+      return (
+        "“\(folder)” has what you deleted. Soty may not have these files any more.",
+        "У теці „\(folder)“ те, що ви видалили. У Soty цих файлів уже може не бути."
+      )
+    case .folderTrashUnread:
+      return (
+        "The trash may have had files that Soty has erased. Soty could not read them, and macOS put everything aside.",
+        "У кошику могли бути файли, яких у Soty вже немає. Soty не змогла їх прочитати, і все відклала macOS."
+      )
+    case .folderAllMayBeMissing:
+      return (
+        "Soty may not have even what was sent before. Here is all that was on this computer.",
+        "У Soty може не бути й того, що вже надіслалося. Тут лежить усе, що було на цьому комп'ютері."
+      )
+    case .folderAllPutAsideByMac:
+      return (
+        "Soty may not have even what was sent before. The folder was off on this Mac, and macOS put the files aside.",
+        "У Soty може не бути й того, що вже надіслалося. Теку вимкнули в налаштуваннях Mac, і файли відклала macOS."
+      )
+    case .folderNoteSpace(let space): return ("Space: \(space)", "Простір: \(space)")
+    case .folderNeverDeleted: return ("Soty never deletes them.", "Soty їх ніколи не видаляє.")
+    case .folderAllLiesAt(let place):
+      return (
+        "All that was on this computer: \(place)", "Усе, що було на цьому комп'ютері: \(place)"
+      )
+    case .folderKeptAt(let place):
+      return (
+        "macOS has kept a copy of its own here: \(place)", "macOS залишила свою копію тут: \(place)"
+      )
+
+    case .folderShow: return ("Show", "Показати")
+    case .folderBringBack: return ("Bring back", "Повернути")
+    case .folderFiles(let count):
+      let files = Counted.files(count).both
+      return ("\(count) \(files.en)", "\(count) \(files.uk)")
+    case .folderOneNotSentHere:
+      return ("1 file not sent, it is on this Mac", "1 файл не надіслано, він на цьому Mac")
+    case .folderNotSentHere(let count):
+      let files = Counted.files(count).both
+      return (
+        "\(count) \(files.en) not sent, they are on this Mac",
+        "\(count) \(files.uk) не надіслано, вони на цьому Mac"
+      )
+    case .folderNotSent(let count):
+      let files = Counted.files(count).both
+      return ("\(count) \(files.en) not sent", "\(count) \(files.uk) не надіслано")
+    case .folderPutAside(let count):
+      let files = Counted.files(count).both
+      return (
+        "\(count) \(files.en) put aside on this Mac", "\(count) \(files.uk) відкладено на цьому Mac"
+      )
+    case .folderPutAsideFromTrash(let count):
+      let files = Counted.files(count).both
+      return (
+        "\(count) \(files.en) from the trash put aside on this Mac",
+        "\(count) \(files.uk) з кошика відкладено на цьому Mac"
+      )
+    case .folderKeptBySystem:
+      return (
+        "Not everything was sent. macOS has put these files aside",
+        "Не все встигло надіслатися. macOS відклала ці файли"
+      )
+    case .folderAllKeptBySystem:
+      return (
+        "macOS has put aside all that was on this Mac", "macOS відклала все, що було на цьому Mac"
+      )
+    case .folderAllSafe: return ("Your files are safe in Soty", "Файли цілі, вони в Soty")
+    case .folderHasLeft:
+      return (
+        "The folder has left this Mac: another person signed in to Soty.",
+        "Папку прибрано з цього Mac: у Soty увійшла інша людина."
+      )
+    case .folderHowToBringBack:
+      return (
+        "To bring the folder back, sign in with your account and choose “Open as a folder” in the “Space” menu.",
+        "Щоб повернути папку, увійдіть своїм акаунтом і в меню „Простір“ натисніть „Відкрити як папку“."
+      )
+    case .folderNoRoomAside:
+      return (
+        "There is no room to put aside what was not sent. Make some, and Soty goes on",
+        "Немає місця, щоб відкласти ненадіслані файли. Звільніть його, і Soty продовжить"
+      )
+    case .folderQuestion(let count, let folder):
+      let files = Counted.files(count).both
+      return (
+        "\(count) \(files.en) left “\(folder)”", "З папки „\(folder)“ зникло \(count) \(files.uk)"
+      )
+    case .folderQuestionMore:
+      return (
+        "Delete them from the space for everybody? Answer in Soty",
+        "Видалити їх із простору для всіх? Відповідь чекає у Soty"
+      )
+    case .folderInTrashUntil(let day):
+      return ("In the trash of Soty until \(day)", "Лежать у кошику Soty до \(day)")
+    case .folderCatalogsStay:
+      return (
+        "The catalogues stay on the old videos. The new ones lie beside them",
+        "Каталоги лишились на старих відео. Нові лежать поруч"
+      )
+    case .folderCatalogStaysOn(let name):
+      return (
+        "Catalogue \(name) stays on the old video", "Каталог \(name) лишився на старому відео"
+      )
+    case .folderCatalogsStayOn(let names):
+      return (
+        "Catalogues \(names) stay on the old video", "Каталоги \(names) лишились на старому відео"
+      )
+    case .folderNewBeside(let name):
+      return ("The new one is beside it: “\(name)”", "Нове поруч: „\(name)“")
+    case .folderAreBack: return ("Are back in their place", "Повернулися на місце")
+    case .folderIsBack: return ("The file is back in its place", "Файл повернувся на місце")
+    case .folderWereInLaunches: return ("Were in launches", "Були в запусках")
+    case .folderWereInTasks: return ("Were in tasks", "Були в завданнях")
+    case .folderWereInBoth:
+      return ("Were in launches and tasks", "Були в запусках та завданнях")
+    case .folderFileWasIn(let places):
+      return ("The file was in \(places)", "Файл був у \(places)")
+    case .folderInLaunch: return ("a launch", "запуску")
+    case .folderInLaunchNamed(let name): return ("launch \(name)", "запуску \(name)")
+    case .folderInLaunches: return ("launches", "запусках")
+    case .folderInLaunchesNamed(let names): return ("launches \(names)", "запусках \(names)")
+    case .folderInTask: return ("a task", "завданні")
+    case .folderInTaskNamed(let name): return ("task \(name)", "завданні \(name)")
+    case .folderInTasks: return ("tasks", "завданнях")
+    case .folderInTasksNamed(let names): return ("tasks \(names)", "завданнях \(names)")
+    case .folderAnd(let one, let other): return ("\(one) and \(other)", "\(one) та \(other)")
+    case .folderNoRight:
+      return (
+        "You may not delete here. The file is back", "Тут немає права видаляти. Файл повернувся"
+      )
+    case .folderChanged:
+      return (
+        "Somebody has changed it. It is back with the new version",
+        "Його змінили. Файл повернувся з новою версією"
+      )
+
+    case .folderCatalogNeeds(let name):
+      return (
+        "Catalogue \(name) needs this video. Catalogues are deleted in Soty",
+        "Відео потрібне каталогу \(name). Каталог видаляють у Soty"
+      )
+    case .folderCatalogsNeed(let names):
+      return (
+        "Catalogues \(names) need this video. Catalogues are deleted in Soty",
+        "Відео потрібне каталогам \(names). Каталоги видаляють у Soty"
+      )
+    case .folderCatalogStays:
+      return (
+        "The catalogue stays. It is deleted in Soty", "Каталог лишиться. Видаляють його в Soty"
+      )
+    case .folderHasCatalog(let name):
+      return (
+        "The folder has catalogue \(name). It stays with its video",
+        "У теці каталог \(name). Він і його відео лишаться"
+      )
+    case .folderHasCatalogs(let count, let names):
+      let catalogs = Counted.catalogs(count).both
+      return (
+        "The folder has \(count) \(catalogs.en): \(names). They stay with their videos",
+        "У теці \(count) \(catalogs.uk): \(names). Вони та їхні відео лишаться"
+      )
+    case .folderAndMore(let names, let rest):
+      return ("\(names) and \(rest) more", "\(names) і ще \(rest)")
     }
   }
 }

@@ -20,6 +20,8 @@ struct Face: Equatable {
   let catalogs: Int
   /// What the window before the deletion says; nil when there is none.
   let warning: String?
+  /// The same in the other language: which of the two is shown, the conditions choose.
+  let otherWarning: String?
   /// Its name in the trash of this Mac; nil when it is not there.
   let nameInBin: String?
   /// What the system is told.
@@ -50,16 +52,19 @@ struct Face: Equatable {
   /// What the conditions of the windows and of the menu in Info.plist read.
   var facts: [String: Any] {
     // What happens is the heading of the window, and what to do or what stays is the line under it.
-    let text = warning ?? ""
-    let end = text.range(of: ". ", options: .backwards)
+    func lines(_ text: String) -> (title: String, more: String) {
+      guard let end = text.range(of: ". ", options: .backwards) else { return (text, "") }
+      return (String(text[..<end.lowerBound]), String(text[end.upperBound...]))
+    }
+    let (warning, other) = (lines(warning ?? ""), lines(otherWarning ?? ""))
     let isInBin = nameInBin != nil
     return [
       "isCatalog": item.kind == .catalog, "isFolder": item.kind == .folder, "isInBin": isInBin,
       "isHeld": isHeld, "catalogs": catalogs, "isKept": keep == true,
       // Out of the trash of this Mac everybody may throw what they like: in Soty it has its seven days.
       "mayGo": mayGo || isInBin,
-      "warning": end.map { String(text[..<$0.lowerBound]) } ?? text,
-      "warningMore": end.map { String(text[$0.upperBound...]) } ?? "",
+      "warning": warning.title, "warningMore": warning.more,
+      "otherWarning": other.title, "otherWarningMore": other.more,
     ]
   }
 }
@@ -99,21 +104,21 @@ extension SpaceFolder {
     let stay = try outbox.stay(of: row.id)
     let version = "\(try mirror.mark(of: row.id)).\(max(pin?.at ?? 0, stay?.at ?? 0))\(bin == nil ? "" : "t")"
     let mayGo = try mirror.mayDelete || mirror.mayTakeAway([row.id], now: now)
-    func made(isHeld: Bool, catalogs: Int, warning: String?) -> Face {
+    func made(isHeld: Bool, catalogs: Int, _ warning: ((Phrases) -> String)?) -> Face {
       Face(
         item: row, version: mayGo ? version : "r\(version)", isHeld: isHeld, mayGo: mayGo, catalogs: catalogs,
-        warning: warning, nameInBin: bin, keep: pin?.keep,
+        warning: warning?(phrases), otherWarning: warning?(phrases.other), nameInBin: bin, keep: pin?.keep,
         isLastCopy: stay?.stay.isKept == true)
     }
     switch row.kind {
-    case .catalog: return made(isHeld: true, catalogs: 0, warning: phrases.catalog)
+    case .catalog: return made(isHeld: true, catalogs: 0, \.catalog)
     case .file:
       let holders = try mirror.holders(of: row.id).map(\.title)
-      return made(isHeld: !holders.isEmpty, catalogs: 0, warning: holders.isEmpty ? nil : phrases.held(by: holders))
+      return made(isHeld: !holders.isEmpty, catalogs: 0, holders.isEmpty ? nil : { $0.held(by: holders) })
     case .folder:
       let (count, first) = try mirror.catalogs(in: row.id)
       let names = first.map(\.title)
-      return made(isHeld: false, catalogs: count, warning: count == 0 ? nil : phrases.folder(count, first: names))
+      return made(isHeld: false, catalogs: count, count == 0 ? nil : { $0.folder(count, first: names) })
     }
   }
 

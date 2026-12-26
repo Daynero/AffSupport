@@ -3748,22 +3748,22 @@
   },
   {
     "rule": "Eleven is not one",
-    "file": "Phrases.swift",
+    "file": "Words.swift",
     "edits": [
       {
-        "find": "    case (1, let tens) where tens != 11: return one\n",
-        "replace": "    case (1, _): return one\n"
+        "find": "      case (1, let tens) where tens != 11: return .one\n",
+        "replace": "      case (1, _): return .one\n"
       }
     ],
     "tests": ["the windows of the Finder say what the design says"]
   },
   {
     "rule": "Twelve is not two",
-    "file": "Phrases.swift",
+    "file": "Words.swift",
     "edits": [
       {
-        "find": "    case (2...4, let tens) where !(12...14).contains(tens): return few\n",
-        "replace": "    case (2...4, _): return few\n"
+        "find": "      case (2...4, let tens) where !(12...14).contains(tens): return .few\n",
+        "replace": "      case (2...4, _): return .few\n"
       }
     ],
     "tests": ["the windows of the Finder say what the design says"]
@@ -4462,8 +4462,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>sourceItem.userInfo.mayGo == 0</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>sourceItem.userInfo.mayGo == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>no_right</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>no_right</string>"
       }
     ],
     "tests": ["who may not delete hears that before anything happens"]
@@ -4473,8 +4473,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>sourceItemsCount == 1 AND sourceItem.userInfo.isHeld == 1</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>sourceItemsCount == 1 AND sourceItem.userInfo.isHeld == 1</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <dict>\n                <key>NSStringFormat</key>\n                <string>%@</string>\n                <key>NSStringFormatValues</key>\n                <array>\n                  <string>firstMatchingItem.userInfo.warning</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <dict>\n                <key>NSStringFormat</key>\n                <string>%@</string>\n                <key>NSStringFormatValues</key>\n                <array>\n                  <string>firstMatchingItem.userInfo.warning</string>"
       }
     ],
     "tests": ["a video of a catalogue does not go, and the window names the catalogue"]
@@ -4484,8 +4484,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action != \"MoveOut\" AND sourceItemsCount == 1 AND sourceItem.userInfo.catalogs &gt; 0</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>action != \"MoveOut\" AND sourceItemsCount == 1 AND sourceItem.userInfo.catalogs &gt; 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <dict>\n                <key>NSStringFormat</key>\n                <string>%@</string>\n                <key>NSStringFormatValues</key>\n                <array>\n                  <string>firstMatchingItem.userInfo.warning</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <dict>\n                <key>NSStringFormat</key>\n                <string>%@</string>\n                <key>NSStringFormatValues</key>\n                <array>\n                  <string>firstMatchingItem.userInfo.warning</string>"
       }
     ],
     "tests": ["of a folder with catalogues the rest goes"]
@@ -4495,8 +4495,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action == \"MoveOut\" AND sourceItemsCount == 1 AND sourceItem.userInfo.catalogs &gt; 0</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>action == \"MoveOut\" AND sourceItemsCount == 1 AND sourceItem.userInfo.catalogs &gt; 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <dict>\n                <key>NSStringFormat</key>\n                <string>%@</string>\n                <key>NSStringFormatValues</key>\n                <array>\n                  <string>firstMatchingItem.userInfo.warning</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <dict>\n                <key>NSStringFormat</key>\n                <string>%@</string>\n                <key>NSStringFormatValues</key>\n                <array>\n                  <string>firstMatchingItem.userInfo.warning</string>"
       }
     ],
     "tests": ["of a folder with catalogues the rest goes"]
@@ -4506,8 +4506,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action != \"MoveOut\" AND sourceItemsCount &gt; 1 AND (sourceItem.userInfo.isHeld == 1 OR sourceItem.userInfo.catalogs &gt; 0)</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>action != \"MoveOut\" AND sourceItemsCount &gt; 1 AND (sourceItem.userInfo.isHeld == 1 OR sourceItem.userInfo.catalogs &gt; 0)</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>some_stay</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>some_stay</string>"
       }
     ],
     "tests": ["of several files with a catalogue among them the rest goes"]
@@ -4517,8 +4517,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action == \"MoveOut\" AND sourceItemsCount &gt; 1 AND (sourceItem.userInfo.isHeld == 1 OR sourceItem.userInfo.catalogs &gt; 0)</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>action == \"MoveOut\" AND sourceItemsCount &gt; 1 AND (sourceItem.userInfo.isHeld == 1 OR sourceItem.userInfo.catalogs &gt; 0)</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>some_stay</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>some_stay</string>"
       }
     ],
     "tests": ["of several files with a catalogue among them the rest goes"]
@@ -4528,8 +4528,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action == \"MoveOut\" AND sourceItemsCount &gt; 1 AND sourceItem.userInfo.isInBin == 0</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>action == \"MoveOut\" AND sourceItemsCount &gt; 1 AND sourceItem.userInfo.isInBin == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>some_go</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>some_go</string>"
       }
     ],
     "tests": ["what is taken out of the folder is gone for everybody, and the window says so"]
@@ -4539,8 +4539,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 1 AND sourceItem.userInfo.isInBin == 0</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 1 AND sourceItem.userInfo.isInBin == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>folder_goes</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>folder_goes</string>"
       }
     ],
     "tests": ["what is taken out of the folder is gone for everybody, and the window says so"]
@@ -4550,8 +4550,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>",
-        "replace": "<string>1 == 0</string>"
+        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>file_goes</string>",
+        "replace": "<string>1 == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>file_goes</string>"
       }
     ],
     "tests": ["what is taken out of the folder is gone for everybody, and the window says so"]
@@ -4561,8 +4561,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>",
-        "replace": "<string>sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>"
+        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>file_goes</string>",
+        "replace": "<string>sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>file_goes</string>"
       }
     ],
     "tests": ["there is no window before what can be undone"]
@@ -4572,8 +4572,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>",
-        "replace": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0</string>"
+        "find": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0 AND sourceItem.userInfo.isInBin == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>file_goes</string>",
+        "replace": "<string>action == \"MoveOut\" AND sourceItem.userInfo.isFolder == 0</string>\n            <key>Alert</key>\n            <dict>\n              <key>LocalizedTitle</key>\n              <string>file_goes</string>"
       }
     ],
     "tests": ["nothing stands in the way out of the trash of this Mac"]
@@ -4583,8 +4583,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "$item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0",
-        "replace": "$item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0"
+        "find": "$item.userInfo.isCatalog == 0 AND $item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0).@count &gt; 0 AND NOT (",
+        "replace": "$item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0).@count &gt; 0 AND NOT ("
       }
     ],
     "tests": ["the menu has the lines that do something"]
@@ -4594,8 +4594,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "$item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0",
-        "replace": "$item.userInfo.isInBin == 0"
+        "find": "$item.userInfo.isInBin == 0 AND $item.userInfo.isKept == 0).@count &gt; 0 AND NOT (",
+        "replace": "$item.userInfo.isInBin == 0).@count &gt; 0 AND NOT ("
       }
     ],
     "tests": ["the menu has the lines that do something"]
@@ -4605,8 +4605,8 @@
     "file": "Extension/Info.plist",
     "edits": [
       {
-        "find": "fileproviderItems.@count == 1 AND SUBQUERY",
-        "replace": "fileproviderItems.@count &gt; 0 AND SUBQUERY"
+        "find": "fileproviderItems.@count == 1 AND SUBQUERY(fileproviderItems, $item, $item.userInfo.isInBin == 0).@count &gt; 0 AND NOT (",
+        "replace": "fileproviderItems.@count &gt; 0 AND SUBQUERY(fileproviderItems, $item, $item.userInfo.isInBin == 0).@count &gt; 0 AND NOT ("
       }
     ],
     "tests": ["the menu has the lines that do something"]
@@ -5115,8 +5115,8 @@
     "file": "App/FolderWords.swift",
     "edits": [
       {
-        "find": "На цьому комп'ютері вийшли із Soty.",
-        "replace": "Теку простору вимкнули."
+        "find": "case .signedOut: reason = say(.folderSignedOut)",
+        "replace": "case .signedOut: reason = say(.folderTurnedOff)"
       }
     ],
     "tests": [
@@ -6935,8 +6935,8 @@
     "file": "App/FolderWords.swift",
     "edits": [
       {
-        "find": "      if !tasks.isEmpty { places.append(used(tasks,",
-        "replace": "      if tasks.count > 9 { places.append(used(tasks,"
+        "find": "let inTasks = tasks.isEmpty ? nil : used(tasks, .tasks)",
+        "replace": "let inTasks = tasks.count < 10 ? nil : used(tasks, .tasks)"
       }
     ],
     "tests": ["the notice says where the file was in use, and stays clear without a name"]
@@ -6957,8 +6957,8 @@
     "file": "App/FolderWords.swift",
     "edits": [
       {
-        "find": "if !launches.isEmpty || tasks.isEmpty {",
-        "replace": "if launches.count >= 0 {"
+        "find": "launches.isEmpty && !tasks.isEmpty ? nil : used(launches, .launches)",
+        "replace": "launches.count < 0 ? nil : used(launches, .launches)"
       }
     ],
     "tests": ["the notice says where the file was in use, and stays clear without a name"]
@@ -7890,7 +7890,7 @@
   },
   {
     "rule": "The window of a catalogue has a second line",
-    "file": "Phrases.swift",
+    "file": "Words.swift",
     "edits": [
       {
         "find": "\"Каталог лишиться. Видаляють його в Soty\"",
@@ -12352,6 +12352,262 @@
     ],
     "tests": [
       "a folder that its own person has sent away, or that never came, is not explained by another person"
+    ]
+  },
+  {
+    "rule": "The windows of the other language stand before those of macOS",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>(action == \"Trash\" OR action == \"Delete\" OR action == \"MoveOut\") AND domainUserInfo.isOther == 1 AND sourceItem.userInfo.otherWarning != nil</string>",
+        "replace": "<string>1 == 0</string>"
+      }
+    ],
+    "tests": ["in the other language there are the same windows, menu and badges"]
+  },
+  {
+    "rule": "The windows of the other language are not shown in the first",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>(action == \"Trash\" OR action == \"Delete\" OR action == \"MoveOut\") AND domainUserInfo.isOther == 1 AND sourceItem.userInfo.otherWarning != nil</string>",
+        "replace": "<string>(action == \"Trash\" OR action == \"Delete\" OR action == \"MoveOut\") AND sourceItem.userInfo.otherWarning != nil</string>"
+      }
+    ],
+    "tests": ["who may not delete hears that before anything happens"]
+  },
+  {
+    "rule": "A file that was shown without a second text has the window of the first",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<string>(action == \"Trash\" OR action == \"Delete\" OR action == \"MoveOut\") AND domainUserInfo.isOther == 1 AND sourceItem.userInfo.otherWarning != nil</string>",
+        "replace": "<string>(action == \"Trash\" OR action == \"Delete\" OR action == \"MoveOut\") AND domainUserInfo.isOther == 1</string>"
+      }
+    ],
+    "tests": ["a system that says nothing of the language gets its own windows and menu"]
+  },
+  {
+    "rule": "The menu has each line once, also in the other language",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "$item.userInfo.isKept == 0).@count &gt; 0 AND NOT (domainUserInfo.isOther == 1)",
+        "replace": "$item.userInfo.isKept == 0).@count &gt; 0 AND 1 == 1"
+      }
+    ],
+    "tests": ["in the other language there are the same windows, menu and badges"]
+  },
+  {
+    "rule": "The menu has its lines without a word of the system about the language",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "$item.userInfo.isKept == 0).@count &gt; 0 AND NOT (domainUserInfo.isOther == 1)",
+        "replace": "$item.userInfo.isKept == 0).@count &gt; 0 AND domainUserInfo.isOther == 0"
+      }
+    ],
+    "tests": ["a system that says nothing of the language gets its own windows and menu"]
+  },
+  {
+    "rule": "The menu speaks the other language too",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "$item.userInfo.isKept == 0).@count &gt; 0 AND domainUserInfo.isOther == 1",
+        "replace": "$item.userInfo.isKept == 0).@count &gt; 0 AND 1 == 0"
+      }
+    ],
+    "tests": ["in the other language there are the same windows, menu and badges"]
+  },
+  {
+    "rule": "A badge of the other language has its own text",
+    "file": "Extension/Info.plist",
+    "edits": [
+      {
+        "find": "<key>Label</key>\n        <string>other.kept</string>",
+        "replace": "<key>Label</key>\n        <string>kept</string>"
+      }
+    ],
+    "tests": ["in the other language there are the same windows, menu and badges"]
+  },
+  {
+    "rule": "A text of the second table is that of the first one's other language",
+    "file": "Extension/uk.lproj/Localizable.strings",
+    "edits": [
+      {
+        "find": "\"other.take_out\" = \"Take Out\";",
+        "replace": "\"other.take_out\" = \"Витягти\";"
+      }
+    ],
+    "tests": ["every text of the windows and of the menu is there in both languages"]
+  },
+  {
+    "rule": "The system hears the second line in the other language",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "\"otherWarning\": other.title, \"otherWarningMore\": other.more,",
+        "replace": "\"otherWarning\": warning.title, \"otherWarningMore\": warning.more,"
+      }
+    ],
+    "tests": ["in the other language there are the same windows, menu and badges"]
+  },
+  {
+    "rule": "Both texts of a file are made at once",
+    "file": "Faces.swift",
+    "edits": [
+      {
+        "find": "otherWarning: warning?(phrases.other)",
+        "replace": "otherWarning: warning?(phrases)"
+      }
+    ],
+    "tests": ["the windows of a file are made in both languages"]
+  },
+  {
+    "rule": "The extension is told of the language",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    speakUp()\n    cupboard.sweep",
+        "replace": "    cupboard.sweep"
+      }
+    ],
+    "tests": [
+      "the extension hears of the language that was chosen, and of each change once",
+      "what the extension could not be told of the language is told later"
+    ]
+  },
+  {
+    "rule": "Without a folder nothing is written of the language",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    guard cupboard.isUsed, !isTicking else { return }\n",
+        "replace": "    if words.phrases.language == .uk { speakUp() }\n    guard cupboard.isUsed, !isTicking else { return }\n"
+      }
+    ],
+    "tests": ["the extension hears of the language that was chosen, and of each change once"]
+  },
+  {
+    "rule": "The system is asked to look when the language is another one",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "one.record.leaving == nil { signal(domain) }",
+        "replace": "one.record.leaving != nil { signal(domain) }"
+      }
+    ],
+    "tests": ["the extension hears of the language that was chosen, and of each change once"]
+  },
+  {
+    "rule": "The language that was chosen is that of the notices",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "func speak(_ language: InterfaceLanguage) { words = FolderWords(language) }",
+        "replace": "func speak(_ language: InterfaceLanguage) { _ = language }"
+      }
+    ],
+    "tests": [
+      "the extension hears of the language that was chosen, and of each change once",
+      "another language that is chosen while a folder leaves changes the notice and not the names on the disk"
+    ]
+  },
+  {
+    "rule": "Each change of the language has a greater number",
+    "file": "Speech.swift",
+    "edits": [
+      {
+        "find": "number: (old?.number ?? 0) + 1)",
+        "replace": "number: 1)"
+      }
+    ],
+    "tests": ["the extension hears of the language that was chosen, and of each change once"]
+  },
+  {
+    "rule": "Another language of macOS is a change too",
+    "file": "Speech.swift",
+    "edits": [
+      {
+        "find": "old.language == language.rawValue, old.system == system.rawValue",
+        "replace": "old.language == language.rawValue"
+      }
+    ],
+    "tests": ["the extension hears of the language that was chosen, and of each change once"]
+  },
+  {
+    "rule": "A language that this Soty does not know is none",
+    "file": "Speech.swift",
+    "edits": [
+      {
+        "find": ".map { $0 != tables } ?? false",
+        "replace": ".map { $0 != tables } ?? true"
+      }
+    ],
+    "tests": ["the extension hears of the language that was chosen, and of each change once"]
+  },
+  {
+    "rule": "The file of a newer Soty is not read",
+    "file": "Speech.swift",
+    "edits": [
+      {
+        "find": ", speech.version == Self.version\n",
+        "replace": "\n"
+      }
+    ],
+    "tests": ["the extension hears of the language that was chosen, and of each change once"]
+  },
+  {
+    "rule": "The trash of a folder keeps the name it was begun with",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    let folder = FolderWords(of: leaving.aside).thrown\n",
+        "replace": "    let folder = words.thrown\n"
+      }
+    ],
+    "tests": [
+      "another language that is chosen while a folder leaves changes the notice and not the names on the disk"
+    ]
+  },
+  {
+    "rule": "The note is in the language of the place where it lies",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "    let words = FolderWords(of: leaving.aside)\n    let thrown",
+        "replace": "    let thrown"
+      }
+    ],
+    "tests": [
+      "another language that is chosen while a folder leaves changes the notice and not the names on the disk"
+    ]
+  },
+  {
+    "rule": "What lay in the trash is counted in the place where it was put",
+    "file": "App/FolderKeeper.swift",
+    "edits": [
+      {
+        "find": "appendingPathComponent(names.thrown)",
+        "replace": "appendingPathComponent(words.thrown)"
+      }
+    ],
+    "tests": [
+      "another language that is chosen while a folder leaves changes the notice and not the names on the disk"
+    ]
+  },
+  {
+    "rule": "The language of a place is read from its name",
+    "file": "App/FolderWords.swift",
+    "edits": [
+      {
+        "find": "FolderWords(.uk).aside ? .uk : .en",
+        "replace": "FolderWords(.uk).aside ? .en : .uk"
+      }
+    ],
+    "tests": [
+      "another language that is chosen while a folder leaves changes the notice and not the names on the disk"
     ]
   }
 ]
