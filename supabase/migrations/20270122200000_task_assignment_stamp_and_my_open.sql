@@ -12,6 +12,8 @@
 -- 2. `my_open_team_tasks`: how many tasks are mine and not done (the figure on the Tasks tab), and
 --    the one most recently given to me by somebody else (what the web announces once).
 
+set local lock_timeout = '2s';
+
 alter table public.team_tasks
   add column if not exists assigned_at timestamptz,
   add column if not exists assigned_by uuid;

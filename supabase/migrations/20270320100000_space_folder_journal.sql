@@ -34,7 +34,7 @@
 
 -- A trigger waits for every transaction that is writing the table, and every writer that comes later waits
 -- behind it, in all spaces. So: five seconds, or nothing of this file, and the run is repeated.
-set local lock_timeout = '5s';
+set local lock_timeout = '2s';
 
 -- 1. Names -------------------------------------------------------------------------------------
 

@@ -12,7 +12,7 @@
 -- It replaces two functions and changes no row and no signature, so it is safe where 20270329100000 is applied
 -- already. Rollback: supabase/rollback/20270404_one_sum_for_the_months_of_a_deal.sql, before the one of 20270329.
 
-set lock_timeout = '10s';
+set lock_timeout = '2s';
 
 -- The term each payment an administrator recorded was for. The windows of a grant and of an edit
 -- write the terms first and the money right after, so a payment belongs to the last change before

@@ -9,7 +9,7 @@
 -- nobody can ask for money.
 
 -- It changes tables people pay through: rather fail and be run again than hold everyone up behind one lock.
-set lock_timeout = '5s';
+set lock_timeout = '2s';
 
 alter table public.referral_settings
   add column cash_open boolean not null default false,

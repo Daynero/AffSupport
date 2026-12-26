@@ -12,7 +12,7 @@
 --
 -- Drive spaces look the copy up as before. Additive; reverse steps in ROLLBACK.md.
 
-set lock_timeout = '5s';
+set lock_timeout = '2s';
 
 create function private.patch_body_0221106000(p_function regprocedure, p_from text, p_to text) returns void
 language plpgsql set search_path = '' as $$

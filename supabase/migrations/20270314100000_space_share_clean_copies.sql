@@ -19,6 +19,7 @@
 -- Additive; service_space_share_resolve stays for the files host that is live now. Reverse steps are
 -- in ROLLBACK.md.
 begin;
+set local lock_timeout = '2s';
 
 -- 1. The copy as a derivative ---------------------------------------------------------------------
 

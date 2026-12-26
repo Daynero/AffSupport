@@ -15,7 +15,7 @@
 -- * `billing_open()` says whether the friend programme is on, so the web does not offer it on the
 --   day payments open and the programme does not.
 begin;
-set local lock_timeout = '5s';
+set local lock_timeout = '2s';
 
 alter table public.referral_settings
   alter column accruals_enabled set default false,

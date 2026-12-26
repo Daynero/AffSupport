@@ -9,6 +9,8 @@
 -- * service_claim_task_cleanup keeps a file that is not in the folder it was uploaded into: the
 --   files moved before this migration. The rest of the body is 20261226180000's, unchanged.
 
+set local lock_timeout = '2s';
+
 create function private.space_task_upload_kept() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin

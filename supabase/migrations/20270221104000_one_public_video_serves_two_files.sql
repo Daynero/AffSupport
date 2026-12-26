@@ -12,7 +12,7 @@
 --
 -- Additive; one body replaced, missing uses written. Reverse steps in ROLLBACK.md.
 
-set lock_timeout = '5s';
+set lock_timeout = '2s';
 
 create or replace function private.space_catalog_use_copy(p_catalog uuid, p_team uuid, p_material uuid, p_required boolean)
 returns void

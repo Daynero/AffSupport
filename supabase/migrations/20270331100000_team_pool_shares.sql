@@ -23,7 +23,7 @@
 -- It holds only for the team's plan and only while paying is open. Every other space keeps its one
 -- limit and every answer it had.
 
-set local lock_timeout = '10s';
+set local lock_timeout = '2s';
 
 -- 1. What is written down ------------------------------------------------------------------------
 

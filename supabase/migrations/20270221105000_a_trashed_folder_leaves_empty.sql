@@ -8,7 +8,7 @@
 -- Files go before folders, folders from the deepest, and a folder something stays in stays too.
 -- Additive; one body replaced. Reverse steps in ROLLBACK.md.
 
-set lock_timeout = '5s';
+set lock_timeout = '2s';
 
 -- What `private.space_trash_delete` did, until a deadline. Answers how many files left, which were
 -- tried and stay, and how many were not reached.

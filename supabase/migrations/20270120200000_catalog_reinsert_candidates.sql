@@ -27,6 +27,8 @@
 -- neighbours' tables do). Reverse steps in ROLLBACK.md.
 
 -- 1. Candidates ---------------------------------------------------------------------------------
+set local lock_timeout = '2s';
+
 create table private.catalog_reinsert_candidates (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null references public.teams(id) on delete cascade,
