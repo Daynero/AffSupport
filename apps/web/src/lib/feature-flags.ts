@@ -54,6 +54,14 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
 const STORAGE_PREFIX = 'wishly.feature-unlock.';
 const UNLOCK_EVENT = 'wishly-feature-unlock';
 
+/**
+ * «Copy link» on a file of a space on Soty's storage gives a public address, `/s/…` of the files
+ * host. The host in production does not answer it yet, so a build says it may be given
+ * (VITE_PUBLIC_FILE_LINKS=on; the beta's does, `vite.config.ts`). Without it the action copies the
+ * file's address inside Soty, for the members of the space, as it did in 1.8.5.
+ */
+export const publicFileLinks = (): boolean => import.meta.env.VITE_PUBLIC_FILE_LINKS === 'on';
+
 export function isInBuild(feature: FeatureId): boolean {
   return featureFlags[feature].inBuild?.() ?? true;
 }

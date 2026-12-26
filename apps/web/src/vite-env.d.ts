@@ -27,6 +27,8 @@ interface ImportMetaEnv {
   readonly VITE_WHATS_NEW?: string;
   /** `on` puts the landing editor (097) in this build; unset leaves it out entirely. */
   readonly VITE_LANDING_EDITOR?: string;
+  /** `on` lets a file of an R2 space have a public address (`/s/…`); the beta's build is `on`. */
+  readonly VITE_PUBLIC_FILE_LINKS?: string;
   /** Paddle's public client-side token (099): `test_…` or `live_…`. */
   readonly VITE_PADDLE_CLIENT_TOKEN?: string;
   readonly VITE_WEB_REVISION?: string;
