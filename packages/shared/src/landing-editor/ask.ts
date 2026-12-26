@@ -1,4 +1,3 @@
-import { TRANSLATION_UNITS_PER_MINUTE } from '../team/transcript-translation.js';
 import {
   blockLanguage,
   blockTemplate,
@@ -96,7 +95,9 @@ export interface LandingTextAnswers {
 export const LANDING_ANALYZE_MAX_CHARS = 24_000;
 const ANALYZE_PIECE_CHARS = 600;
 /** A part of a translation is closed at this size: its answer fits the model's limit with room. */
-export const LANDING_PART_CHARS = 4_000;
+export const LANDING_PART_CHARS = 4_400;
+/** The first is small, so that something is translated on the screen in seconds. */
+export const LANDING_FIRST_PART_CHARS = 2_200;
 /** The most one part may hold: a single block at its own limit, tokens and marks included. */
 export const LANDING_PART_MAX_CHARS = LANDING_MAX_BLOCK_CHARS * 2;
 export const LANDING_PART_BLOCKS = 80;
@@ -281,7 +282,8 @@ export function landingTranslateAsks(
   let unique = 0;
   for (const [text, group] of groups) {
     const length = count(text);
-    if (!parts.length || size + length > LANDING_PART_CHARS || unique >= LANDING_PART_BLOCKS) {
+    const most = parts.length > 1 ? LANDING_PART_CHARS : LANDING_FIRST_PART_CHARS;
+    if (!parts.length || size + length > most || unique >= LANDING_PART_BLOCKS) {
       parts.push([]);
       size = 0;
       unique = 0;
@@ -421,13 +423,16 @@ export function landingPicturesPrice(count: number): number {
   return Math.ceil(Math.max(0, count) / PICTURES_PER_CREDIT);
 }
 
+/** Both sizes of a part are whole credits of it: cutting a landing into parts costs nothing. */
+const TRANSLATE_CHARS_PER_CREDIT = 1_100;
+
 /**
  * Whole credits for one question; null when it is outside what one question may be.
  *
  * A credit is $0.001 and the model is Haiku 5.5 ($0.10 / $0.50 per million tokens). A character is
  * at worst a token, and thinking about doubles the answer:
- * - translate: 900 characters are up to 1 800 tokens out and 1 000 in, $0.001: one credit, the
- *   rate a transcript is translated at;
+ * - translate: measured on a landing of 19 500 characters, 1.4 to 2 tokens out a character with the
+ *   thinking and $0.0164 for all of it: one credit for 1 100 is $0.0009;
  * - analyze: the answer and its thinking, about 2 000 tokens, are one credit and every started
  *   12 000 characters read are one more;
  * - forms: about 350 tokens a language, fewer where names have no cases, and as many of thinking:
@@ -455,7 +460,7 @@ export function landingAskPrice(ask: LandingAsk): number | null {
   const size = texts.reduce((sum, text) => sum + count(text), 0);
   if (texts.length > LANDING_PART_BLOCKS || size > LANDING_PART_MAX_CHARS) return null;
   if (!size && !(ask.withForms && (ask.names.person || ask.names.product))) return null;
-  return Math.max(1, Math.ceil(size / TRANSLATION_UNITS_PER_MINUTE));
+  return Math.max(1, Math.ceil(size / TRANSLATE_CHARS_PER_CREDIT));
 }
 
 /** Base64 of something that begins as a JPEG does. */

@@ -24,6 +24,7 @@ import {
   readLandingState,
   replaceEntity,
   LANDING_ANALYZE_MAX_CHARS,
+  LANDING_FIRST_PART_CHARS,
   LANDING_MAX_DRAWN_CHARS,
   LANDING_MAX_LANGUAGES,
   LANDING_PART_BLOCKS,
@@ -222,11 +223,13 @@ describe('the parts of a translation', () => {
     const parts = landingTranslateAsks(state, long, 'pl');
     expect(parts.length).toBeGreaterThan(2);
     expect(parts.flatMap(part => part.blocks.map(one => one.id))).toEqual(long.map(one => one.id));
-    for (const part of parts) {
+    for (const [index, part] of parts.entries()) {
       const size = part.blocks.reduce((sum, one) => sum + one.text.length, 0);
-      expect(size).toBeLessThanOrEqual(LANDING_PART_CHARS);
-      expect(landingAskPrice(part)).toBe(Math.ceil(size / 900));
+      expect(size).toBeLessThanOrEqual(index ? LANDING_PART_CHARS : LANDING_FIRST_PART_CHARS);
+      expect(landingAskPrice(part)).toBe(Math.ceil(size / 1_100));
     }
+    // Cut into parts, a landing costs what it would whole: a full part is whole credits.
+    expect([LANDING_FIRST_PART_CHARS % 1_100, LANDING_PART_CHARS % 1_100]).toEqual([0, 0]);
     expect(parts.map(part => part.withForms)).toEqual(parts.map((_, index) => index === 0));
     const short = Array.from({ length: 200 }, (_, at) => block(`b${at + 1}`, `Так ${at}`));
     expect(landingTranslateAsks(state, short, 'pl').map(part => part.blocks.length)).toEqual([
@@ -236,7 +239,7 @@ describe('the parts of a translation', () => {
     ]);
     const huge = landingTranslateAsks(state, [block('b1', 'слово '.repeat(1_600))], 'pl');
     expect(huge).toHaveLength(1);
-    expect(landingAskPrice(huge[0]!)).toBe(11);
+    expect(landingAskPrice(huge[0]!)).toBe(9);
   });
 });
 

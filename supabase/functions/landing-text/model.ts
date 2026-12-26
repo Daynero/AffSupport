@@ -297,6 +297,11 @@ function translateSystem(ask: LandingTranslateAsk): string {
         : `- After a dot stands the case of the name, as in {P.g}. ${name} does not need it: write {P}, {p}, {D} and put prepositions in the sentence.`,
     '- ^ at the end, as in {P^}, means capital letters: keep it.',
     '- The signs ＜ ｛ ＼ are ordinary characters of the text: keep them as they are.',
+    '- A pair of prices keeps its meaning: what is paid now is {price}, and what it replaces is {old}. Order the words as the language needs, so that neither takes the other’s role (in Turkish "{old} yerine {price}").',
+    '- A line holds only the finished translation: no reasoning, no alternatives, no notes and no corrections of yourself.',
+    '- Copy the name tokens and marks exactly; never write the name in words where a token stands.',
+    '- Translate plants and ingredients by their exact names, not by the name of a related one.',
+    '- Advertising text reads as if a native copywriter wrote it, not word for word.',
     'Give every line under its number.',
     ...(ask.withForms
       ? [
