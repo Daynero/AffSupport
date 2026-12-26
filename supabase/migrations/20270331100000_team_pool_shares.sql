@@ -45,6 +45,9 @@ begin
   raise lock_not_available using message = 'canceling statement due to lock timeout';
 end
 $locks$;
+-- From here on everybody waits for this file, so it has two seconds. Longer, it is cancelled as a whole
+-- and nothing of it stays. Said after the locks: the attempts to take them are not counted.
+set local transaction_timeout = '2s';
 
 -- 1. What is written down ------------------------------------------------------------------------
 
@@ -109,9 +112,10 @@ $private$;
 
 -- Whose helper an invited person will be.
 alter table public.team_invitations add column helper_of uuid;
-alter table public.space_objects add column charged_to uuid;
 alter table public.space_storage_reservations add column charged_to uuid;
-alter table private.catalog_video_r2_copies add column charged_to uuid;
+-- These two may be there already, and filled: supabase/prefill/20270331100000_team_pool_shares.sql.
+alter table public.space_objects add column if not exists charged_to uuid;
+alter table private.catalog_video_r2_copies add column if not exists charged_to uuid;
 alter table private.launch_creative_images add column charged_to uuid;
 
 create index space_uploads_object_idx on public.space_uploads (object_id) where state = 'committed';
@@ -387,17 +391,18 @@ begin
 end;
 $$;
 
--- What is there already, before the triggers: once, in one pass.
-update private.catalog_video_r2_copies as c
-   set charged_to = private.catalog_copy_payer(c.team_id, c.requested_by_catalog, c.source_material_id)
- where c.state not in ('deleted', 'failed')
-   and exists (select 1 from public.teams as t where t.id = c.team_id and t.storage_backend = 'r2');
-
+-- What is there already, before the triggers. Files and copies may have been filled beforehand, while
+-- people worked (supabase/prefill), and since then a file may have come, changed hands or gone. So
+-- every row is found here again, and what differs is written, `null` too: the end is the same whatever
+-- stood there, and the locks are held only as long as it takes to look.
 update public.space_storage_reservations as r
    set charged_to = coalesce(
      (select private.space_upload_payer(u.team_id, u.actor_id, u.ingress, u.idempotency_key)
         from public.space_uploads as u where u.id = r.operation_id),
-     (select c.charged_to from private.catalog_video_r2_copies as c where c.id = r.operation_id),
+     (select p.created_by from private.catalog_video_r2_copies as c
+        join public.teams as t on t.id = c.team_id and t.storage_backend = 'r2'
+        join public.team_product_catalogs as p on p.material_id = c.requested_by_catalog and p.team_id = c.team_id
+       where c.id = r.operation_id and c.state not in ('deleted', 'failed')),
      r.created_by)
  where r.state in ('reserved', 'uncertain');
 
@@ -409,17 +414,32 @@ with first as materialized (
   left join public.space_object_refs as held on held.object_id = u.object_id and held.owner_kind = 'material'
     and held.counted and held.owner_id = u.result_material_id
   where u.object_id is not null and u.state = 'committed' and u.actor_id is not null
-  order by u.object_id, held.object_id is not null desc, u.created_at, u.id)
-update public.space_objects as o
-   set charged_to = coalesce(f.charged_to, case when f.ingress = 'agent_output'
-     then private.space_upload_payer(f.team_id, f.actor_id, f.ingress, f.idempotency_key) else f.actor_id end)
-  from first as f
- where o.id = f.object_id and o.kind = 'original' and o.state <> 'purged';
--- A copy asked for before its file had a payer.
-update private.catalog_video_r2_copies as c
-   set charged_to = private.catalog_copy_payer(c.team_id, c.requested_by_catalog, c.source_material_id)
- where c.charged_to is null and c.state not in ('deleted', 'failed')
-   and exists (select 1 from public.teams as t where t.id = c.team_id and t.storage_backend = 'r2');
+  order by u.object_id, held.object_id is not null desc, u.created_at, u.id),
+paid as materialized (
+  select f.object_id, coalesce(f.charged_to, case when f.ingress = 'agent_output'
+    then private.space_upload_payer(f.team_id, f.actor_id, f.ingress, f.idempotency_key) else f.actor_id end) as payer
+  from first as f),
+differs as materialized (
+  select o.id, p.payer
+  from public.space_objects as o
+  left join paid as p on p.object_id = o.id and o.kind = 'original' and o.state <> 'purged'
+  where o.charged_to is distinct from p.payer)
+update public.space_objects as o set charged_to = d.payer from differs as d where d.id = o.id;
+
+-- As `catalog_copy_payer` finds it, after the files: a copy without a catalog is its file's payer's.
+with differs as materialized (
+  select c.id, x.payer
+  from private.catalog_video_r2_copies as c
+  left join lateral (
+    select coalesce(
+      (select p.created_by from public.team_product_catalogs as p
+        where p.material_id = c.requested_by_catalog and p.team_id = c.team_id),
+      (select o.charged_to from public.team_materials as m join public.space_objects as o on o.id = m.space_object_id
+        where m.id = c.source_material_id and m.team_id = c.team_id)) as payer
+    from public.teams as t
+    where t.id = c.team_id and t.storage_backend = 'r2' and c.state not in ('deleted', 'failed')) as x on true
+  where c.charged_to is distinct from x.payer)
+update private.catalog_video_r2_copies as c set charged_to = d.payer from differs as d where d.id = c.id;
 
 -- Nobody wrote down who asked for a picture: whoever pays for the file it is made of.
 update private.launch_creative_images as i
