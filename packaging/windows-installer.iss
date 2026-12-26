@@ -1,4 +1,4 @@
-; Soty Agent — Inno Setup installer template.
+﻿; Soty Agent — Inno Setup installer template.
 ;
 ; Rendering (the same generic string replacer the mac launcher uses):
 ;   node scripts/render-launcher.mjs packaging/windows-installer.iss \
@@ -59,6 +59,25 @@ WizardStyle=modern
 PrivilegesRequired=admin
 UninstallDisplayName=Soty
 CloseApplications=yes
+; Setup speaks Windows' own display language, English for any but these two, and never asks.
+LanguageDetectionMethod=uilanguage
+ShowLanguageDialog=no
+
+; This file starts with a UTF-8 byte order mark, which ISCC needs to read the Cyrillic below;
+; render-launcher.mjs carries it into the generated script.
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+
+[CustomMessages]
+en.DesktopShortcut=Create a desktop shortcut
+uk.DesktopShortcut=Створити ярлик на робочому столі
+en.StartSoty=Start Soty
+uk.StartSoty=Запустити Soty
+en.StillWorking=Soty is still working on something. Let the current job finish (or cancel it from the Soty window), then run this installer again.
+uk.StillWorking=Soty ще працює над завданням. Дочекайтеся його завершення (або скасуйте у вікні Soty) і запустіть інсталятор ще раз.
+en.NotClosed=Soty could not be closed. Quit it from the tray icon (or restart the computer), then run this installer again.
+uk.NotClosed=Не вдалося закрити Soty. Вийдіть із програми через значок біля годинника (або перезавантажте комп’ютер) і запустіть інсталятор ще раз.
 
 [Files]
 ; Everything scripts/stage-windows-runtime.mjs laid out: runtime\node.exe,
@@ -68,7 +87,7 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdir
 Source: "{#HostDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"
+Name: "desktopicon"; Description: "{cm:DesktopShortcut}"
 
 [Icons]
 ; Without a shortcut the only way back to a Soty someone quit from the tray, or
@@ -86,7 +105,7 @@ Name: "{autodesktop}\Soty"; Filename: "{app}\SotyAgentHost.exe"; Tasks: desktopi
 [Run]
 ; Start the tray host right after installation finishes - as the person who ran the
 ; installer, not elevated: everything it writes (the Run value, Soty's data) is theirs.
-Filename: "{app}\SotyAgentHost.exe"; Parameters: "--after-install"; Description: "Start Soty"; \
+Filename: "{app}\SotyAgentHost.exe"; Parameters: "--after-install"; Description: "{cm:StartSoty}"; \
   Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
@@ -169,18 +188,14 @@ var
 begin
   if AgentIsBusy() then
   begin
-    Result :=
-      'Soty is still working on something. Let the current job finish (or cancel it' +
-      ' from the Soty window), then run this installer again.';
+    Result := CustomMessage('StillWorking');
     Exit;
   end;
   Exec(ExpandConstant('{cmd}'), '/C taskkill /IM SotyAgentHost.exe /F', '',
     SW_HIDE, ewWaitUntilTerminated, ResultCode);
   if InstallFolderStillHeld() then
   begin
-    Result :=
-      'Soty could not be closed. Quit it from the tray icon (or restart the computer),' +
-      ' then run this installer again.';
+    Result := CustomMessage('NotClosed');
     Exit;
   end;
   Result := '';

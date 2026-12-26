@@ -73,12 +73,12 @@ private enum FinderAction: String, CaseIterable {
   /// submenu of formats, each with its own filtered path list.
   static let mediaActions: [FinderAction] = [.compress, .compressTrim, .transcription]
 
-  var titleKey: String {
+  var title: Phrase {
     switch self {
-    case .compress: "compress"
-    case .compressTrim: "compress_trim"
-    case .imageConversion: "convert"
-    case .transcription: "transcribe"
+    case .compress: .menuCompress
+    case .compressTrim: .menuCompressTrim
+    case .imageConversion: .menuConvert
+    case .transcription: .menuTranscribe
     }
   }
 
@@ -104,7 +104,7 @@ private enum FinderAction: String, CaseIterable {
   // the title is the fallback in case the tag is ever lost on the way.
   static func from(_ menuItem: NSMenuItem) -> FinderAction? {
     mediaActions.first {
-      $0.menuTag == menuItem.tag || localized($0.titleKey) == menuItem.title
+      $0.menuTag == menuItem.tag || [$0.title.both.en, $0.title.both.uk].contains(menuItem.title)
     }
   }
 }
@@ -200,7 +200,7 @@ final class SotyFinderSync: FIFinderSync {
 
   private func mediaActionItem(_ action: FinderAction) -> NSMenuItem {
     let item = NSMenuItem(
-      title: localized(action.titleKey),
+      title: said(action.title),
       action: #selector(performSelectedAction(_:)),
       keyEquivalent: ""
     )
@@ -212,7 +212,7 @@ final class SotyFinderSync: FIFinderSync {
   }
 
   private func conversionItem(for urls: [URL]) -> NSMenuItem {
-    let targetMenu = NSMenu(title: localized(FinderAction.imageConversion.titleKey))
+    let targetMenu = NSMenu(title: said(FinderAction.imageConversion.title))
     targetMenu.autoenablesItems = false
     var pathsByFormat: [TargetFormat: [String]] = [:]
     for format in TargetFormat.allCases {
@@ -231,7 +231,7 @@ final class SotyFinderSync: FIFinderSync {
     menuPathsByFormat = pathsByFormat
 
     let convertItem = NSMenuItem(
-      title: localized(FinderAction.imageConversion.titleKey),
+      title: said(FinderAction.imageConversion.title),
       action: nil,
       keyEquivalent: ""
     )
@@ -394,6 +394,9 @@ private func symbolImage(_ name: String) -> NSImage? {
     .map(menuIcon)
 }
 
-private func localized(_ key: String) -> String {
-  NSLocalizedString(key, bundle: .main, comment: "")
+/// This extension is `<the app>.finder-extension`, and the app speaks to it under its own name.
+private func said(_ phrase: Phrase) -> String {
+  let own = Bundle.main.bundleIdentifier ?? ""
+  let app = own.split(separator: ".").dropLast().joined(separator: ".")
+  return phrase.said(in: FinderMenuLanguage.heard(app: app))
 }

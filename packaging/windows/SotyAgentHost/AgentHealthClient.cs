@@ -82,15 +82,4 @@ internal sealed class AgentHealthClient
     health.BuildId == HostConfig.ExpectedBuildId
     && health.ApiVersion == HostConfig.ExpectedApiVersion
     && health.SourceRevision == HostConfig.SourceRevision;
-
-  public static string Describe(AgentHealth health)
-  {
-    var version = health.Version ?? "legacy version";
-    var build = health.BuildNumber is { } number ? $"build {number}" : "unknown build";
-    var api = health.ApiVersion?.ToString() ?? "unknown";
-    var revision = health.SourceRevision is { Length: > 0 } source
-      ? source[..Math.Min(12, source.Length)]
-      : "unknown source";
-    return $"{version}, {build}, API {api}, source {revision}";
-  }
 }

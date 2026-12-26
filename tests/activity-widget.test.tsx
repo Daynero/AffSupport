@@ -322,10 +322,16 @@ describe('the bridge to the native window', () => {
     expect(windows).toHaveBeenCalledWith({ type: 'expand' });
   });
 
-  it('gives the shell setMode, and ignores a mode it does not know', () => {
-    const host: { sotyWidget?: { setMode(mode: string): void } } = {};
+  it('gives the shell setMode and setLanguage, and ignores a value it does not know', () => {
+    const host: {
+      sotyWidget?: { setMode(mode: string): void; setLanguage(language: string): void };
+    } = {};
     const setMode = vi.fn();
-    const dispose = exposeWidgetApi(setMode, host);
+    const setLanguage = vi.fn();
+    const dispose = exposeWidgetApi(setMode, setLanguage, host);
+    host.sotyWidget!.setLanguage('uk');
+    host.sotyWidget!.setLanguage('de');
+    expect(setLanguage.mock.calls).toEqual([['uk']]);
     host.sotyWidget!.setMode('pill');
     host.sotyWidget!.setMode('banner');
     expect(setMode.mock.calls).toEqual([['pill']]);
@@ -380,7 +386,7 @@ describe('the widget page', () => {
   it('turns each press into its call, and shows the answer at once', async () => {
     const client = fakeClient();
     const user = userEvent.setup();
-    render(<WidgetApp client={client} t={t} />);
+    render(<WidgetApp client={client} language="uk" />);
     await user.click(await screen.findByRole('button', { name: 'Завершити після цього' }));
     expect(client.finishAfterCurrent).toHaveBeenCalledOnce();
     expect(await screen.findByText('3 з 5')).toBeTruthy();
@@ -395,7 +401,7 @@ describe('the widget page', () => {
     (window as { webkit?: unknown }).webkit = { messageHandlers: { soty: { postMessage } } };
     const client = fakeClient();
     const user = userEvent.setup();
-    render(<WidgetApp client={client} t={t} />);
+    render(<WidgetApp client={client} language="uk" />);
 
     await user.click(await screen.findByRole('button', { name: 'Згорнути' }));
     expect(document.querySelector('.widget-pill')).toBeTruthy();
@@ -413,18 +419,30 @@ describe('the widget page', () => {
   it('stays up when the feed is empty: opened from the icon, it shows its empty card', async () => {
     const postMessage = vi.fn();
     (window as { webkit?: unknown }).webkit = { messageHandlers: { soty: { postMessage } } };
-    render(<WidgetApp client={fakeClient(WIDGET_IDLE)} t={t} />);
+    render(<WidgetApp client={fakeClient(WIDGET_IDLE)} language="uk" />);
     expect(await screen.findByText('Немає задач')).toBeTruthy();
     expect(postMessage).not.toHaveBeenCalledWith({ type: 'close' });
   });
 
   it('obeys the window when it asks for the pill', async () => {
-    render(<WidgetApp client={fakeClient()} t={t} />);
+    render(<WidgetApp client={fakeClient()} language="uk" />);
     await screen.findByText('3 з 7');
     act(() =>
       (window as { sotyWidget?: { setMode(mode: string): void } }).sotyWidget!.setMode('pill')
     );
     expect(document.querySelector('.widget-pill')).toBeTruthy();
+  });
+
+  it('changes its words while open when the window names another language', async () => {
+    render(<WidgetApp client={fakeClient(WIDGET_IDLE)} language="uk" />);
+    await screen.findByText('Немає задач');
+    act(() =>
+      (window as { sotyWidget?: { setLanguage(language: string): void } }).sotyWidget!.setLanguage(
+        'en'
+      )
+    );
+    expect(screen.queryByText('Немає задач')).toBeNull();
+    expect(document.documentElement.lang).toBe('en');
   });
 });
 

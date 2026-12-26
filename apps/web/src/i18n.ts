@@ -276,6 +276,9 @@ export function whenLoaded(
   else void loadLanguage(language).then(apply, failed);
 }
 
+/** A switch the person made that the local app has not heard yet (api/interface-language.ts). */
+export const LANGUAGE_FOR_APP_KEY = 'soty-language-for-app';
+
 export function useI18n() {
   const [language, update] = useState<Language>(initialLanguage);
   const languageRef = useRef(language);
@@ -309,6 +312,7 @@ export function useI18n() {
       // A second choice made while this one was loading wins.
       if (languageRef.current === next || localStorage.getItem('language') !== next) return;
       languageRef.current = next;
+      localStorage.setItem(LANGUAGE_FOR_APP_KEY, next);
       // Every word of the page changes at once: one dissolve, not a cut (owner, 2026-12-22).
       repaint(() => {
         update(next);

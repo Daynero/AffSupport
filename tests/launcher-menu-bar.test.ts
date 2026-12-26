@@ -370,16 +370,14 @@ describe('Finder action refused until the person signs in', () => {
 
   it('says one short sentence in Ukrainian or English and opens Soty like «Open Soty»', () => {
     const message = between(launcher, 'private func signInMessage', '\n}\n');
-    expect(message).toContain('Locale.preferredLanguages');
-    expect(message).toContain('hasPrefix("uk")');
     // Only a proven «nobody is signed in» says to sign in; a person who is signed in, or an
     // Agent too old to give the reason, is asked to confirm it. A subscription never comes up.
-    const missing = between(message, 'if reason == "missing" {', '\n  }\n');
-    expect(missing).toContain('"Увійдіть у Soty, це безкоштовно"');
-    expect(missing).toContain('"Sign in to Soty, it’s free"');
-    const confirm = message.slice(message.indexOf(missing) + missing.length);
-    expect(confirm).toContain('"Відкрийте Soty, щоб підтвердити вхід, і спробуйте ще раз"');
-    expect(confirm).toContain('"Open Soty to confirm your sign-in, then try again"');
+    expect(message).toContain('reason == "missing" ? .signIn : .confirmSignIn');
+    const words = readFileSync('packaging/MenuBar/Words.swift', 'utf8');
+    expect(words).toContain('("Sign in to Soty, it’s free", "Увійдіть у Soty, це безкоштовно")');
+    expect(words).toContain('"Open Soty to confirm your sign-in, then try again"');
+    expect(words).toContain('"Відкрийте Soty, щоб підтвердити вхід, і спробуйте ще раз"');
+    expect(words).not.toMatch(/Потрібна підписка|subscription required/iu);
     expect(launcher).not.toMatch(/Потрібна підписка|subscription required/iu);
     const show = between(
       launcher,
@@ -398,6 +396,6 @@ describe('Finder action refused until the person signs in', () => {
       '@objc private func showFinderFailureDetails',
       'private func updateFinderIntegrationItem'
     );
-    expect(details).toContain('lastFinderFailureHeadline ?? "Finder action failed"');
+    expect(details).toContain('say(lastFinderFailureHeadline ?? .finderFailed)');
   });
 });

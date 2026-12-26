@@ -23,6 +23,7 @@ const PLATFORM_REQUIREMENTS: Partial<Record<AgentCapability, keyof PlatformCapab
   'directory-intake': 'directoryIntake',
   'native-app-updates-v1': 'nativeAppUpdates',
   'login-item-v1': 'loginItem',
+  'interface-language-v1': 'interfaceLanguage',
   'space-folder-v1': 'spaceFolder'
 };
 

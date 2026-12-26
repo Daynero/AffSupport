@@ -27,6 +27,8 @@ import type { PowerGovernor } from '../power/governor.js';
 import { registerPowerRoutes, type PowerSamplerHandle } from '../power/routes.js';
 import { registerLoginItemRoutes } from '../login-item/routes.js';
 import type { LoginItemService } from '../login-item/service.js';
+import { registerInterfaceLanguageRoutes } from '../interface-language/routes.js';
+import type { InterfaceLanguageService } from '../interface-language/service.js';
 import { isFreeOfEntitlement, registerSpaceFolderRoutes } from '../space-folder/routes.js';
 import type { SpaceFolderService } from '../space-folder/service.js';
 import type { ToolContext, ToolModule } from './tools.js';
@@ -151,6 +153,7 @@ export interface ServerDeps {
    * the routes are then not registered and a client sees the same 404 an older agent gives.
    */
   loginItem?: LoginItemService;
+  interfaceLanguage?: InterfaceLanguageService;
   spaceFolder?: SpaceFolderService;
   /** Directory with the built web bundle served as the local fallback UI. */
   webRoot: string;
@@ -792,6 +795,11 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
       service: deps.loginItem,
       onError: (error, message) => app.log.error(error, message)
     });
+  if (deps.interfaceLanguage)
+    registerInterfaceLanguageRoutes(app, {
+      service: deps.interfaceLanguage,
+      onError: (error, message) => app.log.error(error, message)
+    });
   if (deps.spaceFolder)
     registerSpaceFolderRoutes(app, {
       service: deps.spaceFolder,
@@ -929,9 +937,13 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
    */
   app.get('/local/widget', async (request, reply) => {
     const query = request.query as { mode?: unknown };
-    const mode = query.mode === 'pill' ? '?mode=pill' : '';
+    const search = new URLSearchParams();
+    if (query.mode === 'pill') search.set('mode', 'pill');
+    // The window has a storage of its own and does not know what the person chose on the site.
+    if (deps.interfaceLanguage?.supported) search.set('lang', deps.interfaceLanguage.current);
+    const suffix = search.size ? `?${search}` : '';
     return reply.redirect(
-      `http://${config.host}:${config.port}/widget.html${mode}#agentToken=${token}`
+      `http://${config.host}:${config.port}/widget.html${suffix}#agentToken=${token}`
     );
   });
   app.setNotFoundHandler((request, reply) =>
