@@ -555,16 +555,6 @@
   background-color: transparent;
 }
 
-/* Explorer tiles and the selected-item pane (011, US2). */
-.team-explorer.has-pane {
-  /* The content column has a floor: below it the tree and the pane give way,
-     not the file names. At 1040px the old 0-floor let the pane and tree take
-     their maxima and left 334px for the files — one tile per row, and list
-     rows whose names shrank to "be…" while the kind and size stayed whole. */
-  grid-template-columns:
-    minmax(200px, var(--explorer-tree-width, 280px)) minmax(380px, 1fr)
-    minmax(240px, 340px);
-}
 /* One row at every width (070, FR-002): nothing here wraps. What does not fit leaves for the
    "…" with its name (T014); the path shrinks with an ellipsis before anything else moves. */
 .team-explorer-toolbar {
@@ -892,7 +882,7 @@
 }
 /* In the panel the picture leaves room for the name and the facts above what can be done. */
 .ui-side-panel .team-material-detail-visual {
-  --pane-visual-height: clamp(112px, calc(40dvh - 235px), 320px);
+  --pane-visual-height: clamp(80px, calc(40dvh - 235px), 320px);
   /* The player's own frame fits itself into the same height (`.team-preview-stage`). */
   --preview-stage-height: var(--pane-visual-height);
   aspect-ratio: auto;
@@ -1362,9 +1352,6 @@
   display: contents;
 }
 @media (max-width: 1024px) {
-  .team-explorer.has-pane {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .team-explorer-pane {
     position: static;
     /* Stacked under the list, the card is part of the page again and the page scrolls it. */
@@ -1754,9 +1741,9 @@
 .team-explorer-pane-fold-line[aria-expanded='true'] .ui-button-trailing svg {
   transform: rotate(180deg);
 }
-/* What can be done with what the pane shows: two columns of worded buttons, the launch across
-   both, the bin apart. The places are the same for one file and for many. */
-/* Two to a row; a name too long for half of it takes the row, and the last one fills what is left. */
+/* What can be done with what the pane shows: worded buttons two to a row, the launch across both,
+   the bin apart, in the same places for one file and for many. A name too long for half a row
+   takes the whole of it. */
 .team-explorer-pane-acts,
 .team-explorer-pane-last {
   display: flex;
