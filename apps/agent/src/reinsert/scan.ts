@@ -58,6 +58,7 @@ import { parseInsertsAnalyzeRequest } from '../inserts/analyze.js';
 import { InsertsRunError, isDiskFull } from '../inserts/delegate.js';
 import { removeWorkDirectory } from '../inserts/work-dir.js';
 import { runPaced } from './paced.js';
+import { cropRows } from './strip.js';
 
 /** Finished answers kept by content key, and the jobs that can be asked about. */
 export const REINSERT_SCAN_CACHE = 20;
@@ -735,7 +736,7 @@ export class ReinsertScanner {
       palette: band.palette
     });
     const rows = learner.bandBottom - learner.bandTop;
-    const crop = `crop=${grid.width}:${rows}:0:${learner.bandTop}`;
+    const crop = cropRows(grid.width, rows, learner.bandTop);
     const bandBytes = grid.width * rows * 3;
     const strips = async (
       frames: readonly number[],
@@ -792,7 +793,7 @@ export class ReinsertScanner {
     const stats: SlotLetterStats[] = slots.map(() => ({ kept: 0, unsure: 0 }));
     await this.#tools.readFrames({
       file,
-      filter: `${lead}${selectFrames(flat)},crop=${grid.width}:${layerer.height}:0:${captions.top}`,
+      filter: `${lead}${selectFrames(flat)},${cropRows(grid.width, layerer.height, captions.top)}`,
       frameBytes: grid.width * layerer.height * 3,
       stopAfter: flat.length,
       signal,

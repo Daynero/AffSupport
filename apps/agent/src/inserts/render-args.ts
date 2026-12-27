@@ -18,6 +18,7 @@
  * of the whole video; they are joined without encoding again, and the sound is laid under them once.
  */
 
+import { cropRows } from '../reinsert/strip.js';
 import type {
   BurnedCaptions,
   CaptionFrameRef,
@@ -319,7 +320,7 @@ export function buildCaptionReaderArgs(
     '-an',
     '-vf',
     `${piece ? pieceGrid(options, piece, scale) : `${scale},fps=${gridRate(options)}`},` +
-      `crop=${band.width}:${band.height}:0:${band.top}`,
+      cropRows(band.width, band.height, band.top),
     '-pix_fmt',
     'rgb24',
     '-f',

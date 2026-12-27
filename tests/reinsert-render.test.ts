@@ -175,7 +175,7 @@ describe('render arguments of a replaced video', () => {
   it('reads the strip with the graph’s own scale and grid', () => {
     const reader = buildCaptionReaderArgs(base);
     const vf = reader[reader.indexOf('-vf') + 1];
-    expect(vf).toBe('scale=1080:1080,fps=59.94005994005994,crop=1080:300:0:700');
+    expect(vf).toBe('scale=1080:1080,fps=59.94005994005994,crop=1080:300:0:700:exact=1');
     expect(reader.slice(-5)).toEqual(['-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1']);
   });
 
