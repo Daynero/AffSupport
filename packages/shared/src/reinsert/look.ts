@@ -557,9 +557,11 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
   const alikeHeight = (a: number, b: number) => Math.max(a, b) <= Math.min(a, b) * SAME_LETTERS;
   /**
    * The same writing on the same ground in another shot is a part of the place: a sign, books,
-   * a print on a shirt. The camera may have moved a little.
+   * a print on a shirt. The camera may have moved a little, and a hand moves it up and down too:
+   * what went only sideways is a caption, whose words begin elsewhere on the same row. With
+   * `moved`, only what the camera moved counts: what stays in place may be written on the video.
    */
-  const sameSign = (a: readonly Piece[], b: readonly Piece[]) => {
+  const sameSign = (a: readonly Piece[], b: readonly Piece[], moved = false) => {
     const [few, many] = a.length < b.length ? [a, b] : [b, a];
     if (few.length < many.length * SIGN_SHARE) return false;
     const reach = w * SIGN_MOVES;
@@ -573,7 +575,9 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       for (const to of many) {
         const dx = to.x0 - from.x0;
         const dy = to.y0 - from.y0;
-        if (Math.abs(dx) > reach || Math.abs(dy) > reach || !alike(from, to)) continue;
+        if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+        if (Math.abs(dy) <= SAME_PLACE && (moved || Math.abs(dx) > SAME_PLACE)) continue;
+        if (!alike(from, to)) continue;
         const common = few.filter(p =>
           many.some(q => close(p.x0 + dx, q.x0) && close(p.y0 + dy, q.y0) && alike(p, q))
         );
@@ -669,8 +673,11 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       if (!shots.size) return none;
       // In how many shots a line stands on each row.
       const cover = Array.from({ length: h }, () => new Set<number>());
-      for (const { shot, line } of lines)
+      for (const { shot, line } of lines) {
+        if (lines.some(l => l.shot !== shot && sameSign(l.line.pieces, line.pieces, true)))
+          continue;
         for (let y = line.y0; y < line.y1; y++) cover[y].add(shot);
+      }
       let best = 0;
       for (let y = 1; y < h; y++) if (cover[y].size > cover[best].size) best = y;
       const peak = cover[best].size;

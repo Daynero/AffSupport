@@ -68,12 +68,20 @@ const PARTS = [
 const at = (word: number, i: number) => 60 + word * 145 + i * 32;
 /** Three words of four letters; the active one has its own colour, and a pause between phrases. */
 const shown = (n: number) => (n % SHOT >= 2 && n % SHOT < SHOT - 2 ? Math.floor(n / 6) % 3 : -1);
-function captions(f: Frame, n: number, ink: Rgb, active: Rgb, rim: Rgb | null, top = TOP) {
+function captions(
+  f: Frame,
+  n: number,
+  ink: Rgb,
+  active: Rgb,
+  rim: Rgb | null,
+  top = TOP,
+  left = 0
+) {
   const now = shown(n);
   if (now < 0) return;
   for (let word = 0; word < 3; word++)
     for (let i = 0; i < 4; i++) {
-      const x = at(word, i);
+      const x = left + at(word, i);
       if (rim)
         for (const [a, b, c, d] of PARTS)
           rect(f, x + a - 5, top + b - 5, x + c + 5, top + d + 5, rim);
@@ -445,7 +453,9 @@ describe('captions learned from a video cut between its phrases', () => {
 
   it('says so when only a few shots have captions', async () => {
     const { asked } = await scan((f, n) => {
-      if ([2, 5, 8, 11].includes(Math.floor(n / SHOT))) captions(f, n, WHITE, YELLOW, BLACK);
+      // Every phrase is another one: it does not begin where the last one did.
+      const nth = [2, 5, 8, 11].indexOf(Math.floor(n / SHOT));
+      if (nth >= 0) captions(f, n, WHITE, YELLOW, BLACK, TOP, nth * 9 - 14);
     });
     expect(asked).toBe('unsure');
   }, 120_000);

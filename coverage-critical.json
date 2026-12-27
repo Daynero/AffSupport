@@ -22,6 +22,8 @@
     "packages/shared/src/reinsert/cuts.ts": 94,
     "packages/shared/src/reinsert/index.ts": 99,
     "packages/shared/src/reinsert/lead.ts": 99,
+    "packages/shared/src/reinsert/look.ts": 95,
+    "packages/shared/src/reinsert/cutaways.ts": 95,
     "packages/shared/src/reinsert/places.ts": 99,
     "packages/shared/src/reinsert/refine.ts": 96,
     "packages/shared/src/reinsert/style.ts": 79,

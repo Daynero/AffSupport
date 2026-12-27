@@ -99,7 +99,7 @@ const program = (afterLabels: () => Promise<unknown>) =>
   mocks.scan.mockImplementation(
     async (_input: unknown, handlers: ReinsertScanHandlers, signal: AbortSignal) => {
       handlers.onProgress('looking', 40);
-      await handlers.ask(ASKING).then(afterLabels);
+      await handlers.ask(ASKING, () => Promise.resolve()).then(afterLabels);
       signal.throwIfAborted();
       return FOUND;
     }
@@ -271,7 +271,7 @@ describe('finding the old inserts', () => {
   it('charges nothing when the program measured another length, and shows the true price', async () => {
     // The button was drawn from an estimate of 100 s; the program measured 160 s.
     mocks.scan.mockImplementation(async (_input: unknown, handlers: ReinsertScanHandlers) => {
-      await handlers.ask({ ...ASKING, durationMs: 160_000 });
+      await handlers.ask({ ...ASKING, durationMs: 160_000 }, () => Promise.resolve());
       return FOUND;
     });
     const onFound = vi.fn();

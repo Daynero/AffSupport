@@ -6466,14 +6466,11 @@ export const en = {
   reinsertFind: 'Find inserts · {price}',
   reinsertFindFree: 'Find inserts',
   reinsertFinding: 'Finding inserts',
-  reinsertCaptionsUnsure:
-    'The captions in this video are tricky: some or all of the words may vanish on new inserts.',
-  reinsertOutdated:
-    'Find the inserts again: the old search is out of date, and export needs a new one.',
-  reinsertOutdatedBare:
-    'The old search is out of date: new inserts will not have the captions of this video.',
+  reinsertCaptionsUnsure: 'Tricky captions: some or all of the words may vanish on new inserts.',
+  reinsertOutdated: 'The old search is out of date. Find the inserts again to export.',
+  reinsertOutdatedBare: 'The old search is out of date: new inserts will have no captions.',
   reinsertCaptionsUnsureStudio:
-    'The captions of this video would not carry over whole. Replace the inserts in the Studio and check the result.',
+    'Tricky captions: replace the inserts in the Studio and check the result.',
   reinsertGoOn: 'Search anyway · {price}',
   reinsertGoOnFree: 'Search anyway',
   reinsertFoundOne: '{count} insert',

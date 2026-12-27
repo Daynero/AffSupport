@@ -971,8 +971,10 @@ describe('RecipePanel', () => {
       missing: 0,
       fraction: null,
       needsAgent: false,
+      captionsUnsure: false,
       error: null,
       run: vi.fn(),
+      confirm: vi.fn(),
       cancel: vi.fn()
     } as FindModel;
     const library = { clips: [clip], hooks: [], music: [], truncated: false, unreadable: 0 };
