@@ -25,6 +25,9 @@ vi.mock('../apps/web/src/pages/AdminPage.js', () => ({ default: () => null }));
 vi.mock('../apps/web/src/auth/AuthScreens.js', () => ({ ProfileOnboarding: () => null }));
 vi.mock('../apps/web/src/components/ReleaseUpdateNotice.js', () => ({ default: () => null }));
 vi.mock('../apps/web/src/components/LocalAppDialog.js', () => ({ default: () => null }));
+// The news are in every build now. Their code comes on its own time and reads who is signed in, and
+// nobody is here: it arrived in the middle of a test on a slow machine, or after the last one.
+vi.mock('../apps/web/src/updates/whats-new/WhatsNewBoot.js', () => ({ WhatsNewBoot: () => null }));
 vi.mock('../apps/web/src/AgentContext.js', async () => {
   const ReactModule = await import('react');
   const status = {
