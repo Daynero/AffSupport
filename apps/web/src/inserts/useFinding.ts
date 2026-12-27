@@ -117,9 +117,14 @@ export function useFinding(options: FindingOptions): FindModel {
         });
       });
 
-    const ask = async (asking: ReinsertAsking) => {
-      if (asking.captions !== 'unsure' || told) return askPaid(asking, press.price);
-      await toldOfCaptions(asking);
+    const ask = async (asking: ReinsertAsking, stillAsked: () => Promise<void>) => {
+      if (asking.captions !== 'unsure') return askPaid(asking, press.price);
+      if (!told) {
+        await toldOfCaptions(asking);
+        // They may have thought longer than the app waits: nothing is paid for an answer that
+        // nobody takes. The search starts again, and this question is not asked twice.
+        await stillAsked();
+      }
       return askPaid(asking, live.current.price);
     };
     const askPaid = (asking: ReinsertAsking, shown: number | null) =>

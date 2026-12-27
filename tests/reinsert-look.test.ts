@@ -84,6 +84,7 @@ describe('captions told by their form', () => {
       if (s === 2) word(f, 180, 600, 5, [255, 255, 255]);
     });
     expect(found.rows).toBeNull();
+    expect(found.hint).toBe(false);
     expect(found.inks).toEqual([]);
   });
 
@@ -111,6 +112,53 @@ describe('captions told by their form', () => {
       if (s === 5) for (let i = 1; i < 8; i++) word(f, 100, 600 + i * 40, 6, [255, 255, 255]);
     });
     expect(found.rows!.bottom).toBeLessThan(636);
+  });
+
+  it.each([
+    ['grey', [185, 185, 185]],
+    ['cream', [240, 215, 180]]
+  ] as [string, Rgb][])('finds %s words beside the active yellow one', (_, ink) => {
+    const found = look(8, (f, s) => {
+      word(f, 80, 600, 5, ink);
+      word(f, 240 + (s % 2) * 8, 600, 4, [255, 220, 0]);
+    });
+    expect(found.inks.some(i => near(i.rgb, ink) && i.rim === 'dark')).toBe(true);
+    expect(found.letters).toHaveLength(8 * 9);
+    expect(found.elsewhere).toBe(false);
+  });
+
+  it('counts the letters whose outline does not show in a light shot', () => {
+    const found = look(8, (f, s) => {
+      // What is around the letters there is the picture: too light to be an outline.
+      word(f, 100, 600, 6, [255, 255, 255], s % 2 ? [0, 0, 0] : [140, 140, 140]);
+    });
+    expect(found.share).toBe(0.5);
+    expect(found.letters).toHaveLength(8 * 6);
+  });
+
+  it('says that captions move when a few shots have them in other rows', () => {
+    const at = (moved: number) =>
+      look(12, (f, s) => word(f, 100 + s * 3, s < moved ? 300 : 600, 6, [255, 255, 255]));
+    expect(at(0).elsewhere).toBe(false);
+    expect(at(2).elsewhere).toBe(true);
+    // A sign on the wall of one place stands there in every shot of it, and is no caption.
+    const sign = look(12, (f, s) => {
+      word(f, 100 + s * 3, 600, 6, [255, 255, 255]);
+      if (s < 3) word(f, 200, 200, 6, [255, 255, 255]);
+    });
+    expect(sign.elsewhere).toBe(false);
+  });
+
+  it('hints at words that no outline tells, and not at a picture or a sign', () => {
+    const bare = look(8, (f, s) => word(f, 60 + s * 5, 600, 7, [255, 255, 255], [150, 140, 145]));
+    expect(bare.rows).toBeNull();
+    expect(bare.hint).toBe(true);
+    const grey = look(8, (f, s) => word(f, 60 + s * 5, 600, 7, [170, 170, 170]));
+    expect(grey.rows).toBeNull();
+    expect(grey.hint).toBe(true);
+    expect(look(8, () => undefined).hint).toBe(false);
+    const sign = look(8, f => word(f, 60, 600, 7, [255, 255, 255], [150, 140, 145]));
+    expect(sign.hint).toBe(false);
   });
 
   it('finds black words with smoothed edges on a plate of a bright colour', () => {

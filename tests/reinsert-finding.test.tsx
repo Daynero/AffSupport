@@ -292,9 +292,34 @@ describe('finding the old inserts', () => {
   describe('captions that will not carry over whole', () => {
     const unsure = (durationMs = ASKING.durationMs) =>
       mocks.scan.mockImplementation(async (_input: unknown, handlers: ReinsertScanHandlers) => {
-        await handlers.ask({ ...ASKING, durationMs, captions: 'unsure' });
+        await handlers.ask({ ...ASKING, durationMs, captions: 'unsure' }, async () => undefined);
         return { ...FOUND, carry: 'unsure' };
       });
+
+    it('are not paid for when the program stopped waiting: the search starts again', async () => {
+      unsure();
+      mocks.scan.mockImplementationOnce(async (_input: unknown, handlers: ReinsertScanHandlers) => {
+        await handlers.ask({ ...ASKING, captions: 'unsure' }, () =>
+          Promise.reject(new Error('CONNECTION_FAILED'))
+        );
+        throw new Error('nobody takes this answer');
+      });
+      const onFound = vi.fn();
+      const { result } = renderHook(() => useFinding(options({ onFound })));
+      act(() => result.current.run());
+      await waitFor(() => expect(result.current.state).toBe('confirm'));
+      act(() => result.current.confirm());
+      await act(async () => {
+        await Promise.resolve();
+        reportAgentLinked();
+      });
+      await waitFor(() => expect(onFound).toHaveBeenCalled(), { timeout: 5_000 });
+      expect(mocks.scan).toHaveBeenCalledTimes(2);
+      expect(mocks.invoke).toHaveBeenCalledTimes(1);
+      expect(mocks.invoke.mock.invocationCallOrder[0]).toBeGreaterThan(
+        mocks.scan.mock.invocationCallOrder[1]
+      );
+    });
 
     it('are told about before anything is paid, and paid for after the person goes on', async () => {
       unsure();

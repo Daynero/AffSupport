@@ -402,6 +402,11 @@ function Finding({ finding }: { finding: FindModel }) {
           {t(reinsertFoundKey(language, finding.count), { count: finding.count })}
         </p>
       )}
+      {finding.outdated && (state === 'idle' || state === 'ready') && (
+        <p className="montage-muted" role="status">
+          {t('reinsertOutdated')}
+        </p>
+      )}
       {state === 'done' && finding.captionsUnsure && finding.count > 0 && (
         <p className="montage-muted">{t('reinsertCaptionsUnsure')}</p>
       )}

@@ -313,7 +313,9 @@ export function lettersCarry(checks: readonly LetterCheck[]): boolean {
     seen += check.seen;
     missed += check.missed;
   }
+  // Letters nobody saw may be the very ones it loses: such a style is not trusted.
   return (
+    seen > 0 &&
     missed <= seen * LETTERS_MISSED_SHARE &&
     checks.some(check => check.kept > 0) &&
     unsureShare(checks) <= DOUBTFUL_UNSURE_SHARE
@@ -835,14 +837,14 @@ export class ReinsertScanner {
       this.#findBand(file, lead, grid, shots, cut, signal)
     );
     const main = captionRows(band?.main ?? null, look, grid.height);
-    if (!main) return { captions: null, carry: 'none', checks: [] };
+    const lost = look.rows || look.hint ? 'unsure' : 'none';
+    if (!main) return { captions: null, carry: lost, checks: [] };
     const style = await this.#stage('style', () =>
       this.#learnStyle(file, lead, grid, shots, cut, main, band?.palette ?? [], look, signal)
     );
     // Rows that stay put and hold no writing are a logo or a frame of the picture. Rows of
     // letters with no style learned from them are captions that would be lost.
-    if (!style.captions)
-      return { captions: null, carry: look.rows ? 'unsure' : 'none', checks: [] };
+    if (!style.captions) return { captions: null, carry: lost, checks: [] };
     const { checks } = style;
     // A bar is carried whole, with whatever is written on it: there are no letters to miss.
     const whole = style.captions.kind === 'bar' || lettersCarry(checks);

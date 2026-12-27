@@ -247,6 +247,65 @@ describe('captions learned from a video cut between its phrases', () => {
     expect(carried(found.captions!, frameAt, BLACK, [200, 20, 30])).toBe(1);
   }, 120_000);
 
+  it('carries grey and cream words beside the yellow one', async () => {
+    for (const ink of [
+      [185, 185, 185],
+      [240, 215, 180]
+    ] as Rgb[]) {
+      const { asked, found, frameAt } = await scan((f, n) => captions(f, n, ink, YELLOW, BLACK));
+      expect(asked).toBe('sure');
+      expect(carried(found.captions!, frameAt, ink, YELLOW)).toBe(1);
+    }
+  }, 120_000);
+
+  it('does not trust a style when the captions stand higher in a few shots', async () => {
+    const { asked } = await scan((f, n) =>
+      captions(f, n, WHITE, YELLOW, BLACK, [3, 7].includes(Math.floor(n / SHOT)) ? 300 : TOP)
+    );
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
+  it('does not trust a soft shadow that is lost on light shots', async () => {
+    const shade = (f: Frame, n: number) => {
+      const now = shown(n);
+      for (let word = 0; now >= 0 && word < 3; word++)
+        for (let i = 0; i < 4; i++)
+          for (let r = 6; r > 0; r--)
+            for (const [a, b, c, d] of PARTS)
+              for (let y = TOP + b - r; y < TOP + d + r; y++)
+                for (let x = at(word, i) + a - r; x < at(word, i) + c + r; x++) {
+                  const q = (y * W + x) * 3;
+                  for (let k = 0; k < 3; k++) f[q + k] *= 0.95;
+                }
+    };
+    const { asked, found, frameAt } = await scan((f, n) => {
+      shade(f, n);
+      captions(f, n, WHITE, YELLOW, null);
+    }, true);
+    const whole = found.captions ? carried(found.captions, frameAt, WHITE, YELLOW) : 0;
+    expect(whole).toBeLessThan(0.9);
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
+  it('takes no picture of the colour of the plate along with it', async () => {
+    const { asked, found, frameAt } = await scan((f, n) => {
+      if (Math.floor(n / SHOT) % 4 === 1) rect(f, 0, 400, 50, H, [8, 8, 10]);
+      if (shown(n) >= 0) rect(f, 34, TOP - 16, 493, TOP + 42, BLACK);
+      captions(f, n, WHITE, YELLOW, null);
+    });
+    expect(asked).toBe('sure');
+    const style = found.captions!;
+    expect(style.boxes).toHaveLength(1);
+    const layerer = createCaptionLayerer(W, style);
+    const out = new Uint8ClampedArray(W * layerer.height * 4);
+    layerer.layer(frameAt(30).subarray(style.top * W * 3, style.bottom * W * 3), 3, out);
+    const alpha = (x: number, y: number) => out[((y - style.top) * W + x) * 4 + 3];
+    expect([alpha(10, TOP), alpha(28, TOP), alpha(48, TOP), alpha(468, TOP)]).toEqual([
+      0, 0, 255, 255
+    ]);
+    expect(carried(style, frameAt, WHITE, YELLOW)).toBe(1);
+  }, 120_000);
+
   it('carries the second line that only some phrases have', async () => {
     const two = (shot: number) => shot % 4 === 1;
     const { asked, found, frameAt } = await scan((f, n) => {
@@ -289,8 +348,8 @@ describe('captions learned from a video cut between its phrases', () => {
 
   it('says so before the question when the letters have no edge to be told by', async () => {
     const { asked, found } = await scan((f, n) => captions(f, n, WHITE, WHITE, null), true);
-    expect(asked).not.toBe('sure');
-    expect(found.carry).not.toBe('sure');
+    expect(asked).toBe('unsure');
+    expect(found.carry).toBe('unsure');
   }, 120_000);
 
   it('takes a white shirt, a bright sky and a logo for no captions', async () => {
@@ -350,6 +409,8 @@ describe('what is said of the captions', () => {
     expect(lettersCarry([check(1, 20, 0, 20, 0)])).toBe(true);
     expect(lettersCarry([check(1, 20, 0, 20, 8)])).toBe(false);
     expect(lettersCarry([check(1, 0, 0)])).toBe(false);
+    // Nobody saw a letter, so nobody can say that none is lost.
+    expect(lettersCarry([check(1, 20, 0, 0, 0)])).toBe(false);
   });
 
   it('marks every place when the style is not trusted, and only the bad ones when it is', () => {

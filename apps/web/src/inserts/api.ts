@@ -143,8 +143,12 @@ export type ReinsertScanState =
 
 export interface ReinsertScanHandlers {
   onProgress(stage: ReinsertStage | 'asking', progress: number | null): void;
-  /** The agent has the shots; whoever answers says what each one is (the paid step). */
-  ask(asking: ReinsertAsking): Promise<ReinsertLabel[]>;
+  /**
+   * The agent has the shots; whoever answers says what each one is (the paid step). The app does
+   * not wait for ever: after a wait of one's own, `stillAsked` says that the answer is wanted
+   * yet, and fails as a break in the link does when it is not.
+   */
+  ask(asking: ReinsertAsking, stillAsked: () => Promise<void>): Promise<ReinsertLabel[]>;
 }
 
 /** What `work` comes to, or the stop if that is first; the work itself goes on to its end. */
@@ -179,14 +183,15 @@ export async function scanReinsert(
   );
   const stop = () => void requestBody(`/api/reinsert/scan/${id}/cancel`, {}).catch(() => undefined);
   signal.addEventListener('abort', stop, { once: true });
+  const read = () =>
+    request<ReinsertScanState>(`/api/reinsert/scan/${id}`, 'GET', signal).catch(restarted);
+  const stillAsked = async () => {
+    if ((await read()).state !== 'asking') throw new Error('CONNECTION_FAILED');
+  };
   let answered = false;
   try {
     for (;;) {
-      const state = await request<ReinsertScanState>(
-        `/api/reinsert/scan/${id}`,
-        'GET',
-        signal
-      ).catch(restarted);
+      const state = await read();
       if (state.state === 'done') return state.found;
       if (state.state === 'failed') throw new Error(state.errorCode);
       if (state.state === 'asking') {
@@ -194,7 +199,7 @@ export async function scanReinsert(
         if (!answered) {
           answered = true;
           handlers.onProgress('asking', null);
-          const labels = await untilStopped(handlers.ask(state), signal);
+          const labels = await untilStopped(handlers.ask(state, stillAsked), signal);
           signal.throwIfAborted();
           await requestBody(`/api/reinsert/scan/${id}/labels`, { labels }, 'POST', signal).catch(
             restarted

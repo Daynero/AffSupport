@@ -262,6 +262,30 @@ describe('the editor in replace-inserts mode', () => {
     );
   }, 30_000);
 
+  it('exports nothing laid on places of a search that is out of date', async () => {
+    const store = await open(project());
+    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+    const exporting = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
+    await waitFor(() => expect(exporting().disabled).toBe(false));
+    let laid: InsertsProjectData | undefined;
+    await waitFor(
+      async () => {
+        laid = (await store.open(PROJECT))?.data as InsertsProjectData | undefined;
+        expect(laid?.composed).toBeTruthy();
+      },
+      { timeout: 5_000 }
+    );
+    cleanup();
+    restore();
+    restore = replaceStudioDatabase(new MemoryStudioDatabase());
+    // What an older version found is dropped when the project is read; its clips stay.
+    await open({ ...laid!, found: null });
+    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+    expect(exporting().disabled).toBe(true);
+    expect(screen.getByText(/^Find the inserts again/u)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Find inserts/u })).toBeTruthy();
+  }, 30_000);
+
   it('lets a person without a bought space lay the clips by hand and export', async () => {
     primeCellsVisible(false);
     const user = userEvent.setup();

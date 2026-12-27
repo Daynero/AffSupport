@@ -155,6 +155,8 @@ export interface FindModel {
   missing: number;
   /** The search is done, and the captions of the video do not carry over whole. */
   captionsUnsure: boolean;
+  /** The clips stand on places of an old search: there is no export until a new one. */
+  outdated?: boolean;
   /** Places found; 0 outside `done`. */
   count: number;
   /** Looking needs the Soty app, and it is not there or is too old. */

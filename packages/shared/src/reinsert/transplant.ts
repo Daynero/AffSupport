@@ -89,6 +89,10 @@ export const BOX_LEAK_SHARE = 0.5;
 /** ...if the box itself starts at once: this share of the widest within `BOX_LEAK_ROWS` rows. */
 export const BOX_START_SHARE = 0.85;
 export const BOX_LEAK_ROWS = 3;
+/** A picture runs into its side where this many columns (in box heights) are not as tall as it. */
+export const BOX_SIDE_LEAK = 0.5;
+/** Columns as tall as the box: within this share of its height. */
+export const BOX_SAME_HEIGHT = 0.12;
 /** A box is at least this large (reference width, squared)... */
 export const BOX_MIN_AREA = 2500;
 /** ...fills at least this share of its bounding box... */
@@ -144,6 +148,9 @@ export function createInkMasker(
   const mask = new Uint8Array(n);
   const rowLo = new Int32Array(height);
   const rowHi = new Int32Array(height);
+  const colLo = new Int32Array(boxes.length ? width : 0);
+  const colHi = new Int32Array(boxes.length ? width : 0);
+  const tallness = new Int32Array(height + 1);
   const ringOffsets = RING_OFFSETS.map(o => Math.max(2, Math.round(o * k)));
   const inkCount = inks.length;
   const inkR = Int32Array.from(inks, c => c[0]);
@@ -194,6 +201,63 @@ export function createInkMasker(
     return alone + gatherBoxes(false);
   }
 
+  /**
+   * The sides of a box in the shape of the first `used` pixels of `order`, that takes columns
+   * [x0, x1]: a picture of the same colour beside the box joins it. The box is as tall all along,
+   * the picture is not; and where the box ends under the picture cannot be seen, so that side
+   * gets as much room beside the letters as the other one has.
+   */
+  function boxSides(used: number, x0: number, x1: number): [number, number] {
+    colLo.fill(height, x0, x1 + 1);
+    colHi.fill(-1, x0, x1 + 1);
+    for (let p = 0; p < used; p++) {
+      const x = order[p] % width;
+      const y = (order[p] - x) / width;
+      if (y < colLo[x]) colLo[x] = y;
+      if (y > colHi[x]) colHi[x] = y;
+    }
+    // The height most of the columns have, of those that end inside the band.
+    const inside = (x: number) => colLo[x] > 0 && colHi[x] < height - 1;
+    tallness.fill(0);
+    let tall = 0;
+    for (let x = x0; x <= x1; x++) {
+      if (!inside(x)) continue;
+      const own = colHi[x] - colLo[x] + 1;
+      if (++tallness[own] > tallness[tall]) tall = own;
+    }
+    if (!tall) return [x0, x1];
+    const slack = Math.max(2, tall * BOX_SAME_HEIGHT);
+    const fits = (x: number) => inside(x) && Math.abs(colHi[x] - colLo[x] + 1 - tall) <= slack;
+    let left = x0;
+    let right = x1;
+    while (left < right && !fits(left)) left++;
+    while (right > left && !fits(right)) right--;
+    const least = tall * BOX_SIDE_LEAK;
+    const leftLeaks = left - x0 > least;
+    const rightLeaks = x1 - right > least;
+    if (!leftLeaks && !rightLeaks) return [x0, x1];
+    let first = width;
+    let last = -1;
+    let top = height;
+    let bottom = -1;
+    for (let y = 0; y < height; y++)
+      for (let x = x0, i = y * width + x0; x <= x1; x++, i++) {
+        if (mask[i] !== LETTER) continue;
+        if (x < first) first = x;
+        if (x > last) last = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    if (last < 0) return [leftLeaks ? left : x0, rightLeaks ? right : x1];
+    const room = Math.max(0, (tall - (bottom - top + 1)) >> 1);
+    const leftRoom = leftLeaks ? (rightLeaks ? room : x1 - last) : first - x0;
+    const rightRoom = rightLeaks ? (leftLeaks ? room : first - x0) : x1 - last;
+    return [
+      leftLeaks ? Math.max(x0, Math.min(left, first - leftRoom)) : x0,
+      rightLeaks ? Math.min(x1, Math.max(right, last + rightRoom)) : x1
+    ];
+  }
+
   function gatherBoxes(alone: boolean): number {
     const least = alone ? 2 : 1;
     let found = 0;
@@ -236,7 +300,15 @@ export function createInkMasker(
         if (x < rowLo[y]) rowLo[y] = x;
         if (x > rowHi[y]) rowHi[y] = x;
       }
-      if (alone && (y0 === 0 || y1 === height - 1)) {
+      const [left, right] = boxSides(used, x0, x1);
+      const cut = left > x0 || right < x1;
+      if (cut)
+        for (let y = y0; y <= y1; y++) {
+          rowLo[y] = Math.max(rowLo[y], left);
+          rowHi[y] = Math.min(rowHi[y], right);
+        }
+      const trim = alone && (y0 === 0 || y1 === height - 1);
+      if (trim) {
         let widest = 0;
         for (let y = y0; y <= y1; y++) widest = Math.max(widest, rowHi[y] - rowLo[y] + 1);
         const wide = (y: number, share: number) => rowHi[y] - rowLo[y] + 1 >= share * widest;
@@ -248,6 +320,8 @@ export function createInkMasker(
           while (!wide(y1, BOX_LEAK_SHARE)) y1--;
           if (!wide(Math.max(y0, y1 - BOX_LEAK_ROWS), BOX_START_SHARE)) continue;
         }
+      }
+      if (trim || cut) {
         x0 = width;
         x1 = used = 0;
         for (let y = y0; y <= y1; y++) {
