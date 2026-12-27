@@ -451,14 +451,15 @@ describe('captions learned from a video cut between its phrases', () => {
     expect(few.asked).toBe('unsure');
   }, 120_000);
 
-  it('says so when a title that sways would be lost', async () => {
+  it('says so when a title that sways in some of the shots would be lost', async () => {
     const { asked } = await scan((f, n) => {
+      captions(f, n, WHITE, YELLOW, BLACK);
       const y = 200 + Math.round(7 * Math.sin(n / 9));
       for (const [grow, c] of [
         [5, BLACK],
         [0, WHITE]
       ] as const)
-        for (let i = 0; i < 7; i++)
+        for (let i = 0; i < 7 && Math.floor(n / SHOT) < 8; i++)
           for (const [a, b, x, d] of PARTS)
             rect(
               f,
@@ -468,7 +469,21 @@ describe('captions learned from a video cut between its phrases', () => {
               y + d + grow,
               c
             );
-      captions(f, n, WHITE, YELLOW, BLACK);
+    });
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
+  it('does not take for sure a colour of the picture that stands level with the captions', async () => {
+    const { asked } = await scan((f, n) => {
+      captions(f, n, WHITE, YELLOW, BLACK, TOP, -45);
+      // Fingers on a dark cup, in five shots of thirteen.
+      if ([1, 3, 5, 8, 10].includes(Math.floor(n / SHOT)))
+        for (let i = 0; i < 3; i++) {
+          const x = 435 + i * 32;
+          rect(f, x, TOP - 5, x + 28, TOP + 31, [30, 28, 30]);
+          rect(f, x + 5, TOP + 4, x + 23, TOP + 26, [215, 165, 135]);
+          rect(f, x + 9, TOP, x + 19, TOP + 26, [215, 165, 135]);
+        }
     });
     expect(asked).toBe('unsure');
   }, 120_000);
