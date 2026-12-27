@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type {
   CatalogMaterialItem,
   TeamAnalyticsStorage,
@@ -9,7 +10,8 @@ import { useTeam } from '../TeamContext';
 import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
 import { MaterialInlineActions } from '../materials/MaterialInlineActions';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
-import { useMaterialActionList } from '../materials/useMaterialActionList';
+import { usePaneMenu } from '../explorer/detailsPane';
+import { useMaterialActionList, type MaterialActionList } from '../materials/useMaterialActionList';
 import type { FolderPickerClient } from './FolderPicker';
 
 /**
@@ -38,6 +40,7 @@ export function SearchResultActions({
   onReveal,
   maxInline,
   contextTarget,
+  inPane = false,
   className = 'team-catalog-material-actions'
 }: {
   material: CatalogMaterialItem;
@@ -58,6 +61,8 @@ export function SearchResultActions({
   maxInline?: number;
   /** An ancestor whose right-click opens this same menu (the explorer's result rows). */
   contextTarget?: string;
+  /** In the explorer's pane, whose own buttons stand for these: only what they open is drawn. */
+  inPane?: boolean;
   className?: string;
 }) {
   const { teams, activeTeam } = useTeam();
@@ -126,10 +131,16 @@ export function SearchResultActions({
     maxInline === undefined ? {} : { maxInline }
   );
 
+  if (inPane) return <PaneMenu list={list}>{host.dialogs}</PaneMenu>;
   return (
     <div className={className}>
       <MaterialInlineActions list={list} name={material.name} contextTarget={contextTarget} />
       {host.dialogs}
     </div>
   );
+}
+
+function PaneMenu({ list, children }: { list: MaterialActionList; children: ReactNode }) {
+  usePaneMenu(list);
+  return children;
 }

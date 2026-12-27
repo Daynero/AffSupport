@@ -254,6 +254,7 @@ export function PreviewPane({
               teamId={teamId}
               material={{ id: row.id, name: row.name }}
               revision={revision}
+              adds={!inside}
             />
           )
         }

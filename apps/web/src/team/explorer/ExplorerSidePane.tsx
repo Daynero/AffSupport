@@ -4,11 +4,14 @@ import { SidePanel } from '../../components/ui/SidePanel';
 import { type SidePanelSize } from '../../components/ui/useSidePanelWidth';
 import { useI18n } from '../../i18n';
 import { DetailsSummary } from './DetailsSummary';
+import { LazyPaneActs } from './lazySelection';
+import type { SelectedMaterial } from './useSelectionActions';
 import { kindLabelKey } from './rowKinds';
 
 /**
  * What stands beside the files: one file in full, several as a summary, none — the open folder,
- * or a search's result, which lands in `host` from the results (070, T023).
+ * or a search's result, which lands in `host` from the results (070, T023). Under it, what can be
+ * done with that.
  *
  * One panel for all of them, so going from a file to several, or from the folder to a search,
  * changes what is in it and does not bring it in again.
@@ -16,22 +19,33 @@ import { kindLabelKey } from './rowKinds';
 export function ExplorerSidePane({
   shown,
   searching,
+  count,
   described,
   folderName,
   folderCount,
+  shownIds,
   size,
   setHost,
+  setActsHost,
+  acts,
   list,
   onClose,
   renderFile
 }: {
   shown: boolean;
   searching: boolean;
+  /** How many things are chosen, in the folder or among the results. */
+  count: number;
   described: readonly TeamMaterialRow[];
   folderName: string;
   folderCount: number;
+  /** What is on screen; the rest of what is chosen is elsewhere. */
+  shownIds: ReadonlySet<string>;
   size: SidePanelSize;
   setHost: (node: HTMLDivElement | null) => void;
+  /** Where the results put their acts. */
+  setActsHost: (node: HTMLDivElement | null) => void;
+  acts: Omit<Parameters<typeof LazyPaneActs<SelectedMaterial>>[0], 'items'>;
   /** The list's own keyboard, where the focus goes back to. */
   list: () => HTMLElement | null | undefined;
   onClose: () => void;
@@ -39,40 +53,47 @@ export function ExplorerSidePane({
 }) {
   const { t } = useI18n();
   const one = !searching && described.length === 1 ? described[0]! : null;
-  const content = searching ? null : one ? (
-    renderFile(one)
-  ) : (
-    <DetailsSummary
-      rows={described}
-      folderName={folderName}
-      folderCount={folderCount}
-      onClose={onClose}
-    />
-  );
-  const host = <div ref={setHost} className="team-explorer-pane-host" />;
-  // The literal and not `SIDE_PANEL`: the bundler drops what stands behind it.
-  if (!import.meta.env.VITE_SIDE_PANEL) {
-    return (
-      <>
-        {shown && content}
-        {/* The search's details pane lands here (070, T023); it takes the same column. */}
-        {host}
-      </>
-    );
-  }
   if (!shown) return null;
+  const elsewhere = described.filter(row => !shownIds.has(row.id)).length;
   return (
     <SidePanel
+      className="team-explorer-side"
       label={t('teamExplorerPaneLabel')}
-      title={one ? t(kindLabelKey(one)) : t('teamExplorerDetails')}
-      closeLabel={t('teamClose')}
+      title={
+        count > 1
+          ? t('teamExplorerSelectedCount', { count })
+          : one
+            ? t(kindLabelKey(one))
+            : t('teamExplorerDetails')
+      }
+      closeLabel={count > 0 ? t('teamExplorerClearSelectionCount', { count }) : t('teamClose')}
       widthLabel={t('sidePanelWidth')}
       size={size}
-      onClose={onClose}
+      /* With nothing chosen there is nothing to let go of. */
+      onClose={count > 0 ? onClose : undefined}
       returnFocus={list}
+      /* One file dissolves into the next by itself (`PreviewPane`). */
+      shows={`${searching ? 'found' : 'folder'}:${Math.min(count, 2)}`}
+      footer={
+        <>
+          {!searching && described.length > 0 && <LazyPaneActs items={described} {...acts} />}
+          <div ref={setActsHost} className="team-explorer-pane-host" />
+        </>
+      }
     >
-      {content}
-      {host}
+      {searching ? null : one ? (
+        renderFile(one)
+      ) : (
+        <DetailsSummary
+          rows={described}
+          folderName={folderName}
+          folderCount={folderCount}
+          elsewhere={
+            elsewhere > 0 ? t('teamExplorerSelectedElsewhere', { count: elsewhere }) : null
+          }
+        />
+      )}
+      <div ref={setHost} className="team-explorer-pane-host" />
     </SidePanel>
   );
 }

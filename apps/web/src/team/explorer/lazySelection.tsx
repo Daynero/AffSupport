@@ -1,6 +1,9 @@
 import { lazy, Suspense, type ReactElement } from 'react';
 import type { SelectedMaterial } from './useSelectionActions';
-import type { ExplorerSelection as ExplorerSelectionComponent } from './ExplorerSelection';
+import type {
+  ExplorerPaneActs as ExplorerPaneActsComponent,
+  ExplorerSelection as ExplorerSelectionComponent
+} from './ExplorerSelection';
 
 /*
  * The selection's bar and menu are not needed until something is checked, so they come as their
@@ -9,6 +12,10 @@ import type { ExplorerSelection as ExplorerSelectionComponent } from './Explorer
  */
 const loadSelection = () => import('./ExplorerSelection');
 const Loaded = lazy(() => loadSelection().then(module => ({ default: module.ExplorerSelection })));
+
+const LoadedActs = lazy(() =>
+  loadSelection().then(module => ({ default: module.ExplorerPaneActs }))
+);
 
 let warmed = false;
 export function warmSelection(): void {
@@ -26,6 +33,18 @@ export function LazySelection<T extends SelectedMaterial>(
   return (
     <Suspense fallback={null}>
       <Selection {...props} />
+    </Suspense>
+  );
+}
+
+/** `ExplorerPaneActs`, from the same chunk. */
+export function LazyPaneActs<T extends SelectedMaterial>(
+  props: Parameters<typeof ExplorerPaneActsComponent<T>>[0]
+): ReactElement {
+  const Acts = LoadedActs as unknown as typeof ExplorerPaneActsComponent<T>;
+  return (
+    <Suspense fallback={null}>
+      <Acts {...props} />
     </Suspense>
   );
 }

@@ -21,8 +21,7 @@ export function ExplorerFolderPane({
   onCreateTask,
   onDownload,
   onDeliverRestitched,
-  onTrash,
-  onClose
+  onTrash
 }: {
   row: TeamMaterialRow;
   client: ExplorerShellClient;
@@ -39,7 +38,6 @@ export function ExplorerFolderPane({
   onDownload: (row: TeamMaterialRow) => void;
   onDeliverRestitched: (rows: TeamMaterialRow[]) => void;
   onTrash: (rows: TeamMaterialRow[]) => void;
-  onClose: () => void;
 }) {
   return (
     <PreviewPane
@@ -78,7 +76,6 @@ export function ExplorerFolderPane({
           : 0
       }
       onCreateTask={onCreateTask}
-      onClose={onClose}
     />
   );
 }

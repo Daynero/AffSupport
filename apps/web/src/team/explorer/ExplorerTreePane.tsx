@@ -22,7 +22,8 @@ export const TREE_WIDTH = { initial: 280, min: 200, max: 480 } as const;
  * column's width for the surface, and the tree itself, to render first in the surface.
  */
 export function useExplorerTreePane({
-  crowdedBy,
+  room,
+  paneOut,
   teamId,
   currentFolderId,
   elsewhere,
@@ -33,7 +34,9 @@ export function useExplorerTreePane({
 }: {
   /** The room the side panel leaves, while it is out: with too little for two columns of files
    *  beside the tree, the tree waits in its drawer until the panel is closed. */
-  crowdedBy: ExplorerRoom | null;
+  room: ExplorerRoom;
+  /** Whether the panel is out beside a tree this wide. */
+  paneOut: (tree: number | null) => boolean;
   teamId: string;
   currentFolderId: string | null;
   elsewhere: boolean;
@@ -63,7 +66,7 @@ export function useExplorerTreePane({
   /* While the edge is held the width follows the pointer; it is stored when it is let go. */
   const [dragged, setDragged] = useState<number | null>(null);
   const width = dragged ?? stored;
-  const asDrawer = narrow || Boolean(crowdedBy?.crowded(width));
+  const asDrawer = narrow || (paneOut(width) && room.crowded(width));
 
   /* A folder chosen in the drawer is where the reader wanted to go: the drawer has done its
      job. And a window that grows past the drawer's width leaves nothing open. */

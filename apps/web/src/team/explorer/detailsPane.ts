@@ -3,55 +3,81 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
-  useState
+  useState,
+  type RefObject
 } from 'react';
-import { SIDE_PANEL } from '../../lib/side-panel-flag';
+import type { MenuEntry } from '../../components/ui/index';
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { useI18n } from '../../i18n';
+import { materialMenuEntries } from '../materials/MaterialActionMenu';
+import type { MaterialActionList } from '../materials/useMaterialActionList';
 import { PANE_ARRIVAL_MS } from './usePaneArrival';
 
-/**
- * The details pane's switch (090, FR-021). A click selects; the pane that describes the
- * selection opens only when asked — from the toolbar's button or with `I` — so the grid does not
- * lose columns under the pointer on every press. The choice is remembered by this browser, as
- * the view and the order are.
- */
-const DETAILS_KEY = 'soty.team.explorer.details';
+/** The one file's own menu, less the acts that already stand as buttons (`shown`). */
+export type PaneMenu = (shown: ReadonlySet<string>) => MenuEntry[];
 
-export function readRememberedDetails(): boolean {
-  try {
-    return localStorage.getItem(DETAILS_KEY) === 'open';
-  } catch {
-    return false;
-  }
-}
-
-export function rememberDetails(open: boolean): void {
-  try {
-    localStorage.setItem(DETAILS_KEY, open ? 'open' : 'closed');
-  } catch {
-    /* A browser that refuses storage still opens and closes the pane; it just forgets. */
-  }
-}
-
-export interface ExplorerDetailsControl {
-  open: boolean;
-  toggle: () => void;
+/** What the list, the pane and the acts in it share, above all three. */
+export interface ExplorerPaneControl {
+  /** On a phone the pane is the whole screen, so it waits for a press on a file. */
+  pressed: boolean;
+  close: () => void;
   /**
-   * A plain press on a file: the panel opens beside it. `presses` is the browser's own count, so
-   * a double click, which opens the file itself, takes the panel's turn away.
+   * A plain press on a file. `presses` is the browser's own count, so a double click, which opens
+   * the file itself, takes the pane's turn away.
    */
-  reveal?: (presses: number) => void;
+  reveal: (presses: number) => void;
+  /** Set by the card of the file on show, read by the acts' «More». */
+  menu: RefObject<PaneMenu | null>;
 }
 
-/**
- * Handed down by the shell so the toolbar can draw the pane's button without the header passing
- * it through. Absent (null) outside a shell: a toolbar on its own has no pane to switch.
- */
-export const ExplorerDetailsContext = createContext<ExplorerDetailsControl | null>(null);
+/** Absent (null) outside the explorer: a card on its own has no acts beside it. */
+export const ExplorerPaneContext = createContext<ExplorerPaneControl | null>(null);
 
-export function useExplorerDetails(): ExplorerDetailsControl | null {
-  return useContext(ExplorerDetailsContext);
+export function useExplorerPane(): ExplorerPaneControl | null {
+  return useContext(ExplorerPaneContext);
+}
+
+export function usePaneControl(): ExplorerPaneControl {
+  const [pressed, setPressed] = useState(false);
+  const arrival = useRef<number | undefined>(undefined);
+  const menu = useRef<PaneMenu | null>(null);
+  const close = useCallback(() => {
+    window.clearTimeout(arrival.current);
+    setPressed(false);
+  }, []);
+  const reveal = useCallback((presses: number) => {
+    window.clearTimeout(arrival.current);
+    if (presses > 1) return;
+    arrival.current = window.setTimeout(() => setPressed(true), PANE_ARRIVAL_MS);
+  }, []);
+  useEffect(() => () => window.clearTimeout(arrival.current), []);
+  return useMemo(() => ({ pressed, close, reveal, menu }), [close, pressed, reveal]);
+}
+
+/** Hands the file's own actions to the pane's «More». */
+export function usePaneMenu(list: MaterialActionList): void {
+  const { t } = useI18n();
+  const agentLock = useAgentLock();
+  const slot = useExplorerPane()?.menu;
+  useLayoutEffect(() => {
+    if (!slot) return;
+    const menu: PaneMenu = shown => {
+      const groups = list.groups
+        .map(group => ({
+          ...group,
+          actions: group.actions.filter(entry => !shown.has(entry.action.id))
+        }))
+        .filter(group => group.actions.length > 0);
+      return materialMenuEntries({ ...list, groups }, t, subject => agentLock.explain({ subject }));
+    };
+    slot.current = menu;
+    return () => {
+      if (slot.current === menu) slot.current = null;
+    };
+  }, [agentLock, list, slot, t]);
 }
 
 /**
@@ -62,31 +88,4 @@ export const EXPLORER_RENAME_EVENT = 'soty:explorer-rename';
 
 export function requestRename(materialId: string): void {
   document.dispatchEvent(new CustomEvent(EXPLORER_RENAME_EVENT, { detail: { materialId } }));
-}
-
-/** What the body falls back to outside a provider: a pane that stays shut. */
-export const NO_DETAILS: ExplorerDetailsControl = { open: false, toggle: () => {} };
-
-/** The switch's state: remembered, and closed until somebody asks. */
-export function useDetailsState(): ExplorerDetailsControl {
-  // The side panel opens on a press, so a space never starts with one describing nothing.
-  const [open, setOpen] = useState(() => !SIDE_PANEL && readRememberedDetails());
-  const arrival = useRef<number | undefined>(undefined);
-  const toggle = useCallback(() => {
-    window.clearTimeout(arrival.current);
-    setOpen(current => !current);
-  }, []);
-  const reveal = useCallback((presses: number) => {
-    window.clearTimeout(arrival.current);
-    if (presses > 1) return;
-    arrival.current = window.setTimeout(() => setOpen(true), PANE_ARRIVAL_MS);
-  }, []);
-  useEffect(() => () => window.clearTimeout(arrival.current), []);
-  useEffect(() => {
-    if (!SIDE_PANEL) rememberDetails(open);
-  }, [open]);
-  return useMemo(
-    () => (SIDE_PANEL ? { open, toggle, reveal } : { open, toggle }),
-    [open, reveal, toggle]
-  );
 }

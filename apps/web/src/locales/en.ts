@@ -4193,7 +4193,6 @@ export const en = {
   shortcutSelect: 'Select or deselect',
   shortcutSelectAll: 'Select all',
   shortcutRename: 'Rename',
-  shortcutDetails: 'Details panel',
   shortcutFirst: 'Jump to first',
   shortcutLast: 'Jump to last',
   shortcutExtend: 'Extend the selection',

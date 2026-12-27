@@ -3,7 +3,6 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { formatStorage } from '../../format';
 import { kindLabelKey } from './rowKinds';
 import { PaneCard } from './PaneCard';
-import { PaneClose } from './PreviewPane';
 
 /**
  * The details pane when it describes more than one file, or none (090, FR-021): with several
@@ -14,14 +13,15 @@ export function DetailsSummary({
   rows,
   folderName,
   folderCount,
-  onClose
+  elsewhere
 }: {
   /** The chosen rows; empty when the pane shows the open folder. */
-  rows: readonly TeamMaterialRow[];
+  rows: readonly Pick<TeamMaterialRow, 'kind' | 'category' | 'sizeBytes' | 'mimeType' | 'name'>[];
   folderName: string;
   /** What the open folder holds, as far as it is loaded. */
   folderCount: number;
-  onClose?: () => void;
+  /** How many of the chosen are not on screen, in words. */
+  elsewhere?: string | null;
 }) {
   const { t, language } = useI18n();
   const lines: Array<[string, string]> = [];
@@ -43,10 +43,9 @@ export function DetailsSummary({
   }
   return (
     <PaneCard>
-      {onClose && <PaneClose onClose={onClose} />}
-      <p className="team-explorer-pane-name">
-        {rows.length > 0 ? t('teamExplorerSelectedCount', { count: rows.length }) : folderName}
-      </p>
+      {/* The panel's head says how many are chosen. */}
+      {rows.length === 0 && <p className="team-explorer-pane-name">{folderName}</p>}
+      {elsewhere && <p className="team-explorer-selection-elsewhere">{elsewhere}</p>}
       <dl className="team-explorer-pane-facts">
         {lines.map(([name, value]) => (
           <div key={name} className="team-explorer-pane-fact">

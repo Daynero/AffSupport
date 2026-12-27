@@ -12,7 +12,6 @@ import { VideoTextActions } from '../library/VideoTextActions';
 import { MaterialDetailCard } from '../materials/MaterialDetailCard';
 import { resultKind } from './ResultList';
 import { PaneCard } from './PaneCard';
-import { PaneClose } from './PreviewPane';
 
 /**
  * The details pane for a search result (070, T023): the folder's own card, drawn from the
@@ -35,8 +34,7 @@ export function ResultPane({
   onReveal,
   onCreateTask,
   onChanged,
-  revision,
-  onClose
+  revision
 }: {
   material: CatalogMaterialItem;
   folderName: string | null;
@@ -50,7 +48,6 @@ export function ResultPane({
   onCreateTask?: (material: CatalogMaterialItem) => void;
   onChanged: () => void;
   revision: number;
-  onClose: () => void;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -62,7 +59,6 @@ export function ResultPane({
 
   return (
     <PaneCard>
-      <PaneClose onClose={onClose} />
       <MaterialDetailCard
         key={material.id}
         className="team-explorer-pane-detail"
@@ -82,7 +78,7 @@ export function ResultPane({
         }
         actions={() => (
           <SearchResultActions
-            className="team-explorer-pane-icons"
+            inPane
             material={material}
             permissions={permissions}
             storageKind={storageKind}

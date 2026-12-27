@@ -15,6 +15,7 @@ import { MaterialCatalogFacts } from './MaterialCatalogFacts';
 import { MaterialDetail } from './MaterialDetail';
 import { MaterialNoteBlock } from './MaterialNote';
 import { MaterialTasks } from './MaterialTasks';
+import { useInsideSidePanel } from '../../components/ui/SidePanel';
 import { useMaterialCompanions } from './useMaterialCompanions';
 
 /** The card has the room the lists do not: every tag, on as many lines as they take. */
@@ -69,6 +70,7 @@ export function MaterialDetailCard({
   className?: string;
   actions?: (companions: MaterialCompanions | undefined, refresh: () => void) => ReactNode;
 }) {
+  const inside = useInsideSidePanel();
   const { t } = useI18n();
   const { teams, ranksRevision = 0 } = useTeam();
   const space = teams.find(team => team.id === material.teamId);
@@ -139,6 +141,7 @@ export function MaterialDetailCard({
             teamId={material.teamId}
             material={{ id: material.id, name: material.name }}
             revision={revision}
+            adds={!inside}
           />
         )
       }

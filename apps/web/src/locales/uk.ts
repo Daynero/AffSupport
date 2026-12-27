@@ -4168,7 +4168,6 @@ export const uk: Record<keyof typeof en, string> = {
   shortcutSelect: 'Вибрати чи зняти',
   shortcutSelectAll: 'Вибрати все',
   shortcutRename: 'Перейменувати',
-  shortcutDetails: 'Панель деталей',
   shortcutFirst: 'До першого',
   shortcutLast: 'До останнього',
   shortcutExtend: 'Розширити вибір',

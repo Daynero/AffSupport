@@ -100,7 +100,6 @@ export const WORKSPACE_SHORTCUTS: readonly Shortcut[] = [
   { id: 'select', keys: 'space', labelKey: 'shortcutSelect', scope: 'explorer' },
   { id: 'selectAll', keys: 'mod+a', labelKey: 'shortcutSelectAll', scope: 'explorer' },
   { id: 'rename', keys: 'f2', labelKey: 'shortcutRename', scope: 'explorer' },
-  { id: 'details', keys: 'i', labelKey: 'shortcutDetails', scope: 'explorer' },
   { id: 'trash', keys: 'delete', labelKey: 'shortcutTrash', scope: 'explorer' },
   { id: 'clear', keys: 'escape', labelKey: 'shortcutClearSelection', scope: 'explorer' },
   { id: 'move', keys: 'arrows', labelKey: 'shortcutMove', scope: 'explorer' },

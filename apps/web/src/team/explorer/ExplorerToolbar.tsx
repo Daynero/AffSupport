@@ -16,7 +16,6 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
-  PanelRight,
   Plus,
   RefreshCw,
   Search,
@@ -48,7 +47,6 @@ import {
   type FolderHistory
 } from './Breadcrumb';
 import { useToolbarFit } from './useToolbarFit';
-import { useExplorerDetails } from './detailsPane';
 import { warmUploadDialogs } from './lazyUploadDialogs';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { registerExplorerCommands } from './explorerCommands';
@@ -228,14 +226,9 @@ export function ExplorerToolbar({
     if (!searching && (inlineSearch?.value ?? '') === '' && !typingHere) setBoxOpen(false);
   }
   /* The controls that are there only sometimes take their room from the steps (T014). */
-  /* The details pane's button (090, FR-021): there wherever the folder is on show. */
-  const details = useExplorerDetails();
-  const detailsInRow = Boolean(details) && !trash && !searching;
   const fit = useToolbarFit(
     row,
-    (treeAsDrawer ? SOMETIMES_PX.treeToggle : 0) +
-      (taskRoute ? SOMETIMES_PX.backToTask : 0) +
-      (detailsInRow ? SOMETIMES_PX.details : 0)
+    (treeAsDrawer ? SOMETIMES_PX.treeToggle : 0) + (taskRoute ? SOMETIMES_PX.backToTask : 0)
   );
   const arrowsInRow = fit !== 'tight';
   const searchBox = fit === 'full';
@@ -557,17 +550,6 @@ export function ExplorerToolbar({
             ]}
           />
         )}
-        {details && detailsInRow && (
-          <IconButton
-            className="team-explorer-details-toggle"
-            label={t('teamExplorerDetails')}
-            title={`${t('teamExplorerDetails')} · ${formatShortcut(shortcutOf('details')!.keys)}`}
-            pressed={details.open}
-            onClick={details.toggle}
-          >
-            <PanelRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-          </IconButton>
-        )}
         {!trash && moreItems.length > 0 && <MoreMenu items={moreItems} />}
       </div>
     </div>
@@ -577,7 +559,7 @@ export function ExplorerToolbar({
 type Translate = ReturnType<typeof useI18n>['t'];
 
 /** The room, in pixels, of the controls the row holds only sometimes (T014). */
-const SOMETIMES_PX = { treeToggle: 52, backToTask: 128, details: 44 };
+const SOMETIMES_PX = { treeToggle: 52, backToTask: 128 };
 
 /**
  * What left the row for lack of room (T014), first in "…" and in words: the arrows (only the

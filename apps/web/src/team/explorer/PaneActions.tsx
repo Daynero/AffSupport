@@ -8,9 +8,9 @@ import {
   type MaterialCompanions,
   type MaterialRef
 } from '../materials/actions';
-import { MaterialInlineActions } from '../materials/MaterialInlineActions';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
 import { useMaterialActionList, type MaterialActionList } from '../materials/useMaterialActionList';
+import { usePaneMenu } from './detailsPane';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 
 /**
@@ -24,10 +24,9 @@ export function withoutInlineLink(list: MaterialActionList): MaterialActionList 
 /**
  * The detail pane's actions, from the one registry (024).
  *
- * The pane carried three hand-drawn icon buttons and two worded ones beneath
- * them, all of which the row above it also offered under different names: the
- * download was "the original" here and "Download" there, the bin was an icon in
- * one place and "Move to trash" in the other.
+ * It draws nothing but what the actions open: the pane's buttons are the selection's own
+ * (`ExplorerPaneActs`), the same for one file and for many, and what this file has beyond them
+ * goes behind their «More».
  *
  * The pane is inside the explorer, so it does not offer "show in folder" — it
  * is the folder — and the shell keeps the operations that outlive a row, which
@@ -98,7 +97,7 @@ export function PaneActions({
     browseClient,
     onChanged,
     // «Теги» and «Примітка» open under the buttons they were chosen from (090, FR-033).
-    popoverAnchor: () => document.querySelector<HTMLElement>('.team-explorer-pane-icons')
+    popoverAnchor: () => document.querySelector<HTMLElement>('.team-explorer-pane-acts')
   });
 
   const addToTask = useOptionalAddToTask();
@@ -115,14 +114,6 @@ export function PaneActions({
     // which displays and copies the original transcript.
   });
 
-  return (
-    <>
-      <MaterialInlineActions
-        list={withoutInlineLink(list)}
-        name={row.name}
-        className="team-explorer-pane-icons"
-      />
-      {host.dialogs}
-    </>
-  );
+  usePaneMenu(list);
+  return host.dialogs;
 }

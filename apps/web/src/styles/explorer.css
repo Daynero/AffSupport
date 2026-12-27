@@ -1625,9 +1625,52 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.team-explorer-pane-icons {
-  display: flex;
+/* What can be done with what the pane shows: two columns of worded buttons, the launch across
+   both, the bin apart. The places are the same for one file and for many. */
+.team-explorer-pane-acts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
+}
+.team-explorer-pane-acts > .is-lead,
+.team-explorer-pane-bin {
+  grid-column: 1 / -1;
+}
+.team-explorer-pane-bin {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.team-explorer-pane-slot {
+  display: grid;
+  min-width: 0;
+}
+.team-explorer-pane-act {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+.team-explorer-pane-act.is-lead {
+  justify-content: center;
+}
+.team-explorer-pane-act-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Nothing chosen, or nothing allowed: no line across an empty foot. */
+.team-explorer-side > .ui-side-panel-foot:not(:has(button)) {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-explorer-pane-acts {
+    animation: ui-side-panel-acts-in var(--motion-base) var(--ease-soft-out);
+  }
+}
+@keyframes ui-side-panel-acts-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
 }
 
 /* 011 layout (owner, 2026-08-30): the toolbar row spans the breadcrumb and the
