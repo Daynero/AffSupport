@@ -97,6 +97,8 @@ language sql immutable set search_path = '' as $$
     ('private', 'billing_providers', 'code,kind', 'money and allowances'),
     ('private', 'billing_scheduled', 'tariff_id,plan_code', 'money and allowances'),
     ('private', 'bulk_trash_dismissals', 'group_id,actor_id', 'spaces, attempts and receipts'),
+    ('private', 'acceptance_tariff_clock', 'namespace', 'the clock of a test stand, never on production'),
+    ('private', 'catalog_image_journal', 'team_id,job_id,entry_id,publication_id,stage,code,actor_id', 'ids of jobs, pictures and publications'),
     ('private', 'code_names', 'look', 'people, help and service settings'),
     ('private', 'commercial_access_journal', 'id,owner_id,team_id,kind', 'money and allowances'),
     ('private', 'commercial_google_principals', 'actor_id,account_email,permission_id', 'money and allowances'),
@@ -434,7 +436,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   p private.task_cleanup_passes%rowtype; t record; v_coverage text; v_began timestamptz := clock_timestamp(); v_at timestamptz;
   v_ids uuid[]; v_materials text[]; v_drives text[]; v_uploads text[]; v_born timestamptz[]; v_named uuid[];
-  v_file oid; v_blocks bigint; v_first bigint; v_step bigint; v_to bigint; v_ms numeric; n integer;
+  v_file oid; v_blocks bigint; v_first bigint; v_step bigint; v_to bigint; v_ms numeric; n integer; v_schemas text[]; v_tables text[];
 begin
   select * into p from private.task_cleanup_passes where state = 'running' for update skip locked;
   if not found then
@@ -478,6 +480,8 @@ begin
     update private.task_cleanup_passes set state = 'abandoned', finished_at = clock_timestamp(), updated_at = clock_timestamp() where id = p.id;
     return 'abandoned';
   end if;
+  -- Once for the step: the list is built from the catalog, and a table added meanwhile changes the coverage.
+  select array_agg(r.schema_name), array_agg(r.table_name) into v_schemas, v_tables from private.task_cleanup_reference_tables() r;
 
   loop
     select array_agg(q.id order by q.id), array_agg(q.material_id::text order by q.id), array_agg(u.drive_file_id order by q.id),
@@ -491,7 +495,7 @@ begin
 
     -- Where it stopped, or the table after the last one that was read whole.
     if p.filenode is null then
-      select r.* into t from private.task_cleanup_reference_tables() r
+      select r.* into t from unnest(v_schemas, v_tables) r(schema_name, table_name)
        where p.table_name is null or (r.schema_name collate "C", r.table_name collate "C") > (p.schema_name, p.table_name)
        order by r.schema_name collate "C", r.table_name collate "C" limit 1;
       if not found then exit; end if;
