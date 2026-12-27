@@ -330,6 +330,7 @@ drop function private.task_cleanup_uncovered_tables();
 drop function private.task_cleanup_inventory();
 drop function private.task_cleanup_exempt_tables();
 drop table private.task_cleanup_passes;
+drop index private.task_cleanup_gone;
 alter table private.task_attachment_cleanup
   drop column noticed_xid, drop column search_after, drop column pass_id, drop column cleared_pass;
 commit;

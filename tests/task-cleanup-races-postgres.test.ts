@@ -204,6 +204,25 @@ describeRequiring(localPostgres, 'the search for a file and somebody who names i
     await writer.root('rollback');
   });
 
+  it('one who began while the file was going is refused, until a person takes it out of the trash', async () => {
+    const material = await space.letGo();
+    await searchTaskFiles(db);
+    const title = 'update public.team_tasks set title = $1 where team_id = $2';
+    await tidier.root('begin');
+    await tidier.root(CLAIM);
+    await writer.root('begin');
+    // The going is not committed: the file is still where it was.
+    expect(
+      await writer.root('select lifecycle from public.team_materials where id = $1', [material])
+    ).toEqual([{ lifecycle: 'active' }]);
+    await tidier.root('commit');
+    await expect(writer.root(title, [material, space.team])).rejects.toThrow('WRONG_STATE');
+    await writer.root('rollback');
+    await space.moved('restore', material, writer);
+    await writer.root(title, [material, space.team]);
+    expect(await space.file(material)).toMatchObject({ lifecycle: 'active' });
+  });
+
   it('the trash gives way to one who holds the room of the space and asks for the space', async () => {
     const material = await space.letGo();
     await searchTaskFiles(db);

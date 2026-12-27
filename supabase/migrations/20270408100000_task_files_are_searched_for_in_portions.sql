@@ -27,6 +27,8 @@ alter table private.task_attachment_cleanup
   -- The pass that looks for it, and the one that found nothing.
   add column pass_id bigint,
   add column cleared_pass bigint;
+-- Every write of a person asks what went just now.
+create index task_cleanup_gone on private.task_attachment_cleanup (updated_at) where state = 'trashed';
 
 create table private.task_cleanup_passes (
   id bigint generated always as identity primary key,
@@ -325,11 +327,14 @@ declare
   -- A person's montage is never refused for the sake of tidying up.
   is_project constant boolean := tg_table_schema = 'private' and tg_table_name = 'studio_projects';
   candidate record; item private.task_attachment_cleanup%rowtype; written jsonb; payload text; back uuid; held uuid[];
+  -- Who began before a file went may have seen it where it was, and name it now. The hour of its going is
+  -- written before that is committed: a call of the worker lives no longer than this.
+  just_gone constant timestamptz := pg_catalog.now() - interval '10 seconds';
 begin
   -- Before the queue is looked at, and in a statement of its own: see the head of this file.
   perform pg_catalog.pg_current_xact_id();
-  if not is_project and not exists (select 1 from private.task_attachment_cleanup
-      where state in ('waiting', 'claimed') or (state = 'trashed' and updated_at >= pg_catalog.now())) then
+  if not is_project and not exists (select 1 from private.task_attachment_cleanup where state in ('waiting', 'claimed'))
+    and not exists (select 1 from private.task_attachment_cleanup where state = 'trashed' and updated_at >= just_gone) then
     return new;
   end if;
   if is_project then
@@ -360,8 +365,9 @@ begin
   for candidate in
     select c.id, c.material_id, c.operation_id, u.upload_operation_id
       from private.task_attachment_cleanup c join private.task_owned_uploads u on u.material_id = c.material_id
-     -- 'trashed' since this transaction began: it may have seen the file where it was, and name it now.
-     where (c.state in ('waiting', 'claimed') or (c.state = 'trashed' and c.updated_at >= pg_catalog.now()))
+     where (c.state in ('waiting', 'claimed') or (c.state = 'trashed' and c.updated_at >= just_gone
+         -- Taken out of the trash since: it is there to be named.
+         and exists (select 1 from public.team_materials m where m.id = c.material_id and m.lifecycle = 'trashed')))
        and case when is_project then c.material_id = any(held)
          else position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0 end
      order by c.material_id
