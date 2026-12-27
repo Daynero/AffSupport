@@ -1,5 +1,5 @@
 import { useLaunchCopyMark } from './LaunchCopyHistory';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy, ExternalLink, Pencil } from 'lucide-react';
 import { Button, Collapse, Input, Textarea } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -82,6 +82,22 @@ export function CopyResultField({
     else if (wasEditing.current) copyButton.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
+  /* A save turns the controls off for a moment, and the browser drops the focus of a control
+     turned off to the page: the one that had it has it back, unless the person went elsewhere. */
+  const root = useRef<HTMLDivElement>(null);
+  const interrupted = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (disabled) {
+      interrupted.current =
+        active instanceof HTMLElement && root.current?.contains(active) ? active : null;
+      return;
+    }
+    const back = interrupted.current;
+    interrupted.current = null;
+    if (back?.isConnected && (!active || active === document.body))
+      back.focus({ preventScroll: true });
+  }, [disabled]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -130,6 +146,7 @@ export function CopyResultField({
   };
   return (
     <div
+      ref={root}
       className={`${alreadyCopied ? 'launch-result-already-copied ' : ''}${compact ? `launch-result-row${campaignOrdinal ? ' launch-result-campaign-row' : ''}${hideLabel ? ' launch-result-hide-label' : ''}` : 'flex min-w-0 flex-col gap-1 rounded-md border p-2'} ${compact ? (copied ? 'launch-result-copied' : changed ? 'launch-result-changed' : '') : copied ? 'border-success-border bg-success-soft' : changed ? 'border-warning-border bg-warning-soft' : 'border-neutral-border bg-surface'}`}
     >
       <div className="flex items-center justify-between gap-2">
