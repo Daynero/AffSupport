@@ -2222,6 +2222,13 @@ button.team-task-label-chip:hover:not(:disabled),
   }
 }
 
+/* The narrowest phones (320px): the glyphs and the statuses need more than one line has. */
+@media (max-width: 480px) {
+  .task-filter-bar .task-date-filter {
+    flex-wrap: wrap;
+  }
+}
+
 /* A finished task is quieter than an open one on the board of everything (089): its words go
    to the muted role, which is still a readable contrast. */
 .team-task-grid[data-status-filter='all'] .team-task-card[data-status='done'] :is(h3, p) {

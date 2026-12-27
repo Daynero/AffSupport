@@ -99,6 +99,48 @@ describe('page shell width', () => {
   });
 });
 
+describe('the row of what to do with chosen files, on a phone', () => {
+  // The files' panel covers the list on a phone, so the row over the list is still drawn there.
+  // Its own rule went as unused on 2026-12-27 and the page scrolled 538px sideways at 390.
+  const bar = '.team-explorer-list-controls > .team-explorer-selection-bar';
+
+  it('is drawn over the list whenever the panel takes the whole screen', () => {
+    const shell = readFileSync(path.join(WEB_SRC, 'team/explorer/ExplorerShell.tsx'), 'utf8');
+    expect(shell).toMatch(/bar=\{pane\.fullScreen\}/);
+  });
+
+  it('never grows past the strip, and is the measure its acts scroll by', () => {
+    const rule = block(bar);
+    expect(rule).toMatch(/min-width:\s*0;/);
+    expect(rule).toMatch(/flex-wrap:\s*nowrap;/);
+    expect(rule).toMatch(/container-type:\s*inline-size;/);
+  });
+
+  it('gives up where the others are before it gives up an act', () => {
+    const tight =
+      ".team-explorer-selection-bar[data-fit='tight'] .team-explorer-selection-elsewhere";
+    expect(block(tight)).toMatch(/display:\s*none;/);
+  });
+
+  it("wraps the bin's two acts and the board's filters where one line is too narrow", () => {
+    const bin = readFileSync(path.join(WEB_SRC, 'styles/trash.css'), 'utf8');
+    expect(bin).toMatch(/\.team-trash-selection-bar \.ui-selection-actions \{\s*flex-wrap: wrap;/);
+    const board = readFileSync(path.join(WEB_SRC, 'styles/tasks.css'), 'utf8');
+    expect(board).toMatch(
+      /@media \(max-width: 480px\) \{\s*\.task-filter-bar \.task-date-filter \{\s*flex-wrap: wrap;/
+    );
+  });
+});
+
+describe('the timeline tools of the Studio, on a phone', () => {
+  it('put the zoom slider away with more weight than the inventory shows it', () => {
+    const montage = readFileSync(path.join(WEB_SRC, 'styles/montage.css'), 'utf8');
+    expect(montage).toMatch(
+      /\.montage \.montage-tools > \.montage-tools-end > \.ui-slider \{\s*display: none;/
+    );
+  });
+});
+
 describe('dialog width ladder', () => {
   it('defines every rung once, each scaling with the viewport', () => {
     const root = block(':root');

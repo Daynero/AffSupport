@@ -1396,7 +1396,18 @@
   align-items: center;
   gap: 2px;
 }
-/* The trash's row of what to do with a selection. The files' own is in the panel. */
+/* The row of what to do with a selection: the trash's, and the files' own on a phone, where the
+   panel covers the list. It takes the strip's width and height and is the measure its acts
+   scroll by; without that the acts push the page sideways. */
+.team-explorer-list-controls > .team-explorer-selection-bar {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  min-height: var(--control-height-md);
+  padding-block: 0;
+  padding-inline: var(--space-2);
+  container-type: inline-size;
+}
 .team-explorer-selection-bar .ui-selection-count {
   flex: none;
   font-size: var(--text-label);
@@ -1420,9 +1431,13 @@
    name stays for a reader and the tooltip). */
 @container (max-width: 560px) {
   .team-explorer-selection-act-label,
+  .team-explorer-selection-bar .team-explorer-selection-elsewhere,
   .team-explorer-selection-bar .ui-selection-clear-label {
     display: none;
   }
+}
+.team-explorer-selection-bar[data-fit='tight'] .team-explorer-selection-elsewhere {
+  display: none;
 }
 /* On a phone, and beside the panel on a small screen, the bare icons still need more than the bar
    has: they scroll inside it, so none crosses the × or widens the page. The padding is room for

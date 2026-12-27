@@ -119,6 +119,10 @@
 .team-trash-list .team-explorer-row {
   user-select: none;
 }
+/* Two acts with their words: on the narrowest phones the second takes a line of its own. */
+.team-explorer-selection-bar.team-trash-selection-bar .ui-selection-actions {
+  flex-wrap: wrap;
+}
 /* The bar's × is the icon with its name; the word beside it is the count's job, said already. */
 .team-trash-selection-bar .ui-selection-clear-label {
   display: none;
@@ -164,6 +168,12 @@
 @container (max-width: 460px) {
   .team-trash-list .team-trash-row-along {
     display: none;
+  }
+}
+/* The narrowest phones: the row's two words need the checkbox's column too. */
+@container (max-width: 300px) {
+  .team-explorer-rows.team-trash-list .team-explorer-row .team-explorer-row-actions {
+    grid-column: 1 / -1;
   }
 }
 /* «Delete forever» is quiet on the row; it turns the danger colour only when it is pointed at. */

@@ -1492,8 +1492,24 @@
     margin-top: var(--space-1-5);
   }
 
-  /* The two buttons beside it do the same in steps. */
-  .montage-tools-end > .ui-slider {
+  /* The two buttons beside it do the same in steps. All four classes: the inventory's own
+     `.ui-slider:has(…)` outweighs two, and the slider stood here under «Reused». */
+  .montage .montage-tools > .montage-tools-end > .ui-slider {
     display: none;
+  }
+
+  /* The glyphs give way, the word does not: squeezed, «Reused» lay over the zoom. What a 320px
+     screen still has no room for is reached by scrolling the row. */
+  .montage-tools {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .montage-tools .ui-icon-button {
+    min-width: var(--space-5);
+  }
+
+  .montage-tools > .ui-button {
+    flex: none;
   }
 }
