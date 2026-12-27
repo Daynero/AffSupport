@@ -501,6 +501,8 @@ begin
       if not found then exit; end if;
       p.schema_name := t.schema_name; p.table_name := t.table_name; p.next_block := 0; p.filenode := 0;
     end if;
+    -- Held to the end of the step: nobody can rewrite the table between this look at it and the reading.
+    execute format('lock table %I.%I in access share mode', p.schema_name, p.table_name);
     v_file := pg_catalog.pg_relation_filenode(format('%I.%I', p.schema_name, p.table_name)::regclass);
     if v_file <> p.filenode then p.filenode := v_file; p.next_block := 0; end if;
     v_blocks := pg_catalog.pg_relation_size(format('%I.%I', p.schema_name, p.table_name)::regclass) / current_setting('block_size')::bigint;

@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(16);
 
 -- 057 T030: task attachments in an R2 space (20261226180000). An attachment references its
 -- object in the `attachments` category; a file a task upload brought in counts as attachments;
@@ -71,9 +71,13 @@ insert into seen select 'detach2', public.detach_task_material_safely(pg_temp.te
 reset role;
 select is((select value->>'state' from seen where label='detach2'),'waiting','detaching a task''s own file schedules its cleanup');
 select ok(private.task_cleanup_coverage_verified(),'every table that can name a material is still fenced');
-select ok(not private.task_cleanup_has_reference(pg_temp.v('dropped'), null),
- 'its own upload receipt is not a reference that keeps it');
 update private.task_attachment_cleanup set not_before=clock_timestamp()-interval '1 second' where material_id=pg_temp.v('dropped');
+-- Two transactions of the search in one: the mark of the first is taken for an old one.
+select is(private.task_cleanup_search_step('infinity'),'noticed','the search sees the file');
+update private.task_attachment_cleanup set noticed_xid='3' where noticed_xid is not null;
+select is(private.task_cleanup_search_step('infinity')||' '||private.task_cleanup_search_step('infinity'),'started finished','a pass reads every table');
+select ok((select cleared_pass is not null from private.task_attachment_cleanup where material_id=pg_temp.v('dropped')),
+ 'its own upload receipt is not a reference that keeps it');
 select is(public.service_claim_task_cleanup(3),'[]'::jsonb,'no Drive plan is handed out for an R2 file');
 select is((select lifecycle from public.team_materials where id=pg_temp.v('dropped'))||':'||
  (select state from private.task_attachment_cleanup where material_id=pg_temp.v('dropped')),'trashed:trashed',

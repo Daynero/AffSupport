@@ -1,38 +1,18 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
-import { searchTaskFiles } from './support/task-cleanup';
+import { createTeamTestDb, type TeamTestDb } from './support/team-db';
+import { cleanupSpace, searchTaskFiles } from './support/task-cleanup';
 
 /**
  * 20270408100000: a file taken off a task goes to the trash only after a whole pass found nothing
- * that names it. Two people at once are in tests/task-cleanup-race: this database has one connection.
+ * that names it. Two people at once are in tests/task-cleanup-races-postgres: this database has one connection.
  */
-const OWNER = 'c9700000-0000-4000-8000-000000000001';
-const MONTAGE = 'c9700000-0000-4000-8000-0000000000b1';
-let db: TeamTestDb, team: string, folder: string;
+type Space = Awaited<ReturnType<typeof cleanupSpace>>;
+let db: TeamTestDb, letGo: Space['letGo'], montage: Space['montage'], file: Space['file'];
 
 beforeAll(async () => {
   db = await createTeamTestDb();
-  await createUser(db, { id: OWNER, email: 'portions@example.invalid' });
-  await db.root('insert into public.admin_users(user_id)values($1)', [OWNER]);
-  team = (
-    await db.asUser<{ id: string }>(OWNER, "select id from public.create_team('Portions')")
-  )[0]!.id;
-  await db.root('set session_replication_role = replica');
-  await db.root("update public.teams set storage_backend='r2',storage_pilot=false where id=$1", [
-    team
-  ]);
-  const inside = async (name: string, parent: string | null) =>
-    (
-      await db.root<{ id: string }>(
-        "insert into public.team_materials(team_id,parent_folder_id,name,kind,placement_state)values($1,$2,$3,'folder','ready')returning id",
-        [team, parent, name]
-      )
-    )[0]!.id;
-  const root = await inside('Root', null);
-  await db.root('update public.teams set storage_root_material_id=$2 where id=$1', [team, root]);
-  folder = await inside('Task attachments', root);
-  await db.root('set session_replication_role = origin');
+  ({ letGo, montage, file } = await cleanupSpace(db));
 }, 240_000);
 afterAll(async () => {
   await db?.close();
@@ -45,38 +25,6 @@ beforeEach(async () => {
   await db.root('delete from private.studio_projects');
 });
 
-/** A file of an R2 space that its task brought in and let go of a minute ago. */
-async function letGo(): Promise<string> {
-  const task = (
-    await db.asUser<{ id: string }>(OWNER, "select id from public.create_team_task($1,'Task')", [
-      team
-    ])
-  )[0]!.id;
-  const content = (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '');
-  const object = (
-    await db.root<{ id: string }>(
-      "insert into public.space_objects(team_id,content_id,byte_size,content_type,r2_key)values($1::uuid,$2::text,7,'video/mp4','t/'||$1::uuid||'/o/'||$2::text)returning id",
-      [team, content]
-    )
-  )[0]!.id;
-  const material = (
-    await db.root<{ id: string }>(
-      "insert into public.team_materials(team_id,name,kind,mime_type,size_bytes,space_object_id,placement_state,parent_folder_id)values($1,'clip.mp4','file','video/mp4',7,$3,'ready',$2)returning id",
-      [team, folder, object]
-    )
-  )[0]!.id;
-  await db.root('set session_replication_role = replica');
-  await db.root(
-    'insert into private.task_owned_uploads(material_id,team_id,task_id,actor_id,upload_operation_id,parent_folder_id)values($1,$2,$5,$3,gen_random_uuid(),$4)',
-    [material, team, OWNER, folder, task]
-  );
-  await db.root(
-    "insert into private.task_attachment_cleanup(team_id,task_id,material_id,actor_id,state,not_before)select team_id,task_id,material_id,actor_id,'waiting',now()-interval '1 minute' from private.task_owned_uploads where material_id=$1",
-    [material]
-  );
-  await db.root('set session_replication_role = origin');
-  return material;
-}
 const step = async (until = 'infinity') =>
   (
     await db.root<{ answer: string | null }>(
@@ -85,21 +33,6 @@ const step = async (until = 'infinity') =>
     )
   )[0]!.answer;
 const claim = () => db.root('select public.service_claim_task_cleanup()');
-const file = async (material: string) =>
-  (
-    await db.root<{ lifecycle: string; state: string; reason: string | null; cleared: boolean }>(
-      `select m.lifecycle, c.state, c.reason, c.cleared_pass is not null cleared
-         from public.team_materials m join private.task_attachment_cleanup c on c.material_id=m.id where m.id=$1`,
-      [material]
-    )
-  )[0]!;
-const montage = (material: string, id = MONTAGE) =>
-  db.root(
-    `insert into private.studio_projects(owner_id,team_id,id,tool,summary,data,revision,seq,device)
-     values($1,$2,$3,'montage','{}',$4,1,(random()*1e9)::bigint,repeat('d',32))
-     on conflict(owner_id,team_id,id) do update set data=excluded.data`,
-    [OWNER, team, id, JSON.stringify({ clips: [{ id: material, name: 'clip.mp4' }] })]
-  );
 const kept = { lifecycle: 'active', state: 'retained', reason: 'cleanup_referenced' };
 /** Starts a pass and reads the first few tables. */
 const halfway = async () => {
@@ -317,6 +250,31 @@ it('the worker is woken for a file that may go, not for one that waits', async (
   expect(await due()).toBe(false);
   await searchTaskFiles(db);
   expect(await due()).toBe(true);
+});
+
+it('undone, the older bodies stand and nothing of the search is left', async () => {
+  const material = await letGo();
+  await searchTaskFiles(db);
+  await db.root('begin');
+  const undo = readFileSync(
+    'supabase/rollback/20270408_task_files_are_searched_for_in_portions.sql',
+    'utf8'
+  ).replace(/^(begin|commit);$/gm, '');
+  await db.db.exec(undo);
+  expect(await db.root('select private.task_cleanup_coverage_verified() ok')).toEqual([
+    { ok: true }
+  ]);
+  await montage(material);
+  expect(
+    await db.root(
+      "select proname from pg_proc where proname like 'task\\_cleanup\\_%' and pronamespace='private'::regnamespace order by 1"
+    )
+  ).toEqual(
+    ['coverage_verified', 'has_reference', 'receipt', 'reference_tables'].map(name => ({
+      proname: `task_cleanup_${name}`
+    }))
+  );
+  await db.root('rollback');
 });
 
 it('no migration writes past the fences', () => {

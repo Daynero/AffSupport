@@ -1,5 +1,18 @@
 # Rollback notes
 
+## 20270408100000 — the files of tasks are searched for in portions
+
+To stop it, nothing is rolled back: `select cron.unschedule('soty-task-cleanup-search');`. No pass is
+read, no file is cleared, and only what was cleared before still goes. Files wait, nothing is lost.
+
+What waited when it was applied gets `search_after` a week later, and the lease 20270407110000 gave
+ends. A file it sends away is in the space's trash (R2) or Google's (Drive) for its days.
+
+`supabase/rollback/20270408_task_files_are_searched_for_in_portions.sql` with `psql -v ON_ERROR_STOP=1`
+puts the older bodies back and forgets the passes. The older search does not see the projects of the Studio:
+undone, a file that stands only in a montage can go to the trash if that search ever ends. It goes
+before the rollback of any earlier migration that touches `private.task_attachment_cleanup`.
+
 ## 20270406100000 — a paid translation of a transcript that never arrives is refunded by itself
 
 Adds `private.refund_stale_transcript_translations(integer)` and the cron job
