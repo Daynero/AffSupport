@@ -71,7 +71,13 @@ vi.mock('../apps/web/src/lib/navigation', async original => ({
 }));
 
 const SEEN = 'soty.whats-new.seen.v1';
-const all: NewsWorld = { locked: () => false, can: () => true, paid: true, spaces: [FULL] };
+const all: NewsWorld = {
+  locked: () => false,
+  can: () => true,
+  paid: true,
+  built: () => true,
+  spaces: [FULL]
+};
 const idsFor = (over: Partial<NewsWorld>) => newsFor({ ...all, ...over }).map(item => item.id);
 const app = (over: object = {}) =>
   fakeAgentValue({
@@ -134,25 +140,35 @@ describe('the list of news', () => {
     expect(idsFor({})).toHaveLength(NEWS.length);
     expect(idsFor({ locked: () => true })).not.toContain('studio-inserts');
     expect(idsFor({ locked: () => true })).not.toContain('replace-inserts');
-    expect(idsFor({ locked: () => true })).not.toContain('insert-blur');
+    expect(idsFor({ can: () => false })).not.toContain('landing-editor');
+    expect(alsoFor({ ...all, locked: () => true })).toHaveLength(ALSO.length - 2);
     expect(idsFor({ can: () => false })).not.toContain('final-video');
     expect(alsoFor({ ...all, can: () => false })).toHaveLength(ALSO.length - 1);
+  });
+
+  it('says nothing of a feature this build was made without', () => {
+    const without = (id: string) => idsFor({}).filter(item => item !== id);
+    expect(idsFor({ built: feature => feature !== 'sidePanel' })).toEqual(without('side-panel'));
+    expect(idsFor({ built: feature => feature !== 'landingEditor' })).toEqual(
+      without('landing-editor')
+    );
   });
 
   it('says nothing of a paid step to a person without a bought space', () => {
     const ids = idsFor({ paid: false });
     expect(ids).not.toContain('studio-inserts');
     expect(ids).not.toContain('replace-inserts');
-    expect(ids).toContain('insert-blur');
+    expect(ids).toContain('landing-editor');
   });
 
   it('hides what none of the person’s spaces has, and leads to the one that does', () => {
     const drive: NewsSpace = { ...FULL, id: 'drive', storageBackend: 'drive' };
     const viewer: NewsSpace = { ...FULL, id: 'viewer', permissions: may('view') };
     const uploader: NewsSpace = { ...FULL, id: 'uploader', permissions: may('view', 'upload') };
-    expect(idsFor({ spaces: [drive] })).toEqual(['task-catalog', 'final-video']);
-    expect(idsFor({ spaces: [viewer] })).toEqual(['final-video']);
-    expect(idsFor({ spaces: [uploader] })).toEqual(['task-catalog', 'final-video']);
+    const everywhere = ['landing-editor', 'side-panel', 'final-video'];
+    expect(idsFor({ spaces: [drive] })).toEqual(everywhere);
+    expect(idsFor({ spaces: [viewer] })).toEqual(everywhere);
+    expect(idsFor({ spaces: [uploader] })).toEqual(everywhere);
     const studio = NEWS.find(item => item.id === 'studio-inserts')!;
     expect(spaceFor(studio, [drive, viewer, FULL])).toBe(SPACE);
     expect(idsFor({ spaces: [drive, FULL] })).toHaveLength(NEWS.length);

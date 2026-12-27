@@ -21,6 +21,7 @@ export default function WhatsNewDemoPage() {
     locked: () => false,
     can: () => true,
     paid: true,
+    built: () => true,
     spaces: hasSpace
       ? [{ id: 'demo', storageBackend: 'r2', permissions: ROLE_PERMISSIONS.owner }]
       : []

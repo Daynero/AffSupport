@@ -3,9 +3,10 @@ import { useAgentStatus } from '../../AgentContext';
 import { analytics } from '../../analytics/service';
 import { useAuth } from '../../auth/AuthContext';
 import { paidAccessState } from '../../credits/access';
-import { isLocked } from '../../lib/feature-flags';
+import { isInBuild, isLocked } from '../../lib/feature-flags';
 import { navigateTo } from '../../lib/navigation';
 import { quietImport } from '../../lib/quiet-import';
+import { SIDE_PANEL } from '../../lib/side-panel-flag';
 import { readRememberedSpaceId, useTeam } from '../../team/TeamContext';
 import { useUpdateCenter } from '../UpdateCenter';
 import { pageActedOn, pageHoldsWork } from '../webAutoReload';
@@ -61,6 +62,7 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
     locked: isLocked,
     can: name => !connected || capabilities.includes(name),
     paid: paidAccessState().paid !== false,
+    built: feature => (feature === 'sidePanel' ? SIDE_PANEL : isInBuild(feature)),
     spaces: [...teams.filter(team => team.id === here), ...teams.filter(team => team.id !== here)]
   };
   const latest = useRef(world);

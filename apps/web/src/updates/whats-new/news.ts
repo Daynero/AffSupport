@@ -1,11 +1,11 @@
-import type { TeamPermissions } from '@video-compressor/shared';
+import { LANDING_EDITOR_CAPABILITY, type TeamPermissions } from '@video-compressor/shared';
 import {
   CalendarClock,
   Clapperboard,
-  Droplet,
   Film,
   Link2,
-  ListChecks,
+  PanelRight,
+  PenLine,
   Replace,
   Sparkles,
   type LucideIcon
@@ -14,7 +14,7 @@ import type { Language } from '../../i18n';
 import type { FeatureId } from '../../lib/feature-flags';
 import { studioAvailable } from '../../studio/availability';
 import { formatShortcut } from '../../team/palette/keys';
-import { buildTeamRoute } from '../../team/routes';
+import { buildTeamRoute, LANDING_TOOL } from '../../team/routes';
 import type { SceneFor } from './stage';
 
 type Words = Record<Language, string>;
@@ -34,6 +34,8 @@ export interface NewsWorld {
   can(capability: string): boolean;
   /** False once the person is known to have no bought space: a paid step is offered to nobody else. */
   paid: boolean;
+  /** Whether this build carries the feature at all. */
+  built(feature: 'sidePanel' | 'landingEditor'): boolean;
   /** The person's spaces, the one they work in first. */
   spaces: readonly NewsSpace[];
 }
@@ -84,6 +86,15 @@ export const NEWS: readonly NewsItem[] = [
     space: changesCatalogs
   },
   {
+    id: 'landing-editor',
+    title: { uk: 'Правте лендінг прямо на сторінці', en: 'Edit a landing right on the page' },
+    icon: PenLine,
+    scene: () => import('./scenes/landing'),
+    go: inSpace({ section: 'studio', query: { studioTool: LANDING_TOOL } }),
+    space: ({ permissions }) => permissions.view,
+    when: ({ built, can }) => built('landingEditor') && can(LANDING_EDITOR_CAPABILITY)
+  },
+  {
     id: 'catalog-schedule',
     title: {
       uk: 'Каталог оновлюється сам із першого дня',
@@ -93,6 +104,18 @@ export const NEWS: readonly NewsItem[] = [
     scene: () => import('./scenes/schedule'),
     go: inSpace({ section: 'launches', query: { quick: true } }),
     space: space => changesCatalogs(space) && space.permissions.upload
+  },
+  {
+    id: 'side-panel',
+    title: {
+      uk: 'Запуск, завдання і файл — поруч зі списком',
+      en: 'Launches, tasks and files open beside the list'
+    },
+    icon: PanelRight,
+    scene: () => import('./scenes/panel'),
+    go: inSpace({ section: 'launches' }),
+    space: ({ permissions }) => permissions.view,
+    when: ({ built }) => built('sidePanel')
   },
   {
     id: 'replace-inserts',
@@ -112,23 +135,6 @@ export const NEWS: readonly NewsItem[] = [
     space: changesCatalogs
   },
   {
-    id: 'insert-blur',
-    title: { uk: 'Один блюр на кілька вставок', en: 'One blur for several inserts' },
-    icon: Droplet,
-    scene: () => import('./scenes/blur'),
-    go: inSpace({ section: 'studio' }),
-    space: inStudio,
-    when: ({ locked }) => !locked('studio')
-  },
-  {
-    id: 'task-catalog',
-    title: { uk: 'Каталоги видно прямо в завданні', en: 'Catalogs right in the task' },
-    icon: ListChecks,
-    scene: () => import('./scenes/task'),
-    go: inSpace({ section: 'tasks' }),
-    space: ({ permissions }) => permissions.upload
-  },
-  {
     id: 'final-video',
     title: { uk: 'Додайте відео в кінець ролика', en: 'Add a video to the end of yours' },
     icon: Sparkles,
@@ -140,6 +146,14 @@ export const NEWS: readonly NewsItem[] = [
 
 /** Said in a line at the end. */
 export const ALSO: readonly { text: Words; when?: (world: NewsWorld) => boolean }[] = [
+  {
+    text: { uk: 'Каталоги видно прямо в завданні', en: 'Catalogs show right in the task' },
+    when: ({ spaces }) => spaces.some(({ permissions }) => permissions.upload)
+  },
+  {
+    text: { uk: 'Один блюр на кілька вставок', en: 'One blur for several inserts' },
+    when: ({ locked, spaces }) => !locked('studio') && spaces.some(inStudio)
+  },
   {
     text: {
       uk: 'Відео можна кинути будь-де на сторінці інструмента',
