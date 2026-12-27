@@ -8,6 +8,7 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { analytics } from '../apps/web/src/analytics/service';
 import { TaskEditor } from '../apps/web/src/team/tasks/TaskEditor';
+import { TaskSpace } from '../apps/web/src/team/tasks/TaskSpace';
 import { dropUnsentTaskEdit, unsentTaskEdit } from '../apps/web/src/team/tasks/unsentTaskEdits';
 
 /**
@@ -77,34 +78,39 @@ function client(over: Record<string, unknown> = {}) {
   };
 }
 
+const inSpace = (children: React.ReactNode) => (
+  <ToastProvider>
+    <TeamProvider
+      initialTeams={[
+        {
+          id: TEAM_ID,
+          name: 'Media buyers',
+          role: 'editor',
+          permissions: DEFAULT_ROLE_PERMISSIONS.editor,
+          connectionState: 'connected' as const
+        }
+      ]}
+      realtime={false}
+    >
+      {children}
+    </TeamProvider>
+  </ToastProvider>
+);
+
 function open(api: ReturnType<typeof client>, onClose = vi.fn(), initialTask = task()) {
   localStorage.setItem('wishly.active-team.v1', TEAM_ID);
-  const editor = (shown: TeamTaskSummary) => (
-    <ToastProvider>
-      <TeamProvider
-        initialTeams={[
-          {
-            id: TEAM_ID,
-            name: 'Media buyers',
-            role: 'editor',
-            permissions: DEFAULT_ROLE_PERMISSIONS.editor,
-            connectionState: 'connected' as const
-          }
-        ]}
-        realtime={false}
-      >
-        <TaskEditor
-          teamId={TEAM_ID}
-          task={shown}
-          members={[]}
-          canEdit
-          client={api as never}
-          onClose={onClose}
-          onChanged={vi.fn()}
-        />
-      </TeamProvider>
-    </ToastProvider>
-  );
+  const editor = (shown: TeamTaskSummary) =>
+    inSpace(
+      <TaskEditor
+        teamId={TEAM_ID}
+        task={shown}
+        members={[]}
+        canEdit
+        client={api as never}
+        onClose={onClose}
+        onChanged={vi.fn()}
+      />
+    );
   const { rerender } = render(editor(initialTask));
   /** The board read the task again. */
   const again = (newer: TeamTaskSummary) => rerender(editor(newer));
@@ -258,18 +264,21 @@ describe('the task editor saves itself', () => {
   );
 
   it('has no Save button, and no prompt standing in the doorway', async () => {
-    const api = client();
-    const { onClose } = open(api);
-    await screen.findByRole('heading', { name: 'Task details' });
+    const api = client({ listTaskLabels: vi.fn().mockResolvedValue([]) });
+    localStorage.setItem('wishly.active-team.v1', TEAM_ID);
+    // From its card: the way out is the head of the panel the task opens in.
+    render(inSpace(<TaskSpace teamId={TEAM_ID} client={api as never} />));
+    fireEvent.click(await screen.findByRole('article', { name: /Pro Caps/ }));
+    const panel = await screen.findByRole('complementary', { name: 'Task details' });
 
-    expect(screen.queryByRole('button', { name: 'Save task' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Save task' })).toBeNull();
 
     fireEvent.change(document.querySelector('#team-task-title') as HTMLInputElement, {
       target: { value: 'A different name' }
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('heading', { name: 'You have unsaved changes' })).toBeNull();
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('complementary')).toBeNull();
     // And the half-typed word went with it rather than being dropped.
     await waitFor(() =>
       expect(api.updateTask).toHaveBeenCalledWith(

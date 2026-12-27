@@ -8,7 +8,7 @@
  * something from people that the beta shows, and says why in `hidden`; `tests/build-switches.test.ts`
  * holds the whole list of such differences.
  */
-interface BuildSwitch {
+export interface BuildSwitch {
   readonly release: boolean | 'on' | 'off';
   readonly beta: boolean | 'on' | 'off';
   /** Why people do not have it yet, and what has to happen first. */
@@ -25,12 +25,7 @@ export const BUILD_SWITCHES = {
   /** The header's update button (098), its window and its reminders. */
   VITE_UPDATE_BUTTON: { release: 'on', beta: 'on' },
   /** «Copy link» on a file of an R2 space gives a public address, `/s/…` of the files host. */
-  VITE_PUBLIC_FILE_LINKS: {
-    release: 'off',
-    beta: 'on',
-    hidden:
-      'files.soty.pp.ua answers /s/… with 404 until its Worker (apps/catalog-image-delivery) is deployed; the action copies the address inside Soty'
-  }
+  VITE_PUBLIC_FILE_LINKS: { release: 'on', beta: 'on' }
 } as const satisfies Record<string, BuildSwitch>;
 
 export type BuildSwitchName = keyof typeof BUILD_SWITCHES;

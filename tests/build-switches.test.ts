@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   BUILD_SWITCHES,
   buildSwitchDefines,
-  releaseSwitchEnvironment
+  releaseSwitchEnvironment,
+  type BuildSwitch
 } from '../apps/web/build-switches';
 
 /**
@@ -23,20 +24,29 @@ const sources = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'a
   .split('\n')
   .filter(file => /\.tsx?$/u.test(file) && !file.endsWith('.d.ts'));
 
-/** The files whose code (comments aside) matches. */
-const filesWith = (pattern: RegExp) =>
-  sources
-    .filter(file => pattern.test(read(file).replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gmu, '')))
-    .sort();
+/** A file's code without its comments. */
+const code = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gmu, '');
+
+/** How many times each file's code matches: one more place in a known file is news too. */
+const placesOf = (pattern: RegExp) =>
+  Object.fromEntries(
+    sources
+      .map(file => [
+        file.replace('apps/web/src/', ''),
+        [...code(file).matchAll(new RegExp(pattern, 'gu'))].length
+      ])
+      .filter(([, count]) => count)
+  );
 
 describe('the switches of a build', () => {
   it('differ between the beta and the release only where it is said why', () => {
-    const differing = Object.entries(BUILD_SWITCHES)
+    const switches: [string, BuildSwitch][] = Object.entries(BUILD_SWITCHES);
+    const differing = switches
       .filter(([, value]) => value.release !== value.beta)
       .map(([name]) => name);
-    expect(differing).toEqual(['VITE_PUBLIC_FILE_LINKS']);
-    for (const [name, value] of Object.entries(BUILD_SWITCHES))
-      expect('hidden' in value && value.hidden.length > 0, name).toBe(differing.includes(name));
+    expect(differing).toEqual([]);
+    for (const [name, value] of switches)
+      expect(Boolean(value.hidden), name).toBe(differing.includes(name));
   });
 
   it('reach the code as literals, and only the beta mode gets the beta’s', () => {
@@ -45,8 +55,10 @@ describe('the switches of a build', () => {
     expect(release['import.meta.env.VITE_LANDING_EDITOR']).toBe('"on"');
     expect(release['import.meta.env.VITE_WHATS_NEW']).toBe('"on"');
     expect(release['import.meta.env.VITE_UPDATE_BUTTON']).toBe('"on"');
-    expect(release['import.meta.env.VITE_PUBLIC_FILE_LINKS']).toBe('"off"');
-    expect(buildSwitchDefines('beta')['import.meta.env.VITE_PUBLIC_FILE_LINKS']).toBe('"on"');
+    expect(release['import.meta.env.VITE_PUBLIC_FILE_LINKS']).toBe('"on"');
+    const beta = buildSwitchDefines('beta');
+    for (const [name, value] of Object.entries(BUILD_SWITCHES))
+      expect(beta[`import.meta.env.${name}`], name).toBe(JSON.stringify(value.beta));
     expect(buildSwitchDefines('development')).toEqual(release);
     expect(releaseSwitchEnvironment().VITE_SIDE_PANEL).toBe('true');
   });
@@ -58,34 +70,77 @@ describe('the switches of a build', () => {
         expect(read(file), `${name} in ${file}`).not.toMatch(new RegExp(`^\\s*${name}=`, 'mu'));
   });
 
-  it('are the only on-and-off variables the site reads', () => {
-    const names = new Set(
-      sources.flatMap(file =>
-        [...read(file).matchAll(/import\.meta\.env\.(VITE_\w+) [!=]== 'o(?:n|ff)'/gu)].map(
-          match => match[1]!
-        )
-      )
-    );
-    expect([...names].filter(name => !(name in BUILD_SWITCHES))).toEqual([]);
+  it('are the only values its config writes by the mode', () => {
+    const config = code('apps/web/vite.config.ts');
+    // Twice each: the site, and the page of the widget that is built beside it.
+    expect(config.match(/import\.meta\.env\.\w+/gu)).toEqual([
+      'import.meta.env.VITE_WEB_REVISION',
+      'import.meta.env.VITE_WEB_REVISION'
+    ]);
+    expect(config.match(/\.\.\.buildSwitchDefines\(mode\)/gu)).toHaveLength(2);
+    expect(config.match(/\bdefine\b/gu)).toHaveLength(2);
+    // The addresses the beta is served from, and its proxy to the local functions.
+    expect(config.match(/\bmode [!=]==? /gu)).toHaveLength(2);
+  });
+
+  it('stand beside no other variable that could hide a thing', () => {
+    const names = new Set(sources.flatMap(file => code(file).match(/\bVITE_\w+/gu) ?? []));
+    expect([...names].filter(name => !(name in BUILD_SWITCHES)).sort()).toEqual([
+      'VITE_ADMIN_EMAIL',
+      'VITE_AGENT_URL',
+      'VITE_ANALYTICS_ENABLED',
+      'VITE_APP_ENVIRONMENT', // who asks it is listed below
+      'VITE_GOOGLE_PICKER_API_KEY',
+      'VITE_GOOGLE_PROJECT_NUMBER',
+      'VITE_LEGAL_CONTACT_EMAIL',
+      'VITE_LOCAL_DEV_AUTH', // the dev build's sign-in
+      'VITE_MOCK_DATA', // the dev server without a backend
+      'VITE_NEXT_BUILD_LABEL', // the words of the badge on next
+      'VITE_PADDLE_CLIENT_TOKEN', // no token, no payment window; payments are closed
+      'VITE_PRODUCT_OPERATOR',
+      'VITE_SITE_URL',
+      'VITE_SUPABASE_PUBLISHABLE_KEY',
+      'VITE_SUPABASE_URL',
+      'VITE_TEAM_DIRECT_ADD_MODE', // adding a member without a letter, for a test
+      'VITE_TEAM_SELECTION_MODE', // choosing a folder of Google Drive, which is frozen
+      'VITE_WEB_BUILD_ID',
+      'VITE_WEB_REVISION'
+    ]);
   });
 });
 
 describe('what else is not the same for people', () => {
   it('code that asks whether this is the beta is known by name', () => {
     expect(
-      filesWith(/VITE_APP_ENVIRONMENT|(?:environment|MODE|mode) [!=]== '(?:beta|production)'/u)
-    ).toEqual([
-      'apps/web/src/analytics/acceptance-capture.ts', // records the acceptance runs of the beta
-      'apps/web/src/analytics/service.ts', // the beta sends no analytics
-      'apps/web/src/api/space-storage.ts', // a local address of the storage is allowed
-      'apps/web/src/api/team-finance.ts', // a local address of the export is allowed
-      'apps/web/src/auth/AuthContext.tsx', // sign-in by a link and not by Google
-      'apps/web/src/auth/AuthScreens.tsx', // the same, its screen
-      'apps/web/src/lib/config.ts', // the addresses of the environment
-      'apps/web/src/lib/navigation.ts', // a handle for the tests that drive a browser
-      'apps/web/src/release-manifest.ts', // the beta offers no app to download
-      'apps/web/src/team/members/InvitationPanel.tsx' // the beta sends no letters, only a link
-    ]);
+      placesOf(
+        /VITE_APP_ENVIRONMENT|builtForEnvironment\(|(?:environment|MODE|mode) [!=]== '(?:beta|production)'/u
+      )
+    ).toEqual({
+      'analytics/acceptance-capture.ts': 1, // records the acceptance runs of the beta
+      'analytics/service.ts': 1, // the beta sends no analytics
+      'api/space-storage.ts': 3, // a local address of the storage is allowed
+      'api/team-finance.ts': 1, // a local address of the export is allowed
+      'auth/AuthContext.tsx': 1, // sign-in by a link and not by Google
+      'auth/AuthScreens.tsx': 1, // the same, its screen
+      'components/EnvironmentBadge.tsx': 1, // the word «Beta» on the page
+      'lib/config.ts': 5, // the addresses of the environment, and the question itself
+      'lib/navigation.ts': 1, // a handle for the tests that drive a browser
+      'release-manifest.ts': 1, // the beta offers no app to download
+      'team/members/InvitationPanel.tsx': 1 // the beta sends no letters, only a link
+    });
+  });
+
+  it('code that only a dev server runs is known by name', () => {
+    expect(placesOf(/\benv\.(?:DEV|PROD)\b/u)).toEqual({
+      'Root.tsx': 5, // the pages of samples: the inventory and four prototypes
+      'analytics/acceptance-capture.ts': 2, // the acceptance runs
+      'analytics/service.ts': 3, // the same
+      'api/team-finance.ts': 1, // a local address of the export
+      'auth/AuthContext.tsx': 1, // the admin of the made-up data
+      'lib/config.ts': 1, // a release must not name a local address
+      'lib/navigation.ts': 1, // a handle for the tests that drive a browser
+      'lib/supabase.ts': 2 // the made-up data
+    });
   });
 
   it('what is closed for everybody, the beta too, is known by name', () => {

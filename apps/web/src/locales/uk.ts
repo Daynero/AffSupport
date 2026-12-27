@@ -5916,7 +5916,6 @@ export const uk: Record<keyof typeof en, string> = {
   creditsFeatureLandingTranslate: 'Переклад лендінгу',
   creditsFeatureClipLooks: 'Теми кліпів',
   creditsOpenAssistant: 'Відкрити помічника',
-  creditsPickSpace: 'Відкрий простір, щоб скористатися помічником.',
   creditsMonthClosed: 'Загальний ліміт місяця вичерпано.',
   creditsUnavailable: 'Баланс зараз недоступний.',
   assistantTitle: 'Помічник',

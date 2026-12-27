@@ -55,8 +55,7 @@ const UNLOCK_EVENT = 'wishly-feature-unlock';
 
 /**
  * «Copy link» on a file of a space on Soty's storage gives a public address, `/s/…` of the files
- * host. The host in production does not answer it yet, so only the beta gives it
- * (`build-switches.ts`). Without it the action copies the file's address inside Soty, for the
+ * host (`build-switches.ts`). Without it the action copies the file's address inside Soty, for the
  * members of the space, as it did in 1.8.5.
  */
 export const publicFileLinks = (): boolean => import.meta.env.VITE_PUBLIC_FILE_LINKS === 'on';

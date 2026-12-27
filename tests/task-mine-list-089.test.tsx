@@ -64,7 +64,10 @@ function client(over: Record<string, unknown> = {}) {
       ...TASKS.find(item => item.id === id)!,
       ...patch
     })),
-    getTask: vi.fn(async () => ({ task: TASKS[0]!, attachments: [] })),
+    getTask: vi.fn(async ({ taskId }: { taskId: string }) => ({
+      task: TASKS.find(item => item.id === taskId)!,
+      attachments: []
+    })),
     deleteTask: vi.fn().mockResolvedValue(true),
     detachTaskMaterial: vi.fn().mockResolvedValue(true),
     attachTaskMaterials: vi
@@ -238,8 +241,8 @@ describe('who made a task', () => {
     const user = userEvent.setup();
     board(client());
     await user.click(await screen.findByText('Task a'));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.querySelector('.team-task-editor-author .team-task-author')?.textContent).toBe(
+    const panel = await screen.findByRole('complementary', { name: 'Task details' });
+    expect(panel.querySelector('.team-task-editor-author .team-task-author')?.textContent).toBe(
       'Anna'
     );
   });
@@ -274,7 +277,10 @@ describe('the list view', () => {
     await screen.findByText('Task a');
     await user.click(screen.getByRole('radio', { name: 'List' }));
     await user.click(screen.getByText('Task b'));
-    expect(await screen.findByRole('dialog')).toBeTruthy();
+    const panel = await screen.findByRole('complementary', { name: 'Task details' });
+    // The row that was pressed, beside the list it is in.
+    expect(within(panel).getByDisplayValue('Task b')).toBeTruthy();
+    expect(document.querySelector('[data-task-id="b"]')?.getAttribute('aria-current')).toBe('true');
   });
 
   it('sets a status with one press in the row', async () => {
@@ -292,7 +298,7 @@ describe('the list view', () => {
         expect.objectContaining({ status: 'in_progress' })
       )
     );
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('selects, ranges and bulk-acts as the cards do', async () => {
@@ -303,7 +309,7 @@ describe('the list view', () => {
     const rows = screen.getAllByRole('article');
     await user.click(within(rows[0]!).getByLabelText(/^Select /));
     expect(screen.getByText('Selected: 1')).toBeTruthy();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
 
     await user.keyboard('{Shift>}');
     await user.click(screen.getByText('Task c'));

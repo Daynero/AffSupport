@@ -51,6 +51,7 @@ import {
 import { launchApi } from '../../api/launches';
 import { agentReleaseApi } from '../../api/team-agent-release';
 import { TeamApiError } from '../../api/team';
+import { announceAssistant } from '../../credits/assistant-presence';
 import { CreditsButton } from '../../credits/CreditsButton';
 import { Button, DropdownMenu, IconButton, Spinner, Textarea } from '../../components/ui/index.js';
 import { CreditIcon, ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
@@ -289,7 +290,9 @@ export function AssistantWidget({ teamId, canEdit, openOnMount = false }: Assist
 
   // The server's list of spaces does not ask whether the space is bought: without a tariff there is
   // no AI at all (owner, 2026-12-23), and an answer not yet known reads as no.
-  if (!canEdit || enabled !== true || !cells) return null;
+  const here = canEdit && enabled === true && cells;
+  useEffect(() => (here ? announceAssistant() : undefined), [here]);
+  if (!here) return null;
 
   const trimmed = text.trim();
   const free = quickAssistantIntent(trimmed) !== null;

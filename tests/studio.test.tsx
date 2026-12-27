@@ -57,7 +57,8 @@ const agentStatus = vi.hoisted(() => ({
 
 vi.mock('../apps/web/src/AgentContext', async original => ({
   ...(await original<typeof import('../apps/web/src/AgentContext')>()),
-  useAgentStatus: () => agentStatus
+  useAgentStatus: () => agentStatus,
+  useAgent: () => agentStatus
 }));
 
 const UNLOCK = 'wishly.feature-unlock.studio';
@@ -79,6 +80,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   window.history.replaceState(null, '', '/');
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -168,6 +170,8 @@ describe('the studio address', () => {
 
 describe('the studio tab', () => {
   it('is shown while locked, and asks first: not now stays where it was', async () => {
+    // With the landing editor in the build the tab opens for everyone, and only a montage asks.
+    vi.stubEnv('VITE_LANDING_EDITOR', 'off');
     const user = userEvent.setup();
     enter(`/team/${SPACE}`);
     const nav = await sections();
@@ -187,6 +191,7 @@ describe('the studio tab', () => {
   }, 15_000);
 
   it('opens once the question is answered from the tab', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'off');
     const user = userEvent.setup();
     enter(`/team/${SPACE}`);
     await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
@@ -210,6 +215,7 @@ describe('the studio tab', () => {
   }, 15_000);
 
   it('stays shut on its address while locked, and opens once acknowledged', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'off');
     // The question itself is asked over the app (ProtectedSoty, page-transitions.test.tsx).
     enter(`/team/${SPACE}/studio`);
     await sections();
@@ -247,8 +253,8 @@ describe('the studio tab', () => {
     enter(`/team/${SPACE}/studio`);
     // While the list is read the button stands over it; on an empty home it is in the middle.
     await screen.findByText('Your projects will be here');
-    // With two tools the button opens a menu of them.
-    await user.click(screen.getByRole('button', { name: 'New project' }));
+    // With two tools and a landing the button opens a menu of them.
+    await user.click(screen.getByRole('button', { name: 'Create' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Auto inserts' }));
     await waitFor(() =>
       expect(window.location.pathname).toMatch(
@@ -313,7 +319,7 @@ describe('the studio tab, around the files', () => {
     localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
     await screen.findByText('Your projects will be here');
-    await user.click(screen.getByRole('button', { name: 'New project' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Replace inserts' }));
     await waitFor(() =>
       expect(window.location.pathname).toMatch(
@@ -332,7 +338,7 @@ describe('the studio tab, around the files', () => {
       within(panel)
         .getAllByRole('button')
         .map(button => button.textContent)
-    ).toEqual(['New project']);
+    ).toEqual(['Create']);
   }, 15_000);
 
   describe('work done in a project that is not on screen', () => {

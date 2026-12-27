@@ -2194,6 +2194,14 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+/* On the shortest rows the acts leave it no room at all (a phone's box was 0 px wide): they wait
+   until the search is closed. Hidden, not taken out: the file picker lives among them. */
+.team-explorer-toolbar:is([data-fit='narrow'], [data-fit='tight']):has(
+    > .team-explorer-search.is-over-path
+  )
+  .team-explorer-toolbar-actions {
+  display: none;
+}
 .team-explorer-back-to-results {
   flex: none;
   white-space: nowrap;
