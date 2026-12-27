@@ -420,6 +420,74 @@ describe('captions learned from a video cut between its phrases', () => {
     }
   }, 120_000);
 
+  it('does not trust a logo when what may be captions stands below it', async () => {
+    const logo = (f: Frame) => {
+      rect(f, 400, 40, 500, 90, [220, 20, 30]);
+      rect(f, 430, 55, 470, 75, WHITE);
+    };
+    // A script that joins its letters: every word is one piece.
+    const joined = await scan((f, n) => {
+      logo(f);
+      const said = n % SHOT >= 4 && n % SHOT < SHOT - 4;
+      for (let w = 0; said && w < 2; w++) {
+        const x = 80 + w * 190 - ((Math.floor(n / SHOT) * 11) % 41);
+        const colour = w === Math.floor(n / 6) % 2 ? YELLOW : WHITE;
+        for (const [grow, c] of [
+          [5, BLACK],
+          [0, colour]
+        ] as const) {
+          rect(f, x - grow, TOP + 16 - grow, x + 120 + grow, TOP + 22 + grow, c);
+          for (let i = 0; i < 5; i++)
+            rect(f, x + i * 28 - grow, TOP - grow, x + i * 28 + 7 + grow, TOP + 22 + grow, c);
+        }
+      }
+    });
+    expect(joined.asked).toBe('unsure');
+    const few = await scan((f, n) => {
+      logo(f);
+      const nth = [2, 7].indexOf(Math.floor(n / SHOT));
+      if (nth >= 0) captions(f, n, WHITE, YELLOW, BLACK, TOP, nth * 9 - 14);
+    });
+    expect(few.asked).toBe('unsure');
+  }, 120_000);
+
+  it('says so when a title that sways in some of the shots would be lost', async () => {
+    const { asked } = await scan((f, n) => {
+      captions(f, n, WHITE, YELLOW, BLACK);
+      const y = 200 + Math.round(7 * Math.sin(n / 9));
+      for (const [grow, c] of [
+        [5, BLACK],
+        [0, WHITE]
+      ] as const)
+        for (let i = 0; i < 7 && Math.floor(n / SHOT) < 8; i++)
+          for (const [a, b, x, d] of PARTS)
+            rect(
+              f,
+              120 + i * 32 + a - grow,
+              y + b - grow,
+              120 + i * 32 + x + grow,
+              y + d + grow,
+              c
+            );
+    });
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
+  it('does not take for sure a colour of the picture that stands level with the captions', async () => {
+    const { asked } = await scan((f, n) => {
+      captions(f, n, WHITE, YELLOW, BLACK, TOP, -45);
+      // Fingers on a dark cup, in five shots of thirteen.
+      if ([1, 3, 5, 8, 10].includes(Math.floor(n / SHOT)))
+        for (let i = 0; i < 3; i++) {
+          const x = 435 + i * 32;
+          rect(f, x, TOP - 5, x + 28, TOP + 31, [30, 28, 30]);
+          rect(f, x + 5, TOP + 4, x + 23, TOP + 26, [215, 165, 135]);
+          rect(f, x + 9, TOP, x + 19, TOP + 26, [215, 165, 135]);
+        }
+    });
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
   it('asks nothing about a print on the shirt before a hand-held camera', async () => {
     const { asked } = await scan((f, n) => {
       const shot = Math.floor(n / SHOT);

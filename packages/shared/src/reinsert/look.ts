@@ -84,6 +84,8 @@ export const MUTED_STEP = 45;
 export const MUTED_ALIKE = 75;
 /** Such a colour is an ink when it stands level with the captions in this share of their shots... */
 export const MUTED_INK_SHOTS_SHARE = 0.35;
+/** ...and in fewer than this it may be a hand or a shelf: grey words stand beside every phrase... */
+export const MUTED_SURE_SHOTS_SHARE = 0.75;
 /** ...level: the foot of the letters within this share of their height. */
 export const LEVEL = 0.2;
 /** A letter with no outline still differs from what is around it this much (sum of channels). */
@@ -96,6 +98,10 @@ export const MOVED_MIN_SHOTS = 2;
 export const HINT_MIN_PIECES = 5;
 /** ...and with an outline a smaller share of the shots is enough. */
 export const HINT_OUTLINED_SHARE = 0.2;
+/** Captions there may be, by the least of signs, when it is in the same rows of this many shots... */
+export const LOOSE_MIN_SHOTS = 2;
+/** ...a word in one piece is this many of its heights wide at least. */
+export const JOINED_MIN_ASPECT = 3;
 /** Two lines are one sign on the wall when their pieces stand this close... */
 const SAME_PLACE = 2;
 /** ...once a hand-held camera, that moves up to this share of the width, is taken off... */
@@ -146,8 +152,16 @@ export interface CaptionLook {
    * just like the captions in a few (they move for a while).
    */
   elsewhere: boolean;
-  /** No rows were found, yet something in the same rows of the shots looks like words. */
+  /**
+   * No rows were found, yet something in the same rows of the shots looks like words. Or rows were
+   * found, and one of the inks may be a colour of the picture.
+   */
   hint: boolean;
+  /**
+   * No rows were found, and by the least of signs there may still be words: a few letters, a word
+   * in one piece, letters in two shots. Too little to ask about on its own.
+   */
+  loose: boolean;
   /** What the captions stand on; null when it is the picture. */
   plate: CaptionPlate | null;
   /** The letters of the captions, for a check that a learned style takes them. */
@@ -257,6 +271,8 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
   const lines: { view: number; shot: number; frame: number; line: Line }[] = [];
   /** Letters of one colour side by side, whatever is around them. */
   const words: { view: number; shot: number; frame: number; pieces: Piece[] }[] = [];
+  /** What may be a word written in one piece. */
+  const joined: { shot: number; pieces: Piece[] }[] = [];
   let lastId = 0;
   /** Frames looked at so far. */
   let view = 0;
@@ -630,6 +646,13 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
     );
   };
 
+  /** The least that may be words: of any colour, without an outline, in a couple of shots. */
+  const loosely = () =>
+    mostShots([
+      ...words.filter(({ pieces: own }) => own[0].cls !== MUTED || own.length >= HINT_MIN_PIECES),
+      ...joined
+    ]) >= LOOSE_MIN_SHOTS;
+
   return {
     push(frame, shot, n = 0) {
       shots.add(shot);
@@ -652,6 +675,9 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       const all = [...letters, ...muted.filter(p => !isOutline(p, whole))].sort(
         (a, b) => a.x0 - b.x0
       );
+      for (const p of letters)
+        if (p.rim && p.x1 - p.x0 + 1 >= (p.y1 - p.y0 + 1) * JOINED_MIN_ASPECT)
+          joined.push({ shot, pieces: [p] });
       for (let c = WHITE; c < CLASSES; c++)
         for (const own of chains(all.filter(p => p.cls === c))) {
           const one = c === MUTED ? own.filter(ofColour(middleColour(own))) : own;
@@ -667,13 +693,17 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
         inks: [],
         elsewhere: false,
         hint: false,
+        loose: false,
         plate: null,
         letters: []
       };
       if (!shots.size) return none;
       // In how many shots a line stands on each row.
       const cover = Array.from({ length: h }, () => new Set<number>());
+      // The same with the lines that moved a little: a title may sway, and is lost all the same.
+      const all = Array.from({ length: h }, () => new Set<number>());
       for (const { shot, line } of lines) {
+        for (let y = line.y0; y < line.y1; y++) all[y].add(shot);
         if (lines.some(l => l.shot !== shot && sameSign(l.line.pieces, line.pieces, true)))
           continue;
         for (let y = line.y0; y < line.y1; y++) cover[y].add(shot);
@@ -682,7 +712,7 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       for (let y = 1; y < h; y++) if (cover[y].size > cover[best].size) best = y;
       const peak = cover[best].size;
       if (peak < ROWS_MIN_SHOTS || peak / shots.size < ROWS_MIN_SHOTS_SHARE)
-        return { ...none, hint: hinted() };
+        return { ...none, hint: hinted(), loose: loosely() };
       const floor = Math.max(2, peak * ROWS_EDGE);
       let top = best;
       let bottom = best + 1;
@@ -747,6 +777,7 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       const inks: LookInk[] = [];
       const inkOf = new Set<number>();
       let mutedInk: LookInk['rgb'] | null = null;
+      let guessed = false;
       for (let c = WHITE; c < CLASSES; c++)
         for (const rim of ['dark', 'light'] as const) {
           const mine = written.filter(
@@ -768,8 +799,10 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
             rim,
             share: +Math.min(1, at.size / seen.size).toFixed(3)
           });
-          if (c === MUTED) mutedInk = rgb;
-          else inkOf.add(c);
+          if (c === MUTED) {
+            mutedInk = rgb;
+            guessed ||= at.size / seen.size < MUTED_SURE_SHOTS_SHARE;
+          } else inkOf.add(c);
         }
       inks.sort((a, b) => b.share - a.share);
       // Every letter there, for the check of the style: those of the lines, those of a muted
@@ -786,8 +819,8 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       for (let y = 0; y < h && !elsewhere; y++)
         elsewhere =
           outside(y, y + 1) &&
-          cover[y].size >= ROWS_MIN_SHOTS &&
-          cover[y].size / shots.size >= ROWS_MIN_SHOTS_SHARE;
+          all[y].size >= ROWS_MIN_SHOTS &&
+          all[y].size / shots.size >= ROWS_MIN_SHOTS_SHARE;
       // A sign on the wall is seen beside the captions too; captions that moved stand there instead.
       const views = new Set(own.map(l => l.view));
       const signs = lines.filter(l => views.has(l.view) && outside(l.line.y0, l.line.y1));
@@ -807,7 +840,8 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
         share: +(seen.size / shots.size).toFixed(3),
         inks,
         elsewhere,
-        hint: false,
+        hint: guessed,
+        loose: false,
         plate,
         letters: [...letters].map(([p, frame]) => ({
           frame,
