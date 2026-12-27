@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { LaunchNameBlock } from '@video-compressor/shared';
+import { literalBlocks } from '../apps/web/src/team/launches/LaunchNameTemplateText';
 import { launchNameStep, moveLaunchNameBlock } from '../apps/web/src/team/launches/launchNameMove';
 
 type Block = LaunchNameBlock<string>;
@@ -46,6 +47,47 @@ it.each([
   ['ab_c', 'a', -1, 'b_c_a']
 ])('%s: moving %s to %i reads %s', (from, name, to, expected) => {
   expect(move(from, name, to)).toBe(expected);
+});
+
+it.each([
+  // A separator typed as text is several blocks: « », «-», « ».
+  ['a', 1, 'b - a - c'],
+  ['b', -1, 'b - a - c'],
+  ['c', 0, 'c - a - b']
+] as const)('keeps a separator of several blocks whole: %s', (name, to, expected) => {
+  const blocks = [
+    { kind: 'field', field: 'a' } as const,
+    ...literalBlocks<string>(' - '),
+    { kind: 'field', field: 'b' } as const,
+    ...literalBlocks<string>(' - '),
+    { kind: 'field', field: 'c' } as const
+  ];
+  const from = at(blocks, name);
+  const target = to === 0 ? 0 : launchNameStep(blocks, from, to);
+  expect(spell(moveLaunchNameBlock(blocks, from, target))).toBe(expected);
+});
+
+it('steps past a glued group without taking it apart, there and back', () => {
+  let blocks = parse("o b ga'+' d");
+  const block = blocks[2]!;
+  const read = (direction: 1 | -1) => {
+    const from = blocks.indexOf(block);
+    blocks = moveLaunchNameBlock(blocks, from, launchNameStep(blocks, from, direction));
+    return spell(blocks);
+  };
+  expect([read(1), read(1), read(-1), read(-1), read(-1)]).toEqual([
+    'o ga+ b d',
+    'o ga+ d b',
+    'o ga+ b d',
+    'o b ga+ d',
+    'b o ga+ d'
+  ]);
+});
+
+it('leaves the separators at the very start and end where the person put them', () => {
+  expect(move('_a_b_', 'a', 0)).toBe('_a_b_');
+  expect(move('_a_b_', 'b', 0)).toBe('_b_a_');
+  expect(move('_a_b_', 'a', -1)).toBe('_b_a_');
 });
 
 it('moves a separator as it is', () => {

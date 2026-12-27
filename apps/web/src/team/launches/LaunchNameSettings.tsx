@@ -306,6 +306,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   const selectedIndex = blocks.findIndex(block => blockId(block) === selected);
   const current = blocks[selectedIndex];
   const typedAt = useRef(0);
+  const dragHome = useRef<Element | null>(null);
   /** Typing in the template line is one step of history per pause, not one per letter. */
   const change = (next: typeof stored, typing = false) => {
     const now = Date.now();
@@ -396,6 +397,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
     return (
       <DragDropProvider
         sensors={templateSensors}
+        onBeforeDragStart={event => {
+          dragHome.current = event.operation.source?.element?.nextElementSibling ?? null;
+        }}
         onDragStart={() => {
           onDragging(true);
           inspect(false);
@@ -412,13 +416,23 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               to: preview ? visibleIndices[target.index]! : target.index
             });
         }}
-        onDragEnd={event => {
+        onDragEnd={(event, manager) => {
           onDragging(false);
           setMirror(null);
           const source = event.operation.source;
-          if (event.canceled || !event.operation.target || !source || !isSortable(source)) return;
+          if (event.canceled || !source || !isSortable(source)) return;
+          const landed = source.index;
+          /* The drag moved the button and renumbered its neighbours by itself, for a list with
+             that one block moved. Ours moves separators too, or nothing at all: both go back to
+             what was last drawn, and the new order is drawn from there. */
+          const element = source.element;
+          if (element && element.nextElementSibling !== dragHome.current)
+            element.parentElement?.insertBefore(element, dragHome.current);
+          for (const item of manager.registry.droppables)
+            if (isSortable(item)) item.sortable.index = item.sortable.initialIndex;
+          if (!event.operation.target) return;
           const from = blocks.findIndex(block => blockId(block) === source.id);
-          if (from >= 0) reorder(from, preview ? visibleIndices[source.index]! : source.index);
+          if (from >= 0) reorder(from, preview ? visibleIndices[landed]! : landed);
         }}
       >
         {list.map((block, index) => {
