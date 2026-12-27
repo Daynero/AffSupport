@@ -594,7 +594,7 @@ describe('the batch entry points', () => {
       </ToastProvider>
     );
     await screen.findByText('file-1.png');
-    await user.click(document.querySelector('.team-explorer-row input[type="checkbox"]')!);
+    await user.click(screen.getByRole('checkbox', { name: 'Select file-1.png' }));
     const pane = await screen.findByRole('complementary', { name: 'Selected item' });
     // On screen, so nothing is elsewhere — including at the root, where the
     // folder id is null and every row still carries the drive's real one.
@@ -604,8 +604,8 @@ describe('the batch entry points', () => {
     // Two presses to open, one to select: the list's own grammar (011).
     await user.dblClick(screen.getByText('nested'));
     await screen.findByText('inside.png');
-    bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
-    expect(bar.textContent).toContain('1 of them in other folders');
+    const still = screen.getByRole('complementary', { name: 'Selected item' });
+    expect(still.textContent).toContain('1 of them in other folders');
   });
 });
 

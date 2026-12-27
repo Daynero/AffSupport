@@ -59,7 +59,8 @@ export function ExplorerSidePane({
   if (shown && idle && !wasIdle) setWasIdle(true);
   if (!shown && wasIdle) setWasIdle(false);
   if (!shown) return null;
-  const elsewhere = described.filter(row => !shownIds.has(row.id)).length;
+  const away = described.filter(row => !shownIds.has(row.id)).length;
+  const elsewhere = away > 0 ? t('teamExplorerSelectedElsewhere', { count: away }) : null;
   return (
     <SidePanel
       className={`team-explorer-side${idle ? ' is-idle' : wasIdle ? ' is-unfolding' : ''}`}
@@ -87,15 +88,16 @@ export function ExplorerSidePane({
       }
     >
       {searching ? null : one ? (
-        renderFile(one)
+        <>
+          {elsewhere && <p className="team-explorer-selection-elsewhere">{elsewhere}</p>}
+          {renderFile(one)}
+        </>
       ) : (
         <DetailsSummary
           rows={described}
           folderName={folderName}
           folderCount={folderCount}
-          elsewhere={
-            elsewhere > 0 ? t('teamExplorerSelectedElsewhere', { count: elsewhere }) : null
-          }
+          elsewhere={elsewhere}
         />
       )}
       <div ref={setHost} className="team-explorer-pane-host" />
