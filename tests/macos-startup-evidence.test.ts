@@ -68,6 +68,8 @@ describeRequiring(requirePlatform('darwin'), 'compiled native startup producer',
         )
         .replace('private func checkReadiness()', 'func checkReadiness()');
       const restart = await readFile('packaging/MenuBar/AgentRestart.swift', 'utf8');
+      // What the launcher says is a Phrase of this file, never a string.
+      const words = await readFile('packaging/MenuBar/Words.swift', 'utf8');
       const source = path.join(root, 'fixture.swift');
       const binary = path.join(root, 'fixture');
       await writeFile(
@@ -77,6 +79,7 @@ import Darwin
 let effectiveSupportDirectoryName="${namespace}"
 let expectedBuildID="fixture+1"
 ${restart}
+${words}
 ${block}
 ${health}
 class FakeApplication { func terminate(_ value: Any?) {} }
@@ -104,7 +107,7 @@ class FixtureDelegate {
   func waitForPreviousAgent(_ health:AgentHealth) {}
   func portIsOccupied()->Bool { false }
   func waitForPortToBecomeAvailable() {}
-  func recoverAgent(after failure:AgentRestartPolicy.Failure,_ text:String,details:String) { failureCount += 1 }
+  func recoverAgent(after failure:AgentRestartPolicy.Failure,_ phrase:Phrase,details:String) { failureCount += 1 }
   var restartPolicy=AgentRestartPolicy()
   var restartingAgent=false
 ${readiness}
