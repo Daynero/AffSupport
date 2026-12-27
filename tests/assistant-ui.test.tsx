@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssistantMessage } from '@video-compressor/shared';
@@ -105,14 +105,6 @@ const budget = vi.hoisted(() => ({
 }));
 vi.mock('../apps/web/src/api/ai-budget', () => ({ aiBudgetApi: budget }));
 
-// The assistant is off in the product (no videos yet).
-const assistantUi = vi.hoisted(() => ({ on: false }));
-vi.mock('../apps/web/src/lib/assistant-flag', () => ({
-  get ASSISTANT_UI_ENABLED() {
-    return assistantUi.on;
-  }
-}));
-
 import { AssistantWidget } from '../apps/web/src/team/assistant/AssistantWidget';
 import { CreditsButton } from '../apps/web/src/credits/CreditsButton';
 import { AiBudgetPanel } from '../apps/web/src/pages/admin/AiBudgetPanel';
@@ -142,10 +134,7 @@ beforeEach(async () => {
   }));
   await refreshCredits();
 });
-afterEach(() => {
-  cleanup();
-  assistantUi.on = false;
-});
+afterEach(cleanup);
 
 function assistant() {
   render(<AssistantWidget teamId="team" canEdit />);
@@ -671,21 +660,64 @@ describe('the space assistant', () => {
     await waitFor(() => expect(api.open).toHaveBeenCalled());
     expect(container.querySelector('.assistant-dock')).toBeNull();
   });
+
+  it.each([false, null])('stays hidden from a person without a bought space (%s)', async paid => {
+    primeCellsVisible(paid, 'u');
+    const { container } = render(<AssistantWidget teamId="team" canEdit openOnMount />);
+    await waitFor(() => expect(api.open).toHaveBeenCalled());
+    await act(async () => {});
+    expect(container.querySelector('.assistant-dock')).toBeNull();
+  });
 });
 
 describe('the credits button', () => {
-  it('offers to open the assistant only while the assistant is on', async () => {
-    const user = userEvent.setup();
-    render(<CreditsButton />);
+  const openCard = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(await screen.findByRole('button', { name: /credits/u }));
-    const card = await screen.findByRole('dialog');
-    expect(within(card).queryByText(/assistant/iu)).toBeNull();
-    cleanup();
+    return within(await screen.findByRole('dialog', { name: /credits/iu }));
+  };
 
-    assistantUi.on = true;
-    render(<CreditsButton />);
-    await user.click(await screen.findByRole('button', { name: /credits/u }));
-    expect(within(await screen.findByRole('dialog')).getByText(/assistant/iu)).toBeTruthy();
+  it('opens the assistant of the space, and stops offering it when it is gone', async () => {
+    const user = userEvent.setup();
+    sessionStorage.clear();
+    const { rerender } = render(
+      <>
+        <CreditsButton />
+        <AssistantWidget teamId="team" canEdit />
+      </>
+    );
+    await screen.findByRole('button', { name: 'Assistant' });
+    const card = await openCard(user);
+    await user.click(card.getByRole('button', { name: 'Open the assistant' }));
+    expect(await screen.findByRole('textbox')).toBeTruthy();
+
+    rerender(<CreditsButton />);
+    expect((await openCard(user)).queryByText(/assistant/iu)).toBeNull();
+  });
+
+  // The assistant is in a few spaces, for those who edit: elsewhere the button asked nobody.
+  it.each([
+    ['outside a space', null],
+    ['in a space without it', { canEdit: true, enabled: false }],
+    ['for a person who only looks', { canEdit: false, enabled: true }]
+  ])('does not promise the assistant %s', async (_where, space) => {
+    const user = userEvent.setup();
+    if (space)
+      api.open.mockImplementation(async () => ({
+        enabled: space.enabled,
+        canSaveDefaults: true,
+        ...dialog,
+        messages: [],
+        credits
+      }));
+    render(
+      <>
+        <CreditsButton />
+        {space && <AssistantWidget teamId="team" canEdit={space.canEdit} />}
+      </>
+    );
+    if (space?.canEdit) await waitFor(() => expect(api.open).toHaveBeenCalled());
+    await act(async () => {});
+    expect((await openCard(user)).queryByText(/assistant/iu)).toBeNull();
   });
 
   it('shows the whole balance and splits it into daily and bonus, without a price list', async () => {

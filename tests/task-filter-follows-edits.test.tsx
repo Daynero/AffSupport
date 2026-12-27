@@ -145,14 +145,14 @@ describe('a board filtered by status', () => {
     await screen.findByText('Task a');
     await user.click(filterPill('In progress'));
     await user.click(screen.getByText('Task a'));
-    const dialog = await screen.findByRole('dialog');
+    const panel = await screen.findByRole('complementary', { name: 'Task details' });
 
     // The board refetches under the filter and no longer holds the task.
     api.listTasks.mockImplementation(async () => [TASKS[1]!]);
-    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await user.click(within(panel).getByRole('button', { name: 'Done' }));
 
     await waitFor(() => expect(api.updateTask).toHaveBeenCalled());
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'Task details' })).toBeTruthy();
     expect(openId).toBe('a');
   });
 });
@@ -211,8 +211,8 @@ describe('a task the board has not read', () => {
         onOpenTaskChange={vi.fn()}
       />
     );
-    const dialog = await screen.findByRole('dialog');
-    expect((within(dialog).getByLabelText('Title') as HTMLInputElement).value).toBe(
+    const panel = await screen.findByRole('complementary', { name: 'Task details' });
+    expect((within(panel).getByLabelText('Title') as HTMLInputElement).value).toBe(
       'Made from launches'
     );
     expect(api.getTask).toHaveBeenCalledWith(

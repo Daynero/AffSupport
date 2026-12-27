@@ -6,7 +6,8 @@ import {
   fireEvent,
   render as renderRaw,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react';
 import { DEFAULT_ROLE_PERMISSIONS, type TeamTaskAttachmentSummary } from '@video-compressor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -69,6 +70,8 @@ const SECOND_ASSET_ID = '31000000-0000-4000-8000-000000000006';
 
 afterEach(() => {
   cleanup();
+  // Here and not at a test's end: left faked by one that failed, they hung every test after it.
+  vi.useRealTimers();
   localStorage.clear();
   sessionStorage.clear();
   vi.restoreAllMocks();
@@ -185,6 +188,23 @@ async function openTileMenu() {
   await user.click(screen.getByRole('button', { name: /^Actions for/ }));
   return screen.getAllByRole('menuitem');
 }
+
+/** The task as people open it: from its card, in the panel beside the board. */
+async function openBesideBoard(api: TaskSpaceClient) {
+  localStorage.setItem('wishly.active-team.v1', TEAM_ID);
+  vi.mocked(api.listTasks).mockResolvedValue([task()]);
+  render(<TaskSpace teamId={TEAM_ID} client={api} />);
+  fireEvent.click(await screen.findByRole('article', { name: /Task: launch\.mp4/ }));
+  const panel = await screen.findByRole('complementary', { name: 'Task details' });
+  await within(panel).findByText('launch.mp4');
+  return panel;
+}
+const closePanel = () =>
+  fireEvent.click(
+    within(screen.getByRole('complementary', { name: 'Task details' })).getByRole('button', {
+      name: 'Close'
+    })
+  );
 
 describe('Creative Library task workflows', () => {
   it('chunks an unlimited UI attachment selection into idempotent batches of 100', async () => {
@@ -566,20 +586,7 @@ describe('Creative Library task workflows', () => {
         previewState: 'ready'
       }
     ]);
-    const onClose = vi.fn();
-    render(
-      <TaskEditor
-        teamId={TEAM_ID}
-        task={task()}
-        members={[]}
-        canEdit
-        client={api}
-        onClose={onClose}
-        onChanged={vi.fn()}
-      />
-    );
-
-    await screen.findByText('launch.mp4');
+    await openBesideBoard(api);
     fireEvent.click(screen.getByRole('button', { name: /Add from the space/ }));
     fireEvent.click(await screen.findByRole('button', { name: /new-image\.png/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Add to task (1)' }));
@@ -593,9 +600,9 @@ describe('Creative Library task workflows', () => {
     );
 
     // And the door is a door: nothing stands in it asking about unsaved work.
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    closePanel();
     expect(screen.queryByRole('heading', { name: 'You have unsaved changes' })).toBeNull();
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('complementary')).toBeNull();
     expect(api.detachTaskMaterial).not.toHaveBeenCalled();
   });
 
@@ -681,58 +688,32 @@ describe('Creative Library task workflows', () => {
       )
     );
     view.unmount();
-    vi.useRealTimers();
   });
 
   it('sends a field left mid-pause when the editor closes', async () => {
-    vi.useFakeTimers();
     const api = client();
-    render(
-      <TaskEditor
-        teamId={TEAM_ID}
-        task={task()}
-        members={[]}
-        canEdit
-        client={api}
-        onClose={vi.fn()}
-        onChanged={vi.fn()}
-      />
-    );
-
-    await vi.waitFor(() => expect(screen.getByText('launch.mp4')).toBeTruthy());
+    await openBesideBoard(api);
+    vi.useFakeTimers();
     // The brief is a text field drawn by hand (launch chips, 2026-12-05): typed into as such.
     const brief = document.querySelector<HTMLElement>('.team-task-description-input')!;
     brief.textContent = 'Half a thought';
     fireEvent.input(brief);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await vi.waitFor(() =>
-      expect(api.updateTask).toHaveBeenCalledWith(
-        TEAM_ID,
-        TASK_ID,
-        expect.objectContaining({ note: 'Half a thought' })
-      )
+    expect(api.updateTask).not.toHaveBeenCalled();
+    closePanel();
+    // The clock stands still: it is the closing that sends it, and not the end of the pause.
+    await act(async () => undefined);
+    expect(api.updateTask).toHaveBeenCalledWith(
+      TEAM_ID,
+      TASK_ID,
+      expect.objectContaining({ note: 'Half a thought' })
     );
-    vi.useRealTimers();
   });
 
   it('saves status immediately without treating it as an unsaved editor change', async () => {
     const api = client();
     api.updateTask = vi.fn().mockResolvedValue({ ...task(), status: 'in_progress' });
-    const onClose = vi.fn();
-    render(
-      <TaskEditor
-        teamId={TEAM_ID}
-        task={task()}
-        members={[]}
-        canEdit
-        client={api}
-        onClose={onClose}
-        onChanged={vi.fn()}
-      />
-    );
-
-    await screen.findByText('launch.mp4');
-    fireEvent.click(screen.getByRole('button', { name: 'In progress' }));
+    const panel = await openBesideBoard(api);
+    fireEvent.click(within(panel).getByRole('button', { name: 'In progress' }));
     await waitFor(() =>
       expect(api.updateTask).toHaveBeenCalledWith(
         TEAM_ID,
@@ -740,9 +721,10 @@ describe('Creative Library task workflows', () => {
         expect.objectContaining({ status: 'in_progress' })
       )
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onClose).toHaveBeenCalledOnce();
+    closePanel();
+    expect(screen.queryByRole('complementary')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'You have unsaved changes' })).toBeNull();
+    expect(api.updateTask).toHaveBeenCalledOnce();
   });
 
   it('browses nested team folders before staging media for a task', async () => {
@@ -929,7 +911,7 @@ describe('Creative Library task workflows', () => {
     );
 
     // No "name it first" step: the task exists, carries the asset, and the one
-    // window that opens is the task itself.
+    // thing that opens is the task itself.
     await waitFor(() =>
       expect(api.createTask).toHaveBeenCalledWith(
         expect.objectContaining({ teamId: TEAM_ID, initialMaterialId: ASSET_ID })
@@ -963,7 +945,7 @@ describe('Creative Library task workflows', () => {
 
     // Closing an untouched draft takes it away again, so walking out of the
     // editor still leaves nothing behind (FR-026).
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    closePanel();
     await waitFor(() => expect(api.deleteTask).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.queryByLabelText(/Title/)).toBeNull());
   });

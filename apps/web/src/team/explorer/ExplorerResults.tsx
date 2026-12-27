@@ -1,7 +1,8 @@
-import { useEffect, useMemo, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { CatalogMaterialItem } from '@video-compressor/shared';
 import { SegmentedControl } from '../../components/ui/index';
+import { SidePanelContent } from '../../components/ui/SidePanel';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { SearchResultActions } from '../catalog/SearchResultActions';
@@ -16,6 +17,9 @@ import { useResultSelection } from './useResultSelection';
 import { useThumbnailSession } from './useThumbnailSession';
 import { r2ResultPicture, useR2ResultFacts } from './r2ResultPictures';
 import type { ExplorerSearch } from './useExplorerSearch';
+
+/** The pane is drawn through a portal, so the side panel around it is not known by itself. */
+const PaneFrame = import.meta.env.VITE_SIDE_PANEL ? SidePanelContent : Fragment;
 
 /** Where the results put what they draw outside the list: the strip above it, the pane. */
 export interface ExplorerResultHosts {
@@ -310,21 +314,23 @@ function InlineResults({
       {focused &&
         hosts.pane &&
         createPortal(
-          <ResultPane
-            material={focused}
-            folderName={pathFor(focused)}
-            picture={thumbnailFor(focused)}
-            permissions={permissions!}
-            storageKind={view.storageKind}
-            canManageMetadata={view.canManageMetadata}
-            browseClient={client}
-            openers={view.openers}
-            onReveal={onReveal}
-            onCreateTask={onCreateTask}
-            onChanged={view.refetch}
-            revision={revision}
-            onClose={() => selection.focus(null)}
-          />,
+          <PaneFrame>
+            <ResultPane
+              material={focused}
+              folderName={pathFor(focused)}
+              picture={thumbnailFor(focused)}
+              permissions={permissions!}
+              storageKind={view.storageKind}
+              canManageMetadata={view.canManageMetadata}
+              browseClient={client}
+              openers={view.openers}
+              onReveal={onReveal}
+              onCreateTask={onCreateTask}
+              onChanged={view.refetch}
+              revision={revision}
+              onClose={() => selection.focus(null)}
+            />
+          </PaneFrame>,
           hosts.pane
         )}
     </>

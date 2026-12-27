@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { releaseSwitchEnvironment } from './apps/web/build-switches';
 import BalancedSequencer from './tests/support/balanced-sequencer';
 
 // Never inherit the user's normal application profile in a test worker.
@@ -92,7 +93,11 @@ export default defineConfig({
         test: {
           name: 'unit',
           globalSetup: ['tests/support/isolated-agent-state.ts'],
-          env: { AGENT_SUPPORT_DIRECTORY_NAME: `${stateNamespace}-unit` },
+          // The site as people get it: the switches of a release build (`apps/web/build-switches.ts`).
+          env: {
+            AGENT_SUPPORT_DIRECTORY_NAME: `${stateNamespace}-unit`,
+            ...releaseSwitchEnvironment()
+          },
           // A multi-step flow needs more than the 5s allowed to one individual
           // Testing Library query in setup-dom.ts. These are hang watchdogs;
           // explicit performance assertions stay unchanged. Hosted runners get

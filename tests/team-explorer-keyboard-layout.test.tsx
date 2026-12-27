@@ -547,7 +547,6 @@ describe('the batch entry points', () => {
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     const later = await screen.findByText('file-110.png');
     await user.click(later);
-    await user.click(screen.getByRole('button', { name: 'Details' }));
     await waitFor(() =>
       expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
         'file-110.png'

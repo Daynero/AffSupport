@@ -178,12 +178,12 @@ describe('one voice about updates', () => {
     );
   });
 
-  it('is off by itself, and on in a build that says so', () => {
+  it('is off in a build that says so, and on in the one people get', () => {
     localStorage.removeItem('soty.flag.updateButton');
+    vi.stubEnv('VITE_UPDATE_BUTTON', 'off');
     expect(behaviourFlag('updateButton')).toBe(false);
-    vi.stubEnv('VITE_UPDATE_BUTTON', 'on');
-    expect(behaviourFlag('updateButton')).toBe(true);
     vi.unstubAllEnvs();
+    expect(behaviourFlag('updateButton')).toBe(true);
   });
 
   it('draws the button and no notice while it is on', async () => {

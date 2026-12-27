@@ -36,6 +36,12 @@ vi.mock('../apps/web/src/studio/media/library', () => ({
   })
 }));
 
+// The Studio's home asks the app for the last landings; here there is no app.
+vi.mock('../apps/web/src/AgentContext', async original => ({
+  ...(await original<typeof import('../apps/web/src/AgentContext')>()),
+  useAgent: () => ({ connection: 'disconnected', capabilities: [] })
+}));
+
 const SPACE = '20000000-0000-4000-8000-000000000001';
 const PROJECT = '30000000-0000-4000-8000-000000000001';
 let restoreDatabase = () => {};
