@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCT_VERSION, type TeamPermissions } from '@video-compressor/shared';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { behaviourFlag } from '../apps/web/src/lib/feature-flags';
 import {
@@ -23,6 +24,7 @@ import { openWhatsNew } from '../apps/web/src/updates/whats-new/open';
 import {
   appHasNews,
   claimNews,
+  forgetSeen,
   keepSeen,
   newAccount,
   unseen
@@ -106,6 +108,9 @@ const quiet = (ms = 2_000) =>
 beforeAll(() => loadLanguage('uk'));
 beforeEach(() => {
   localStorage.clear();
+  forgetSeen();
+  primeCellsVisible(true);
+  history.replaceState(null, '', '/');
   localStorage.setItem('language', 'uk');
   localStorage.setItem('soty.flag.whatsNew', 'on');
   h.holds = false;
@@ -226,8 +231,20 @@ describe('what the browser remembers', () => {
   });
 });
 
-// In this order: a page remembers what it has shown even where the storage was wiped.
 describe('the screen by itself', () => {
+  // The first seconds of the page last as long as a test needs, on any machine.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T10:00:00Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const titles = (opened: HTMLElement) =>
+    within(opened)
+      .getAllByRole('heading', { level: 3 })
+      .map(h3 => h3.textContent);
+
   it('is off until a build says so', async () => {
     localStorage.removeItem('soty.flag.whatsNew');
     expect(behaviourFlag('whatsNew')).toBe(false);
@@ -239,7 +256,6 @@ describe('the screen by itself', () => {
     expect(behaviourFlag('whatsNew')).toBe(true);
   }, 20_000);
 
-  // Before the showings below: nothing has been seen on this page yet.
   it('does not open over a person who has already pressed, and keeps the news unseen', async () => {
     render(
       <AgentContextOverride value={app()}>
@@ -259,7 +275,8 @@ describe('the screen by itself', () => {
     boot();
     // The code arrives first: `act` mounts it only when its scope is left.
     await quiet(500);
-    await quiet(NEWS_WINDOW_MS + 500);
+    await quiet(500);
+    later(NEWS_WINDOW_MS + 1);
     h.holds = false;
     await quiet(1_000);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -288,21 +305,46 @@ describe('the screen by itself', () => {
   }, 40_000);
 
   it('after the update shows only what the person has not looked at before it', async () => {
-    // The rest was shown a test ago, with an app that could not do this one.
+    keepSeen(NEWS.map(item => item.id).filter(id => id !== 'final-video'));
     boot();
     const opened = await dialog();
-    expect(
-      within(opened)
-        .getAllByRole('heading', { level: 3 })
-        .map(h3 => h3.textContent)
-    ).toEqual([NEWS.find(item => item.id === 'final-video')!.title.uk]);
-    await userEvent.keyboard('{Escape}');
+    expect(titles(opened)).toEqual([NEWS.find(item => item.id === 'final-video')!.title.uk]);
+  }, 20_000);
+
+  it('waits to learn whether the person has a bought space, and offers paid steps only then', async () => {
+    primeCellsVisible(null);
+    boot();
+    await quiet();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(SEEN)).toBeNull();
+    act(() => primeCellsVisible(false));
+    const opened = await dialog();
+    expect(titles(opened)).toContain('Нове посилання на всі товари');
+    expect(titles(opened)).not.toContain('Вставки стають на місце самі');
+    expect(localStorage.getItem(SEEN)).not.toContain('studio-inserts');
+  }, 20_000);
+
+  it('opened by a press before that is known, says nothing of the paid steps', async () => {
+    primeCellsVisible(null);
+    boot(app({ agentVersion: '1.0.0' }));
+    act(() => openWhatsNew('menu'));
+    expect(titles(await dialog())).not.toContain('Вставки стають на місце самі');
+  }, 20_000);
+
+  it('does not cover a payment, but answers a press there', async () => {
+    history.replaceState(null, '', '/billing?plan=space');
+    boot();
+    await quiet();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(SEEN)).toBeNull();
+    act(() => openWhatsNew('menu'));
+    expect(await dialog()).toBeTruthy();
   }, 20_000);
 
   it('has nothing to say to an account that has just begun', async () => {
     h.createdAt = new Date().toISOString();
     boot();
-    await waitFor(() => expect(localStorage.getItem(SEEN)).toContain('catalog-link'), {
+    await waitFor(() => expect(localStorage.getItem(SEEN)).toContain('studio-inserts'), {
       timeout: 10_000
     });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -330,7 +372,8 @@ describe('the screen by itself', () => {
   }, 20_000);
 });
 
-describe('the screen', () => {
+// Roles are asked of eight drawn scenes at once: slow on a busy machine, so each test has time.
+describe('the screen', { timeout: 30_000 }, () => {
   const draw = (over: Partial<React.ComponentProps<typeof WhatsNew>> = {}) => {
     const onClose = vi.fn();
     render(
@@ -347,6 +390,18 @@ describe('the screen', () => {
       </>
     );
     return onClose;
+  };
+  const sectionAt = (list: HTMLElement, index: number) => list.querySelectorAll('.wn-item')[index]!;
+  /** A list with sizes, as in a browser: each news is one screen high. */
+  const laidOut = () => {
+    const list = screen.getByRole('region', { name: 'Новини' });
+    const sections = [...list.querySelectorAll('.wn-item')];
+    sections.forEach((section, index) =>
+      Object.defineProperty(section, 'offsetTop', { value: index * 800 })
+    );
+    Object.defineProperty(list, 'clientHeight', { value: 800 });
+    Object.defineProperty(list, 'scrollHeight', { value: sections.length * 800 });
+    return list;
   };
   const current = () =>
     screen
@@ -384,6 +439,22 @@ describe('the screen', () => {
     expect(current()).toBe(NEWS[1]!.title.uk);
   });
 
+  it('lets the list itself scroll to what does not fit under the last news', () => {
+    draw();
+    const list = screen.getByRole('region', { name: 'Новини' });
+    fireEvent.keyDown(list, { key: 'End' });
+    Object.defineProperty(list, 'clientHeight', { value: 400 });
+    Object.defineProperty(list, 'scrollHeight', { value: 1_000 });
+    list.scrollTop = 300;
+    // On the way there the keys still belong to the screen.
+    expect(fireEvent.keyDown(list, { key: 'ArrowDown' })).toBe(false);
+    Object.defineProperty(sectionAt(list, NEWS.length - 1), 'offsetTop', { value: 300 });
+    fireEvent(list, new Event('scrollend'));
+    expect(fireEvent.keyDown(list, { key: 'ArrowDown' })).toBe(true);
+    list.scrollTop = 600;
+    expect(fireEvent.keyDown(list, { key: 'ArrowDown' })).toBe(false);
+  });
+
   it('puts the focus on the news a dot led to', async () => {
     const onTry = vi.fn();
     draw({ onTry });
@@ -396,13 +467,7 @@ describe('the screen', () => {
 
   it('keeps its goal when a press cuts the glide under way short', () => {
     draw();
-    const list = screen.getByRole('region', { name: 'Новини' });
-    const sections = [...list.querySelectorAll('.wn-item')];
-    sections.forEach((section, index) =>
-      Object.defineProperty(section, 'offsetTop', { value: index * 800 })
-    );
-    Object.defineProperty(list, 'clientHeight', { value: 800 });
-    Object.defineProperty(list, 'scrollHeight', { value: sections.length * 800 });
+    const list = laidOut();
     fireEvent.keyDown(list, { key: 'ArrowDown' });
     fireEvent.keyDown(list, { key: 'ArrowDown' });
     // The browser says the first glide is over where the second one caught it.
@@ -422,6 +487,9 @@ describe('the screen', () => {
   it('opens with Enter the news the arrows led to', async () => {
     const onTry = vi.fn();
     draw({ onTry });
+    const list = laidOut();
+    for (const [index, section] of [...list.querySelectorAll('.wn-item')].entries())
+      section.scrollIntoView = () => (list.scrollTop = index * 800);
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Tab}{Enter}');
     expect(onTry).toHaveBeenCalledWith(NEWS[2]);
     await userEvent.keyboard('{ArrowDown}{Tab}{Enter}');
@@ -443,13 +511,17 @@ describe('the screen', () => {
       removeEventListener: () => undefined
     }));
     draw();
-    // The link scene at its still: every product already leads to the new address.
-    const scene = await screen.findByRole('group', { name: 'Нове посилання на всі товари' });
-    await waitFor(() =>
-      expect(scene.querySelector<HTMLElement>('[data-n="v"]')?.textContent).toContain('sale')
-    );
+    // Both scenes at their still: the last product and the last video are already the new ones.
+    const part = (scene: string, name: string) =>
+      document.querySelector<HTMLElement>(`.wn-${scene} [data-n="${name}"]`)?.style.opacity;
+    await waitFor(() => {
+      expect(part('link', 'b7')).toBe('1');
+      expect(part('link', 'done')).toBe('1');
+      expect(part('swap', 'n9')).toBe('1');
+      expect(part('swap', 'ok')).toBe('1');
+    });
     vi.unstubAllGlobals();
-  });
+  }, 20_000);
 
   it('offers the update instead of trying while the app is behind', async () => {
     const onUpdate = vi.fn();

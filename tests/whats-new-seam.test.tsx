@@ -73,10 +73,14 @@ describe('a stylesheet that did not arrive', () => {
     [...document.head.querySelectorAll<HTMLLinkElement>('link')].filter(link =>
       link.href.endsWith(href)
     );
-  const open = async () => {
+  /** A load of `name` during which these stylesheets do not arrive. */
+  const open = async (name: string, ...fails: Element[]) => {
     const { withStyles } = await import('../apps/web/src/updates/whats-new/styles');
     const state = { value: 'waits' };
-    const done = withStyles(async () => 'code').then(
+    const done = withStyles(name, async () => {
+      for (const link of fails) link.dispatchEvent(new Event('error'));
+      return 'code';
+    }).then(
       code => (state.value = code),
       () => (state.value = 'failed')
     );
@@ -93,22 +97,29 @@ describe('a stylesheet that did not arrive', () => {
   it('is fetched again before the screen opens, and again after another failure', async () => {
     await import('../apps/web/src/updates/whats-new/styles');
     const link = sheet('/assets/news.css');
-    link.dispatchEvent(new Event('error'));
-
-    const first = await open();
+    const first = await open('screen', link);
     const again = await cameAgain(link);
     expect(first.state.value, 'the screen would be undressed').toBe('waits');
     again.dispatchEvent(new Event('error'));
     await first.done;
     expect(first.state.value).toBe('failed');
 
-    const second = await open();
+    const second = await open('screen');
     (await cameAgain(again)).dispatchEvent(new Event('load'));
     await second.done;
     expect(second.state.value).toBe('code');
 
-    const third = await open();
+    const third = await open('screen');
     await third.done;
     expect(third.state.value, 'nothing is lost any more').toBe('code');
+  });
+
+  it('does not hold back what never needed it', async () => {
+    await import('../apps/web/src/updates/whats-new/styles');
+    sheet('/assets/page.css').dispatchEvent(new Event('error'));
+    const scene = await open('scene');
+    await scene.done;
+    expect(scene.state.value).toBe('code');
+    expect(inPage('/assets/page.css')).toHaveLength(1);
   });
 });

@@ -114,6 +114,16 @@ export function WhatsNew({
     const space = event.key === ' ' && !(event.target instanceof HTMLButtonElement);
     const step = space ? (event.shiftKey ? -1 : 1) : STEPS[event.key];
     if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
+    const box = list.current;
+    // Under the last scene there may be more to read than fits: the list itself scrolls to it.
+    if (
+      step > 0 &&
+      goal.current === null &&
+      active === items.length - 1 &&
+      box &&
+      box.scrollTop + box.clientHeight < box.scrollHeight - 2
+    )
+      return;
     event.preventDefault();
     go((goal.current ?? active) + step);
   };
@@ -204,7 +214,7 @@ export function WhatsNew({
         ))}
         {items.length === 0 && more}
       </div>
-      <nav className="wn-dots" aria-label={w.list}>
+      <nav className="wn-dots" aria-label={w.dots}>
         {items.map((item, index) => (
           <button
             key={item.id}
@@ -244,7 +254,7 @@ function NewsStage({ item, play }: { item: NewsItem; play: boolean }) {
   useEffect(() => {
     if (!near || !item.scene) return;
     let gone = false;
-    withStyles(() => quietImport(item.scene!))
+    withStyles(item.id, () => quietImport(item.scene!))
       .then(module => gone || setScene(module.default(language)))
       .catch(() => gone || setScene('missing'));
     return () => {
@@ -253,7 +263,8 @@ function NewsStage({ item, play }: { item: NewsItem; play: boolean }) {
   }, [item, language, near]);
 
   return (
-    <div ref={box} className="wn-stage">
+    // The title above has said it: to a screen reader a drawing without words adds nothing.
+    <div ref={box} className="wn-stage" aria-hidden="true">
       {scene === 'missing' ? (
         <Hive icon={item.icon} />
       ) : (
@@ -266,7 +277,7 @@ function NewsStage({ item, play }: { item: NewsItem; play: boolean }) {
 /** Soty's own cell in place of a scene. */
 function Hive({ icon: Icon }: { icon: LucideIcon }) {
   return (
-    <div className="wn-hive" aria-hidden="true">
+    <div className="wn-hive">
       <svg viewBox="-60 -70 120 140">
         <path d="M0-62l54 31v62L0 62l-54-31v-62z" strokeWidth="10" strokeLinejoin="round" />
       </svg>

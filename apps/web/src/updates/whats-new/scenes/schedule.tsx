@@ -10,6 +10,7 @@ const uk = {
   schedule: 'Розклад',
   off: 'Вимкнено',
   every: ['Щогодини', 'Кожні 3 години', 'Кожні 6 годин', 'Щодня', 'Щотижня'],
+  save: 'Зберегти',
   go: 'Створити 1 каталог',
   name: 'Каталог 1',
   goods: [
@@ -29,6 +30,7 @@ const en: typeof uk = {
   schedule: 'Schedule',
   off: 'Off',
   every: ['Every hour', 'Every 3 hours', 'Every 6 hours', 'Every day', 'Every week'],
+  save: 'Save',
   go: 'Create 1 catalog',
   name: 'Catalog 1',
   goods: [
@@ -53,17 +55,18 @@ const IDS = 700;
 const TEXTS = 1300;
 const OPEN = 2050;
 const PICK = 2800;
-const CREATE = 3650;
-const BORN = 3950;
+const SAVE = 3500;
+const CREATE = 4350;
+const BORN = 4650;
 /** The clock runs three hours to each of these, and the catalog changes as it arrives. */
-const TURNS = [5600, 6900, 8200] as const;
+const TURNS = [6300, 7600, 8900] as const;
 const RUN = 700;
 const EVERY = 1;
 
 /** A new catalog gets its schedule as it is made, and then changes by itself. */
 export default newsScene('schedule', {
-  ms: 9700,
-  still: 7550,
+  ms: 10400,
+  still: 8250,
   words: { uk, en },
   View({ phone, w }) {
     return (
@@ -105,6 +108,7 @@ export default newsScene('schedule', {
                 {label}
               </span>
             ))}
+            <b data-n="save">{w.save}</b>
           </div>
         </div>
         <div className="cat">
@@ -143,7 +147,7 @@ export default newsScene('schedule', {
     );
   },
   draw(t, s, phone, w) {
-    const picked = t >= PICK + 60;
+    const picked = t >= SAVE + 60;
     for (const [name, at] of [
       ['ids', IDS],
       ['texts', TEXTS]
@@ -155,10 +159,11 @@ export default newsScene('schedule', {
     s.txt('val', picked ? w.every[EVERY]! : w.off);
     s.on('sel', picked);
     s.press('sel', t, OPEN);
-    const shown = s.seg(t, OPEN + 40, OPEN + 260, 'out') * (1 - s.seg(t, PICK + 160, PICK + 340));
-    s.set('pop', { y: -10 * (1 - shown), s: 0.97 + 0.03 * shown, o: shown });
+    const shown = s.seg(t, OPEN + 40, OPEN + 260, 'out') * (1 - s.seg(t, SAVE + 160, SAVE + 340));
+    s.set('pop', { y: 10 * (1 - shown), s: 0.97 + 0.03 * shown, o: shown });
     s.on(`p${EVERY}`, t >= PICK - 60);
     s.press(`p${EVERY}`, t, PICK);
+    s.press('save', t, SAVE);
     s.press('go', t, CREATE);
     // On the phone the catalog takes the form's place; on the wide canvas they stand side by side.
     const gone = s.seg(t, CREATE + 120, CREATE + 420);
@@ -206,6 +211,7 @@ export default newsScene('schedule', {
     const texts = s.at('texts', 4, 8);
     const sel = s.at('sel', 10, 8);
     const pick = s.at(`p${EVERY}`, 10, 8);
+    const save = s.at('save', 10, 8);
     const go = s.at('go', 20, 8);
     s.cursor(
       t,
@@ -218,10 +224,12 @@ export default newsScene('schedule', {
         [OPEN - 100, ...sel],
         [OPEN + 250, ...sel],
         [PICK - 100, ...pick],
-        [PICK + 250, ...pick],
+        [PICK + 150, ...pick],
+        [SAVE - 100, ...save],
+        [SAVE + 200, ...save],
         [CREATE - 100, ...go]
       ],
-      [IDS, TEXTS, OPEN, PICK, CREATE],
+      [IDS, TEXTS, OPEN, PICK, SAVE, CREATE],
       0,
       CREATE + 250
     );

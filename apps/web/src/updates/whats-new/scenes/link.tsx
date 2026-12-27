@@ -42,7 +42,7 @@ const LINK = 'https://shop.example/sale';
 /** One new link, and every product of the catalog leads to it. */
 export default newsScene('link', {
   ms: 8800,
-  still: 4350,
+  still: 6000,
   words: { uk, en },
   View({ phone, w }) {
     const shop = phone ? 'shop…' : 'shop.example';

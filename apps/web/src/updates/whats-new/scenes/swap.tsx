@@ -28,7 +28,7 @@ const gridOf = (phone: boolean) => (phone ? { count: 6, columns: 3 } : { count: 
 /** The catalog keeps its address; the video in every row is another one. */
 export default newsScene('swap', {
   ms: 8800,
-  still: 4960,
+  still: 6200,
   words: { uk, en },
   View: ({ phone, w }) => (
     <>

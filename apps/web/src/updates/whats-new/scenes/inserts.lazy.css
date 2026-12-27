@@ -1,30 +1,10 @@
 @layer soty {
-  .wn-inserts .duo {
-    position: absolute;
-    inset: 14px 0 auto;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 26px;
-  }
-  .wn-inserts figure {
-    margin: 0;
-    display: grid;
-    gap: 10px;
-    justify-items: center;
-  }
-  .wn-inserts figcaption {
-    color: var(--color-text-muted);
-    font-weight: var(--weight-label);
-    font-size: calc(var(--wn-u) * 17);
-  }
-  .wn-inserts figure:last-child figcaption {
-    color: var(--color-action);
-  }
   .wn-inserts .scr {
-    position: relative;
-    width: 344px;
-    height: 344px;
+    position: absolute;
+    left: 190px;
+    top: 18px;
+    width: 660px;
+    height: 382px;
     border-radius: var(--radius-lg);
     overflow: hidden;
     box-shadow: 0 14px 44px color-mix(in srgb, var(--color-black) 53%, transparent);
@@ -32,14 +12,6 @@
   .wn-inserts .ly {
     position: absolute;
     inset: 0;
-  }
-  .wn-inserts .mid {
-    margin-top: 30px;
-    color: var(--color-text-muted);
-  }
-  .wn-inserts .mid svg {
-    width: 34px;
-    height: 34px;
   }
   .wn-inserts .line {
     left: 14px;
@@ -133,20 +105,11 @@
     border-radius: calc(var(--wn-u) * 3);
     background: var(--color-white);
   }
-  .is-tall .wn-inserts .duo {
-    gap: 10px;
-    inset: 18px 0 auto;
-  }
   .is-tall .wn-inserts .scr {
-    width: 164px;
-    height: 236px;
-  }
-  .is-tall .wn-inserts .scr .wn-pic {
-    width: 100%;
-    height: 100%;
-  }
-  .is-tall .wn-inserts .mid {
-    display: none;
+    left: 10px;
+    top: 10px;
+    width: 338px;
+    height: 300px;
   }
   .is-tall .wn-inserts .line {
     left: 0;

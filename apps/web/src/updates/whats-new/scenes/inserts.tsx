@@ -1,18 +1,13 @@
-import { ArrowRight } from 'lucide-react';
 import './inserts.lazy.css';
 import { Pic, Pics, newsScene, type PicName } from '../stage';
 
 const uk = {
-  was: 'Було',
-  now: 'Стало',
   title: 'Вставки',
   look: 'Шукаю вставки',
   found: ['1 вставка', '2 вставки', '3 вставки', '4 вставки'],
   go: 'Під слова'
 };
 const en: typeof uk = {
-  was: 'Before',
-  now: 'After',
   title: 'Inserts',
   look: 'Finding inserts',
   found: ['1 insert', '2 inserts', '3 inserts', '4 inserts'],
@@ -27,26 +22,11 @@ const GO = 2900;
 const PLACES = [0.1, 0.32, 0.55, 0.78] as const;
 const laneOf = (phone: boolean) =>
   phone ? { length: 338, frame: 44, share: 0.16 } : { length: 980, frame: 72, share: 0.13 };
+/** The search runs over the video, and then the new one plays: both show on the one screen. */
+const SCAN = [400, 2500] as const;
+const PLAY = [4900, 9200] as const;
 
-function Screen({ title, set, id }: { title: string; set: readonly PicName[]; id: string }) {
-  return (
-    <figure>
-      <figcaption>{title}</figcaption>
-      <div className="scr">
-        <div className="ly" data-n={`h${id}`}>
-          <Pic name="host" fit="cover" />
-        </div>
-        {set.map((name, index) => (
-          <div key={name} className="ly" data-n={`${id}${index}`}>
-            <Pic name={name} fit="cover" />
-          </div>
-        ))}
-      </div>
-    </figure>
-  );
-}
-
-/** The inserts of a finished video are found and replaced; both versions play side by side. */
+/** The inserts of a finished video are found, replaced, and it plays with the new ones. */
 export default newsScene('inserts', {
   ms: 9400,
   still: 7800,
@@ -56,12 +36,15 @@ export default newsScene('inserts', {
     const frames = Math.ceil((length * share) / frame);
     return (
       <>
-        <div className="duo">
-          <Screen title={w.was} set={OLD} id="a" />
-          <div className="mid">
-            <ArrowRight />
+        <div className="scr">
+          <div className="ly" data-n="h">
+            <Pic name="host" fit="cover" />
           </div>
-          <Screen title={w.now} set={NEW} id="b" />
+          {[...OLD, ...NEW].map((name, index) => (
+            <div key={name} className="ly" data-n={`s${index}`}>
+              <Pic name={name} fit="cover" />
+            </div>
+          ))}
         </div>
         <div className="wn-pn line">
           <div className="hd">
@@ -96,7 +79,7 @@ export default newsScene('inserts', {
   draw(t, s, phone, w) {
     const { length, frame, share } = laneOf(phone);
     s.set('scan', {
-      x: s.seg(t, 400, 2500, 'lin') * length,
+      x: s.seg(t, ...SCAN, 'lin') * length,
       o: Math.min(s.seg(t, 300, 500), 1 - s.seg(t, 2500, 2700))
     });
     let found = 0;
@@ -126,16 +109,15 @@ export default newsScene('inserts', {
       2000,
       GO + 250
     );
-    const at = t < 4900 ? 0.1 + share / 2 : s.seg(t, 4900, 9200, 'lin');
+    const playing = t >= GO;
+    const at = s.seg(t, ...(playing ? PLAY : SCAN), 'lin');
     s.set('ph', { x: at * length, o: s.seg(t, 4600, 4900) });
     PLACES.forEach((left, index) => {
       const on = at >= left && at < left + share;
       const zoom = 1.03 + 0.1 * Math.max(0, Math.min(1, (at - left) / share));
-      s.set(`a${index}`, { s: zoom, o: on ? 1 : 0 });
-      s.set(`b${index}`, { s: zoom, o: on && (t >= 3580 || index > 0) ? 1 : 0 });
+      s.set(`s${index}`, { s: zoom, o: on && !playing ? 1 : 0 });
+      s.set(`s${index + OLD.length}`, { s: zoom, o: on && playing ? 1 : 0 });
     });
-    const y = 1.3 * Math.sin(t / 230);
-    s.set('ha', { s: 1.05, y });
-    s.set('hb', { s: 1.05, y });
+    s.set('h', { s: 1.05, y: 1.3 * Math.sin(t / 230) });
   }
 });

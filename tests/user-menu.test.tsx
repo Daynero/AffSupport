@@ -59,6 +59,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  answerNews(null);
+  vi.unstubAllEnvs();
   referral.on = true;
   guides.on = false;
   vi.restoreAllMocks();
@@ -82,8 +84,6 @@ describe('user menu', () => {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitem', { name: 'What’s new' }));
     expect(pressed).toHaveBeenCalledWith({ source: 'menu', from: trigger });
-    answerNews(null);
-    vi.unstubAllEnvs();
   });
 
   it('has no atlas entry while the guides are hidden, and has it once they are on', () => {

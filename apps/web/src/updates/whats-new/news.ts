@@ -32,7 +32,7 @@ export interface NewsWorld {
   locked(feature: FeatureId): boolean;
   /** False only when the app has answered and cannot do it. */
   can(capability: string): boolean;
-  /** False once the person is known to have no bought space: a paid step is offered to nobody else. */
+  /** The person is known to have a bought space: a paid step is offered to nobody else. */
   paid: boolean;
   /** Whether this build carries the feature at all. */
   built(feature: 'sidePanel' | 'landingEditor'): boolean;

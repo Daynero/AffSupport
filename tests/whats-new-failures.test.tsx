@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCT_VERSION } from '@video-compressor/shared';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
+import { loadLanguage } from '../apps/web/src/i18n';
 import { quietImport } from '../apps/web/src/lib/quiet-import';
 import { openWhatsNew } from '../apps/web/src/updates/whats-new/open';
 import WhatsNewRoot, { NEWS_LOOK_MS } from '../apps/web/src/updates/whats-new/WhatsNewRoot';
@@ -45,8 +47,11 @@ vi.mock('../apps/web/src/updates/whats-new/WhatsNew', () => {
 const failed = (payload: unknown) =>
   Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload });
 
+beforeAll(() => loadLanguage('uk'));
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem('language', 'uk');
+  primeCellsVisible(true);
   localStorage.setItem('soty.flag.whatsNew', 'on');
   h.looks = 0;
   h.quiet = 0;
@@ -101,11 +106,12 @@ describe('the screen whose code does not arrive', () => {
       agentVersion: PRODUCT_VERSION,
       capabilities: ['compressor-end-video-v1']
     } as never);
+    const onFailed = vi.fn();
     const page = (asked: React.ComponentProps<typeof WhatsNewRoot>['asked']) => (
       <>
         <p>work</p>
         <AgentContextOverride value={value}>
-          <WhatsNewRoot asked={asked} onAnswered={() => undefined} />
+          <WhatsNewRoot asked={asked} onAnswered={() => undefined} onFailed={onFailed} />
         </AgentContextOverride>
       </>
     );
@@ -125,10 +131,13 @@ describe('the screen whose code does not arrive', () => {
     // Nothing was shown, so nothing is marked as seen.
     expect(localStorage.getItem('soty.whats-new.seen.v1')).toBeNull();
 
-    view.rerender(page({ source: 'menu' }));
+    expect(onFailed, 'nobody has asked for it').not.toHaveBeenCalled();
+    const press = { source: 'menu' } as const;
+    view.rerender(page(press));
     vi.useRealTimers();
     await act(() => vi.dynamicImportSettled());
     expect(view.container.textContent).toBe('work');
+    expect(onFailed).toHaveBeenCalledExactlyOnceWith(press);
   });
 
   it('leaves the page standing when the recovery swallowed the failure', async () => {
@@ -146,8 +155,8 @@ describe('the screen whose code does not arrive', () => {
     expect(view.container.textContent).toBe('work');
   });
 
-  it('answers a press with nothing', async () => {
-    const view = render(
+  it('tells a person who has pressed, and tries again', async () => {
+    render(
       <>
         <p>work</p>
         <AgentContextOverride value={fakeAgentValue({} as never)}>
@@ -156,7 +165,10 @@ describe('the screen whose code does not arrive', () => {
       </>
     );
     act(() => openWhatsNew('menu'));
-    await act(() => vi.dynamicImportSettled());
-    expect(view.container.textContent).toBe('work');
+    const said = 'Ця частина Soty не завантажилась';
+    expect(await screen.findByText(said, undefined, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.getByText('work')).toBeTruthy();
+    act(() => screen.getByRole('button', { name: 'Спробувати знову' }).click());
+    await vi.waitFor(() => expect(screen.getAllByText(said).length).toBeGreaterThan(0));
   });
 });
