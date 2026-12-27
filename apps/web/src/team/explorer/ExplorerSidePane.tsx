@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import { SidePanel } from '../../components/ui/SidePanel';
 import { type SidePanelSize } from '../../components/ui/useSidePanelWidth';
@@ -53,11 +53,16 @@ export function ExplorerSidePane({
 }) {
   const { t } = useI18n();
   const one = !searching && described.length === 1 ? described[0]! : null;
+  const idle = count === 0;
+  /* The short card of the open folder unfolds into the whole panel when something is chosen. */
+  const [wasIdle, setWasIdle] = useState(false);
+  if (shown && idle && !wasIdle) setWasIdle(true);
+  if (!shown && wasIdle) setWasIdle(false);
   if (!shown) return null;
   const elsewhere = described.filter(row => !shownIds.has(row.id)).length;
   return (
     <SidePanel
-      className="team-explorer-side"
+      className={`team-explorer-side${idle ? ' is-idle' : wasIdle ? ' is-unfolding' : ''}`}
       label={t('teamExplorerPaneLabel')}
       title={
         count > 1

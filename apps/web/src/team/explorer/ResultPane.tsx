@@ -66,6 +66,7 @@ export function ResultPane({
         folderName={folderName}
         picture={picture}
         revision={revision}
+        onOpen={material.kind === 'folder' ? undefined : () => openers.preview(material)}
         notes={
           /* What the catalog knows about it — the facets this search narrows by. */
           facts.length > 0 ? (

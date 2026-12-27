@@ -244,7 +244,7 @@ describe('one search (070, US3)', () => {
     expect(pane.textContent).toContain('GEO: TR');
   });
 
-  it('checks results into the same selection bar, in the strip above the list', async () => {
+  it('checks results into the same pane, with the same acts, and leaves the strip alone', async () => {
     const user = userEvent.setup();
     renderSearch();
     await screen.findByText('folder-file-1.png');
@@ -254,9 +254,10 @@ describe('one search (070, US3)', () => {
     await user.click(boxes[0]!);
     await user.click(boxes[1]!);
     const bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
-    expect(bar.textContent).toContain('Selected: 2');
-    expect(bar.closest('.team-explorer-list-controls')).toBeTruthy();
-    expect(bar.closest('.team-explorer-toolbar')).toBeNull();
+    const side = screen.getByRole('complementary', { name: 'Selected item' });
+    expect(side.textContent).toContain('Selected: 2');
+    expect(side.contains(bar)).toBe(true);
+    expect(document.querySelector('.team-explorer-selection-bar')).toBeNull();
     expect(within(bar).getByRole('button', { name: 'Delete' })).toBeTruthy();
     // «Запуск ▾» (owner, 2026-12-04; 090): first on the bar, quick or detailed, and the checked
     // videos go to the Launches page as the new launch's creatives.
@@ -294,7 +295,8 @@ describe('one search (070, US3)', () => {
       { name: 'Selected item' },
       { timeout: 2000 }
     );
-    await user.click(within(pane).getByRole('button', { name: 'Show in folder' }));
+    await user.click(await within(pane).findByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Show in folder' }));
     await waitFor(() =>
       expect(onPatch).toHaveBeenCalledWith(
         expect.objectContaining({ q: '', folderId: 'drive-folder', itemId: 'found-2' })

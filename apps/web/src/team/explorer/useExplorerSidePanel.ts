@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, type CSSProperties, type RefObject } from 'react';
+import { useMemo, type CSSProperties, type RefObject } from 'react';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
   SIDE_PANEL_WIDTH,
@@ -7,7 +7,6 @@ import {
   type SidePanelSize
 } from '../../components/ui/useSidePanelWidth';
 import { useKeptEye } from '../../lib/kept-eye';
-import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { panelWidthForColumns, tileFit, tilesIn } from '../../lib/tile-fit';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import type { ExplorerView } from '../routes';
@@ -21,8 +20,10 @@ const TILE_GAP = 12;
 const COLUMN_GAP = 16;
 /** What a list of rows keeps before the panel may grow: a row with its name. */
 const ROWS_FLOOR = 380;
-/** Three of the smallest tiles, or the same width of rows: with less the files get the panel's room. */
-const STANDING_FLOOR = 3 * TILE_MIN + 2 * TILE_GAP;
+/** Beside a panel that is always there three tiles stand in a row, down to this width of each. */
+const STANDING_COLUMNS = 3;
+const STANDING_TILE = 172;
+const STANDING_FLOOR = STANDING_COLUMNS * (STANDING_TILE + TILE_GAP) - TILE_GAP;
 export const FULL_SCREEN = '(max-width: 768px)';
 
 /** The space the files, the tree and the panel share, and what the files need of it. */
@@ -100,7 +101,16 @@ export function useExplorerSidePanel({
      what the panel and the files have now, which is more when the tree has stepped aside. */
   const closed = room.full(column);
   const full = room.full(asDrawer ? null : column);
-  const tile = useMemo(() => tileFit(closed, TILE_MIN, TILE_GAP).size, [closed]);
+  const standing = room.stands(column);
+  /* A panel that never leaves has no size «without it» to keep: where that one would leave two in
+     a row, three narrower ones stand beside the narrowest panel. */
+  const besideNarrowest = full - COLUMN_GAP - SIDE_PANEL_WIDTH.min;
+  const tile = useMemo(() => {
+    const { size } = tileFit(closed, TILE_MIN, TILE_GAP);
+    return standing && tilesIn(besideNarrowest, size, TILE_GAP) < STANDING_COLUMNS
+      ? tileFit(besideNarrowest, STANDING_TILE, TILE_GAP).size
+      : size;
+  }, [besideNarrowest, closed, standing]);
   const folder = useMemo(() => tileFit(closed, FOLDER_MIN, TILE_GAP).size, [closed]);
   const size = useSidePanelWidth({
     section: 'explorer',
@@ -108,18 +118,21 @@ export function useExplorerSidePanel({
     hostWidth: full,
     // A whole pixel less: the floor's own fraction must not cost the second column.
     reserve: Math.ceil(room.floor(column)) + COLUMN_GAP,
-    usual: ({ min, max }) =>
-      view === 'grid' && full > 0
-        ? panelWidthForColumns({
-            full,
-            tile,
-            tileGap: TILE_GAP,
-            panelGap: COLUMN_GAP,
-            initial: SIDE_PANEL_WIDTH.initial,
-            min,
-            max
-          })
-        : SIDE_PANEL_WIDTH.initial
+    usual: ({ min, max }) => {
+      if (view !== 'grid' || full <= 0) return SIDE_PANEL_WIDTH.initial;
+      const width = panelWidthForColumns({
+        full,
+        tile,
+        tileGap: TILE_GAP,
+        panelGap: COLUMN_GAP,
+        initial: SIDE_PANEL_WIDTH.initial,
+        min,
+        max
+      });
+      return standing && tilesIn(full - COLUMN_GAP - width, tile, TILE_GAP) < STANDING_COLUMNS
+        ? min
+        : width;
+    }
   });
 
   const beside = shown && !fullScreen;

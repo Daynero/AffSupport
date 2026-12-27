@@ -58,6 +58,7 @@ export function MaterialDetailCard({
   notes,
   revision = 0,
   className,
+  onOpen,
   actions
 }: {
   material: DetailMaterial;
@@ -68,6 +69,8 @@ export function MaterialDetailCard({
   notes?: ReactNode;
   revision?: number;
   className?: string;
+  /** Opens the file from its picture. */
+  onOpen?: () => void;
   actions?: (companions: MaterialCompanions | undefined, refresh: () => void) => ReactNode;
 }) {
   const inside = useInsideSidePanel();
@@ -98,6 +101,8 @@ export function MaterialDetailCard({
     <MaterialDetail
       name={material.name}
       className={className}
+      onOpen={onOpen}
+      plays={material.kind === 'video' && Boolean(shownPicture)}
       facts={{
         kindLabel: t(KIND_LABEL[material.kind]),
         sizeBytes: size,

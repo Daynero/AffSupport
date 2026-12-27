@@ -581,11 +581,11 @@
    and is cut with an ellipsis too. This used to be `flex: 0 0 auto` for every step, which
    cut nothing: the strip just clipped the end of the path. */
 .team-explorer-breadcrumb li {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 3rem;
 }
 .team-explorer-breadcrumb li:last-child {
-  flex: 0.01 1 auto;
+  flex: 1 0.01 auto;
   min-width: 3rem;
 }
 .team-explorer-breadcrumb li:has(.team-explorer-breadcrumb-folded),
@@ -889,6 +889,28 @@
 .team-explorer-tile-visual:has(> .ui-button-label > .team-explorer-tile-icon) {
   border-bottom: 1px solid var(--color-border);
   background: transparent;
+}
+/* In the panel the picture leaves room for the name and the facts above what can be done. */
+.ui-side-panel .team-material-detail-visual {
+  aspect-ratio: auto;
+  height: clamp(112px, calc(40dvh - 190px), 320px);
+}
+.ui-side-panel .team-material-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+}
+/* A press on the picture opens the file: the button lies over the frame, the play mark is its. */
+.team-material-detail-visual {
+  position: relative;
+}
+.team-material-detail-open.ui-button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: inherit;
+  transform: none;
 }
 /* The details card's frame is the thing being looked at: a larger mark, still not a poster. */
 .team-material-detail-visual .team-explorer-tile-icon .team-kind-icon {
@@ -1627,16 +1649,21 @@
 }
 /* What can be done with what the pane shows: two columns of worded buttons, the launch across
    both, the bin apart. The places are the same for one file and for many. */
-.team-explorer-pane-acts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Two to a row; a name too long for half of it takes the row, and the last one fills what is left. */
+.team-explorer-pane-acts,
+.team-explorer-pane-last {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
-.team-explorer-pane-acts > .is-lead,
-.team-explorer-pane-bin {
-  grid-column: 1 / -1;
+:is(.team-explorer-pane-acts, .team-explorer-pane-last) > * {
+  flex: 1 1 calc(45% - var(--space-2));
+  min-width: fit-content;
 }
-.team-explorer-pane-bin {
+.team-explorer-pane-acts > :is(.is-lead, .is-wide, .team-explorer-pane-last) {
+  flex-basis: 100%;
+}
+.team-explorer-pane-last {
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-border);
 }
@@ -1646,8 +1673,11 @@
 }
 .team-explorer-pane-act {
   justify-content: flex-start;
+  gap: 6px;
   width: 100%;
-  min-width: 0;
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--text-label);
 }
 .team-explorer-pane-act.is-lead {
   justify-content: center;
@@ -1657,6 +1687,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The panel is as tall as the window under the bar, so before the page is scrolled its end is below
+   the fold: what can be done stays in sight, and the wheel goes on to the page to show the rest. */
+@media (width > 768px) {
+  .team-explorer-side > .ui-side-panel-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding: var(--space-3);
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+    background: var(--color-surface);
+  }
+  /* The copy a card dissolves from is laid over it: kept to the body, never over the acts. */
+  .team-explorer-side > .ui-side-panel-body {
+    position: relative;
+    isolation: isolate;
+    overscroll-behavior: auto;
+  }
+}
+/* Nothing chosen: a card as tall as what it says about the open folder, not a frame to the floor. */
+@media (width > 768px) {
+  .team-explorer-side.is-idle {
+    height: auto;
+  }
+}
 /* Nothing chosen, or nothing allowed: no line across an empty foot. */
 .team-explorer-side > .ui-side-panel-foot:not(:has(button)) {
   display: none;
@@ -1664,6 +1718,17 @@
 @media (prefers-reduced-motion: no-preference) {
   .team-explorer-pane-acts {
     animation: ui-side-panel-acts-in var(--motion-base) var(--ease-soft-out);
+  }
+  .team-explorer-side.is-unfolding {
+    animation: ui-side-panel-unfold var(--motion-base) var(--ease-soft-out);
+  }
+}
+@keyframes ui-side-panel-unfold {
+  from {
+    clip-path: inset(0 0 75% round var(--radius-xl));
+  }
+  to {
+    clip-path: inset(0 round var(--radius-xl));
   }
 }
 @keyframes ui-side-panel-acts-in {

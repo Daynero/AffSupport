@@ -28,7 +28,9 @@ export function SelectionAct({
       }
       color={action.destructive ? 'error' : look === 'lead' ? 'primary' : 'neutral'}
       className={
-        look === 'bar' ? 'team-explorer-selection-act' : `team-explorer-pane-act is-${look}`
+        look === 'bar'
+          ? 'team-explorer-selection-act'
+          : `team-explorer-pane-act is-${look}${action.id === 'process' ? ' is-wide' : ''}`
       }
       aria-label={label}
       aria-haspopup={menu ? 'menu' : action.popup}

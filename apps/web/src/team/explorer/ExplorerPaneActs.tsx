@@ -39,7 +39,7 @@ const idsOf = (entries: readonly MenuEntry[]): string[] =>
 /**
  * What to do with what the pane describes, under it: the same acts in the same places for one
  * file and for many, so the hand finds them where they were. The launch leads, and the bin
- * stands apart from everything else.
+ * stands apart under a rule, with the menu of the rest.
  */
 export function ExplorerPaneActs<T extends SelectedMaterial>({
   items,
@@ -93,12 +93,10 @@ export function ExplorerPaneActs<T extends SelectedMaterial>({
         {others.map(action => (
           <SelectionAct key={action.id} action={action} list={list} look="pane" />
         ))}
-        <PaneMore label={t('teamTaskCardMore')} entries={more} />
-        {bin && (
-          <div className="team-explorer-pane-bin">
-            <SelectionAct action={bin} list={list} look="pane" />
-          </div>
-        )}
+        <div className="team-explorer-pane-last">
+          {bin && <SelectionAct action={bin} list={list} look="pane" />}
+          <PaneMore label={t('teamTaskCardMore')} entries={more} />
+        </div>
       </div>
       {list.dialogs}
     </>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { ClipboardList, FileText, FolderOpen } from 'lucide-react';
+import { ClipboardList, FileText, FolderOpen, Play } from 'lucide-react';
+import { Button } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { formatStorage } from '../../format';
@@ -36,6 +37,8 @@ export function MaterialDetail({
   facts,
   openLink,
   preview,
+  onOpen,
+  plays = false,
   notes,
   note,
   inTasks,
@@ -52,6 +55,10 @@ export function MaterialDetail({
   openLink?: ReactNode;
   /** The thumbnail, the kind glyph, or whatever the host can render. */
   preview: ReactNode;
+  /** Opens the file itself: a press on its picture does. */
+  onOpen?: () => void;
+  /** The picture is a frame of something that plays. */
+  plays?: boolean;
   /** Why the preview is not what it should be, in the host's own words. */
   notes?: ReactNode;
   /** The note a person left on the file (024), read and edited in place. */
@@ -103,7 +110,23 @@ export function MaterialDetail({
 
   return (
     <div className={['team-material-detail', className].filter(Boolean).join(' ')}>
-      <div className="team-material-detail-visual">{preview}</div>
+      <div className="team-material-detail-visual">
+        {preview}
+        {onOpen && (
+          <Button
+            variant="ghost"
+            className="team-material-detail-open"
+            aria-label={t('teamExplorerOpenNamed', { name })}
+            onClick={onOpen}
+          >
+            {plays && (
+              <span className="team-explorer-tile-play" aria-hidden="true">
+                <Play size={16} fill="currentColor" />
+              </span>
+            )}
+          </Button>
+        )}
+      </div>
       <h3 className="team-material-detail-name" title={name}>
         {name}
       </h3>

@@ -220,6 +220,9 @@ export function PreviewPane({
   const sotyMakesPoster =
     sotyAway && !onR2 && row.kind === 'video' && row.previewState === 'unavailable';
 
+  const open =
+    onOpen && PREVIEWABLE_KINDS.has(row.kind) ? () => onOpen(previewSummary(row)) : undefined;
+
   return (
     <PaneCard cardRef={inside ? stay : leaving}>
       <BeforeChange of={row.id} run={swap} />
@@ -227,6 +230,8 @@ export function PreviewPane({
       <MaterialDetail
         name={row.name}
         className="team-explorer-pane-detail"
+        onOpen={open}
+        plays={row.kind === 'video' && Boolean(image)}
         facts={{
           kindLabel: t(kindLabelKey(row)),
           sizeBytes:
@@ -240,7 +245,7 @@ export function PreviewPane({
         catalogFacts={
           row.kind === 'folder' ? null : (
             <MaterialCatalogFacts
-              key={row.id}
+              key={`catalog:${row.id}`}
               teamId={teamId}
               material={{ id: row.id, name: row.name }}
             />
@@ -250,7 +255,7 @@ export function PreviewPane({
           row.kind === 'folder' ? null : (
             // Its own per file: the last file's tasks stood here, with links, until the answer came.
             <MaterialTasks
-              key={row.id}
+              key={`tasks:${row.id}`}
               teamId={teamId}
               material={{ id: row.id, name: row.name }}
               revision={revision}
@@ -295,11 +300,7 @@ export function PreviewPane({
               onChanged={onChanged}
               companions={companions}
               onCompanionsChanged={() => setMadeRevision(value => value + 1)}
-              onOpen={
-                onOpen && PREVIEWABLE_KINDS.has(row.kind)
-                  ? () => onOpen(previewSummary(row))
-                  : undefined
-              }
+              onOpen={open}
               onCreateTask={
                 onCreateTask ? () => onCreateTask({ id: row.id, name: row.name }) : undefined
               }
