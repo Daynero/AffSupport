@@ -1,5 +1,21 @@
 # Rollback notes
 
+## 20270406100000 — a paid translation of a transcript that never arrives is refunded by itself
+
+Adds `private.refund_stale_transcript_translations(integer)` and the cron job
+`soty-transcript-translations-stale-refund` (every five minutes). No existing object is changed. The
+first runs also refund earlier translations whose run died or whose video was deleted meanwhile. A
+refund goes to the day of the debit: the day's own чарунки of a day that is over stay in that day,
+and only the bonus part can be spent again.
+
+```sql
+select cron.unschedule('soty-transcript-translations-stale-refund');
+drop function private.refund_stale_transcript_translations(integer);
+```
+
+What was refunded stays refunded. Without it a translation whose run died is refunded only when
+somebody opens its video or asks for it again, and one whose video was deleted is not, as before.
+
 ## 20270405100000 — the friend programme and the cells for a watched video start off
 
 To switch them on, nothing is rolled back: `select private.set_bonus_programs(true);`, by hand, on
