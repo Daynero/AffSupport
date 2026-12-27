@@ -213,6 +213,38 @@ describeRequiring(localPostgres, 'the search for a file and somebody who names i
     expect(await space.file(second)).toMatchObject({ lifecycle: 'trashed', state: 'trashed' });
   });
 
+  it('two montages that name two files, one let go of while the first of them waits, do not stop each other', async () => {
+    const [first, second] = [await space.letGo(), await space.letGo()].sort();
+    const state = (one: string) =>
+      db.root('update private.task_attachment_cleanup set state=$2 where material_id=$1', [
+        first,
+        one
+      ]);
+    await state('retained');
+    await tidier.root('begin');
+    await tidier.root('select 1 from public.team_materials where id=$1 for update', [second]);
+    const other = teamSession(await server!.connect());
+    const project = 'c9700000-0000-4000-8000-0000000000b4';
+    let after: ReturnType<typeof meets> | undefined;
+    const met = await meets(
+      writer,
+      () => name(`${first} ${second}`),
+      async () => {
+        await state('waiting');
+        after = meets(
+          other,
+          () => space.montage(`${first} ${second}`, project, other),
+          () => tidier.root('rollback')
+        );
+        await after;
+      }
+    );
+    expect(met).toEqual({ waited: true, error: null });
+    expect(await after).toEqual({ waited: true, error: null });
+    await searchTaskFiles(db);
+    for (const file of [first!, second!]) expect(await space.file(file)).toMatchObject(kept);
+  });
+
   it('two steps that begin together: one opens the pass, the other steps back', async () => {
     const material = await space.letGo();
     expect(await step()).toBe('noticed');

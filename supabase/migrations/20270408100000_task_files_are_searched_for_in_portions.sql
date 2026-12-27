@@ -317,7 +317,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   -- A person's montage is never refused for the sake of tidying up.
   is_project constant boolean := tg_table_schema = 'private' and tg_table_name = 'studio_projects';
-  candidate record; item private.task_attachment_cleanup%rowtype; written jsonb; payload text; back uuid;
+  candidate record; item private.task_attachment_cleanup%rowtype; written jsonb; payload text; back uuid; held uuid[];
 begin
   -- Before the queue is looked at, and in a statement of its own: see the head of this file.
   perform pg_catalog.pg_current_xact_id();
@@ -332,13 +332,20 @@ begin
     payload := written::text;
   end if;
   if is_project then
-    -- Every file at once and in one order, before any of them is brought back: that changes the space's
-    -- account of its room, and the claim takes the file first and the account after it.
-    perform 1 from public.team_materials m
-      where m.id in (select c.material_id from private.task_attachment_cleanup c join private.task_owned_uploads u on u.material_id = c.material_id
-                      where c.state in ('waiting', 'claimed', 'trashed')
-                        and (position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0))
-      order by m.id for update;
+    -- Named once: a file let go of after this look is noticed by a transaction younger than this one, so
+    -- no pass takes it before this one is over, and there is nothing to hold it for.
+    held := array(select c.material_id from private.task_attachment_cleanup c
+      join private.task_owned_uploads u on u.material_id = c.material_id
+      join public.team_materials m on m.id = c.material_id
+      where (c.state in ('waiting', 'claimed') or (c.state = 'trashed' and m.lifecycle = 'trashed' and m.connection_id is null))
+        and (position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0));
+    if cardinality(held) = 0 then return new; end if;
+    -- `insert ... on conflict do update` comes here twice, and the second look may find one more file
+    -- while the first ones are held: montages that name such files go one after another. Then all the
+    -- files in one order, before any is brought back: that changes the space's account of its room,
+    -- and the claim too takes the file first and the account after it.
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('private.guard_task_cleanup_reference', 0));
+    perform 1 from public.team_materials m where m.id = any(held) order by m.id for update;
   end if;
   -- All matches in one order. The file first, then its row in the queue, as the claim takes them;
   -- both are held to the end of this transaction, so no pass begins or ends over this row.
@@ -346,7 +353,8 @@ begin
     select c.id, c.material_id, c.operation_id, u.upload_operation_id
       from private.task_attachment_cleanup c join private.task_owned_uploads u on u.material_id = c.material_id
      where c.state in ('waiting', 'claimed')
-       and (position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0)
+       and case when is_project then c.material_id = any(held)
+         else position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0 end
      order by c.material_id
   loop
     perform 1 from public.team_materials where id = candidate.material_id for update;
@@ -370,7 +378,7 @@ begin
     for back in
       select c.id from private.task_attachment_cleanup c join public.team_materials m on m.id = c.material_id
        where c.state = 'trashed' and m.lifecycle = 'trashed' and m.connection_id is null
-         and position(c.material_id::text in payload) > 0
+         and c.material_id = any(held)
        order by c.material_id
     loop
       perform private.task_cleanup_return_file(back);
