@@ -68,7 +68,7 @@ const PARTS = [
 const at = (word: number, i: number) => 60 + word * 145 + i * 32;
 /** Three words of four letters; the active one has its own colour, and a pause between phrases. */
 const shown = (n: number) => (n % SHOT >= 2 && n % SHOT < SHOT - 2 ? Math.floor(n / 6) % 3 : -1);
-function captions(f: Frame, n: number, ink: Rgb, active: Rgb, rim: Rgb | null) {
+function captions(f: Frame, n: number, ink: Rgb, active: Rgb, rim: Rgb | null, top = TOP) {
   const now = shown(n);
   if (now < 0) return;
   for (let word = 0; word < 3; word++)
@@ -76,9 +76,9 @@ function captions(f: Frame, n: number, ink: Rgb, active: Rgb, rim: Rgb | null) {
       const x = at(word, i);
       if (rim)
         for (const [a, b, c, d] of PARTS)
-          rect(f, x + a - 5, TOP + b - 5, x + c + 5, TOP + d + 5, rim);
+          rect(f, x + a - 5, top + b - 5, x + c + 5, top + d + 5, rim);
       for (const [a, b, c, d] of PARTS)
-        rect(f, x + a, TOP + b, x + c, TOP + d, word === now ? active : ink);
+        rect(f, x + a, top + b, x + c, top + d, word === now ? active : ink);
     }
 }
 
@@ -188,14 +188,21 @@ async function scan(draw: Draw, light = false) {
 }
 
 /** The share of letters whose own pixels the layer carries in the colour they were drawn in. */
-function carried(style: BurnedCaptions, frameAt: (n: number) => Frame, ink: Rgb, active: Rgb) {
+function carried(
+  style: BurnedCaptions,
+  frameAt: (n: number) => Frame,
+  ink: Rgb,
+  active: Rgb,
+  top = TOP,
+  inShot: (shot: number) => boolean = () => true
+) {
   const layerer = createCaptionLayerer(W, style);
   const out = new Uint8ClampedArray(W * layerer.height * 4);
   let whole = 0;
   let all = 0;
   for (let n = 10; n < FRAMES; n += 23) {
     const now = shown(n);
-    if (now < 0) continue;
+    if (now < 0 || !inShot(Math.floor(n / SHOT))) continue;
     layerer.layer(frameAt(n).subarray(style.top * W * 3, style.bottom * W * 3), 3, out);
     for (let word = 0; word < 3; word++)
       for (let i = 0; i < 4; i++) {
@@ -203,7 +210,7 @@ function carried(style: BurnedCaptions, frameAt: (n: number) => Frame, ink: Rgb,
         let same = 0;
         let own = 0;
         for (const [a, b, c, d] of PARTS)
-          for (let y = TOP + b; y < TOP + d; y++)
+          for (let y = top + b; y < top + d; y++)
             for (let x = at(word, i) + a; x < at(word, i) + c; x++, own++) {
               const o = ((y - style.top) * W + x) * 4;
               const far =
@@ -216,7 +223,7 @@ function carried(style: BurnedCaptions, frameAt: (n: number) => Frame, ink: Rgb,
         if (same >= own * 0.9) whole++;
       }
   }
-  expect(all).toBeGreaterThan(50);
+  expect(all).toBeGreaterThan(20);
   return whole / all;
 }
 
@@ -238,6 +245,46 @@ describe('captions learned from a video cut between its phrases', () => {
     expect(asked).toBe('sure');
     expect(found.captions?.rim).toBe('light');
     expect(carried(found.captions!, frameAt, BLACK, [200, 20, 30])).toBe(1);
+  }, 120_000);
+
+  it('carries the second line that only some phrases have', async () => {
+    const two = (shot: number) => shot % 4 === 1;
+    const { asked, found, frameAt } = await scan((f, n) => {
+      captions(f, n, WHITE, YELLOW, BLACK);
+      if (two(Math.floor(n / SHOT))) captions(f, n, WHITE, YELLOW, BLACK, TOP + 44);
+    });
+    expect(asked).toBe('sure');
+    expect(carried(found.captions!, frameAt, WHITE, YELLOW)).toBe(1);
+    expect(carried(found.captions!, frameAt, WHITE, YELLOW, TOP + 44, two)).toBe(1);
+  }, 120_000);
+
+  it('carries a plate whole, with every word on it', async () => {
+    const plate: Rgb = [250, 200, 20];
+    const { asked, found, frameAt } = await scan((f, n) => {
+      if (shown(n) >= 0) rect(f, 40, TOP - 16, W - 40, TOP + 42, plate);
+      captions(f, n, BLACK, [255, 255, 255], null);
+    });
+    expect(asked).toBe('sure');
+    const style = found.captions!;
+    expect(style.boxes).toHaveLength(1);
+    expect(carried(style, frameAt, BLACK, [255, 255, 255])).toBe(1);
+    const layerer = createCaptionLayerer(W, style);
+    const out = new Uint8ClampedArray(W * layerer.height * 4);
+    const strip = frameAt(30).subarray(style.top * W * 3, style.bottom * W * 3);
+    layerer.layer(strip, 3, out);
+    const alpha = (x: number, y: number) => out[((y - style.top) * W + x) * 4 + 3];
+    expect([alpha(44, TOP - 12), alpha(W - 44, TOP + 38), alpha(20, TOP)]).toEqual([255, 255, 0]);
+  }, 120_000);
+
+  it('trusts a bar under the picture, which is carried with all that is written on it', async () => {
+    const { asked, found } = await scan((f, n) => {
+      // Not flat: a flat strip at the edge is the black of the picture.
+      for (let x = 0; x < W; x += 12) rect(f, x, H - 100, x + 12, H, [10 + (x % 96), 14, 40]);
+      captions(f, n, WHITE, YELLOW, null, H - 60);
+    });
+    expect(found.captions?.kind).toBe('bar');
+    expect(asked).toBe('sure');
+    expect(found.doubtful).toEqual([]);
   }, 120_000);
 
   it('says so before the question when the letters have no edge to be told by', async () => {
@@ -289,6 +336,12 @@ describe('what is said of the captions', () => {
     expect(captionRows(null, { rows }, H)).toMatchObject(rows);
     expect(captionRows(stay(10, 60), { rows }, H)).toMatchObject(rows);
     expect(captionRows(stay(590, 640), { rows }, H)).toMatchObject({ top: 590, bottom: 660 });
+    // A bar along the edge is taken whole, however low the letters on it are.
+    const bar = { top: 500, bottom: H, persistence: 0.95 };
+    expect(captionRows(bar, { rows }, H)).toEqual(bar);
+    // Letters half off the strip that stayed do not stand on a bar.
+    expect(captionRows(stay(590, 640), { rows }, H)!.persistence).toBe(0);
+    expect(captionRows(stay(590, 655), { rows }, H)!.persistence).toBe(0.4);
     // What stayed put down to the edge of the frame is a coat, not a caption.
     expect(captionRows(stay(610, H), { rows }, H)).toMatchObject(rows);
   });

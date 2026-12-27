@@ -252,13 +252,16 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
   };
 }
 
+/** Rows that stayed put nearly whole along an edge of the frame: a bar, carried with all on it. */
+export const isBarRows = (rows: BandRows, height: number): boolean =>
+  rows.persistence >= BAR_MIN_PERSISTENCE &&
+  (rows.bottom >= height - BAR_EDGE_ROWS || rows.top <= BAR_EDGE_ROWS);
+
 function createDarkRimLearner(options: StyleLearnerOptions, mixed: boolean): StyleLearner {
   const { width, height, main, palette } = options;
   const seen = (options.look?.inks ?? []).filter(ink => ink.rim === 'dark');
   const k = captionScale(width);
-  const isBar =
-    main.persistence >= BAR_MIN_PERSISTENCE &&
-    (main.bottom >= height - BAR_EDGE_ROWS || main.top <= BAR_EDGE_ROWS);
+  const isBar = isBarRows(main, height);
   const margin = bandMargin(width);
   const reach = shadowReach(width);
   // A plate that touches the edge of the strip is not taken for one: it is read with room around.
@@ -321,16 +324,18 @@ function createDarkRimLearner(options: StyleLearnerOptions, mixed: boolean): Sty
       alpha.push(count[d] ? +Math.max(0, Math.min(1, 1 - total[d] / count[d])).toFixed(3) : 0);
     return alpha;
   };
+  /** Around the letters is something that ends within its reach: an outline, a soft shadow. */
+  const outlined = (): boolean => {
+    if (cnt[1] + cutsUsed < MIN_STYLE_FRAMES) return false;
+    const alpha = profile();
+    return Math.max(...alpha) >= EDGE_MIN_SHADOW && alpha[reach - 1] < PLATE_SHADOW;
+  };
   /**
-   * The plate the letters were seen on, when the darkness around them does not end within its
-   * reach or could not be measured at all: a plate hides the picture on all of that way.
+   * The plate the letters were seen on, unless they have an outline of their own: a plate hides
+   * the picture on all of that way, and one of a bright colour is no shadow at all.
    */
   const plateBox = (): [number, number, number] | null =>
-    seenPlate &&
-    !boxes.length &&
-    (cnt[1] + cutsUsed < MIN_STYLE_FRAMES || profile()[reach - 1] >= PLATE_SHADOW)
-      ? seenPlate.rgb
-      : null;
+    seenPlate && !boxes.length && !outlined() ? seenPlate.rgb : null;
 
   const learner: StyleLearner = {
     kind: isBar ? 'bar' : 'over',

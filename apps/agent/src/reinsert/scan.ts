@@ -41,6 +41,7 @@ import {
   joinZoomJumpsSteps,
   keepPresenterLead,
   inkSampleFrames,
+  isBarRows,
   lettersMissed,
   lookFrames,
   parseFoundInserts,
@@ -99,6 +100,8 @@ const CHECK_FRAMES = 240;
 const BAND_CUTS = 80;
 /** The letters the style misses, of all that were seen: more than this and it is not trusted. */
 export const LETTERS_MISSED_SHARE = 0.1;
+/** Letters may reach this much of their line past a strip that stayed put and still stand on it. */
+const BAR_LETTERS_OUT = 0.25;
 /** Left free beside the small frames: the pictures of the shots, and room for the other work. */
 export const REINSERT_DISK_RESERVE_BYTES = 64 * 1024 * 1024;
 /** A job that waits for labels this long is given up, and its video is let go. */
@@ -268,6 +271,8 @@ export function captionRows(
 ): BandRows | null {
   const { rows } = look;
   if (!rows) return stayed;
+  if (stayed && isBarRows(stayed, height) && stayed.top <= rows.top && stayed.bottom >= rows.bottom)
+    return stayed;
   // Rows that stayed put and reach further than a line beyond the letters are a picture that
   // stayed, not the captions.
   const line = rows.bottom - rows.top;
@@ -282,7 +287,11 @@ export function captionRows(
   return {
     top: Math.max(0, Math.min(rows.top, stayed.top)),
     bottom: Math.min(height, Math.max(rows.bottom, stayed.bottom)),
-    persistence: stayed.persistence
+    // A strip that stayed put is a bar only if the letters stand on it, not half on the picture.
+    persistence:
+      Math.max(stayed.top - rows.top, rows.bottom - stayed.bottom) > line * BAR_LETTERS_OUT
+        ? 0
+        : stayed.persistence
   };
 }
 
@@ -835,7 +844,9 @@ export class ReinsertScanner {
     if (!style.captions)
       return { captions: null, carry: look.rows ? 'unsure' : 'none', checks: [] };
     const { checks } = style;
-    const sure = style.sure && !look.elsewhere && lettersCarry(checks);
+    // A bar is carried whole, with whatever is written on it: there are no letters to miss.
+    const whole = style.captions.kind === 'bar' || lettersCarry(checks);
+    const sure = style.sure && !look.elsewhere && whole;
     return { captions: style.captions, carry: sure ? 'sure' : 'unsure', checks };
   }
 
