@@ -362,6 +362,18 @@ it.each([
     expect(panel.style.maxWidth).toBe(`${widest}px`);
     // The arrow stays under the middle of the button, however far the panel slid.
     expect(panel.style.getPropertyValue('--anchored-x')).toBe(`${(left + right) / 2 - stands}px`);
-    expect(panel.style.getPropertyValue('--anchored-y')).toBe('0%');
+    expect(panel.style.getPropertyValue('--anchored-arrow')).toBe('1');
   }
 );
+
+it('draws no arrow on a panel that opened over its button', async () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(360);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(150, window.innerHeight - 60, 100, 30)
+  );
+  render(<UpdaterIntervalPicker value="1d" label="Schedule" onChange={vi.fn()} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Schedule: Daily' }));
+  const panel = screen.getByRole('dialog', { name: 'Schedule' });
+  expect(panel.style.top).toBe(`${window.innerHeight - 60 - 4 - 360}px`);
+  expect(panel.style.getPropertyValue('--anchored-arrow')).toBe('0');
+});

@@ -250,7 +250,7 @@ export function UpdaterIntervalPicker({
         frequent
         label={label}
         initialFocus="button[aria-pressed='true']"
-        className="team-updater-interval-menu catalog-schedule-panel"
+        className={`team-updater-interval-menu catalog-schedule-panel ${onSaveSchedule ? '' : 'is-plain'}`.trim()}
       >
         {open && (
           <form

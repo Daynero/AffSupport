@@ -113,11 +113,10 @@ export function useAnchoredLayer(
       const left = Math.max(leftEdge, Math.min(preferred, rightEdge - width));
       const middle = (rect.left + rect.right) / 2 - left;
       setStyle({
-        // For a layer that draws an arrow: where along it the anchor's middle is, and which edge
-        // faces the anchor. Clear of the rounded corners, however far the layer had to slide.
+        // For a layer that draws an arrow on its top edge: where along it the anchor's middle is,
+        // clear of the rounded corners, and whether the layer hangs under the anchor at all.
         ['--anchored-x' as string]: `${Math.max(CORNER, Math.min(middle, width - CORNER))}px`,
-        ['--anchored-y' as string]: upward ? '100%' : '0%',
-        ['--anchored-turn' as string]: upward ? '225deg' : '45deg',
+        ['--anchored-arrow' as string]: upward || useViewport || slides ? '0' : '1',
         position: 'fixed',
         top,
         left,
