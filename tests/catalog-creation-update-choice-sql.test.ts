@@ -510,3 +510,65 @@ describe('the trigger writes the schedule', () => {
     expect(def[0]!.d).toContain('20270123100000');
   });
 });
+
+/**
+ * 20270407120000: the settings journal says whether a catalog is live from the rows it holds. The
+ * rule belongs to `private.live_catalog_sources`; here the two are held to one answer.
+ */
+describe('the settings journal and the rule of a live catalog', () => {
+  it('agree on every kind and state of a creative and its sheet', async () => {
+    const answers = new Set<boolean>();
+    const agree = async (sheet: string) => {
+      const [row] = await harness.root<{ journal: boolean; rule: boolean }>(
+        `select (o.state ->> 'isActive')::boolean journal,
+                exists (select 1 from private.live_catalog_sources live
+                         where live.catalog_material_id = $1 and live.team_id = o.team_id) rule
+           from private.catalog_settings_observation($1) o`,
+        [sheet]
+      );
+      expect(row!.journal).toBe(row!.rule);
+      answers.add(row!.journal);
+      return row!.journal;
+    };
+    const video = await catalog({});
+    const picture = await catalog({ _catalogCreativeKind: 'image' });
+    expect(await agree(video)).toBe(true);
+    expect(await agree(picture)).toBe(true);
+    await harness.root('set session_replication_role = replica');
+    try {
+      const creative = `(select companion_of from public.team_materials where id = $1)`;
+      for (const sheet of [video, picture])
+        for (const category of ['video', 'image', 'other', null])
+          for (const kind of ['image', 'video', null])
+            for (const [own, its] of [
+              ['active', 'active'],
+              ['trashed', 'active'],
+              ['active', 'trashed']
+            ]) {
+              await harness.root(
+                `update public.team_materials set category = $2, lifecycle = $3 where id = ${creative}`,
+                [sheet, category, its]
+              );
+              await harness.root('update public.team_materials set lifecycle = $2 where id = $1', [
+                sheet,
+                own
+              ]);
+              await harness.root(
+                `update public.team_product_catalogs
+                    set settings_snapshot = settings_snapshot || jsonb_build_object('_catalogCreativeKind', $2::text)
+                  where material_id = $1`,
+                [sheet, kind]
+              );
+              await agree(sheet);
+            }
+      await harness.root(
+        'update public.team_materials set companion_of = null, companion_kind = null where id = $1',
+        [video]
+      );
+      expect(await agree(video)).toBe(false);
+    } finally {
+      await harness.root('set session_replication_role = origin');
+    }
+    expect(answers).toEqual(new Set([true, false]));
+  });
+});

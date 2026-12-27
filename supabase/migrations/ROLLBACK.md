@@ -366,6 +366,16 @@ No row changes. Undo: re-run the body from 20261226180000, then
 `drop index public.agent_journal_records_received_brin;`. `private.uuids_in(jsonb)` may be dropped
 only after 20270320160000 is undone: its functions call it.
 
+## 20270407120000 — a catalog change reads its rows once
+
+Replaces the body of `private.catalog_settings_observation`; its answers are the same. No row changes.
+Undo: re-run the body 20270305120000 left, where `isActive` asks `private.live_catalog_sources`.
+
+## 20270407110000 — an unfinished clean-up search rests
+
+Replaces the body of `public.service_claim_task_cleanup`. No row changes when it is applied. Undo:
+re-run the body from 20270312100000. Leases already given end by themselves within six hours.
+
 ## 20270407100000 — references without id indexes
 
 Drops the four `*_uuids_idx` indexes an earlier text of 20270312110000 built, and repeats that
