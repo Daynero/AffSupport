@@ -580,7 +580,7 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 // line's own debt and are not covered here.
 const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
 const FEATURE_HIVE_HOME_SHARED_ALLOWANCE = 18_515 + 150;
-// "What's new" (whats-new/): six live scenes after an update, off until a build turns them on.
+// "What's new" (whats-new/): eight live scenes after an update, off until a build turns them on.
 // Measured in Linux CI (run 51458418780), two builds on each side, on the line with the start page:
 // shared 1,810,407 -> 1,838,387 = +27,980. The first screen pays 462 B of it:
 // the lazy seam, the menu's row, the press that waits and the watcher's "does the page hold work".

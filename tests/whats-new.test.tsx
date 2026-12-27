@@ -174,7 +174,8 @@ describe('the list of news', () => {
     expect(sum).toBeLessThan(120_000);
     for (const item of readdirSync(dir))
       expect(readFileSync(join(dir, item), 'utf8')).not.toMatch(
-        /data:|\.(png|jpe?g|webp|mp4)\b['"]/u
+        // A path, that is: a file's bare name may stand in a scene as its words.
+        /data:|[/(][^'"\s]*\.(png|jpe?g|webp|mp4)\b/u
       );
   });
 });
@@ -351,6 +352,30 @@ describe('the screen', () => {
     expect(current()).toBe(NEWS.at(-1)!.title.uk);
     fireEvent.keyDown(list, { key: 'Home' });
     expect(current()).toBe(NEWS[0]!.title.uk);
+  });
+
+  it('turns the page with Space, but leaves a button its own press', () => {
+    draw();
+    const list = screen.getByRole('region', { name: 'Новини' });
+    fireEvent.keyDown(list, { key: ' ' });
+    fireEvent.keyDown(document.activeElement!, { key: ' ' });
+    expect(current()).toBe(NEWS[2]!.title.uk);
+    fireEvent.keyDown(document.activeElement!, { key: ' ', shiftKey: true });
+    expect(current()).toBe(NEWS[1]!.title.uk);
+    fireEvent.keyDown(screen.getByRole('button', { name: `Спробувати: ${NEWS[1]!.title.uk}` }), {
+      key: ' '
+    });
+    expect(current()).toBe(NEWS[1]!.title.uk);
+  });
+
+  it('puts the focus on the news a dot led to', async () => {
+    const onTry = vi.fn();
+    draw({ onTry });
+    const title = NEWS[3]!.title.uk;
+    await userEvent.click(screen.getByRole('button', { name: title }));
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: title }));
+    await userEvent.keyboard('{Tab}{Enter}');
+    expect(onTry).toHaveBeenCalledWith(NEWS[3]);
   });
 
   it('keeps its goal when a press cuts the glide under way short', () => {
