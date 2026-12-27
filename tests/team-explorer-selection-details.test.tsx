@@ -213,6 +213,23 @@ describe('the details pane (FR-021)', () => {
     expect(pane()?.textContent).toContain('Folder1');
     expect(pane()?.textContent).toContain('2 KB');
   });
+
+  it('lists the chosen, and a cross there unticks the file in the list too', async () => {
+    renderExplorer([row(1), row(2), row(3)]);
+    await screen.findByText('file-3.png');
+    fireEvent.click(document.querySelector('.team-explorer-row')!);
+    await waitFor(() => expect(checkedNames()).toHaveLength(1));
+    key({ key: 'a', metaKey: true });
+    const list = await screen.findByRole('list', { name: 'Selected files' });
+    expect(list.querySelectorAll('li')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file-2.png from selection' }));
+    await waitFor(() => expect(checkedNames()).toHaveLength(2));
+    expect(checkedNames().join()).not.toContain('file-2.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file-1.png from selection' }));
+    // One left: its own card in the place of the list.
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Selected files' })).toBeNull());
+    expect(pane()?.textContent).toContain('file-3.png');
+  });
 });
 
 describe('the keys act on the highlighted file (FR-022)', () => {
