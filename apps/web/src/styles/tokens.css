@@ -1057,7 +1057,9 @@
   --video-text-viewer-width: 760px;
   --video-text-viewer-height: 720px;
   --catalog-schedule-panel-scale: 0.825;
-  --catalog-schedule-panel-height: 338.8px;
+  /* Six cadences, then the days and the time with nothing to scroll to; without those two, less. */
+  --catalog-schedule-panel-height: 388px;
+  --catalog-schedule-panel-height-plain: 360px;
   --catalog-manager-height: 680px;
   /* The columns at what they hold (070, phase 8б; 091): the schedule's «Кожні 30 хв ▾», the
      state's longest word with its figure, and the row's three buttons. The toggles' column is

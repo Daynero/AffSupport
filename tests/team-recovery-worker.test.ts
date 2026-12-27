@@ -1665,6 +1665,61 @@ describe('background recovery worker', () => {
       await f.worker.idle();
     }
   );
+  it('a heartbeat answered after the run is over is the last one', async () => {
+    // Production, 2026-12-27: the settle closed the job's key while a heartbeat was on its way.
+    // Its AUTH_REQUIRED armed a retry nothing could clear any more, and the computer asked with
+    // the dead key every ten seconds until Soty was restarted or the person signed out.
+    const f = await fixture();
+    let finish!: () => void;
+    f.process.process.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          finish = () =>
+            resolve({ operationId: OP, state: 'succeeded', materialId: JOB, reused: false });
+        })
+    );
+    let refuse!: () => void;
+    let claims = 0;
+    let heartbeats = 0;
+    let settles = 0;
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.action === 'heartbeat') {
+        heartbeats++;
+        const refused = () =>
+          new Response(JSON.stringify({ ok: false, error: { code: 'AUTH_REQUIRED' } }), {
+            status: 401
+          });
+        if (heartbeats > 1) return refused();
+        return new Promise<Response>(resolve => {
+          refuse = () => resolve(refused());
+        });
+      }
+      if (body.action === 'settle') settles++;
+      const value =
+        body.action === 'claim'
+          ? claims++ === 0
+            ? brokerClaim()
+            : { job: null, operationCredential: null }
+          : { pending: false };
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await happens(() => expect(f.process.process).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.heartbeatMs);
+    await happens(() => expect(heartbeats).toBe(1));
+    finish();
+    await happens(() => expect(settles).toBe(1));
+    refuse();
+    await f.worker.idle();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await f.worker.idle();
+    expect(heartbeats).toBe(1);
+    expect(f.process.cancel).not.toHaveBeenCalled();
+    // The space itself goes on asking for work.
+    expect(claims).toBeGreaterThan(1);
+  });
   it('does not replay an uncertain operation after restart', async () => {
     const f = await fixture('running');
     const grant = {

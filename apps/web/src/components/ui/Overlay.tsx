@@ -599,6 +599,11 @@ export interface PopoverProps {
    * the surface is portalled out of a card that would otherwise clip it.
    */
   placement?: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end';
+  /**
+   * The surface stays between the sides of the dialog its anchor stands in: it slides along the
+   * trigger, and narrows where the dialog itself is narrower. Without it only the window holds it.
+   */
+  insideDialog?: boolean;
   /** True for something opened many times an hour: no animation at all. */
   frequent?: boolean;
   /**
@@ -631,6 +636,7 @@ export function Popover({
   onClose,
   anchor,
   placement = 'bottom-start',
+  insideDialog = false,
   frequent = false,
   within,
   matchWidth = false,
@@ -652,7 +658,8 @@ export function Popover({
     side: placement.startsWith('top') ? 'top' : 'bottom',
     matchWidth,
     minWidth,
-    maxHeight
+    maxHeight,
+    insideDialog
   });
   const focusedOnOpen = useRef(false);
   useEffect(() => {

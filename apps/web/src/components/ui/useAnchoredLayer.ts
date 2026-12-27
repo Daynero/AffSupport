@@ -1,5 +1,8 @@
 import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
 
+/** Room an arrow keeps from the ends of its layer. */
+const CORNER = 24;
+
 /**
  * Fixed-position placement for a layer rendered outside its anchor's DOM.
  *
@@ -32,6 +35,8 @@ export function useAnchoredLayer(
      */
     minWidth?: number;
     maxHeight?: number;
+    /** Keeps the layer between the sides of the dialog its anchor stands in, not only the window's. */
+    insideDialog?: boolean;
   } = {}
 ): CSSProperties | null {
   const [style, setStyle] = useState<CSSProperties | null>(null);
@@ -41,7 +46,8 @@ export function useAnchoredLayer(
     gap = 4,
     matchWidth = false,
     minWidth = 0,
-    maxHeight = Infinity
+    maxHeight = Infinity,
+    insideDialog = false
   } = options;
   useLayoutEffect(() => {
     if (!open) {
@@ -59,8 +65,12 @@ export function useAnchoredLayer(
       const viewportTop = viewport?.offsetTop ?? 0;
       const viewportWidth = viewport?.width ?? window.innerWidth;
       const viewportHeight = viewport?.height ?? window.innerHeight;
-      const leftEdge = viewportLeft + margin;
-      const rightEdge = viewportLeft + viewportWidth - margin;
+      const dialog = insideDialog
+        ? anchorElement.closest('.ui-modal')?.getBoundingClientRect()
+        : undefined;
+      const leftEdge = Math.max(viewportLeft, dialog?.left ?? viewportLeft) + margin;
+      const viewportRight = viewportLeft + viewportWidth;
+      const rightEdge = Math.min(viewportRight, dialog?.right ?? viewportRight) - margin;
       // Never reserve more header space than a very short viewport can hold.
       const topEdge = Math.min(
         Math.max(viewportTop, topBarHeight()) + margin,
@@ -101,7 +111,12 @@ export function useAnchoredLayer(
       const top = Math.max(topEdge, Math.min(preferredTop, bottomEdge - shown));
       const preferred = align === 'end' ? rect.right - width : rect.left;
       const left = Math.max(leftEdge, Math.min(preferred, rightEdge - width));
+      const middle = (rect.left + rect.right) / 2 - left;
       setStyle({
+        // For a layer that draws an arrow on its top edge: where along it the anchor's middle is,
+        // clear of the rounded corners, and whether the layer hangs under the anchor at all.
+        ['--anchored-x' as string]: `${Math.max(CORNER, Math.min(middle, width - CORNER))}px`,
+        ['--anchored-arrow' as string]: upward || useViewport || slides ? '0' : '1',
         position: 'fixed',
         top,
         left,
@@ -143,7 +158,7 @@ export function useAnchoredLayer(
       observer?.disconnect();
       contentObserver.disconnect();
     };
-  }, [open, anchor, layer, align, side, gap, matchWidth, minWidth, maxHeight]);
+  }, [open, anchor, layer, align, side, gap, matchWidth, minWidth, maxHeight, insideDialog]);
   return style;
 }
 

@@ -209,6 +209,41 @@ describe('Launch UI primitives', () => {
     save(() => elsewhere().focus());
     expect(document.activeElement).toBe(elsewhere());
   });
+  it('has its focus back when the browser drops it while the control is being turned off', () => {
+    const field = (disabled: boolean) => (
+      <CopyResultField label="Campaign" baseline="a" value="a" editable disabled={disabled} />
+    );
+    const view = render(field(false));
+    // Chromium blurs a control inside the write of its `disabled`, before any effect of the commit.
+    const write = Element.prototype.setAttribute;
+    const chromium = vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (
+      this: Element,
+      name: string,
+      value: string
+    ) {
+      write.call(this, name, value);
+      if (name === 'disabled' && this === document.activeElement) (this as HTMLElement).blur();
+    });
+    try {
+      for (const name of ['Copy Campaign', 'Edit Campaign']) {
+        const control = screen.getByRole('button', { name });
+        control.focus();
+        // Another window came in front: a blur, and the control is still the active one.
+        fireEvent.blur(control);
+        view.rerender(field(true));
+        expect(document.activeElement).toBe(document.body);
+        view.rerender(field(false));
+        expect(document.activeElement).toBe(control);
+      }
+      // Left by the person before the save: the page keeps the focus.
+      (document.activeElement as HTMLElement).blur();
+      view.rerender(field(true));
+      view.rerender(field(false));
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      chromium.mockRestore();
+    }
+  });
   it('copies the current manual value and keeps the override badge after copy', async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {

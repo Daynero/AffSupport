@@ -2462,6 +2462,12 @@ export class TeamRecoveryWorker {
       await this.#checkpoint(r, requestId, active.request.operationId, 'running');
       if (!(await this.#checkIdentity(r))) return;
       let heartbeatBusy = false;
+      // The run is over on this computer. A heartbeat still on its way is then answered with
+      // AUTH_REQUIRED, for the settle has closed the job's key; its retry used to be armed after
+      // the timers were cleared, and asked with that dead key every ten seconds until Soty was
+      // restarted or the person signed out (production 2026-12-27: three computers, up to 350
+      // refusals an hour each).
+      let runOver = false;
       let heartbeatRetry: ReturnType<typeof setTimeout> | null = null;
       // The lease lasts two minutes: stop after 90 s without a successful
       // heartbeat, but never on one heartbeat lost in transport under load.
@@ -2470,7 +2476,7 @@ export class TeamRecoveryWorker {
         now: this.#now
       });
       const beat = () => {
-        if (heartbeatBusy) return;
+        if (heartbeatBusy || runOver) return;
         if (heartbeatRetry) clearTimeout(heartbeatRetry);
         heartbeatRetry = null;
         if (!this.#isCurrent(r)) {
@@ -2487,10 +2493,12 @@ export class TeamRecoveryWorker {
           leaseToken: active.leaseToken
         })
           .then(value => {
+            if (runOver) return;
             if (value.cancel === true) this.options.process.cancel(active.request.operationId);
             else watchdog.alive(startedAt);
           })
           .catch((error: unknown) => {
+            if (runOver) return;
             if (isDefinitiveHeartbeatRefusal(error))
               this.options.process.cancel(active.request.operationId);
             else {
@@ -2507,6 +2515,7 @@ export class TeamRecoveryWorker {
       try {
         await this.options.process.process(active.request);
       } catch (error) {
+        runOver = true;
         const code = error instanceof Error ? error.message : '';
         if (RECOVERY_PREUPLOAD_FAILURE_CODES.some(known => known === code)) {
           // process() has awaited delegate/transfer cleanup. Persist the classified
@@ -2537,6 +2546,7 @@ export class TeamRecoveryWorker {
           await this.#secrets.write(r.account, secrets);
         }
       } finally {
+        runOver = true;
         clearInterval(heartbeat);
         if (heartbeatRetry) clearTimeout(heartbeatRetry);
         watchdog.close();

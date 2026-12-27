@@ -79,20 +79,18 @@ export function CopyResultField({
     wasEditing.current = editing;
   }, [editing]);
   /* A save turns the controls off for a moment, and the browser drops the focus of a control
-     turned off to the page: the one that had it has it back, unless the person went elsewhere. */
-  const root = useRef<HTMLDivElement>(null);
-  const interrupted = useRef<HTMLElement | null>(null);
+     turned off to the page: the one that had it has it back, unless the person went elsewhere.
+     Chromium drops it while the attribute is being written, before any effect can look, so the
+     control is remembered when it takes the focus and forgotten only when it gives it up itself. */
+  const focused = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
+    if (disabled) return;
+    const back = focused.current;
     const active = document.activeElement;
-    if (disabled) {
-      interrupted.current =
-        active instanceof HTMLElement && root.current?.contains(active) ? active : null;
-      return;
-    }
-    const back = interrupted.current;
-    interrupted.current = null;
-    if (back?.isConnected && (!active || active === document.body))
+    if (!back || back === active) return;
+    if (back.isConnected && (!active || active === document.body))
       back.focus({ preventScroll: true });
+    else focused.current = null;
   }, [disabled]);
   useEffect(() => {
     mounted.current = true;
@@ -154,7 +152,14 @@ export function CopyResultField({
   );
   return (
     <div
-      ref={root}
+      onFocus={event => {
+        focused.current = event.target;
+      }}
+      onBlur={event => {
+        // Another window in front blurs it too, and the document still holds it as its own.
+        if (!event.target.matches(':disabled') && document.activeElement !== event.target)
+          focused.current = null;
+      }}
       className={`${alreadyCopied ? 'launch-result-already-copied ' : ''}launch-result-row${campaignOrdinal ? ' launch-result-campaign-row' : ''} ${copied ? 'launch-result-copied' : changed ? 'launch-result-changed' : ''}`}
     >
       <div className="flex items-center justify-between gap-2">
