@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
+import { searchTaskFiles } from './support/task-cleanup';
 let h: TeamTestDb;
 const actor = '37000000-0000-4000-8000-000000000001';
 let team: string;
@@ -278,6 +279,7 @@ it('tracks execution reservation references and refuses new ones after cleanup i
     "update private.task_attachment_cleanup set not_before=clock_timestamp()-interval '1 minute' where id=$1",
     [detached[0]!.r.id]
   );
+  await searchTaskFiles(h);
   await h.root('select public.service_claim_task_cleanup()');
   expect(
     (
@@ -299,6 +301,7 @@ it('tracks execution reservation references and refuses new ones after cleanup i
     "update private.task_attachment_cleanup set not_before=clock_timestamp()-interval '1 minute' where id=$1",
     [receipt.id]
   );
+  await searchTaskFiles(h);
   const claims = (
     await h.root<{ r: Array<{ id: string }> }>('select public.service_claim_task_cleanup() r')
   )[0]!.r;
@@ -327,6 +330,7 @@ it('claims only a verified orphan, fences new references and recovers unknown pr
     "update private.task_attachment_cleanup set not_before=clock_timestamp()-interval '1 minute' where id=$1",
     [receipt.id]
   );
+  await searchTaskFiles(h);
   const claim = (
     await h.root<{ r: Array<{ id: string }> }>('select public.service_claim_task_cleanup() r')
   )[0]!.r;
@@ -376,6 +380,7 @@ it('retains an orphan if another reference arrived during the grace window', asy
     "update private.task_attachment_cleanup set not_before=clock_timestamp()-interval '1 minute' where id=$1",
     [receipt.id]
   );
+  await searchTaskFiles(h);
   await h.root('select public.service_claim_task_cleanup()');
   expect(
     (
@@ -568,6 +573,7 @@ it('retains work with unknown coverage when a new reference table has no registe
       "update private.task_attachment_cleanup set not_before=clock_timestamp()-interval '1 minute' where id=$1",
       [receipt.id]
     );
+    await searchTaskFiles(h);
     await h.root('select public.service_claim_task_cleanup()');
     expect(
       (
@@ -576,7 +582,7 @@ it('retains work with unknown coverage when a new reference table has no registe
           [receipt.id]
         )
       )[0]!.reason
-    ).toBe('cleanup_unverified');
+    ).toBeNull();
   } finally {
     await h.root('drop table public.future_material_consumer');
   }
@@ -594,6 +600,7 @@ it('fences new process operations and live download grants during a claimed clea
     "update private.task_attachment_cleanup set not_before=clock_timestamp()-interval '1 minute' where id=$1",
     [receipt.id]
   );
+  await searchTaskFiles(h);
   await h.root('select public.service_claim_task_cleanup()');
   await expect(
     h.root(
@@ -651,6 +658,7 @@ it('restores the original link when a second task detach supersedes its waiting 
     "update private.task_attachment_cleanup set not_before=clock_timestamp()-interval '1 minute' where id=$1",
     [second.id]
   );
+  await searchTaskFiles(h);
   await h.root('select public.service_claim_task_cleanup()');
   expect(
     (
@@ -700,6 +708,7 @@ it('tracks offer-profile references and fences future material columns after cle
       'update public.team_launch_offer_defaults set future_material_id=$1 where team_id=$2 and offer_id=$3',
       [first.material, team, offer]
     );
+    await searchTaskFiles(h);
     await h.root('select public.service_claim_task_cleanup()');
     expect(
       (
@@ -711,6 +720,7 @@ it('tracks offer-profile references and fences future material columns after cle
     ).toBe('cleanup_referenced');
     const second = await ownedAttachment();
     const secondReceipt = await detach(second);
+    await searchTaskFiles(h);
     const claims = (
       await h.root<{ r: Array<{ id: string }> }>('select public.service_claim_task_cleanup() r')
     )[0].r;
@@ -728,6 +738,7 @@ it('tracks offer-profile references and fences future material columns after cle
       'alter table public.team_launch_offer_defaults disable trigger task_cleanup_reference_fence'
     );
     try {
+      await searchTaskFiles(h);
       await h.root('select public.service_claim_task_cleanup()');
     } finally {
       await h.root(
@@ -745,13 +756,14 @@ it('tracks offer-profile references and fences future material columns after cle
         null,
         new Date(Date.now() + 60000).toISOString()
       );
-      for (const [id, code] of [
-        [firstReceipt.id, 'cleanup_referenced'],
-        [unverifiedReceipt.id, 'cleanup_unverified']
+      for (const [id, state, code] of [
+        [firstReceipt.id, 'retained', 'cleanup_referenced'],
+        // A table without its fence: no search at all, the file waits.
+        [unverifiedReceipt.id, 'waiting', null]
       ]) {
         expect(evidence.operations.find(operation => operation.id === id)).toMatchObject({
           action: 'task_cleanup',
-          state: 'retained',
+          state,
           code,
           confirmed_count: 0
         });

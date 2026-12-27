@@ -3,8 +3,8 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
- * 20270312110000: what still names a task's file is found without reading the whole database.
- * The body it replaced runs beside it here: a wrong «nothing names it» trashes a file in use.
+ * 20270408100000: what one portion of the search finds in a table. The body of before the first
+ * rewrite runs beside it here: a wrong «nothing names it» trashes a file in use.
  */
 const OWNER = 'c9600000-0000-4000-8000-000000000001';
 const DRIVE = '1refDriveFile_0123456789-abcdefXYZ';
@@ -27,6 +27,19 @@ const formerBody = () => {
  * Puts one row naming the file into a table, asks both bodies, and takes everything back. Only the
  * keys to team_materials stay: the inventory of tables counts them. `p_column` null picks one.
  */
+const FIND = `
+create function private.portions_find(p_material uuid, p_drive text) returns boolean language plpgsql as $find$
+declare t record; v_own text; v_born timestamptz;
+begin
+  if not private.task_cleanup_coverage_verified() then return true; end if;
+  select upload_operation_id::text into v_own from private.task_owned_uploads where material_id = p_material;
+  select created_at - interval '7 days' into v_born from public.team_materials where id = p_material;
+  for t in select * from private.task_cleanup_reference_tables() loop
+    if cardinality(private.task_cleanup_named_in(t.schema_name, t.table_name, 0, 1000000,
+      array[p_material], array[p_material::text], array[p_drive], array[v_own], array[v_born])) > 0 then return true; end if;
+  end loop;
+  return private.task_cleanup_named_now(p_material);
+end $find$;`;
 const PROBE = `
 create function private.probe_reference(p_schema text, p_table text, p_column text, p_material uuid, p_drive text, p_nth integer)
 returns table(column_name text, former boolean, current boolean, failure text) language plpgsql as $probe$
@@ -64,7 +77,7 @@ begin
     if p_table = 'space_uploads' then execute format('alter table %s drop constraint if exists space_uploads_result_material_id_fkey', v_rel); end if;
     execute format('insert into %s (%I%s) values (%s%s)', v_rel, c.name, v_extra, v_value, v_extra_value);
     former := private.former_has_reference(p_material, p_drive);
-    current := private.task_cleanup_has_reference(p_material, p_drive);
+    current := private.portions_find(p_material, p_drive);
     raise exception 'taken back' using errcode = 'ZZ001';
   exception when sqlstate 'ZZ001' then failure := null;
     when others then failure := sqlerrm;
@@ -110,6 +123,7 @@ beforeAll(async () => {
   );
   await db.root('set session_replication_role = origin');
   await db.root(formerBody());
+  await db.root(FIND);
   await db.root(PROBE);
 }, 240_000);
 afterAll(async () => {
@@ -119,7 +133,7 @@ afterAll(async () => {
 const has = async (id: string, drive: string | null = null) =>
   (
     await db.root<{ former: boolean; current: boolean }>(
-      'select private.former_has_reference($1,$2) former, private.task_cleanup_has_reference($1,$2) current',
+      'select private.former_has_reference($1,$2) former, private.portions_find($1,$2) current',
       [id, drive]
     )
   )[0];
@@ -129,15 +143,11 @@ it('a file nothing names has no reference, by its id and by its Drive id', async
   expect(await has(material, DRIVE)).toEqual({ former: false, current: false });
 });
 
-// Ids of jobs, pictures and publications, and codes the server writes: no material ever stands there.
-const POOL = ['catalog_image_journal', 'catalog_image_uses'];
-const pool = POOL.map(name => `'${name}'`).join(',');
-
 it('finds the file named in any table of the inventory, as the former body did', async () => {
   // A call for each table: all of them in one held the thread for 52-55 s on a hosted runner.
   const tables = await db.root<{ schema_name: string; table_name: string }>(
     `select schema_name, table_name from private.task_cleanup_reference_tables()
-      where table_name not in ('team_operations','team_transfer_grants',${pool})`
+      where table_name not in ('team_operations','team_transfer_grants')`
   );
   const found: Probe[] = [];
   for (const table of tables)
@@ -150,7 +160,8 @@ it('finds the file named in any table of the inventory, as the former body did',
     );
   expect(found.length).toBeGreaterThan(200);
   expect(found.filter(row => row.failure)).toEqual([]);
-  expect(found.filter(row => !row.former || !row.current)).toEqual([]);
+  expect(found.filter(row => !row.current)).toEqual([]);
+  expect(found.filter(row => !row.former).map(row => row.place.split('.')[0])).toEqual([]);
 }, 240_000);
 
 it.each([
@@ -245,20 +256,6 @@ it('the server role may ask for the ids inside a value, a person may not', async
   expect(row).toEqual({ server: true, person: false });
 });
 
-it('looks the picture pool up by its key, and reads its journal once a column is added', async () => {
-  expect(await probe("t.table_name = 'catalog_image_uses'", 'catalog_attempt_id', null)).toEqual([
-    { place: 'catalog_image_uses.catalog_attempt_id', former: true, current: true, failure: null }
-  ]);
-  await db.root('alter table private.catalog_image_journal add column note text');
-  try {
-    expect(await probe("t.table_name = 'catalog_image_journal'", 'note', null)).toEqual([
-      { place: 'catalog_image_journal.note', former: true, current: true, failure: null }
-    ]);
-  } finally {
-    await db.root('alter table private.catalog_image_journal drop column note');
-  }
-});
-
 it('a table without its fence keeps every file', async () => {
   await db.root('alter table public.team_tasks disable trigger task_cleanup_reference_fence');
   try {
@@ -277,53 +274,4 @@ it('the ids inside a value are the ones its text holds, wherever they stand', as
   );
   expect(row!.ids).toEqual([a, b]);
   expect(row!.none).toEqual([]);
-});
-
-const LOOK = 'supabase/migrations/20270312110000_a_quick_look_for_references.sql';
-const WITHOUT = 'supabase/migrations/20270407100000_references_without_id_indexes.sql';
-const bodyIn = (file: string) => {
-  const sql = readFileSync(file, 'utf8');
-  const start = sql.indexOf('create or replace function private.task_cleanup_has_reference(');
-  expect(start).toBeGreaterThan(0);
-  return sql.slice(start, sql.indexOf('end $$;', start) + 'end $$;'.length);
-};
-const idIndexes = async () =>
-  (
-    await db.root<{ name: string }>(
-      "select indexname::text as name from pg_indexes where indexname like '%\\_uuids\\_idx' order by 1"
-    )
-  ).map(row => row.name);
-const liveBody = async () =>
-  (
-    await db.root<{ body: string }>(
-      "select pg_get_functiondef('private.task_cleanup_has_reference(uuid,text)'::regprocedure) body"
-    )
-  )[0]!.body;
-
-it('both migrations leave one body, and no index of the ids', async () => {
-  expect(bodyIn(WITHOUT)).toBe(bodyIn(LOOK));
-  expect(await idIndexes()).toEqual([]);
-});
-
-it('a database that built the indexes comes to the same state', async () => {
-  const clean = await liveBody();
-  for (const [table, column] of [
-    ['private.catalog_generation_intent_parts', 'value'],
-    ['private.catalog_generation_intents', 'checkpoint'],
-    ['private.catalog_image_selections', 'images'],
-    ['public.team_product_catalogs', 'settings_snapshot']
-  ])
-    await db.root(
-      `create index ${table!.split('.')[1]}_uuids_idx on ${table} using gin (private.uuids_in(${column}))`
-    );
-  expect(await idIndexes()).toHaveLength(4);
-  await db.root(
-    formerBody().replace('private.former_has_reference(', 'private.task_cleanup_has_reference(')
-  );
-  expect(await liveBody()).not.toBe(clean);
-  const statements = readFileSync(WITHOUT, 'utf8');
-  for (const drop of statements.match(/^drop index if exists .*;$/gm)!) await db.root(drop);
-  await db.root(bodyIn(WITHOUT));
-  expect(await idIndexes()).toEqual([]);
-  expect(await liveBody()).toBe(clean);
 });

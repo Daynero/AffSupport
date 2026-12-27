@@ -75,7 +75,7 @@ describe.skipIf(!container || !connection)(
       // The isolated migration runner uses supabase_admin; the guarded acceptance
       // entry uses the local postgres role. Model that ownership only in this clone.
       await admin.query(
-        `alter role postgres password '${url.password}'; grant usage,create on schema private to postgres; alter function private.tariff_now() owner to postgres;`
+        `alter role postgres password '${url.password}'; grant usage,create on schema private to postgres; alter function private.tariff_now() owner to postgres; alter function private.guard_task_cleanup_reference() owner to postgres;`
       );
       url.username = 'postgres';
       rootUrl = url.toString();

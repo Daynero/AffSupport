@@ -351,18 +351,20 @@ describe('quiet closing', () => {
 describe('waking with no finding at all', () => {
   beforeAll(async () => {
     await db.db.exec(`
-      create table private.vady_test_posts(url text);
+      -- Not among the product's tables: whoever counts those (task_cleanup_coverage_verified) would meet it.
+      create schema vady_test;
+      create table vady_test.posts(url text);
       drop function if exists net.http_post(text, jsonb, jsonb, jsonb, integer);
       create or replace function net.http_post(url text, body jsonb default null, params jsonb default '{}',
         headers jsonb default '{}', timeout_milliseconds integer default 1000)
-      returns bigint language sql as $$ insert into private.vady_test_posts(url) values ($1) returning 7::bigint $$;
+      returns bigint language sql as $$ insert into vady_test.posts(url) values ($1) returning 7::bigint $$;
       select vault.create_secret('https://x.test/functions/v1/catalog-sync', 'wishly_catalog_sync_url', '');
       select vault.create_secret(repeat('s', 40), 'wishly_catalog_sync_secret', '');`);
   });
-  const posts = () => call<number>('(select count(*)::int from private.vady_test_posts)');
+  const posts = () => call<number>('(select count(*)::int from vady_test.posts)');
 
   it('the pass wakes the function for a summary until it is sent', async () => {
-    await db.root('delete from private.vady_test_posts');
+    await db.root('delete from vady_test.posts');
     await call('private.vady_invoke_tick()');
     expect(await posts()).toBe(0);
     await connect();

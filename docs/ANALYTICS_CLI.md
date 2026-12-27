@@ -691,6 +691,13 @@ each deleted space can come back, whether its rows are being erased, how many we
 refused with which code. `due` or `erasing` a day after `purge_after`, or a `last_error`, means the
 erasing is stuck. The files follow it in `npm run analytics -- space-storage [team-id]`.
 
+### Files that tasks let go of
+
+`npm run analytics -- task-cleanup` reads `public.analytics_task_cleanup_search`: how many files wait
+to be searched for, how many may go, and where the last pass stands. `uncovered_tables` names tables
+without the fence `task_cleanup_reference_fence`: until they get it, or their reason in
+`private.task_cleanup_exempt_tables()`, no file goes.
+
 ### Support bot
 
 `npm run analytics -- support-bot` reads `public.analytics_support_*`: whether the Telegram bot is on,

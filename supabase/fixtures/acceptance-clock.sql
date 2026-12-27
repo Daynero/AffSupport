@@ -7,6 +7,9 @@ create table private.acceptance_tariff_clock (
   expires_at timestamptz not null,
   installed_at timestamptz not null default clock_timestamp()
 );
+-- As every table of the product: without it no file of a task is searched for (20270408100000).
+create trigger task_cleanup_reference_fence before insert or update on private.acceptance_tariff_clock
+  for each row execute function private.guard_task_cleanup_reference();
 alter table private.acceptance_tariff_clock enable row level security;
 alter table private.acceptance_tariff_clock force row level security;
 revoke all on private.acceptance_tariff_clock from public, anon, authenticated, service_role;
