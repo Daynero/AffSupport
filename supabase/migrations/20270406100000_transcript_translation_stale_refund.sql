@@ -15,11 +15,13 @@
 -- It is done here and not by a trigger on the deletion, which would take the credit lock inside the
 -- transaction that deletes a video, and could refuse the deletion.
 --
+-- A run takes few at a time: the credit lock of each person it refunds is held until it ends.
+--
 -- Holds of other features are told apart by the key: this one is made of the translation's own id.
 --
 -- Additive: one function, one cron job. Reverse step in ROLLBACK.md.
 
-create function private.refund_stale_transcript_translations(p_limit integer default 100)
+create function private.refund_stale_transcript_translations(p_limit integer default 20)
 returns integer
 language plpgsql
 volatile

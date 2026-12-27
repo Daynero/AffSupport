@@ -161,6 +161,17 @@ it('gives back what was paid for a video deleted while it was translated, once',
   expect(await sweep()).toBe(0);
 });
 
+it('gives back what was paid in a space that was deleted meanwhile', async () => {
+  const other = await space('Refund, deleted');
+  await begin({ video: await video(other), team: other });
+  await db.root('delete from public.teams where id = $1', [other]);
+  expect(await db.root('select 1 from private.transcript_translations')).toEqual([]);
+  await pass(6);
+  expect(await sweep()).toBe(1);
+  expect(await spent()).toBe(0);
+  expect(await openHolds()).toBe(0);
+});
+
 it('does not pay back a translation that arrived before its video was deleted', async () => {
   const gone = await video();
   await finish(await begin({ video: gone }));

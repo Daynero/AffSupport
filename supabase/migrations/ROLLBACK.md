@@ -4,8 +4,9 @@
 
 Adds `private.refund_stale_transcript_translations(integer)` and the cron job
 `soty-transcript-translations-stale-refund` (every five minutes). No existing object is changed. The
-first run also gives back what earlier translations took whose run died or whose video was deleted
-meanwhile.
+first runs also refund earlier translations whose run died or whose video was deleted meanwhile. A
+refund goes to the day of the debit: the day's own чарунки of a day that is over stay in that day,
+and only the bonus part can be spent again.
 
 ```sql
 select cron.unschedule('soty-transcript-translations-stale-refund');
