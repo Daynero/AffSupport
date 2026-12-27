@@ -97,10 +97,8 @@ describe('what else is not the same for people', () => {
       ].map(match => match[1]!)
     );
     expect(closed.sort()).toEqual([
-      'ASSISTANT_UI_ENABLED', // the owner, 23.12.2026: until its video is recorded
       'DRIVE_SYNC_ENABLED', // spaces on Google Drive are frozen since 12.12.2026
       'END_VIDEO_SINCE', // the version of the app that has it, set with the release
-      'KNOWLEDGE_UI_ENABLED', // the owner, 23.12.2026: until the videos are recorded
       'PILOT_OPEN', // «Заливи» on the home page, while the pilot is by invitation
       'RELEASE' // the version «What's new» speaks of, set with the release
     ]);

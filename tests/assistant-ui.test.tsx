@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssistantMessage } from '@video-compressor/shared';
@@ -669,6 +669,14 @@ describe('the space assistant', () => {
     api.open.mockResolvedValue({ enabled: false, canSaveDefaults: false, messages: [], credits });
     const { container } = render(<AssistantWidget teamId="team" canEdit />);
     await waitFor(() => expect(api.open).toHaveBeenCalled());
+    expect(container.querySelector('.assistant-dock')).toBeNull();
+  });
+
+  it.each([false, null])('stays hidden from a person without a bought space (%s)', async paid => {
+    primeCellsVisible(paid, 'u');
+    const { container } = render(<AssistantWidget teamId="team" canEdit openOnMount />);
+    await waitFor(() => expect(api.open).toHaveBeenCalled());
+    await act(async () => {});
     expect(container.querySelector('.assistant-dock')).toBeNull();
   });
 });

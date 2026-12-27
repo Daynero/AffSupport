@@ -287,7 +287,9 @@ export function AssistantWidget({ teamId, canEdit, openOnMount = false }: Assist
     return null;
   }, [messages]);
 
-  if (!canEdit || enabled !== true) return null;
+  // The server's list of spaces does not ask whether the space is bought: without a tariff there is
+  // no AI at all (owner, 2026-12-23), and an answer not yet known reads as no.
+  if (!canEdit || enabled !== true || !cells) return null;
 
   const trimmed = text.trim();
   const free = quickAssistantIntent(trimmed) !== null;
