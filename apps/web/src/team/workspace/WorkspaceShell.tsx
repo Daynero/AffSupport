@@ -1966,20 +1966,11 @@ export function WorkspaceShell({
                       })
                     }
                     onTabChange={tab =>
-                      moveTo(
-                        explorerRoute({ settings: true, settingsTab: tab, updater: query.updater }),
-                        'none'
-                      )
+                      moveTo(hereRoute({ settings: true, settingsTab: tab }), 'none')
                     }
-                    onClose={() =>
-                      moveTo(
-                        explorerRoute({
-                          settings: false,
-                          settingsTab: null,
-                          updater: query.updater
-                        })
-                      )
-                    }
+                    /* The address under them stays whole: rebuilt without `quick`, it closed
+                       the quick launch these settings had been opened from. */
+                    onClose={() => moveTo(hereRoute({ settings: false, settingsTab: null }))}
                   />
                 )}
 
