@@ -45,9 +45,8 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
   // with the `inserts` contract and the `inserts-plan` function with its migration, neither of
   // which is in production yet. Locked, the tab is not shown; its address asks first.
   studio: { protected: true },
-  // The landing editor (097) needs an agent with `landing-editor-v1` and the `landing-text`
-  // function with its migrations, none of which is in production yet. So a build carries it
-  // only by saying so in its own environment, as the beta does.
+  // The landing editor (097) is a tab of a space. Every build carries it (`build-switches.ts`); an
+  // app without `landing-editor-v1` is asked to update on the page itself.
   landingEditor: { protected: false, inBuild: () => import.meta.env.VITE_LANDING_EDITOR === 'on' }
 };
 
@@ -56,9 +55,9 @@ const UNLOCK_EVENT = 'wishly-feature-unlock';
 
 /**
  * «Copy link» on a file of a space on Soty's storage gives a public address, `/s/…` of the files
- * host. The host in production does not answer it yet, so a build says it may be given
- * (VITE_PUBLIC_FILE_LINKS=on; the beta's does, `vite.config.ts`). Without it the action copies the
- * file's address inside Soty, for the members of the space, as it did in 1.8.5.
+ * host. The host in production does not answer it yet, so only the beta gives it
+ * (`build-switches.ts`). Without it the action copies the file's address inside Soty, for the
+ * members of the space, as it did in 1.8.5.
  */
 export const publicFileLinks = (): boolean => import.meta.env.VITE_PUBLIC_FILE_LINKS === 'on';
 
@@ -163,10 +162,9 @@ const BEHAVIOUR_DEFAULTS: Record<BehaviourFlag, () => boolean> = {
   // 070 US3: the explorer's search is the toolbar field, its results take the list's place.
   explorerInlineSearch: () =>
     import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta',
-  // 098: the header's update button and its reminders. Off everywhere until the owner's word;
-  // a build that is to show it says so in its own environment, as the beta does.
+  // 098: the header's update button and its reminders (`build-switches.ts`).
   updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on',
-  // «What's new»: off until the release's contents are settled; the beta's build says `on`.
+  // «What's new», once after an update and in the account menu (`build-switches.ts`).
   whatsNew: () => import.meta.env.VITE_WHATS_NEW === 'on'
 };
 

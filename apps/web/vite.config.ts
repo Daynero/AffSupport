@@ -8,6 +8,7 @@ import optimizeLocales from '@react-aria/optimize-locales-plugin';
 import { compactLocalesPlugin } from '../../scripts/lib/compact-locales.mjs';
 import { PRODUCTION_SITE_ORIGIN } from '../../packages/shared/src/release';
 import { supportEmail } from './src/lib/support';
+import { buildSwitchDefines } from './build-switches';
 
 function currentRevision() {
   if (process.env.VITE_WEB_REVISION) return process.env.VITE_WEB_REVISION;
@@ -177,7 +178,10 @@ function widgetPagePlugin(mode: string, revision: string): Plugin {
         envDir: '../..',
         publicDir: false,
         logLevel: 'warn',
-        define: { 'import.meta.env.VITE_WEB_REVISION': JSON.stringify(revision) },
+        define: {
+          'import.meta.env.VITE_WEB_REVISION': JSON.stringify(revision),
+          ...buildSwitchDefines(mode)
+        },
         plugins: [
           optimizeLocales.vite({ locales: ['en-US', 'en-GB', 'uk-UA'] }),
           compactLocalesPlugin(),
@@ -230,10 +234,7 @@ export default defineConfig(({ mode }) => ({
   envDir: '../..',
   define: {
     'import.meta.env.VITE_WEB_REVISION': JSON.stringify(currentRevision()),
-    // A literal, so a build without the side panel carries none of its code (`side-panel-flag.ts`).
-    'import.meta.env.VITE_SIDE_PANEL': JSON.stringify(mode === 'beta'),
-    // The beta's files host answers `/s/…`; any other build says so in its environment.
-    ...(mode === 'beta' && { 'import.meta.env.VITE_PUBLIC_FILE_LINKS': '"on"' })
+    ...buildSwitchDefines(mode)
   },
   server: {
     port: 5173,
