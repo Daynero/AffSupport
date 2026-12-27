@@ -1,9 +1,13 @@
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
-import { RESTITCH_CONTRACT_VERSION, TEAM_ERROR_CODES } from '@video-compressor/shared';
 import {
-  agentCanRunSpaceVariants,
+  RESTITCH_CONTRACT_VERSION,
+  RESTITCH_TAIL_VIDEO_CAPABILITY,
+  TEAM_ERROR_CODES
+} from '@video-compressor/shared';
+import {
   agentRestitchContractVersion,
-  getRestitchScreenRefusals
+  getRestitchScreenRefusals,
+  spaceVariantAgent
 } from '../../api/client';
 import { teamApi, type RestitchClaim } from '../../api/team';
 import { beginCatalogUiFlow, type CatalogUiFlow } from '../catalog-updater/analytics';
@@ -55,14 +59,19 @@ export async function claimRestitchForInstalledAgent(
 export async function claimSpaceRestitchForInstalledAgent(
   teamId: string
 ): Promise<RestitchClaim | null> {
-  const capability = await agentCanRunSpaceVariants();
+  const { restitch: capability, tailVideo } = await spaceVariantAgent();
   if (capability === 'unreachable') return null;
   if (capability !== 'yes') throw new Error('AGENT_UPDATE_REQUIRED');
   const version = await agentRestitchContractVersion();
   if (version < RESTITCH_CONTRACT_VERSION) throw new Error('AGENT_UPDATE_REQUIRED');
   const refusals = await getRestitchScreenRefusals(teamId, '*');
   try {
-    return await teamApi.claimSpaceRestitchJob(teamId, refusals, version);
+    return await teamApi.claimSpaceRestitchJob(
+      teamId,
+      refusals,
+      version,
+      tailVideo ? RESTITCH_TAIL_VIDEO_CAPABILITY : undefined
+    );
   } catch (caught) {
     if (caught instanceof Error && caught.message === 'RESTITCH_CLIENT_OUTDATED')
       throw new Error('AGENT_UPDATE_REQUIRED', { cause: caught });

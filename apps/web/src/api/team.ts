@@ -757,7 +757,14 @@ export interface RestitchClaim {
   toolId: 'restitch';
   videoMaterialId: string;
   videoDriveVersion: string | null;
-  options: { defaults: unknown; prepared: unknown; screens?: unknown; teamId?: unknown };
+  options: {
+    defaults: unknown;
+    prepared: unknown;
+    screens?: unknown;
+    teamId?: unknown;
+    /** 086: the clips a video end is cut from, only when the claim said the agent can cut one. */
+    tailVideos?: unknown;
+  };
   sourceGrant: TeamTransferGrant;
   finalizeGrant: TeamTransferGrant;
 }
@@ -781,22 +788,25 @@ function restitchClaimGuard(value: unknown): value is { job: RestitchClaim | nul
   );
 }
 
-/** A claimed job's picture tickets, at the address this browser reaches functions on. */
+/** A claimed job's picture and clip tickets, at the address this browser reaches functions on. */
 function withBrowserTransferUrls(job: RestitchClaim | null): RestitchClaim | null {
-  if (!job || !Array.isArray(job.options.screens)) return job;
+  if (!job) return job;
+  const reachable = (entry: unknown) => {
+    const row = asRecord(entry);
+    const transfer = asRecord(row?.transfer);
+    if (!row || !transfer || typeof transfer.transferUrl !== 'string') return entry;
+    return {
+      ...row,
+      transfer: { ...transfer, transferUrl: browserFunctionUrl(transfer.transferUrl) }
+    };
+  };
+  const { screens, tailVideos } = job.options;
   return {
     ...job,
     options: {
       ...job.options,
-      screens: job.options.screens.map((screen: unknown) => {
-        const row = asRecord(screen);
-        const transfer = asRecord(row?.transfer);
-        if (!row || !transfer || typeof transfer.transferUrl !== 'string') return screen;
-        return {
-          ...row,
-          transfer: { ...transfer, transferUrl: browserFunctionUrl(transfer.transferUrl) }
-        };
-      })
+      ...(Array.isArray(screens) ? { screens: screens.map(reachable) } : {}),
+      ...(Array.isArray(tailVideos) ? { tailVideos: tailVideos.map(reachable) } : {})
     }
   };
 }
@@ -3671,7 +3681,9 @@ export const teamApi = {
       checksum: string;
       settingsRevision?: string;
     }>,
-    installedContractVersion: number
+    installedContractVersion: number,
+    /** 086: RESTITCH_TAIL_VIDEO_CAPABILITY, only when this computer's agent can cut a video tail. */
+    tailVideo?: number
   ): Promise<RestitchClaim | null> {
     if (
       !Number.isSafeInteger(installedContractVersion) ||
@@ -3684,6 +3696,7 @@ export const teamApi = {
       {
         teamId,
         restitchContractVersion: installedContractVersion,
+        ...(tailVideo ? { tailVideo } : {}),
         ...(screenRefusals.length ? { screenRefusals } : {})
       },
       restitchClaimGuard,

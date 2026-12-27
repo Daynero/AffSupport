@@ -164,6 +164,7 @@ export async function runRestitchClaim(
       options: {
         defaults: claim.options.defaults,
         prepared: preparedFor(claim),
+        ...(claim.options.tailVideos ? { tailVideos: claim.options.tailVideos } : {}),
         ...(drawn ? { screens: drawn, teamId: claim.options.teamId ?? teamId } : {})
       },
       sourceGrant: claim.sourceGrant,

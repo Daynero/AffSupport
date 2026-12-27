@@ -431,6 +431,64 @@ describe('after the migration', () => {
       ).rejects.toThrow('RESTITCH_INVALID');
     }));
 
+  it('draws them for the end of the catalog, not for the space’s', () =>
+    rolledBack(async () => {
+      const picture = 'd4090000-0000-4000-8000-000000000150';
+      const object = 'd4090000-0000-4000-8000-000000000250';
+      await db.db.query(
+        `insert into public.space_objects(id,team_id,content_id,byte_size,content_type,r2_key,state,md5)
+         values ($1,$2::uuid,repeat('9',64),900,'image/png','t/'||$2::text||'/o/'||repeat('9',64),'committed',repeat('b',32))`,
+        [object, r2.team]
+      );
+      await db.db.query(
+        `insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category,mime_type,space_object_id,size_bytes)
+         select $1,$2,m.parent_folder_id,'end.png','file','image','image/png',$3,900
+           from public.team_materials m where m.id=$4`,
+        [picture, r2.team, object, r2.source]
+      );
+      await db.db.query(
+        `select private.replace_restitch_sources($1,null,'end',jsonb_build_array(jsonb_build_object('materialId',$2::text)))`,
+        [r2.team, picture]
+      );
+      const draw = async (fn: string, second: string, exclude: string[] = []) => {
+        await db.db.exec('savepoint draw');
+        try {
+          return (
+            await one<{ screens: Json[] }>(`select public.${fn}($1,$2,$3::uuid[]) v`, [
+              r2.team,
+              second,
+              exclude
+            ])
+          ).screens.map(screen => screen.materialId);
+        } catch (error) {
+          await db.db.exec('rollback to savepoint draw');
+          return (error as Error).message;
+        }
+      };
+      const forCatalog = (exclude?: string[]) =>
+        draw('service_draw_catalog_restitch_screens', r2.catalog, exclude);
+      const forSpace = (exclude?: string[]) =>
+        draw('service_draw_restitch_screens', r2.owner, exclude);
+
+      // A picture is drawn for either end: under a video it is what stands in when no clip is made.
+      // Only a picture end is refused without one.
+      await spaceSettings(
+        r2,
+        `end_kind='video', source_mode='drive', start_enabled=false, end_enabled=true`
+      );
+      await db.db.exec('savepoint no_choice');
+      await launch(r2);
+      expect(await forCatalog()).toEqual([picture]);
+      expect(await forCatalog([picture])).toBe('RESTITCH_POOL_EMPTY');
+      expect(await forSpace([picture])).toEqual([]);
+
+      await db.db.exec('rollback to savepoint no_choice');
+      await launch(r2, { restitchTail: 'video' });
+      await spaceSettings(r2, `end_kind='image'`);
+      expect(await forCatalog([picture])).toEqual([]);
+      expect(await forSpace([picture])).toBe('RESTITCH_POOL_EMPTY');
+    }));
+
   it('is taken back by the one function ROLLBACK.md names', () =>
     rolledBack(async () => {
       const section = readFileSync('supabase/migrations/ROLLBACK.md', 'utf8')
