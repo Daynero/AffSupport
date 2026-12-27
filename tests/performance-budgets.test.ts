@@ -693,6 +693,14 @@ const FEATURE_TEAM_POOL_SHARED_ALLOWANCE = 22_708 + 384 - FEATURE_TEAM_POOL_LAUN
 // allowance is by that build: 68327065a there is 2 235 895 (run 52143432674), over the total's
 // ratchet by 59 862 B. Here is that, the rule's 29 B and the neighbours' 384 B for a build's own spread.
 const FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE = 59_862 + 29 + 384;
+// The files' side panel (feat/files-side-panel, ed5b19f4e), 2026-12-27: every act on a chosen file,
+// its transcript and its player in one panel, in place of the row over the list. No new dependency.
+// MEASURED in CI, gzip, the four branches of 1.8.7 together (40bf11519): on Windows, the heavier
+// build, the total is 2 251 547 against the ratchet's 2 244 777 = 6 770 B over (run 52154857845), on
+// Linux 6 533 B over (run 52154863116). The first screen, +1 246 B, stays under its own ceiling.
+// Allowed by the orchestrator (t10k) on 2026-12-27: the measure and 384 B for a build's own spread,
+// 7 154 at most.
+const FEATURE_FILES_PANE_SHARED_ALLOWANCE = 6_770 + 384;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -936,6 +944,7 @@ describeRequiring(
         FEATURE_SPACE_DELETE +
         FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
         FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
+        FEATURE_FILES_PANE_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1125,6 +1134,7 @@ describeRequiring(
             FEATURE_SPACE_DELETE +
             FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
             FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
+            FEATURE_FILES_PANE_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1220,6 +1230,7 @@ describeRequiring(
             FEATURE_SPACE_DELETE +
             FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
             FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
+            FEATURE_FILES_PANE_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1281,6 +1292,7 @@ describeRequiring(
         FEATURE_SPACE_DELETE +
         FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
         FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
+        FEATURE_FILES_PANE_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +

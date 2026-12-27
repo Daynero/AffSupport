@@ -1396,19 +1396,7 @@
   align-items: center;
   gap: 2px;
 }
-/* What to do with a selection (070, T024): the inventory's SelectionBar, in the strip on the
-   list where the list's own controls are — the same place and the same height, so a ticked box
-   moves nothing and covers nothing. It used to lie over the toolbar row, and the path, the
-   search and «Завантажити» went away for as long as anything was checked. */
-.team-explorer-list-controls > .team-explorer-selection-bar {
-  flex: 1 1 auto;
-  flex-wrap: nowrap;
-  min-width: 0;
-  min-height: var(--control-height-md);
-  padding-block: 0;
-  padding-inline: var(--space-2);
-  container-type: inline-size;
-}
+/* The trash's row of what to do with a selection. The files' own is in the panel. */
 .team-explorer-selection-bar .ui-selection-count {
   flex: none;
   font-size: var(--text-label);
@@ -1423,23 +1411,18 @@
   flex: none;
   white-space: nowrap;
 }
-/* Quieter than the count it follows: the number is the subject, where those files are is the
-   caveat. */
+/* In the panel, under the count of the chosen: where the ones out of sight are. */
 .team-explorer-selection-elsewhere {
   color: var(--color-text-muted);
   font-weight: var(--weight-body);
 }
 /* The acts keep their words while there is room; on a narrow bar the word goes (CSS only — the
-   name stays for a reader and the tooltip), and the count's caveat with it. */
+   name stays for a reader and the tooltip). */
 @container (max-width: 560px) {
   .team-explorer-selection-act-label,
-  .team-explorer-selection-elsewhere,
   .team-explorer-selection-bar .ui-selection-clear-label {
     display: none;
   }
-}
-.team-explorer-selection-bar[data-fit='tight'] .team-explorer-selection-elsewhere {
-  display: none;
 }
 /* On a phone, and beside the panel on a small screen, the bare icons still need more than the bar
    has: they scroll inside it, so none crosses the × or widens the page. The padding is room for
