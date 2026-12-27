@@ -5192,6 +5192,15 @@
   border-left: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
 }
+/* A window too low for the whole panel (a phone on its side): it scrolls to its Save. */
+@media (max-height: 480px) {
+  .team-updater-interval-menu.catalog-schedule-panel {
+    overflow: hidden auto;
+  }
+  .catalog-schedule-panel::before {
+    display: none;
+  }
+}
 .catalog-schedule-panel form {
   zoom: var(--catalog-schedule-panel-scale);
   position: relative;
