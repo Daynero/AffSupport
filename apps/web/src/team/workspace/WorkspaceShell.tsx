@@ -502,9 +502,9 @@ export function WorkspaceShell({
   }
 
   /*
-   * The studio is still being finished (feature-flags.ts): until this browser has said it
-   * knows, its tab asks first, as a locked tool's card does, and so does its address
-   * (ProtectedSoty); its code is not fetched before that. The tool open in it is remembered
+   * While the studio is closed (feature-flags.ts), its tab asks first until this browser has said
+   * it knows, as a locked tool's card does, and so does its address (ProtectedSoty); its code is
+   * not fetched before that. The tool open in it is remembered
    * like the explorer's folder, so the tab returns to it; while the studio is on screen the
    * address is the truth. A tool the studio does not have is none.
    */

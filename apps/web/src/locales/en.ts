@@ -6473,9 +6473,10 @@ export const en = {
   reinsertComposeAgain: 'To the words again · {price}',
   reinsertErrorFind: 'Could not find the inserts in this video.',
   reinsertNoInserts: 'No inserts were found in this video.',
-  insertsUnavailable: 'Auto inserts are not available here',
-  insertsUnavailableHelp:
-    'Auto inserts work in spaces on Soty storage where you may run tools. Ask the owner for that permission or to move the space.',
+  studioUnavailable: 'The Studio is not available here',
+  studioNoRight: 'To edit here you need the right to run tools. The owner of the space gives it.',
+  studioOtherStorage:
+    'The Studio works in spaces on Soty storage, and this space is on Google Drive.',
   insertsAgentNeeded: 'Open Soty on this computer: it reads the video and renders the result.',
   insertsAgentUpdate: 'Update Soty on this computer to make inserts.',
   insertsVoiceover: 'Main video',

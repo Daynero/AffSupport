@@ -8,7 +8,7 @@ import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { buildTeamRoute, parseTeamRoute } from '../apps/web/src/team/routes';
 import { screenOf, motionBetween } from '../apps/web/src/lib/motion-registry';
 import { STUDIO_TOOLS, studioToolById } from '../apps/web/src/studio/tools';
-import { unlockFeature } from '../apps/web/src/lib/feature-flags';
+import { featureFlags, unlockFeature } from '../apps/web/src/lib/feature-flags';
 import { FeatureLockQuestion } from '../apps/web/src/components/FeatureLockDialog';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import '../apps/web/src/team/workspace/WorkspaceShell';
@@ -44,8 +44,8 @@ vi.mock('../apps/web/src/studio/media/library', () => ({
 /*
  * The studio (owner, 2026-12-13): auto inserts are no longer a page of their own but a tool in
  * a space's «Студія» tab, working on that space. Not a video studio: its tools say what they
- * make (video now, images and text later). The tab is behind the same acknowledgement the page
- * was: it is always there, and asks before it opens while this browser has not said it knows.
+ * make (video now, images and text later). Since the owner's word of 2026-12-27 it is open to
+ * everyone; the question a closed tab asks stays, for the day the flag has to go back.
  */
 
 const agentStatus = vi.hoisted(() => ({
@@ -72,6 +72,7 @@ beforeEach(() => {
   agentStatus.connection = 'disconnected';
   agentStatus.connectedOnce = false;
   agentStatus.toolContracts = {};
+  agentStatus.capabilities = [];
 });
 
 afterEach(() => {
@@ -166,7 +167,14 @@ describe('the studio address', () => {
   });
 });
 
-describe('the studio tab', () => {
+describe('the studio tab, if the studio is ever closed again', () => {
+  beforeEach(() => {
+    featureFlags.studio.protected = true;
+  });
+  afterEach(() => {
+    featureFlags.studio.protected = false;
+  });
+
   it('is shown while locked, and asks first: not now stays where it was', async () => {
     const user = userEvent.setup();
     enter(`/team/${SPACE}`);
@@ -197,18 +205,6 @@ describe('the studio tab', () => {
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
 
-  it('stands after Launches once acknowledged and leads to the studio', async () => {
-    localStorage.setItem(UNLOCK, 'true');
-    enter(`/team/${SPACE}`);
-    const nav = await sections();
-    const tab = within(nav).getByRole('link', { name: 'Studio' });
-    expect(tab.getAttribute('href')).toBe(`/team/${SPACE}/studio`);
-    const names = within(nav)
-      .getAllByRole('link')
-      .map(link => link.textContent);
-    expect(names.indexOf('Studio')).toBe(names.indexOf('Launches') + 1);
-  }, 15_000);
-
   it('stays shut on its address while locked, and opens once acknowledged', async () => {
     // The question itself is asked over the app (ProtectedSoty, page-transitions.test.tsx).
     enter(`/team/${SPACE}/studio`);
@@ -219,9 +215,31 @@ describe('the studio tab', () => {
     expect(within(await sections()).getByRole('link', { name: 'Studio' })).toBeTruthy();
     expect(localStorage.getItem(UNLOCK)).toBe('true');
   }, 15_000);
+});
+
+describe('the studio tab', () => {
+  it('opens from the tab at once, and asks nobody', async () => {
+    const user = userEvent.setup();
+    enter(`/team/${SPACE}`);
+    await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
+    await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE}/studio`));
+    expect(await screen.findByText('Your projects will be here')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(UNLOCK)).toBeNull();
+  }, 15_000);
+
+  it('stands after Launches and leads to the studio', async () => {
+    enter(`/team/${SPACE}`);
+    const nav = await sections();
+    const tab = within(nav).getByRole('link', { name: 'Studio' });
+    expect(tab.getAttribute('href')).toBe(`/team/${SPACE}/studio`);
+    const names = within(nav)
+      .getAllByRole('link')
+      .map(link => link.textContent);
+    expect(names.indexOf('Studio')).toBe(names.indexOf('Launches') + 1);
+  }, 15_000);
 
   it('shows the projects of the person newest first, each a link to its address', async () => {
-    localStorage.setItem(UNLOCK, 'true');
     const store = projectStore(JSON.stringify([privateCacheActor(), SPACE]));
     const base = {
       tool: 'inserts',
@@ -243,7 +261,6 @@ describe('the studio tab', () => {
 
   it('starts a project on a new address, and the home is one step back', async () => {
     const user = userEvent.setup();
-    localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
     // While the list is read the button stands over it; on an empty home it is in the middle.
     await screen.findByText('Your projects will be here');
@@ -263,7 +280,6 @@ describe('the studio tab', () => {
 
   it('deletes a project only after the question is answered', async () => {
     const user = userEvent.setup();
-    localStorage.setItem(UNLOCK, 'true');
     const scope = JSON.stringify([privateCacheActor(), SPACE]);
     const store = projectStore(scope);
     await store.save({
@@ -294,7 +310,6 @@ describe('the studio tab', () => {
 describe('the studio tab, around the files', () => {
   it('builds no explorer for a space opened straight in the studio, and builds it once it is entered', async () => {
     const user = userEvent.setup();
-    localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
     await screen.findByText('Your projects will be here');
     expect(document.querySelector('[data-section-panel="explorer"]')).toBeNull();
@@ -310,7 +325,6 @@ describe('the studio tab, around the files', () => {
 
   it('starts a project of the second tool on its own address, from the same button', async () => {
     const user = userEvent.setup();
-    localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
     await screen.findByText('Your projects will be here');
     await user.click(screen.getByRole('button', { name: 'New project' }));
@@ -324,7 +338,6 @@ describe('the studio tab, around the files', () => {
   }, 15_000);
 
   it('has one action on an empty home: the one that starts a montage', async () => {
-    localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
     expect(await screen.findByText('Your projects will be here')).toBeTruthy();
     const panel = document.querySelector<HTMLElement>('[data-section-panel="studio"]')!;
@@ -348,7 +361,6 @@ describe('the studio tab, around the files', () => {
     );
 
     it('shows a ring with its percent on the Studio tab while another tab is open', async () => {
-      localStorage.setItem(UNLOCK, 'true');
       enter(`/team/${SPACE}`);
       const nav = await sections();
       expect(within(nav).queryByRole('progressbar')).toBeNull();
@@ -364,7 +376,6 @@ describe('the studio tab, around the files', () => {
     }, 15_000);
 
     it('shows a spinner instead when the work cannot tell how far it is, and nothing once it ends', async () => {
-      localStorage.setItem(UNLOCK, 'true');
       enter(`/team/${SPACE}`);
       const nav = await sections();
       const work = render(withWork(null));
@@ -382,7 +393,6 @@ describe('auto inserts inside the studio', () => {
   const scope = JSON.stringify([privateCacheActor(), SPACE]);
 
   it('work on the space of the tab, with no space of their own to choose', async () => {
-    localStorage.setItem(UNLOCK, 'true');
     // A montage that was just begun here: an empty one, not a link to a project that is gone.
     rememberBegun(PROJECT);
     enter(OPEN);
@@ -392,9 +402,9 @@ describe('auto inserts inside the studio', () => {
 
   it('ask for an update in the export window when the local app cannot make inserts', async () => {
     const user = userEvent.setup();
-    localStorage.setItem(UNLOCK, 'true');
     agentStatus.connection = 'connected';
     agentStatus.connectedOnce = true;
+    agentStatus.capabilities = ['native-app-updates-v1'];
     // A montage that is made and listened to: nothing is left to read, so only the export needs the app.
     const recipe = { ...INITIAL_SETUP, voice: { id: 'voice', name: 'voice.mp4' } };
     await projectStore(scope).save({
@@ -433,14 +443,12 @@ describe('auto inserts inside the studio', () => {
   }, 15_000);
 
   it('say so in a space where they cannot run', async () => {
-    localStorage.setItem(UNLOCK, 'true');
     enter(OPEN, makeTeam({ storageBackend: 'drive' }));
-    expect(await screen.findByText('Auto inserts are not available here')).toBeTruthy();
+    expect(await screen.findByText('The Studio is not available here')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Choose a video/ })).toBeNull();
   }, 15_000);
 
   it('turn the draft saved before projects into a project, and start no work by opening the studio', async () => {
-    localStorage.setItem(UNLOCK, 'true');
     agentStatus.connection = 'connected';
     agentStatus.connectedOnce = true;
     agentStatus.toolContracts = { ...AGENT_TOOL_CONTRACTS };

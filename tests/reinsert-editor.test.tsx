@@ -34,6 +34,7 @@ vi.mock('../apps/web/src/AgentContext', async original => ({
   useAgentStatus: () => ({
     connection: 'connected',
     connectedOnce: true,
+    capabilities: ['native-app-updates-v1'],
     toolContracts: mocks.contracts
   })
 }));
@@ -350,6 +351,7 @@ describe('the editor in replace-inserts mode', () => {
     mocks.contracts = { inserts: 99, transcription: 7 };
     await open(project({ found: null }));
     expect(screen.queryByRole('button', { name: /^Find inserts/u })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Update Soty' })).toBeTruthy();
   }, 30_000);
 
   it('has no music lane: nothing to add, and no empty row for it', async () => {

@@ -209,7 +209,7 @@ export function PaletteHost({
   const surfaceHref =
     space?.surfaceHref ?? ((patch: Partial<TeamRouteQuery>) => route('explorer', patch));
   const hereHref = space?.hereHref ?? surfaceHref;
-  /** The Studio is still being finished: until this browser has said it knows, it asks first. */
+  /** While the Studio is closed, it asks first until this browser has said it knows. */
   const toStudio = (path: string) => {
     if (!isLocked('studio')) return go(path);
     onClose();

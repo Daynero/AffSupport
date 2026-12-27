@@ -95,12 +95,17 @@ export function StudioSection({
   );
 
   // A montage's own address is answered the same way as ever where there are none.
-  if (!montages && (!Landing || (tool && tool !== LANDING_TOOL)))
+  if (!montages && (!Landing || (tool && tool !== LANDING_TOOL))) {
+    const r2 = teams.find(entry => entry.id === teamId)?.storageBackend === 'r2';
     return (
       <section className="team-panel flex min-w-0 flex-col gap-4" aria-label={t('studioTitle')}>
-        <EmptyState title={t('insertsUnavailable')} description={t('insertsUnavailableHelp')} />
+        <EmptyState
+          title={t('studioUnavailable')}
+          description={t(r2 ? 'studioNoRight' : 'studioOtherStorage')}
+        />
       </section>
     );
+  }
   return (
     <Studio
       key={`${scope}|${montages}`}

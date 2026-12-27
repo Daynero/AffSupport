@@ -178,7 +178,7 @@ describe.each([
 
   it('answers a montage’s own address as before', async () => {
     render(section(Editor, 'inserts', 'm1'));
-    expect(await screen.findByText('Auto inserts are not available here')).toBeTruthy();
+    expect(await screen.findByText('The Studio is not available here')).toBeTruthy();
     expect(screen.queryByText('montage tool')).toBeNull();
     expect(reads).toBe(0);
   });
@@ -200,13 +200,14 @@ describe('the Studio in a build without the landing editor', () => {
   });
 
   it.each([
-    ['a viewer', 'r2', false],
-    ['a space on Google Drive', 'drive', true]
-  ])('has nothing for %s', async (_name, backend, mayProcess) => {
+    ['a viewer', 'r2', false, /you need the right to run tools/],
+    ['a space on Google Drive', 'drive', true, /on Google Drive/]
+  ])('has nothing for %s, and says why', async (_name, backend, mayProcess, why) => {
     access.backend = backend;
     access.process = mayProcess;
     render(section(null));
-    expect(await screen.findByText('Auto inserts are not available here')).toBeTruthy();
+    expect(await screen.findByText('The Studio is not available here')).toBeTruthy();
+    expect(screen.getByText(why)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New project' })).toBeNull();
     expect(reads).toBe(0);
   });

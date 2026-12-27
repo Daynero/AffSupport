@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { homeSections } from '../apps/web/src/hive/destinations';
 import { readGates } from '../apps/web/src/hive/gates';
 import { setBillingOpenForTests } from '../apps/web/src/lib/billing-open';
-import { unlockFeature } from '../apps/web/src/lib/feature-flags';
+import { featureFlags, unlockFeature } from '../apps/web/src/lib/feature-flags';
 import {
   CELLS_EXAMPLE,
   TARIFF_ADDONS,
@@ -63,6 +63,15 @@ describe('the open pages', () => {
     async (_, load) => {
       const { default: Page } = await load();
       localStorage.clear();
+      const open = render(<Page />);
+      expect([uk.publicFaqPlanA, en.publicFaqPlanA]).toContain(
+        open.container.querySelector('#accordion-plan')?.textContent ?? ''
+      );
+      open.unmount();
+      featureFlags.studio.protected = true;
+      onTestFinished(() => {
+        featureFlags.studio.protected = false;
+      });
       const { container, unmount } = render(<Page />);
       const answer = () => container.querySelector('#accordion-plan')?.textContent ?? '';
       expect([uk.publicFaqPlanNoStudioA, en.publicFaqPlanNoStudioA]).toContain(answer());
