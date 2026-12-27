@@ -1,9 +1,9 @@
+import type { ReactNode } from 'react';
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { formatStorage } from '../../format';
 import { kindLabelKey } from './rowKinds';
 import { PaneCard } from './PaneCard';
-import { PaneClose } from './PreviewPane';
 
 /**
  * The details pane when it describes more than one file, or none (090, FR-021): with several
@@ -14,14 +14,18 @@ export function DetailsSummary({
   rows,
   folderName,
   folderCount,
-  onClose
+  elsewhere,
+  children
 }: {
   /** The chosen rows; empty when the pane shows the open folder. */
-  rows: readonly TeamMaterialRow[];
+  rows: readonly Pick<TeamMaterialRow, 'kind' | 'category' | 'sizeBytes' | 'mimeType' | 'name'>[];
   folderName: string;
-  /** What the open folder holds, as far as it is loaded. */
-  folderCount: number;
-  onClose?: () => void;
+  /** What the open folder holds, as far as it is loaded; null while that is not known. */
+  folderCount: number | null;
+  /** How many of the chosen are not on screen, in words. */
+  elsewhere?: string | null;
+  /** The chosen files themselves, one by one. */
+  children?: ReactNode;
 }) {
   const { t, language } = useI18n();
   const lines: Array<[string, string]> = [];
@@ -39,15 +43,14 @@ export function DetailsSummary({
     }
     for (const [word, count] of counts) lines.push([t(word), String(count)]);
   } else {
-    lines.push([t('teamExplorerDetailsItems'), String(folderCount)]);
+    lines.push([t('teamExplorerDetailsItems'), folderCount === null ? '…' : String(folderCount)]);
   }
   return (
     <PaneCard>
-      {onClose && <PaneClose onClose={onClose} />}
-      <p className="team-explorer-pane-name">
-        {rows.length > 0 ? t('teamExplorerSelectedCount', { count: rows.length }) : folderName}
-      </p>
-      <dl className="team-explorer-pane-facts">
+      {/* The panel's head says how many are chosen. */}
+      {rows.length === 0 && <p className="team-explorer-pane-name">{folderName}</p>}
+      {elsewhere && <p className="team-explorer-selection-elsewhere">{elsewhere}</p>}
+      <dl className={`team-explorer-pane-facts${rows.length > 0 ? ' is-line' : ''}`}>
         {lines.map(([name, value]) => (
           <div key={name} className="team-explorer-pane-fact">
             <dt>{name}</dt>
@@ -55,6 +58,7 @@ export function DetailsSummary({
           </div>
         ))}
       </dl>
+      {children}
     </PaneCard>
   );
 }

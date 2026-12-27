@@ -82,6 +82,9 @@ export interface SelectionActs<T extends SelectedMaterial> {
  * One act on a selection, as data (090, FR-010): the bar draws it as a button and the right-click
  * menu draws it as a row, from this one list — two lists of one surface drift apart.
  */
+/** Where the acts are drawn, as the analytics event names it. */
+type SelectionSurface = 'selection_bar' | 'selection_menu' | 'detail_pane';
+
 export interface SelectionAction {
   id: 'launch' | 'process' | 'task' | 'tags' | 'move' | 'download' | 'trash';
   label: string;
@@ -177,13 +180,15 @@ export function useSelectionActions<T extends SelectedMaterial>({
   items,
   selectable,
   onSelectAll,
-  acts
+  acts,
+  surface = 'selection_bar'
 }: {
   items: readonly T[];
   /** What select-all would take; offered while some of it is not checked yet. */
   selectable: readonly { id: string }[];
   onSelectAll: () => void;
   acts: SelectionActs<T>;
+  surface?: 'selection_bar' | 'detail_pane';
 }): SelectionActionList {
   const { t, language } = useI18n();
   const { push } = useToasts();
@@ -275,7 +280,7 @@ export function useSelectionActions<T extends SelectedMaterial>({
    * draw the same acts; what tells them apart is the surface they are drawn on, so the wrapping
    * happens where each is handed out and the acts above stay as they were.
    */
-  const say = (row: string, surface: 'selection_bar' | 'selection_menu', blocked: boolean) => {
+  const say = (row: string, surface: SelectionSurface, blocked: boolean) => {
     const action = EVENT_ACTION_OF_ROW[row];
     if (action)
       trackMaterialAction({
@@ -286,7 +291,7 @@ export function useSelectionActions<T extends SelectedMaterial>({
         blocked
       });
   };
-  const trackedRow = (item: MenuItem, surface: 'selection_bar' | 'selection_menu'): MenuItem => {
+  const trackedRow = (item: MenuItem, surface: SelectionSurface): MenuItem => {
     if (item.submenu)
       return {
         ...item,
@@ -306,7 +311,7 @@ export function useSelectionActions<T extends SelectedMaterial>({
   };
   const trackedAct = (
     action: SelectionAction,
-    surface: 'selection_bar' | 'selection_menu',
+    surface: SelectionSurface,
     row: string = action.id
   ): SelectionAction => {
     const { run } = action;
@@ -687,8 +692,8 @@ export function useSelectionActions<T extends SelectedMaterial>({
   /** The one «До завдання» without a submenu is whichever of the two it stands for. */
   const rowOf = (action: SelectionAction) =>
     action.id === 'task' && !action.submenu ? (createTask ? 'task:create' : 'task:add') : action.id;
-  const barActions = list.map(action => trackedAct(action, 'selection_bar', rowOf(action)));
-  const barMore = more.map(item => trackedRow(item, 'selection_bar'));
+  const barActions = list.map(action => trackedAct(action, surface, rowOf(action)));
+  const barMore = more.map(item => trackedRow(item, surface));
 
   const menuEntries = (at: { x: number; y: number }): MenuEntry[] => {
     const row = (raw: SelectionAction): MenuItem => {

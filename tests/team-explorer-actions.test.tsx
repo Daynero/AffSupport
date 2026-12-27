@@ -98,23 +98,25 @@ describe('a video’s card', () => {
     renderShell([video(1)]);
     await screen.findByText('clip-1.mp4');
     fireEvent.click(document.querySelector('.team-explorer-row')!);
-    // A click chooses; the card is behind the toolbar's Details (090, FR-021).
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const card = await screen.findByRole('complementary', { name: 'Selected item' });
     await waitFor(() => expect(card.textContent).toContain('clip-1.mp4'));
 
     const user = userEvent.setup();
-    await user.click(within(card).getByRole('button', { name: /^Actions for/ }));
+    // The same buttons a selection of many gets; the file's own menu is behind «More».
+    expect(await within(card).findByRole('button', { name: 'Delete' })).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: 'More' }));
 
     // One vocabulary now: the card offers the same actions, under the same
     // names, as the row above it and the task beside it (024). "The original"
     // and "the re-stitched copy" were two names for downloads that the row
     // called something else.
-    for (const name of ['Download', 'Share', 'Delete']) {
-      expect(screen.getByRole('menuitem', { name })).toBeTruthy();
-    }
-    // The three downloads fold into one row: the re-stitched copy is one level down (090).
-    await user.click(screen.getByRole('menuitem', { name: 'Download' }));
+    expect(screen.getByRole('menuitem', { name: 'Share' })).toBeTruthy();
+    // What stands as a button is not said again in the menu.
+    for (const name of ['Download', 'Delete', 'Tags', 'Move to…'])
+      expect(screen.queryByRole('menuitem', { name })).toBeNull();
+    await user.keyboard('{Escape}');
+    // The three downloads fold into one button: the re-stitched copy is one level down (090).
+    await user.click(within(card).getByRole('button', { name: 'Download' }));
     expect(await screen.findByRole('menuitem', { name: 'Re-stitched' })).toBeTruthy();
   });
 });
@@ -134,10 +136,8 @@ describe('a folder’s actions', () => {
     await screen.findByText('Campaign');
     // A press on a folder goes into it; it is chosen with its box (090, FR-020).
     fireEvent.click(document.querySelector('.team-explorer-row input[type="checkbox"]')!);
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const card = await screen.findByRole('complementary', { name: 'Selected item' });
-    await userEvent.setup().click(within(card).getByRole('button', { name: /^Actions for/ }));
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
+    expect(await within(card).findByRole('button', { name: 'Delete' })).toBeTruthy();
   });
 });
 
@@ -152,16 +152,16 @@ describe('the selection bar', () => {
     const bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
     const named = (name: string) => within(bar).queryAllByRole('button', { name }).length > 0;
     expect(named('Delete')).toBe(true);
-    // The count is on the button now, so the label is not a fixed string: the
-    // press that clears a selection says how much it is about to clear.
-    expect(named('Clear selection (2)')).toBe(true);
+    // The press that clears a selection says how much it is about to clear; it is the pane's cross.
+    const card = screen.getByRole('complementary', { name: 'Selected item' });
+    expect(within(card).getByRole('button', { name: 'Clear selection (2)' })).toBeTruthy();
     /*
      * Each action says what it is. The bar used to be five bare icons — one of
      * them a bin — with four hundred pixels of itself unused, and the owner
      * read it as a row of guesses. The words are in the markup and only CSS
      * takes them away, and only where the bar genuinely runs out of room.
      */
-    expect(bar.textContent).toContain('Selected: 2');
+    expect(card.textContent).toContain('Selected: 2');
     expect(bar.textContent).toContain('Delete');
 
     // «Download ▾» folds the three downloads; the re-stitched copy is one level down (090).

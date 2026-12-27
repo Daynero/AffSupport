@@ -180,13 +180,6 @@
   gap: var(--space-2);
 }
 
-/* A video whose space cannot transcribe and that has no text shows no empty "Transcript" heading. */
-.team-explorer-pane-transcript:not(
-  :has(.video-text-actions, .team-media-action, small, .team-explorer-pane-transcribing)
-) {
-  display: none;
-}
-
 /* The space pane's text block (063): four equal actions, then the translations. */
 .video-text-actions {
   display: grid;

@@ -263,7 +263,12 @@ const LEDGER_KEY = 'soty.history.v1';
 const LEDGER_SPAN = 200;
 
 /** One position: the address it holds, and whether it was pushed from the one before. */
-type LedgerEntry = { route: string; linked: boolean };
+type LedgerEntry = {
+  route: string;
+  linked: boolean;
+  /** Written by `pushOverEntry`: not a step anywhere. */
+  over?: boolean;
+};
 type Ledger = Record<number, LedgerEntry>;
 
 function stateField(state: unknown, field: string): unknown {
@@ -279,6 +284,59 @@ function stateIndex(state: unknown): number | null {
 export function entryPushedFrom(state: unknown = history.state): string | null {
   const value = stateField(state, FROM_FIELD);
   return typeof value === 'string' ? value : null;
+}
+
+/** Where the current entry stands in this tab's history; null for one made elsewhere. */
+export const entryPosition = (): number | null => stateIndex(history.state);
+
+/**
+ * An entry for something opened over the screen without an address of its own — the panel of a
+ * chosen file (`useBackCloses`): the same address once more, so Back has something to take away.
+ */
+const OVER_FIELD = 'sotyOver';
+
+/** The address under the current entry, when it is such an entry. */
+export function overEntry(): string | null {
+  const value = stateField(history.state, OVER_FIELD);
+  return typeof value === 'string' ? value : null;
+}
+
+export function pushOverEntry() {
+  const route = currentRoute();
+  rememberScroll();
+  history.pushState({ ...entryStateFor(route, false), [OVER_FIELD]: route }, '', route);
+  const ledger = readLedger();
+  const here = ledger[entryPosition() ?? -1];
+  if (here) here.over = true;
+  writeLedger(ledger);
+}
+
+/** An address without what is asked of it. */
+export const pathnameOf = (route: string): string => route.split(/[?#]/u)[0] ?? '';
+
+/** The address a position of this tab's history holds; null past either end of what is known. */
+export const entryRoute = (index: number): string | null => readLedger()[index]?.route ?? null;
+
+/**
+ * Gives the current entry the address that was changed in place on the entry over it: the words
+ * of a search typed beside an open file are not taken back with the file.
+ */
+export function carryAddress(route: string) {
+  if (route === currentRoute() || pathnameOf(route) !== window.location.pathname) return;
+  const index = entryPosition();
+  history.replaceState(history.state, '', route);
+  if (index !== null) recordEntry(index, route, readLedger()[index]?.linked ?? false, false);
+}
+
+/** The entry stays, as an ordinary one: its address is no longer the one under it. */
+export function settleOverEntry() {
+  if (overEntry() === null) return;
+  const rest = { ...(history.state as Record<string, unknown>) };
+  delete rest[OVER_FIELD];
+  history.replaceState(rest, '');
+  const ledger = readLedger();
+  delete ledger[entryPosition() ?? -1]?.over;
+  writeLedger(ledger);
 }
 
 function readLedger(): Ledger {
@@ -304,13 +362,19 @@ function ledgerTop(ledger: Ledger): number {
 }
 
 /** Records `route` at `index`; a pushed entry ends the history after it, as the browser does. */
-function recordEntry(index: number, route: string, linked: boolean, truncate: boolean) {
+function recordEntry(
+  index: number,
+  route: string,
+  linked: boolean,
+  truncate: boolean,
+  over = false
+) {
   const ledger = readLedger();
   for (const key of Object.keys(ledger)) {
     const at = Number(key);
     if ((truncate && at > index) || at < index - LEDGER_SPAN) delete ledger[at];
   }
-  ledger[index] = { route, linked };
+  ledger[index] = { route, linked, ...(over ? { over } : {}) };
   writeLedger(ledger);
 }
 
@@ -346,8 +410,10 @@ function entryStateFor(path: string, replace: boolean): Record<string, unknown> 
   if (replace) {
     const from = entryPushedFrom(current);
     const linked = readLedger()[index]?.linked ?? false;
-    recordEntry(index, path, linked, false);
+    const over = overEntry();
+    recordEntry(index, path, linked, false, over !== null);
     return {
+      ...(over !== null ? { [OVER_FIELD]: over } : {}),
       [ENTRY_KEY_FIELD]: key,
       [INDEX_FIELD]: index,
       ...(from !== null ? { [FROM_FIELD]: from } : {})
@@ -376,9 +442,13 @@ export function spaceHistoryPosition(teamId: string): {
   const index = stateIndex(history.state);
   if (index === null) return { canGoBack: false, canGoForward: false };
   const ledger = readLedger();
-  const here = ledger[index];
-  const before = ledger[index - 1];
-  const after = ledger[index + 1];
+  // An entry over the screen is not a place: the steps are counted from the one under it, and
+  // one left ahead is looked past.
+  const at = ledger[index]?.over ? index - 1 : index;
+  const here = ledger[at];
+  const before = ledger[at - 1];
+  const next = ledger[index + 1];
+  const after = next?.over ? ledger[index + 2] : next;
   return {
     canGoBack: Boolean(here?.linked && before && spaceOf(before.route) === teamId),
     canGoForward: Boolean(after?.linked && spaceOf(after.route) === teamId)
@@ -1129,17 +1199,43 @@ function onPopStateEvent() {
   commitRouteChange(applyRouteToListeners, motion, scrollTop, attempt, 'pop');
 }
 
+const stepListeners = new Set<() => void>();
+
+/**
+ * The one listener for a step through the history. Chrome calls the listeners of `popstate` in
+ * the order they were added, whatever they ask for by `capture`, so the order is kept here.
+ */
+function onStep() {
+  stepListeners.forEach(listener => listener());
+  if (routeListeners.size > 0) onPopStateEvent();
+}
+
+/** Hears of a step before any screen does, so what it puts right in the address is not seen. */
+export function subscribeStep(listener: () => void): () => void {
+  window.addEventListener('popstate', onStep);
+  stepListeners.add(listener);
+  return () => {
+    stepListeners.delete(listener);
+    stopListeningForSteps();
+  };
+}
+
+function stopListeningForSteps() {
+  if (routeListeners.size + stepListeners.size === 0)
+    window.removeEventListener('popstate', onStep);
+}
+
 function subscribeRoute(listener: (route: string) => void): () => void {
   if (routeListeners.size === 0) {
     committedRoute = currentRoute();
-    window.addEventListener('popstate', onPopStateEvent);
+    window.addEventListener('popstate', onStep);
     window.addEventListener(NAVIGATION_EVENT, onNavigationEvent);
   }
   routeListeners.add(listener);
   return () => {
     routeListeners.delete(listener);
     if (routeListeners.size > 0) return;
-    window.removeEventListener('popstate', onPopStateEvent);
+    stopListeningForSteps();
     window.removeEventListener(NAVIGATION_EVENT, onNavigationEvent);
     committedRoute = null;
   };

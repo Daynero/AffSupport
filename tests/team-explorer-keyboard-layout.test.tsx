@@ -109,9 +109,7 @@ describe('explorer keyboard', () => {
     fireEvent.keyDown(area, { key: 'ArrowDown' });
     await waitFor(() => expect(selectedName()).toContain('file-2.png'));
     fireEvent.keyDown(area, { key: ' ' });
-    // The bar's own name is static; the count is the text inside it.
-    const bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
-    expect(bar.textContent).toContain('Selected: 1');
+    await screen.findByRole('toolbar', { name: 'What to do with the selection' });
     fireEvent.keyDown(area, { key: 'Enter' });
     await waitFor(() =>
       expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 'id-2' }))
@@ -142,7 +140,7 @@ describe('explorer keyboard', () => {
     expect(fireEvent.keyDown(document.body, { key: 'c', metaKey: true })).toBe(false);
   });
 
-  it('follows the highlighted row in the pane once the pane is open (090, FR-021)', async () => {
+  it('brings the pane a moment after a file is chosen', async () => {
     renderShell(makeClient([row(1)]));
     await screen.findByText('file-1.png');
     // Nothing asked for it, no pane: the list has the width (024, FR-091).
@@ -151,10 +149,8 @@ describe('explorer keyboard', () => {
     await waitFor(() =>
       expect(document.querySelector('.team-explorer-row.is-selected')).not.toBeNull()
     );
-    // A click chooses; it no longer brings the pane in, so nothing reflows under a double-click.
-    expect(document.querySelector('.team-explorer.has-pane')).toBeNull();
+    // Not at once, so nothing reflows under a double click.
     expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     await waitFor(() =>
       expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
         'file-1.png'
@@ -598,18 +594,18 @@ describe('the batch entry points', () => {
       </ToastProvider>
     );
     await screen.findByText('file-1.png');
-    await user.click(document.querySelector('.team-explorer-row input[type="checkbox"]')!);
-    let bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
+    await user.click(screen.getByRole('checkbox', { name: 'Select file-1.png' }));
+    const pane = await screen.findByRole('complementary', { name: 'Selected item' });
     // On screen, so nothing is elsewhere — including at the root, where the
     // folder id is null and every row still carries the drive's real one.
-    expect(bar.textContent).toContain('Selected: 1');
-    expect(bar.textContent).not.toContain('in other folders');
+    expect(pane.textContent).toContain('file-1.png');
+    expect(pane.textContent).not.toContain('in other folders');
 
     // Two presses to open, one to select: the list's own grammar (011).
     await user.dblClick(screen.getByText('nested'));
     await screen.findByText('inside.png');
-    bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
-    expect(bar.textContent).toContain('1 of them in other folders');
+    const still = screen.getByRole('complementary', { name: 'Selected item' });
+    expect(still.textContent).toContain('1 of them in other folders');
   });
 });
 

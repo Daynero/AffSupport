@@ -126,19 +126,18 @@ const pane = () => screen.queryByRole('complementary', { name: 'Selected item' }
 const key = (init: KeyboardEventInit) => fireEvent.keyDown(area(), init);
 
 describe('a click chooses (FR-020)', () => {
-  it('ticks the file, shows the selection bar and leaves the layout and the pane alone', async () => {
+  it('ticks the file and brings the pane with what can be done, a moment later', async () => {
     renderExplorer([row(1), row(2)], 'grid');
     await screen.findByText('file-2.png');
-    expect(document.querySelector('.team-explorer.has-pane')).toBeNull();
     fireEvent.click(document.querySelector('.team-explorer-tile')!);
     await waitFor(() =>
       expect(document.querySelector('.team-explorer-tile.is-checked')).not.toBeNull()
     );
-    // The bar is its own chunk, so it arrives a moment after the tick.
-    await waitFor(() => expect(bar()?.textContent).toContain('Selected: 1'));
-    // The pane is what took a third of the grid's width on every click.
-    expect(document.querySelector('.team-explorer.has-pane')).toBeNull();
+    // Not on the press itself: a double click opens the file, and nothing may move under it.
     expect(pane()).toBeNull();
+    await waitFor(() => expect(bar()).not.toBeNull());
+    expect(pane()?.contains(bar())).toBe(true);
+    expect(document.querySelector('.team-explorer-selection-bar')).toBeNull();
   });
 
   it('a second click on another file moves the choice; a folder is only highlighted', async () => {
@@ -166,50 +165,88 @@ describe('a click chooses (FR-020)', () => {
 });
 
 describe('the details pane (FR-021)', () => {
-  it('comes a moment after the choice, and goes and returns by its button and by I', async () => {
-    const user = userEvent.setup();
+  it('comes with the choice, goes with Escape, and nothing can switch it off', async () => {
     renderExplorer([row(1)]);
     await screen.findByText('file-1.png');
-    const button = screen.getByRole('button', { name: 'Details' });
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-    expect(pane()).toBeNull();
-    // Not on the press itself: a double click opens the file, and nothing may move under it.
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
     fireEvent.click(document.querySelector('.team-explorer-row')!);
-    expect(pane()).toBeNull();
     await waitFor(() => expect(pane()?.textContent).toContain('file-1.png'));
-    expect(button.getAttribute('aria-pressed')).toBe('true');
-    await user.click(button);
-    await waitFor(() => expect(pane()).toBeNull());
     fireEvent.keyDown(document.body, { key: 'i' });
-    await waitFor(() => expect(pane()).not.toBeNull());
-    cleanup();
-    // Another visit starts with the list alone: nothing is chosen in it yet.
-    renderExplorer([row(1)]);
-    await screen.findByText('file-1.png');
-    expect(screen.getByRole('button', { name: 'Details' }).getAttribute('aria-pressed')).toBe(
-      'false'
-    );
-    expect(pane()).toBeNull();
+    expect(pane()).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await waitFor(() => expect(pane()).toBeNull());
+    expect(checkedNames()).toHaveLength(0);
   });
 
-  it('sums up several files, and describes the folder when nothing is chosen', async () => {
-    const user = userEvent.setup();
+  it('goes with Back, and only then does Back leave the folder', async () => {
+    window.history.pushState(null, '', '/before');
+    window.history.pushState(null, '', '/explorer');
+    renderExplorer([row(1), row(2)]);
+    await screen.findByText('file-2.png');
+    fireEvent.click(document.querySelector('.team-explorer-row')!);
+    await waitFor(() => expect(pane()?.textContent).toContain('file-1.png'));
+    act(() => window.history.back());
+    await waitFor(() => expect(pane()).toBeNull());
+    expect(window.location.pathname).toBe('/explorer');
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe('/before'));
+  });
+
+  it('is there for somebody who had closed it before', async () => {
+    localStorage.setItem('soty.team.explorer.details', 'closed');
+    renderExplorer([row(1)]);
+    await screen.findByText('file-1.png');
+    fireEvent.click(document.querySelector('.team-explorer-row')!);
+    await waitFor(() => expect(bar()).not.toBeNull());
+  });
+
+  it('sums up several files', async () => {
     renderExplorer([
       row(1, { sizeBytes: 1000 }),
       row(2, { sizeBytes: 1000 }),
       row(3, { kind: 'folder', category: null, name: 'Campaign', driveFileId: 'drive-folder' })
     ]);
     await screen.findByText('file-2.png');
-    // Nothing chosen: the open folder, with how many things it holds.
-    await user.click(screen.getByRole('button', { name: 'Details' }));
-    const folder = await screen.findByRole('complementary', { name: 'Selected item' });
-    expect(folder.textContent).toContain('Items');
-    expect(folder.textContent).toContain('3');
     key({ key: 'a', metaKey: true });
     await waitFor(() => expect(pane()?.textContent).toContain('Selected: 3'));
     expect(pane()?.textContent).toContain('Image2');
     expect(pane()?.textContent).toContain('Folder1');
     expect(pane()?.textContent).toContain('2 KB');
+  });
+
+  it('acts on the file ticked by its box while a folder has the focus', async () => {
+    renderExplorer([
+      row(1),
+      row(2, { kind: 'folder', category: null, name: 'Campaign', driveFileId: 'drive-folder' })
+    ]);
+    await screen.findByText('Campaign');
+    const named = (name: string) =>
+      Array.from(document.querySelectorAll('.team-explorer-row')).find(node =>
+        node.textContent?.includes(name)
+      )!;
+    fireEvent.click(named('Campaign'));
+    await waitFor(() => expect(highlighted()).toContain('Campaign'));
+    fireEvent.click(named('file-1.png').querySelector('input[type="checkbox"]')!);
+    await waitFor(() => expect(checkedNames()).toHaveLength(1));
+    await waitFor(() => expect(pane()?.textContent).toContain('file-1.png'));
+    expect(pane()?.textContent).not.toContain('Campaign');
+  });
+
+  it('lists the chosen, and a cross there unticks the file in the list too', async () => {
+    renderExplorer([row(1), row(2), row(3)]);
+    await screen.findByText('file-3.png');
+    fireEvent.click(document.querySelector('.team-explorer-row')!);
+    await waitFor(() => expect(checkedNames()).toHaveLength(1));
+    key({ key: 'a', metaKey: true });
+    const list = await screen.findByRole('list', { name: 'Selected files' });
+    expect(list.querySelectorAll('li')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file-2.png from selection' }));
+    await waitFor(() => expect(checkedNames()).toHaveLength(2));
+    expect(checkedNames().join()).not.toContain('file-2.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file-1.png from selection' }));
+    // One left: its own card in the place of the list.
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Selected files' })).toBeNull());
+    expect(pane()?.textContent).toContain('file-3.png');
   });
 });
 

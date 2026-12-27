@@ -1,4 +1,4 @@
-import { AudioLines, Clock, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { IconButton } from '../../components/ui/index';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,10 +19,7 @@ import { useExplorer } from './ExplorerProvider';
 import { PaneCard } from './PaneCard';
 import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
 import { PaneActions } from './PaneActions';
-import { VideoTextActions } from '../library/VideoTextActions';
-import { WorkStrip } from '../../translation/TranslationProgress';
 import type { AgentQueueFileState } from './useAgentQueue';
-import { useToasts } from '../../components/toast';
 import { MaterialDetail } from '../materials/MaterialDetail';
 import { OpenLinkMark } from '../materials/OpenLinkMark';
 import { MaterialTags } from '../labels/MaterialTags';
@@ -30,12 +27,14 @@ import { useMaterialCompanions } from '../materials/useMaterialCompanions';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import { EmptyState, FadeImage } from '../../components/ui/index';
 import { useInsideSidePanel } from '../../components/ui/SidePanel';
-import { MaterialNoteBlock } from '../materials/MaterialNote';
 import { displayedSize } from '../../format';
 import { MaterialCatalogFacts } from '../materials/MaterialCatalogFacts';
 import { MaterialTasks } from '../materials/MaterialTasks';
 import { useTeam } from '../TeamContext';
+import { PaneNote } from './PaneNote';
 import { PaneRank } from './PaneRank';
+import { PaneTranscript } from './PaneTranscript';
+import { usePanePlayer } from './usePanePlayer';
 import { carriesRank } from '../ranks/creativeRanks';
 import { rememberPreviewPoster } from '../preview/previewPoster';
 import { useAgentMode } from '../../lib/agent-mode';
@@ -115,7 +114,6 @@ export function PreviewPane({
   onClose?: () => void;
 }) {
   const { t } = useI18n();
-  const { push } = useToasts();
   const { teamId } = useExplorer();
   const { teams, ranksRevision = 0 } = useTeam();
   const isOwner = teams.find(team => team.id === teamId)?.role === 'owner';
@@ -203,6 +201,41 @@ export function PreviewPane({
     []
   );
 
+  const open =
+    row && onOpen && PREVIEWABLE_KINDS.has(row.kind)
+      ? () => onOpen(previewSummary(row))
+      : undefined;
+  const image = row && !broken ? visual(row, session, render, client) : null;
+  const picture = !row ? null : image ? (
+    <FadeImage
+      src={image}
+      alt=""
+      decoding="async"
+      immediate={replaced}
+      aria-busy={loadedImage !== image || undefined}
+      onLoad={event => {
+        setLoadedImage(image);
+        if (row.kind === 'video') rememberPreviewPoster(row.id, event.currentTarget);
+      }}
+      onError={() => {
+        markBroken(pictureKey);
+        setBrokenKey(pictureKey);
+      }}
+    />
+  ) : (
+    <span className="team-explorer-tile-icon" aria-hidden="true">
+      <KindIcon kind={row.kind} />
+    </span>
+  );
+  // A video plays in its card; the viewer is one press further, for the whole screen.
+  const player = usePanePlayer({
+    teamId,
+    materialId: row?.kind === 'video' && open ? row.id : null,
+    enabled: inside,
+    picture,
+    onOpen: open
+  });
+
   if (!row) {
     return (
       <PaneCard className=" is-empty">
@@ -213,7 +246,6 @@ export function PreviewPane({
     );
   }
 
-  const image = broken ? null : visual(row, session, render, client);
   const reason = KIND_REASON[row.kind];
   // 077. A Drive video without a poster, opened where no Soty runs: the card says who makes
   // the picture, as its tile in the grid does, instead of blaming Google for not having one.
@@ -227,6 +259,8 @@ export function PreviewPane({
       <MaterialDetail
         name={row.name}
         className="team-explorer-pane-detail"
+        onOpen={player.onOpen}
+        plays={row.kind === 'video' && Boolean(image)}
         facts={{
           kindLabel: t(kindLabelKey(row)),
           sizeBytes:
@@ -236,11 +270,14 @@ export function PreviewPane({
           modifiedAt: row.modifiedAt
         }}
         openLink={row.kind !== 'folder' && <OpenLinkMark teamId={teamId} id={row.id} worded />}
-        companions={companions}
+        /* Its text has a line of its own below. */
+        companions={
+          companions && row.category === 'video' ? { ...companions, transcript: null } : companions
+        }
         catalogFacts={
           row.kind === 'folder' ? null : (
             <MaterialCatalogFacts
-              key={row.id}
+              key={`catalog:${row.id}`}
               teamId={teamId}
               material={{ id: row.id, name: row.name }}
             />
@@ -250,36 +287,17 @@ export function PreviewPane({
           row.kind === 'folder' ? null : (
             // Its own per file: the last file's tasks stood here, with links, until the answer came.
             <MaterialTasks
-              key={row.id}
+              key={`tasks:${row.id}`}
               teamId={teamId}
               material={{ id: row.id, name: row.name }}
               revision={revision}
+              adds={!inside}
             />
           )
         }
-        preview={
-          image ? (
-            <FadeImage
-              src={image}
-              alt=""
-              decoding="async"
-              immediate={replaced}
-              aria-busy={loadedImage !== image || undefined}
-              onLoad={event => {
-                setLoadedImage(image);
-                if (row.kind === 'video') rememberPreviewPoster(row.id, event.currentTarget);
-              }}
-              onError={() => {
-                markBroken(pictureKey);
-                setBrokenKey(pictureKey);
-              }}
-            />
-          ) : (
-            <span className="team-explorer-tile-icon" aria-hidden="true">
-              <KindIcon kind={row.kind} />
-            </span>
-          )
-        }
+        preview={picture}
+        player={player.player}
+        onPlay={player.onPlay}
         /*
          * Below the name and its facts, in the order the card is read (090, FR-036): what can be
          * done with the file, its tags, the note, and its league in one line. These ride in the
@@ -294,11 +312,7 @@ export function PreviewPane({
               onChanged={onChanged}
               companions={companions}
               onCompanionsChanged={() => setMadeRevision(value => value + 1)}
-              onOpen={
-                onOpen && PREVIEWABLE_KINDS.has(row.kind)
-                  ? () => onOpen(previewSummary(row))
-                  : undefined
-              }
+              onOpen={open}
               onCreateTask={
                 onCreateTask ? () => onCreateTask({ id: row.id, name: row.name }) : undefined
               }
@@ -307,7 +321,7 @@ export function PreviewPane({
                 onDownloadRestitched ? () => onDownloadRestitched(row) : undefined
               }
               onDelete={onDelete ? () => onDelete(row) : undefined}
-              /* Not `transcribe` here (024, FR-093): the text section below
+              /* Not `transcribe` here (024, FR-093): the text's own line below
                  offers the original text, and a second "make text" icon above it was the same
                  press twice. */
             />
@@ -315,27 +329,39 @@ export function PreviewPane({
               teamId={teamId}
               material={row}
               labels={row.labels}
-              canEdit={teams.find(team => team.id === teamId)?.permissions.edit === true}
+              /* In the panel «Tags» is among what can be done; here only the tags there are. */
+              canEdit={!inside && teams.find(team => team.id === teamId)?.permissions.edit === true}
               limit={60}
               className="team-material-detail-tags"
             />
-            {row.kind !== 'folder' && (
-              <MaterialNoteBlock
-                teamId={teamId}
-                materialId={row.id}
-                canEdit={canEditNote}
-                revision={revision}
-              />
-            )}
-            {carriesRank(row) && (
-              <PaneRank
-                key={row.id}
-                teamId={teamId}
-                materialId={row.id}
-                isOwner={isOwner}
-                ranksRevision={ranksRevision}
-              />
-            )}
+            <div className="team-explorer-pane-folds">
+              {row.kind !== 'folder' && (
+                <PaneNote
+                  teamId={teamId}
+                  materialId={row.id}
+                  canEdit={canEditNote}
+                  revision={revision}
+                />
+              )}
+              {carriesRank(row) && (
+                <PaneRank
+                  teamId={teamId}
+                  materialId={row.id}
+                  isOwner={isOwner}
+                  ranksRevision={ranksRevision}
+                />
+              )}
+              {row.category === 'video' && (
+                <PaneTranscript
+                  teamId={teamId}
+                  video={row}
+                  companions={companions}
+                  transcription={transcription}
+                  textRefresh={textRefresh}
+                  onTranscribe={onTranscribe ? (...how) => onTranscribe(row, ...how) : undefined}
+                />
+              )}
+            </div>
             {reason && <p className="team-explorer-tile-reason">{t(reason)}</p>}
             {sotyMakesPoster ? (
               <p className="team-explorer-tile-reason">{t('teamExplorerPreviewBySoty')}</p>
@@ -361,56 +387,6 @@ export function PreviewPane({
           </>
         }
       />
-      {/*
-       * The catalog block that used to stand here is gone (024): "Product
-       * catalog" is in the action list, and the dialog it opens already
-       * offers the one that exists as well as a new one, so the block was a
-       * second vocabulary for something the registry names.
-       *
-       * The text block stays, and deliberately. It is the one surface that
-       * displays the original transcript directly, with its view, copy and retry actions.
-       * `copyText` stays unwired in `PaneActions` to avoid a duplicate shortcut.
-       */}
-      {row.category === 'video' && (
-        <div className="team-explorer-pane-transcript">
-          <p className="team-explorer-pane-transcript-title">{t('teamTranscriptSection')}</p>
-          {transcription?.state === 'running' ? (
-            <div className="team-explorer-pane-transcribing">
-              <WorkStrip
-                compact
-                icon={<AudioLines size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-                label={t('teamTranscriptInProgress')}
-                percent={transcription.progress}
-              />
-            </div>
-          ) : transcription?.state === 'queued' ? (
-            // Waiting its turn: said where the button was, with no bar, because nothing moves yet.
-            <div className="team-explorer-pane-transcribing">
-              <div className="translation-progress is-compact" role="status">
-                <div className="translation-progress-head">
-                  <Clock size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  <span className="translation-progress-text">
-                    {t('teamTranscriptQueued', { position: transcription.position })}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <VideoTextActions
-              teamId={teamId}
-              videoId={row.id}
-              reloadKey={textRefresh}
-              onTranscribe={onTranscribe ? () => onTranscribe(row) : undefined}
-              onRetranscribe={onTranscribe ? () => onTranscribe(row, { fresh: true }) : undefined}
-              videoName={row.name}
-              onCopied={variant =>
-                push({ tone: 'success', text: t('textTranslationCopied', { variant }) })
-              }
-              compact
-            />
-          )}
-        </div>
-      )}
     </PaneCard>
   );
 }

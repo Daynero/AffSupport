@@ -8,7 +8,7 @@ import {
 } from 'react';
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import { isApple } from '../palette/shortcuts';
-import { useExplorerDetails } from './detailsPane';
+import { useExplorerPane } from './detailsPane';
 import { useExplorer } from './ExplorerProvider';
 import {
   applyPress,
@@ -34,7 +34,7 @@ import {
  */
 export function useRowPress(rows: readonly TeamMaterialRow[]) {
   const { selectedId, select, selectedRows, replaceSelection } = useExplorer();
-  const reveal = useExplorerDetails()?.reveal;
+  const reveal = useExplorerPane()?.reveal;
   const anchor = useRef<SelectionAnchor | null>(null);
   const latest = useRef({ rows, selectedId, selectedRows });
   latest.current = { rows, selectedId, selectedRows };
@@ -55,7 +55,7 @@ export function useRowPress(rows: readonly TeamMaterialRow[]) {
       anchor.current = result.anchor;
       if (kind === 'range') window.getSelection?.()?.removeAllRanges();
       select(result.focusId);
-      // A folder is entered, not described: only a file brings the panel with it.
+      // On a phone the panel covers the list: a folder is entered there, and only a file brings it.
       if (kind === 'plain' && row.kind !== 'folder') reveal?.(event.detail ?? 1);
       /* The list's own keys act on the highlighted file; a press that left focus on the tile's
          button would hand Space and Enter to that button instead (090, FR-022). */

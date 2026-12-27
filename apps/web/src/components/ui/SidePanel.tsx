@@ -38,7 +38,8 @@ export interface SidePanelProps {
   /** What the edge changes, for a reader. */
   widthLabel: string;
   size: SidePanelSize;
-  onClose: () => void;
+  /** Left out by a panel that is always there: no close button, and Escape is not its. */
+  onClose?: () => void;
   /** Where the focus goes when the panel is closed: the row it was opened from. */
   returnFocus?: () => HTMLElement | null | undefined;
   /** Stands under the scroll and does not move with it. */
@@ -134,7 +135,7 @@ export function SidePanel({
 
   const close = useCallback(() => {
     const target = latest.current.returnFocus?.();
-    latest.current.onClose();
+    latest.current.onClose?.();
     target?.focus({ preventScroll: true });
   }, []);
 
@@ -144,7 +145,7 @@ export function SidePanel({
      name goes back — and what it does not take closes the panel; a field elsewhere keeps it. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || !latest.current.onClose) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (!panel.current || !onScreen(panel.current)) return;
       const field = event.target instanceof Element ? event.target.closest(FIELDS) : null;
@@ -188,12 +189,14 @@ export function SidePanel({
       <div className="ui-side-panel-head">
         <div className="ui-side-panel-title">{title}</div>
         {actions}
-        <IconButton size="sm" variant="ghost" label={closeLabel} onClick={close}>
-          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
+        {onClose && (
+          <IconButton size="sm" variant="ghost" label={closeLabel} onClick={close}>
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        )}
       </div>
       <div ref={bodyRef} className="ui-side-panel-body">
-        <InsideSidePanel.Provider value>{children}</InsideSidePanel.Provider>
+        <SidePanelContent>{children}</SidePanelContent>
       </div>
       {footer && <div className="ui-side-panel-foot">{footer}</div>}
     </aside>

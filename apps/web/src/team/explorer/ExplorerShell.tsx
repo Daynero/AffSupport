@@ -6,7 +6,7 @@ import type {
 } from '@video-compressor/shared';
 import type { DriveCatalogResyncResult, TeamMaterialSummary } from '../../api/team';
 import { Button, type FileTriggerHandle } from '../../components/ui/index';
-import { usePaneArrival } from './usePaneArrival';
+import { useDescribed, usePaneShown } from './usePaneSubject';
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
 import { useI18n } from '../../i18n';
@@ -36,12 +36,7 @@ import {
 import { ExplorerFolderPane } from './ExplorerFolderPane';
 import { ExplorerSidePane } from './ExplorerSidePane';
 import { useExplorerRoom, useExplorerSidePanel } from './useExplorerSidePanel';
-import {
-  NO_DETAILS,
-  useExplorerDetails,
-  useDetailsState,
-  ExplorerDetailsContext
-} from './detailsPane';
+import { usePaneControl, ExplorerPaneContext } from './detailsPane';
 import { useAgentQueue } from './useAgentQueue';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
@@ -148,11 +143,10 @@ export function ExplorerShell(props: ExplorerShellProps) {
     actionsClient = defaultMaterialActionsClient,
     readOnly = false
   } = props;
-  /* The pane's switch is the shell's, above the explorer's provider: the toolbar draws its
-     button and the body its pane from the same one. */
-  const details = useDetailsState();
+  /* Above the explorer's provider: the list, the pane and its acts share it. */
+  const pane = usePaneControl();
   return (
-    <ExplorerDetailsContext.Provider value={details}>
+    <ExplorerPaneContext.Provider value={pane}>
       <ExplorerProvider
         teamId={teamId}
         client={client}
@@ -167,7 +161,7 @@ export function ExplorerShell(props: ExplorerShellProps) {
           readOnly={readOnly}
         />
       </ExplorerProvider>
-    </ExplorerDetailsContext.Provider>
+    </ExplorerPaneContext.Provider>
   );
 }
 
@@ -248,7 +242,8 @@ function ExplorerBody({
   /* Where the results draw outside the list (070, US3): the strip above it and the pane. */
   const [stripHost, setStripHost] = useState<HTMLDivElement | null>(null);
   const [paneHost, setPaneHost] = useState<HTMLDivElement | null>(null);
-  const [resultPane, setResultPane] = useState(false);
+  const [actsHost, setActsHost] = useState<HTMLElement | null>(null);
+  const [resultPane, setResultPane] = useState(0);
   const openSearchBox = useRef<(() => void) | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const explorerSurfaceRef = useRef<HTMLDivElement>(null);
@@ -439,24 +434,21 @@ function ExplorerBody({
   const selectedRows = useMemo(() => Array.from(selectedRowsMap.values()), [selectedRowsMap]);
   const focused = page.rows.find(row => row.id === selectedId) ?? null;
   const mainRef = useRef<HTMLDivElement | null>(null);
-  /* The details pane is opened by its button or `I`, never by a click (090, FR-021); what a
-     search's results show beside them is still theirs, and arrives with a selection. */
-  const { open: detailsOpen, toggle: toggleDetails } = useExplorerDetails() ?? NO_DETAILS;
-  const resultPaneShown = usePaneArrival(!query.trash && searching && resultPane);
   const letGoOfResult = useRef<(() => void) | null>(null);
-  const paneShown = searching ? resultPaneShown : !query.trash && detailsOpen;
-  /* What the open pane describes: one file in full; several as a summary; none, the folder. */
-  const described =
-    selectedRows.length > 1
-      ? selectedRows
-      : focused
-        ? [focused]
-        : selectedRows.length === 1
-          ? selectedRows
-          : [];
+  const described = useDescribed(selectedRows, focused);
+  const chosen = searching ? resultPane : described.length;
   const room = useExplorerRoom(explorerSurfaceRef, view);
+  const pane = usePaneShown({
+    chosen: chosen > 0,
+    trash: query.trash,
+    searching,
+    standsInSearch: search.inline,
+    room,
+    letGoOfResult
+  });
   const treePane = useExplorerTreePane({
-    crowdedBy: paneShown ? room : null,
+    room,
+    paneOut: pane.out,
     teamId,
     currentFolderId,
     elsewhere: query.trash || searching,
@@ -465,6 +457,7 @@ function ExplorerBody({
     onDropMaterials: dropMaterials,
     onReset
   });
+  const paneShown = pane.out(treePane.column);
   // The pane narrows the list: every tile and row is somewhere else in the next frame. They
   // travel there (058), and the file the eye is on keeps its height.
   const sidePanel = useExplorerSidePanel({
@@ -491,6 +484,11 @@ function ExplorerBody({
     currentFolder: currentFolderId ? explorer.nodeOf(currentFolderId) : null
   };
   const shownIds = useMemo(() => new Set(page.rows.map(row => row.id)), [page.rows]);
+  const chosenActs = {
+    selectable: sortedRows,
+    onSelectAll: () => explorer.selectRows(sortedRows),
+    acts: selectionActs
+  };
 
   const trash = query.trash;
   /*
@@ -557,8 +555,7 @@ function ExplorerBody({
     readOnly,
     onQueryChange,
     clipboard,
-    currentFolderId,
-    onToggleDetails: toggleDetails
+    currentFolderId
   });
 
   return (
@@ -639,19 +636,19 @@ function ExplorerBody({
               The results draw theirs into it. */}
           {!trash && (
             <ExplorerListStrip hostRef={setStripHost}>
-              {searching ? null : selectedRows.length > 0 ? (
+              {!searching && selectedRows.length > 0 && (
                 <LazySelection
                   items={selectedRows}
                   shownIds={shownIds}
-                  selectable={sortedRows}
                   elsewhereKey="teamExplorerSelectedElsewhere"
                   onClear={clearSelection}
-                  onSelectAll={() => explorer.selectRows(sortedRows)}
-                  acts={selectionActs}
+                  {...chosenActs}
+                  bar={pane.fullScreen}
                   menuAt={contextMenus.selectionAt}
                   onMenuClose={contextMenus.closeSelection}
                 />
-              ) : (
+              )}
+              {!searching && !(pane.fullScreen && selectedRows.length > 0) && (
                 <ExplorerListArrangement
                   kinds={query.kinds}
                   onKinds={kinds => onQueryChange({ kinds })}
@@ -673,7 +670,12 @@ function ExplorerBody({
             query={query}
             currentFolderId={currentFolderId}
             search={search}
-            hosts={{ strip: stripHost, pane: paneShown ? paneHost : null, letGo: letGoOfResult }}
+            hosts={{
+              strip: stripHost,
+              pane: paneShown ? paneHost : null,
+              acts: paneShown ? actsHost : null,
+              letGo: letGoOfResult
+            }}
             onPaneShown={setResultPane}
             acts={selectionActs}
             revision={revision}
@@ -723,15 +725,20 @@ function ExplorerBody({
       <ExplorerSidePane
         shown={paneShown}
         searching={searching}
+        count={chosen}
+        client={client}
         described={described}
+        shownIds={shownIds}
+        setActsHost={setActsHost}
+        acts={chosenActs}
         folderName={
           currentFolderId ? (nodeOf(currentFolderId)?.name ?? '') : t('teamExplorerRootLabel')
         }
-        folderCount={page.total ?? page.rows.length}
+        folderCount={page.total ?? (page.loading ? null : page.rows.length)}
         size={sidePanel.size}
         setHost={setPaneHost}
         list={() => mainRef.current?.querySelector<HTMLElement>('.team-explorer-content-keys')}
-        onClose={() => (searching ? letGoOfResult.current?.() : toggleDetails())}
+        onClose={pane.close}
         renderFile={row => (
           <ExplorerFolderPane
             row={row}
@@ -746,7 +753,6 @@ function ExplorerBody({
             onDownload={file => void downloadOriginal(file)}
             onDeliverRestitched={rows => void deliverRestitched(rows)}
             onTrash={askTrash}
-            onClose={toggleDetails}
           />
         )}
       />

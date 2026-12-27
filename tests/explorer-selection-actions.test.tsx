@@ -2,7 +2,7 @@
 import React from 'react';
 import userEvent from '@testing-library/user-event';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import type { FolderPage, TeamMaterialRow } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -125,7 +125,48 @@ const names = (bar: HTMLElement) =>
     .getAllByRole('button')
     .map(button => button.getAttribute('aria-label') ?? button.textContent ?? '');
 
-describe('the selection bar', () => {
+const pane = () => screen.getByRole('complementary', { name: 'Selected item' });
+
+describe('on a phone', () => {
+  const media = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(max-width: 768px)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = media;
+  });
+
+  it('keeps the acts in the row above the files, with the count and the cross', async () => {
+    renderShell([row(1), row(2)]);
+    await screen.findByText('clip-2.mp4');
+    checkAll(2);
+    const bar = await barOf();
+    expect(bar.textContent).toContain('Selected: 2');
+    expect(names(bar)).toEqual([
+      'Launch',
+      'Process',
+      'To a task',
+      'Tags',
+      'Move to…',
+      'Download',
+      'Delete',
+      'More',
+      'Clear selection (2)'
+    ]);
+    // A tick is not a press on a file: nothing covers the list.
+    expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
+  });
+});
+
+describe('the acts in the pane', () => {
   it('lists its acts in the spec’s order, under the spec’s names, with no counter when all are taken', async () => {
     renderShell([row(1), row(2)]);
     await screen.findByText('clip-2.mp4');
@@ -138,11 +179,36 @@ describe('the selection bar', () => {
       'Tags',
       'Move to…',
       'Download',
-      'Delete',
       'More',
-      'Clear selection (2)'
+      'Delete'
     ]);
-    expect(bar.textContent).toContain('Selected: 2');
+    expect(pane().textContent).toContain('Selected: 2');
+    expect(within(pane()).getByRole('button', { name: 'Clear selection (2)' })).toBeTruthy();
+    // The row above the files is not there beside the pane.
+    expect(document.querySelector('.team-explorer-selection-bar')).toBeNull();
+  });
+
+  it('stands the same for one file as for many, and goes back to the one still ticked', async () => {
+    const user = userEvent.setup();
+    renderShell([row(1), row(2)]);
+    await screen.findByText('clip-2.mp4');
+    checkAll(2);
+    const many = names(await barOf());
+    const boxes = document.querySelectorAll<HTMLElement>('.team-explorer-row-check input');
+    await user.click(boxes[1]!);
+    await waitFor(() => expect(pane().textContent).not.toContain('Selected:'));
+    await waitFor(() => expect(pane().textContent).toContain('clip-1.mp4'));
+    expect(names(await barOf())).toEqual(many);
+  });
+
+  it('is let go of by the cross', async () => {
+    const user = userEvent.setup();
+    renderShell([row(1), row(2)]);
+    await screen.findByText('clip-2.mp4');
+    checkAll(2);
+    await barOf();
+    await user.click(within(pane()).getByRole('button', { name: 'Clear selection (2)' }));
+    await waitFor(() => expect(document.querySelector('.team-explorer-row.is-checked')).toBeNull());
   });
 
   it('says how many a part-taking act takes, and only then', async () => {
@@ -229,11 +295,9 @@ describe('right-clicking a selection', () => {
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Open' })).toBeTruthy();
     expect(within(menu).queryByText(/^Selected: /u)).toBeNull();
-    // The open menu hides the page from the role queries, so the bar is read by its class.
+    // The open menu hides the page from the role queries, so the pane is read by its class.
     await waitFor(() =>
-      expect(document.querySelector('.team-explorer-selection-bar')?.textContent).toContain(
-        'Selected: 1'
-      )
+      expect(document.querySelector('.ui-side-panel')?.textContent).toContain('clip-3.mp4')
     );
   });
 });

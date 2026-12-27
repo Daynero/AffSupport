@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { CatalogMaterialItem } from '@video-compressor/shared';
 import { SegmentedControl } from '../../components/ui/index';
@@ -10,21 +10,26 @@ import { TeamCatalog, type EmbeddedCatalogView } from '../catalog/TeamCatalog';
 import type { TeamRouteQuery } from '../routes';
 import type { ExplorerShellClient } from './ExplorerShell';
 import type { SelectionActs } from './ExplorerSelection';
-import { LazySelection } from './lazySelection';
-import { ResultList } from './ResultList';
+import { LazyPaneActs, LazySelection } from './lazySelection';
+import { ResultPicture } from './ChosenPictures';
+import { DetailsSummary } from './DetailsSummary';
+import { PaneChosen } from './PaneChosen';
+import { FULL_SCREEN } from './useExplorerSidePanel';
+import { useDescribed } from './usePaneSubject';
+import { useMediaQuery } from '../../lib/useMediaQuery';
+import { ResultList, resultKind } from './ResultList';
 import { ResultPane } from './ResultPane';
 import { useResultSelection } from './useResultSelection';
 import { useThumbnailSession } from './useThumbnailSession';
 import { r2ResultPicture, useR2ResultFacts } from './r2ResultPictures';
 import type { ExplorerSearch } from './useExplorerSearch';
 
-/** The pane is drawn through a portal, so the side panel around it is not known by itself. */
-const PaneFrame = import.meta.env.VITE_SIDE_PANEL ? SidePanelContent : Fragment;
-
 /** Where the results put what they draw outside the list: the strip above it, the pane. */
 export interface ExplorerResultHosts {
   strip: HTMLElement | null;
   pane: HTMLElement | null;
+  /** Under the pane: what can be done with what it shows. */
+  acts: HTMLElement | null;
   /** Set here: lets go of the chosen result, for the pane's own close button. */
   letGo?: RefObject<(() => void) | null>;
 }
@@ -62,7 +67,7 @@ export function ExplorerResults({
   search: ExplorerSearch;
   hosts: ExplorerResultHosts;
   /** Whether the details pane is up, so the explorer makes room for it. */
-  onPaneShown: (shown: boolean) => void;
+  onPaneShown: (chosen: number) => void;
   acts: SelectionActs<CatalogMaterialItem>;
   revision: number;
   onCreateTask?: (asset: { id: string; name: string }) => void;
@@ -166,7 +171,7 @@ function InlineResults({
   query: TeamRouteQuery;
   currentFolderId: string | null;
   hosts: ExplorerResultHosts;
-  onPaneShown: (shown: boolean) => void;
+  onPaneShown: (chosen: number) => void;
   acts: SelectionActs<CatalogMaterialItem>;
   revision: number;
   onScopeChange: (next: { scope: 'subtree' | 'space' }) => void;
@@ -190,25 +195,45 @@ function InlineResults({
   /* No "thumbnail ready" on a result: the address is asked for, and a picture that does not
      come is the kind's glyph (the card and the row both fall back). */
   useR2ResultFacts(teamId, items);
-  const thumbnailFor = (material: CatalogMaterialItem) =>
-    session && (material.category === 'image' || material.category === 'video')
-      ? (client.thumbnailUrl(session, material.id) ?? r2ResultPicture(session, material))
-      : null;
+  const thumbnailFor = useCallback(
+    (material: CatalogMaterialItem) =>
+      session && (material.category === 'image' || material.category === 'video')
+        ? (client.thumbnailUrl(session, material.id) ?? r2ResultPicture(session, material))
+        : null,
+    [client, session]
+  );
   const focused = selection.focused;
-  const paneShown = focused !== null;
+  const fullScreen = useMediaQuery(FULL_SCREEN);
+  const described = useDescribed(selection.checkedItems, focused);
+  const one = described.length === 1 ? described[0]! : null;
+  const lines = useMemo(
+    () => described.map(item => ({ ...item, kind: resultKind(item), found: item })),
+    [described]
+  );
+  const linePicture = useCallback(
+    ({ found, kind }: (typeof lines)[number]) => (
+      <ResultPicture url={thumbnailFor(found)} kind={kind} />
+    ),
+    [thumbnailFor]
+  );
+  /* On a phone the pane is the whole screen: a tick alone does not bring it, a press does. */
+  const chosen = fullScreen && !focused ? 0 : described.length;
   const { letGo } = hosts;
-  const { focus } = selection;
+  const { focus, clear } = selection;
   useEffect(() => {
     if (!letGo) return;
-    letGo.current = () => focus(null);
+    letGo.current = () => {
+      focus(null);
+      if (!fullScreen) clear();
+    };
     return () => {
       letGo.current = null;
     };
-  }, [focus, letGo]);
+  }, [clear, focus, fullScreen, letGo]);
   useEffect(() => {
-    onPaneShown(paneShown);
-  }, [onPaneShown, paneShown]);
-  useEffect(() => () => onPaneShown(false), [onPaneShown]);
+    onPaneShown(chosen);
+  }, [chosen, onPaneShown]);
+  useEffect(() => () => onPaneShown(0), [onPaneShown]);
 
   const open = (material: CatalogMaterialItem) => {
     view.commitQuery();
@@ -225,9 +250,10 @@ function InlineResults({
   };
   const inFolder = query.scope !== 'space' && Boolean(currentFolderId);
   const total = view.result?.total ?? 0;
+  const elsewhere = described.filter(item => !shownIds.has(item.id)).length;
 
   const strip =
-    selection.checkedItems.length > 0 ? (
+    fullScreen && selection.checkedItems.length > 0 ? (
       <LazySelection
         items={selection.checkedItems}
         shownIds={shownIds}
@@ -311,27 +337,60 @@ function InlineResults({
           />
         )}
       />
-      {focused &&
-        hosts.pane &&
+      {hosts.pane &&
         createPortal(
-          <PaneFrame>
-            <ResultPane
-              material={focused}
-              folderName={pathFor(focused)}
-              picture={thumbnailFor(focused)}
-              permissions={permissions!}
-              storageKind={view.storageKind}
-              canManageMetadata={view.canManageMetadata}
-              browseClient={client}
-              openers={view.openers}
-              onReveal={onReveal}
-              onCreateTask={onCreateTask}
-              onChanged={view.refetch}
-              revision={revision}
-              onClose={() => selection.focus(null)}
-            />
-          </PaneFrame>,
+          <SidePanelContent>
+            {one && elsewhere > 0 && (
+              <p className="team-explorer-selection-elsewhere">
+                {t('teamExplorerSelectedOffResults', { count: elsewhere })}
+              </p>
+            )}
+            {one ? (
+              <ResultPane
+                material={one}
+                folderName={pathFor(one)}
+                picture={thumbnailFor(one)}
+                permissions={permissions!}
+                storageKind={view.storageKind}
+                canManageMetadata={view.canManageMetadata}
+                browseClient={client}
+                openers={view.openers}
+                onReveal={onReveal}
+                onCreateTask={onCreateTask}
+                onChanged={view.refetch}
+                revision={revision}
+              />
+            ) : (
+              <DetailsSummary
+                rows={lines}
+                folderName={t('teamExplorerSearchPlaceholder')}
+                folderCount={total}
+                elsewhere={
+                  elsewhere > 0 ? t('teamExplorerSelectedOffResults', { count: elsewhere }) : null
+                }
+              >
+                {described.length > 0 && (
+                  <PaneChosen
+                    items={lines}
+                    picture={linePicture}
+                    onRemove={({ found }) => selection.toggle(found)}
+                  />
+                )}
+              </DetailsSummary>
+            )}
+          </SidePanelContent>,
           hosts.pane
+        )}
+      {hosts.acts &&
+        described.length > 0 &&
+        createPortal(
+          <LazyPaneActs
+            items={described}
+            selectable={items}
+            onSelectAll={selection.checkAll}
+            acts={resultActs}
+          />,
+          hosts.acts
         )}
     </>
   );

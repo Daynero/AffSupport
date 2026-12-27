@@ -29,15 +29,19 @@ export function MaterialTasks({
   teamId,
   material,
   revision = 0,
+  adds = true,
   client = teamApi
 }: {
   teamId: string;
   material: { id: string; name: string };
   revision?: number;
+  /** Off where «До завдання» already stands among the file's acts. */
+  adds?: boolean;
   client?: MaterialTasksClient;
 }) {
   const { t } = useI18n();
-  const addToTask = useOptionalAddToTask();
+  const offered = useOptionalAddToTask();
+  const addToTask = adds ? offered : null;
   const [tasks, setTasks] = useState<Array<{ id: string; title: string; status: TeamTaskStatus }>>(
     []
   );

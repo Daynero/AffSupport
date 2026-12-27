@@ -555,16 +555,6 @@
   background-color: transparent;
 }
 
-/* Explorer tiles and the selected-item pane (011, US2). */
-.team-explorer.has-pane {
-  /* The content column has a floor: below it the tree and the pane give way,
-     not the file names. At 1040px the old 0-floor let the pane and tree take
-     their maxima and left 334px for the files — one tile per row, and list
-     rows whose names shrank to "be…" while the kind and size stayed whole. */
-  grid-template-columns:
-    minmax(200px, var(--explorer-tree-width, 280px)) minmax(380px, 1fr)
-    minmax(240px, 340px);
-}
 /* One row at every width (070, FR-002): nothing here wraps. What does not fit leaves for the
    "…" with its name (T014); the path shrinks with an ellipsis before anything else moves. */
 .team-explorer-toolbar {
@@ -581,11 +571,11 @@
    and is cut with an ellipsis too. This used to be `flex: 0 0 auto` for every step, which
    cut nothing: the strip just clipped the end of the path. */
 .team-explorer-breadcrumb li {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 3rem;
 }
 .team-explorer-breadcrumb li:last-child {
-  flex: 0.01 1 auto;
+  flex: 1 0.01 auto;
   min-width: 3rem;
 }
 .team-explorer-breadcrumb li:has(.team-explorer-breadcrumb-folded),
@@ -889,6 +879,79 @@
 .team-explorer-tile-visual:has(> .ui-button-label > .team-explorer-tile-icon) {
   border-bottom: 1px solid var(--color-border);
   background: transparent;
+}
+/* In the panel the picture leaves room for the name and the facts above what can be done. */
+.ui-side-panel .team-material-detail-visual {
+  --pane-visual-height: clamp(80px, calc(40dvh - 235px), 320px);
+  /* The player's own frame fits itself into the same height (`.team-preview-stage`). */
+  --preview-stage-height: var(--pane-visual-height);
+  aspect-ratio: auto;
+  height: var(--pane-visual-height);
+}
+/* The whole screen is the file's: its picture is given the room a phone has. */
+@media (max-width: 768px) {
+  .ui-side-panel .team-material-detail-visual {
+    --pane-visual-height: clamp(120px, calc(60dvh - 300px), 420px);
+  }
+}
+/* A clip stands upright more often than not: while it plays it is given the height to be seen. */
+.ui-side-panel .team-material-detail-visual.is-playing {
+  --preview-stage-height: clamp(200px, 44dvh, 460px);
+  height: auto;
+  min-height: var(--pane-visual-height);
+  background: none;
+  container-type: normal;
+}
+.team-material-detail-visual.is-playing > img {
+  max-height: var(--preview-stage-height);
+}
+.team-material-detail-fullscreen.ui-icon-button {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-2);
+  right: var(--space-2);
+  background: color-mix(in srgb, var(--color-black) 62%, transparent);
+  color: var(--color-white);
+}
+.team-explorer-pane-video-failed {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  text-align: center;
+  font-size: var(--text-label);
+}
+.team-explorer-pane-video-failed > p {
+  margin: 0;
+}
+.ui-side-panel .team-material-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+}
+/* A kind, a size and a day say themselves; the names of them stay for those who listen. */
+.ui-side-panel .team-material-detail-facts dt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ui-side-panel .team-material-detail-facts > div {
+  position: relative;
+  grid-template-columns: auto;
+}
+/* A press on the picture opens the file: the button lies over the frame, the play mark is its. */
+.team-material-detail-visual {
+  position: relative;
+}
+.team-material-detail-open.ui-button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: inherit;
+  transform: none;
 }
 /* The details card's frame is the thing being looked at: a larger mark, still not a poster. */
 .team-material-detail-visual .team-explorer-tile-icon .team-kind-icon {
@@ -1278,21 +1341,6 @@
    three bare words under two boxed buttons, which read as a caption rather than as things to
    press. Scoped to the card so the creative library's own dense rows keep their look. */
 
-.team-explorer-pane-transcript {
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
-  display: grid;
-  gap: var(--space-2);
-}
-.team-explorer-pane-transcript-title {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
 .team-explorer-pane-facts {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -1309,10 +1357,16 @@
 .team-explorer-pane-fact {
   display: contents;
 }
+/* Several chosen: a line, so the room is for the files themselves. */
+.team-explorer-pane-facts.is-line {
+  display: flex;
+  flex-wrap: wrap;
+}
+.team-explorer-pane-facts.is-line .team-explorer-pane-fact {
+  display: flex;
+  gap: var(--space-1);
+}
 @media (max-width: 1024px) {
-  .team-explorer.has-pane {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .team-explorer-pane {
     position: static;
     /* Stacked under the list, the card is part of the page again and the page scrolls it. */
@@ -1605,29 +1659,196 @@
 /* File-card actions as icons, in the compressor's idiom: a quiet square that colours on
    hover, with the name carried by the tooltip and the accessible label rather than by text. */
 /* The file's league as one line (090, FR-036); the whole card opens under it when it is pressed. */
-.team-explorer-pane-rank {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+/* What a file has — a note, a league, a text — a line each, opened in place. */
+.team-explorer-pane-folds {
+  display: grid;
   min-width: 0;
 }
-.team-explorer-pane-rank-line {
+.team-explorer-pane-folds:empty {
+  display: none;
+}
+.team-explorer-pane-fold {
+  display: grid;
+  min-width: 0;
+}
+.team-explorer-pane-folds {
+  /* A line's icon stands under the name; the line itself reaches out for the pointer. */
+  margin-inline: calc(-1 * var(--space-2));
+}
+.team-explorer-pane-folds .ui-button:is(.team-explorer-pane-fold-line, .team-material-note-add) {
+  padding-inline: var(--space-2);
+}
+.team-explorer-pane-fold-line {
   width: 100%;
   min-width: 0;
   justify-content: flex-start;
 }
-.team-explorer-pane-rank-line .ui-button-trailing {
-  margin-left: auto;
+.team-explorer-pane-fold-line .ui-button-label {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
 }
-.team-explorer-pane-rank-text {
+.team-explorer-pane-fold-wait {
+  height: var(--control-height-sm);
+}
+/* A league's emblem is larger than an icon and stands in an icon's place, so the names line up. */
+.team-explorer-pane-fold-line .creative-rank-emblem {
+  flex: none;
+  max-width: none;
+  margin: calc((var(--icon-size-sm) - var(--rank-emblem-list)) / 2);
+}
+.team-explorer-pane-folds :is(.team-material-note-add svg, .ui-button-leading > svg) {
+  margin: 0;
+}
+.team-explorer-pane-fold-title {
+  flex: none;
+}
+.team-explorer-pane-fold-summary {
   min-width: 0;
   overflow: hidden;
+  color: var(--color-text-muted);
+  font-weight: var(--weight-body);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.team-explorer-pane-icons {
+.team-explorer-pane-fold-line .ui-button-trailing {
+  margin-left: auto;
+}
+.team-explorer-pane-fold-body {
+  min-width: 0;
+}
+.team-explorer-pane-fold-line + .team-explorer-pane-fold-body {
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+/* The chosen files, a line each; the panel is what scrolls. */
+.team-explorer-pane-chosen-bar {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.team-explorer-pane-chosen {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-explorer-pane-chosen-line {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
+  min-width: 0;
+  padding-block: var(--space-1);
+  font-size: var(--text-label);
+}
+.team-explorer-pane-chosen-name {
+  flex: 1;
+  min-width: 0;
+}
+.team-explorer-pane-chosen-size {
+  flex: none;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-explorer-pane-fold-line .ui-button-trailing svg {
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
+  .team-explorer-pane-fold-body {
+    animation: ui-content-enter var(--motion-base) var(--ease-fade);
+  }
+}
+.team-explorer-pane-fold-line[aria-expanded='true'] .ui-button-trailing svg {
+  transform: rotate(180deg);
+}
+/* What can be done with what the pane shows: worded buttons two to a row, the launch across both,
+   the bin apart, in the same places for one file and for many. Never more than two columns, and
+   one where half the panel would not hold a name. */
+.team-explorer-pane-acts {
+  /* The library's toolbar lays its controls in one line. */
+  display: grid;
+  grid-auto-flow: row;
+  align-items: stretch;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(max(140px, 40%), 1fr));
+  gap: var(--space-2);
+}
+.team-explorer-pane-acts > :is(.is-lead, .is-wide, .team-explorer-pane-last) {
+  grid-column: 1 / -1;
+}
+.team-explorer-pane-last {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.team-explorer-pane-slot {
+  display: grid;
+  min-width: 0;
+}
+.team-explorer-pane-act {
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--text-label);
+}
+.team-explorer-pane-act.is-lead {
+  justify-content: center;
+}
+.team-explorer-pane-act-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The panel is as tall as the window under the bar, so before the page is scrolled its end is below
+   the fold: what can be done stays in sight, and the wheel goes on to the page to show the rest. */
+@media (width > 768px) {
+  .team-explorer-side > .ui-side-panel-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding: var(--space-3);
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+    background: var(--color-surface);
+  }
+  /* The copy a card dissolves from is laid over it: kept to the body, never over the acts. */
+  .team-explorer-side > .ui-side-panel-body {
+    position: relative;
+    isolation: isolate;
+    overscroll-behavior: auto;
+  }
+}
+/* Nothing chosen: a card as tall as what it says about the open folder, not a frame to the floor. */
+@media (width > 768px) {
+  .team-explorer-side.is-idle {
+    height: auto;
+  }
+}
+/* Nothing chosen, or nothing allowed: no line across an empty foot. */
+.team-explorer-side > .ui-side-panel-foot:not(:has(button)) {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-explorer-pane-acts {
+    animation: ui-side-panel-acts-in var(--motion-base) var(--ease-soft-out);
+  }
+  .team-explorer-side.is-unfolding {
+    animation: ui-side-panel-unfold var(--motion-base) var(--ease-soft-out);
+  }
+}
+@keyframes ui-side-panel-unfold {
+  from {
+    clip-path: inset(0 0 75% round var(--radius-xl));
+  }
+  to {
+    clip-path: inset(0 round var(--radius-xl));
+  }
+}
+@keyframes ui-side-panel-acts-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
 }
 
 /* 011 layout (owner, 2026-08-30): the toolbar row spans the breadcrumb and the

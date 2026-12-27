@@ -234,10 +234,17 @@ function renderShell(rows: TeamMaterialRow[]) {
   );
 }
 
+/** What can be done with a video's text is under its line in the card; it stays open after. */
+async function unfoldText() {
+  const line = await screen.findByRole('button', { name: /^Transcript/ });
+  if (line.getAttribute('aria-expanded') === 'false') fireEvent.click(line);
+}
+
 /** Selects a row and starts its transcription from the side card. */
 async function transcribe(name: string) {
   const row = await screen.findByText(name);
   fireEvent.click(row);
+  await unfoldText();
   const button = await screen.findByRole('button', { name: 'Transcribe' });
   fireEvent.click(button);
 }
@@ -268,6 +275,7 @@ it('does not label a compression of the selected video as transcription', async 
   };
   renderShell([video(1)]);
   fireEvent.click(await screen.findByText('clip-1.mp4'));
+  await unfoldText();
   await waitFor(() => expect(screen.queryByText('Transcribing…')).toBeNull());
   expect(await screen.findByRole('button', { name: 'Transcribe' })).toBeTruthy();
 });

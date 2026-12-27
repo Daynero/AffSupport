@@ -243,13 +243,17 @@ describe('one search (070, US3)', () => {
     expect(within(pane).getByText('banner-2.mp4')).toBeTruthy();
     expect(pane.textContent).toContain('GEO: TR');
     // One panel with one way out of it, and that way lets go of the result.
-    fireEvent.click(within(pane).getByRole('button', { name: 'Close' }));
+    expect(screen.getAllByRole('complementary', { name: 'Selected item' })).toHaveLength(1);
+    const ways = within(pane).getAllByRole('button', { name: /^(Close|Clear selection)/ });
+    expect(ways).toHaveLength(1);
+    fireEvent.click(ways[0]!);
+    await waitFor(() => expect(list.dataset.selected ?? '').toBe(''));
     await waitFor(() =>
       expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull()
     );
   });
 
-  it('checks results into the same selection bar, in the strip above the list', async () => {
+  it('checks results into the same pane, with the same acts, and leaves the strip alone', async () => {
     const user = userEvent.setup();
     renderSearch();
     await screen.findByText('folder-file-1.png');
@@ -259,9 +263,10 @@ describe('one search (070, US3)', () => {
     await user.click(boxes[0]!);
     await user.click(boxes[1]!);
     const bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
-    expect(bar.textContent).toContain('Selected: 2');
-    expect(bar.closest('.team-explorer-list-controls')).toBeTruthy();
-    expect(bar.closest('.team-explorer-toolbar')).toBeNull();
+    const side = screen.getByRole('complementary', { name: 'Selected item' });
+    expect(side.textContent).toContain('Selected: 2');
+    expect(side.contains(bar)).toBe(true);
+    expect(document.querySelector('.team-explorer-selection-bar')).toBeNull();
     expect(within(bar).getByRole('button', { name: 'Delete' })).toBeTruthy();
     // «Запуск ▾» (owner, 2026-12-04; 090): first on the bar, quick or detailed, and the checked
     // videos go to the Launches page as the new launch's creatives.
@@ -299,7 +304,8 @@ describe('one search (070, US3)', () => {
       { name: 'Selected item' },
       { timeout: 2000 }
     );
-    await user.click(within(pane).getByRole('button', { name: 'Show in folder' }));
+    await user.click(await within(pane).findByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Show in folder' }));
     await waitFor(() =>
       expect(onPatch).toHaveBeenCalledWith(
         expect.objectContaining({ q: '', folderId: 'drive-folder', itemId: 'found-2' })

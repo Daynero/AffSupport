@@ -39,8 +39,7 @@ export function useExplorerKeyboard({
   readOnly,
   onQueryChange,
   clipboard,
-  currentFolderId,
-  onToggleDetails
+  currentFolderId
 }: {
   surfaceRef: RefObject<HTMLDivElement | null>;
   sortedRows: TeamMaterialRow[];
@@ -64,8 +63,6 @@ export function useExplorerKeyboard({
   onQueryChange: (patch: Partial<TeamRouteQuery>) => void;
   clipboard: ReturnType<typeof useExplorerClipboard>;
   currentFolderId: string | null;
-  /** `I` opens and closes the details pane (090, FR-021); absent where there is none. */
-  onToggleDetails?: () => void;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -201,22 +198,6 @@ export function useExplorerKeyboard({
     const surface = surfaceRef.current;
     return Boolean(surface && !surface.closest('[hidden]'));
   };
-
-  // `I` opens and closes the details pane from anywhere on the folder screen (090, FR-021).
-  useEffect(() => {
-    if (!onToggleDetails || searching || trash) return;
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'i' || event.defaultPrevented) return;
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (!onScreen()) return;
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      if (isEditableTarget(target) || inOverlay(target)) return;
-      event.preventDefault();
-      onToggleDetails();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onToggleDetails, searching, surfaceRef, trash]);
 
   // `/` opens the search from anywhere on the folder screen (FR-027). The
   // search bar binds the same key once it is mounted; before that there was
