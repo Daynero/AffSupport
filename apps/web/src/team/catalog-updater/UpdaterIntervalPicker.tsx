@@ -246,6 +246,7 @@ export function UpdaterIntervalPicker({
         }}
         anchor={anchor}
         placement={placement}
+        insideDialog
         frequent
         label={label}
         initialFocus="button[aria-pressed='true']"

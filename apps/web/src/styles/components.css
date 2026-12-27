@@ -5172,15 +5172,19 @@
   border-radius: calc(var(--radius-lg) * var(--catalog-schedule-panel-scale));
   background: var(--color-surface-subtle);
   overflow: visible;
+  /* The placement (useAnchoredLayer) writes these: the arrow points at the button. */
+  --anchored-x: 50%;
+  --anchored-y: 0%;
+  --anchored-turn: 45deg;
 }
 .catalog-schedule-panel::before {
   content: '';
   position: absolute;
-  top: calc(-1 * var(--space-2) * var(--catalog-schedule-panel-scale));
-  left: 50%;
+  top: calc(var(--anchored-y) - var(--space-2) * var(--catalog-schedule-panel-scale));
+  left: var(--anchored-x);
   width: calc(var(--space-4) * var(--catalog-schedule-panel-scale));
   height: calc(var(--space-4) * var(--catalog-schedule-panel-scale));
-  transform: translateX(-50%) rotate(45deg);
+  transform: translateX(-50%) rotate(var(--anchored-turn));
   border-top: 1px solid var(--color-border);
   border-left: 1px solid var(--color-border);
   background: var(--color-surface-subtle);

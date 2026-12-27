@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { Modal } from '../apps/web/src/components/ui/index';
 import { UpdaterIntervalPicker } from '../apps/web/src/team/catalog-updater/UpdaterIntervalPicker';
 
 vi.mock('../apps/web/src/i18n', () => ({
@@ -329,3 +330,38 @@ it('offers every ready interval, and a ready one is saved as it is', async () =>
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(onChange).toHaveBeenCalledExactlyOnceWith('6h');
 });
+
+it.each([
+  // button, dialog, where the 363 px panel stands
+  ['from its button where there is room', [150, 250], [100, 900], 150, 784],
+  ['back from the right side', [780, 880], [100, 900], 529, 784],
+  ['narrowed by a dialog narrower than it', [250, 340], [200, 500], 208, 284]
+] as const)(
+  'keeps the panel inside the dialog: %s',
+  async (_, [left, right], [from, to], stands, widest) => {
+    const box = (x: number, end: number) => new DOMRect(x, 100, end - x, 30);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(363);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      return this.classList.contains('ui-modal') ? box(from, to) : box(left, right);
+    });
+    render(
+      <Modal title="Quick launch" onClose={vi.fn()}>
+        <UpdaterIntervalPicker
+          value="1d"
+          label="Schedule"
+          placement="bottom-start"
+          onChange={vi.fn()}
+        />
+      </Modal>
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Schedule: Daily' }));
+    const panel = screen.getByRole('dialog', { name: 'Schedule' });
+    expect(panel.style.left).toBe(`${stands}px`);
+    expect(panel.style.maxWidth).toBe(`${widest}px`);
+    // The arrow stays under the middle of the button, however far the panel slid.
+    expect(panel.style.getPropertyValue('--anchored-x')).toBe(`${(left + right) / 2 - stands}px`);
+    expect(panel.style.getPropertyValue('--anchored-y')).toBe('0%');
+  }
+);
