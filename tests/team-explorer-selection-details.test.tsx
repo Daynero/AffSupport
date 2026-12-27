@@ -214,6 +214,24 @@ describe('the details pane (FR-021)', () => {
     expect(pane()?.textContent).toContain('2 KB');
   });
 
+  it('acts on the file ticked by its box while a folder has the focus', async () => {
+    renderExplorer([
+      row(1),
+      row(2, { kind: 'folder', category: null, name: 'Campaign', driveFileId: 'drive-folder' })
+    ]);
+    await screen.findByText('Campaign');
+    const named = (name: string) =>
+      Array.from(document.querySelectorAll('.team-explorer-row')).find(node =>
+        node.textContent?.includes(name)
+      )!;
+    fireEvent.click(named('Campaign'));
+    await waitFor(() => expect(highlighted()).toContain('Campaign'));
+    fireEvent.click(named('file-1.png').querySelector('input[type="checkbox"]')!);
+    await waitFor(() => expect(checkedNames()).toHaveLength(1));
+    await waitFor(() => expect(pane()?.textContent).toContain('file-1.png'));
+    expect(pane()?.textContent).not.toContain('Campaign');
+  });
+
   it('lists the chosen, and a cross there unticks the file in the list too', async () => {
     renderExplorer([row(1), row(2), row(3)]);
     await screen.findByText('file-3.png');

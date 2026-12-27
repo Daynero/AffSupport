@@ -4,6 +4,7 @@ import { Button, Spinner } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import type { PreviewPoster } from './previewPoster';
+import { useQuietVideo } from './useQuietVideo';
 
 /** The usual shape of a clip, for a viewer that has seen no picture of it yet. */
 const DEFAULT_ASPECT = 16 / 9;
@@ -53,6 +54,8 @@ export function VideoStage({
   const startedFor = useRef<string | null>(null);
   /** Where it stands and whether it plays, for the next address of the same video. */
   const now = useRef({ at: 0, playing: true });
+
+  useQuietVideo(stage, video);
 
   const unmute = () => {
     if (video.current) video.current.muted = false;

@@ -8,8 +8,9 @@ import { usePaneArrival } from './usePaneArrival';
 /**
  * What the pane describes and its acts act on: everything ticked, or the one file in focus.
  *
- * A thing that has just lost its tick still has the focus, for the arrow keys to go on from; the
- * pane goes back to what is still ticked instead of acting on the one that was let go.
+ * A tick put or taken away elsewhere leaves the focus where it was, for the arrow keys to go on
+ * from; the pane goes to what is ticked, so nothing is ever done to a thing that is not. The
+ * arrows move the focus and the pane with it.
  */
 export function useDescribed<T extends { id: string }>(
   checked: readonly T[],
@@ -20,8 +21,7 @@ export function useDescribed<T extends { id: string }>(
   if (before !== checked) {
     setBefore(checked);
     const id = focused?.id;
-    if (id && before.some(item => item.id === id) && !checked.some(item => item.id === id))
-      setReleased(id);
+    if (id && !checked.some(item => item.id === id)) setReleased(id);
     else if (released !== null && checked.some(item => item.id === released)) setReleased(null);
   }
   if (released !== null && focused?.id !== released) setReleased(null);

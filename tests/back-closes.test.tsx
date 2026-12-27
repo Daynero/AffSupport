@@ -3,13 +3,19 @@ import React, { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useBackCloses } from '../apps/web/src/lib/back-closes';
-import { navigateTo, overEntry } from '../apps/web/src/lib/navigation';
+import { navigateTo, overEntry, spaceHistoryPosition } from '../apps/web/src/lib/navigation';
 
 /** Back puts away a surface that has no address of its own before it leaves the screen. */
 
-function Surface({ startsOpen = false }: { startsOpen?: boolean }) {
+function Surface({
+  startsOpen = false,
+  covered = false
+}: {
+  startsOpen?: boolean;
+  covered?: boolean;
+}) {
   const [open, setOpen] = useState(startsOpen);
-  useBackCloses(open, () => setOpen(false));
+  useBackCloses(open, () => setOpen(false), covered);
   return (
     <button type="button" onClick={() => setOpen(value => !value)}>
       {open ? 'open' : 'closed'}
@@ -68,5 +74,58 @@ describe('Back and an opened surface', () => {
     expect(window.location.pathname).toBe('/here');
     expect(overEntry()).toBeNull();
     await waitFor(() => expect(screen.getByText('closed')).toBeTruthy());
+  });
+
+  const at = () => window.location.pathname + window.location.search;
+
+  it('keeps what was changed in place while it was open, however it is closed', async () => {
+    render(<Surface />);
+    press();
+    await settled();
+    act(() => navigateTo('/here?q=body', { replace: true }));
+    await back();
+    expect(screen.getByText('closed')).toBeTruthy();
+    expect(at()).toBe('/here?q=body');
+
+    press();
+    await settled();
+    act(() => navigateTo('/here?q=bodies', { replace: true }));
+    press();
+    await settled();
+    expect(at()).toBe('/here?q=bodies');
+    expect(overEntry()).toBeNull();
+    await back();
+    expect(at()).toBe('/before');
+  });
+
+  it('waits for what is open over it, which Back closes first', async () => {
+    window.history.pushState(null, '', '/here?open=1');
+    const { rerender } = render(<Surface startsOpen covered />);
+    await settled();
+    expect(overEntry()).toBeNull();
+    await back();
+    rerender(<Surface startsOpen />);
+    await settled();
+    expect(at()).toBe('/here');
+    expect(screen.getByText('open')).toBeTruthy();
+    expect(overEntry()).toBe('/here');
+    await back();
+    expect(screen.getByText('closed')).toBeTruthy();
+    expect(at()).toBe('/here');
+  });
+
+  it('is no step for the arrows of the space, and leads nowhere ahead', async () => {
+    window.history.pushState(null, '', '/team/a/explorer');
+    render(<Surface />);
+    press();
+    await settled();
+    expect(spaceHistoryPosition('a')).toEqual({ canGoBack: false, canGoForward: false });
+    await back();
+    expect(spaceHistoryPosition('a')).toEqual({ canGoBack: false, canGoForward: false });
+    // The browser's own Forward still finds the entry; it does not keep the person there.
+    act(() => window.history.forward());
+    await settled();
+    expect(overEntry()).toBeNull();
+    expect(at()).toBe('/team/a/explorer');
   });
 });

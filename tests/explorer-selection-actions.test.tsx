@@ -179,8 +179,8 @@ describe('the acts in the pane', () => {
       'Tags',
       'Move to…',
       'Download',
-      'Delete',
-      'More'
+      'More',
+      'Delete'
     ]);
     expect(pane().textContent).toContain('Selected: 2');
     expect(within(pane()).getByRole('button', { name: 'Clear selection (2)' })).toBeTruthy();

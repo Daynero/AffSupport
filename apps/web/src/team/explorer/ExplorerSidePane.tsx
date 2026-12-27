@@ -1,14 +1,18 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import { SidePanel } from '../../components/ui/SidePanel';
 import { type SidePanelSize } from '../../components/ui/useSidePanelWidth';
 import { useI18n } from '../../i18n';
 import { useBackCloses } from '../../lib/back-closes';
+import { useBrowserRoute } from '../../lib/navigation';
+import { useMediaQuery } from '../../lib/useMediaQuery';
+import { parseTeamRoute } from '../routes';
 import { ChosenRows } from './ChosenPictures';
 import { DetailsSummary } from './DetailsSummary';
 import { LazyPaneActs } from './lazySelection';
 import type { SelectedMaterial } from './useSelectionActions';
 import { kindLabelKey } from './rowKinds';
+import { FULL_SCREEN } from './useExplorerSidePanel';
 import type { ThumbnailSessionClient } from './useThumbnailSession';
 
 /**
@@ -59,7 +63,25 @@ export function ExplorerSidePane({
   const { t } = useI18n();
   const one = !searching && described.length === 1 ? described[0]! : null;
   const idle = count === 0;
-  useBackCloses(shown && !idle, onClose);
+  const fullScreen = useMediaQuery(FULL_SCREEN);
+  const place = parseTeamRoute(useBrowserRoute());
+  /* An opened file is put away by Back. Several beside the list are a choice made with some work,
+     and nothing covers the list then: Back goes where it goes, and the choice stays. */
+  useBackCloses(
+    shown && (count === 1 || (fullScreen && !idle)),
+    onClose,
+    place?.kind === 'space' && place.query.open
+  );
+  /* The cross that let go of the last but one went with the list it stood in. */
+  const counted = useRef(count);
+  const home = useRef(list);
+  home.current = list;
+  useLayoutEffect(() => {
+    const before = counted.current;
+    counted.current = count;
+    if (before === 2 && count === 1 && document.activeElement === document.body)
+      home.current()?.focus({ preventScroll: true });
+  }, [count]);
   /* The short card of the open folder unfolds into the whole panel when something is chosen. */
   const [wasIdle, setWasIdle] = useState(false);
   if (shown && idle && !wasIdle) setWasIdle(true);
@@ -93,6 +115,9 @@ export function ExplorerSidePane({
         </>
       }
     >
+      <p className="visually-hidden" role="status">
+        {count > 1 ? t('teamExplorerSelectedCount', { count }) : ''}
+      </p>
       {searching ? null : one ? (
         <>
           {elsewhere && <p className="team-explorer-selection-elsewhere">{elsewhere}</p>}

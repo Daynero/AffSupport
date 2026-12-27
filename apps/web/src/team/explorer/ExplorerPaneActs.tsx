@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import { Button, DropdownMenu, type MenuEntry } from '../../components/ui/index';
+import { Button, DropdownMenu, Toolbar, type MenuEntry } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { useKnowledgeAnchor } from '../../knowledge/useKnowledgePlace';
@@ -83,22 +83,22 @@ export function ExplorerPaneActs<T extends SelectedMaterial>({
 
   return (
     <>
-      <div
-        ref={knowledgeAnchor}
-        className="team-explorer-pane-acts"
-        role="toolbar"
-        aria-label={t('teamExplorerSelectionRegion')}
-      >
-        {lead && <SelectionAct action={lead} list={list} look="lead" />}
-        {others.map(action => (
-          <SelectionAct key={action.id} action={action} list={list} look="pane" />
-        ))}
-        <PaneMore label={t('teamTaskCardMore')} entries={more} />
-        {bin && (
-          <div className="team-explorer-pane-last">
-            <SelectionAct action={bin} list={list} look="pane" />
-          </div>
-        )}
+      <div ref={knowledgeAnchor}>
+        <Toolbar className="team-explorer-pane-acts" label={t('teamExplorerSelectionRegion')}>
+          {lead && <SelectionAct action={lead} list={list} look="lead" />}
+          {others.map(action => (
+            <SelectionAct key={action.id} action={action} list={list} look="pane" />
+          ))}
+          {/* One file has a menu of its own; several may have nothing left to put in it. */}
+          {(items.length === 1 || list.more.length > 0) && (
+            <PaneMore label={t('teamTaskCardMore')} entries={more} />
+          )}
+          {bin && (
+            <div className="team-explorer-pane-last">
+              <SelectionAct action={bin} list={list} look="pane" />
+            </div>
+          )}
+        </Toolbar>
       </div>
       {list.dialogs}
     </>

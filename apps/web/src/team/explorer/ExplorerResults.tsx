@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { CatalogMaterialItem } from '@video-compressor/shared';
 import { SegmentedControl } from '../../components/ui/index';
@@ -195,14 +195,27 @@ function InlineResults({
   /* No "thumbnail ready" on a result: the address is asked for, and a picture that does not
      come is the kind's glyph (the card and the row both fall back). */
   useR2ResultFacts(teamId, items);
-  const thumbnailFor = (material: CatalogMaterialItem) =>
-    session && (material.category === 'image' || material.category === 'video')
-      ? (client.thumbnailUrl(session, material.id) ?? r2ResultPicture(session, material))
-      : null;
+  const thumbnailFor = useCallback(
+    (material: CatalogMaterialItem) =>
+      session && (material.category === 'image' || material.category === 'video')
+        ? (client.thumbnailUrl(session, material.id) ?? r2ResultPicture(session, material))
+        : null,
+    [client, session]
+  );
   const focused = selection.focused;
   const fullScreen = useMediaQuery(FULL_SCREEN);
   const described = useDescribed(selection.checkedItems, focused);
   const one = described.length === 1 ? described[0]! : null;
+  const lines = useMemo(
+    () => described.map(item => ({ ...item, kind: resultKind(item), found: item })),
+    [described]
+  );
+  const linePicture = useCallback(
+    ({ found, kind }: (typeof lines)[number]) => (
+      <ResultPicture url={thumbnailFor(found)} kind={kind} />
+    ),
+    [thumbnailFor]
+  );
   /* On a phone the pane is the whole screen: a tick alone does not bring it, a press does. */
   const chosen = fullScreen && !focused ? 0 : described.length;
   const { letGo } = hosts;
@@ -327,6 +340,11 @@ function InlineResults({
       {hosts.pane &&
         createPortal(
           <SidePanelContent>
+            {one && elsewhere > 0 && (
+              <p className="team-explorer-selection-elsewhere">
+                {t('teamExplorerSelectedOffResults', { count: elsewhere })}
+              </p>
+            )}
             {one ? (
               <ResultPane
                 material={one}
@@ -344,7 +362,7 @@ function InlineResults({
               />
             ) : (
               <DetailsSummary
-                rows={described.map(item => ({ ...item, kind: resultKind(item) }))}
+                rows={lines}
                 folderName={t('teamExplorerSearchPlaceholder')}
                 folderCount={total}
                 elsewhere={
@@ -353,14 +371,8 @@ function InlineResults({
               >
                 {described.length > 0 && (
                   <PaneChosen
-                    items={described.map(item => ({
-                      ...item,
-                      kind: resultKind(item),
-                      found: item
-                    }))}
-                    picture={({ found, kind }) => (
-                      <ResultPicture url={thumbnailFor(found)} kind={kind} />
-                    )}
+                    items={lines}
+                    picture={linePicture}
                     onRemove={({ found }) => selection.toggle(found)}
                   />
                 )}

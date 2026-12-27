@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
-import React, { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import React, { useRef, useState } from 'react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { teamApi } from '../apps/web/src/api/team';
 import { PaneChosen, type ChosenItem } from '../apps/web/src/team/explorer/PaneChosen';
 import { PaneFold } from '../apps/web/src/team/explorer/PaneFold';
+import { useDescribed } from '../apps/web/src/team/explorer/usePaneSubject';
+import { useQuietVideo } from '../apps/web/src/team/preview/useQuietVideo';
 import { usePanePlayer } from '../apps/web/src/team/explorer/usePanePlayer';
 
 /** What the side panel of the files is made of: the chosen, the player, the folded lines. */
@@ -29,6 +39,42 @@ const items = (count: number): ChosenItem[] =>
     sizeBytes: 100,
     mimeType: 'image/png'
   }));
+
+describe('what the panel acts on', () => {
+  const [a, b, c] = items(3) as [ChosenItem, ChosenItem, ChosenItem];
+  const subject = (checked: ChosenItem[], focused: ChosenItem | null) => {
+    const hook = renderHook(props => useDescribed(props.checked, props.focused), {
+      initialProps: { checked, focused }
+    });
+    return {
+      ids: () => hook.result.current.map(item => item.id),
+      now: (next: ChosenItem[], focus: ChosenItem | null) =>
+        hook.rerender({ checked: next, focused: focus })
+    };
+  };
+
+  it('is the file ticked by its box, not the thing that has the focus', () => {
+    const it = subject([], a);
+    expect(it.ids()).toEqual([a.id]);
+    it.now([b], a);
+    expect(it.ids()).toEqual([b.id]);
+  });
+
+  it('is what is still ticked after a cross, with the focus on a third', () => {
+    const it = subject([a, b], c);
+    expect(it.ids()).toEqual([a.id, b.id]);
+    it.now([b], c);
+    expect(it.ids()).toEqual([b.id]);
+  });
+
+  it('goes on with the arrows', () => {
+    const it = subject([b], a);
+    const same = [b];
+    it.now(same, a);
+    it.now(same, c);
+    expect(it.ids()).toEqual([c.id]);
+  });
+});
 
 describe('what is chosen, one by one', () => {
   function Chosen({ start }: { start: ChosenItem[] }) {
@@ -139,6 +185,43 @@ describe('a video in its card', () => {
     fireEvent.click(alert.querySelector('button')!);
     await waitFor(() => expect(video()?.getAttribute('src')).toBe('https://files.test/a.mp4'));
     expect(ask).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('one video at a time', () => {
+  function Stage({ name }: { name: string }) {
+    const stage = useRef<HTMLDivElement>(null);
+    const video = useRef<HTMLVideoElement>(null);
+    useQuietVideo(stage, video);
+    return (
+      <div ref={stage} className="team-preview-stage">
+        <video ref={video} data-testid={name} />
+      </div>
+    );
+  }
+
+  it('pauses the card under the viewer, and the card never pauses the viewer', () => {
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as never);
+    const paused: string[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: Element) {
+      paused.push(this.getAttribute('data-testid')!);
+    });
+    const { rerender } = render(<Stage name="card" />);
+    fireEvent.play(screen.getByTestId('card'));
+    expect(paused).toEqual([]);
+    rerender(
+      <>
+        <Stage name="card" />
+        <div role="dialog">
+          <Stage name="viewer" />
+        </div>
+      </>
+    );
+    fireEvent.play(screen.getByTestId('viewer'));
+    expect(paused).toEqual(['card']);
+    // It was still loading when the viewer opened.
+    fireEvent.play(screen.getByTestId('card'));
+    expect(paused).toEqual(['card', 'card']);
   });
 });
 

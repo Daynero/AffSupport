@@ -1,7 +1,7 @@
 import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { TeamMaterialRowKind } from '@video-compressor/shared';
-import { IconButton } from '../../components/ui/index';
+import { IconButton, Toolbar } from '../../components/ui/index';
 import { FileName } from '../../components/ui/FileName';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { displayedSize } from '../../format';
@@ -68,18 +68,29 @@ export function PaneChosen<T extends ChosenItem>({
   return (
     <>
       <BeforeChange of={items.length} run={remember} />
-      <ul ref={list} className="team-explorer-pane-chosen" aria-label={t('teamExplorerChosenList')}>
-        {items.slice(0, drawn).map(item => (
-          <ChosenLine
-            key={item.id}
-            item={item}
-            picture={picture as (item: ChosenItem) => ReactNode}
-            onRemove={remove}
-          />
-        ))}
-        {/* Keyed by how far it has got: the next portion is asked for by a new end. */}
-        {items.length > drawn && <li key={`more:${drawn}`} ref={watcher} aria-hidden="true" />}
-      </ul>
+      {/* One stop for Tab however many are chosen: the arrows go from cross to cross. */}
+      <Toolbar
+        orientation="vertical"
+        label={t('teamExplorerDeselect')}
+        className="team-explorer-pane-chosen-bar"
+      >
+        <ul
+          ref={list}
+          className="team-explorer-pane-chosen"
+          aria-label={t('teamExplorerChosenList')}
+        >
+          {items.slice(0, drawn).map(item => (
+            <ChosenLine
+              key={item.id}
+              item={item}
+              picture={picture as (item: ChosenItem) => ReactNode}
+              onRemove={remove}
+            />
+          ))}
+          {/* Keyed by how far it has got: the next portion is asked for by a new end. */}
+          {items.length > drawn && <li key={`more:${drawn}`} ref={watcher} aria-hidden="true" />}
+        </ul>
+      </Toolbar>
     </>
   );
 }

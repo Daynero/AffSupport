@@ -26,6 +26,8 @@ const read = (name: string): string => SOURCES.get(name) ?? '';
  * before asserting nothing else happened.
  */
 const SLEEP_IS_THE_POINT: Record<string, string> = {
+  'back-closes.test.tsx':
+    'a step the surface takes back by itself: that no second one follows is the assertion',
   'catalog-image-sharing.test.ts':
     'fake provider latency proves bounded concurrency, wave duration and receipt draining',
   'catalog-sync.test.ts': 'a staggered delay that is the ordering assertion',

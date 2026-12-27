@@ -888,6 +888,12 @@
   aspect-ratio: auto;
   height: var(--pane-visual-height);
 }
+/* The whole screen is the file's: its picture is given the room a phone has. */
+@media (max-width: 768px) {
+  .ui-side-panel .team-material-detail-visual {
+    --pane-visual-height: clamp(120px, calc(60dvh - 300px), 420px);
+  }
+}
 /* A clip stands upright more often than not: while it plays it is given the height to be seen. */
 .ui-side-panel .team-material-detail-visual.is-playing {
   --preview-stage-height: clamp(200px, 44dvh, 460px);
@@ -1351,6 +1357,15 @@
 .team-explorer-pane-fact {
   display: contents;
 }
+/* Several chosen: a line, so the room is for the files themselves. */
+.team-explorer-pane-facts.is-line {
+  display: flex;
+  flex-wrap: wrap;
+}
+.team-explorer-pane-facts.is-line .team-explorer-pane-fact {
+  display: flex;
+  gap: var(--space-1);
+}
 @media (max-width: 1024px) {
   .team-explorer-pane {
     position: static;
@@ -1707,6 +1722,11 @@
   padding: var(--space-1) var(--space-2) var(--space-2);
 }
 /* The chosen files, a line each; the panel is what scrolls. */
+.team-explorer-pane-chosen-bar {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
 .team-explorer-pane-chosen {
   display: grid;
   margin: 0;
@@ -1742,20 +1762,19 @@
   transform: rotate(180deg);
 }
 /* What can be done with what the pane shows: worded buttons two to a row, the launch across both,
-   the bin apart, in the same places for one file and for many. A name too long for half a row
-   takes the whole of it. */
-.team-explorer-pane-acts,
-.team-explorer-pane-last {
-  display: flex;
-  flex-wrap: wrap;
+   the bin apart, in the same places for one file and for many. Never more than two columns, and
+   one where half the panel would not hold a name. */
+.team-explorer-pane-acts {
+  /* The library's toolbar lays its controls in one line. */
+  display: grid;
+  grid-auto-flow: row;
+  align-items: stretch;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(max(140px, 40%), 1fr));
   gap: var(--space-2);
 }
-:is(.team-explorer-pane-acts, .team-explorer-pane-last) > * {
-  flex: 1 1 calc(45% - var(--space-2));
-  min-width: fit-content;
-}
 .team-explorer-pane-acts > :is(.is-lead, .team-explorer-pane-last) {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
 }
 .team-explorer-pane-last {
   padding-top: var(--space-2);

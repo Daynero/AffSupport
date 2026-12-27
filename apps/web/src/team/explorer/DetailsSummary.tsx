@@ -50,7 +50,7 @@ export function DetailsSummary({
       {/* The panel's head says how many are chosen. */}
       {rows.length === 0 && <p className="team-explorer-pane-name">{folderName}</p>}
       {elsewhere && <p className="team-explorer-selection-elsewhere">{elsewhere}</p>}
-      <dl className="team-explorer-pane-facts">
+      <dl className={`team-explorer-pane-facts${rows.length > 0 ? ' is-line' : ''}`}>
         {lines.map(([name, value]) => (
           <div key={name} className="team-explorer-pane-fact">
             <dt>{name}</dt>

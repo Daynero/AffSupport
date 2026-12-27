@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryVideoTextVariants, TeamMaterialRow } from '@video-compressor/shared';
@@ -119,9 +119,14 @@ it('uses only the ready render pointer for the selected landing preview', async 
   expect(imageUrl).toHaveBeenCalledWith(artifact, 0);
 });
 
+/** The video's text is a line of its card; what can be done with it is under the line. */
+const unfold = async () =>
+  fireEvent.click(await screen.findByRole('button', { name: /^Transcript/, expanded: false }));
+
 describe('PreviewPane transcript block (012, T016/T017)', () => {
   it('offers Transcribe when the video has no text yet', async () => {
     const { onTranscribe } = renderPane({ sourceVersion: '1', variants: [], canProcess: true });
+    await unfold();
     const button = await screen.findByRole('button', { name: 'Transcribe' });
     button.click();
     await waitFor(() =>
@@ -154,6 +159,7 @@ describe('PreviewPane transcript block (012, T016/T017)', () => {
         }
       ]
     });
+    await unfold();
     expect(await screen.findByRole('button', { name: 'View text' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy text' })).toBeTruthy();
     // Short on screen in the narrow pane, named in full for a screen reader (024).
@@ -176,7 +182,10 @@ describe('PreviewPane transcript block (012, T016/T017)', () => {
         transcription: { state: 'queued', position: 2 }
       }
     );
+    // Said on the line itself, before anything is opened.
     expect(await screen.findByText('Queued · place 2')).toBeTruthy();
+    await unfold();
+    expect(screen.getAllByText('Queued · place 2')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
   });
 
@@ -190,6 +199,8 @@ describe('PreviewPane transcript block (012, T016/T017)', () => {
         transcription: { state: 'running', progress: 40 }
       }
     );
+    expect(await screen.findByText('Transcribing · 40%')).toBeTruthy();
+    await unfold();
     expect(await screen.findByText('Transcribing')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Transcribe' })).toBeNull();
   });
@@ -206,6 +217,7 @@ describe('PreviewPane transcript block (012, T016/T017)', () => {
           textRefresh: 1
         }
       );
+      await unfold();
       // The run reads finished a moment before the server has read the text in and linked it.
       const list = vi.mocked(teamApi.listVideoTextVariants);
       expect(
