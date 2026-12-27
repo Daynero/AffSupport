@@ -7,7 +7,8 @@ import {
   overEntry,
   pathnameOf,
   pushOverEntry,
-  settleOverEntry
+  settleOverEntry,
+  subscribeStep
 } from './navigation';
 
 /**
@@ -86,9 +87,7 @@ export function useBackCloses(open: boolean, close: () => void, covered = false)
         state.current.close();
       }
     };
-    // Before the screens hear of the step, so none of them sees the address of a moment.
-    window.addEventListener('popstate', moved, true);
-    return () => window.removeEventListener('popstate', moved, true);
+    return subscribeStep(moved);
   }, []);
 }
 

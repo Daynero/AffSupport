@@ -19,6 +19,8 @@ export function SelectionAct({
   const trigger = useRef<HTMLButtonElement>(null);
   const label = action.taken ? `${action.label} · ${action.taken}` : action.label;
   const menu = action.submenu;
+  // One of the two task acts alone keeps its full name, longer than half of the pane.
+  const wide = look === 'pane' && action.id === 'task' && !menu;
   const button = (
     <Button
       ref={trigger}
@@ -28,7 +30,9 @@ export function SelectionAct({
       }
       color={action.destructive ? 'error' : look === 'lead' ? 'primary' : 'neutral'}
       className={
-        look === 'bar' ? 'team-explorer-selection-act' : `team-explorer-pane-act is-${look}`
+        look === 'bar'
+          ? 'team-explorer-selection-act'
+          : `team-explorer-pane-act is-${wide ? 'wide' : look}`
       }
       aria-label={label}
       aria-haspopup={menu ? 'menu' : action.popup}

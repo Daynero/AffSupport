@@ -1199,17 +1199,43 @@ function onPopStateEvent() {
   commitRouteChange(applyRouteToListeners, motion, scrollTop, attempt, 'pop');
 }
 
+const stepListeners = new Set<() => void>();
+
+/**
+ * The one listener for a step through the history. Chrome calls the listeners of `popstate` in
+ * the order they were added, whatever they ask for by `capture`, so the order is kept here.
+ */
+function onStep() {
+  stepListeners.forEach(listener => listener());
+  if (routeListeners.size > 0) onPopStateEvent();
+}
+
+/** Hears of a step before any screen does, so what it puts right in the address is not seen. */
+export function subscribeStep(listener: () => void): () => void {
+  window.addEventListener('popstate', onStep);
+  stepListeners.add(listener);
+  return () => {
+    stepListeners.delete(listener);
+    stopListeningForSteps();
+  };
+}
+
+function stopListeningForSteps() {
+  if (routeListeners.size + stepListeners.size === 0)
+    window.removeEventListener('popstate', onStep);
+}
+
 function subscribeRoute(listener: (route: string) => void): () => void {
   if (routeListeners.size === 0) {
     committedRoute = currentRoute();
-    window.addEventListener('popstate', onPopStateEvent);
+    window.addEventListener('popstate', onStep);
     window.addEventListener(NAVIGATION_EVENT, onNavigationEvent);
   }
   routeListeners.add(listener);
   return () => {
     routeListeners.delete(listener);
     if (routeListeners.size > 0) return;
-    window.removeEventListener('popstate', onPopStateEvent);
+    stopListeningForSteps();
     window.removeEventListener(NAVIGATION_EVENT, onNavigationEvent);
     committedRoute = null;
   };

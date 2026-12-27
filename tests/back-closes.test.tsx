@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBackCloses } from '../apps/web/src/lib/back-closes';
-import { navigateTo, overEntry, spaceHistoryPosition } from '../apps/web/src/lib/navigation';
+import {
+  navigateTo,
+  overEntry,
+  spaceHistoryPosition,
+  useBrowserRoute
+} from '../apps/web/src/lib/navigation';
 
 /** Back puts away a surface that has no address of its own before it leaves the screen. */
 
@@ -21,6 +26,12 @@ function Surface({
       {open ? 'open' : 'closed'}
     </button>
   );
+}
+
+/** Somebody who reads the route and draws nothing. */
+function Router() {
+  useBrowserRoute();
+  return null;
 }
 
 const press = () => fireEvent.click(screen.getByRole('button'));
@@ -96,6 +107,34 @@ describe('Back and an opened surface', () => {
     expect(overEntry()).toBeNull();
     await back();
     expect(at()).toBe('/before');
+  });
+
+  it('shows no screen the address of before, in a browser that ignores `capture`', async () => {
+    // Chrome's order for `popstate`: as added.
+    const add = window.addEventListener.bind(window);
+    const spy = vi
+      .spyOn(window, 'addEventListener')
+      .mockImplementation((type: string, listener: EventListenerOrEventListenerObject | null) =>
+        listener ? add(type, listener) : undefined
+      );
+    const seen: string[] = [];
+    function Screen() {
+      const route = useBrowserRoute();
+      if (seen.at(-1) !== route) seen.push(route);
+      return <Surface />;
+    }
+    // The router is there first, as in the app.
+    const router = render(<Router />);
+    render(<Screen />, { container: document.body.appendChild(document.createElement('div')) });
+    press();
+    await settled();
+    act(() => navigateTo('/here?q=body', { replace: true }));
+    await back();
+    expect(screen.getByText('closed')).toBeTruthy();
+    expect(at()).toBe('/here?q=body');
+    expect(seen).toEqual(['/here', '/here?q=body']);
+    router.unmount();
+    spy.mockRestore();
   });
 
   it('waits for what is open over it, which Back closes first', async () => {
