@@ -324,6 +324,85 @@ describe('after the migration', () => {
       expect(await basis()).not.toBe(untouched);
     }));
 
+  describe('what was made ahead by the build before', () => {
+    const setAside = () => one<Json>('select private.set_aside_other_choice_restitches() v');
+    /** A scheduled round of a one-video catalog, that took a spare; what the next one decides. */
+    const nextRound = async () => {
+      const own = await basis();
+      const attempt = (state: string, changes: Json, ago: string) =>
+        one<string>(
+          `insert into public.team_catalog_update_attempts(attempt_id,catalog_material_id,team_id,trigger_kind,
+             round_due_at,started_at,ended_at,result,actual_changes,profile_snapshot)
+           values (gen_random_uuid(),$1,$2,'schedule',now()-$5::interval,now()-$5::interval,
+             case when $3='running' then null else now()-$5::interval end,$3,$4::jsonb,
+             '{"restitch":true,"growProducts":false}') returning attempt_id v`,
+          [r2.catalog, r2.team, state, JSON.stringify(changes), ago]
+        );
+      await attempt('success', { videoReplaced: true, _restitchBasis: own }, '2 hours');
+      return async () => {
+        const id = await attempt('running', {}, '1 second');
+        return one<string | null>('select private.scheduled_restitch_stays($1,$2) v', [id, own]);
+      };
+    };
+    const quiet = () =>
+      db.db.query(
+        'update public.team_catalog_updater_items set round_due_at=null, lease_expires_at=null where team_id=$1',
+        [r2.team]
+      );
+
+    it('would stay in the catalog for good, and is made again once put aside', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await quiet();
+        const decides = await nextRound();
+        await db.db.exec('savepoint stuck');
+        expect(await decides()).toBe('RESTITCH_UNCHANGED');
+        await db.db.exec('rollback to savepoint stuck');
+        expect(await setAside()).toEqual({ done: 1, busy: 0 });
+        expect(await decides()).toBeNull();
+      }));
+
+    it('puts aside the spare and the sets of the old length, and keeps the right ones', () =>
+      rolledBack(async () => {
+        await R2.manual();
+        await launch(r2);
+        await db.db.query(
+          `insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link,operation_id)
+           values ($1,$2,$3,'spare','old','https://example.invalid/old',gen_random_uuid())`,
+          [r2.source, r2.catalog, r2.team]
+        );
+        const waiting = () =>
+          one<number>(
+            `select count(*)::int v from private.space_catalog_variant_sets
+              where round_catalog_id=$1 and catalog_material_id is null and state='preparing'`,
+            [r2.catalog]
+          );
+        const spares = () =>
+          one<number>(
+            `select count(*)::int v from public.team_catalog_restitch_copies where catalog_material_id=$1 and role='spare'`,
+            [r2.catalog]
+          );
+        expect(await setAside()).toEqual({ done: 0, busy: 1 });
+        expect([await spares(), await waiting()]).toEqual([1, 3]);
+        await quiet();
+        expect(await setAside()).toEqual({ done: 1, busy: 0 });
+        expect([await spares(), await waiting()]).toEqual([0, 0]);
+        await db.db.query('select private.queue_catalog_r2_round_sets($1)', [r2.catalog]);
+        const made = await waiting();
+        await quiet();
+        await setAside();
+        expect(await waiting()).toBe(made);
+      }));
+
+    it('leaves a catalog without a choice alone', () =>
+      rolledBack(async () => {
+        await quiet();
+        const decides = await nextRound();
+        expect(await setAside()).toEqual({ done: 0, busy: 0 });
+        expect(await decides()).toBe('RESTITCH_UNCHANGED');
+      }));
+  });
+
   it('a removed re-stitch is left as the settings say it', () =>
     rolledBack(async () => {
       await launch(r2);

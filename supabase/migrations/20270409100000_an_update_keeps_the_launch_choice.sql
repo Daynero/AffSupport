@@ -30,6 +30,12 @@
 -- service_claim_restitch_job answers one more key, `catalogSettings`; functions of an earlier build
 -- ignore it. Order: this migration first, drive-ops and space-storage after it; both read a claim
 -- without the key as before.
+--
+-- AFTER both functions are out, once:  select private.set_aside_other_choice_restitches();
+-- A video made ahead by the build before this one has the settings' length. An R2 round of the
+-- schedule would take it and write down the catalog's own choice as what it was made from; every
+-- later round would then find nothing changed. Not called here: until the functions are out the
+-- next spare would be made the old way again.
 -- Function bodies only. Applying it twice changes nothing. ROLLBACK.md names the reverse steps.
 begin;
 
@@ -182,5 +188,85 @@ begin
   end loop;
 end
 $callers$;
+
+-- What was made ahead by other choices than the catalog's own is put aside, and made again. Answers
+-- how many catalogs were gone through and how many were passed over because a round is open or the
+-- row is held: run it again until `busy` is 0. A run costs a catalog one re-stitch at the most.
+create or replace function private.set_aside_other_choice_restitches()
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  c record;
+  item public.team_catalog_updater_items;
+  stale record;
+  v_basis text;
+  v_done integer := 0;
+  v_busy integer := 0;
+  v_teams uuid[] := '{}';
+  t uuid;
+begin
+  for c in
+    select catalog.material_id, catalog.team_id
+    from public.team_product_catalogs as catalog
+    join public.teams as team on team.id = catalog.team_id
+    where private.catalog_restitch_choice(catalog.team_id, catalog.material_id) <> '{}'::jsonb
+      and private.catalog_restitch_settings(catalog.team_id, team.owner_id, catalog.material_id)
+          is distinct from private.effective_restitch_defaults_json(catalog.team_id, team.owner_id)
+    order by catalog.team_id, catalog.material_id
+  loop
+    select * into item from public.team_catalog_updater_items as i
+     where i.catalog_material_id = c.material_id for update skip locked;
+    if not found and exists (
+         select 1 from public.team_catalog_updater_items as i where i.catalog_material_id = c.material_id)
+       or item.round_due_at is not null or item.lease_expires_at > clock_timestamp() then
+      v_busy := v_busy + 1;
+      continue;
+    end if;
+
+    update public.team_catalog_restitch_copies
+       set role = 'retired', retired_at = clock_timestamp(), next_delete_at = clock_timestamp()
+     where catalog_material_id = c.material_id and role = 'spare';
+    -- One in the making: without its job the output is recorded as nobody's and deleted.
+    delete from private.catalog_restitch_jobs where catalog_material_id = c.material_id;
+
+    for stale in
+      select variant_set.id
+      from private.space_catalog_variant_sets as variant_set
+      cross join lateral (select private.catalog_restitch_settings(
+        c.team_id, variant_set.actor_id, c.material_id) as own) as wanted
+      where variant_set.round_catalog_id = c.material_id and variant_set.catalog_material_id is null
+        and variant_set.state = 'preparing'
+        and exists (
+          select 1 from unnest(array['endKind', 'finalDurationMode', 'customFinalDurationSeconds',
+                                     'finalDurationRangeSeconds']) as k
+          where variant_set.settings -> k is distinct from wanted.own -> k)
+      for update of variant_set
+    loop
+      update private.space_catalog_variant_sets set state = 'canceled', updated_at = clock_timestamp()
+       where id = stale.id;
+      perform private.space_material_ref_sync(variant.output_material_id)
+         from private.space_catalog_variants as variant
+        where variant.set_id = stale.id and variant.output_material_id is not null;
+    end loop;
+
+    -- A round that has already taken such a video said it was made by the catalog's own choice.
+    if private.space_is_r2(c.team_id) then
+      v_basis := private.catalog_restitch_basis(c.material_id);
+      update public.team_catalog_update_attempts
+         set actual_changes = actual_changes - '_restitchBasis'
+       where catalog_material_id = c.material_id and result <> 'running'
+         and actual_changes ->> '_restitchBasis' = v_basis;
+    end if;
+    v_done := v_done + 1;
+    if not c.team_id = any (v_teams) then v_teams := v_teams || c.team_id; end if;
+  end loop;
+
+  foreach t in array v_teams loop
+    perform private.queue_restitch_jobs(t);
+  end loop;
+  return jsonb_build_object('done', v_done, 'busy', v_busy);
+end
+$$;
+revoke all on function private.set_aside_other_choice_restitches()
+  from public, anon, authenticated, service_role;
 
 commit;
