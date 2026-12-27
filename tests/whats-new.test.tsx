@@ -203,14 +203,15 @@ describe('what the browser remembers', () => {
 
 // In this order: a page remembers what it has shown even where the storage was wiped.
 describe('the screen by itself', () => {
-  it('is off until a build says so', async () => {
+  it('is off in a build that says so, and on in the one people get', async () => {
     localStorage.removeItem('soty.flag.whatsNew');
+    vi.stubEnv('VITE_WHATS_NEW', 'off');
     expect(behaviourFlag('whatsNew')).toBe(false);
     boot();
     await quiet();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(localStorage.getItem(SEEN)).toBeNull();
-    vi.stubEnv('VITE_WHATS_NEW', 'on');
+    vi.unstubAllEnvs();
     expect(behaviourFlag('whatsNew')).toBe(true);
   }, 20_000);
 

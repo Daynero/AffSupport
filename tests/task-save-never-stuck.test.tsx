@@ -9,11 +9,13 @@ import {
   screen,
   waitFor
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS, type TeamTaskSummary } from '@video-compressor/shared';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TaskEditor } from '../apps/web/src/team/tasks/TaskEditor';
+import { TaskSpace } from '../apps/web/src/team/tasks/TaskSpace';
 import { useTaskAutosave } from '../apps/web/src/team/tasks/useTaskAutosave';
 
 /**
@@ -78,7 +80,7 @@ function client(over: Record<string, unknown> = {}) {
   };
 }
 
-function open(api: ReturnType<typeof client>, initialTask = task()) {
+function renderInSpace(children: React.ReactNode) {
   localStorage.setItem('wishly.active-team.v1', TEAM_ID);
   return render(
     <ToastProvider>
@@ -94,19 +96,24 @@ function open(api: ReturnType<typeof client>, initialTask = task()) {
         ]}
         realtime={false}
       >
-        <TaskEditor
-          teamId={TEAM_ID}
-          task={initialTask}
-          members={[]}
-          canEdit
-          client={api as never}
-          onClose={vi.fn()}
-          onChanged={vi.fn()}
-        />
+        {children}
       </TeamProvider>
     </ToastProvider>
   );
 }
+
+const open = (api: ReturnType<typeof client>, initialTask = task()) =>
+  renderInSpace(
+    <TaskEditor
+      teamId={TEAM_ID}
+      task={initialTask}
+      members={[]}
+      canEdit
+      client={api as never}
+      onClose={vi.fn()}
+      onChanged={vi.fn()}
+    />
+  );
 
 const titleField = () => document.querySelector('#team-task-title') as HTMLInputElement;
 const FAILED = 'Could not save the latest task changes.';
@@ -203,10 +210,15 @@ describe('the editor', () => {
   });
 
   it('opens a task that exists without putting the caret in its name', async () => {
-    open(client());
+    const api = client({ listTaskLabels: vi.fn().mockResolvedValue([]) });
+    renderInSpace(<TaskSpace teamId={TEAM_ID} client={api as never} />);
+    const card = await screen.findByRole('article', { name: /Pro Caps/ });
+    await userEvent.click(card);
     await screen.findByRole('heading', { name: 'Task details' });
+    expect(titleField().value).toBe('Pro Caps TR (104tr)');
     expect(document.activeElement).not.toBe(titleField());
-    expect(document.activeElement?.id).toBe('team-task-editor-title');
+    // The task stands beside the board: the card keeps the focus, and the arrows go on from it.
+    expect(document.activeElement).toBe(card);
   });
 
   it('opens a new task in its name', async () => {

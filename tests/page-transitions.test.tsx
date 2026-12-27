@@ -27,27 +27,25 @@ vi.mock('../apps/web/src/components/ReleaseUpdateNotice.js', () => ({ default: (
 vi.mock('../apps/web/src/components/LocalAppDialog.js', () => ({ default: () => null }));
 vi.mock('../apps/web/src/AgentContext.js', async () => {
   const ReactModule = await import('react');
+  const status = {
+    connection: 'connected',
+    connectedOnce: true,
+    reconnect: vi.fn(),
+    capabilities: ['landing'],
+    toolAvailable: () => true,
+    toolAvailability: () => 'ready',
+    // The header's update button (098) is in every build, and its engine reads these.
+    releaseManifest: { status: 'unavailable', manifest: null },
+    toolContracts: {},
+    attempt: null
+  };
   return {
     AgentProvider: ({ children }: { children: React.ReactNode }) =>
       ReactModule.createElement(ReactModule.Fragment, null, children),
-    useAgent: () => ({
-      connection: 'connected',
-      connectedOnce: true,
-      reconnect: vi.fn(),
-      capabilities: ['landing'],
-      toolAvailable: () => true,
-      toolAvailability: () => 'ready'
-    }),
+    useAgent: () => ({ ...status, state: { jobs: [], running: false } }),
     // The status-only context, for components that do not want the queue
     // snapshot — the route guard and the header both take it now.
-    useAgentStatus: () => ({
-      connection: 'connected',
-      connectedOnce: true,
-      reconnect: vi.fn(),
-      capabilities: ['landing'],
-      toolAvailable: () => true,
-      toolAvailability: () => 'ready'
-    }),
+    useAgentStatus: () => status,
     // The header's power throttle reads the agent optionally, so it can render
     // its "not connected" state instead of throwing outside a provider.
     useOptionalAgent: () => null,
@@ -243,7 +241,6 @@ describe('the address of the landing editor, which is a tab of a space', () => {
   });
 
   it('leads into a space in a build that has the editor', () => {
-    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     history.replaceState(null, '', '/landing-editor');
     render(<ProtectedSoty path="/landing-editor" />);
     // The team entry picks the space, as it does for `/team`, and remembers where to open it.
@@ -251,6 +248,7 @@ describe('the address of the landing editor, which is a tab of a space', () => {
   });
 
   it('leads home everywhere else, and asks nobody whether to open it', () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'off');
     // What a browser that unlocked it before would still hold.
     localStorage.setItem('wishly.feature-unlock.landingEditor', 'true');
     history.replaceState(null, '', '/landing-editor');

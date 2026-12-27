@@ -336,11 +336,23 @@ function detail(secret: string) {
     generation: null
   };
 }
-function clickLaunchClose() {
-  const close = document.querySelector<HTMLButtonElement>('.launch-detail-close');
-  if (!close) throw new Error('Launch close button is missing');
-  fireEvent.click(close);
+/** An open launch: the panel beside the board (`VITE_SIDE_PANEL`), whose head closes it. */
+const launchPanel = () => screen.getByRole('complementary', { name: 'Launches' });
+const launchClose = () => within(launchPanel()).getByRole('button', { name: 'Close' });
+const clickLaunchClose = () => fireEvent.click(launchClose());
+function escapeLaunch() {
+  // jsdom lays nothing out; the panel asks whether it is on the screen.
+  const laidOut = vi
+    .spyOn(Element.prototype, 'getClientRects')
+    .mockReturnValue([{}] as unknown as DOMRectList);
+  try {
+    fireEvent.keyDown(launchPanel(), { key: 'Escape' });
+  } finally {
+    laidOut.mockRestore();
+  }
 }
+/** What the launch came to. The panel shows its settings under it, with the same address. */
+const RESULT = { selector: '.launch-result-text' };
 function resetSeams() {
   localStorage.clear();
   seams.assignment.mockReset().mockImplementation(async (_team: string, launchId: string) => ({
@@ -487,11 +499,12 @@ it('closes a clean new draft without an unsaved-change prompt', async () => {
     render(
       <LaunchSpace teamId={TEAM} query={{ ...query, launchId: 'new', launchTab: 'settings' }} />
     );
-    await screen.findByRole('dialog', { name: 'Launches' });
+    // The form itself, and not only the panel's frame: it is what would have asked.
+    await screen.findByRole('button', { name: 'Age 50' });
     expect(document.querySelector('.team-panel.team-launch-space')).toBeTruthy();
-    expect(document.querySelector('.ui-overlay .team-launch-modal')).toBeTruthy();
-    await screen.findByRole('button', { name: 'Close' });
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(launchPanel()).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    clickLaunchClose();
     expect(window.location.search).not.toContain('launch=new');
     expect(confirm).not.toHaveBeenCalled();
   } finally {
@@ -531,7 +544,7 @@ it('a new full launch starts from the stitch duration chosen earlier, in a space
   }
   // A full launch form renders through several round trips: over 5 s on a loaded machine.
 }, 30_000);
-it('saves an edited new draft when clicking outside the dialog', async () => {
+it('saves an edited new draft when Escape puts the panel away', async () => {
   const { buildTeamRoute } = await import('../apps/web/src/team/routes');
   seams.edit = true;
   const newQuery = { ...query, launchId: 'new', launchTab: 'settings' as const };
@@ -545,9 +558,7 @@ it('saves an edited new draft when clicking outside the dialog', async () => {
     await screen.findByRole('button', { name: 'Synthetic URL' });
     fireEvent.click(screen.getByRole('button', { name: 'Synthetic URL' }));
     expect(screen.getByText('https://example.invalid/?capi=SYNTHETIC_CANCEL_URL')).toBeTruthy();
-    const overlay = document.querySelector('.ui-overlay');
-    if (!overlay) throw new Error('Launch dialog overlay is missing');
-    fireEvent.mouseDown(overlay);
+    escapeLaunch();
     await waitFor(() => expect(window.location.search).not.toContain('launch=new'));
     expect(seams.save).toHaveBeenCalledOnce();
     expect(confirm).not.toHaveBeenCalled();
@@ -651,8 +662,7 @@ it.each(['running', 'cancel_requested'])(
     try {
       render(<LaunchSpace teamId={TEAM} query={query} />);
       await screen.findByText('SYNTHETIC_BACKGROUND_VIEW');
-      const close = document.querySelector<HTMLButtonElement>('.launch-detail-close');
-      expect(close).toHaveProperty('disabled', false);
+      expect(launchClose()).toHaveProperty('disabled', false);
       clickLaunchClose();
       expect(window.location.search).not.toContain('launch=');
       expect(seams.save).not.toHaveBeenCalled();
@@ -897,8 +907,7 @@ it('keeps the open launch on screen when an overloaded server fails a refresh (1
   view.rerender(<LaunchSpace teamId={TEAM} query={query} />);
   await waitFor(() => expect(seams.detail).toHaveBeenCalledTimes(2));
   expect(await screen.findByText('The server is responding slowly. Try again.')).toBeTruthy();
-  expect(screen.getByText('SYNTHETIC_OVERLOADED_DETAIL_URL')).toBeTruthy();
-  expect(screen.getByRole('dialog', { name: 'Launches' })).toBeTruthy();
+  expect(within(launchPanel()).getByText('SYNTHETIC_OVERLOADED_DETAIL_URL')).toBeTruthy();
 });
 
 it('does not display a previous result while a different revision is loading', async () => {
@@ -939,7 +948,7 @@ it('does not display a previous result while a different revision is loading', a
     .mockResolvedValueOnce(current)
     .mockImplementationOnce(() => new Promise(resolve => (resolveHistorical = resolve)));
   const view = render(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
-  await screen.findByText(currentPreview.value.advertisingUrl);
+  await screen.findByText(currentPreview.value.advertisingUrl, RESULT);
   view.rerender(
     <LaunchSpace
       teamId={TEAM}
@@ -947,16 +956,17 @@ it('does not display a previous result while a different revision is loading', a
     />
   );
   await waitFor(() => expect(seams.detail).toHaveBeenCalledTimes(2));
-  expect(screen.queryByText(currentPreview.value.advertisingUrl)).toBeNull();
+  // Neither what the other revision came to nor the settings it was made from.
+  expect(screen.queryAllByText(currentPreview.value.advertisingUrl)).toEqual([]);
   await act(async () => resolveHistorical(historical));
-  await screen.findByText(oldPreview.value.advertisingUrl);
+  await screen.findByText(oldPreview.value.advertisingUrl, RESULT);
   let resolveCurrent!: (value: LaunchDetail) => void;
   seams.detail.mockImplementationOnce(() => new Promise(resolve => (resolveCurrent = resolve)));
   view.rerender(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
   await waitFor(() => expect(seams.detail).toHaveBeenCalledTimes(3));
-  expect(screen.queryByText(oldPreview.value.advertisingUrl)).toBeNull();
+  expect(screen.queryAllByText(oldPreview.value.advertisingUrl)).toEqual([]);
   await act(async () => resolveCurrent(current));
-  await screen.findByText(currentPreview.value.advertisingUrl);
+  await screen.findByText(currentPreview.value.advertisingUrl, RESULT);
 });
 
 it('requires confirmation before a dirty draft switches to another revision', async () => {
@@ -1369,38 +1379,28 @@ const atLaunch = async (launchId: string) => {
   return () => new URLSearchParams(window.location.search).has('launch');
 };
 
-it.each(['window', 'panel'])(
-  'closes a launch that could not be set up, and reads the setup again (%s)',
-  async place => {
-    if (place === 'panel') vi.stubEnv('VITE_SIDE_PANEL', 'true');
-    // jsdom lays nothing out; the panel asks whether it is on the screen.
-    const laidOut = vi
-      .spyOn(Element.prototype, 'getClientRects')
-      .mockReturnValue([{}] as unknown as DOMRectList);
-    const { TeamApiError } = await import('../apps/web/src/api/team');
-    seams.edit = true;
-    seams.defaults.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
-    const open = await atLaunch('new');
-    try {
-      render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: 'new' }} />);
-      const holder = await screen.findByRole(place === 'panel' ? 'complementary' : 'dialog');
-      const again = await within(holder).findByRole('button', { name: /try again|retry|repeat/i });
-      const reads = seams.defaults.mock.calls.length;
-      fireEvent.click(again);
-      await waitFor(() => expect(seams.defaults.mock.calls.length).toBe(reads + 1));
-      expect(
-        await within(holder).findByRole('button', { name: /try again|retry|repeat/i })
-      ).toBeTruthy();
-      expect(open()).toBe(true);
-      fireEvent.keyDown(holder, { key: 'Escape' });
-      await waitFor(() => expect(open()).toBe(false));
-    } finally {
-      laidOut.mockRestore();
-      vi.unstubAllEnvs();
-      window.history.replaceState({}, '', '/');
-    }
+it('closes a launch that could not be set up, and reads the setup again', async () => {
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  seams.edit = true;
+  seams.defaults.mockRejectedValue(new TeamApiError('BACKEND_UNREACHABLE', false));
+  const open = await atLaunch('new');
+  try {
+    render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: 'new' }} />);
+    const holder = await screen.findByRole('complementary');
+    const again = await within(holder).findByRole('button', { name: /try again|retry|repeat/i });
+    const reads = seams.defaults.mock.calls.length;
+    fireEvent.click(again);
+    await waitFor(() => expect(seams.defaults.mock.calls.length).toBe(reads + 1));
+    expect(
+      await within(holder).findByRole('button', { name: /try again|retry|repeat/i })
+    ).toBeTruthy();
+    expect(open()).toBe(true);
+    escapeLaunch();
+    await waitFor(() => expect(open()).toBe(false));
+  } finally {
+    window.history.replaceState({}, '', '/');
   }
-);
+});
 
 it('lets go of a launch whose copy got no answer', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
@@ -1489,7 +1489,7 @@ it('keeps unsaved edits and the current result when a save before historical res
   expect(seams.keepDraft).not.toHaveBeenCalled();
   vi.useRealTimers();
   view.rerender(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
-  expect(await screen.findByText(currentPreview.value.advertisingUrl)).toBeTruthy();
+  expect(await screen.findByText(currentPreview.value.advertisingUrl, RESULT)).toBeTruthy();
 });
 
 it('writes nothing over the settings when they could not be kept in the history first', async () => {
@@ -1658,7 +1658,7 @@ it('keeps an existing draft unchanged when workspace defaults are refreshed', as
   expect(seams.save).not.toHaveBeenCalled();
 });
 
-it('lets a second press out of the window while an autosave goes on failing', async () => {
+it('lets a second press out of the panel while an autosave goes on failing', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;
   seams.selection.mockResolvedValue(launchSources);
@@ -1847,7 +1847,7 @@ it('saves a new Launch draft through the close action', async () => {
   await waitFor(() => expect(window.location.search).not.toContain('launch=new'));
   expect(seams.save.mock.calls[0][0].config.age).toBe(50);
   expect(seams.editorMounts).toBe(1);
-  expect(screen.queryByRole('dialog', { name: 'Launches' })).toBeNull();
+  expect(screen.queryByRole('complementary', { name: 'Launches' })).toBeNull();
 });
 
 it('autosaves settings without disabling typing and restores the confirmed draft after remount', async () => {
@@ -2583,7 +2583,7 @@ it('preserves Today and search when returning to launches, scoped to actor and w
   expect((screen.getByRole('searchbox', { name: 'Search' }) as HTMLInputElement).value).toBe('');
 });
 
-it.each(['section', 'outside while saving', 'save failure'] as const)(
+it.each(['section', 'Escape while saving', 'save failure'] as const)(
   'keeps the latest new draft until saved on %s',
   async exit => {
     const { useBrowserRoute, navigateTo } = await import('../apps/web/src/lib/navigation');
@@ -2626,23 +2626,23 @@ it.each(['section', 'outside while saving', 'save failure'] as const)(
     try {
       render(<Host />);
       fireEvent.click(await screen.findByRole('button', { name: 'Age 50' }));
-      if (exit === 'outside while saving') {
+      if (exit === 'Escape while saving') {
         await waitFor(() => expect(seams.save).toHaveBeenCalledOnce());
-        const overlay = document.querySelector('.ui-overlay');
-        if (!overlay) throw new Error('Missing overlay');
-        fireEvent.mouseDown(overlay);
+        escapeLaunch();
       } else act(() => navigateTo(tasksPath));
       await waitFor(() => expect(seams.save).toHaveBeenCalledOnce());
-      expect(screen.getByRole('dialog', { name: 'Launches' })).toBeTruthy();
+      expect(launchPanel()).toBeTruthy();
       expect(savedConfig.age).toBe(50);
       if (exit === 'save failure') {
         await act(async () => rejectSave(new Error('offline')));
-        expect(screen.getByRole('dialog', { name: 'Launches' })).toBeTruthy();
+        expect(launchPanel()).toBeTruthy();
         expect(screen.getByText('Age: 50')).toBeTruthy();
         expect(window.location.pathname + window.location.search).toBe(draftPath);
       } else {
         await act(async () => resolveSave({ id: LAUNCH, version: '1' }));
-        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Launches' })).toBeNull());
+        await waitFor(() =>
+          expect(screen.queryByRole('complementary', { name: 'Launches' })).toBeNull()
+        );
         if (exit === 'section')
           expect(window.location.pathname + window.location.search).toBe(tasksPath);
       }
@@ -2725,10 +2725,8 @@ it('keeps the date filter and reports where to find a scheduled copy', async () 
   await waitFor(() => expect(button).toHaveProperty('disabled', false));
   fireEvent.click(button);
   await waitFor(() => expect(seams.copy).toHaveBeenCalledOnce());
-  const overlay = document.querySelector('.ui-overlay');
-  if (!overlay) throw new Error('Missing copy overlay');
-  fireEvent.mouseDown(overlay);
-  expect(screen.getByRole('dialog', { name: 'Launches' })).toBeTruthy();
+  clickLaunchClose();
+  expect(launchPanel()).toBeTruthy();
   await act(async () => resolveCopy({ id: copyId, version: '1' }));
   await waitFor(() => expect(push).toHaveBeenCalledOnce());
   const notice = push.mock.calls[0][0];
