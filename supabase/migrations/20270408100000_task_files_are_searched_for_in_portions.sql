@@ -286,7 +286,7 @@ $$;
 
 -- A file the search sent to the trash of an R2 space, and a project of the Studio names it after all:
 -- an old copy from a browser that was offline, or a save that waited for the claim. It comes back.
--- Never waits long: what stands in its way is over by the next minute, and then it is brought back
+-- Never waits long: what stands in its way is soon over, and in a few minutes it is tried again
 -- (private.run_task_cleanup_search).
 create function private.task_cleanup_return_file(p_id uuid) returns void
 language plpgsql security definer set search_path = '' set lock_timeout = '150ms' as $$
@@ -296,6 +296,10 @@ begin
   -- The space first, as everybody who moves its files does: they and this go one after another.
   perform 1 from public.teams where id = q.team_id for no key update;
   perform 1 from public.team_materials where id = q.material_id for update;
+  select * into q from private.task_attachment_cleanup where id = p_id and state = 'trashed' for update;
+  if not found then return; end if;
+  -- It has its room back over the limit too, as when «Back as it was» brings one: a montage names it.
+  perform pg_catalog.set_config('soty.reinsert_exchange', q.material_id::text, true);
   update public.team_materials m
      set lifecycle = 'active', trashed_at = null, folder_trash_root = null, missing_at = null, placement_state = 'ready',
          -- Its folder may be gone by now: then it comes back in the root, as from the trash screen.
@@ -306,18 +310,28 @@ begin
    -- Trashed by a person since: that is their wish.
    where m.id = q.material_id and m.connection_id is null and m.lifecycle = 'trashed' and m.trashed_at <= q.updated_at;
   if not found then
-    update private.task_attachment_cleanup set reason = null where id = p_id and state = 'trashed' and reason is not null;
+    perform pg_catalog.set_config('soty.reinsert_exchange', '', true);
+    update private.task_attachment_cleanup set reason = null where id = p_id and reason is not null;
+    perform private.clear_settle_row_failure('task_cleanup_return', q.material_id);
     return;
   end if;
+  perform pg_catalog.set_config('soty.reinsert_exchange', '', true);
   update private.task_attachment_cleanup set state = 'retained', reason = 'cleanup_referenced', updated_at = clock_timestamp()
    where id = p_id;
   insert into public.team_catalog_events (team_id, material_id, event_kind) values (q.team_id, q.material_id, 'upserted');
   perform private.space_content_changed(q.team_id, null, true);
+  perform private.clear_settle_row_failure('task_cleanup_return', q.material_id);
 exception when others then
   -- The montage is saved whatever happens to the file; the file has its days in the trash, and the
   -- next minutes try again.
-  update private.task_attachment_cleanup set reason = 'cleanup_pending' where id = p_id and state = 'trashed';
-  perform private.note_settle_row_failure('task_cleanup_return', q.material_id, sqlstate, sqlerrm);
+  begin
+    update private.task_attachment_cleanup set reason = 'cleanup_pending' where id = p_id and state = 'trashed';
+  exception when others then null; -- Held by another who is bringing it back, and who marks it.
+  end;
+  begin
+    perform private.note_settle_row_failure('task_cleanup_return', q.material_id, sqlstate, sqlerrm);
+  exception when others then null;
+  end;
 end;
 $$;
 
@@ -353,11 +367,10 @@ begin
       where (c.state in ('waiting', 'claimed') or (c.state = 'trashed' and m.lifecycle = 'trashed' and m.connection_id is null))
         and (position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0));
     if cardinality(held) = 0 then return new; end if;
-    -- The space first, as everybody who moves its files does. `insert ... on conflict do update` comes
-    -- here twice, and the second look may find one more file while the first ones are held: so montages
-    -- that name such files go one after another. Then all the files, in one order.
-    perform 1 from public.teams t where t.id = new.team_id
-      or t.id in (select m.team_id from public.team_materials m where m.id = any(held)) order by t.id for no key update;
+    -- `insert ... on conflict do update` comes here twice, and the second look may find one more file
+    -- while the first ones are held: montages that name such files go one after another. Then all the
+    -- files, in one order. Not the space: who makes a catalog takes the file first and the space after it.
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('private.guard_task_cleanup_reference', 0));
     perform 1 from public.team_materials m where m.id = any(held) order by m.id for update;
   end if;
   -- All matches in one order. The file first, then its row in the queue, as the claim takes them;
@@ -365,7 +378,7 @@ begin
   for candidate in
     select c.id, c.material_id, c.operation_id, u.upload_operation_id
       from private.task_attachment_cleanup c join private.task_owned_uploads u on u.material_id = c.material_id
-     where (c.state in ('waiting', 'claimed') or (c.state = 'trashed' and c.updated_at >= just_gone
+     where (c.state in ('waiting', 'claimed') or (c.state = 'trashed' and not is_project and c.updated_at >= just_gone
          -- Taken out of the trash since: it is there to be named.
          and exists (select 1 from public.team_materials m where m.id = c.material_id and m.lifecycle = 'trashed')))
        and case when is_project then c.material_id = any(held)
@@ -382,7 +395,9 @@ begin
     end if;
     select * into item from private.task_attachment_cleanup where id = candidate.id for update;
     -- 'trashed': it went while this row waited for the file.
-    if item.state in ('claimed', 'trashed') and not is_project then
+    if (item.state = 'claimed' or (item.state = 'trashed'
+        -- A person takes it out of Google's trash.
+        and not (tg_table_name = 'team_operations' and written->>'kind' = 'restore'))) and not is_project then
       raise exception 'WRONG_STATE' using errcode = '55000';
     end if;
     if item.state in ('waiting', 'claimed') and (item.pass_id is not null or item.cleared_pass is not null) then
@@ -610,8 +625,10 @@ declare
   late uuid;
 begin
   -- A montage names them, and something stood in the way of bringing them back.
-  for late in select q.id from private.task_attachment_cleanup q where q.state = 'trashed' and q.reason = 'cleanup_pending' limit 10 loop
+  for late in select q.id from private.task_attachment_cleanup q where q.state = 'trashed' and q.reason = 'cleanup_pending'
+    and not private.settle_row_deferred('task_cleanup_return', q.material_id) order by q.updated_at limit 10 loop
     perform private.task_cleanup_return_file(late);
+    commit;
   end loop;
   commit;
   loop
@@ -681,6 +698,11 @@ begin
        where id = r.id and (state = 'claimed' or (state = 'waiting' and cleared_pass is not null))
          and (lease_until is null or lease_until <= clock_timestamp()) for update skip locked;
       if not found then continue; end if;
+      -- A person has put it in the trash meanwhile: that is their doing, and no montage undoes it.
+      if r.state = 'waiting' and not exists (select 1 from public.team_materials m where m.id = r.material_id and m.lifecycle = 'active') then
+        update private.task_attachment_cleanup set state = 'cancelled', updated_at = clock_timestamp() where id = r.id;
+        continue;
+      end if;
       select * into u from private.task_owned_uploads where material_id = r.material_id;
       if exists (select 1 from public.team_materials m where m.id = r.material_id and m.connection_id is not null) then
         select connection.* into c from public.team_drive_connections connection
@@ -723,6 +745,7 @@ begin
         update public.team_operations set state = 'succeeded', stage = 'completed', progress = 100, error_code = null, retryable = false,
           finished_at = clock_timestamp(), updated_at = clock_timestamp() where id = op;
         update private.task_attachment_cleanup set state = 'trashed', reason = null, lease_until = null, updated_at = clock_timestamp() where id = r.id;
+        perform private.clear_settle_row_failure('task_cleanup_claim', r.material_id);
         perform private.space_content_changed(r.team_id, null, true);
         continue;
       end if;
@@ -732,6 +755,13 @@ begin
         'parentId', u.parent_folder_id, 'credentialId', c.credential_id, 'rootId', c.root_folder_id));
     exception when lock_not_available or deadlock_detected then
       continue;
+    when others then
+      -- One that cannot go does not stop the others.
+      begin
+        update private.task_attachment_cleanup set lease_until = clock_timestamp() + interval '1 hour' where id = r.id;
+        perform private.note_settle_row_failure('task_cleanup_claim', r.material_id, sqlstate, sqlerrm);
+      exception when others then null;
+      end;
     end;
   end loop;
   return plans;

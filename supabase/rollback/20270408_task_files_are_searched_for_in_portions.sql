@@ -9,6 +9,15 @@ begin
   end if;
 end;
 $cron$;
+-- A montage names these, and only the search would bring them back.
+do $late$
+begin
+  perform private.task_cleanup_return_file(id) from private.task_attachment_cleanup where state = 'trashed' and reason = 'cleanup_pending';
+  if exists (select 1 from private.task_attachment_cleanup where state = 'trashed' and reason = 'cleanup_pending') then
+    raise exception 'files that montages name are still in the trash: run this again';
+  end if;
+end;
+$late$;
 drop view public.analytics_task_cleanup_search;
 drop procedure private.run_task_cleanup_search();
 do $fences$

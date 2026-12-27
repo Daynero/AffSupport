@@ -8,11 +8,15 @@ import { cleanupSpace, searchTaskFiles } from './support/task-cleanup';
  * that names it. Two people at once are in tests/task-cleanup-races-postgres: this database has one connection.
  */
 type Space = Awaited<ReturnType<typeof cleanupSpace>>;
-let db: TeamTestDb, letGo: Space['letGo'], montage: Space['montage'], file: Space['file'];
+let db: TeamTestDb,
+  letGo: Space['letGo'],
+  montage: Space['montage'],
+  moved: Space['moved'],
+  file: Space['file'];
 
 beforeAll(async () => {
   db = await createTeamTestDb();
-  ({ letGo, montage, file } = await cleanupSpace(db));
+  ({ letGo, montage, moved, file } = await cleanupSpace(db));
 }, 240_000);
 afterAll(async () => {
   await db?.close();
@@ -163,6 +167,70 @@ it('a montage that arrives after the file went brings it back; a person who tras
   expect(await file(second)).toMatchObject({ lifecycle: 'trashed', state: 'trashed' });
 });
 
+it('what a person put in the trash before the search came to it is theirs, and no montage takes it out', async () => {
+  const material = await letGo();
+  await moved('trash', material, db);
+  await searchTaskFiles(db);
+  await claim();
+  expect(await file(material)).toMatchObject({ lifecycle: 'trashed', state: 'cancelled' });
+  await montage(material);
+  expect(await file(material)).toMatchObject({ lifecycle: 'trashed', state: 'cancelled' });
+});
+
+/** Gone, named by a montage, and not brought back in time. */
+const late = async () => {
+  const material = await letGo();
+  await searchTaskFiles(db);
+  await claim();
+  await db.root('set session_replication_role = replica');
+  await montage(material);
+  await db.root(
+    "update private.task_attachment_cleanup set reason='cleanup_pending' where material_id=$1",
+    [material]
+  );
+  await db.root('set session_replication_role = origin');
+  expect(await file(material)).toMatchObject({ lifecycle: 'trashed', state: 'trashed' });
+  return material;
+};
+
+it('a file that comes back late comes back over the limit too', async () => {
+  const material = await late();
+  await db.root('begin');
+  try {
+    await db.db.exec(
+      "create or replace function private.space_capacity_bytes(p_team uuid) returns bigint language sql stable set search_path='' as 'select 0::bigint'"
+    );
+    await db.root('savepoint person');
+    await expect(moved('restore', material, db)).rejects.toThrow('STORAGE_QUOTA_EXCEEDED');
+    await db.root('rollback to savepoint person');
+    await db.root(
+      'select private.task_cleanup_return_file(id) from private.task_attachment_cleanup where material_id=$1',
+      [material]
+    );
+    expect(await file(material)).toMatchObject(kept);
+  } finally {
+    await db.root('rollback');
+  }
+});
+
+it('a file that cannot go does not stop the others', async () => {
+  const [bad, good] = [await letGo(), await letGo()];
+  await searchTaskFiles(db);
+  await db.db.exec(
+    `create function public.zz_refuse() returns trigger language plpgsql as $$ begin raise exception 'WRONG_STATE'; end $$;
+     create trigger zz_refuse before update on public.team_materials for each row when (old.id = '${bad}') execute function public.zz_refuse()`
+  );
+  try {
+    await claim();
+    expect(await file(bad)).toMatchObject({ lifecycle: 'active', state: 'waiting' });
+    expect(await file(good)).toMatchObject({ lifecycle: 'trashed' });
+  } finally {
+    await db.db.exec(
+      'drop trigger zz_refuse on public.team_materials; drop function public.zz_refuse()'
+    );
+  }
+});
+
 it('a table nobody knows stops everything: before a pass, inside it and after it', async () => {
   const unknown = 'create table public.zz_notes(id bigint, body text)';
   const uncovered = async () =>
@@ -269,6 +337,8 @@ it('the worker is woken for a file that may go, not for one that waits', async (
 });
 
 it('undone, the older bodies stand and nothing of the search is left', async () => {
+  const awaited = await late();
+  await db.root('delete from private.studio_projects');
   const material = await letGo();
   await searchTaskFiles(db);
   await db.root('begin');
@@ -278,6 +348,10 @@ it('undone, the older bodies stand and nothing of the search is left', async () 
       'utf8'
     ).replace(/^(begin|commit);$/gm, '');
     await db.db.exec(undo);
+    // A montage named it, and only the search would have brought it back.
+    expect(
+      await db.root('select lifecycle from public.team_materials where id=$1', [awaited])
+    ).toEqual([{ lifecycle: 'active' }]);
     expect(await db.root('select private.task_cleanup_coverage_verified() ok')).toEqual([
       { ok: true }
     ]);
