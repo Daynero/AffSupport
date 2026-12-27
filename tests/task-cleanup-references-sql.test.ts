@@ -238,7 +238,7 @@ it.each([
   }
 });
 
-it('the server role may write a table whose index asks for the ids', async () => {
+it('the server role may ask for the ids inside a value, a person may not', async () => {
   const [row] = await db.root<{ server: boolean; person: boolean }>(
     "select has_function_privilege('service_role','private.uuids_in(jsonb)','execute') server, has_function_privilege('authenticated','private.uuids_in(jsonb)','execute') person"
   );
@@ -279,17 +279,51 @@ it('the ids inside a value are the ones its text holds, wherever they stand', as
   expect(row!.none).toEqual([]);
 });
 
-it('finds a catalog by the index, without reading the catalogs', async () => {
+const LOOK = 'supabase/migrations/20270312110000_a_quick_look_for_references.sql';
+const WITHOUT = 'supabase/migrations/20270407100000_references_without_id_indexes.sql';
+const bodyIn = (file: string) => {
+  const sql = readFileSync(file, 'utf8');
+  const start = sql.indexOf('create or replace function private.task_cleanup_has_reference(');
+  expect(start).toBeGreaterThan(0);
+  return sql.slice(start, sql.indexOf('end $$;', start) + 'end $$;'.length);
+};
+const idIndexes = async () =>
+  (
+    await db.root<{ name: string }>(
+      "select indexname::text as name from pg_indexes where indexname like '%\\_uuids\\_idx' order by 1"
+    )
+  ).map(row => row.name);
+const liveBody = async () =>
+  (
+    await db.root<{ body: string }>(
+      "select pg_get_functiondef('private.task_cleanup_has_reference(uuid,text)'::regprocedure) body"
+    )
+  )[0]!.body;
+
+it('both migrations leave one body, and no index of the ids', async () => {
+  expect(bodyIn(WITHOUT)).toBe(bodyIn(LOOK));
+  expect(await idIndexes()).toEqual([]);
+});
+
+it('a database that built the indexes comes to the same state', async () => {
+  const clean = await liveBody();
   for (const [table, column] of [
     ['private.catalog_generation_intent_parts', 'value'],
     ['private.catalog_generation_intents', 'checkpoint'],
     ['private.catalog_image_selections', 'images'],
     ['public.team_product_catalogs', 'settings_snapshot']
-  ]) {
-    const plan = await db.root(
-      `explain select 1 from ${table} x where private.uuids_in(x.${column}) @> array['${material}'::uuid]`
+  ])
+    await db.root(
+      `create index ${table!.split('.')[1]}_uuids_idx on ${table} using gin (private.uuids_in(${column}))`
     );
-    expect(JSON.stringify(plan)).toContain('Bitmap Index Scan');
-    expect(JSON.stringify(plan)).not.toContain('Seq Scan');
-  }
+  expect(await idIndexes()).toHaveLength(4);
+  await db.root(
+    formerBody().replace('private.former_has_reference(', 'private.task_cleanup_has_reference(')
+  );
+  expect(await liveBody()).not.toBe(clean);
+  const statements = readFileSync(WITHOUT, 'utf8');
+  for (const drop of statements.match(/^drop index if exists .*;$/gm)!) await db.root(drop);
+  await db.root(bodyIn(WITHOUT));
+  expect(await idIndexes()).toEqual([]);
+  expect(await liveBody()).toBe(clean);
 });

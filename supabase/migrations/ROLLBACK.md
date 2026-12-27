@@ -361,11 +361,16 @@ migration the other way round. No row changes when it is applied.
 
 ## 20270312110000 — a quick look for references
 
-Replaces the body of `private.task_cleanup_has_reference`; adds `private.uuids_in` and five indexes.
+Replaces the body of `private.task_cleanup_has_reference`; adds `private.uuids_in` and one index.
 No row changes. Undo: re-run the body from 20261226180000, then
-`drop index private.catalog_generation_intent_parts_uuids_idx, private.catalog_generation_intents_uuids_idx,`
-`private.catalog_image_selections_uuids_idx, public.team_product_catalogs_uuids_idx,`
-`public.agent_journal_records_received_brin;` and `drop function private.uuids_in(jsonb);`
+`drop index public.agent_journal_records_received_brin;`. `private.uuids_in(jsonb)` may be dropped
+only after 20270320160000 is undone: its functions call it.
+
+## 20270407100000 — references without id indexes
+
+Drops the four `*_uuids_idx` indexes an earlier text of 20270312110000 built, and repeats that
+migration's present body. No row changes, and nothing at all where the indexes never were. Nothing to
+undo: the body before it answers the same, only slower.
 
 ## 20270312100000 — a kept task file stays
 

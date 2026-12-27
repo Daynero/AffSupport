@@ -11,15 +11,17 @@
 -- file. Otherwise only the way changes:
 --
 -- * a row is turned into text once, without its team_id and actor_id, as before;
--- * the four jsonb columns that hold whole catalogs are found by an index of the ids inside them
---   (`private.uuids_in`). A Drive id is no uuid: for a Drive file those columns are still read;
+-- * the four jsonb columns that hold whole catalogs are turned into text once and looked through for
+--   the id and the Drive id together, last of all. There is no index of the ids inside them: a Drive
+--   file, which is what waits in production, gains nothing from it, every change of a creation would
+--   compute it anew, and building it takes minutes;
 -- * a row of the two logs is written once and stamped by the database, so one older than the file
 --   cannot name an id that did not exist yet: only the file's lifetime is read, by an index;
 -- * two large tables of the picture pool are looked up by key or left out while their columns are
 --   exactly the ones known here, none of which can hold a material's id.
 --
--- The indexes are built under a lock that stops writes to their tables. On a large database make the
--- function and then the indexes beforehand, `concurrently` and under the same names: they are skipped here.
+-- The index of the journal is built under a lock that stops its writes, for about a second on
+-- 1.4 million rows. Built beforehand, `concurrently` and under the same name, it is skipped here.
 
 set local lock_timeout = '350ms';
 
@@ -29,18 +31,8 @@ language sql immutable strict parallel safe cost 10000 set search_path = '' as $
   from pg_catalog.regexp_matches(p_value::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'g') as m
 $$;
 revoke all on function private.uuids_in(jsonb) from public, anon, authenticated;
--- Whoever writes these tables computes the index.
 grant execute on function private.uuids_in(jsonb) to service_role;
 
-create index if not exists catalog_generation_intent_parts_uuids_idx on private.catalog_generation_intent_parts using gin (private.uuids_in(value));
-create index if not exists catalog_generation_intents_uuids_idx on private.catalog_generation_intents using gin (private.uuids_in(checkpoint));
-create index if not exists catalog_image_selections_uuids_idx on private.catalog_image_selections using gin (private.uuids_in(images));
-create index if not exists team_product_catalogs_uuids_idx on public.team_product_catalogs using gin (private.uuids_in(settings_snapshot));
--- Without this every ANALYZE would read the ids of every catalog again.
-alter index private.catalog_generation_intent_parts_uuids_idx alter column 1 set statistics 0;
-alter index private.catalog_generation_intents_uuids_idx alter column 1 set statistics 0;
-alter index private.catalog_image_selections_uuids_idx alter column 1 set statistics 0;
-alter index public.team_product_catalogs_uuids_idx alter column 1 set statistics 0;
 create index if not exists agent_journal_records_received_brin on public.agent_journal_records using brin (received_at);
 
 create or replace function private.task_cleanup_has_reference(p_material uuid, p_drive text) returns boolean
@@ -91,17 +83,16 @@ begin
     if used then return true; end if;
   end loop;
 
-  if exists (select 1 from private.catalog_generation_intent_parts x where private.uuids_in(x.value) @> array[p_material])
-    or exists (select 1 from private.catalog_generation_intents x where private.uuids_in(x.checkpoint) @> array[p_material])
-    or exists (select 1 from private.catalog_image_selections x where private.uuids_in(x.images) @> array[p_material])
-    or exists (select 1 from public.team_product_catalogs x where private.uuids_in(x.settings_snapshot) @> array[p_material])
+  -- Whole catalogs, the smallest table first. `offset 0`: a value is unpacked and written out once.
+  if exists (select 1 from (select x.images::text as cells from private.catalog_image_selections x offset 0) x
+      where position(p_material::text in x.cells) > 0 or position(p_drive in x.cells) > 0)
+    or exists (select 1 from (select x.settings_snapshot::text as cells from public.team_product_catalogs x offset 0) x
+      where position(p_material::text in x.cells) > 0 or position(p_drive in x.cells) > 0)
+    or exists (select 1 from (select x.checkpoint::text as cells from private.catalog_generation_intents x offset 0) x
+      where position(p_material::text in x.cells) > 0 or position(p_drive in x.cells) > 0)
+    or exists (select 1 from (select x.value::text as cells from private.catalog_generation_intent_parts x offset 0) x
+      where position(p_material::text in x.cells) > 0 or position(p_drive in x.cells) > 0)
   then return true; end if;
-  if p_drive is not null and (
-    exists (select 1 from public.team_product_catalogs x where position(p_drive in x.settings_snapshot::text) > 0)
-    or exists (select 1 from private.catalog_image_selections x where position(p_drive in x.images::text) > 0)
-    or exists (select 1 from private.catalog_generation_intents x where position(p_drive in x.checkpoint::text) > 0)
-    or exists (select 1 from private.catalog_generation_intent_parts x where position(p_drive in x.value::text) > 0)
-  ) then return true; end if;
 
   return exists (select 1 from private.team_transfer_grants g where g.material_id = p_material and g.revoked_at is null and g.expires_at > clock_timestamp()
       and not exists (select 1 from private.task_owned_uploads u where u.material_id = p_material and u.upload_operation_id = g.operation_id and g.purpose = 'finalize'))
