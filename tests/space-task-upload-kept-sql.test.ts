@@ -244,6 +244,54 @@ it('a search that ran out of time keeps the files and rests with the whole queue
   ]);
 });
 
+it('a search canceled after a settled file gives no rest, and a running rest is not made longer', async () => {
+  const search = 'private.task_cleanup_has_reference(uuid,text)';
+  const body = (
+    await db.root<{ body: string }>(`select pg_get_functiondef('${search}'::regprocedure) body`)
+  )[0]!.body;
+  const files = [await dropped(), await dropped(), await dropped()];
+  for (const { task, material } of files)
+    await db.asUser(OWNER, 'select public.detach_task_material_safely($1,$2,$3)', [
+      team,
+      task,
+      material
+    ]);
+  const [first, second, resting] = files.map(file => file.material);
+  const due = (material: string, minutes: number, lease: string | null) =>
+    db.root(
+      `update private.task_attachment_cleanup set not_before=clock_timestamp()-make_interval(mins => $2::int),
+              lease_until=clock_timestamp()+$3::interval where material_id=$1`,
+      [material, minutes, lease]
+    );
+  const row = async (material: string) =>
+    (
+      await db.root<{ state: string; attempts: number; hours: number | null; seen: string }>(
+        `select state, attempts, round(extract(epoch from lease_until-clock_timestamp())/3600)::int hours, updated_at::text seen
+           from private.task_attachment_cleanup where material_id=$1`,
+        [material]
+      )
+    )[0]!;
+  await due(first!, 3, null);
+  await due(second!, 2, null);
+  await due(resting!, 1, '2 hours');
+  const seen = (await row(second!)).seen;
+  await db.root(`create or replace function private.task_cleanup_has_reference(p_material uuid, p_drive text)
+    returns boolean language plpgsql set search_path = '' as
+    $$ begin if p_material = '${first}' then return false; end if;
+      raise exception 'canceling statement due to statement timeout' using errcode = 'query_canceled'; end $$`);
+  try {
+    await db.root('select public.service_claim_task_cleanup()');
+    expect(await row(first!)).toMatchObject({ state: 'trashed' });
+    expect(await row(second!)).toEqual({ state: 'waiting', attempts: 0, hours: null, seen });
+    // The next minute starts with the second file, and one search alone does not fit.
+    await db.root('select public.service_claim_task_cleanup()');
+    expect(await row(second!)).toEqual({ state: 'waiting', attempts: 1, hours: 6, seen });
+    expect(await row(resting!)).toMatchObject({ state: 'waiting', attempts: 0, hours: 2 });
+  } finally {
+    await db.root(body);
+  }
+});
+
 it('a resting file can still be put back on its task', async () => {
   const { task, material } = await dropped();
   await db.asUser(OWNER, 'select public.detach_task_material_safely($1,$2,$3)', [

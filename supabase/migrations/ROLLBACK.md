@@ -369,7 +369,11 @@ only after 20270320160000 is undone: its functions call it.
 ## 20270407120000 — a catalog change reads its rows once
 
 Replaces the body of `private.catalog_settings_observation`; its answers are the same. No row changes.
-Undo: re-run the body 20270305120000 left, where `isActive` asks `private.live_catalog_sources`.
+Undo: run this file's `create or replace function` again with two changes. (20270305120000 holds only
+patches of the body, it cannot be re-run.) First, `isActive` becomes
+`exists(select 1 from private.live_catalog_sources as live where live.catalog_material_id =
+profile.catalog_material_id and live.team_id = profile.team_id)`. Second, the two last joins, `sheet`
+and `creative`, go.
 
 ## 20270407110000 — an unfinished clean-up search rests
 
