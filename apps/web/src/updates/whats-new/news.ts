@@ -59,6 +59,9 @@ const inSpace =
   (route: Omit<Parameters<typeof buildTeamRoute>[0], 'spaceId'>) => (spaceId: string | null) =>
     spaceId ? buildTeamRoute({ ...route, spaceId }) : '/team';
 
+/** On a narrow screen the panel covers all of it: nothing stands beside the list. */
+export const besideList = () => !window.matchMedia?.('(max-width: 768px)').matches;
+
 // The same questions the features ask before they show themselves.
 const inStudio = (space: NewsSpace) => studioAvailable(space.storageBackend, space.permissions);
 const changesCatalogs = ({ storageBackend, permissions }: NewsSpace) =>
