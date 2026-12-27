@@ -68,6 +68,7 @@ export function UpdaterIntervalPicker({
   nextRunAt,
   schedule,
   clockOffsetMs = 0,
+  placement = 'bottom-end',
   onSaveSchedule,
   onChange
 }: {
@@ -81,6 +82,8 @@ export function UpdaterIntervalPicker({
   nextRunAt?: string | null;
   schedule?: CatalogUpdateSchedule | null;
   clockOffsetMs?: number;
+  /** Which edge of the button the panel keeps; the start one where the button stands near the left. */
+  placement?: 'bottom-start' | 'bottom-end';
   onSaveSchedule?: (
     interval: CatalogUpdaterInterval | null,
     schedule: CatalogUpdateSchedule | null
@@ -242,7 +245,7 @@ export function UpdaterIntervalPicker({
           if (!saveLock.current) setOpen(false);
         }}
         anchor={anchor}
-        placement="bottom-end"
+        placement={placement}
         frequent
         label={label}
         initialFocus="button[aria-pressed='true']"

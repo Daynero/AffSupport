@@ -3104,6 +3104,25 @@ it('makes a task of the selected launches, names them in its brief and opens it'
   }
 });
 
+it("makes a task from a launch's card with the same link in its brief as from the selection", async () => {
+  seams.edit = true;
+  seams.list.mockResolvedValue({ items: [listLaunch()], nextCursor: null });
+  const createTask = vi
+    .spyOn(teamApi, 'createTask')
+    .mockResolvedValue({ id: 'task-made', title: 'Offer' } as never);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create task' }));
+    await waitFor(() => expect(createTask).toHaveBeenCalledOnce());
+    expect(createTask.mock.calls[0]![0].note).toBe(
+      `${window.location.origin}/team/${TEAM}/launches?launch=${LAUNCH}`
+    );
+  } finally {
+    createTask.mockRestore();
+  }
+});
+
 it('names the task a launch was made from on its card and opens it from the menu (096)', async () => {
   seams.list.mockResolvedValue({ items: [listLaunch()], nextCursor: null });
   const work = vi

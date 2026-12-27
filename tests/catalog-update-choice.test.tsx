@@ -328,6 +328,15 @@ describe('the window', () => {
     });
   });
 
+  // The button stands near the window's left edge: a panel kept to its right edge crosses it.
+  it('opens the schedule from the start edge of its button', async () => {
+    open();
+    await ready();
+    fireEvent.click(within(group()).getByRole('button', { name: /^Schedule/ }));
+    const panel = await screen.findByRole('dialog', { name: 'Schedule' });
+    expect(panel.className).toContain('ui-popover--bottom-start');
+  });
+
   it('sends what the person chose, remembers it, and opens with it next time', async () => {
     const first = open();
     await ready();

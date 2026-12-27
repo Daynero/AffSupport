@@ -181,6 +181,32 @@ describe('Launch UI primitives', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(write).toHaveBeenCalledWith('keyboard value'));
   });
+  it('has its focus back after a save that turned it off, and takes none from elsewhere', () => {
+    const field = (disabled: boolean) => (
+      <>
+        <CopyResultField label="Campaign" baseline="a" value="a" editable disabled={disabled} />
+        <button type="button">elsewhere</button>
+      </>
+    );
+    const view = render(field(false));
+    const copy = screen.getByRole('button', { name: 'Copy Campaign' });
+    const elsewhere = () => screen.getByRole('button', { name: 'elsewhere' });
+    // jsdom leaves the focus on a control turned off; a browser drops it to the page.
+    const save = (during: () => void) => {
+      copy.focus();
+      expect(document.activeElement).toBe(copy);
+      view.rerender(field(true));
+      elsewhere().focus();
+      elsewhere().blur();
+      expect(document.activeElement).toBe(document.body);
+      during();
+      view.rerender(field(false));
+    };
+    save(() => {});
+    expect(document.activeElement).toBe(copy);
+    save(() => elsewhere().focus());
+    expect(document.activeElement).toBe(elsewhere());
+  });
   it('copies the current manual value and keeps the override badge after copy', async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
