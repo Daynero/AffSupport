@@ -15,6 +15,7 @@ import { LiveScene, type Scene } from '../../start/LiveScene';
 import { useCalm } from '../../start/stage-clock';
 import type { NewsItem } from './news';
 import { newsWords } from './news-words';
+import { withStyles } from './styles';
 import { standPictures } from './stage';
 import './stage.lazy.css';
 import './whats-new.lazy.css';
@@ -104,15 +105,17 @@ export function WhatsNew({
     goal.current = next;
     setActive(next);
     sections()[next]?.scrollIntoView?.({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+    // The next Tab or Enter is about the news the person now looks at.
+    sections()[next]?.focus({ preventScroll: true });
     wait();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    const step = STEPS[event.key];
+    // Space on a button is its press.
+    const space = event.key === ' ' && !(event.target instanceof HTMLButtonElement);
+    const step = space ? (event.shiftKey ? -1 : 1) : STEPS[event.key];
     if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     go((goal.current ?? active) + step);
-    // The next Tab or Enter is about the news the person now looks at.
-    sections()[goal.current ?? 0]?.focus({ preventScroll: true });
   };
 
   const more = also.length > 0 && (
@@ -241,7 +244,7 @@ function NewsStage({ item, play }: { item: NewsItem; play: boolean }) {
   useEffect(() => {
     if (!near || !item.scene) return;
     let gone = false;
-    quietImport(item.scene)
+    withStyles(() => quietImport(item.scene!))
       .then(module => gone || setScene(module.default(language)))
       .catch(() => gone || setScene('missing'));
     return () => {

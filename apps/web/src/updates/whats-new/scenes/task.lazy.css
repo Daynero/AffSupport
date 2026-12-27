@@ -94,25 +94,28 @@
     height: 32px;
   }
   .wn-task .slot {
+    display: grid;
+    grid-template-rows: repeat(3, 1fr);
+    gap: 12px;
     height: 396px;
-    border: 2px dashed var(--color-border);
-    border-radius: calc(var(--wn-u) * 16);
-  }
-  .wn-task .res {
-    height: 396px;
-    margin: -2px;
-    border: 1px solid var(--color-border-strong);
-    border-radius: calc(var(--wn-u) * 16);
-    background: var(--color-surface-raised);
-    overflow: hidden;
   }
   .wn-task .row {
     display: flex;
     align-items: center;
     gap: 14px;
-    height: 78px;
-    padding: 0 14px 0 20px;
-    font-size: calc(var(--wn-u) * 21);
+    padding: 0 22px 0 26px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: calc(var(--wn-u) * 16);
+    background: var(--color-surface-raised);
+    font-size: calc(var(--wn-u) * 22);
+  }
+  .wn-task .who {
+    margin-left: auto;
+    color: var(--color-text-muted);
+    font-size: calc(var(--wn-u) * 17);
+  }
+  .wn-task .who + .cp {
+    margin-left: 0;
   }
   .wn-task .st {
     position: relative;
@@ -158,37 +161,6 @@
   .wn-task .cp .g {
     color: var(--color-success-text);
   }
-  .wn-task .bar {
-    height: 5px;
-    background: var(--color-border);
-  }
-  .wn-task .bar i {
-    display: block;
-    height: 100%;
-    background: var(--color-action);
-    transform-origin: 0 50%;
-  }
-  .wn-task .tg {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-    padding: 18px 20px 0;
-  }
-  .wn-task .tg div {
-    height: 108px;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-  }
-  .wn-task .cnt {
-    display: block;
-    padding: 14px 20px;
-    font-size: calc(var(--wn-u) * 19);
-    color: var(--color-text-muted);
-  }
-  .wn-task .cnt b {
-    color: var(--color-text);
-    font-variant-numeric: tabular-nums;
-  }
   .wn-task .fly {
     position: absolute;
     left: 0;
@@ -214,9 +186,9 @@
   .wn-task .win {
     position: absolute;
     left: 260px;
-    top: 150px;
+    top: 108px;
     width: 520px;
-    height: 270px;
+    height: 370px;
     padding: 26px;
     border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-xl);
@@ -227,11 +199,11 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-top: 22px;
+    margin-top: 14px;
   }
   .wn-task .cr > .wn-pic {
-    width: 68px;
-    height: 68px;
+    width: 56px;
+    height: 56px;
     border-radius: var(--radius-md);
     flex: none;
   }
@@ -339,12 +311,11 @@
     width: 24px;
     height: 24px;
   }
-  .is-tall .wn-task .slot,
-  .is-tall .wn-task .res {
+  .is-tall .wn-task .slot {
+    gap: 6px;
     height: 178px;
   }
   .is-tall .wn-task .row {
-    height: 54px;
     padding: 0 8px 0 12px;
     font-size: calc(var(--wn-u) * 15);
     gap: 9px;
@@ -358,20 +329,12 @@
     width: 38px;
     height: 38px;
   }
+  .is-tall .wn-task .who + .cp {
+    margin-left: auto;
+  }
   .is-tall .wn-task .cp svg {
     width: 19px;
     height: 19px;
-  }
-  .is-tall .wn-task .tg {
-    gap: 6px;
-    padding: 10px 12px 0;
-  }
-  .is-tall .wn-task .tg div {
-    height: 72px;
-  }
-  .is-tall .wn-task .cnt {
-    padding: 7px 12px;
-    font-size: calc(var(--wn-u) * 14);
   }
   .is-tall .wn-task .fly {
     width: 44px;
@@ -383,21 +346,21 @@
   }
   .is-tall .wn-task .win {
     left: 14px;
-    top: 92px;
+    top: 76px;
     width: 330px;
-    height: 200px;
+    height: 262px;
     padding: 16px;
   }
   .is-tall .wn-task .cr {
-    margin-top: 14px;
+    margin-top: 8px;
   }
   .is-tall .wn-task .cr > .wn-pic {
-    width: 50px;
-    height: 50px;
+    width: 42px;
+    height: 42px;
   }
   .is-tall .wn-task .in1 {
     font-size: calc(var(--wn-u) * 13);
-    height: 46px;
+    height: 42px;
     padding: 0 10px;
   }
   .is-tall .wn-task .ft {

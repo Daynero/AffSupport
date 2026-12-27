@@ -4,7 +4,7 @@ import { Pic, newsScene, type PicName } from '../stage';
 
 const uk = {
   title: 'Вміст каталогу',
-  tabs: ['Посилання', 'Ціна', 'Текст', 'Відео'],
+  tabs: ['Посилання', 'Ціна', 'Текст', 'Знайти → замінити', 'Відео'],
   now: 'Зараз',
   next: 'Нове посилання',
   sum: 'Зміниться',
@@ -16,7 +16,7 @@ const uk = {
 };
 const en: typeof uk = {
   title: 'Catalog content',
-  tabs: ['Link', 'Price', 'Text', 'Video'],
+  tabs: ['Link', 'Price', 'Text', 'Find → replace', 'Video'],
   now: 'Now',
   next: 'New link',
   sum: 'Will change',

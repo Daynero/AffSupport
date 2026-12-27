@@ -1,6 +1,8 @@
 import type { TeamPermissions } from '@video-compressor/shared';
 import {
+  CalendarClock,
   Clapperboard,
+  Droplet,
   Film,
   Link2,
   ListChecks,
@@ -30,6 +32,8 @@ export interface NewsWorld {
   locked(feature: FeatureId): boolean;
   /** False only when the app has answered and cannot do it. */
   can(capability: string): boolean;
+  /** False once the person is known to have no bought space: a paid step is offered to nobody else. */
+  paid: boolean;
   /** The person's spaces, the one they work in first. */
   spaces: readonly NewsSpace[];
 }
@@ -69,16 +73,7 @@ export const NEWS: readonly NewsItem[] = [
     scene: () => import('./scenes/studio'),
     go: inSpace({ section: 'studio' }),
     space: inStudio,
-    when: ({ locked }) => !locked('studio')
-  },
-  {
-    id: 'replace-inserts',
-    title: { uk: 'Нові вставки в готовому ролику', en: 'New inserts in a finished video' },
-    icon: Replace,
-    scene: () => import('./scenes/inserts'),
-    go: inSpace({ section: 'studio', query: { studioTool: 'reinsert' } }),
-    space: inStudio,
-    when: ({ locked }) => !locked('studio')
+    when: ({ locked, paid }) => !locked('studio') && paid
   },
   {
     id: 'catalog-link',
@@ -89,6 +84,26 @@ export const NEWS: readonly NewsItem[] = [
     space: changesCatalogs
   },
   {
+    id: 'catalog-schedule',
+    title: {
+      uk: 'Каталог оновлюється сам із першого дня',
+      en: 'A catalog that updates from day one'
+    },
+    icon: CalendarClock,
+    scene: () => import('./scenes/schedule'),
+    go: inSpace({ section: 'launches', query: { quick: true } }),
+    space: space => changesCatalogs(space) && space.permissions.upload
+  },
+  {
+    id: 'replace-inserts',
+    title: { uk: 'Нові вставки в готовому ролику', en: 'New inserts in a finished video' },
+    icon: Replace,
+    scene: () => import('./scenes/inserts'),
+    go: inSpace({ section: 'studio', query: { studioTool: 'reinsert' } }),
+    space: inStudio,
+    when: ({ locked, paid }) => !locked('studio') && paid
+  },
+  {
     id: 'catalog-video',
     title: { uk: 'Нове відео, каталог той самий', en: 'A new video, the same catalog' },
     icon: Film,
@@ -97,8 +112,17 @@ export const NEWS: readonly NewsItem[] = [
     space: changesCatalogs
   },
   {
+    id: 'insert-blur',
+    title: { uk: 'Один блюр на кілька вставок', en: 'One blur for several inserts' },
+    icon: Droplet,
+    scene: () => import('./scenes/blur'),
+    go: inSpace({ section: 'studio' }),
+    space: inStudio,
+    when: ({ locked }) => !locked('studio')
+  },
+  {
     id: 'task-catalog',
-    title: { uk: 'Каталог прямо із завдання', en: 'A catalog right from the task' },
+    title: { uk: 'Каталоги видно прямо в завданні', en: 'Catalogs right in the task' },
     icon: ListChecks,
     scene: () => import('./scenes/task'),
     go: inSpace({ section: 'tasks' }),
@@ -118,9 +142,37 @@ export const NEWS: readonly NewsItem[] = [
 export const ALSO: readonly { text: Words; when?: (world: NewsWorld) => boolean }[] = [
   {
     text: {
-      uk: `${formatShortcut('mod+k')} знаходить файли, завдання й запуски`,
-      en: `${formatShortcut('mod+k')} finds files, tasks and launches`
+      uk: 'Відео можна кинути будь-де на сторінці інструмента',
+      en: 'Drop a video anywhere on a tool’s page'
     }
+  },
+  {
+    text: {
+      uk: 'На монтаж відео кидають просто з комп’ютера',
+      en: 'Drop a video on the timeline right from the computer'
+    },
+    when: ({ locked, spaces }) => !locked('studio') && spaces.some(inStudio)
+  },
+  {
+    text: {
+      uk: 'Історія запуску показує, що зміниться, і береже чернетку',
+      en: 'A launch’s history shows what will change and keeps the draft'
+    },
+    when: ({ spaces }) => spaces.some(({ permissions }) => permissions.edit)
+  },
+  {
+    text: {
+      uk: 'Видалений каталог можна повернути ще 7 днів',
+      en: 'A deleted catalog can be restored for 7 days'
+    },
+    when: ({ spaces }) => spaces.some(changesCatalogs)
+  },
+  {
+    text: {
+      uk: `${formatShortcut('mod+k')} знаходить і запуски`,
+      en: `${formatShortcut('mod+k')} finds launches too`
+    },
+    when: ({ spaces }) => spaces.length > 0
   },
   {
     text: { uk: 'Soty відкривається разом із комп’ютером', en: 'Soty starts with the computer' },

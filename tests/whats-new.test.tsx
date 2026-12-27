@@ -71,7 +71,7 @@ vi.mock('../apps/web/src/lib/navigation', async original => ({
 }));
 
 const SEEN = 'soty.whats-new.seen.v1';
-const all: NewsWorld = { locked: () => false, can: () => true, spaces: [FULL] };
+const all: NewsWorld = { locked: () => false, can: () => true, paid: true, spaces: [FULL] };
 const idsFor = (over: Partial<NewsWorld>) => newsFor({ ...all, ...over }).map(item => item.id);
 const app = (over: object = {}) =>
   fakeAgentValue({
@@ -134,8 +134,16 @@ describe('the list of news', () => {
     expect(idsFor({})).toHaveLength(NEWS.length);
     expect(idsFor({ locked: () => true })).not.toContain('studio-inserts');
     expect(idsFor({ locked: () => true })).not.toContain('replace-inserts');
+    expect(idsFor({ locked: () => true })).not.toContain('insert-blur');
     expect(idsFor({ can: () => false })).not.toContain('final-video');
     expect(alsoFor({ ...all, can: () => false })).toHaveLength(ALSO.length - 1);
+  });
+
+  it('says nothing of a paid step to a person without a bought space', () => {
+    const ids = idsFor({ paid: false });
+    expect(ids).not.toContain('studio-inserts');
+    expect(ids).not.toContain('replace-inserts');
+    expect(ids).toContain('insert-blur');
   });
 
   it('hides what none of the person’s spaces has, and leads to the one that does', () => {

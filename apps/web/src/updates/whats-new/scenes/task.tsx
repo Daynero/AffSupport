@@ -11,7 +11,8 @@ const uk = {
   made: 'Каталоги й запуски',
   goods: 'товарів',
   quick: 'Швидкий запуск',
-  go: 'Створити',
+  go: 'Створити 3 каталоги',
+  who: 'Олена',
   copied: 'Скопійовано'
 };
 const en: typeof uk = {
@@ -23,19 +24,25 @@ const en: typeof uk = {
   made: 'Catalogs and launches',
   goods: 'products',
   quick: 'Quick launch',
-  go: 'Create',
+  go: 'Create 3 catalogs',
+  who: 'Olena',
   copied: 'Copied'
 };
 
-const LINK = 'https://shop.example/serum';
-const tilesOf = (phone: boolean) => (phone ? 4 : 8);
+const LINK = 'https://shop.example/';
+/** The three catalogs of the launch: where each leads, and when it is ready. */
+const ROWS = [
+  { tail: 'serum', ready: 5300 },
+  { tail: 'glow', ready: 5700 },
+  { tail: 'sale', ready: 6100 }
+] as const;
 
-/** A file of a task becomes a catalog without leaving the task. */
+/** What was made from a task's file stands in the task: its state, who made it, and its link. */
 export default newsScene('task', {
   ms: 9600,
   still: 7600,
   words: { uk, en },
-  View: ({ phone, w }) => (
+  View: ({ w }) => (
     <>
       <div className="wn-pn tk">
         <div className="hdr">
@@ -71,40 +78,32 @@ export default newsScene('task', {
             </div>
           </div>
           <div>
-            <b className="h2">{w.made}</b>
+            <b className="h2" data-n="made">
+              {w.made}
+            </b>
             <div className="slot" data-n="slot">
-              <div className="res" data-n="row">
-                <div className="row">
+              {ROWS.map(({ tail }, index) => (
+                <div key={tail} className="row" data-n={`row${index}`}>
                   <span className="st">
-                    <i className="sp" data-n="sp" />
-                    <i className="dn" data-n="dn">
+                    <i className="sp" data-n={`sp${index}`} />
+                    <i className="dn" data-n={`dn${index}`}>
                       <Check />
                     </i>
                   </span>
-                  <b>serum_pl_1_catalog</b>
-                  <span className="cp" data-n="cp">
-                    <i data-n="c0">
+                  <b>{`serum_pl_v${index + 1}_catalog`}</b>
+                  {index === 0 && <span className="who wn-wide">{w.who}</span>}
+                  <span className="cp" data-n={`cp${index}`}>
+                    <i data-n={`c${index}`}>
                       <Copy />
                     </i>
-                    <i className="g" data-n="c1">
-                      <Check />
-                    </i>
+                    {index === 0 && (
+                      <i className="g" data-n="ok">
+                        <Check />
+                      </i>
+                    )}
                   </span>
                 </div>
-                <div className="bar">
-                  <i data-n="bar" />
-                </div>
-                <div className="tg">
-                  {Array.from({ length: tilesOf(phone) }, (_, index) => (
-                    <div key={index} data-n={`t${index}`}>
-                      <Pic name="serum" fit="cover" />
-                    </div>
-                  ))}
-                </div>
-                <span className="cnt">
-                  <b data-n="cnt" /> {w.goods}
-                </span>
-              </div>
+              ))}
             </div>
           </div>
         </div>
@@ -115,13 +114,15 @@ export default newsScene('task', {
       <div className="veil" data-n="veil" />
       <div className="win" data-n="win">
         <b className="h">{w.quick}</b>
-        <div className="cr">
-          <Pic name="serum" />
-          <div className="in1">
-            <Link2 />
-            <span data-n="url" />
+        {ROWS.map(({ tail }, index) => (
+          <div key={tail} className="cr">
+            <Pic name="serum" />
+            <div className="in1">
+              <Link2 />
+              <span data-n={`u${index}`} />
+            </div>
           </div>
-        </div>
+        ))}
         <div className="ft">
           <span className="wn-mut">100 {w.goods}</span>
           <span className="wn-yb" data-n="go">
@@ -137,7 +138,7 @@ export default newsScene('task', {
   draw(t, s, phone) {
     const [rx, ry] = s.at('rk', 6, 8);
     const [gx, gy] = s.at('go', 10, 8);
-    const [cx, cy] = s.at('cp', 4, 6);
+    const [cx, cy] = s.at('cp0', 4, 6);
     const [dx, dy] = s.at('s2', 14, 10);
     s.press('rk', t, 1100);
     const opens = s.seg(t, 1200, 1600, 'out');
@@ -149,12 +150,16 @@ export default newsScene('task', {
       s: 0.96 + 0.04 * opens - 0.03 * closes,
       o: seen
     });
-    s.txt('url', LINK.slice(0, Math.round(LINK.length * s.seg(t, 1750, 2500, 'lin'))));
+    ROWS.forEach(({ tail }, index) => {
+      const url = LINK + tail;
+      const from = 1650 + index * 330;
+      s.txt(`u${index}`, url.slice(0, Math.round(url.length * s.seg(t, from, from + 330, 'lin'))));
+    });
     s.press('go', t, 3100);
     // The rocket flies from the file to the catalog it becomes.
     const flight = s.seg(t, 3550, 4350);
     const [ax, ay] = s.at('rk');
-    const [bx, by] = s.at('slot');
+    const [bx, by] = s.at('row0');
     const half = phone ? 22 : 36;
     const arc = Math.sin(flight * Math.PI);
     s.set('fly', {
@@ -164,24 +169,19 @@ export default newsScene('task', {
       s: 1 + 0.25 * arc,
       o: s.seg(t, 3500, 3650) * (1 - s.seg(t, 4250, 4400))
     });
-    const row = s.seg(t, 4250, 4600, 'back');
-    s.set('row', { s: 0.94 + 0.06 * row, o: Math.min(1, row) });
-    const filled = s.seg(t, 4500, 6000);
-    s.set('bar', { sx: filled });
-    s.txt('cnt', String(Math.round(100 * filled)));
-    const tiles = tilesOf(phone);
-    for (let index = 0; index < tiles; index += 1) {
-      const from = 4600 + index * (1200 / tiles);
-      const p = s.seg(t, from, from + 360, 'back');
-      s.set(`t${index}`, { s: 0.6 + 0.4 * p, o: Math.min(1, p) });
-    }
-    const ready = s.seg(t, 6000, 6300, 'back');
-    s.set('sp', { r: (t * 0.42) % 360, o: 1 - s.seg(t, 5950, 6100) });
-    s.set('dn', { s: ready, o: Math.min(1, ready) });
-    s.o('cp', s.seg(t, 6100, 6300));
+    // The task has this part only once something was made from it.
+    s.o('made', s.seg(t, 4150, 4400));
+    ROWS.forEach(({ ready }, index) => {
+      const row = s.seg(t, 4250 + index * 110, 4600 + index * 110, 'back');
+      s.set(`row${index}`, { s: 0.94 + 0.06 * row, o: Math.min(1, row) });
+      const p = s.seg(t, ready, ready + 300, 'back');
+      s.set(`sp${index}`, { r: (t * 0.42) % 360, o: 1 - s.seg(t, ready - 50, ready + 100) });
+      s.set(`dn${index}`, { s: p, o: Math.min(1, p) });
+      s.o(`cp${index}`, s.seg(t, ready + 100, ready + 300));
+    });
     const copied = s.seg(t, 7050, 7200);
     s.o('c0', 1 - copied);
-    s.o('c1', copied);
+    s.o('ok', copied);
     const tip = s.seg(t, 7050, 7300, 'back') * (1 - s.seg(t, 8000, 8250));
     s.set('tip', {
       x: cx - (phone ? 92 : 104),

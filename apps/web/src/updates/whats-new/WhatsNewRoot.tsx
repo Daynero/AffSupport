@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from 're
 import { useAgentStatus } from '../../AgentContext';
 import { analytics } from '../../analytics/service';
 import { useAuth } from '../../auth/AuthContext';
+import { paidAccessState } from '../../credits/access';
 import { isLocked } from '../../lib/feature-flags';
 import { navigateTo } from '../../lib/navigation';
 import { quietImport } from '../../lib/quiet-import';
@@ -12,6 +13,7 @@ import { alsoFor, newsFor, spaceFor, type NewsItem, type NewsWorld } from './new
 import { newsVersion } from './news-version';
 import type { NewsPress } from './open';
 import { appHasNews, claimNews, keepSeen, newAccount, unseen } from './seen';
+import { withStyles } from './styles';
 import type { WhatsNewProps } from './WhatsNew';
 
 /** How often a page with news to show, and nobody acting on it yet, looks again. */
@@ -32,7 +34,7 @@ interface Showing {
   at: number;
 }
 
-const loadScreen = () => import('./WhatsNew').then(module => module.WhatsNew);
+const loadScreen = () => withStyles(() => import('./WhatsNew').then(module => module.WhatsNew));
 
 /**
  * Decides when the news are shown: once after an update, in the first seconds of a page and only
@@ -58,6 +60,7 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const world: NewsWorld = {
     locked: isLocked,
     can: name => !connected || capabilities.includes(name),
+    paid: paidAccessState().paid !== false,
     spaces: [...teams.filter(team => team.id === here), ...teams.filter(team => team.id !== here)]
   };
   const latest = useRef(world);

@@ -7,22 +7,22 @@ const uk = {
   now: 'Стало',
   title: 'Вставки',
   look: 'Шукаю вставки',
-  found: 'Знайдено',
-  swap: 'Замінюю',
-  done: 'Замінено'
+  found: ['1 вставка', '2 вставки', '3 вставки', '4 вставки'],
+  go: 'Під слова'
 };
 const en: typeof uk = {
   was: 'Before',
   now: 'After',
   title: 'Inserts',
-  look: 'Looking for inserts',
-  found: 'Found',
-  swap: 'Replacing',
-  done: 'Replaced'
+  look: 'Finding inserts',
+  found: ['1 insert', '2 inserts', '3 inserts', '4 inserts'],
+  go: 'To the words'
 };
 
 const OLD: readonly PicName[] = ['sunset', 'box', 'lamp', 'phones'];
 const NEW: readonly PicName[] = ['serum', 'cup', 'bag', 'watch'];
+/** The press that gives every place a new clip. */
+const GO = 2900;
 /** Where the inserts stand in the video. */
 const PLACES = [0.1, 0.32, 0.55, 0.78] as const;
 const laneOf = (phone: boolean) =>
@@ -67,6 +67,9 @@ export default newsScene('inserts', {
           <div className="hd">
             <b>{w.title}</b>
             <span className="cnt" data-n="cnt" />
+            <span className="wn-yb" data-n="go">
+              {w.go}
+            </span>
           </div>
           <div className="tr">
             <div className="fs">
@@ -101,22 +104,27 @@ export default newsScene('inserts', {
       const hit = 400 + 2100 * (left + share / 2);
       if (t >= hit) found += 1;
       const seen = s.seg(t, hit, hit + 260, 'back');
-      const from = 3100 + index * 330;
+      const from = GO + 200 + index * 330;
       const p = s.seg(t, from, from + 480);
       s.set(`r${index}`, { s: 1.16 - 0.16 * seen, o: Math.min(1, seen) });
       s.on(`r${index}`, p > 0.5);
       s.set(`o${index}`, { y: -frame * p });
       s.set(`n${index}`, { y: frame * (1 - p) });
     });
-    s.txt(
-      'cnt',
-      found === 0
-        ? w.look
-        : t < 3100
-          ? `${w.found} ${found}`
-          : t < 4600
-            ? w.swap
-            : `${w.done} ${PLACES.length}`
+    s.txt('cnt', found === 0 ? w.look : w.found[found - 1]!);
+    const [bx, by] = s.at('go', 10, 8);
+    s.o('go', s.seg(t, 2300, 2500) * (1 - s.seg(t, 3150, 3350)));
+    s.press('go', t, GO);
+    s.cursor(
+      t,
+      [
+        [0, bx - 90, by + (phone ? 50 : 90)],
+        [2100, bx - 90, by + (phone ? 50 : 90)],
+        [GO - 100, bx, by]
+      ],
+      [GO],
+      2000,
+      GO + 250
     );
     const at = t < 4900 ? 0.1 + share / 2 : s.seg(t, 4900, 9200, 'lin');
     s.set('ph', { x: at * length, o: s.seg(t, 4600, 4900) });
