@@ -20,7 +20,7 @@ select cron.schedule('soty-restitch-choice-set-aside', '* * * * *', 'call privat
 The table and the functions may stay: nothing else reads them. Without them the functions of this
 build work as before; their call fails unseen.
 
-When it has ended with `busy` above 0 (a round open for two weeks) or with `busy` null (every look
+When it has ended with `busy` above 0 (a round open for two weeks) or with `busy` null (its last look
 failed; the reason is a warning in the database log), the same recipe starts it again.
 
 ## 20270409100000 — an update keeps the length and the end of the Launch
