@@ -116,6 +116,22 @@ it('named in the middle of a pass, a file is not cleared by it and the next one 
   expect(await file(material)).toMatchObject(kept);
 });
 
+it('three files whose Google Drive is not there do not stop the rest', async () => {
+  const away = [await letGo(), await letGo(), await letGo()];
+  await db.root('set session_replication_role = replica');
+  await db.root(
+    "update public.team_materials set connection_id=gen_random_uuid(), space_object_id=null, drive_file_id='away-'||id where id = any($1)",
+    [away]
+  );
+  await db.root('set session_replication_role = origin');
+  const material = await letGo();
+  await searchTaskFiles(db);
+  for (let minute = 0; minute < 2; minute++) await claim();
+  expect(await file(material)).toMatchObject({ lifecycle: 'trashed' });
+  for (const one of away)
+    expect(await file(one)).toMatchObject({ lifecycle: 'active', state: 'waiting', cleared: true });
+});
+
 it('named between the pass and the trash, a file waits for another pass', async () => {
   const material = await letGo();
   await searchTaskFiles(db);

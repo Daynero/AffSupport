@@ -95,5 +95,12 @@ export async function cleanupSpace(db: TeamTestDb) {
         [material]
       )
     )[0]!;
-  return { team, letGo, montage, file };
+  /** A person puts a file in the trash, or takes it out. */
+  const moved = (action: 'trash' | 'restore', material: string, at: Pick<TeamTestDb, 'root'>) =>
+    at.root('select public.service_mutate_space_materials($1,$2,$3::jsonb)', [
+      OWNER,
+      team,
+      JSON.stringify({ action, materialIds: [material] })
+    ]);
+  return { team, letGo, montage, moved, file };
 }

@@ -284,14 +284,16 @@ $$;
 
 -- A file the search sent to the trash of an R2 space, and a project of the Studio names it after all:
 -- an old copy from a browser that was offline, or a save that waited for the claim. It comes back.
+-- Never waits long: what stands in its way is over by the next minute, and then it is brought back
+-- (private.run_task_cleanup_search).
 create function private.task_cleanup_return_file(p_id uuid) returns void
-language plpgsql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = '' set lock_timeout = '150ms' as $$
 declare q private.task_attachment_cleanup%rowtype;
 begin
   select * into q from private.task_attachment_cleanup where id = p_id;
+  -- The space first, as everybody who moves its files does: they and this go one after another.
+  perform 1 from public.teams where id = q.team_id for no key update;
   perform 1 from public.team_materials where id = q.material_id for update;
-  -- To the trash and back again the account is written in opposite orders: both take all of it first.
-  perform 1 from public.space_storage_usage where team_id = q.team_id order by category for update;
   update public.team_materials m
      set lifecycle = 'active', trashed_at = null, folder_trash_root = null, missing_at = null, placement_state = 'ready',
          -- Its folder may be gone by now: then it comes back in the root, as from the trash screen.
@@ -301,13 +303,18 @@ begin
            else (select t.storage_root_material_id::text from public.teams t where t.id = m.team_id) end
    -- Trashed by a person since: that is their wish.
    where m.id = q.material_id and m.connection_id is null and m.lifecycle = 'trashed' and m.trashed_at <= q.updated_at;
-  if not found then return; end if;
+  if not found then
+    update private.task_attachment_cleanup set reason = null where id = p_id and state = 'trashed' and reason is not null;
+    return;
+  end if;
   update private.task_attachment_cleanup set state = 'retained', reason = 'cleanup_referenced', updated_at = clock_timestamp()
    where id = p_id;
   insert into public.team_catalog_events (team_id, material_id, event_kind) values (q.team_id, q.material_id, 'upserted');
   perform private.space_content_changed(q.team_id, null, true);
 exception when others then
-  -- The montage is saved whatever happens to the file; the file has its days in the trash.
+  -- The montage is saved whatever happens to the file; the file has its days in the trash, and the
+  -- next minutes try again.
+  update private.task_attachment_cleanup set reason = 'cleanup_pending' where id = p_id and state = 'trashed';
   perform private.note_settle_row_failure('task_cleanup_return', q.material_id, sqlstate, sqlerrm);
 end;
 $$;
@@ -321,7 +328,8 @@ declare
 begin
   -- Before the queue is looked at, and in a statement of its own: see the head of this file.
   perform pg_catalog.pg_current_xact_id();
-  if not exists (select 1 from private.task_attachment_cleanup where state in ('waiting', 'claimed')) and not is_project then
+  if not is_project and not exists (select 1 from private.task_attachment_cleanup
+      where state in ('waiting', 'claimed') or (state = 'trashed' and updated_at >= pg_catalog.now())) then
     return new;
   end if;
   if is_project then
@@ -340,11 +348,11 @@ begin
       where (c.state in ('waiting', 'claimed') or (c.state = 'trashed' and m.lifecycle = 'trashed' and m.connection_id is null))
         and (position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0));
     if cardinality(held) = 0 then return new; end if;
-    -- `insert ... on conflict do update` comes here twice, and the second look may find one more file
-    -- while the first ones are held: montages that name such files go one after another. Then all the
-    -- files in one order, before any is brought back: that changes the space's account of its room,
-    -- and the claim too takes the file first and the account after it.
-    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('private.guard_task_cleanup_reference', 0));
+    -- The space first, as everybody who moves its files does. `insert ... on conflict do update` comes
+    -- here twice, and the second look may find one more file while the first ones are held: so montages
+    -- that name such files go one after another. Then all the files, in one order.
+    perform 1 from public.teams t where t.id = new.team_id
+      or t.id in (select m.team_id from public.team_materials m where m.id = any(held)) order by t.id for no key update;
     perform 1 from public.team_materials m where m.id = any(held) order by m.id for update;
   end if;
   -- All matches in one order. The file first, then its row in the queue, as the claim takes them;
@@ -352,7 +360,8 @@ begin
   for candidate in
     select c.id, c.material_id, c.operation_id, u.upload_operation_id
       from private.task_attachment_cleanup c join private.task_owned_uploads u on u.material_id = c.material_id
-     where c.state in ('waiting', 'claimed')
+     -- 'trashed' since this transaction began: it may have seen the file where it was, and name it now.
+     where (c.state in ('waiting', 'claimed') or (c.state = 'trashed' and c.updated_at >= pg_catalog.now()))
        and case when is_project then c.material_id = any(held)
          else position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0 end
      order by c.material_id
@@ -378,7 +387,7 @@ begin
     for back in
       select c.id from private.task_attachment_cleanup c join public.team_materials m on m.id = c.material_id
        where c.state = 'trashed' and m.lifecycle = 'trashed' and m.connection_id is null
-         and c.material_id = any(held)
+         and c.material_id = any(held) and c.team_id = new.team_id
        order by c.material_id
     loop
       perform private.task_cleanup_return_file(back);
@@ -393,7 +402,7 @@ do $fences$
 declare t text;
 begin
   foreach t in array array['private.studio_projects', 'private.assistant_messages', 'private.assistant_url_slots',
-    'private.restitch_candidate_versions', 'private.process_upload_ownership', 'private.workspace_pause_items'] loop
+    'private.process_upload_ownership', 'private.workspace_pause_items'] loop
     execute format('create or replace trigger task_cleanup_reference_fence before insert or update on %s
       for each row execute function private.guard_task_cleanup_reference()', t);
   end loop;
@@ -592,7 +601,13 @@ language plpgsql as $$
 declare
   deadline timestamptz := pg_catalog.clock_timestamp() + interval '5 seconds';
   answer text;
+  late uuid;
 begin
+  -- A montage names them, and something stood in the way of bringing them back.
+  for late in select q.id from private.task_attachment_cleanup q where q.state = 'trashed' and q.reason = 'cleanup_pending' limit 10 loop
+    perform private.task_cleanup_return_file(late);
+  end loop;
+  commit;
   loop
     answer := private.task_cleanup_search_step(least(deadline, pg_catalog.clock_timestamp() + interval '1 second'));
     commit;
@@ -635,8 +650,10 @@ begin
 end;
 $$;
 
+-- It waits for nobody longer than a moment, less than a deadlock takes to be found: of two who meet,
+-- this one gives way, and a file in use goes at another call.
 create or replace function public.service_claim_task_cleanup(p_limit integer default 3) returns jsonb
-language plpgsql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = '' set lock_timeout = '150ms' as $$
 declare
   r private.task_attachment_cleanup%rowtype; u private.task_owned_uploads%rowtype; c public.team_drive_connections%rowtype;
   op uuid; why text; plans jsonb := '[]'; v_coverage text;
@@ -646,61 +663,70 @@ begin
     select * from private.task_attachment_cleanup
      where (state = 'claimed' or (state = 'waiting' and cleared_pass is not null))
        and not_before <= clock_timestamp() and (lease_until is null or lease_until <= clock_timestamp())
-     order by not_before limit p_limit
+     -- One that was tried goes behind those that were not: three that cannot go do not stop the rest.
+     order by lease_until nulls first, not_before limit p_limit
   loop
-    -- Never waited for: up to three files are held here to the end, and one who writes the names of two
-    -- would wait for the first while this waits for the second. A file in use goes at another call.
-    perform 1 from public.team_materials where id = r.material_id for update skip locked;
-    if not found then continue; end if;
-    select * into r from private.task_attachment_cleanup
-     where id = r.id and (state = 'claimed' or (state = 'waiting' and cleared_pass is not null))
-       and (lease_until is null or lease_until <= clock_timestamp()) for update skip locked;
-    if not found then continue; end if;
-    select * into u from private.task_owned_uploads where material_id = r.material_id;
-    if r.state = 'waiting' then
-      -- The tables are not those the pass read: another pass.
-      v_coverage := coalesce(v_coverage, private.task_cleanup_coverage());
-      if v_coverage is null or not exists (select 1 from private.task_cleanup_passes p where p.id = r.cleared_pass and p.coverage = v_coverage) then
-        update private.task_attachment_cleanup set pass_id = null, cleared_pass = null where id = r.id;
+    begin
+      -- The space, then the file, as everybody who moves its files does.
+      perform 1 from public.teams where id = r.team_id for no key update;
+      perform 1 from public.team_materials where id = r.material_id for update skip locked;
+      if not found then continue; end if;
+      select * into r from private.task_attachment_cleanup
+       where id = r.id and (state = 'claimed' or (state = 'waiting' and cleared_pass is not null))
+         and (lease_until is null or lease_until <= clock_timestamp()) for update skip locked;
+      if not found then continue; end if;
+      select * into u from private.task_owned_uploads where material_id = r.material_id;
+      if exists (select 1 from public.team_materials m where m.id = r.material_id and m.connection_id is not null) then
+        select connection.* into c from public.team_drive_connections connection
+          join public.team_materials m on m.connection_id = connection.id where m.id = r.material_id;
+        -- Its Google Drive is not there now: asked again in an hour.
+        if c.state is distinct from 'connected' then
+          update private.task_attachment_cleanup set lease_until = clock_timestamp() + interval '1 hour' where id = r.id;
+          continue;
+        end if;
+      end if;
+      if r.state = 'waiting' then
+        -- The tables are not those the pass read: another pass.
+        v_coverage := coalesce(v_coverage, private.task_cleanup_coverage());
+        if v_coverage is null or not exists (select 1 from private.task_cleanup_passes p where p.id = r.cleared_pass and p.coverage = v_coverage) then
+          update private.task_attachment_cleanup set pass_id = null, cleared_pass = null where id = r.id;
+          continue;
+        end if;
+        why := case when u.material_id is null then 'cleanup_unverified'
+          when not private.can(r.team_id, 'delete', r.actor_id) then 'cleanup_forbidden'
+          when private.task_cleanup_named_now(r.material_id) then 'cleanup_referenced'
+          -- Moved out of the folder it was uploaded into: somebody keeps it there (R2; Drive checks it in service_authorize_task_cleanup).
+          when exists (select 1 from public.team_materials m where m.id = r.material_id and m.connection_id is null
+            and m.parent_folder_id is distinct from u.parent_folder_id) then 'cleanup_referenced'
+          else null end;
+        if why is not null then
+          update private.task_attachment_cleanup set state = 'retained', reason = why, updated_at = clock_timestamp() where id = r.id;
+          continue;
+        end if;
+        insert into public.team_operations (team_id, actor_id, kind, state, stage, source_material_id, idempotency_key, request_nonce)
+        values (r.team_id, r.actor_id, 'trash', 'running', 'queued', r.material_id, 'task-cleanup:' || r.id::text, 'task-cleanup:' || r.id::text)
+        returning id into op;
+        -- The fence has just met this very operation and taken the mark away.
+        update private.task_attachment_cleanup set state = 'claimed', operation_id = op, cleared_pass = r.cleared_pass where id = r.id;
+      else
+        op := r.operation_id;
+      end if;
+      -- 057 T031: an R2 file has no Drive copy to trash; it goes to the space's trash right here.
+      if exists (select 1 from public.team_materials m where m.id = r.material_id and m.connection_id is null) then
+        update public.team_materials set lifecycle = 'trashed', trashed_at = clock_timestamp() where id = r.material_id and lifecycle = 'active';
+        update public.team_operations set state = 'succeeded', stage = 'completed', progress = 100, error_code = null, retryable = false,
+          finished_at = clock_timestamp(), updated_at = clock_timestamp() where id = op;
+        update private.task_attachment_cleanup set state = 'trashed', reason = null, lease_until = null, updated_at = clock_timestamp() where id = r.id;
+        perform private.space_content_changed(r.team_id, null, true);
         continue;
       end if;
-      why := case when u.material_id is null then 'cleanup_unverified'
-        when not private.can(r.team_id, 'delete', r.actor_id) then 'cleanup_forbidden'
-        when private.task_cleanup_named_now(r.material_id) then 'cleanup_referenced'
-        -- Moved out of the folder it was uploaded into: somebody keeps it there (R2; Drive checks it in service_authorize_task_cleanup).
-        when exists (select 1 from public.team_materials m where m.id = r.material_id and m.connection_id is null
-          and m.parent_folder_id is distinct from u.parent_folder_id) then 'cleanup_referenced'
-        else null end;
-      if why is not null then
-        update private.task_attachment_cleanup set state = 'retained', reason = why, updated_at = clock_timestamp() where id = r.id;
-        continue;
-      end if;
-      insert into public.team_operations (team_id, actor_id, kind, state, stage, source_material_id, idempotency_key, request_nonce)
-      values (r.team_id, r.actor_id, 'trash', 'running', 'queued', r.material_id, 'task-cleanup:' || r.id::text, 'task-cleanup:' || r.id::text)
-      returning id into op;
-      -- The fence has just met this very operation and taken the mark away.
-      update private.task_attachment_cleanup set state = 'claimed', operation_id = op, cleared_pass = r.cleared_pass where id = r.id;
-    else
-      op := r.operation_id;
-    end if;
-    -- 057 T031: an R2 file has no Drive copy to trash; it goes to the space's trash right here.
-    if exists (select 1 from public.team_materials m where m.id = r.material_id and m.connection_id is null) then
-      -- The whole account of the room first: see private.task_cleanup_return_file.
-      perform 1 from public.space_storage_usage where team_id = r.team_id order by category for update;
-      update public.team_materials set lifecycle = 'trashed', trashed_at = clock_timestamp() where id = r.material_id and lifecycle = 'active';
-      update public.team_operations set state = 'succeeded', stage = 'completed', progress = 100, error_code = null, retryable = false,
-        finished_at = clock_timestamp(), updated_at = clock_timestamp() where id = op;
-      update private.task_attachment_cleanup set state = 'trashed', reason = null, lease_until = null, updated_at = clock_timestamp() where id = r.id;
-      perform private.space_content_changed(r.team_id, null, true);
+      update private.task_attachment_cleanup set lease_until = clock_timestamp() + interval '60 seconds', attempts = attempts + 1,
+        updated_at = clock_timestamp() where id = r.id;
+      plans := plans || jsonb_build_array(jsonb_build_object('id', r.id, 'operationId', op, 'fileId', u.drive_file_id,
+        'parentId', u.parent_folder_id, 'credentialId', c.credential_id, 'rootId', c.root_folder_id));
+    exception when lock_not_available or deadlock_detected then
       continue;
-    end if;
-    select connection.* into c from public.team_drive_connections connection
-      join public.team_materials m on m.connection_id = connection.id where m.id = r.material_id;
-    if c.state <> 'connected' then continue; end if;
-    update private.task_attachment_cleanup set lease_until = clock_timestamp() + interval '60 seconds', attempts = attempts + 1,
-      updated_at = clock_timestamp() where id = r.id;
-    plans := plans || jsonb_build_array(jsonb_build_object('id', r.id, 'operationId', op, 'fileId', u.drive_file_id,
-      'parentId', u.parent_folder_id, 'credentialId', c.credential_id, 'rootId', c.root_folder_id));
+    end;
   end loop;
   return plans;
 end;

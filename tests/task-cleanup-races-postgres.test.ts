@@ -165,21 +165,69 @@ describeRequiring(localPostgres, 'the search for a file and somebody who names i
   it('the trash and one who writes two names, in the order opposite to its own, do not stop each other', async () => {
     const [first, second] = [await space.letGo(), await space.letGo()];
     await searchTaskFiles(db);
+    const title = (material: string) =>
+      writer.root('update public.team_tasks set title = $1 where team_id = $2', [
+        material,
+        space.team
+      ]);
     await writer.root('begin');
-    await name(second);
+    await title(second);
     await tidier.root('begin');
     // Holds the first, and steps round the second, which the writer holds.
     await tidier.root(CLAIM);
     expect(
       await meets(
         writer,
-        () => name(first),
+        () => title(first),
         () => tidier.root('commit')
       )
-    ).toEqual({ waited: true, error: null });
-    await writer.root('commit');
-    expect(await space.file(first)).toMatchObject(kept);
+    ).toEqual({ waited: true, error: 'WRONG_STATE' });
+    await writer.root('rollback');
+    expect(await space.file(first)).toMatchObject({ lifecycle: 'trashed' });
     expect(await space.file(second)).toMatchObject({ lifecycle: 'active' });
+  });
+
+  it('one who saw the file where it was and names it when it has gone is refused', async () => {
+    const material = await space.letGo();
+    await searchTaskFiles(db);
+    await writer.root('begin');
+    expect(await space.file(material)).toMatchObject({ lifecycle: 'active' });
+    await writer.root('select 1');
+    await tidier.root(CLAIM);
+    expect(await space.file(material)).toMatchObject({ lifecycle: 'trashed' });
+    await expect(
+      writer.root('update public.team_tasks set title = $1 where team_id = $2', [
+        material,
+        space.team
+      ])
+    ).rejects.toThrow('WRONG_STATE');
+    await writer.root('rollback');
+  });
+
+  it('the trash gives way to one who holds the room of the space and asks for the space', async () => {
+    const material = await space.letGo();
+    await searchTaskFiles(db);
+    const room = 'select 1 from public.space_storage_usage where team_id = $1 for update';
+    const whole = 'select 1 from public.teams where id = $1 for no key update';
+    await writer.root('begin');
+    await writer.root(room, [space.team]);
+    await tidier.root('begin');
+    await tidier.root(CLAIM);
+    await writer.root(whole, [space.team]);
+    await writer.root('commit');
+    await tidier.root('commit');
+    expect(await space.file(material)).toMatchObject({ lifecycle: 'active', cleared: true });
+    await tidier.root(CLAIM);
+    expect(await space.file(material)).toMatchObject({ lifecycle: 'trashed' });
+
+    // The montage is saved, and its file is back a minute later.
+    await writer.root('begin');
+    await writer.root(room, [space.team]);
+    await space.montage(material, undefined, tidier);
+    await writer.root('commit');
+    expect(await space.file(material)).toMatchObject({ lifecycle: 'trashed' });
+    await db.root('call private.run_task_cleanup_search()');
+    expect(await space.file(material)).toMatchObject(kept);
   });
 
   it('one who writes the name while the file goes: a montage brings it back, a task is refused', async () => {
@@ -291,7 +339,21 @@ describeRequiring(localPostgres, 'the search for a file and somebody who names i
         await delay(Math.random() * 60);
       }
     };
-    const writing = people.map(write);
+    // And one who moves files of their own to the trash and back.
+    const mover = teamSession(await server!.connect());
+    const own = await space.letGo();
+    await db.root(
+      "update private.task_attachment_cleanup set state='cancelled' where material_id=$1",
+      [own]
+    );
+    const move = async () => {
+      while (open)
+        for (const action of ['trash', 'restore'] as const) {
+          await space.moved(action, own, mover);
+          await delay(Math.random() * 60);
+        }
+    };
+    const writing = [...people.map(write), move()];
     const until = Date.now() + 45_000;
     let trashed = 0;
     while (Date.now() < until) {

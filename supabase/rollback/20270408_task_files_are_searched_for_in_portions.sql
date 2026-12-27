@@ -15,7 +15,7 @@ do $fences$
 declare t text;
 begin
   foreach t in array array['private.studio_projects', 'private.assistant_messages', 'private.assistant_url_slots',
-    'private.restitch_candidate_versions', 'private.process_upload_ownership', 'private.workspace_pause_items'] loop
+    'private.process_upload_ownership', 'private.workspace_pause_items'] loop
     execute format('drop trigger task_cleanup_reference_fence on %s', t);
   end loop;
 end;
