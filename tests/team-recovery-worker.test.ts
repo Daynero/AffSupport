@@ -1668,7 +1668,7 @@ describe('background recovery worker', () => {
   it('a heartbeat answered after the run is over is the last one', async () => {
     // Production, 2026-12-27: the settle closed the job's key while a heartbeat was on its way.
     // Its AUTH_REQUIRED armed a retry nothing could clear any more, and the computer asked with
-    // the dead key every ten seconds until Soty was restarted.
+    // the dead key every ten seconds until Soty was restarted or the person signed out.
     const f = await fixture();
     let finish!: () => void;
     f.process.process.mockImplementation(
