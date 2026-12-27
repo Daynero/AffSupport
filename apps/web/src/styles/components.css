@@ -696,7 +696,7 @@
 }
 .launch-result-copy-section .launch-result-row {
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-1) var(--space-2);
+  gap: 0 var(--space-2);
   border-bottom: 0;
   padding: 0;
 }
@@ -708,9 +708,9 @@
   grid-column: 1 / -1;
   grid-row: 2;
 }
-/* Folded, the line takes no room, the gap before it included. */
-.launch-result-copy-section .launch-result-row > .launch-result-manual-fold {
-  margin-block-start: calc(var(--space-1) * -1);
+/* Not a row gap: the folded line below would keep one while it is not there. */
+.launch-result-copy-section .launch-result-row:not(.launch-result-hide-label) > :nth-child(2) {
+  margin-block-start: var(--space-1);
 }
 .launch-result-copy-section
   .launch-result-row.launch-result-hide-label

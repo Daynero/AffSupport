@@ -213,6 +213,32 @@ describe('Launch UI primitives', () => {
     expect(screen.getByText('Changed manually').closest('[inert]')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy Campaign' }));
   });
+  it('gives the focus back to the value when an invalid one is restored', () => {
+    function Harness() {
+      const [value, setValue] = useState('');
+      return (
+        <CopyResultField
+          compact
+          editable
+          label="URL"
+          baseline="generated"
+          value={value}
+          onChange={setValue}
+        />
+      );
+    }
+    render(<Harness />);
+    expect(screen.getByRole('button', { name: 'Copy URL' }).hasAttribute('disabled')).toBe(true);
+    // The reason stands next to the value, before the line that offers the way back.
+    expect(
+      screen
+        .getByRole('alert')
+        .compareDocumentPosition(screen.getByRole('button', { name: 'Restore generated' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore generated' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy URL' }));
+  });
   it('lays only the pencil over a campaign name, and says it was changed on a line below', async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
