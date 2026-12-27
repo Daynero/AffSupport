@@ -1,7 +1,8 @@
-import type {
-  CatalogVideoPublicationRequest,
-  LaunchCreative,
-  LaunchCreativeKind
+import {
+  isRecord,
+  type CatalogVideoPublicationRequest,
+  type LaunchCreative,
+  type LaunchCreativeKind
 } from '@video-compressor/shared';
 
 /**
@@ -75,11 +76,8 @@ export const quickCatalogDraftKey = (teamId: string, actorId: string) =>
   `soty.quick-catalog-draft.${teamId}.${actorId}`;
 const empty = (): QuickCatalogDraft => ({ rows: [], parked: [], sent: [], done: [] });
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 function parseSchedule(value: unknown): QuickCatalogSchedule | null {
-  return isObject(value) &&
+  return isRecord(value) &&
     value.mode === 'scheduled' &&
     ['dueAt', 'localDateTime', 'timeZone', 'resolvedOffset'].every(
       key => typeof value[key] === 'string'
@@ -91,9 +89,9 @@ function parseSchedule(value: unknown): QuickCatalogSchedule | null {
 function parseRows(value: unknown): QuickCatalogDraftRow[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, ROWS_KEPT).flatMap(row => {
-    if (!isObject(row) || typeof row.sourceLink !== 'string') return [];
+    if (!isRecord(row) || typeof row.sourceLink !== 'string') return [];
     const creatives = (Array.isArray(row.creatives) ? row.creatives : []).flatMap(item =>
-      isObject(item) && typeof item.materialId === 'string' && typeof item.alias === 'string'
+      isRecord(item) && typeof item.materialId === 'string' && typeof item.alias === 'string'
         ? [
             {
               materialId: item.materialId,
@@ -134,7 +132,7 @@ const parseMarks = (value: unknown) =>
 
 function parseSent(value: unknown): QuickCatalogSentTable[] {
   return (Array.isArray(value) ? value : []).flatMap(table => {
-    if (!isObject(table) || typeof table.key !== 'string') return [];
+    if (!isRecord(table) || typeof table.key !== 'string') return [];
     const rows = parseRows(table.rows);
     const marks = parseMarks(table.marks);
     return rows.length || marks.length
@@ -159,7 +157,7 @@ export function readQuickCatalogDraft(teamId: string, actorId: string): QuickCat
       localStorage.getItem(quickCatalogDraftKey(teamId, actorId)) ?? 'null'
     );
     if (
-      !isObject(stored) ||
+      !isRecord(stored) ||
       stored.version !== VERSION ||
       typeof stored.at !== 'number' ||
       Date.now() - stored.at > KEPT_MS
@@ -231,6 +229,10 @@ const madeUnwritten = new Set<string>();
 export const marksOf = (table: QuickCatalogSentTable | undefined): string[] =>
   table ? (table.marks ?? table.rows.map(markOf)) : [];
 
+/** The table sent under `key`, while the draft still keeps it. */
+export const sentTable = (draft: QuickCatalogDraft, key: string | null) =>
+  draft.sent.find(table => table.key === key);
+
 /** The rows a table still answers for, with their ordinals: without those given back. */
 const heldBy = (table: QuickCatalogSentTable) =>
   marksOf(table)
@@ -242,7 +244,7 @@ const heldBy = (table: QuickCatalogSentTable) =>
  * only after they had gone into this one. By ordinal, and by the row's own id.
  */
 export function madeBefore(draft: QuickCatalogDraft, key: string) {
-  const table = draft.sent.find(candidate => candidate.key === key);
+  const table = sentTable(draft, key);
   const done = new Set([...draft.done, ...madeUnwritten]);
   const made = table ? heldBy(table).filter(({ mark }) => done.has(mark)) : [];
   return {
@@ -345,7 +347,7 @@ export function noteSentTable(
   key: string,
   change: Partial<Pick<QuickCatalogSentTable, 'accepted' | 'at' | 'out'>>
 ): QuickCatalogDraft {
-  const known = draft.sent.find(table => table.key === key);
+  const known = sentTable(draft, key);
   if (!known || (change.accepted && known.accepted && Object.keys(change).length === 1))
     return draft;
   return {
@@ -367,7 +369,7 @@ export function endSentTable(
   to: 'rows' | 'parked' = 'parked',
   kept: (ordinal: number) => boolean = () => false
 ): QuickCatalogDraft {
-  const table = draft.sent.find(candidate => candidate.key === key);
+  const table = sentTable(draft, key);
   if (!table) return draft;
   const held = heldBy(table);
   const stays = held.some(({ ordinal }) => kept(ordinal));
@@ -443,7 +445,7 @@ export function releaseSentTable(
   let released = false;
   let made: string[] = [];
   const written = changeQuickCatalogDraft(teamId, actorId, draft => {
-    const table = draft.sent.find(candidate => candidate.key === key);
+    const table = sentTable(draft, key);
     made = table
       ? []
       : takenBack.filter((_, index) =>

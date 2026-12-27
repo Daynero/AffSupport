@@ -286,13 +286,12 @@ export function LaunchCopyHistory({
     );
     if (Object.keys(matching).length) seedApply.current(matching, true);
   }, [identity, seedSignature]);
-  const visible = eligible;
   const completed = Object.fromEntries(
-    Object.entries(visible).filter(([field, value]) => seen(field, value))
+    Object.entries(eligible).filter(([field, value]) => seen(field, value))
   );
   const availableUndo = state.identity === identity ? undo : null;
   const count = Object.keys(completed).length;
-  const total = Object.keys(visible).length;
+  const total = Object.keys(eligible).length;
   return (
     <Context.Provider
       value={{

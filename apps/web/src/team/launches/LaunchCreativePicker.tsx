@@ -100,8 +100,7 @@ export function LaunchCreativePicker({
     catalogMode &&
     isR2Space(teamId) &&
     kind === 'video' &&
-    typeof bytes === 'number' &&
-    bytes > CATALOG_VIDEO_R2_LIMITS.maxObjectBytes;
+    (bytes ?? 0) > CATALOG_VIDEO_R2_LIMITS.maxObjectBytes;
   const creatives = draftCreatives(config);
   const kind: LaunchCreativeKind | null =
     config.creativeKind ??
@@ -135,27 +134,23 @@ export function LaunchCreativePicker({
   );
   const thumbnailFor = pictures.picture;
   const currentRevision = authority.current.revision;
-  const allowed = (revision: number, actorEpoch = epoch) =>
+  const allowed = (revision: number) =>
     mounted.current &&
     !disabled &&
     revision === authority.current.revision &&
-    actorEpoch === privateCacheSpaceEpoch(teamId);
+    epoch === privateCacheSpaceEpoch(teamId);
 
   /** Every picked file must be of one kind, and of the kind already chosen. */
-  const admissible = (
+  const refusalOf = (
     picked: ReadonlyArray<{ kind: LaunchCreativeKind | null; sizeBytes?: number | null }>
-  ) => {
-    if (picked.some(item => videoTooLarge(item.kind, item.sizeBytes)))
-      return { ok: false as const, error: { kind: 'oversize' as const } };
+  ): Exclude<CreativePickError['kind'], 'upload'> | null => {
+    if (picked.some(item => videoTooLarge(item.kind, item.sizeBytes))) return 'oversize';
     const kinds = new Set(picked.map(item => item.kind));
-    if (kinds.has(null)) return { ok: false as const, error: { kind: 'selection' as const } };
-    if (kinds.size > 1 || (kind && creatives.length > 0 && !kinds.has(kind)))
-      return { ok: false as const, error: { kind: 'mixed' as const } };
-    if (!catalogMode && picked.length !== 1)
-      return { ok: false as const, error: { kind: 'selection' as const } };
-    if (catalogMode && creatives.length + picked.length > CATALOG_VARIANT_COUNT_MAX)
-      return { ok: false as const, error: { kind: 'limit' as const } };
-    return { ok: true as const, kind: [...kinds][0] as LaunchCreativeKind };
+    if (kinds.has(null)) return 'selection';
+    if (kinds.size > 1 || (kind && creatives.length > 0 && !kinds.has(kind))) return 'mixed';
+    if (!catalogMode && picked.length !== 1) return 'selection';
+    if (catalogMode && creatives.length + picked.length > CATALOG_VARIANT_COUNT_MAX) return 'limit';
+    return null;
   };
 
   const add = (picked: PickedCreative[]) => {
@@ -185,9 +180,9 @@ export function LaunchCreativePicker({
         }).category
       )
     }));
-    const verdict = admissible(classified);
-    if (!verdict.ok) {
-      setError(verdict.error);
+    const refusal = refusalOf(classified);
+    if (refusal) {
+      setError({ kind: refusal });
       return;
     }
     setMenuOpen(false);
@@ -369,7 +364,7 @@ export function LaunchCreativePicker({
             menuWasOpen.current = menuOpen;
           }}
           onClick={event => {
-            if (!compactDrop || unavailable || busy) return;
+            if (!compactDrop || unavailable) return;
             // React bubbles events of a portalled child through its parent: a click inside the
             // creative picker dialog (opened from this zone) is not a press on the zone, and
             // used to reopen the source menu over the dialog.
@@ -476,9 +471,9 @@ export function LaunchCreativePicker({
                 sizeBytes: item.sizeBytes ?? spaceMaterialOf(teamId, item.id)?.sizeBytes
               }));
               // The browser's filter is fixed when it opens, so the set is checked again here.
-              const verdict = admissible(picked);
-              if (!verdict.ok) {
-                setError(verdict.error);
+              const mismatch = refusalOf(picked);
+              if (mismatch) {
+                setError({ kind: mismatch });
                 return;
               }
               clearErrors();
@@ -487,7 +482,7 @@ export function LaunchCreativePicker({
                 ...Object.fromEntries(items.map(item => [item.id, item.name]))
               }));
               const refusal = add(
-                picked.map(item => ({ id: item.id, name: item.name, kind: verdict.kind }))
+                picked.map(item => ({ id: item.id, name: item.name, kind: item.kind! }))
               );
               if (refusal) setError({ kind: refusal });
             }}

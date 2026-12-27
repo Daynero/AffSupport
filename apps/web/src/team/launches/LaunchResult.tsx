@@ -6,6 +6,7 @@ import type { LaunchNote } from '@video-compressor/shared';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   isLaunchUrl,
+  isLaunchUuid,
   launchCreativeLabel,
   parseLaunchOverrides,
   launchValuesEqual,
@@ -75,12 +76,8 @@ export function LaunchResult({
   const legacyCatalogName =
     overrides.catalogName && overrides.catalogName !== catalogName ? overrides.catalogName : null;
 
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
   const copyScope =
-    actorId &&
-    teamId &&
-    launchId &&
-    [actorId, teamId, launchId, revision.id].every(id => uuid.test(id))
+    actorId && teamId && launchId && [actorId, teamId, launchId, revision.id].every(isLaunchUuid)
       ? { actorId, teamId, launchId, revisionId: revision.id }
       : null;
   const copyValues: Record<string, string> = {
@@ -133,12 +130,12 @@ export function LaunchResult({
     userEdited.current = true;
     onChange(next);
   };
-  const campaign = (ordinal: number, key: 'name', value: string, baseline: string) => {
+  const rename = (ordinal: number, name: string, baseline: string) => {
     const next: LaunchOverrides = { ...overrides, campaigns: { ...overrides.campaigns } };
     const rows = next.campaigns!;
     const row = { ...rows[String(ordinal)] };
-    if (value === baseline) delete row[key];
-    else row[key] = value;
+    if (name === baseline) delete row.name;
+    else row.name = name;
     if (Object.keys(row).length) rows[String(ordinal)] = row;
     else delete rows[String(ordinal)];
     if (!Object.keys(rows).length) delete next.campaigns;
@@ -260,10 +257,9 @@ export function LaunchResult({
                     }
                   />
                 )}
-                {revision.catalog.available === false && (
+                {revision.catalog.available === false ? (
                   <span className="launch-result-hint">{t('launchesCatalogDeleted')}</span>
-                )}
-                {revision.catalog.available !== false && (
+                ) : (
                   <CopyResultField
                     compact
                     openExternal
@@ -329,7 +325,7 @@ export function LaunchResult({
                       value={row?.name ?? c.name}
                       editable={editable}
                       disabled={disabled}
-                      onChange={v => campaign(c.ordinal, 'name', v, c.name)}
+                      onChange={v => rename(c.ordinal, v, c.name)}
                     />
                   );
                 })}

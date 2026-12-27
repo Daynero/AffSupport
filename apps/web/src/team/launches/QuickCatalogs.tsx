@@ -103,6 +103,7 @@ import {
   retryableRows,
   sendTable,
   sendTableBriefly,
+  sentTable,
   shortenSentTable,
   takenRows,
   unmadeRows,
@@ -481,7 +482,7 @@ export function QuickCatalogs({
   const [opened] = useState(() => {
     const draft = readQuickCatalogDraft(teamId, actorId);
     const attempt = openAttempt ?? (seed ? null : localStorage.getItem(storageKey));
-    const underWay = draft.sent.find(table => table.key === attempt);
+    const underWay = sentTable(draft, attempt);
     const stored = { sent: draft.sent, known: idsOf(draft.rows, draft.parked) };
     // Kept by its marks alone (no room), a table has no rows to show.
     if (underWay?.rows.length)
@@ -734,7 +735,7 @@ export function QuickCatalogs({
     // request still on its way would make the same catalogs once more.
     const timers = new Set<number>();
     const settle = async (key: string) => {
-      const table = readQuickCatalogDraft(teamId, actorId).sent.find(sent => sent.key === key);
+      const table = sentTable(readQuickCatalogDraft(teamId, actorId), key);
       if (!table || currentAttempt.current === key || cancellationAsked(teamId, actorId, key))
         return;
       const fresh = table.accepted ? 0 : table.at + SENT_FRESH_MS - Date.now();
@@ -861,14 +862,15 @@ export function QuickCatalogs({
       ? null
       : quickCatalogName(row, rows.slice(0, index + 1).filter(filled).length, template, today)
   );
-  const filledCount = rows.filter(filled).length;
+  const filledRows = rows.filter(filled);
+  const filledCount = filledRows.length;
   /** What the batch writes together: each catalog holds its count, or one product a creative. */
   const batchTooLarge =
     countValid &&
-    rows
-      .filter(filled)
-      .reduce((sum, row) => sum + Math.max(productCount, draftCreatives(row.config).length), 0) >
-      QUICK_CATALOG_BATCH_PRODUCTS_MAX;
+    filledRows.reduce(
+      (sum, row) => sum + Math.max(productCount, draftCreatives(row.config).length),
+      0
+    ) > QUICK_CATALOG_BATCH_PRODUCTS_MAX;
   const publicationInvalid =
     publication.mode === 'scheduled' &&
     (!publication.dueAt || launchPublicationTimePassed({ videoPublication: publication }));
@@ -883,14 +885,14 @@ export function QuickCatalogs({
     finalDurationMode: duration.finalDurationMode,
     customFinalDurationSeconds: duration.customFinalDurationSeconds ?? null
   };
-  const allImages = rows.some(filled) && rows.filter(filled).every(row => !restitchApplies(row));
+  const allImages = filledCount > 0 && filledRows.every(row => !restitchApplies(row));
   // 091 US6: what the new catalogs update, and when.
   const updateChoice = useCatalogUpdateChoice({
     teamId,
     remembered: remembered.update,
     remember: update => choose({ update }),
     restitch,
-    rows: rows.filter(filled).map(row => ({
+    rows: filledRows.map(row => ({
       kind: row.config.creativeKind ?? 'video',
       creatives: draftCreatives(row.config).length
     }))
@@ -926,7 +928,7 @@ export function QuickCatalogs({
   const countConfirmed = (key: string, count: number) => {
     if (!linked.current.has(key)) {
       // After a reload the batch is known only by its table on disk.
-      const table = readQuickCatalogDraft(teamId, actorId).sent.find(sent => sent.key === key);
+      const table = sentTable(readQuickCatalogDraft(teamId, actorId), key);
       if (frozen.current?.key === key) linkTasks(key, frozen.current.tasks);
       else if (table && !table.accepted) linkTasks(key, tasksOf(table.rows));
     }
@@ -1113,15 +1115,14 @@ export function QuickCatalogs({
       // Asked of the draft itself: the other tab's word may not have come here yet.
       if (syncDraft()) return;
       setSentElsewhere(false);
-      const nonempty = rows.filter(filled);
-      const invalid = nonempty
+      const invalid = filledRows
         .filter(row => {
           const problems = problemsOf(row);
           return problems.link || problems.creative;
         })
         .map(row => row.id);
       setChecked(true);
-      if (invalid.length || !nonempty.length) {
+      if (invalid.length || !filledRows.length) {
         inputs.current.get(invalid[0] ?? rows[0]!.id)?.focus();
         return;
       }
@@ -1136,7 +1137,7 @@ export function QuickCatalogs({
         publicationRef.current?.scrollIntoView({ block: 'nearest' });
         return;
       }
-      const requestRows = nonempty.map(row => {
+      const requestRows = filledRows.map(row => {
         const creativeKind = row.config.creativeKind ?? 'video';
         const picked = draftCreatives(row.config);
         const link = validateWebLink(row.sourceLink, SOURCE_LINK_MAX);
@@ -1186,12 +1187,12 @@ export function QuickCatalogs({
         rows: requestRows,
         nameDate: today,
         nameTemplate: readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId)),
-        tasks: tasksOf(nonempty)
+        tasks: tasksOf(filledRows)
       };
       // On disk before the request leaves: a tab closed in between still has the table.
       setRowsSentAs(sendingKey);
       dropPendingDraft();
-      const table = nonempty.map(keep);
+      const table = filledRows.map(keep);
       const goOut = (how: typeof sendTable) =>
         changeDraft(stored =>
           how(keepWindow(stored, latestDraft.current, known.current), sendingKey, table)
@@ -1328,7 +1329,7 @@ export function QuickCatalogs({
   }
 
   const sentTableOf = (key: string | null) =>
-    readQuickCatalogDraft(teamId, actorId).sent.find(table => table.key === key);
+    sentTable(readQuickCatalogDraft(teamId, actorId), key);
 
   /**
    * A batch canceled here may have made some of its rows by the time it heard. Sent on in this
@@ -1461,7 +1462,7 @@ export function QuickCatalogs({
       launchAction({ flowId: key }, 'cancel', 'success');
       changeDraft(stored =>
         noteSentTable(stored, key, {
-          out: [...(stored.sent.find(table => table.key === key)?.out ?? []), ordinal]
+          out: [...(sentTable(stored, key)?.out ?? []), ordinal]
         })
       );
       if (currentAttempt.current === key) setReceipt(result);
@@ -1537,9 +1538,7 @@ export function QuickCatalogs({
         endSentTable(
           stored,
           attempt,
-          receipt?.canceled
-            ? unmadeRows(receipt, stored.sent.find(table => table.key === attempt)?.out)
-            : unmade,
+          receipt?.canceled ? unmadeRows(receipt, sentTable(stored, attempt)?.out) : unmade,
           'parked',
           receipt ? retryableRows(receipt) : undefined
         )
@@ -1559,10 +1558,9 @@ export function QuickCatalogs({
 
   /** The rows waiting beside the form come into it: after what is there, up to a full table. */
   function takeParked() {
-    const own = rows.filter(filled);
-    const room = Math.max(0, ROWS_MAX - own.length);
+    const room = Math.max(0, ROWS_MAX - filledCount);
     const taken = parked.slice(0, room);
-    setRows([...own, ...taken.map(row => keptRow(row, productCount))]);
+    setRows([...filledRows, ...taken.map(row => keptRow(row, productCount))]);
     setParked(parked.slice(room));
     const schedule = scheduleOf(taken);
     if (schedule && publication.mode === 'immediate') setPublication(schedule);
@@ -1591,7 +1589,7 @@ export function QuickCatalogs({
   }
   /** An empty table; what was in it waits beside the form until it is wanted or replaced. */
   function clearTable() {
-    setParked([...rows.filter(filled).map(keep), ...parked]);
+    setParked([...filledRows.map(keep), ...parked]);
     setRows([blank(productCount)]);
     setChecked(false);
   }

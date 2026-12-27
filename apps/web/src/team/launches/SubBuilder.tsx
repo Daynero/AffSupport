@@ -6,7 +6,8 @@ import {
 } from '@video-compressor/shared';
 import { Button, FormField, Popover } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
-const labels: Record<LaunchSubVariable, TranslationKey> = {
+/** What each part of a SUB is called, here and where saved defaults are reviewed. */
+export const LAUNCH_SUB_LABELS: Record<LaunchSubVariable, TranslationKey> = {
   buyer: 'launchesBuyer',
   social: 'launchesSocial',
   adAccountSuffix: 'launchesSuffix',
@@ -50,7 +51,7 @@ export function SubBuilder({
     [next[index], next[target]] = [next[target], next[index]];
     changed(next);
   };
-  const chosen = selected.map((v, i) => `${order[i]} ${t(labels[v])}`).join(' · ');
+  const chosen = selected.map((v, i) => `${order[i]} ${t(LAUNCH_SUB_LABELS[v])}`).join(' · ');
   return (
     <FormField
       className="launch-sub-field"
@@ -99,7 +100,7 @@ export function SubBuilder({
                   changed(i >= 0 ? selected.filter(x => x !== variable) : [...selected, variable])
                 }
               >
-                {i >= 0 ? order[i] : ''} {t(labels[variable])}
+                {i >= 0 ? order[i] : ''} {t(LAUNCH_SUB_LABELS[variable])}
               </Button>
             );
           })}
@@ -108,14 +109,14 @@ export function SubBuilder({
           {selected.map((v, i) => (
             <div key={v} className="launch-sub-order-item inline-flex items-center gap-1">
               <span className="launch-sub-order-label">
-                {order[i]} {t(labels[v])}
+                {order[i]} {t(LAUNCH_SUB_LABELS[v])}
               </span>
               <div className="launch-sub-order-actions">
                 <Button
                   variant="ghost"
                   size="sm"
                   disabled={disabled || i === 0}
-                  aria-label={t('launchesEarlier', { field: t(labels[v]) })}
+                  aria-label={t('launchesEarlier', { field: t(LAUNCH_SUB_LABELS[v]) })}
                   onClick={() => move(i, -1)}
                 >
                   ←
@@ -124,7 +125,7 @@ export function SubBuilder({
                   variant="ghost"
                   size="sm"
                   disabled={disabled || i === selected.length - 1}
-                  aria-label={t('launchesLater', { field: t(labels[v]) })}
+                  aria-label={t('launchesLater', { field: t(LAUNCH_SUB_LABELS[v]) })}
                   onClick={() => move(i, 1)}
                 >
                   →

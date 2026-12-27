@@ -7,7 +7,7 @@ import {
   type LaunchCardState
 } from './launchPresentation.js';
 import { formatTaskDate } from '../tasks/TaskDateField';
-import { useRef, useState } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import {
   Check,
   CircleDashed,
@@ -70,6 +70,12 @@ function LaunchCardCreatives({
     </ul>
   );
 }
+
+const GENDER_LABELS = {
+  M: 'launchesGenderMale',
+  W: 'launchesGenderFemale',
+  ALL: 'launchesGenderAll'
+} as const;
 
 /** One formatter a language for every card: building it was the costliest line of a card. */
 const stamps = new Map<string, Intl.DateTimeFormat>();
@@ -173,20 +179,7 @@ export function LaunchCard({
     ? teamTaskDate({ dateOn: null, createdAt: value.createdAt })
     : null;
   const shownOn = value.launchDate ?? createdOn;
-  const ageLabel =
-    value.gender === 'M'
-      ? language === 'uk'
-        ? 'Чоловіки'
-        : 'Men'
-      : value.gender === 'W'
-        ? language === 'uk'
-          ? 'Жінки'
-          : 'Women'
-        : value.gender === 'ALL'
-          ? language === 'uk'
-            ? 'Усі'
-            : 'All'
-          : null;
+  const genderLabel = value.gender && GENDER_LABELS[value.gender];
   const accountLabel = value.accountName?.trim() || value.social.trim();
   const agentSuffix = value.agentSuffix?.trim() || value.agentId?.trim().slice(-3);
   // A very long social name is shortened here, so the ad account's digits are never the cut part.
@@ -242,6 +235,13 @@ export function LaunchCard({
     .join(' · ');
   const heading =
     value.offer.trim() || creativeLabel || [accountLabel, methodLabel].filter(Boolean).join(' · ');
+  /** A press opens the launch, with a modifier key it selects; selecting text is neither. */
+  const press = (event: MouseEvent) => {
+    if (window.getSelection()?.toString()) return;
+    if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange)
+      onSelectedChange(!selected, { shiftKey: event.shiftKey });
+    else onOpen();
+  };
   return (
     <Card
       role="surface"
@@ -256,12 +256,7 @@ export function LaunchCard({
         // Keep selection and the menu independent, including portal menu events.
         if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
         if (target.closest('button, a, input, label, [role="checkbox"], [role="menuitem"]')) return;
-        if (window.getSelection()?.toString()) return;
-        if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange) {
-          onSelectedChange(!selected, { shiftKey: event.shiftKey });
-          return;
-        }
-        onOpen();
+        press(event);
       }}
     >
       <div className="team-task-card-strip">
@@ -273,17 +268,7 @@ export function LaunchCard({
             onChange={onSelectedChange}
           />
         )}
-        <Button
-          variant="ghost"
-          className="launch-card-heading"
-          title={heading}
-          onClick={event => {
-            if (window.getSelection()?.toString()) return;
-            if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange)
-              onSelectedChange(!selected, { shiftKey: event.shiftKey });
-            else onOpen();
-          }}
-        >
+        <Button variant="ghost" className="launch-card-heading" title={heading} onClick={press}>
           {heading}
         </Button>
         {accountChipLabel && (
@@ -394,9 +379,9 @@ export function LaunchCard({
                 {value.campaignCount} {campaignCountLabel(language, value.campaignCount)}
               </span>
             ) : null}
-            {ageLabel && value.age ? (
+            {genderLabel && value.age ? (
               <span>
-                {ageLabel} {value.age}+
+                {t(genderLabel)} {value.age}+
               </span>
             ) : null}
             {value.advantagePlus ? <span>Advantage+</span> : null}

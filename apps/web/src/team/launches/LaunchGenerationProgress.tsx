@@ -22,25 +22,10 @@ import {
 } from './progress';
 import { restitchSettingsError, restitchMediaError } from './recovery';
 import { parseComputerPresence, stoppedForSilence, useComputerWait } from './computerWait';
+import { RECOVERED_INTERRUPTIONS } from './durableBatchModel';
 import { useLaunchElapsed } from './useLaunchElapsed';
 import { useLaunchProgressWatch } from './useLaunchProgressWatch';
 import { useSustained } from '../../lib/useSustained';
-
-/**
- * Codes with which the server's recovery pass picks an interrupted catalog launch up again by
- * itself, thirty seconds later (service_list_launch_catalog_recovery). Such an interruption is a pause in
- * the run, not its end: 1.4.3 said "Generation stopped" while the server went on to finish it.
- */
-const RECOVERED_INTERRUPTIONS = new Set([
-  'DRIVE_UNAVAILABLE',
-  'RATE_LIMITED',
-  'LAUNCH_INTERNAL_ERROR',
-  'LAUNCH_RESULT_UNCERTAIN',
-  'GROUP_RECONCILING',
-  'LEASE_MISMATCH',
-  'UNKNOWN',
-  'PROCESS_RESULT_UNCERTAIN'
-]);
 
 export function LaunchGenerationProgress({
   generation,
@@ -129,11 +114,7 @@ export function LaunchGenerationProgress({
   const requestedStage = retainCanonicalStatus
     ? generation!.stage
     : (pendingStage ?? current?.stage ?? 'validation');
-  const cancelling =
-    pendingStage === 'cancel' ||
-    videoGeneration?.state === 'cancel_requested' ||
-    current?.state === 'cancel_requested' ||
-    current?.state === 'canceled_with_cleanup_pending';
+  const cancelling = pendingStage === 'cancel' || canonicalCancellationPending;
   const cleanupPending = current?.state === 'canceled_with_cleanup_pending';
   const terminal =
     current &&
@@ -162,7 +143,7 @@ export function LaunchGenerationProgress({
     (method === 'catalog' &&
       current?.state === 'interrupted' &&
       !childFailed &&
-      (!current.errorCode || RECOVERED_INTERRUPTIONS.has(current.errorCode)))
+      (!current.errorCode || RECOVERED_INTERRUPTIONS.includes(current.errorCode)))
   );
   const checkingVideoResult = recovering && retainedVideoInterruption;
   // Retry is not offered while the run is still picking itself up; it returns
@@ -324,9 +305,9 @@ export function LaunchGenerationProgress({
   const action = childSucceeded
     ? t('launchesProgressVideoReady')
     : t(
-        observingRestitch && childStage
-          ? (localLabels[childStage] ?? launchStageLabels[stage] ?? 'launchesStageUnknown')
-          : (launchStageLabels[stage] ?? 'launchesStageUnknown')
+        (observingRestitch && childStage ? localLabels[childStage] : undefined) ??
+          launchStageLabels[stage] ??
+          'launchesStageUnknown'
       );
   const measured = current?.progress;
   const validMeasured =
@@ -346,9 +327,7 @@ export function LaunchGenerationProgress({
     Number.isFinite(childPercent) &&
     childPercent >= 0 &&
     childPercent <= 100;
-  const videoPhase = ['downloading', 'processing', 'uploading', 'finalizing'].indexOf(
-    childStage ?? ''
-  );
+  const videoPhase = Object.keys(localLabels).indexOf(childStage ?? '');
   // Encoding 100% is not video delivery: upload and finalization still follow.
   const fraction =
     validChild && videoPhase >= 0

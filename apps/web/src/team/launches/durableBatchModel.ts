@@ -6,6 +6,22 @@ import {
 } from '@video-compressor/shared';
 import { launchCardState, type LaunchCardState } from './launchPresentation.js';
 
+/**
+ * Codes with which the server's recovery pass picks an interrupted catalog launch up again by
+ * itself, thirty seconds later (service_list_launch_catalog_recovery). Such an interruption is a pause in
+ * the run, not its end: 1.4.3 said "Generation stopped" while the server went on to finish it.
+ */
+export const RECOVERED_INTERRUPTIONS: readonly string[] = [
+  'DRIVE_UNAVAILABLE',
+  'RATE_LIMITED',
+  'LAUNCH_INTERNAL_ERROR',
+  'LAUNCH_RESULT_UNCERTAIN',
+  'GROUP_RECONCILING',
+  'LEASE_MISMATCH',
+  'UNKNOWN',
+  'PROCESS_RESULT_UNCERTAIN'
+];
+
 export function durableItemState(item: DurableLaunchBatchItem): LaunchCardState {
   if (item.admission === 'pending') return 'queued';
   if (item.admission === 'refused') return 'failed';
@@ -24,14 +40,7 @@ export function durableItemPending(item: DurableLaunchBatchItem): boolean {
   if (['failed', 'partial', 'canceled'].includes(g.state)) return false;
   if (g.state === 'interrupted')
     return [
-      'DRIVE_UNAVAILABLE',
-      'RATE_LIMITED',
-      'LAUNCH_INTERNAL_ERROR',
-      'LAUNCH_RESULT_UNCERTAIN',
-      'GROUP_RECONCILING',
-      'LEASE_MISMATCH',
-      'UNKNOWN',
-      'PROCESS_RESULT_UNCERTAIN',
+      ...RECOVERED_INTERRUPTIONS,
       // Waits for the picture pool and is taken up again by the server (20261231949100).
       ...LAUNCH_POOL_WAIT_CODES
     ].includes(g.errorCode ?? 'UNKNOWN');

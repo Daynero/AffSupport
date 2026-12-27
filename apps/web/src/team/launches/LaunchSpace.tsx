@@ -242,9 +242,8 @@ function LaunchSpaceContent({
   useQuickCatalogCancellation(teamId, actorId);
   const createAnchor = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  /** `true`: the remembered or a new batch; a key: that batch, opened from the list. */
-  /** Which batch the quick window shows: `true` the remembered or a new one, a key that one. */
-  const [quickTarget, setQuickTarget] = useState<true | string>(true);
+  /** The batch opened from the list in the quick window; none — the remembered or a new one. */
+  const [quickBatch, setQuickBatch] = useState<string>();
   /** Explorer's selection for the quick form, kept while that form is open. */
   const [quickSeed, setQuickSeed] = useState<{ key: string; seed: LaunchSeed } | null>(null);
   const [quickListEpoch, setQuickListEpoch] = useState(0);
@@ -317,6 +316,7 @@ function LaunchSpaceContent({
   const sessionRequest = useRef(0);
   const listRequest = useRef(0);
   const open = query.launchId ?? null;
+  const openRevision = query.revisionId ?? null;
   /*
    * The card and its window are one surface (096, launchMorph.ts). The card it folded into is
    * marked until another window closes, the filters change or the section is left.
@@ -397,6 +397,8 @@ function LaunchSpaceContent({
   /** An address in this space: the launches list unless another section is named. */
   const listPath = (query?: Partial<TeamRouteQuery>, section: TeamSection = 'launches') =>
     buildTeamRoute({ spaceId: teamId, section, query: { ...emptyTeamRouteQuery(), ...query } });
+  const replaceAddress = (address: string) =>
+    navigateTo(address, { replace: true, motion: 'none' });
   const route = (
     id: string | null,
     tab?: 'result' | 'settings',
@@ -440,8 +442,8 @@ function LaunchSpaceContent({
    */
   const mayQuick = Boolean(actorId) && can('upload');
   const quickPath = () => listPath({ quick: true });
-  const openQuick = (target: true | string) => {
-    setQuickTarget(target);
+  const openQuick = (batchKey?: string) => {
+    setQuickBatch(batchKey);
     navigateTo(quickPath(), { motion: 'none' });
   };
   const quickShown = Boolean(query.quick) && !open && mayQuick;
@@ -454,13 +456,13 @@ function LaunchSpaceContent({
   }, [mayQuick, query.quick, t, toasts]);
   // Someone who may not make catalogs reached the address: it is taken away quietly.
   useEffect(() => {
-    if (query.quick && !mayQuick) navigateTo(listPath(), { replace: true, motion: 'none' });
+    if (query.quick && !mayQuick) replaceAddress(listPath());
   }, [query.quick, mayQuick]);
   // Closed by any way — the window's own close, «Назад», another address: what it held goes.
   const wasQuickShown = useRef(quickShown);
   useEffect(() => {
     if (wasQuickShown.current && !quickShown) {
-      setQuickTarget(true);
+      setQuickBatch(undefined);
       setQuickSeed(null);
       setQuickListEpoch(value => value + 1);
     }
@@ -472,8 +474,8 @@ function LaunchSpaceContent({
     if (seed?.mode !== 'quick' || open || !query.launchSeed) return;
     if (mayQuick) {
       setQuickSeed({ key: query.launchSeed, seed });
-      setQuickTarget(true);
-      navigateTo(quickPath(), { replace: true, motion: 'none' });
+      setQuickBatch(undefined);
+      replaceAddress(quickPath());
     } else route(null, undefined, undefined, true);
     // Once per key: `route` and the rights are read as they are then.
   }, [seed, open, query.launchSeed]);
@@ -677,11 +679,11 @@ function LaunchSpaceContent({
       setDetail(null);
       return;
     }
-    void readDetail(open, query.revisionId ?? null)
+    void readDetail(open, openRevision)
       .then(d => {
         if (seq === sessionRequest.current) {
-          const sameRevision = detailRead.current?.revisionId === (query.revisionId ?? null);
-          detailRead.current = { id: open, revisionId: query.revisionId ?? null };
+          const sameRevision = detailRead.current?.revisionId === openRevision;
+          detailRead.current = { id: open, revisionId: openRevision };
           setDetail(current => (sameRevision && isOlderLaunchDetail(d, current) ? current : d));
         }
       })
@@ -694,7 +696,7 @@ function LaunchSpaceContent({
             setDetail(null);
             // The window was already open over the list: it closes, and the address with it,
             // or a press on the same card later found «the same address» and did nothing.
-            navigateTo(listPath(), { replace: true, motion: 'none' });
+            replaceAddress(listPath());
             if (e.code === 'NOT_FOUND' && notFound.current) {
               notFound.current();
               return;
@@ -707,7 +709,7 @@ function LaunchSpaceContent({
           );
         }
       });
-  }, [teamId, open, query.revisionId, revision, t, detailRetry]);
+  }, [teamId, open, openRevision, revision, t, detailRetry]);
   const changed = (next: LaunchDetail, tab?: 'result' | 'settings') => {
     if (!scope.current.mounted || scope.current.open !== open) return;
     // Adopting our just-saved draft is the same editing session. Copying or
@@ -838,11 +840,11 @@ function LaunchSpaceContent({
     requestKey: crypto.randomUUID(),
     ...(await launchApi.archiveWarning(teamId, item.id))
   });
+  const deleteBarred =
+    archiveBusy || selectedRows.some(item => launchDeleteLocked(item.generationState));
   const deleteSelected = () => {
-    if (!can('delete') || archiveBusy) return;
-    const rows = selectedRows;
-    if (rows.some(i => launchDeleteLocked(i.generationState)) || rows.length === 0) return;
-    void Promise.all(rows.map(archiveCandidate)).then(requestArchive).catch(fail);
+    if (!can('delete') || deleteBarred || !selectedRows.length) return;
+    void Promise.all(selectedRows.map(archiveCandidate)).then(requestArchive).catch(fail);
   };
   const selection = useLaunchListSelection({
     teamId,
@@ -945,7 +947,7 @@ function LaunchSpaceContent({
         return false;
       }
       setBatchComponent(() => module.LaunchBatch);
-      const command: LaunchBatchCommand = {
+      setBatch({
         teamId,
         expectedActorId: actorId,
         requestKey: id,
@@ -954,10 +956,10 @@ function LaunchSpaceContent({
           expectedVersion: row.version,
           childRequestKey: crypto.randomUUID()
         })),
-        ...(executorId ? { expectedExecutorId: executorId } : {})
-      };
-      // The member's own catalog name template, chosen once with the batch (1.8.2).
-      setBatch({ ...command, ...personalCatalogTemplateFor(actorId, teamId) });
+        ...(executorId ? { expectedExecutorId: executorId } : {}),
+        // The member's own catalog name template, chosen once with the batch (1.8.2).
+        ...personalCatalogTemplateFor(actorId, teamId)
+      });
       launchBatchLoading(id, 'loaded');
       return true;
     } catch {
@@ -976,7 +978,7 @@ function LaunchSpaceContent({
     const here = scope.current.mounted;
     const openHere = here && launchId !== null && launchId === open;
     const action =
-      launchId && !(openHere && !query.revisionId)
+      launchId && !(openHere && !openRevision)
         ? { action: { label: t('materialActionOpen'), run: () => route(launchId, 'settings') } }
         : {};
     let said: number | undefined;
@@ -1007,7 +1009,7 @@ function LaunchSpaceContent({
   const visibleDetail =
     detail?.id === open &&
     detailRead.current?.id === open &&
-    detailRead.current.revisionId === (query.revisionId ?? null)
+    detailRead.current.revisionId === openRevision
       ? detail
       : null;
   // 064: the space's assistant starts batches here and asks the list to read again after a change.
@@ -1152,7 +1154,7 @@ function LaunchSpaceContent({
           query.launchTab ??
           (visibleDetail?.activeRevision || visibleDetail?.generation ? 'result' : 'settings')
         }
-        revisionId={query.revisionId ?? null}
+        revisionId={openRevision}
         onTab={(tab, replace) => route(open, tab, undefined, replace)}
         refusedCode={
           open === 'new'
@@ -1162,7 +1164,7 @@ function LaunchSpaceContent({
               : null
         }
         onRevision={id => route(open, 'result', id)}
-        historical={Boolean(query.revisionId)}
+        historical={Boolean(openRevision)}
         onChange={changed}
         onClose={() => backToList('launch')}
         templateReadError={templateReadError}
@@ -1256,7 +1258,7 @@ function LaunchSpaceContent({
           dates={dates}
           search={search}
           epoch={quickListEpoch}
-          onOpen={key => openQuick(key)}
+          onOpen={openQuick}
           onCount={setQuickCount}
           onRead={markQuickRead}
         />
@@ -1321,9 +1323,7 @@ function LaunchSpaceContent({
               <Button
                 variant="danger"
                 disabled={archiveBusy}
-                onClick={() => {
-                  executeArchive(archiveTarget, archiveSuppress);
-                }}
+                onClick={() => executeArchive(archiveTarget, archiveSuppress)}
               >
                 {t('launchesArchive')}
               </Button>
@@ -1475,7 +1475,7 @@ function LaunchSpaceContent({
                     {
                       id: 'quick',
                       label: t('quickCatalogs'),
-                      onSelect: () => openQuick(true)
+                      onSelect: () => openQuick()
                     }
                   ]}
                 />
@@ -1525,7 +1525,7 @@ function LaunchSpaceContent({
                     t('launchesArchiveSelected', { count: selectedIds.size }),
                     Trash2,
                     deleteSelected,
-                    archiveBusy || selectedRows.some(i => launchDeleteLocked(i.generationState)),
+                    deleteBarred,
                     { color: 'error' }
                   )}
                 <IconButton
@@ -1629,15 +1629,9 @@ function LaunchSpaceContent({
       )}
       {quickShown && actorId && (
         <DeferredQuickCatalogs
-          key={
-            typeof quickTarget === 'string'
-              ? quickTarget
-              : quickSeed
-                ? `seed:${quickSeed.key}`
-                : 'current'
-          }
-          openAttempt={typeof quickTarget === 'string' ? quickTarget : undefined}
-          seed={typeof quickTarget === 'string' ? undefined : quickSeed?.seed}
+          key={quickBatch ?? (quickSeed ? `seed:${quickSeed.key}` : 'current')}
+          openAttempt={quickBatch}
+          seed={quickBatch ? undefined : quickSeed?.seed}
           teamId={teamId}
           actorId={actorId}
           defaults={defaults?.config.catalog}
@@ -1649,7 +1643,7 @@ function LaunchSpaceContent({
             // user came from. A sent batch, or a form opened here, stays on the list.
             // A batch sent from a task's file goes back to the task too: its catalogs are there.
             const returnTo =
-              (unsent || quickSeed?.seed.taskId) && quickTarget === true
+              (unsent || quickSeed?.seed.taskId) && !quickBatch
                 ? quickSeed?.seed.returnTo
                 : undefined;
             if (returnTo) navigateTo(returnTo);

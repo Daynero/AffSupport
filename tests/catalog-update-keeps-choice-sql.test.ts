@@ -515,10 +515,10 @@ describe('after the migration', () => {
       db.db.exec(`create or replace function private.set_aside_other_choice_restitches(
           p_before timestamptz, p_limit integer default 5) returns jsonb language plpgsql as
         $f$ begin ${body} end $f$`);
-    const oldSpare = (at: Place) =>
+    const oldSpare = (at: Place, age = '1 day') =>
       db.db.query(
         `insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link,operation_id,created_at)
-         values ($1,$2,$3,'spare','old','https://example.invalid/old',gen_random_uuid(),now()-interval '1 day')`,
+         values ($1,$2,$3,'spare','old','https://example.invalid/old',gen_random_uuid(),now()-interval '${age}')`,
         [at.source, at.catalog, at.team]
       );
     const spares = () =>
@@ -569,9 +569,11 @@ describe('after the migration', () => {
         await oldSpare(r2);
         await oldSpare(drive);
         await quiet();
+        // Leased, not due: a round that ends without a schedule takes its spare along by itself.
         await db.db.query(
-          `insert into public.team_catalog_updater_items(catalog_material_id,team_id,round_due_at)
-           values ($1,$2,now()) on conflict (catalog_material_id) do update set round_due_at=now()`,
+          `insert into public.team_catalog_updater_items(catalog_material_id,team_id,lease_expires_at)
+           values ($1,$2,now()+interval '1 hour')
+           on conflict (catalog_material_id) do update set lease_expires_at=excluded.lease_expires_at`,
           [drive.catalog, drive.team]
         );
         await spokeAgo('1 hour');
@@ -591,7 +593,7 @@ describe('after the migration', () => {
     it('gives up after two weeks what can never be changed', () =>
       rolledBack(async () => {
         await launch(r2);
-        await oldSpare(r2);
+        await oldSpare(r2, '16 days');
         await db.db.query(
           `insert into public.team_catalog_updater_items(catalog_material_id,team_id,round_due_at)
            values ($1,$2,now()) on conflict (catalog_material_id) do update set round_due_at=now()`,

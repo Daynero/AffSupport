@@ -61,17 +61,7 @@ export function stashLaunchSeed(teamId: string, seed: LaunchSeed): string | null
   const key = crypto.randomUUID();
   const materials = seed.materials.slice(0, CATALOG_VARIANT_COUNT_MAX);
   try {
-    sessionStorage.setItem(
-      PREFIX + key,
-      JSON.stringify({
-        teamId,
-        mode: seed.mode,
-        kind: seed.kind,
-        materials,
-        ...(seed.returnTo ? { returnTo: seed.returnTo } : {}),
-        ...(seed.taskId ? { taskId: seed.taskId } : {})
-      })
-    );
+    sessionStorage.setItem(PREFIX + key, JSON.stringify({ ...seed, teamId, materials }));
   } catch {
     return null;
   }

@@ -85,8 +85,6 @@ export function useOfferDefaults({
     setProposal(null);
     latest.current.onApply(fitCatalogToCreatives(applyProfileValues(latest.current.config, safe)));
   };
-  const applyRef = useRef(apply);
-  applyRef.current = apply;
   useEffect(() => {
     if (applied.current && holds(config, baseline.current)) {
       applied.current.finish('success');
@@ -184,7 +182,7 @@ export function useOfferDefaults({
     buyerMissing,
     apply: () => {
       if (proposal && proposal.offerId === latest.current.config.offerId)
-        applyRef.current(proposal.values, proposal.source);
+        apply(proposal.values, proposal.source);
     },
     keep: () => {
       setProposal(null);

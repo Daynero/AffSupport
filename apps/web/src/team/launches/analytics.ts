@@ -169,6 +169,21 @@ export function launchAssignmentVisible(
   launchVisible(c, tracker, action);
 }
 
+function batchOperation(
+  state: 'started' | 'accepted' | 'loaded' | 'failed' | 'cancelled',
+  properties: { flow_id: string; flow_step: string; attempt_id?: string; workflow_id?: string },
+  tracker: AnalyticsTracker
+) {
+  emit(() => {
+    if (state === 'started') tracker.track('operation_started', properties);
+    else if (state === 'cancelled')
+      tracker.track('operation_cancelled', { ...properties, outcome: 'cancelled' });
+    else if (state === 'failed')
+      tracker.track('operation_failed', { ...properties, outcome: 'failure' });
+    else tracker.track('operation_completed', { ...properties, outcome: 'success', success: true });
+  });
+}
+
 /** Batch membership joins to existing per-launch flow IDs; acceptance is not delivery. */
 export function launchBatchAdmission(
   batchId: string,
@@ -183,14 +198,7 @@ export function launchBatchAdmission(
     workflow_id: launchId,
     flow_step: 'launch_batch_admission'
   };
-  emit(() => {
-    if (state === 'started') tracker.track('operation_started', properties);
-    else if (state === 'accepted')
-      tracker.track('operation_completed', { ...properties, outcome: 'success', success: true });
-    else if (state === 'cancelled')
-      tracker.track('operation_cancelled', { ...properties, outcome: 'cancelled' });
-    else tracker.track('operation_failed', { ...properties, outcome: 'failure' });
-  });
+  batchOperation(state, properties, tracker);
 }
 
 /** Loading the batch UI proves neither admission nor delivery of any launch. */
@@ -200,12 +208,5 @@ export function launchBatchLoading(
   tracker: AnalyticsTracker = analytics
 ) {
   const properties = { flow_id: batchId, flow_step: 'launch_batch_loading' };
-  emit(() => {
-    if (state === 'started') tracker.track('operation_started', properties);
-    else if (state === 'loaded')
-      tracker.track('operation_completed', { ...properties, outcome: 'success', success: true });
-    else if (state === 'cancelled')
-      tracker.track('operation_cancelled', { ...properties, outcome: 'cancelled' });
-    else tracker.track('operation_failed', { ...properties, outcome: 'failure' });
-  });
+  batchOperation(state, properties, tracker);
 }

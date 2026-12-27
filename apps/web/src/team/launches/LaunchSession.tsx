@@ -108,8 +108,54 @@ export { LaunchNameSettings } from './LaunchNameSettings';
 
 /** Reads and rebases before a save gives up on a launch that keeps moving under it. */
 const LAUNCH_REBASE_ATTEMPTS = 3;
+/** The server answered, and with one of these codes. */
+function refusedWith(error: unknown, ...codes: string[]) {
+  return error instanceof TeamApiError && codes.includes(error.code);
+}
 function versionMoved(error: unknown) {
-  return error instanceof TeamApiError && error.code === 'LAUNCH_VERSION_CONFLICT';
+  return refusedWith(error, 'LAUNCH_VERSION_CONFLICT');
+}
+/**
+ * Only a proven rejection releases the frozen mutation. A transport/invalid response may have
+ * committed and must replay the same key and payload.
+ */
+function provenRejection(error: unknown) {
+  return refusedWith(
+    error,
+    'LAUNCH_VERSION_CONFLICT',
+    'FORBIDDEN',
+    'PERMISSION_DENIED',
+    'NOT_FOUND',
+    'INVALID_INPUT',
+    'SOURCE_CHANGED',
+    'LAUNCH_SUB_INVALID'
+  );
+}
+/** What the draft's sources are resolved from: another key, another selection. */
+function sourceKeyOf(config: LaunchDraft) {
+  return [
+    config.agentRowId,
+    config.offerId,
+    config.buyerId,
+    config.materialId,
+    config.method,
+    config.catalog?.restitchEnabled,
+    // 062: every creative is a source; adding or removing one re-reads them.
+    config.creativeKind,
+    (config.creatives ?? []).map(creative => creative.materialId).join(',')
+  ].join('|');
+}
+/** The page asks before it unloads while there is something to lose. */
+function useUnloadWarning(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [active]);
 }
 function newerVersion(left: string | null, right: string | null) {
   if (left === null || right === null) return left ?? right;
@@ -205,7 +251,7 @@ export function LaunchSession({
     void Promise.resolve()
       .then(() => launchApi.draftOtherWriters(teamId, latest.id, from))
       .then(others => {
-        if (!others || !inputAuthority.current.mounted) return;
+        if (!others || !isMounted()) return;
         setKeptOverOthers(current => {
           const next = { ...current };
           for (const key of clashes) next[key] = (kept as Record<string, unknown>)[key];
@@ -294,6 +340,10 @@ export function LaunchSession({
   const [requestFailure, setRequestFailure] = useState<{ text: string; cause: unknown } | null>(
     null
   );
+  const clearError = () => {
+    setError(null);
+    setRequestFailure(null);
+  };
   const refused = requestFailure?.cause;
   const requestErrorCode =
     refused instanceof TeamApiError
@@ -306,13 +356,12 @@ export function LaunchSession({
   const requestErrorDefinitive = refused instanceof TeamApiError && !refused.retryable;
   const reportError = (failure: unknown) => {
     const text =
-      failure instanceof TeamApiError &&
-      failure.code === 'AGENT_REQUIRED' &&
+      refusedWith(failure, 'AGENT_REQUIRED') &&
       draft.config.method === 'catalog' &&
       draft.config.catalog?.catalogVideoProtocolVersion === 1
         ? // 057 T119: an R2 space's variations need Soty open here or background work.
           t(feedSpace ? 'launchesSpaceVariationsAgentRequired' : 'launchesCatalogExecutorRequired')
-        : failure instanceof TeamApiError && failure.code === 'SOURCE_CHANGED'
+        : refusedWith(failure, 'SOURCE_CHANGED')
           ? t('launchesSourceChanged')
           : teamErrorMessageFor(failure, t);
     setError(text);
@@ -450,6 +499,20 @@ export function LaunchSession({
     approvedConfig.current !== null &&
     launchValuesEqual(approvedOutputs.current, overrides) &&
     launchValuesEqual(approvedConfig.current, currentSignature);
+  const forgetGeneration = () => {
+    pendingGeneration.current = null;
+    ownedKey.current = null;
+    approvedOutputs.current = null;
+    approvedConfig.current = null;
+  };
+  const approve = (
+    key: string,
+    { config, sources }: { config: LaunchConfig; sources: LaunchSourceSnapshot }
+  ) => {
+    ownedKey.current = key;
+    approvedOutputs.current = overrides;
+    approvedConfig.current = { config, sources };
+  };
   const generated = (next: LaunchDetail) => {
     const own = next.generation?.requestKey === ownedKey.current;
     if (own && launchValuesEqual(approvedOutputs.current, overrides)) {
@@ -460,10 +523,7 @@ export function LaunchSession({
     // fuller server spelling of the same settings is not autosaved back as an edit.
     if (own && launchValuesEqual(approvedConfig.current, currentSignature))
       draft.adopt(next.draft, next.expectedSourceSnapshot, next.version);
-    pendingGeneration.current = null;
-    ownedKey.current = null;
-    approvedOutputs.current = null;
-    approvedConfig.current = null;
+    forgetGeneration();
     approvedCarry.current = null;
     onChange(next, 'result');
   };
@@ -484,12 +544,7 @@ export function LaunchSession({
       else {
         if (!draft.dirty || launchValuesEqual(approvedConfig.current, currentSignature))
           draft.acknowledge(next.draft, next.expectedSourceSnapshot, next.version);
-        if (g?.state === 'canceled') {
-          pendingGeneration.current = null;
-          ownedKey.current = null;
-          approvedOutputs.current = null;
-          approvedConfig.current = null;
-        }
+        if (g?.state === 'canceled') forgetGeneration();
         onChange(next, 'result');
       }
     },
@@ -527,8 +582,7 @@ export function LaunchSession({
   observeProgress.current = generation.observe;
   useEffect(() => {
     if (detail && observeProgress.current?.(detail)) {
-      setError(null);
-      setRequestFailure(null);
+      clearError();
     }
   }, [detail]);
   const sessionBusy =
@@ -545,9 +599,11 @@ export function LaunchSession({
     workingCopyIntent.current !== null ||
     restoreTarget !== null ||
     changeReview !== null;
-  const inputLocked =
-    sessionBusy ||
-    launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode);
+  const generationHolds = launchInputsLocked(
+    detail?.generation?.state ?? null,
+    detail?.generation?.errorCode
+  );
+  const inputLocked = sessionBusy || generationHolds;
   const locked = inputLocked || autosaving;
   const formShown = useRef(true);
   /* The session, not the settings form, carries an upload: the form closes with its tab and
@@ -585,19 +641,12 @@ export function LaunchSession({
   const uploading = creativeUploads.transferring;
   // A reload ends an upload for good, so the page asks before it unloads.
   const uploadUnsettled = uploading || creativeUploads.held;
-  useEffect(() => {
-    if (!uploadUnsettled) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [uploadUnsettled]);
+  useUnloadWarning(uploadUnsettled);
   // Deleting waits for the same things as editing, except a cancelled launch that is only
   // removing its leftovers: it can be deleted, its inputs stay closed.
   const deleteLocked =
     sessionBusy || autosaving || launchDeleteLocked(detail?.generation?.state ?? null);
+  const formClosed = inputLocked || historical || Boolean(defaultsConflict);
   const offerDefaults = useOfferDefaults({
     teamId,
     config: draft.config,
@@ -608,19 +657,26 @@ export function LaunchSession({
         withRememberedDuration(values, rememberedDuration.read()),
         rememberedCatalog.read()
       ),
-    disabled: !editable || inputLocked || historical || Boolean(defaultsConflict),
+    disabled: !editable || formClosed,
     buyers,
     onApply: next => draft.setConfig(next)
   });
   const generationLocked =
-    preflighting ||
-    launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode) ||
-    generation.busy ||
-    generation.hasUnresolvedRequest;
+    preflighting || generationHolds || generation.busy || generation.hasUnresolvedRequest;
   // A launch being generated refuses the save on the way out, so what it holds does not go with
   // it: the closed window leaves it to `creativeDelivery`, which adds it once that is over.
   const heldForExit = creativeUploads.held && !generationLocked;
   const inputAuthority = useRef({ locked, editable, mounted: true, generationLocked });
+  const isMounted = () => inputAuthority.current.mounted;
+  /** The form as it is now takes a change: on screen, open and editable. */
+  const acceptsInput = () => {
+    const { mounted, locked, editable } = inputAuthority.current;
+    return mounted && !locked && editable;
+  };
+  const requireEditable = () => {
+    if (!isMounted() || !inputAuthority.current.editable)
+      throw new TeamApiError('PERMISSION_DENIED', false);
+  };
   inputAuthority.current.locked = inputLocked;
   inputAuthority.current.editable = editable;
   inputAuthority.current.generationLocked = generationLocked;
@@ -690,13 +746,14 @@ export function LaunchSession({
     account.agents.some(agent => agent.id === draft.config.agentRowId)
   );
   const selectedAgent = selectedAccount?.agents.find(agent => agent.id === draft.config.agentRowId);
+  const selectedOffer = offers.find(offer => offer.id === draft.config.offerId)?.value;
   const sourceChanged =
     draft.sources !== null &&
     (selectedAccount?.id !== draft.sources.accountId ||
       selectedAccount.name !== draft.sources.social ||
       selectedAgent?.agentId !== draft.sources.agentId ||
       buyers.find(buyer => buyer.id === draft.config.buyerId)?.value !== draft.sources.buyer ||
-      offers.find(offer => offer.id === draft.config.offerId)?.value !== draft.sources.offer);
+      selectedOffer !== draft.sources.offer);
   useEffect(() => {
     if (initial.current) return;
     initial.current = true;
@@ -743,15 +800,7 @@ export function LaunchSession({
       });
     }
   }, [detail, defaults, draft, buyers, t, initialSeed, teamId]);
-  useEffect(() => {
-    if (!overridesDirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [overridesDirty]);
+  useUnloadWarning(overridesDirty);
   useEffect(() => {
     const before = (event: Event) => {
       if (!(event instanceof CustomEvent) || typeof event.detail?.path !== 'string') return;
@@ -805,46 +854,26 @@ export function LaunchSession({
   const refreshSources = useCallback(
     async (live = false) => {
       const seq = ++sourceRequest.current;
-      const key = [
-        draft.config.agentRowId,
-        draft.config.offerId,
-        draft.config.buyerId,
-        draft.config.materialId,
-        draft.config.method,
-        draft.config.catalog?.restitchEnabled,
-        draft.config.creativeKind,
-        (draft.config.creatives ?? []).map(creative => creative.materialId).join(',')
-      ].join('|');
+      const key = sourceKeyOf(draft.config);
       setSourcesPending(true);
       try {
         const sources = await (live
           ? launchApi.refreshSources(teamId, draft.config)
           : launchApi.selection(teamId, draft.config));
-        if (
-          seq === sourceRequest.current &&
-          inputAuthority.current.mounted &&
-          !inputAuthority.current.locked &&
-          inputAuthority.current.editable
-        ) {
+        if (seq === sourceRequest.current && acceptsInput()) {
           resolvedSourceIds.current = sources ? key : null;
           draft.resolveSources(sources);
-        } else if (seq === sourceRequest.current && inputAuthority.current.mounted)
-          lastIds.current = null;
+        } else if (seq === sourceRequest.current && isMounted()) lastIds.current = null;
         return seq === sourceRequest.current ? sources : null;
       } catch (e) {
-        if (
-          seq === sourceRequest.current &&
-          inputAuthority.current.mounted &&
-          !inputAuthority.current.locked
-        ) {
+        if (seq === sourceRequest.current && isMounted() && !inputAuthority.current.locked) {
           resolvedSourceIds.current = null;
           draft.setSources(null);
           reportError(e);
         }
         return null;
       } finally {
-        if (seq === sourceRequest.current && inputAuthority.current.mounted)
-          setSourcesPending(false);
+        if (seq === sourceRequest.current && isMounted()) setSourcesPending(false);
       }
     },
     [teamId, draft.config, draft.resolveSources, t]
@@ -861,7 +890,7 @@ export function LaunchSession({
     if (!sourceRefreshAfterRefusal.current || inputLocked || !editable) return;
     sourceRefreshAfterRefusal.current = false;
     void refreshSources(true).then(sources => {
-      if (!inputAuthority.current.mounted) return;
+      if (!isMounted()) return;
       if (regenerateAfterRefresh.current) {
         regenerateAfterRefresh.current = false;
         if (sources) {
@@ -872,17 +901,7 @@ export function LaunchSession({
       setError(t('launchesSourcesRefreshed'));
     });
   }, [inputLocked, editable, refreshSources, t]);
-  const sourceIds = [
-    draft.config.agentRowId,
-    draft.config.offerId,
-    draft.config.buyerId,
-    draft.config.materialId,
-    draft.config.method,
-    draft.config.catalog?.restitchEnabled,
-    // 062: every creative is a source; adding or removing one re-reads them.
-    draft.config.creativeKind,
-    (draft.config.creatives ?? []).map(creative => creative.materialId).join(',')
-  ].join('|');
+  const sourceIds = sourceKeyOf(draft.config);
   const lastIds = useRef<string | null>(draft.sources ? sourceIds : null);
   const catalogReadiness = useMemo(
     () => createCatalogReadinessWarmer(() => isLaunchCatalogReady(teamApi, teamId)),
@@ -931,30 +950,12 @@ export function LaunchSession({
     workingRef.current = true;
     setWorking(true);
     inputAuthority.current.locked = true;
-    setError(null);
-    setRequestFailure(null);
+    clearError();
     try {
       await action();
     } catch (e) {
-      // Only a proven rejection releases the frozen mutation. A transport/invalid
-      // response may have committed and must replay the same key and payload.
-      if (
-        e instanceof TeamApiError &&
-        [
-          'LAUNCH_VERSION_CONFLICT',
-          'FORBIDDEN',
-          'PERMISSION_DENIED',
-          'NOT_FOUND',
-          'INVALID_INPUT',
-          'SOURCE_CHANGED',
-          'LAUNCH_SUB_INVALID'
-        ].includes(e.code)
-      ) {
-        if (
-          defaultsRunning.current &&
-          defaultsIntent.current &&
-          e.code === 'LAUNCH_VERSION_CONFLICT'
-        )
+      if (provenRejection(e)) {
+        if (defaultsRunning.current && defaultsIntent.current && versionMoved(e))
           setDefaultsConflict({ offerId: defaultsIntent.current[4] });
         saveIntent.current = null;
         defaultsIntent.current = null;
@@ -962,16 +963,16 @@ export function LaunchSession({
         archiveIntent.current = null;
         workingCopyIntent.current = null;
       }
-      if (inputAuthority.current.mounted) reportError(e);
+      if (isMounted()) reportError(e);
     } finally {
       workingRef.current = false;
       defaultsRunning.current = null;
-      if (inputAuthority.current.mounted) setWorking(false);
+      if (isMounted()) setWorking(false);
     }
   };
   const reload = async (id: string) => {
     const next = await launchApi.detail(teamId, id);
-    if (inputAuthority.current.mounted) onChange(next);
+    if (isMounted()) onChange(next);
   };
   // 057 T119: an R2 Launch's variations are handed to this computer's Soty while it is open.
   const sotyAway = useSpaceLaunchVariants({
@@ -991,10 +992,9 @@ export function LaunchSession({
     } catch (error) {
       if (
         !signal.aborted &&
-        inputAuthority.current.mounted &&
+        isMounted() &&
         latestProgressDetail.current?.id === requested.id &&
-        error instanceof TeamApiError &&
-        ['PERMISSION_DENIED', 'SPACE_BLOCKED', 'NOT_FOUND', 'INVALID_RESPONSE'].includes(error.code)
+        refusedWith(error, 'PERMISSION_DENIED', 'SPACE_BLOCKED', 'NOT_FOUND', 'INVALID_RESPONSE')
       )
         onClose();
       throw error;
@@ -1002,7 +1002,7 @@ export function LaunchSession({
     const current = latestProgressDetail.current;
     if (
       signal.aborted ||
-      !inputAuthority.current.mounted ||
+      !isMounted() ||
       current?.id !== requested.id ||
       current.generation?.id !== requested.generation?.id ||
       BigInt(next.version) < BigInt(current.version)
@@ -1029,38 +1029,46 @@ export function LaunchSession({
     setRequestFailure(null);
     onChange(next);
   };
+  const sendOverrides = (intended: Parameters<typeof launchApi.overrides>) =>
+    launchMutation(
+      { flowId: intended[4], launchId: intended[1], revisionId: intended[2] },
+      'save_overrides',
+      () => launchApi.overrides(...intended)
+    );
+  /** The result moved on: what was edited here goes over the newer one, and is saved anew. */
+  const rebaseOverrides = async (launchId: string) => {
+    const latest = await launchApi.detail(teamId, launchId);
+    if (!isMounted()) return;
+    const merged = mergeLaunchOverrides(
+      active?.overrides ?? {},
+      overrides,
+      latest.activeRevision?.overrides ?? {}
+    );
+    overridesIntent.current = null;
+    manual.replace(latest);
+    manual.setOverrides(merged);
+    onChange(latest);
+  };
+  const overridesSaved = async (launchId: string) => {
+    overridesIntent.current = null;
+    const next = await launchApi.detail(teamId, launchId);
+    if (!isMounted()) return;
+    manual.acknowledge();
+    onChange(next);
+  };
   overridesRetry.current = async () => {
     const intended = overridesIntent.current;
     if (!intended) return;
     try {
-      await launchMutation(
-        { flowId: intended[4], launchId: intended[1], revisionId: intended[2] },
-        'save_overrides',
-        () => launchApi.overrides(...intended)
-      );
+      await sendOverrides(intended);
     } catch (retryError) {
-      if (!(retryError instanceof TeamApiError) || retryError.code !== 'LAUNCH_VERSION_CONFLICT')
-        throw retryError;
-      const latest = await launchApi.detail(teamId, intended[1]);
-      if (!inputAuthority.current.mounted) return;
-      const merged = mergeLaunchOverrides(
-        manual.revision?.overrides ?? {},
-        manual.overrides,
-        latest.activeRevision?.overrides ?? {}
-      );
-      overridesIntent.current = null;
+      if (!versionMoved(retryError)) throw retryError;
+      await rebaseOverrides(intended[1]);
       overridesRetryAttempt.current = 0;
-      manual.replace(latest);
-      manual.setOverrides(merged);
-      onChange(latest);
       return;
     }
-    overridesIntent.current = null;
     overridesRetryAttempt.current = 0;
-    const next = await launchApi.detail(teamId, intended[1]);
-    if (!inputAuthority.current.mounted) return;
-    manual.acknowledge();
-    onChange(next);
+    await overridesSaved(intended[1]);
   };
   useEffect(() => {
     if (working || !overridesIntent.current) return;
@@ -1160,13 +1168,13 @@ export function LaunchSession({
       setError(message);
     },
     canRecoverOnEdit: error =>
-      error instanceof TeamApiError &&
-      [
+      refusedWith(
+        error,
         'INVALID_INPUT',
         'LAUNCH_URL_INVALID',
         'LAUNCH_BUDGET_INVALID',
         'LAUNCH_SUB_INVALID'
-      ].includes(error.code),
+      ),
     retryable: error => (error instanceof TeamApiError ? error.retryable : true)
   });
   const copy = async () => {
@@ -1242,20 +1250,19 @@ export function LaunchSession({
     const preflight = new AbortController();
     preflightAbort.current = preflight;
     progressScroll.reveal();
-    setError(null);
-    setRequestFailure(null);
+    clearError();
     setPreflighting(true);
     try {
       await generateRequested(preflight.signal, silent);
     } catch (failure) {
-      if (inputAuthority.current.mounted) {
+      if (isMounted()) {
         generation.blocked(failure instanceof TeamApiError ? failure.code : 'UNKNOWN');
         reportError(failure);
       }
     } finally {
       if (preflightAbort.current === preflight) preflightAbort.current = null;
       generationClick.current = false;
-      if (inputAuthority.current.mounted) setPreflighting(false);
+      if (isMounted()) setPreflighting(false);
     }
   };
   const generateRequested = async (signal: AbortSignal, silent = false) => {
@@ -1264,14 +1271,14 @@ export function LaunchSession({
       try {
         await generation.retry(detail, draft.config, draft.sources, draft.baseVersion);
       } catch (e) {
-        if (inputAuthority.current.mounted) reportError(e);
+        if (isMounted()) reportError(e);
       }
       return;
     }
     setSubmitted(true);
     setSubmitAttempt(attempt => attempt + 1);
     const key = generation.intent(draft.config.method ?? 'other', detail?.id);
-    if (uploading || creativeUploads.held || sourcesPending || dictionaryRequests.current > 0) {
+    if (uploadUnsettled || sourcesPending || dictionaryRequests.current > 0) {
       generation.blocked('WRONG_STATE');
       setError(
         t(
@@ -1304,7 +1311,7 @@ export function LaunchSession({
     // Sources are looked up, not typed: when they are missing, look them up now
     // rather than refuse a draft whose every field is valid.
     const sources = draft.sources ?? (await refreshSources());
-    if (signal.aborted || !inputAuthority.current.mounted) return;
+    if (signal.aborted || !isMounted()) return;
     if (!sources) {
       generation.blocked('INVALID_INPUT');
       setError(t('launchesSourcesUnavailable'));
@@ -1327,7 +1334,7 @@ export function LaunchSession({
         }
         setCatalogImagesUnavailable(false);
       } catch (e) {
-        if (!inputAuthority.current.mounted) return;
+        if (!isMounted()) return;
         if (e instanceof LaunchPreparationError) {
           generation.blocked(
             e.reason === 'canceled' ? 'PROCESS_CANCELED' : 'LAUNCH_RESULT_UNCERTAIN'
@@ -1340,7 +1347,7 @@ export function LaunchSession({
         return;
       }
     }
-    if (signal.aborted || !inputAuthority.current.mounted) return;
+    if (signal.aborted || !isMounted()) return;
     const shown = detail?.activeRevision ?? active;
     const request: GenerationRequest = {
       detail,
@@ -1348,17 +1355,16 @@ export function LaunchSession({
       sources,
       version: draft.baseVersion,
       key,
-      impact:
-        (detail?.activeRevision ?? active)
-          ? launchRevisionImpact(
-              (detail?.activeRevision ?? active)!.baseline,
-              preview.value,
-              (detail?.activeRevision ?? active)!.config,
-              parsed.value,
-              (detail?.activeRevision ?? active)!.sources,
-              sources
-            )
-          : null,
+      impact: shown
+        ? launchRevisionImpact(
+            shown.baseline,
+            preview.value,
+            shown.config,
+            parsed.value,
+            shown.sources,
+            sources
+          )
+        : null,
       edits: shown
         ? launchManualEdits(overrides, shown.baseline, preview.value, parsed.value)
         : null
@@ -1377,8 +1383,7 @@ export function LaunchSession({
     const request = { ...submitted, config: withCatalogGenerationDefaults(submitted.config) };
     if (!generationClick.current) progressScroll.reveal();
     setPreflighting(false);
-    setError(null);
-    setRequestFailure(null);
+    clearError();
     setChangeReview(null);
     inputAuthority.current.locked = true;
     inputAuthority.current.generationLocked = true;
@@ -1386,9 +1391,7 @@ export function LaunchSession({
     draft.setConfig(request.config);
     setOpeningGenerationResult(true);
     onTab('result');
-    ownedKey.current = request.key;
-    approvedOutputs.current = overrides;
-    approvedConfig.current = { config: request.config, sources: request.sources };
+    approve(request.key, request);
     try {
       await generation.generate(
         request.detail,
@@ -1398,10 +1401,10 @@ export function LaunchSession({
         carry
       );
     } catch (e) {
-      if (!inputAuthority.current.mounted) return;
+      if (!isMounted()) return;
       // Restitch settings or a file changed after the sources were resolved: refresh them
       // once the editor unlocks, and send the Generate again with the current snapshot.
-      if (e instanceof TeamApiError && e.code === 'SOURCE_CHANGED') {
+      if (refusedWith(e, 'SOURCE_CHANGED')) {
         sourceRefreshAfterRefusal.current = true;
         if (silentRegenerations.current > 0) {
           silentRegenerations.current--;
@@ -1411,7 +1414,7 @@ export function LaunchSession({
       }
       reportError(e);
     } finally {
-      if (inputAuthority.current.mounted) setOpeningGenerationResult(false);
+      if (isMounted()) setOpeningGenerationResult(false);
     }
   };
   const regenerate = useRef(generate);
@@ -1423,12 +1426,11 @@ export function LaunchSession({
     if (!detail || generationClick.current || generation.busy || workingRef.current) return;
     generationClick.current = true;
     progressScroll.reveal();
-    setError(null);
-    setRequestFailure(null);
+    clearError();
     try {
       await generation.resume(detail, failedRestitch.current ?? undefined);
     } catch (error) {
-      if (inputAuthority.current.mounted) reportError(error);
+      if (isMounted()) reportError(error);
     } finally {
       generationClick.current = false;
     }
@@ -1448,17 +1450,14 @@ export function LaunchSession({
           selection: config => launchApi.selection(teamId, config),
           signal: controller.signal,
           onWaiting: next => {
-            if (inputAuthority.current.mounted) onChange(next);
+            if (isMounted()) onChange(next);
           }
         });
-        if (!inputAuthority.current.mounted) return;
+        if (!isMounted()) return;
         prepared.config = withCatalogGenerationDefaults(prepared.config);
         draft.setConfig(prepared.config);
         draft.setSources(prepared.sources);
-        const key = generation.intent('catalog', prepared.detail.id);
-        ownedKey.current = key;
-        approvedOutputs.current = overrides;
-        approvedConfig.current = { config: prepared.config, sources: prepared.sources };
+        approve(generation.intent('catalog', prepared.detail.id), prepared);
         setOriginalVideoPreparing(false);
         // The same update by another way: the edits it was to keep go with it, and so do the ones
         // made since. When this page never asked (it was reopened), what «Update launch» would
@@ -1483,7 +1482,7 @@ export function LaunchSession({
         );
       } finally {
         if (originalVideoAbort.current === controller) originalVideoAbort.current = null;
-        if (inputAuthority.current.mounted) setOriginalVideoPreparing(false);
+        if (isMounted()) setOriginalVideoPreparing(false);
       }
     });
   };
@@ -1491,7 +1490,7 @@ export function LaunchSession({
   const latestAfterMove = async (error: unknown, attempt: number, id: string | null) => {
     if (!id || !versionMoved(error) || attempt >= LAUNCH_REBASE_ATTEMPTS) throw error;
     const latest = await launchApi.detail(teamId, id);
-    if (!inputAuthority.current.mounted) throw error;
+    if (!isMounted()) throw error;
     return latest;
   };
   /**
@@ -1540,10 +1539,28 @@ export function LaunchSession({
       }
     }
   };
-  /** The newer of the settings' and the outputs' base: a stale one is rebased on save. */
-  const workingCopyVersion = () => {
-    if (draft.dirty && manual.dirty) return newerVersion(draft.baseVersion, manual.baseVersion);
-    return draft.dirty ? draft.baseVersion : manual.baseVersion;
+  /** What is unsaved here as one save; refused when the edited outputs do not pass. */
+  const newWorkingCopy = (id: string): Parameters<typeof launchApi.saveWorkingCopy>[0] => {
+    const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
+    if (manual.dirty && (!active || !parsed.ok)) throw new TeamApiError('INVALID_INPUT', false);
+    // The newer of the settings' and the outputs' base: a stale one is rebased on save.
+    const version =
+      draft.dirty && manual.dirty
+        ? newerVersion(draft.baseVersion, manual.baseVersion)
+        : draft.dirty
+          ? draft.baseVersion
+          : manual.baseVersion;
+    if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
+    return {
+      teamId,
+      id,
+      version,
+      requestKey: crypto.randomUUID(),
+      config: draft.dirty ? draft.config : null,
+      sources: draft.dirty ? draft.sources : null,
+      baselineId: manual.dirty && active ? (active.baselineRevisionId ?? active.id) : null,
+      overrides: manual.dirty && parsed.ok ? parsed.value : null
+    };
   };
   const saveAndLeave = (leave: () => void) => {
     if (workingRef.current || autosaving) return;
@@ -1560,7 +1577,7 @@ export function LaunchSession({
         // Closing is never held hostage by a save: the error is shown, and the next close
         // goes (1.8.2, owner: «an error will not let me close»).
         exitFailed.current = true;
-        if (inputAuthority.current.mounted) setExitHeld(true);
+        if (isMounted()) setExitHeld(true);
         throw error;
       }
       exitInFlight.current = false;
@@ -1574,20 +1591,9 @@ export function LaunchSession({
     if (!detail) {
       await save();
     } else {
-      const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
-      if (manual.dirty && (!active || !parsed.ok)) throw new TeamApiError('INVALID_INPUT', false);
-      const version = workingCopyVersion();
-      if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-      workingCopyIntent.current ??= {
-        teamId,
-        id: detail.id,
-        version,
-        requestKey: crypto.randomUUID(),
-        config: draft.dirty ? draft.config : null,
-        sources: draft.dirty ? draft.sources : null,
-        baselineId: manual.dirty && active ? (active.baselineRevisionId ?? active.id) : null,
-        overrides: manual.dirty && parsed.ok ? parsed.value : null
-      };
+      // Checked even when a save is already waiting: its edits may not pass any more.
+      const workingCopy = newWorkingCopy(detail.id);
+      workingCopyIntent.current ??= workingCopy;
       const { intended, saved } = await saveWorkingCopyRebased();
       workingCopyIntent.current = null;
       draft.acknowledge(
@@ -1689,8 +1695,7 @@ export function LaunchSession({
       return;
     }
     const old = await launchApi.detail(teamId, detail.id, row.id);
-    if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
-      throw new TeamApiError('PERMISSION_DENIED', false);
+    requireEditable();
     if (!old.activeRevision) throw new TeamApiError('NOT_FOUND', false);
     setRestoreTarget({
       id: row.id,
@@ -1718,28 +1723,11 @@ export function LaunchSession({
       async () => {
         let saved: Awaited<ReturnType<typeof launchApi.saveWorkingCopy>> | null = null;
         if (saveEdits) {
-          if (!workingCopyIntent.current) {
-            const version = workingCopyVersion();
-            if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-            const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
-            if (manual.dirty && (!active || !parsed.ok))
-              throw new TeamApiError('INVALID_INPUT', false);
-            workingCopyIntent.current = {
-              teamId,
-              id: detail.id,
-              version,
-              requestKey: crypto.randomUUID(),
-              config: draft.dirty ? draft.config : null,
-              sources: draft.dirty ? draft.sources : null,
-              baselineId: manual.dirty && active ? (active.baselineRevisionId ?? active.id) : null,
-              overrides: manual.dirty && parsed.ok ? parsed.value : null
-            };
-          }
+          workingCopyIntent.current ??= newWorkingCopy(detail.id);
           saved = (await saveWorkingCopyRebased()).saved;
         }
         const latest = await launchApi.detail(teamId, detail.id);
-        if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
-          throw new TeamApiError('PERMISSION_DENIED', false);
+        requireEditable();
         if (saved && workingCopyIntent.current) {
           const intended = workingCopyIntent.current;
           draft.acknowledge(
@@ -1753,8 +1741,7 @@ export function LaunchSession({
         }
         // What stands there now goes to the history first: without it nothing is written over.
         await launchApi.keepDraft(teamId, detail.id);
-        if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
-          throw new TeamApiError('PERMISSION_DENIED', false);
+        requireEditable();
         if (
           inputAuthority.current.generationLocked ||
           launchInputsLocked(latest.generation?.state ?? null, latest.generation?.errorCode)
@@ -1786,7 +1773,7 @@ export function LaunchSession({
         });
         void readHistory(detail.id)
           .then(rows => {
-            if (inputAuthority.current.mounted) setHistory(rows);
+            if (isMounted()) setHistory(rows);
           })
           .catch(() => undefined);
       }
@@ -1806,7 +1793,7 @@ export function LaunchSession({
       launchApi.archive(...intended)
     );
     archiveIntent.current = null;
-    if (inputAuthority.current.mounted) onClose();
+    if (isMounted()) onClose();
   };
   const openRestitchSettings = () =>
     navigateTo(
@@ -1974,14 +1961,12 @@ export function LaunchSession({
       )
         defaultsIntent.current = [teamId, version, crypto.randomUUID(), config, offerId];
       const intended = defaultsIntent.current!;
-      defaultsRunning.current = intended[4] ? 'offer' : 'workspace';
+      // What an uncertain request was for, not what the button names now.
+      const target = intended[4] ? 'offer' : 'workspace';
+      defaultsRunning.current = target;
       setDefaultsFeedback(null);
       setDefaultsError(null);
-      const observation = observeLaunchDefaults(
-        'save',
-        intended[4] ? 'offer' : 'workspace',
-        intended[2]
-      );
+      const observation = observeLaunchDefaults('save', target, intended[2]);
       try {
         const result = await launchMutation({ flowId: intended[2] }, 'save_defaults', () =>
           launchApi.setDefaults(...intended)
@@ -1992,37 +1977,27 @@ export function LaunchSession({
         if (!stored || !sameNotes(stored.config.notes, intended[3].notes))
           throw new TeamApiError('INVALID_RESPONSE', true);
         defaultsIntent.current = null;
-        if (!inputAuthority.current.mounted) {
+        if (!isMounted()) {
           observation.finish('cancelled');
           return;
         }
-        offerDefaults.saved(
-          {
-            version: result.version,
-            config: intended[3],
-            subConfig: intended[3].subConfig!
-          },
-          intended[4] ? 'offer' : 'workspace'
-        );
+        const profile = {
+          version: result.version,
+          config: intended[3],
+          subConfig: intended[3].subConfig!
+        };
+        offerDefaults.saved(profile, target);
         if (!intended[4]) {
           setDefaultsVersion(result.version);
-          setGeneralProfile({
-            version: result.version,
-            config: intended[3],
-            subConfig: intended[3].subConfig!
-          });
+          setGeneralProfile(profile);
         }
-        toasts?.push({
-          tone: 'success',
-          text: t(intended[4] ? 'launchesDefaultsOfferSaved' : 'launchesDefaultsGeneralSaved')
-        });
-        setDefaultsFeedback(
-          t(intended[4] ? 'launchesDefaultsOfferSaved' : 'launchesDefaultsGeneralSaved')
-        );
+        const text = t(intended[4] ? 'launchesDefaultsOfferSaved' : 'launchesDefaultsGeneralSaved');
+        toasts?.push({ tone: 'success', text });
+        setDefaultsFeedback(text);
         defaultsObservation.current = observation;
       } catch (error) {
         observation.finish('failure', error);
-        if (inputAuthority.current.mounted) {
+        if (isMounted()) {
           const text = t(
             intended[4] ? 'launchesDefaultsOfferSaveFailed' : 'launchesDefaultsGeneralSaveFailed'
           );
@@ -2033,6 +2008,8 @@ export function LaunchSession({
       }
     });
   };
+  const archiveLocked =
+    working || generation.busy || (deleteLocked && archiveIntent.current === null);
   const cancellationPending = Boolean(
     detail?.generation &&
     (['cancel_requested', 'canceled_with_cleanup_pending'].includes(detail.generation.state) ||
@@ -2061,6 +2038,19 @@ export function LaunchSession({
           </Button>
         )}
     </>
+  );
+  /** Over a previous result, which shows the launch's notes itself, it comes without them. */
+  const pendingResult = (showNotes: boolean) => (
+    <LaunchPendingResult
+      config={draft.config}
+      sources={draft.sources}
+      catalogName={previewCatalogName}
+      campaignTemplate={campaignTemplate}
+      copies={previewCopies?.values}
+      onCopied={rememberPreviewCopy}
+      onCopyOutcome={reportPreviewCopy}
+      showNotes={showNotes}
+    />
   );
   return (
     <div
@@ -2105,19 +2095,14 @@ export function LaunchSession({
               )}
               disabled={
                 // The files on their way belong to this launch, not to its copy.
-                creativeUploads.transferring ||
-                creativeUploads.held ||
+                uploadUnsettled ||
                 working ||
                 copying.busy ||
                 generation.busy ||
                 ((locked || unsavedChanges || Boolean(preparationStatus)) &&
                   !copying.hasUnresolvedRequest)
               }
-              onClick={() =>
-                void run(async () => {
-                  await copy();
-                })
-              }
+              onClick={() => void run(copy)}
             >
               <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
             </Button>
@@ -2129,9 +2114,7 @@ export function LaunchSession({
               variant="ghost"
               color="error"
               className="launch-detail-delete"
-              disabled={
-                working || generation.busy || (deleteLocked && archiveIntent.current === null)
-              }
+              disabled={archiveLocked}
               onClick={() =>
                 void run(async () => {
                   if (archiveIntent.current) {
@@ -2139,7 +2122,7 @@ export function LaunchSession({
                     return;
                   }
                   const warning = await launchApi.archiveWarning(teamId, detail.id);
-                  if (!inputAuthority.current.mounted) return;
+                  if (!isMounted()) return;
                   if (warning.hasCatalog && !warning.suppressed) {
                     setRetention(warning);
                     setSuppress(false);
@@ -2246,8 +2229,7 @@ export function LaunchSession({
           onClick={() =>
             void run(async () => {
               const current = await launchApi.defaults(teamId, defaultsConflict.offerId);
-              if (inputAuthority.current.mounted)
-                setDefaultsReview({ current, offerId: defaultsConflict.offerId });
+              if (isMounted()) setDefaultsReview({ current, offerId: defaultsConflict.offerId });
             })
           }
         >
@@ -2306,9 +2288,7 @@ export function LaunchSession({
           />
           <Button
             variant="danger"
-            disabled={
-              working || generation.busy || (deleteLocked && archiveIntent.current === null)
-            }
+            disabled={archiveLocked}
             onClick={() => void run(() => archive(suppress))}
           >
             {t('launchesArchive')}
@@ -2368,16 +2348,7 @@ export function LaunchSession({
       )}
       {resultShown && resultPending && displayedRevision && (
         <>
-          <LaunchPendingResult
-            config={draft.config}
-            sources={draft.sources}
-            catalogName={previewCatalogName}
-            campaignTemplate={campaignTemplate}
-            copies={previewCopies?.values}
-            onCopied={rememberPreviewCopy}
-            onCopyOutcome={reportPreviewCopy}
-            showNotes={false}
-          />
+          {pendingResult(false)}
           <p className="text-label text-ink-muted">{t('launchesBulkPreviousResult')}</p>
         </>
       )}
@@ -2388,15 +2359,7 @@ export function LaunchSession({
         />
       ) : resultShown && !displayedRevision ? (
         resultPending ? (
-          <LaunchPendingResult
-            config={draft.config}
-            sources={draft.sources}
-            catalogName={previewCatalogName}
-            campaignTemplate={campaignTemplate}
-            copies={previewCopies?.values}
-            onCopied={rememberPreviewCopy}
-            onCopyOutcome={reportPreviewCopy}
-          />
+          pendingResult(true)
         ) : null
       ) : resultShown && displayedRevision ? (
         <LaunchResult
@@ -2448,49 +2411,15 @@ export function LaunchSession({
               const intended = overridesIntent.current;
               for (let attempt = 0; ; attempt++) {
                 try {
-                  await launchMutation(
-                    { flowId: intended[4], launchId: intended[1], revisionId: intended[2] },
-                    'save_overrides',
-                    () => launchApi.overrides(...intended)
-                  );
+                  await sendOverrides(intended);
                   break;
                 } catch (saveError) {
-                  if (
-                    saveError instanceof TeamApiError &&
-                    saveError.code === 'LAUNCH_VERSION_CONFLICT'
-                  ) {
-                    const latest = await launchApi.detail(teamId, detail!.id);
-                    if (!inputAuthority.current.mounted) return;
-                    const merged = mergeLaunchOverrides(
-                      active.overrides,
-                      overrides,
-                      latest.activeRevision?.overrides ?? {}
-                    );
-                    overridesIntent.current = null;
-                    manual.replace(latest);
-                    manual.setOverrides(merged);
-                    onChange(latest);
-                    return;
-                  }
-                  const definitive =
-                    saveError instanceof TeamApiError &&
-                    [
-                      'FORBIDDEN',
-                      'PERMISSION_DENIED',
-                      'NOT_FOUND',
-                      'INVALID_INPUT',
-                      'SOURCE_CHANGED',
-                      'LAUNCH_SUB_INVALID'
-                    ].includes(saveError.code);
-                  if (attempt > 0 || definitive) throw saveError;
+                  if (versionMoved(saveError)) return rebaseOverrides(intended[1]);
+                  if (attempt > 0 || provenRejection(saveError)) throw saveError;
                   await new Promise(resolve => window.setTimeout(resolve, 350));
                 }
               }
-              overridesIntent.current = null;
-              const next = await launchApi.detail(teamId, detail!.id);
-              if (!inputAuthority.current.mounted) return;
-              manual.acknowledge();
-              onChange(next);
+              await overridesSaved(intended[1]);
             });
           }}
         />
@@ -2518,11 +2447,11 @@ export function LaunchSession({
             sourceNotice={
               editable ? (
                 <LaunchDefaultsProposal
-                  offerName={offers.find(row => row.id === draft.config.offerId)?.value}
+                  offerName={selectedOffer}
                   proposalSource={offerDefaults.proposal?.source}
                   loading={offerDefaults.loading}
                   loadError={Boolean(offerDefaults.error)}
-                  disabled={inputLocked || historical || Boolean(defaultsConflict)}
+                  disabled={formClosed}
                   onApply={offerDefaults.apply}
                   onKeep={offerDefaults.keep}
                 />
@@ -2535,15 +2464,10 @@ export function LaunchSession({
             keptFields={keptFields}
             sources={draft.sources}
             onChange={patch => {
-              if (
-                inputAuthority.current.mounted &&
-                !inputAuthority.current.locked &&
-                inputAuthority.current.editable
-              ) {
+              if (acceptsInput()) {
                 if (patch.method && patch.method !== 'catalog' && catalogImagesUnavailable) {
                   setCatalogImagesUnavailable(false);
-                  setError(null);
-                  setRequestFailure(null);
+                  clearError();
                 }
                 if ('offerId' in patch) sourceChoice.current.offers++;
                 if ('buyerId' in patch) sourceChoice.current.buyers++;
@@ -2575,7 +2499,7 @@ export function LaunchSession({
             accounts={accounts}
             offers={offers}
             buyers={buyers}
-            disabled={!editable || inputLocked || historical || Boolean(defaultsConflict)}
+            disabled={!editable || formClosed}
             onRefreshSources={() => void refreshSources(true)}
             onDictionaryBusyChange={setDictionaryBusy}
             onDictionaryChanged={
@@ -2608,22 +2532,15 @@ export function LaunchSession({
                       // The row exists now; a slow list refresh is retried once. If it
                       // still fails the choice is refused and the field shows the offer
                       // that is actually selected, never the typed name over it.
-                      if (inputAuthority.current.mounted)
+                      if (isMounted())
                         await onDictionaries().catch(() =>
-                          inputAuthority.current.mounted ? onDictionaries() : undefined
+                          isMounted() ? onDictionaries() : undefined
                         );
-                      if (
-                        !inputAuthority.current.mounted ||
-                        inputAuthority.current.locked ||
-                        !inputAuthority.current.editable ||
-                        sourceChoice.current[kind] !== choice
-                      )
-                        return;
+                      if (!acceptsInput() || sourceChoice.current[kind] !== choice) return;
                       return row.id;
                     } finally {
                       dictionaryRequests.current--;
-                      if (inputAuthority.current.mounted)
-                        setDictionaryBusy(dictionaryRequests.current > 0);
+                      if (isMounted()) setDictionaryBusy(dictionaryRequests.current > 0);
                     }
                   }
                 : undefined
@@ -2633,11 +2550,11 @@ export function LaunchSession({
             <LaunchDefaultsActions
               manage={manage}
               hasOffer={Boolean(draft.config.offerId)}
-              offerName={offers.find(row => row.id === draft.config.offerId)?.value}
+              offerName={selectedOffer}
               loading={offerDefaults.loading}
               loadError={Boolean(offerDefaults.error)}
               buyerMissing={offerDefaults.buyerMissing}
-              disabled={inputLocked || historical || Boolean(defaultsConflict)}
+              disabled={formClosed}
               saveDisabled={{
                 offer: saveDefaultsDisabled('offer'),
                 workspace: saveDefaultsDisabled('workspace')
@@ -2662,8 +2579,7 @@ export function LaunchSession({
                       offerDefaults.loading ||
                       endPending ||
                       historical ||
-                      uploading ||
-                      creativeUploads.held ||
+                      uploadUnsettled ||
                       dictionaryBusy ||
                       sourcesPending ||
                       sourceChanged ||
@@ -2751,7 +2667,7 @@ export function LaunchSession({
                 )
               : []
           }
-          unsaved={draft.dirty || overridesDirty}
+          unsaved={unsavedChanges}
           decisionBusy={working || generationLocked}
           savePending={workingCopyIntent.current !== null}
           onView={onRevision}
@@ -2759,10 +2675,7 @@ export function LaunchSession({
           onSave={() => {
             if (restoreTarget)
               void run(() =>
-                restore(
-                  restoreTarget,
-                  draft.dirty || overridesDirty || workingCopyIntent.current !== null
-                )
+                restore(restoreTarget, unsavedChanges || workingCopyIntent.current !== null)
               );
           }}
           onDiscard={() => {

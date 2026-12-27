@@ -223,6 +223,9 @@ export function QuickCatalogList({
         {items.map(item => {
           const done = item.ready + item.failed;
           const title = t('quickCatalogBatchTitle', { count: item.total });
+          const took = batchDurationMs(item.createdAt, item.finishedAt);
+          const task = tasks.get(item.id);
+          const made = stamp.format(new Date(item.createdAt));
           return (
             <li key={item.id} className="quick-catalog-batch-item">
               <Button
@@ -256,11 +259,9 @@ export function QuickCatalogList({
                   </span>
                   <span className="flex min-w-0 items-center gap-1 text-caption text-ink-muted">
                     <span className="shrink-0">
-                      {item.names.length
-                        ? `${title} · ${stamp.format(new Date(item.createdAt))}`
-                        : stamp.format(new Date(item.createdAt))}
+                      {item.names.length ? `${title} · ${made}` : made}
                     </span>
-                    {tasks.get(item.id) && (
+                    {task && (
                       <>
                         <ListTodo
                           className="shrink-0"
@@ -268,7 +269,7 @@ export function QuickCatalogList({
                           strokeWidth={ICON_STROKE}
                           aria-hidden="true"
                         />
-                        <span className="truncate">{tasks.get(item.id)!.title}</span>
+                        <span className="truncate">{task.title}</span>
                       </>
                     )}
                   </span>
@@ -282,12 +283,8 @@ export function QuickCatalogList({
                           failed: item.failed
                         })
                       : t('quickCatalogBatchReady', { ready: item.ready, total: item.total })}
-                    {(() => {
-                      const took = batchDurationMs(item.createdAt, item.finishedAt);
-                      return took === null
-                        ? null
-                        : ` · ${t('quickCatalogTimerDone', { time: formatBatchDuration(took) })}`;
-                    })()}
+                    {took !== null &&
+                      ` · ${t('quickCatalogTimerDone', { time: formatBatchDuration(took) })}`}
                   </span>
                   {item.active > 0 && (
                     <Progress
