@@ -96,7 +96,9 @@ jobs:
   # it always ran, and the other three say so and run nothing. The timeout is
   # sized for the whole suite in one job.
   validate-suite:
-    runs-on: ubuntu-24.04
+    # The machine of the green full suite (verify.yml, cloud-check.yml): its Postgres knows
+    # what the migrations ask for. 24.04 carries Postgres 16, which does not.
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -146,56 +148,15 @@ jobs:
         if: steps.plan.outputs.runs != 'nothing'
         run: npm ci
 
-      # The packages come from a mirror that is sometimes slow: one job of the
-      # four spent six minutes here on 63 MB while the other three spent half a
-      # minute, and that one job was the length of the whole run. The downloaded
-      # .deb files are kept between runs. apt checks each of them against the
-      # package index before it installs it, so a file that is stale or was
-      # altered is downloaded again rather than trusted.
-      #
-      # The cache is a convenience and may not cost a run: restoring and saving
-      # are allowed to fail, and an install that fails with the kept files is
-      # done once more the way it always was.
-      - name: Restore the media test packages
-        id: media-cache
-        if: steps.plan.outputs.runs != 'nothing'
-        continue-on-error: true
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/apt-archives
-          key: apt-media-ubuntu-24.04
-          restore-keys: apt-media-ubuntu-24.04-
-
       - name: Install media test dependencies
-        id: media
         if: steps.plan.outputs.runs != 'nothing'
+        # The same step as in verify.yml. Homebrew's ffmpeg is the one the Mac jobs use;
+        # Ubuntu's own is older than the 7.1.1 Soty ships.
         run: |
-          archives="$HOME/apt-archives"
-          mkdir -p "$archives/partial"
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            -o Dir::Cache::Archives="$archives" -o APT::Keep-Downloaded-Packages=true \
-            ffmpeg libarchive-tools ||
-            sudo apt-get install --yes --no-install-recommends ffmpeg libarchive-tools
-          # What is kept is what this index still offers, readable by the cache.
-          # Nothing downloaded means nothing to keep, and no key to keep it under.
-          sudo apt-get autoclean --yes -o Dir::Cache::Archives="$archives" || true
-          sudo chown -R "$(id -u):$(id -g)" "$archives"
-          if ls "$archives"/*.deb > /dev/null 2>&1; then
-            digest=$(cd "$archives" && ls -- *.deb | sha256sum | cut -c1-16)
-            echo "key=apt-media-ubuntu-24.04-$digest" >> "$GITHUB_OUTPUT"
-          fi
-
-      # The four jobs download the same files and would save them under the same
-      # key at the same moment: one is let in and the other three are told the
-      # key is taken, as a warning on a green run. So one job saves.
-      - name: Keep the media test packages for the next run
-        if: matrix.shards == '1,2' && steps.media.outputs.key != '' && steps.media-cache.outputs.cache-matched-key != steps.media.outputs.key
-        continue-on-error: true
-        uses: actions/cache/save@v5
-        with:
-          path: ~/apt-archives
-          key: ${{ steps.media.outputs.key }}
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libarchive-tools
+          /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
+          sudo ln -sf /home/linuxbrew/.linuxbrew/bin/ffmpeg /home/linuxbrew/.linuxbrew/bin/ffprobe /usr/local/bin/
+          ffmpeg -version | head -1
 
       # The whole suite, not a list of fifteen files.
       #
@@ -360,7 +321,7 @@ jobs:
           key=$(node -e "
             const m = require('./packaging/windows/inputs.json');
             const by = id => m.inputs.find(i => i.id === id);
-            process.stdout.write(by('ffmpeg-source').sha256.slice(0, 16) + '-' + by('x264-source').gitRevision.slice(0, 16));
+            process.stdout.write(by('ffmpeg-source').sha256.slice(0, 16) + '-' + by('x264-source').gitRevision.slice(0, 16) + '-dav1d-' + by('dav1d-source').sha256.slice(0, 16));
           ")
           x264_revision=$(node -e "
             const m = require('./packaging/windows/inputs.json');
@@ -383,14 +344,15 @@ jobs:
           msystem: MINGW64
           update: true
           install: >-
-            base-devel git make diffutils nasm yasm pkgconf
-            mingw-w64-x86_64-toolchain
+            base-devel git make diffutils nasm pkgconf
+            mingw-w64-x86_64-toolchain mingw-w64-x86_64-meson mingw-w64-x86_64-ninja
 
-      - name: Build x264 and FFmpeg 7.1.1 (static, GPL)
+      - name: Build x264, dav1d and FFmpeg 7.1.1 (static, GPL)
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         env:
           FFMPEG_SOURCE_ARCHIVE_WIN: ${{ env.FFMPEG_SOURCE_ARCHIVE_WIN }}
+          DAV1D_SOURCE_ARCHIVE_WIN: ${{ env.DAV1D_SOURCE_ARCHIVE_WIN }}
           X264_REVISION: ${{ env.X264_REVISION }}
         run: |
           set -euo pipefail
@@ -411,6 +373,16 @@ jobs:
           (cd x264 && ./configure --prefix="$prefix" --enable-static --disable-cli \
             --disable-opencl --host=x86_64-w64-mingw32 && make -j"$(nproc)" && make install)
 
+          # dav1d, the AV1 decoder (BSD-2-Clause), static. FFmpeg's own av1
+          # decoder works only with hardware acceleration, which Soty does not
+          # enable, so without this an AV1 file cannot be read at all.
+          dav1d_source_archive=$(cygpath -u "$DAV1D_SOURCE_ARCHIVE_WIN")
+          tar -xf "$dav1d_source_archive"
+          (cd dav1d-1.5.5 && meson setup build --prefix="$prefix" --libdir=lib \
+            --buildtype=release --default-library=static \
+            -Denable_tools=false -Denable_tests=false -Denable_examples=false \
+            -Dbitdepths=8,16 && ninja -C build && ninja -C build install)
+
           ffmpeg_source_archive=$(cygpath -u "$FFMPEG_SOURCE_ARCHIVE_WIN")
           tar -xf "$ffmpeg_source_archive"
           cd ffmpeg-7.1.1
@@ -421,6 +393,7 @@ jobs:
             --target-os=mingw32 \
             --enable-gpl \
             --enable-libx264 \
+            --enable-libdav1d \
             --disable-shared \
             --enable-static \
             --disable-doc \
@@ -433,6 +406,7 @@ jobs:
           make -j"$(nproc)"
           cp ffmpeg.exe ffprobe.exe "$out/"
           "$out/ffmpeg.exe" -version | head -1
+          "$out/ffmpeg.exe" -hide_banner -decoders | grep libdav1d
 
       - name: Save the compiled FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
