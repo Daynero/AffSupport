@@ -110,7 +110,8 @@ export default newsScene('inserts', {
       GO + 250
     );
     const playing = t >= GO;
-    const at = s.seg(t, ...(playing ? PLAY : SCAN), 'lin');
+    const [from, to] = playing ? PLAY : SCAN;
+    const at = s.seg(t, from, to, 'lin');
     s.set('ph', { x: at * length, o: s.seg(t, 4600, 4900) });
     PLACES.forEach((left, index) => {
       const on = at >= left && at < left + share;

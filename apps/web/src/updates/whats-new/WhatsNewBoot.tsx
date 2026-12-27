@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { ToastProvider, useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { behaviourFlag } from '../../lib/feature-flags';
@@ -13,7 +13,7 @@ const fetchRoot = () => import('./WhatsNewRoot');
  * fetch of its own accord that failed is left alone; a press asks again, then the page's own
  * recovery may help, and where it does not the person is told.
  */
-export function WhatsNewBoot() {
+export function WhatsNewBoot(): ReactNode {
   const [Root, setRoot] = useState<ComponentType<WhatsNewRootProps> | null>(null);
   const [asked, setAsked] = useState<NewsPress | null>(null);
   const [failed, setFailed] = useState<NewsPress | null>(null);
