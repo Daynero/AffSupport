@@ -227,6 +227,7 @@ export function CatalogUpdateChoice({
           value={model.choice.updateInterval as CatalogUpdaterInterval | null}
           label={t('quickCatalogUpdateSchedule')}
           disabled={frozen}
+          placement="bottom-start"
           onChange={next => model.set({ updateInterval: next })}
         />
       </span>
