@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   BUILD_SWITCHES,
   buildSwitchDefines,
-  releaseSwitchEnvironment
+  releaseSwitchEnvironment,
+  type BuildSwitch
 } from '../apps/web/build-switches';
 
 /**
@@ -31,12 +32,13 @@ const filesWith = (pattern: RegExp) =>
 
 describe('the switches of a build', () => {
   it('differ between the beta and the release only where it is said why', () => {
-    const differing = Object.entries(BUILD_SWITCHES)
+    const switches: [string, BuildSwitch][] = Object.entries(BUILD_SWITCHES);
+    const differing = switches
       .filter(([, value]) => value.release !== value.beta)
       .map(([name]) => name);
     expect(differing).toEqual([]);
-    for (const [name, value] of Object.entries(BUILD_SWITCHES))
-      expect('hidden' in value && value.hidden.length > 0, name).toBe(differing.includes(name));
+    for (const [name, value] of switches)
+      expect(Boolean(value.hidden), name).toBe(differing.includes(name));
   });
 
   it('reach the code as literals, and only the beta mode gets the beta’s', () => {

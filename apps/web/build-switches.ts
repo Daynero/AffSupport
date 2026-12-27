@@ -8,7 +8,7 @@
  * something from people that the beta shows, and says why in `hidden`; `tests/build-switches.test.ts`
  * holds the whole list of such differences.
  */
-interface BuildSwitch {
+export interface BuildSwitch {
   readonly release: boolean | 'on' | 'off';
   readonly beta: boolean | 'on' | 'off';
   /** Why people do not have it yet, and what has to happen first. */

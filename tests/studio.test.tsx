@@ -57,7 +57,8 @@ const agentStatus = vi.hoisted(() => ({
 
 vi.mock('../apps/web/src/AgentContext', async original => ({
   ...(await original<typeof import('../apps/web/src/AgentContext')>()),
-  useAgentStatus: () => agentStatus
+  useAgentStatus: () => agentStatus,
+  useAgent: () => agentStatus
 }));
 
 const UNLOCK = 'wishly.feature-unlock.studio';
@@ -79,6 +80,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   window.history.replaceState(null, '', '/');
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -168,6 +170,8 @@ describe('the studio address', () => {
 
 describe('the studio tab', () => {
   it('is shown while locked, and asks first: not now stays where it was', async () => {
+    // With the landing editor in the build the tab opens for everyone, and only a montage asks.
+    vi.stubEnv('VITE_LANDING_EDITOR', 'off');
     const user = userEvent.setup();
     enter(`/team/${SPACE}`);
     const nav = await sections();
@@ -187,6 +191,7 @@ describe('the studio tab', () => {
   }, 15_000);
 
   it('opens once the question is answered from the tab', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'off');
     const user = userEvent.setup();
     enter(`/team/${SPACE}`);
     await user.click(within(await sections()).getByRole('link', { name: 'Studio' }));
@@ -210,6 +215,7 @@ describe('the studio tab', () => {
   }, 15_000);
 
   it('stays shut on its address while locked, and opens once acknowledged', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'off');
     // The question itself is asked over the app (ProtectedSoty, page-transitions.test.tsx).
     enter(`/team/${SPACE}/studio`);
     await sections();

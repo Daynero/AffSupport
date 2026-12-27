@@ -121,6 +121,8 @@ describe('the open pages', () => {
   it('names no price: those are the pricing page’s', async () => {
     const { default: Home } = await import('../apps/web/src/PublicHomePage');
     const { container } = render(<Home />);
+    // The landing drawn in the editor's show sells a watch: that price is the picture's.
+    for (const drawn of container.querySelectorAll('.hs-landing')) drawn.remove();
     expect(container.textContent).not.toMatch(/\$\s?\d/u);
   });
 

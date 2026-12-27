@@ -1658,7 +1658,7 @@ it('keeps an existing draft unchanged when workspace defaults are refreshed', as
   expect(seams.save).not.toHaveBeenCalled();
 });
 
-it('lets a second press out of the panel while an autosave goes on failing', async () => {
+it('names what an autosave that goes on failing holds, and lets the person leave without it', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;
   seams.selection.mockResolvedValue(launchSources);
@@ -1683,10 +1683,13 @@ it('lets a second press out of the panel while an autosave goes on failing', asy
     fireEvent.click(age);
     await waitFor(() => expect(seams.save).toHaveBeenCalled(), { timeout: 5000 });
     await screen.findAllByRole('alert');
-    // The first press waits for the save that tries again by itself.
-    await act(async () => clickLaunchClose());
-    expect(window.location.search).toContain('launch=');
-    await act(async () => clickLaunchClose());
+    // A press waits for the save that tries again by itself, however many times it is made.
+    for (let press = 0; press < 2; press += 1) {
+      await act(async () => clickLaunchClose());
+      expect(await screen.findByText('Changes to this launch are not saved')).toBeTruthy();
+      expect(window.location.search).toContain('launch=');
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
     await waitFor(() => expect(window.location.search).not.toContain('launch='));
   } finally {
     window.history.replaceState({}, '', here);
