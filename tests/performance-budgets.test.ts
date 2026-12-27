@@ -677,6 +677,16 @@ const FEATURE_SPACE_DELETE = 1_800;
 // Launch part counts in the total too, so the shared one is less by it.
 const FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE = 27 + 150;
 const FEATURE_TEAM_POOL_SHARED_ALLOWANCE = 22_708 + 384 - FEATURE_TEAM_POOL_LAUNCH_ALLOWANCE;
+// release-flags, 2026-12-27: the owner's word to give people what the release carried hidden: the
+// side panel, the landing editor, the atlas and the rest of apps/web/build-switches.ts. Written in
+// their own branches while the release's build dropped them; most of the weight is the landing
+// editor's page, 41 211 B, fetched when it is opened. No new dependency.
+// MEASURED in CI (run 52135819490), two builds side by side, gzip: cae05996c against the line
+// e99a42638, total 2 174 621 -> 2 235 398 = +60 777 B, shared/existing 2 046 230 -> 2 106 886 =
+// +60 656 B, the exclusive Launch graph +121 B, the first screen 739 905 -> 742 618 = +2 713 B: the
+// rest is fetched when the thing is opened. Over the ratchets: the total by 59 365 B, the shared code
+// by 59 161 B. Here is what is over and the neighbours' 384 B for a build's own spread.
+const FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE = 59_365 + 384;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -919,6 +929,7 @@ describeRequiring(
         FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_SPACE_DELETE +
         FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
+        FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1107,6 +1118,7 @@ describeRequiring(
             FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_SPACE_DELETE +
             FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
+            FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1201,6 +1213,7 @@ describeRequiring(
             FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
             FEATURE_SPACE_DELETE +
             FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
+            FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1261,6 +1274,7 @@ describeRequiring(
         FEATURE_CATALOGS_TAIL_SHARED_ALLOWANCE +
         FEATURE_SPACE_DELETE +
         FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
+        FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
