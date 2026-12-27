@@ -14,15 +14,15 @@
   "artifacts": {
     "macos-arm64": {
       "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-macOS-arm64.dmg",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      "sha256": "d343ae9b7e5e989f6090cb95f56eb0e428a4223a20a45968962e6999955cba55"
     },
     "macos-x64": {
       "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-macOS-x64.dmg",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      "sha256": "27b3ef0d953f9576109dcaa5f878ec9f08f958f7a129257a89772e182089e22b"
     },
     "windows-x64": {
       "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-Windows-x64.exe",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      "sha256": "4f9cb5b4b82566f054e8f4a565632e96863ebc1396fd1b2b4c705c091b9b0e66"
     }
   },
   "toolRequirements": {
@@ -48,5 +48,41 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "bvzucO9iH-Pb3Srd0Fa5yKGM247EXzK5BDPM_bDrvRc0YDdf15LWTIRFpJnewuOCZITgdiIGItHAf76U1yRUsA"
+  "signature": "8ryCTbAUHJbs1CBZZ1bTK6JzbwO7vP8leOU1i8e5vQUjhYDuOAMop5cQTL9JP4ZYcuBmZsuM0F4xi6vRHiwrUw",
+  "nativeUpdates": {
+    "macos-arm64": {
+      "schemaVersion": 1,
+      "channel": "stable",
+      "target": "macos-arm64",
+      "version": "1.8.6",
+      "buildNumber": "115",
+      "buildId": "1.8.6+115",
+      "sourceRevision": "eead1f1061f0634fcfd66bc7b8e9c70773b7611f",
+      "minimumSystemVersion": "13.5",
+      "publisherTeamId": "A3V2L73L2N",
+      "archive": {
+        "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-macOS-arm64.zip",
+        "length": 186973619,
+        "sha256": "5b4ac014d0a47c032385a61c00aff42fabd122bfd0790b7c61910295bc1cc936",
+        "edSignature": "oR2c0To56X6Rc4F+MgErIfiJs65xoDU7DzWfX3fo0qwjkJI2QzzcAn/ei2tA4jq4Zl96zHzr0PdN8VKpUecfAg=="
+      }
+    },
+    "macos-x64": {
+      "schemaVersion": 1,
+      "channel": "stable",
+      "target": "macos-x64",
+      "version": "1.8.6",
+      "buildNumber": "115",
+      "buildId": "1.8.6+115",
+      "sourceRevision": "eead1f1061f0634fcfd66bc7b8e9c70773b7611f",
+      "minimumSystemVersion": "13.0",
+      "publisherTeamId": "A3V2L73L2N",
+      "archive": {
+        "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-macOS-x64.zip",
+        "length": 206915048,
+        "sha256": "7a25d880d9873180295fd9eb4cdad3ec2ae94c4469e3b22b8ec84d157b6ec58f",
+        "edSignature": "I5iVXUQNdtxL1O7K2jD6e8bPF4sBz7T3U7GD1EgLWDOaM1j11GWvcE5xwAirTdUi0v9PKA2E1bdZ9o7NPM/NCg=="
+      }
+    }
+  }
 }
