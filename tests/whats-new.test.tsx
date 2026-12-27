@@ -232,6 +232,17 @@ describe('what the browser remembers', () => {
 });
 
 describe('the screen by itself', () => {
+  it('is off until a build says so', async () => {
+    localStorage.removeItem('soty.flag.whatsNew');
+    expect(behaviourFlag('whatsNew')).toBe(false);
+    boot();
+    await quiet();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(SEEN)).toBeNull();
+    vi.stubEnv('VITE_WHATS_NEW', 'on');
+    expect(behaviourFlag('whatsNew')).toBe(true);
+  }, 20_000);
+
   // The first seconds of the page last as long as a test needs, on any machine.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T10:00:00Z') });
@@ -244,17 +255,6 @@ describe('the screen by itself', () => {
     within(opened)
       .getAllByRole('heading', { level: 3 })
       .map(h3 => h3.textContent);
-
-  it('is off until a build says so', async () => {
-    localStorage.removeItem('soty.flag.whatsNew');
-    expect(behaviourFlag('whatsNew')).toBe(false);
-    boot();
-    await quiet();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(localStorage.getItem(SEEN)).toBeNull();
-    vi.stubEnv('VITE_WHATS_NEW', 'on');
-    expect(behaviourFlag('whatsNew')).toBe(true);
-  }, 20_000);
 
   it('does not open over a person who has already pressed, and keeps the news unseen', async () => {
     render(

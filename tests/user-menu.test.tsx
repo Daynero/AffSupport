@@ -71,6 +71,7 @@ beforeEach(() => primeCellsVisible(true));
 
 describe('user menu', () => {
   it('opens the news of the release, only in a build that has them', () => {
+    vi.stubEnv('VITE_WHATS_NEW', 'off');
     render(<UserMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
     expect(screen.queryByRole('menuitem', { name: 'What’s new' })).toBeNull();

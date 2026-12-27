@@ -46,6 +46,7 @@ afterEach(() => {
 describe('the news in the shell', () => {
   // First: afterwards their code is already on the page.
   it('are not even fetched by a build that has not turned them on', async () => {
+    vi.stubEnv('VITE_WHATS_NEW', 'off');
     render(<ProtectedSoty path="/" />);
     await vi.dynamicImportSettled();
     expect(document.querySelector('.app-shell')).toBeTruthy();
