@@ -243,7 +243,11 @@ describe('one search (070, US3)', () => {
     expect(within(pane).getByText('banner-2.mp4')).toBeTruthy();
     expect(pane.textContent).toContain('GEO: TR');
     // One panel with one way out of it, and that way lets go of the result.
-    fireEvent.click(within(pane).getByRole('button', { name: 'Close' }));
+    expect(screen.getAllByRole('complementary', { name: 'Selected item' })).toHaveLength(1);
+    const ways = within(pane).getAllByRole('button', { name: /^(Close|Clear selection)/ });
+    expect(ways).toHaveLength(1);
+    fireEvent.click(ways[0]!);
+    await waitFor(() => expect(list.dataset.selected ?? '').toBe(''));
     await waitFor(() =>
       expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull()
     );
