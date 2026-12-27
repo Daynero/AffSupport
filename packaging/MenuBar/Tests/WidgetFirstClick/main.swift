@@ -1,9 +1,10 @@
 import AppKit
 import WebKit
 
-// Compiled with ../../WidgetPanel.swift by tests/widget-first-click.test.ts: a panel shown
-// without the keyboard, as after a Finder action, and one click on the button in it. The
-// panel is off the screen and the click is handed to it, so the pointer never moves.
+// Compiled with ../../WidgetPanel.swift and ../../Words.swift by
+// tests/widget-first-click.test.ts: a panel shown without the keyboard, as after a Finder
+// action, and one click on the button in it. The panel is off the screen and the click is
+// handed to it, so the pointer never moves.
 
 final class Page: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
   let panel = SotyWidgetPanel(

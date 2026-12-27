@@ -18,6 +18,8 @@ describeRequiring(requirePlatform('darwin'), 'the widget panel shown by a Finder
     execFileSync('nice', [
       ...['-n', '15', 'swiftc', '-j', '1'],
       'packaging/MenuBar/WidgetPanel.swift',
+      // The panel is told its language, and the language is a type of this file.
+      'packaging/MenuBar/Words.swift',
       'packaging/MenuBar/Tests/WidgetFirstClick/main.swift',
       ...['-o', binary]
     ]);
