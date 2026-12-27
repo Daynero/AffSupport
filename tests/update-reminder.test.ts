@@ -9,6 +9,7 @@ import {
   reminderDue,
   updateLevel
 } from '../apps/web/src/updates/update-reminder';
+import { newsVersion } from '../apps/web/src/updates/whats-new/news-version';
 
 const NOW = new Date(2026, 11, 23, 12).getTime();
 const ids = (list: readonly { id: string }[]) => list.map(item => item.id);
@@ -47,7 +48,7 @@ describe('what an update brings (098)', () => {
     const app = { platform: 'macos', capabilities: [], toolContracts: V172 };
     expect(ids(abilitiesGained(app, '1.8.0'))).not.toContain('restitch-parallel');
     expect(ids(abilitiesGained(app, '1.8.5'))).not.toContain('reinsert');
-    expect(ids(abilitiesGained(app, '1.8.7'))).toEqual(
+    expect(ids(abilitiesGained(app, newsVersion()))).toEqual(
       expect.arrayContaining(['reinsert', 'inserts-export', 'end-video'])
     );
   });
