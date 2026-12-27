@@ -5,6 +5,7 @@
  */
 
 import { useAgentStatus } from '../AgentContext';
+import { InstallerDownload } from '../components/InstallerDownload';
 import { ReconnectAction } from '../components/ReconnectAction';
 import { Button } from '../components/ui/index';
 import { useI18n } from '../i18n';
@@ -12,13 +13,17 @@ import { openNativeAppUpdate } from '../updates/openNativeAppUpdate';
 
 export function AgentNote() {
   const { t } = useI18n();
-  const { connection } = useAgentStatus();
+  const { connection, capabilities } = useAgentStatus();
   // Connected and still not enough: the app is older than the tool.
-  const old = connection === 'connected';
+  const old = connection === 'connected' || connection === 'agent_update_required';
+  // Only an app that updates itself has a window to open; the others are given the installer.
+  const native = capabilities.includes('native-app-updates-v1');
   return (
     <div className="montage-foot-note">
       <span className="montage-muted">{t(old ? 'insertsAgentUpdate' : 'insertsAgentNeeded')}</span>
-      {old ? (
+      {old && !native ? (
+        <InstallerDownload intent="update">{t('agentLockUpdate')}</InstallerDownload>
+      ) : old ? (
         <Button size="sm" color="primary" onClick={openNativeAppUpdate}>
           {t('agentLockUpdate')}
         </Button>

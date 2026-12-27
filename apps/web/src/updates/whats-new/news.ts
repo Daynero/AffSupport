@@ -30,6 +30,8 @@ export interface NewsWorld {
   locked(feature: FeatureId): boolean;
   /** False only when the app has answered and cannot do it. */
   can(capability: string): boolean;
+  /** The person has a bought space: nobody else is told about the paid AI (owner, 2026-12-23). */
+  paid: boolean;
   /** The person's spaces, the one they work in first. */
   spaces: readonly NewsSpace[];
 }
@@ -69,7 +71,7 @@ export const NEWS: readonly NewsItem[] = [
     scene: () => import('./scenes/studio'),
     go: inSpace({ section: 'studio' }),
     space: inStudio,
-    when: ({ locked }) => !locked('studio')
+    when: ({ locked, paid }) => paid && !locked('studio')
   },
   {
     id: 'replace-inserts',
@@ -78,7 +80,7 @@ export const NEWS: readonly NewsItem[] = [
     scene: () => import('./scenes/inserts'),
     go: inSpace({ section: 'studio', query: { studioTool: 'reinsert' } }),
     space: inStudio,
-    when: ({ locked }) => !locked('studio')
+    when: ({ locked, paid }) => paid && !locked('studio')
   },
   {
     id: 'catalog-link',

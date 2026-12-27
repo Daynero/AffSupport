@@ -72,6 +72,7 @@ beforeEach(() => {
   agentStatus.connection = 'disconnected';
   agentStatus.connectedOnce = false;
   agentStatus.toolContracts = {};
+  agentStatus.capabilities = [];
 });
 
 afterEach(() => {
@@ -403,6 +404,7 @@ describe('auto inserts inside the studio', () => {
     const user = userEvent.setup();
     agentStatus.connection = 'connected';
     agentStatus.connectedOnce = true;
+    agentStatus.capabilities = ['native-app-updates-v1'];
     // A montage that is made and listened to: nothing is left to read, so only the export needs the app.
     const recipe = { ...INITIAL_SETUP, voice: { id: 'voice', name: 'voice.mp4' } };
     await projectStore(scope).save({
@@ -442,7 +444,7 @@ describe('auto inserts inside the studio', () => {
 
   it('say so in a space where they cannot run', async () => {
     enter(OPEN, makeTeam({ storageBackend: 'drive' }));
-    expect(await screen.findByText('Auto inserts are not available here')).toBeTruthy();
+    expect(await screen.findByText('The Studio is not available here')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Choose a video/ })).toBeNull();
   }, 15_000);
 

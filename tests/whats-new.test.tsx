@@ -71,7 +71,7 @@ vi.mock('../apps/web/src/lib/navigation', async original => ({
 }));
 
 const SEEN = 'soty.whats-new.seen.v1';
-const all: NewsWorld = { locked: () => false, can: () => true, spaces: [FULL] };
+const all: NewsWorld = { locked: () => false, can: () => true, paid: true, spaces: [FULL] };
 const idsFor = (over: Partial<NewsWorld>) => newsFor({ ...all, ...over }).map(item => item.id);
 const app = (over: object = {}) =>
   fakeAgentValue({
@@ -136,6 +136,13 @@ describe('the list of news', () => {
     expect(idsFor({ locked: () => true })).not.toContain('replace-inserts');
     expect(idsFor({ can: () => false })).not.toContain('final-video');
     expect(alsoFor({ ...all, can: () => false })).toHaveLength(ALSO.length - 1);
+  });
+
+  it('tells a person without a bought space nothing about the paid AI', () => {
+    const free = idsFor({ paid: false });
+    expect(free).not.toContain('studio-inserts');
+    expect(free).not.toContain('replace-inserts');
+    expect(free).toHaveLength(NEWS.length - 2);
   });
 
   it('hides what none of the person’s spaces has, and leads to the one that does', () => {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { useAgentStatus } from '../../AgentContext';
+import { useCellsKnown } from '../../credits/access';
 import { analytics } from '../../analytics/service';
 import { useAuth } from '../../auth/AuthContext';
 import { isLocked } from '../../lib/feature-flags';
@@ -44,6 +45,7 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const { user, status } = useAuth();
   const { teams, activeTeamId, loading, error } = useTeam();
   const update = useUpdateCenter();
+  const paid = useCellsKnown();
   const [showing, setShowing] = useState<Showing | null>(null);
   const busy = useRef(false);
   /** A press made while the code was on its way: it is answered by the showing under way. */
@@ -58,6 +60,7 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const world: NewsWorld = {
     locked: isLocked,
     can: name => !connected || capabilities.includes(name),
+    paid,
     spaces: [...teams.filter(team => team.id === here), ...teams.filter(team => team.id !== here)]
   };
   const latest = useRef(world);

@@ -222,8 +222,8 @@ function ProtectedApplication({ path, route }: { path: string; route: string }) 
   // The full route (not just the pathname) is parsed because the query half —
   // search, filters, open task, folder position — is part of the address.
   const teamRoute = parseTeamRoute(route);
-  // A space's studio is still being finished: its tab is not shown until this browser
-  // has said it knows (WorkspaceShell), and its address asks first, as a locked tool's does.
+  // While a space's studio is closed, its tab and its address ask first until this browser has
+  // said it knows (WorkspaceShell), as a locked tool's does.
   // The landing editor lives in the Studio and is not behind its question: nor is the home
   // that leads to it.
   const openToAll =

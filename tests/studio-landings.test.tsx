@@ -178,7 +178,7 @@ describe.each([
 
   it('answers a montage’s own address as before', async () => {
     render(section(Editor, 'inserts', 'm1'));
-    expect(await screen.findByText('Auto inserts are not available here')).toBeTruthy();
+    expect(await screen.findByText('The Studio is not available here')).toBeTruthy();
     expect(screen.queryByText('montage tool')).toBeNull();
     expect(reads).toBe(0);
   });
@@ -206,7 +206,7 @@ describe('the Studio in a build without the landing editor', () => {
     access.backend = backend;
     access.process = mayProcess;
     render(section(null));
-    expect(await screen.findByText('Auto inserts are not available here')).toBeTruthy();
+    expect(await screen.findByText('The Studio is not available here')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New project' })).toBeNull();
     expect(reads).toBe(0);
   });
