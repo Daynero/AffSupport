@@ -9,16 +9,14 @@ import { useOptionalAuth } from '../auth/AuthContext';
 import { Button, Popover, Progress, StatusPill } from '../components/ui/index.js';
 import { CreditIcon } from '../components/icons.js';
 import { creditsCountKey, useI18n } from '../i18n';
-import { useBrowserRoute } from '../lib/navigation';
-import { parseTeamRoute } from '../team/routes';
+import { useAssistantHere } from './assistant-presence';
 import { kyivTime, useCredits } from './store';
 import { useCellsVisible } from './useCellsVisible';
-import { ASSISTANT_UI_ENABLED } from '../lib/assistant-flag';
 
 export interface CreditsButtonProps {
   /** `compact` is the assistant window's chip: the number only. */
   compact?: boolean;
-  /** Where the card offers to open the assistant; false inside the assistant itself. */
+  /** The card offers to open the assistant where there is one; false inside the assistant itself. */
   offerAssistant?: boolean;
 }
 
@@ -27,14 +25,12 @@ export function CreditsButton({ compact = false, offerAssistant = true }: Credit
   const signedIn = Boolean(useOptionalAuth()?.user);
   const credits = useCredits(signedIn);
   const visible = useCellsVisible();
-  const route = useBrowserRoute();
+  const assistantHere = useAssistantHere();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   // The balance is still read without the chip: paid buttons disable themselves by it.
   if (!signedIn || !visible) return null;
   const status = credits.status;
-  const here = parseTeamRoute(route);
-  const inSpace = here?.kind === 'space';
   const available = status?.available ?? null;
   const label =
     available === null
@@ -92,22 +88,18 @@ export function CreditsButton({ compact = false, offerAssistant = true }: Credit
           ) : (
             <p className="credits-panel-line">{t('creditsUnavailable')}</p>
           )}
-          {ASSISTANT_UI_ENABLED &&
-            offerAssistant &&
-            (inSpace ? (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  setOpen(false);
-                  window.dispatchEvent(new Event('soty:open-assistant'));
-                }}
-              >
-                {t('creditsOpenAssistant')}
-              </Button>
-            ) : (
-              <p className="credits-panel-line">{t('creditsPickSpace')}</p>
-            ))}
+          {offerAssistant && assistantHere && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(new Event('soty:open-assistant'));
+              }}
+            >
+              {t('creditsOpenAssistant')}
+            </Button>
+          )}
         </div>
       </Popover>
     </>

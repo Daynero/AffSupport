@@ -5945,7 +5945,6 @@ export const en = {
   creditsFeatureLandingTranslate: 'Landing translation',
   creditsFeatureClipLooks: 'Clip themes',
   creditsOpenAssistant: 'Open the assistant',
-  creditsPickSpace: 'Open a space to use the assistant.',
   creditsMonthClosed: 'The monthly budget is used up.',
   creditsUnavailable: 'The balance is unavailable right now.',
   assistantTitle: 'Assistant',
