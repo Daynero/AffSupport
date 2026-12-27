@@ -2,11 +2,11 @@
 import React from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PRODUCT_VERSION } from '@video-compressor/shared';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { quietImport } from '../apps/web/src/lib/quiet-import';
+import { newsVersion } from '../apps/web/src/updates/whats-new/news-version';
 import { openWhatsNew } from '../apps/web/src/updates/whats-new/open';
 import WhatsNewRoot, { NEWS_LOOK_MS } from '../apps/web/src/updates/whats-new/WhatsNewRoot';
 import { WhatsNewBoot } from '../apps/web/src/updates/whats-new/WhatsNewBoot';
@@ -103,7 +103,7 @@ describe('the screen whose code does not arrive', () => {
     const value = fakeAgentValue({
       connection: 'connected',
       settledConnection: 'connected',
-      agentVersion: PRODUCT_VERSION,
+      agentVersion: newsVersion(),
       capabilities: ['compressor-end-video-v1']
     } as never);
     const onFailed = vi.fn();
@@ -162,7 +162,7 @@ describe('the screen whose code does not arrive', () => {
     const value = fakeAgentValue({
       connection: 'connected',
       settledConnection: 'connected',
-      agentVersion: PRODUCT_VERSION
+      agentVersion: newsVersion()
     } as never);
     const page = (asked: React.ComponentProps<typeof WhatsNewRoot>['asked']) => (
       <AgentContextOverride value={value}>

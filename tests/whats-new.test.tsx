@@ -5,7 +5,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PRODUCT_VERSION, type TeamPermissions } from '@video-compressor/shared';
+import type { TeamPermissions } from '@video-compressor/shared';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
 import { loadLanguage } from '../apps/web/src/i18n';
@@ -20,6 +20,7 @@ import {
   type NewsWorld
 } from '../apps/web/src/updates/whats-new/news';
 import { AutoReload } from '../apps/web/src/updates/AutoReload';
+import { newsVersion } from '../apps/web/src/updates/whats-new/news-version';
 import { openWhatsNew } from '../apps/web/src/updates/whats-new/open';
 import {
   appHasNews,
@@ -85,7 +86,7 @@ const app = (over: object = {}) =>
   fakeAgentValue({
     connection: 'connected',
     settledConnection: 'connected',
-    agentVersion: PRODUCT_VERSION,
+    agentVersion: newsVersion(),
     capabilities: ['compressor-end-video-v1'],
     ...over
   } as never);
@@ -294,7 +295,7 @@ describe('the screen by itself', () => {
 
     h.holds = false;
     const opened = await dialog();
-    expect(within(opened).getByText(`Soty ${PRODUCT_VERSION}`)).toBeTruthy();
+    expect(within(opened).getByText(`Soty ${newsVersion()}`)).toBeTruthy();
     expect(h.track).toHaveBeenCalledWith('whats_new_shown', { source_kind: 'update' });
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

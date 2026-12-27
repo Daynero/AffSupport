@@ -37,14 +37,14 @@ export const APP_ABILITIES: readonly AppAbility[] = [
   },
   {
     id: 'reinsert',
-    since: null,
+    since: '1.8.7',
     needs: { contract: 'reinsert', min: 1 },
     uk: 'заміна вставок у готовому відео',
     en: 'replacing inserts in a finished video'
   },
   {
     id: 'inserts-export',
-    since: null,
+    since: '1.8.7',
     needs: { contract: 'inserts', min: 1 },
     uk: 'збереження відео зі Студії',
     en: 'exporting a video from the Studio'

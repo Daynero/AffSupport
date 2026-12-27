@@ -47,6 +47,9 @@ describe('what an update brings (098)', () => {
     const app = { platform: 'macos', capabilities: [], toolContracts: V172 };
     expect(ids(abilitiesGained(app, '1.8.0'))).not.toContain('restitch-parallel');
     expect(ids(abilitiesGained(app, '1.8.5'))).not.toContain('reinsert');
+    expect(ids(abilitiesGained(app, '1.8.7'))).toEqual(
+      expect.arrayContaining(['reinsert', 'inserts-export', 'end-video'])
+    );
   });
 
   it('does not promise a folder in Finder: the server gives it to some spaces only', () => {
