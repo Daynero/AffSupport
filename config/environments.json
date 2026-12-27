@@ -166,7 +166,7 @@
       "required": [],
       "secret": false,
       "format": "enum:on|off",
-      "note": "on lets a file of an R2 space have a public address (/s/…). On in the beta, off in the release until the files host's Worker that answers it is deployed: the action then copies the address inside Soty. Set for every build by apps/web/build-switches.ts, never in an environment file."
+      "note": "on lets a file of an R2 space have a public address (/s/…); off means the action copies the address inside Soty. Set for every build by apps/web/build-switches.ts, never in an environment file."
     },
     {
       "name": "VITE_SIDE_PANEL",

@@ -34,7 +34,7 @@ describe('the switches of a build', () => {
     const differing = Object.entries(BUILD_SWITCHES)
       .filter(([, value]) => value.release !== value.beta)
       .map(([name]) => name);
-    expect(differing).toEqual(['VITE_PUBLIC_FILE_LINKS']);
+    expect(differing).toEqual([]);
     for (const [name, value] of Object.entries(BUILD_SWITCHES))
       expect('hidden' in value && value.hidden.length > 0, name).toBe(differing.includes(name));
   });
@@ -45,8 +45,10 @@ describe('the switches of a build', () => {
     expect(release['import.meta.env.VITE_LANDING_EDITOR']).toBe('"on"');
     expect(release['import.meta.env.VITE_WHATS_NEW']).toBe('"on"');
     expect(release['import.meta.env.VITE_UPDATE_BUTTON']).toBe('"on"');
-    expect(release['import.meta.env.VITE_PUBLIC_FILE_LINKS']).toBe('"off"');
-    expect(buildSwitchDefines('beta')['import.meta.env.VITE_PUBLIC_FILE_LINKS']).toBe('"on"');
+    expect(release['import.meta.env.VITE_PUBLIC_FILE_LINKS']).toBe('"on"');
+    const beta = buildSwitchDefines('beta');
+    for (const [name, value] of Object.entries(BUILD_SWITCHES))
+      expect(beta[`import.meta.env.${name}`], name).toBe(JSON.stringify(value.beta));
     expect(buildSwitchDefines('development')).toEqual(release);
     expect(releaseSwitchEnvironment().VITE_SIDE_PANEL).toBe('true');
   });

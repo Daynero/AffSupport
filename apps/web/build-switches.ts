@@ -25,12 +25,7 @@ export const BUILD_SWITCHES = {
   /** The header's update button (098), its window and its reminders. */
   VITE_UPDATE_BUTTON: { release: 'on', beta: 'on' },
   /** «Copy link» on a file of an R2 space gives a public address, `/s/…` of the files host. */
-  VITE_PUBLIC_FILE_LINKS: {
-    release: 'off',
-    beta: 'on',
-    hidden:
-      'files.soty.pp.ua answers /s/… with 404 until its Worker (apps/catalog-image-delivery) is deployed; the action copies the address inside Soty'
-  }
+  VITE_PUBLIC_FILE_LINKS: { release: 'on', beta: 'on' }
 } as const satisfies Record<string, BuildSwitch>;
 
 export type BuildSwitchName = keyof typeof BUILD_SWITCHES;
