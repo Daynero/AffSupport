@@ -61,6 +61,11 @@ export function useInsideSidePanel(): boolean {
   return useContext(InsideSidePanel);
 }
 
+/** What a section draws into the panel through a portal is in the panel too. */
+export function SidePanelContent({ children }: { children: ReactNode }) {
+  return <InsideSidePanel.Provider value>{children}</InsideSidePanel.Provider>;
+}
+
 const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 

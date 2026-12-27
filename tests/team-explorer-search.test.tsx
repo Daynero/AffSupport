@@ -242,6 +242,11 @@ describe('one search (070, US3)', () => {
     );
     expect(within(pane).getByText('banner-2.mp4')).toBeTruthy();
     expect(pane.textContent).toContain('GEO: TR');
+    // One panel with one way out of it, and that way lets go of the result.
+    fireEvent.click(within(pane).getByRole('button', { name: 'Close' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull()
+    );
   });
 
   it('checks results into the same selection bar, in the strip above the list', async () => {

@@ -166,32 +166,34 @@ describe('a click chooses (FR-020)', () => {
 });
 
 describe('the details pane (FR-021)', () => {
-  it('opens by its button and by I, and remembers', async () => {
+  it('comes a moment after the choice, and goes and returns by its button and by I', async () => {
     const user = userEvent.setup();
     renderExplorer([row(1)]);
     await screen.findByText('file-1.png');
     const button = screen.getByRole('button', { name: 'Details' });
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(pane()).toBeNull();
-    // Choosing a file does not open it.
+    // Not on the press itself: a double click opens the file, and nothing may move under it.
     fireEvent.click(document.querySelector('.team-explorer-row')!);
     expect(pane()).toBeNull();
-    await user.click(button);
     await waitFor(() => expect(pane()?.textContent).toContain('file-1.png'));
     expect(button.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.keyDown(document.body, { key: 'i' });
+    await user.click(button);
     await waitFor(() => expect(pane()).toBeNull());
     fireEvent.keyDown(document.body, { key: 'i' });
     await waitFor(() => expect(pane()).not.toBeNull());
     cleanup();
-    // Another visit finds it as it was left.
+    // Another visit starts with the list alone: nothing is chosen in it yet.
     renderExplorer([row(1)]);
     await screen.findByText('file-1.png');
-    expect(await screen.findByRole('complementary', { name: 'Selected item' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Details' }).getAttribute('aria-pressed')).toBe(
+      'false'
+    );
+    expect(pane()).toBeNull();
   });
 
   it('sums up several files, and describes the folder when nothing is chosen', async () => {
-    localStorage.setItem('soty.team.explorer.details', 'open');
+    const user = userEvent.setup();
     renderExplorer([
       row(1, { sizeBytes: 1000 }),
       row(2, { sizeBytes: 1000 }),
@@ -199,6 +201,7 @@ describe('the details pane (FR-021)', () => {
     ]);
     await screen.findByText('file-2.png');
     // Nothing chosen: the open folder, with how many things it holds.
+    await user.click(screen.getByRole('button', { name: 'Details' }));
     const folder = await screen.findByRole('complementary', { name: 'Selected item' });
     expect(folder.textContent).toContain('Items');
     expect(folder.textContent).toContain('3');
