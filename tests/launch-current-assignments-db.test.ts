@@ -348,8 +348,29 @@ describe('explicit operational launch assignment', () => {
     await f.db.db.exec(
       readFileSync('supabase/migrations/20261207094000_launch_optional_assignment.sql', 'utf8')
     );
+    // 20270311110000: the result edits the person kept are written with the new revision.
+    await f.db.db.exec(
+      readFileSync('supabase/migrations/20270311110000_launch_carries_manual_edits.sql', 'utf8')
+    );
+    const carrying = async (carryOverrides: unknown) => [
+      ...args(await version()).slice(0, -1),
+      JSON.stringify({ ...preview.value, carryOverrides })
+    ];
+    for (const [refused, code] of [
+      [{ campaigns: { [config.campaignCount + 1]: { name: 'Nobody' } } }, 'INVALID_INPUT'],
+      [{ campaigns: { 1: { name: 'Mine', budget: '1' } } }, 'INVALID_INPUT'],
+      [{ campaigns: { 1: {} } }, 'INVALID_INPUT'],
+      [{ catalogUrl: 'https://sheet.test/' }, 'INVALID_INPUT'],
+      [{ advertisingUrl: 'javascript:1' }, 'LAUNCH_URL_INVALID'],
+      [{ advertisingUrl: 'https://user:pass@mine.test/' }, 'LAUNCH_URL_INVALID'],
+      [{ advertisingUrl: 'https://mine.test/\\a' }, 'LAUNCH_URL_INVALID']
+    ] as const)
+      await expect(
+        call('service_accept_launch_generation', await carrying(refused))
+      ).rejects.toThrow(code);
+    const kept = { advertisingUrl: 'https://mine.test/?a=1', campaigns: { 1: { name: 'Mine' } } };
     // The saved RK remains the source even if the operational reservation points elsewhere.
-    const acceptedArgs = args(await version());
+    const acceptedArgs = await carrying(kept);
     const accepted = await call('service_accept_launch_generation', acceptedArgs);
     await call('set_launch_assignment', [f.team, draft.id, null, '1', randomUUID()]);
     const replay = await call('service_accept_launch_generation', acceptedArgs);
@@ -362,6 +383,12 @@ describe('explicit operational launch assignment', () => {
     expect(
       await call('service_publish_launch_generation', [f.team, accepted.id, OWNER, accepted.fence])
     ).toMatchObject({ state: 'succeeded', revisionId: accepted.revisionId });
+    expect(
+      await f.db.root(
+        'select result_kind,result_overrides from public.team_launch_revisions where id=$1',
+        [accepted.revisionId]
+      )
+    ).toEqual([{ result_kind: 'generated', result_overrides: kept }]);
     expect((await call('get_launch_assignment', [f.team, draft.id])).state).toBe('released');
   });
   it('moves current assignment with stable RK identity while retaining source provenance', async () => {

@@ -48,7 +48,7 @@ export interface SpaceHealthInput {
   /** `null` outside the agent's provider (a test, a page with no local app). */
   agent: { connection: ConnectionState; availability: Availability; mode: AgentMode } | null;
   realtime: { state: TeamRealtimeState; graceElapsed: boolean };
-  work: { batchRunning: boolean; sessionOnly: boolean; backgroundBlocked?: boolean };
+  work: { batchRunning: boolean; sessionOnly: boolean; updateNeeded?: boolean };
   updater: CatalogUpdaterState | null;
 }
 
@@ -111,33 +111,16 @@ export function updaterTone(state: CatalogUpdaterState | null): HealthTone {
 }
 
 export function workTone(work: SpaceHealthInput['work']): HealthTone {
-  if (work.sessionOnly || work.backgroundBlocked) return 'attention';
+  if (work.sessionOnly || work.updateNeeded) return 'attention';
   return work.batchRunning ? 'busy' : 'ok';
 }
 
 /**
- * Whether the space's background work is stuck on a person: Soty too old (`update`), or setup
- * refused / blocked (`setup`). The banner and the health panel read the same answer.
+ * Whether the space waits for the person to update Soty: the one thing about its own work they
+ * can do. The banner and the health panel read the same answer.
  */
-export function backgroundIssue(
-  status: BackgroundRecoveryStatus | null,
-  errorCode: string | null
-): 'update' | 'setup' | null {
-  if (errorCode === 'AGENT_UPDATE_REQUIRED') return 'update';
-  if (errorCode || status?.automaticSetup === 'blocked') return 'setup';
-  return null;
-}
-
-/**
- * Setting up again helps when the setup was lost or the page is in a wrong state; a revoked
- * permission is the person's to restore, so it gets no repair button.
- */
-export function canRepairBackground(
-  status: BackgroundRecoveryStatus | null,
-  errorCode: string | null
-): boolean {
-  if (errorCode) return errorCode !== 'PERMISSION_DENIED' && errorCode !== 'AGENT_UPDATE_REQUIRED';
-  return status?.automaticSetup === 'blocked' && status.reason === 'needs_agent_setup';
+export function sotyNeedsUpdate(errorCode: string | null): boolean {
+  return errorCode === 'AGENT_UPDATE_REQUIRED';
 }
 
 export function summarizeSpaceHealth(input: SpaceHealthInput): SpaceHealth {
@@ -218,9 +201,7 @@ export function useSpaceHealth({
     work: {
       batchRunning: batch?.phase === 'running',
       sessionOnly: Boolean(operations?.sessionOnly),
-      backgroundBlocked: Boolean(
-        backgroundIssue(background?.status ?? null, background?.errorCode ?? null)
-      )
+      updateNeeded: sotyNeedsUpdate(background?.errorCode ?? null)
     },
     updater
   });

@@ -150,6 +150,14 @@ it('retains a lost save identity across reopen and checks only that original com
   expect(m.save).toHaveBeenCalledTimes(1);
   expect(await screen.findByText(/save result is not confirmed/)).toBeTruthy();
 });
+it('is not read anew when access changes in another space', async () => {
+  setPrivateCacheScope(actor, 'before', { [team]: 'owner' });
+  view();
+  await waitFor(() => expect(m.read).toHaveBeenCalled());
+  const before = m.read.mock.calls.length;
+  await act(async () => setPrivateCacheScope(actor, 'after', { [team]: 'owner' }));
+  expect(m.read).toHaveBeenCalledTimes(before);
+});
 it('suppresses old save feedback after the actor changes', async () => {
   m.read.mockResolvedValue(held);
   let finish!: (value: unknown) => void;

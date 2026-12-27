@@ -43,6 +43,7 @@ import {
   parseFeedReconciliation,
   reconcileCatalogFeedRound
 } from './feed-reconciliation.ts';
+import { recoverCatalogContentChanges } from '../drive-ops/catalog-content.ts';
 import { recoverCatalogSheetEdits } from '../drive-ops/catalog-sheet.ts';
 import { distinctImageBatches, drawCatalogImagePool } from '../_shared/catalog-image-draw.ts';
 import { runProcessOutputCleanupTick } from '../drive-ops/process-output-recovery.ts';
@@ -456,6 +457,15 @@ Deno.serve(async request => {
         owner: `sheet-recovery:${crypto.randomUUID()}`
       }).catch(error =>
         console.error('[catalog-updater] sheet edit recovery', mapUnknownError(error).code)
+      );
+      // 091 wave 5: content changes whose writer went away, finished the same way and before
+      // rounds claim: the catalog stays leased to the change until then.
+      await recoverCatalogContentChanges({
+        service,
+        feeds: catalogFeedStoreFromEnv(key => Deno.env.get(key)),
+        owner: `content-recovery:${crypto.randomUUID()}`
+      }).catch(error =>
+        console.error('[catalog-updater] content change recovery', mapUnknownError(error).code)
       );
       let claimQuarantined = 0;
       let claimStale = 0;

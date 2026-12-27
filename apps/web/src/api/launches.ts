@@ -16,6 +16,7 @@ import {
   type LaunchDetail,
   type LaunchDraft,
   type LaunchSourceSnapshot,
+  type LaunchCarriedOverrides,
   type LaunchOverrides,
   parseTeamAccount,
   parseTeamRestitchDefaults,
@@ -33,6 +34,7 @@ import { personalCatalogTemplateFor } from '../team/product-catalog/catalogPrefe
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import type { Json } from '../lib/database.types';
 import { TeamApiError, invokeTeamFunction, throwRpc } from './team';
+import { cachedRpc } from './space-reads';
 import { profileValues } from '../team/launches/profileValues';
 function isJson(value: unknown): value is Json {
   return (
@@ -229,10 +231,8 @@ export const launchApi = {
     return data;
   },
   async accounts(teamId: string) {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_team_accounts', { p_team: teamId })
-    );
-    throwRpc(error);
+    // The same answer the Accounts section reads (`teamApi.listAccounts`), so one request serves both.
+    const data = await cachedRpc(teamId, 'list_team_accounts', { p_team: teamId }, ['accounts']);
     if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return data.map(row => {
       const account = parseTeamAccount(row);
@@ -250,7 +250,12 @@ export const launchApi = {
           buyerId: draft.buyerId,
           materialId: draft.materialId,
           method: draft.method,
-          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false },
+          catalog: {
+            restitchEnabled: draft.catalog?.restitchEnabled ?? false,
+            ...(draft.catalog?.restitchEnabled && draft.catalog.restitchTail === 'video'
+              ? { restitchTail: 'video' as const }
+              : {})
+          },
           // 062: every creative is a source, resolved in list order.
           ...(draft.method === 'catalog' && draft.creatives?.length
             ? {
@@ -277,7 +282,12 @@ export const launchApi = {
           buyerId: draft.buyerId,
           materialId: draft.materialId,
           method: draft.method,
-          catalog: { restitchEnabled: draft.catalog?.restitchEnabled ?? false },
+          catalog: {
+            restitchEnabled: draft.catalog?.restitchEnabled ?? false,
+            ...(draft.catalog?.restitchEnabled && draft.catalog.restitchTail === 'video'
+              ? { restitchTail: 'video' as const }
+              : {})
+          },
           // 062: every creative is a source, resolved in list order.
           ...(draft.method === 'catalog' && draft.creatives?.length
             ? {
@@ -301,14 +311,14 @@ export const launchApi = {
     items: LaunchCardSummary[];
     nextCursor: { id: string; date: string | null; createdAt?: string } | null;
   }> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_launches', {
-        p_team: teamId,
-        p_filter: filter,
-        p_limit: limit
-      })
+    // Polled while a launch runs: only callers asking together share an answer.
+    const data = await cachedRpc(
+      teamId,
+      'list_launches',
+      { p_team: teamId, p_filter: filter, p_limit: limit },
+      ['launches'],
+      0
     );
-    throwRpc(error);
     if (!isRecord(data) || !Array.isArray(data.items))
       throw new TeamApiError('INVALID_RESPONSE', false);
     const items = data.items.map(raw => {
@@ -399,10 +409,9 @@ export const launchApi = {
     return source;
   },
   async dictionaries(teamId: string) {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_launch_dictionaries', { p_team: teamId })
-    );
-    throwRpc(error);
+    const data = await cachedRpc(teamId, 'list_launch_dictionaries', { p_team: teamId }, [
+      'launches'
+    ]);
     if (!isRecord(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return { offers: dictionary(data.offers), buyers: dictionary(data.buyers) };
   },
@@ -481,15 +490,11 @@ export const launchApi = {
     return { version: data.version };
   },
   async defaults(teamId: string, offerId?: string) {
-    const { data, error } = await withFreshSession(() =>
-      offerId
-        ? requireSupabaseClient().rpc('get_launch_offer_defaults', {
-            p_team: teamId,
-            p_offer: offerId
-          })
-        : requireSupabaseClient().rpc('get_launch_defaults', { p_team: teamId })
-    );
-    throwRpc(error);
+    const data = await (offerId
+      ? cachedRpc(teamId, 'get_launch_offer_defaults', { p_team: teamId, p_offer: offerId }, [
+          'launches'
+        ])
+      : cachedRpc(teamId, 'get_launch_defaults', { p_team: teamId }, ['launches']));
     if (data === null) return null;
     if (!isRecord(data) || typeof data.version !== 'string')
       throw new TeamApiError('INVALID_RESPONSE', false);
@@ -545,7 +550,8 @@ export const launchApi = {
     expectedExecutorId?: string,
     foregroundExecutor?: CatalogForegroundExecutor,
     /** 057 T119: an R2 space's page hands its variations to the member's open Soty itself. */
-    options?: { spaceForeground?: boolean }
+    options?: { spaceForeground?: boolean; carryOverrides?: LaunchCarriedOverrides },
+    signal?: AbortSignal
   ) {
     return invokeTeamFunction(
       'drive-ops/launches/generate',
@@ -560,11 +566,14 @@ export const launchApi = {
             ? { expectedExecutorId }
             : {}),
         ...(options?.spaceForeground ? { spaceForeground: true } : {}),
+        // The result edits the person kept in «Update launch»; the new result is written with them.
+        ...(options?.carryOverrides ? { carryOverrides: options.carryOverrides } : {}),
         // The member's own catalog name template, when they keep one (1.8.2).
         ...personalCatalogTemplateFor(privateCacheActor(), teamId)
       },
       (v: unknown): v is { id: string; state: string } =>
-        isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string'
+        isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string',
+      { signal, recoverRejectedSession: true }
     );
   },
   async cancel(teamId: string, id: string, generationId: string, key: string) {
@@ -636,7 +645,40 @@ export const launchApi = {
       const state =
         r.state === null ? null : LAUNCH_GENERATION_STATES.find(state => state === r.state);
       if (state === undefined) throw new TeamApiError('INVALID_RESPONSE', false);
-      return { id: r.id, revisionNo: r.revisionNo, createdAt: r.createdAt, kind: r.kind, state };
+      return {
+        id: r.id,
+        revisionNo: r.revisionNo,
+        createdAt: r.createdAt,
+        kind: r.kind as 'manual' | 'generated',
+        state
+      };
+    });
+  },
+  /** Keeps the saved draft in the history before a restore writes over it. */
+  async keepDraft(teamId: string, id: string) {
+    const { error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('keep_launch_draft', { p_team: teamId, p_launch: id })
+    );
+    throwRpc(error);
+  },
+  async draftSnapshots(teamId: string, id: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('list_launch_draft_snapshots', { p_team: teamId, p_launch: id })
+    );
+    throwRpc(error);
+    if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    // One copy that cannot be read must not close the whole history.
+    return data.flatMap(r => {
+      const config = isRecord(r) ? parseLaunchDraft(r.config) : null;
+      if (
+        !isRecord(r) ||
+        !config ||
+        typeof r.id !== 'string' ||
+        typeof r.createdAt !== 'string' ||
+        !Number.isFinite(new Date(r.createdAt).getTime())
+      )
+        return [];
+      return [{ id: r.id, createdAt: r.createdAt, kind: 'draft' as const, config }];
     });
   },
   async saveWorkingCopy(input: {

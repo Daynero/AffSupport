@@ -65,7 +65,7 @@ const CACHE_MAX_BYTES = 256 * 1024 * 1024;
 const MAX_PATH = 200;
 const MAX_DOWNLOAD_NAME = 180;
 const IMMUTABLE = 'private, max-age=31536000, immutable';
-const CSP =
+export const SPACE_READ_CSP =
   "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
 const EXPOSE = 'Content-Length, Content-Range, Accept-Ranges, ETag';
 const CLEAR_PATH = '/clear-site-data';
@@ -129,10 +129,10 @@ export function safeDownloadDisposition(raw: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-type RangeVerdict =
+export type RangeVerdict =
   { kind: 'none' } | { kind: 'bad' } | { kind: 'ok'; offset: number; length: number };
 /** One `bytes=` range; anything else (several ranges, other units, out of bounds) is refused. */
-function parseRange(header: string | null, size: number): RangeVerdict {
+export function parseRange(header: string | null, size: number): RangeVerdict {
   if (header === null) return { kind: 'none' };
   const match = /^bytes=(\d{0,16})-(\d{0,16})$/u.exec(header.trim());
   if (!match || (match[1] === '' && match[2] === '')) return { kind: 'bad' };
@@ -161,7 +161,7 @@ function successHeaders(
     'content-length': String(object.length),
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
-    'content-security-policy': CSP,
+    'content-security-policy': SPACE_READ_CSP,
     'content-disposition': download === null ? 'inline' : safeDownloadDisposition(download),
     vary: 'Origin',
     ...corsHeaders(request, deps)
@@ -170,11 +170,11 @@ function successHeaders(
   return headers;
 }
 
-const contentTypeOf = (object: SpaceReadObject): string => {
+export const contentTypeOf = (object: SpaceReadObject): string => {
   const type = object.httpMetadata?.contentType?.trim();
   return type && type.length <= 200 && !/[\r\n]/u.test(type) ? type : 'application/octet-stream';
 };
-const etagOf = (value: string | null | undefined): string | null =>
+export const etagOf = (value: string | null | undefined): string | null =>
   value && value.length <= 256 && /^(?:W\/)?"[^"\r\n]*"$/u.test(value) ? value : null;
 
 export async function handleSpaceRead(

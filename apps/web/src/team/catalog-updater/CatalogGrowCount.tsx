@@ -200,11 +200,14 @@ export function CatalogProfileGrowCount({
 export function CatalogGrowCountButton({
   value,
   disabled,
-  onSave
+  onSave,
+  label
 }: {
   value: number | null;
   disabled: boolean;
   onSave(value: number | null): Promise<void>;
+  /** The card names the number in words beside its toggle: the words are the button. */
+  label?: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -215,14 +218,14 @@ export function CatalogGrowCountButton({
         ref={anchor}
         size="sm"
         variant="ghost"
-        className="catalog-grow-count-button"
+        className={label ? undefined : 'catalog-grow-count-button'}
         disabled={disabled}
-        aria-label={`${t('catalogGrowCountLabel')}: ${value == null ? '1–5' : value}`}
+        aria-label={`${label ?? t('catalogGrowCountLabel')}: ${value == null ? '1–5' : value}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(current => !current)}
       >
-        {value == null ? '1–5' : `+${value}`}
+        {label ?? (value == null ? '1–5' : `+${value}`)}
       </Button>
       <Popover
         anchor={anchor}

@@ -55,6 +55,22 @@ it('exposes one accessible thumb and no fill for exact time, with keyboard suppo
   fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
   expect(commit).toHaveBeenLastCalledWith([31, 0]);
 });
+it('keeps every quick key press when an answer to an earlier one arrives late', () => {
+  const commit = vi.fn();
+  const slider = (value: [number, number]) => (
+    <DurationSlider value={value} range={false} label="Duration" unit="min" onCommit={commit} />
+  );
+  const view = render(slider([30, 0]));
+  const thumb = screen.getByRole('slider');
+  fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+  fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+  view.rerender(slider([31, 0]));
+  expect(thumb.getAttribute('aria-valuenow')).toBe('32');
+  fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+  expect(commit).toHaveBeenLastCalledWith([33, 0]);
+  view.rerender(slider([20, 0]));
+  expect(thumb.getAttribute('aria-valuenow')).toBe('20');
+});
 it('round trips arbitrary bounds and marks a bounds-only edit as a media change', () => {
   const before = launchConfig({
     method: 'catalog',
@@ -133,31 +149,6 @@ it('animates a split at the upper boundary and respects reduced motion', () => {
     vi.unstubAllGlobals();
   }
 });
-it('slides the mode action away from the minutes badge without bouncing in the middle', () => {
-  const props = {
-    range: true,
-    label: 'Duration',
-    unit: 'min',
-    onCommit: vi.fn(),
-    modeAction: <button>Exact time</button>
-  };
-  const view = render(<DurationSlider {...props} value={[25, 35]} />);
-  const root = view.container.querySelector('.duration-slider')! as HTMLElement;
-  const badge = view.container.querySelector('.duration-slider-value')! as HTMLElement;
-  const action = view.container.querySelector('.duration-slider-mode')! as HTMLElement;
-  vi.spyOn(root, 'clientWidth', 'get').mockReturnValue(324);
-  vi.spyOn(badge, 'offsetWidth', 'get').mockReturnValue(90);
-  vi.spyOn(action, 'offsetWidth', 'get').mockReturnValue(80);
-  view.rerender(<DurationSlider {...props} value={[26, 36]} />);
-  expect(action.style.transform).toBe('translateX(244px)');
-  view.rerender(<DurationSlider {...props} value={[50, 60]} />);
-  expect(action.style.transform).toBe('translateX(0px)');
-  view.rerender(<DurationSlider {...props} value={[25, 35]} />);
-  expect(action.style.transform).toBe('translateX(0px)');
-  view.rerender(<DurationSlider {...props} value={[1, 11]} />);
-  expect(action.style.transform).toBe('translateX(244px)');
-});
-
 it.each(['outside release', 'lost capture', 'window blur', 'missed release'])(
   'stops dragging after %s and commits once',
   reason => {

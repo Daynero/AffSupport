@@ -6,6 +6,7 @@ import { useTaskLabels } from '../apps/web/src/team/labels/useTaskLabels';
 const fixture = vi.hoisted(() => ({
   actor: 'alice',
   accessRevision: 0,
+  view: true,
   listTaskLabels: vi.fn(),
   createTaskLabel: vi.fn(),
   updateTaskLabel: vi.fn(),
@@ -15,7 +16,10 @@ vi.mock('../apps/web/src/auth/AuthContext', () => ({
   useOptionalAuth: () => ({ user: { id: fixture.actor } })
 }));
 vi.mock('../apps/web/src/team/TeamContext', () => ({
-  useOptionalTeam: () => ({ accessRevision: fixture.accessRevision })
+  useOptionalTeam: () => ({
+    accessRevision: fixture.accessRevision,
+    permissions: { view: fixture.view }
+  })
 }));
 vi.mock('../apps/web/src/lib/supabase', () => ({ getSupabaseClient: () => null }));
 vi.mock('../apps/web/src/api/team', () => ({ teamApi: fixture }));
@@ -25,9 +29,22 @@ afterEach(() => {
   vi.resetAllMocks();
   fixture.actor = 'alice';
   fixture.accessRevision = 0;
+  fixture.view = true;
 });
 
-it.each(['actor', 'access'])(
+it('keeps the labels on screen and reads them again when only the rights move', async () => {
+  fixture.listTaskLabels
+    .mockResolvedValueOnce([label])
+    .mockImplementation(() => new Promise(() => {}));
+  const view = renderHook(() => useTaskLabels({ teamId: 'team' }));
+  await waitFor(() => expect(view.result.current.labels).toEqual([label]));
+  fixture.accessRevision++;
+  view.rerender();
+  expect(view.result.current.labels).toEqual([label]);
+  await waitFor(() => expect(fixture.listTaskLabels).toHaveBeenCalledTimes(2));
+});
+
+it.each(['actor', 'view'])(
   'clears labels synchronously on %s changes and refuses retained write callbacks',
   async changed => {
     fixture.listTaskLabels
@@ -37,7 +54,7 @@ it.each(['actor', 'access'])(
     await waitFor(() => expect(view.result.current.labels).toEqual([label]));
     const retained = view.result.current;
     if (changed === 'actor') fixture.actor = 'bob';
-    else fixture.accessRevision++;
+    else fixture.view = false;
     view.rerender();
     expect(view.result.current.labels).toEqual([]);
     expect(view.result.current.loading).toBe(true);

@@ -20,14 +20,12 @@ import { invokeTeamFunction, TeamApiError, throwRpc } from '../api/team';
 import { publicConfig } from '../lib/config';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 
-export type TranslationSource =
-  | { scope: 'team_video'; teamId: string; videoId: string }
-  | {
-      scope: 'personal';
-      documentKey: string;
-      sourceLanguage: string | null;
-      segments: string[];
-    };
+/** Only a space's text is translated; the server refuses anything else. */
+export interface TranslationSource {
+  scope: 'team_video';
+  teamId: string;
+  videoId: string;
+}
 
 export interface StartedTranslation {
   translationId: string;

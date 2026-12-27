@@ -205,3 +205,26 @@ it('reviews the persisted single amount and its mode explicitly', () => {
   expect(screen.getByText('20')).toBeTruthy();
   expect(screen.queryByText('Automatic')).toBeNull();
 });
+
+it.each([
+  [undefined, null],
+  ['image', 'Picture'],
+  ['video', 'Video']
+] as const)('names the end %s only when the defaults do', (restitchTail, label) => {
+  const config = launchConfig({ method: 'catalog' });
+  config.catalog = {
+    ...config.catalog!,
+    restitchEnabled: true,
+    ...(restitchTail ? { restitchTail } : {})
+  };
+  render(
+    <LaunchDefaultsReview
+      current={{ config, subConfig: { schemaVersion: 1, sub1: [], sub2: [], sub3: [] } }}
+      buyer="buyer"
+      disabled={false}
+      onReview={vi.fn()}
+    />
+  );
+  const said = screen.getByText(/Duration.*: /u, { selector: 'dd' }).textContent ?? '';
+  expect(said.split(' · ').slice(0, -1)).toEqual(label ? [label] : []);
+});

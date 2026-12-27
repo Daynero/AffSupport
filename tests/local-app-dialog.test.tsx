@@ -3,10 +3,14 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { RELEASE_DOWNLOAD_URL, type StableReleaseManifest } from '../packages/shared/src/release';
+import {
+  RELEASE_DOWNLOAD_URL,
+  RELEASE_DOWNLOAD_URL_WINDOWS,
+  type StableReleaseManifest
+} from '../packages/shared/src/release';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import LocalAppDialog from '../apps/web/src/components/LocalAppDialog';
-import { markAgentSeen } from '../apps/web/src/api/client';
+import { markAgentInstallStarted, markAgentSeen } from '../apps/web/src/api/client';
 import { emptyQueueState } from './web-auth-helpers';
 import { fakeAgentValue } from './support/fake-agent';
 import { expectPrimaryAction, expectSecondaryAction } from './support/design-system';
@@ -71,7 +75,7 @@ afterEach(() => {
 });
 
 describe('local app platform choices', () => {
-  it('always offers Apple Silicon and explains that Windows is still in development', async () => {
+  it('gives a Windows visitor the installer even before the release channel answered', async () => {
     mockNavigator('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
 
     render(
@@ -80,17 +84,40 @@ describe('local app platform choices', () => {
       </AgentContextOverride>
     );
 
-    const macLink = screen.getByRole('link', { name: 'Mac (Apple Silicon)' });
-    expect(macLink.getAttribute('href')).toBe(RELEASE_DOWNLOAD_URL);
+    // No manifest (loading, unreachable, beta): Windows is still a plain download of this
+    // build's own release — it used to say «not available yet» and offer a waitlist.
+    const windowsLink = screen.getByRole('link', { name: 'Завантажити для Windows' });
+    expect(windowsLink.getAttribute('href')).toBe(RELEASE_DOWNLOAD_URL_WINDOWS);
+    expect(screen.getByRole('link', { name: 'Mac' }).getAttribute('href')).toBe(
+      RELEASE_DOWNLOAD_URL
+    );
+    expect(await screen.findByText(/Windows може показати синє вікно/u)).toBeTruthy();
+    expect(screen.queryByText(/недоступн/iu)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Сповістити/u })).toBeNull();
+  });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Windows' }));
-    expect(screen.getByRole('heading', { name: 'Soty для Windows' })).toBeTruthy();
-    expect(screen.getByText('На жаль, версія Soty для Windows ще в розробці.')).toBeTruthy();
+  it('stays one window when a Mac visitor takes the Windows installer', async () => {
+    mockNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
 
-    // The close control is an icon button: "Закрити" is its accessible name,
-    // not its text content, so it has to be queried by role.
-    await userEvent.click(screen.getByRole('button', { name: 'Закрити' }));
-    expect(screen.queryByText('На жаль, версія Soty для Windows ще в розробці.')).toBeNull();
+    render(
+      <AgentContextOverride value={agentValue()}>
+        <LocalAppDialog
+          tool="compressor"
+          connection="not_installed_or_not_running"
+          onClose={() => undefined}
+        />
+      </AgentContextOverride>
+    );
+
+    const windowsLink = screen.getByRole('link', { name: 'Windows' });
+    expect(windowsLink.getAttribute('href')).toBe(RELEASE_DOWNLOAD_URL_WINDOWS);
+    windowsLink.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(windowsLink);
+
+    // The same window now shows the Windows note; nothing opens on top of it.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(await screen.findByText(/Windows може показати синє вікно/u)).toBeTruthy();
+    expect(document.querySelectorAll('.modal-close')).toHaveLength(1);
   });
 
   it('keeps both platform downloads equally prominent for Windows visitors once shipped', () => {
@@ -110,11 +137,12 @@ describe('local app platform choices', () => {
       </AgentContextOverride>
     );
 
-    const windowsLink = screen.getByRole('link', { name: 'Windows' });
+    // One main button for the detected system; the other one waits under "Other system".
+    const windowsLink = screen.getByRole('link', { name: 'Завантажити для Windows' });
     expect(windowsLink.getAttribute('href')).toBe(WINDOWS_ARTIFACT_URL);
-    const macLink = screen.getByRole('link', { name: 'Mac (Apple Silicon)' });
+    const macLink = screen.getByRole('link', { name: 'Mac' });
     expect(macLink.getAttribute('href')).toBe(MAC_ARTIFACT_URL);
-    // The coming-soon trigger is gone once the artifact exists.
+    // Windows is a link, never a button that opens something else.
     expect(screen.queryByRole('button', { name: 'Windows' })).toBeNull();
   });
 
@@ -135,7 +163,7 @@ describe('local app platform choices', () => {
       </AgentContextOverride>
     );
 
-    const macLink = screen.getByRole('link', { name: 'Mac (Apple Silicon)' });
+    const macLink = screen.getByRole('link', { name: 'Завантажити для Mac' });
     expect(macLink.getAttribute('href')).toBe(MAC_ARTIFACT_URL);
     const windowsLink = screen.getByRole('link', { name: 'Windows' });
     expect(windowsLink.getAttribute('href')).toBe(WINDOWS_ARTIFACT_URL);
@@ -155,7 +183,7 @@ describe('a browser that cannot see an Agent it has met before', () => {
       </AgentContextOverride>
     );
 
-    expect(screen.getByRole('heading', { name: 'Підготуємо Soty до роботи' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Встановіть застосунок Soty' })).toBeTruthy();
     expectSecondaryAction(screen.getByRole('link', { name: 'Відкрити Soty' }));
   });
 
@@ -178,7 +206,65 @@ describe('a browser that cannot see an Agent it has met before', () => {
     );
     // The installers stay on screen: this is a guess, and someone who really
     // has uninstalled Soty must not be cornered by it.
-    expect(screen.getByRole('link', { name: 'Mac (Apple Silicon)' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Завантажити для Mac' })).toBeTruthy();
+  });
+
+  it('says the file is downloading after the click, and opens Soty only after "I installed it"', async () => {
+    mockNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+
+    render(
+      <AgentContextOverride value={agentValue()}>
+        <LocalAppDialog tool="compressor" connection="not_installed_or_not_running" />
+      </AgentContextOverride>
+    );
+
+    const download = screen.getByRole('link', { name: 'Завантажити для Mac' });
+    download.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(download);
+
+    expect(screen.getByRole('heading', { name: 'Файл завантажується' })).toBeTruthy();
+    expect(screen.queryByText(/вже встановлено/u)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Відкрити Soty' })).toBeNull();
+    expect(screen.queryByText('Чекаємо на застосунок…')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Я встановив' }));
+
+    expect(screen.getByRole('heading', { name: 'Відкрийте Soty, щоб продовжити' })).toBeTruthy();
+    expectPrimaryAction(screen.getByRole('link', { name: 'Відкрити Soty' }));
+    expect(screen.getByText('Чекаємо на застосунок…')).toBeTruthy();
+  });
+
+  it('keeps the intermediate step across a page reload until "I installed it"', () => {
+    mockNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    markAgentInstallStarted();
+    sessionStorage.setItem('soty.install-downloading.v1', String(Date.now()));
+
+    render(
+      <AgentContextOverride value={agentValue()}>
+        <LocalAppDialog tool="compressor" connection="not_installed_or_not_running" />
+      </AgentContextOverride>
+    );
+
+    expect(screen.getByRole('heading', { name: 'Файл завантажується' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Я встановив' })).toBeTruthy();
+  });
+
+  it('does not interpose the step for an app this browser already knew', async () => {
+    mockNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    markAgentSeen();
+
+    render(
+      <AgentContextOverride value={agentValue()}>
+        <LocalAppDialog tool="compressor" connection="not_installed_or_not_running" />
+      </AgentContextOverride>
+    );
+
+    const download = screen.getByRole('link', { name: 'Завантажити для Mac' });
+    download.addEventListener('click', event => event.preventDefault());
+    await userEvent.click(download);
+
+    expect(screen.getByRole('heading', { name: 'Відкрийте Soty, щоб продовжити' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Я встановив' })).toBeNull();
   });
 
   it('still asks for a download when the installed build is too old for the tool', () => {
@@ -221,7 +307,7 @@ describe('local app download analytics (049)', () => {
         <LocalAppDialog tool="transcription" connection="not_installed_or_not_running" />
       </AgentContextOverride>
     );
-    const intel = screen.getByRole('link', { name: 'Mac (Intel)' });
+    const intel = screen.getByRole('link', { name: 'Mac з Intel' });
     expect(intel.getAttribute('href')).toBe(intelUrl);
     intel.addEventListener('click', event => event.preventDefault());
     await userEvent.click(intel);

@@ -19,6 +19,7 @@ import { createCatalogImageSharer } from '../_shared/catalog-image-sharing.ts';
 import type { OperationAuthority } from '../_shared/operations.ts';
 import {
   PRODUCT_CATALOG_SHEET_NAME,
+  PRODUCT_COUNT_MAX,
   SOURCE_LINK_MAX,
   SPREADSHEET_MIME_TYPE,
   buildProductCatalogRows,
@@ -76,6 +77,7 @@ const BODY_KEYS = new Set([
   'catalogImageContractVersion',
   'catalogVideoProtocolVersion',
   'restitchEnabled',
+  'restitchTail',
   'videoVariationCount',
   'videoPublication',
   'restitchDuration',
@@ -84,7 +86,8 @@ const BODY_KEYS = new Set([
   'copyVideoToR2',
   'creativeKind',
   'creatives',
-  'nameTemplate'
+  'nameTemplate',
+  'updateProfile'
 ]);
 /** Same alphabet as a Launch alias (`validation.ts`). */
 const CREATIVE_ALIAS = /^[A-Za-z0-9_-]{1,160}$/u;
@@ -338,6 +341,12 @@ export interface CatalogRequestCreative {
 export interface CatalogCreationVideoPreferences {
   catalogVideoProtocolVersion: 1;
   restitchEnabled: boolean;
+  /**
+   * 086: what ends the re-stitched videos of an R2 space's catalog. `video` freezes `endKind` into
+   * the set's settings; `image` takes it out (over a space whose own settings say video); absent
+   * is the space's own setting. A Drive space ignores it.
+   */
+  restitchTail?: 'image' | 'video';
   expectedExecutorId?: string;
   foregroundExecutor?: CatalogVideoForegroundExecutor;
   videoVariationCount: number;
@@ -357,6 +366,69 @@ export interface CatalogNameTemplateSnapshot {
   ordinal: number;
 }
 
+/**
+ * What the person chose for the catalog's updates in the creation window (091). The database
+ * applies it when the catalog row is inserted (20270123100000); every key is optional.
+ */
+export interface CatalogCreationUpdateProfile {
+  refreshImages?: boolean;
+  refreshTexts?: boolean;
+  growProducts?: boolean;
+  changeIds?: boolean;
+  randomLinkVariation?: boolean;
+  restitch?: boolean;
+  /** 1–2 500 (the database CHECK, 20261229200000), or null for the 1–5 draw. */
+  growCount?: number | null;
+  /** '1h' | '1d' | '1w' | '<1..720>h', or null for no schedule. */
+  updateInterval?: string | null;
+}
+
+const UPDATE_PROFILE_BOOLEANS = [
+  'refreshImages',
+  'refreshTexts',
+  'growProducts',
+  'changeIds',
+  'randomLinkVariation',
+  'restitch'
+] as const;
+/** Same set as `private.catalog_updater_interval` in the database. */
+const UPDATE_INTERVAL = /^(?:1h|1d|1w|[1-9][0-9]{0,2}h)$/u;
+
+function parseUpdateProfile(value: unknown): CatalogCreationUpdateProfile | null {
+  // null, undefined and {} all mean «no choice made».
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) invalid();
+  const allowed = new Set<string>([...UPDATE_PROFILE_BOOLEANS, 'growCount', 'updateInterval']);
+  if (Object.keys(value).some(key => !allowed.has(key))) invalid();
+  const out: CatalogCreationUpdateProfile = {};
+  for (const key of UPDATE_PROFILE_BOOLEANS) {
+    if (value[key] === undefined) continue;
+    if (typeof value[key] !== 'boolean') invalid();
+    out[key] = value[key];
+  }
+  if (value.growCount !== undefined) {
+    const count = value.growCount;
+    if (
+      count !== null &&
+      (typeof count !== 'number' ||
+        !Number.isInteger(count) ||
+        count < 1 ||
+        count > PRODUCT_COUNT_MAX)
+    )
+      invalid();
+    out.growCount = count as number | null;
+  }
+  if (value.updateInterval !== undefined) {
+    const interval = value.updateInterval;
+    if (interval !== null) {
+      if (typeof interval !== 'string' || !UPDATE_INTERVAL.test(interval)) invalid();
+      if (/^[0-9]+h$/u.test(interval) && Number.parseInt(interval, 10) > 720) invalid();
+    }
+    out.updateInterval = interval as string | null;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export interface CreateProductCatalogRequest extends Partial<CatalogCreationVideoPreferences> {
   nameTemplate?: CatalogNameTemplateSnapshot;
   catalogImageContractVersion?: 2 | 3;
@@ -373,6 +445,8 @@ export interface CreateProductCatalogRequest extends Partial<CatalogCreationVide
   /** 062: absent on requests from before (one video, prefix from its name). */
   creativeKind?: CatalogCreativeKind;
   creatives?: CatalogRequestCreative[];
+  /** 091: the update choice made in the creation window; absent on older clients. */
+  updateProfile?: CatalogCreationUpdateProfile;
 }
 
 export interface CreateProductCatalogResult {
@@ -440,8 +514,10 @@ export function parseCreateProductCatalogRequest(body: unknown): CreateProductCa
     throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
   if (creatives?.creativeKind === 'image' && videoPreferences.restitchEnabled) invalid();
   const nameTemplate = parseCatalogNameTemplateSnapshot(body.nameTemplate);
+  const updateProfile = parseUpdateProfile(body.updateProfile);
   return {
     ...videoPreferences,
+    ...(updateProfile ? { updateProfile } : {}),
     ...(nameTemplate ? { nameTemplate } : {}),
     ...(creatives ?? {}),
     ...([2, 3].includes(Number(body.catalogImageContractVersion))
@@ -539,6 +615,7 @@ export function parseCatalogCreationVideoPreferences(
 ): Partial<CatalogCreationVideoPreferences> {
   const keys = [
     'restitchEnabled',
+    'restitchTail',
     'videoVariationCount',
     'videoPublication',
     'restitchDuration',
@@ -569,6 +646,14 @@ export function parseCatalogCreationVideoPreferences(
     (!foregroundExecutor || body.expectedExecutorId !== undefined || body.restitchEnabled !== true)
   )
     invalid();
+  // 086: only with re-stitching, and only the two kinds there are.
+  if (
+    body.restitchTail !== undefined &&
+    ((body.restitchTail !== 'image' && body.restitchTail !== 'video') ||
+      body.restitchEnabled !== true)
+  )
+    invalid();
+  const restitchTail = body.restitchTail as 'image' | 'video' | undefined;
   const n = body.videoVariationCount;
   if (
     typeof n !== 'number' ||
@@ -626,6 +711,7 @@ export function parseCatalogCreationVideoPreferences(
       catalogVideoProtocolVersion: 1,
       ...(foregroundExecutor ? { foregroundExecutor } : {}),
       ...(restitchDuration ? { restitchDuration } : {}),
+      ...(restitchTail ? { restitchTail } : {}),
       ...(typeof body.expectedExecutorId === 'string'
         ? { expectedExecutorId: body.expectedExecutorId }
         : {}),
@@ -649,6 +735,7 @@ export function parseCatalogCreationVideoPreferences(
     catalogVideoProtocolVersion: 1,
     ...(foregroundExecutor ? { foregroundExecutor } : {}),
     ...(restitchDuration ? { restitchDuration } : {}),
+    ...(restitchTail ? { restitchTail } : {}),
     ...(typeof body.expectedExecutorId === 'string'
       ? { expectedExecutorId: body.expectedExecutorId }
       : {}),
@@ -1221,6 +1308,9 @@ export async function createProductCatalog(
     ...(restitched || (request.catalogVideoProtocolVersion === 1 && request.restitchEnabled)
       ? { restitchRequested: true }
       : {}),
+    // The update choice from the creation window; the database seeds the profile and the schedule
+    // from it (20270123100000). Absent without the key, so the snapshot is as it was.
+    ...(request.updateProfile ? { updateRequested: request.updateProfile } : {}),
     ...(settings.contentPolicyVersion === 1 ? { contentPolicyVersion: 1 } : {}),
     ...catalogCreativeSnapshot({ kind, creatives: snapshotCreatives, rowCreatives })
   };

@@ -1,0 +1,152 @@
+/* A person's share of the team's pool. The layers are clipped and the thumb is carried, so a
+   change glides without laying the row out again; while it is held they follow the pointer. */
+.ui-share-slider {
+  --share-soft: color-mix(in srgb, var(--share-tone) 34%, var(--color-neutral-surface));
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-raised);
+  touch-action: pan-y;
+}
+.ui-share-slider[data-tone='teal'] {
+  --share-tone: var(--task-tag-teal);
+}
+.ui-share-slider[data-tone='orange'] {
+  --share-tone: var(--task-tag-orange);
+}
+.ui-share-slider[data-tone='blue'] {
+  --share-tone: var(--task-tag-blue);
+}
+.ui-share-slider[data-tone='green'] {
+  --share-tone: var(--task-tag-green);
+}
+.ui-share-slider[data-tone='purple'] {
+  --share-tone: var(--task-tag-purple);
+}
+.ui-share-slider-share,
+.ui-share-slider-taken,
+.ui-share-slider-wants {
+  position: absolute;
+  inset: 0;
+  transition: clip-path var(--motion-slow) var(--ease-out-curve);
+}
+.ui-share-slider-share {
+  clip-path: inset(0 calc(100% - var(--share-at)) 0 0 round var(--radius-full));
+  background: var(--share-soft);
+}
+.ui-share-slider-taken {
+  clip-path: inset(0 calc(100% - var(--share-taken)) 0 0 round var(--radius-full));
+  background: var(--share-tone);
+}
+/* Starts under the thumb, so no gap shows between the share and what is asked for. */
+.ui-share-slider-wants {
+  clip-path: inset(
+    0 calc(100% - var(--share-goal)) 0 calc(var(--share-at) - 6px) round var(--radius-full)
+  );
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--share-tone) 0 2px,
+    color-mix(in srgb, var(--share-tone) 22%, var(--color-neutral-surface)) 2px 6px
+  );
+}
+.ui-share-slider-limit,
+.ui-share-slider-carrier {
+  position: absolute;
+  pointer-events: none;
+}
+/* Both stand to the left of the track and point with their right edge: carried from the track's
+   own place they would reach past the row and give a phone a sideways scroll. */
+.ui-share-slider-limit {
+  inset: -6px 100% -6px -100%;
+  opacity: 0;
+  transform: translateX(var(--share-limit));
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+.ui-share-slider-limit::before {
+  content: '';
+  position: absolute;
+  inset: 0 -1px 0 auto;
+  width: 2px;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-text-muted);
+}
+.ui-share-slider.is-held .ui-share-slider-limit {
+  opacity: 1;
+}
+.ui-share-slider-carrier {
+  z-index: 1;
+  inset: 0 100% 0 -100%;
+  transform: translateX(var(--share-at));
+  transition: transform var(--motion-slow) var(--ease-out-curve);
+}
+.ui-share-slider.is-springing
+  :is(
+    .ui-share-slider-share,
+    .ui-share-slider-taken,
+    .ui-share-slider-wants,
+    .ui-share-slider-carrier
+  ) {
+  transition-duration: var(--motion-spring);
+  transition-timing-function: var(--ease-spring);
+}
+.ui-share-slider.is-held
+  :is(
+    .ui-share-slider-share,
+    .ui-share-slider-taken,
+    .ui-share-slider-wants,
+    .ui-share-slider-carrier
+  ) {
+  transition: none;
+}
+/* The knob is 16px and the place a finger can take it by is 40. */
+.ui-share-slider-thumb {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: calc(var(--space-5) * 2);
+  height: calc(var(--space-5) * 2);
+  margin: calc(var(--space-5) * -1);
+  border-radius: var(--radius-full);
+  outline: none;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.ui-share-slider-thumb::before {
+  content: '';
+  width: var(--space-4);
+  height: var(--space-4);
+  border: 1px solid var(--share-tone);
+  border-radius: var(--radius-full);
+  background: var(--color-white);
+  box-shadow: var(--shadow-sm);
+  transition:
+    box-shadow var(--motion-base) var(--ease-out-curve),
+    transform var(--motion-spring) var(--ease-spring);
+}
+.ui-share-slider:not(.is-disabled) .ui-share-slider-thumb:hover::before,
+.ui-share-slider.is-held .ui-share-slider-thumb::before {
+  box-shadow:
+    var(--shadow-sm),
+    0 0 0 6px color-mix(in srgb, var(--share-tone) 26%, transparent);
+}
+.ui-share-slider.is-held .ui-share-slider-thumb {
+  cursor: grabbing;
+}
+.ui-share-slider.is-held .ui-share-slider-thumb::before {
+  transform: scale(1.12);
+}
+.ui-share-slider-thumb:focus-visible::before {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+/* Not dimmed: it is off for the moment an action takes, and a row that blinks reads as a fault. */
+.ui-share-slider.is-disabled .ui-share-slider-thumb {
+  cursor: default;
+}

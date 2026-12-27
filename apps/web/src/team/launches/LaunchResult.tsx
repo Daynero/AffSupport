@@ -1,3 +1,4 @@
+import { campaignCountLabel } from './launchPresentation';
 import { LaunchCopyHistory } from './LaunchCopyHistory';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { LaunchNotesResult } from './LaunchNotes';
@@ -5,6 +6,7 @@ import type { LaunchNote } from '@video-compressor/shared';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   isLaunchUrl,
+  isLaunchUuid,
   launchCreativeLabel,
   parseLaunchOverrides,
   launchValuesEqual,
@@ -14,12 +16,11 @@ import {
 } from '@video-compressor/shared';
 import { ArrowRight, CalendarDays, Info, Pencil } from 'lucide-react';
 import { Button, Card, IconButton } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { CopyResultField } from './CopyResultField';
 import { LaunchResultCreatives } from './LaunchResultCreatives';
 import { launchAction } from './analytics';
-import { campaignCountLabel } from './campaignCountLabel';
 import { launchPixel } from './launchPixel';
 import { LazyCatalogRenameDialog } from '../product-catalog/LazyCatalogRenameDialog.js';
 import { catalogNameWhereKey, oldCatalogNames } from '../product-catalog/catalogNameUsage.js';
@@ -75,12 +76,8 @@ export function LaunchResult({
   const legacyCatalogName =
     overrides.catalogName && overrides.catalogName !== catalogName ? overrides.catalogName : null;
 
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
   const copyScope =
-    actorId &&
-    teamId &&
-    launchId &&
-    [actorId, teamId, launchId, revision.id].every(id => uuid.test(id))
+    actorId && teamId && launchId && [actorId, teamId, launchId, revision.id].every(isLaunchUuid)
       ? { actorId, teamId, launchId, revisionId: revision.id }
       : null;
   const copyValues: Record<string, string> = {
@@ -115,7 +112,7 @@ export function LaunchResult({
     }
     if (!editable || disabled || !userEdited.current) return;
     const timer = window.setTimeout(() => saveRef.current(), 700);
-    return () => window.clearTimeout(timer);
+    return () => clearTimeout(timer);
   }, [overridesDirty, overrides, editable, disabled]);
   const [year, month, day] = revision.config.launchDate.split('-').map(Number);
   const launchDate = new Date(year, month - 1, day);
@@ -133,12 +130,12 @@ export function LaunchResult({
     userEdited.current = true;
     onChange(next);
   };
-  const campaign = (ordinal: number, key: 'name', value: string, baseline: string) => {
+  const rename = (ordinal: number, name: string, baseline: string) => {
     const next: LaunchOverrides = { ...overrides, campaigns: { ...overrides.campaigns } };
     const rows = next.campaigns!;
     const row = { ...rows[String(ordinal)] };
-    if (value === baseline) delete row[key];
-    else row[key] = value;
+    if (name === baseline) delete row.name;
+    else row.name = name;
     if (Object.keys(row).length) rows[String(ordinal)] = row;
     else delete rows[String(ordinal)];
     if (!Object.keys(rows).length) delete next.campaigns;
@@ -155,7 +152,7 @@ export function LaunchResult({
       <div className="flex flex-col gap-3">
         {settingsChanged && (
           <div role="status" className="launch-result-warning">
-            <Info size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <Info {...ICON} />
             <span>{t('launchesResultSettingsChanged')}</span>
             <Button
               variant="ghost"
@@ -165,7 +162,7 @@ export function LaunchResult({
               onClick={() => onRegenerate?.()}
             >
               {t('launchesGenerateUpdate')}
-              <ArrowRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <ArrowRight {...ICON} />
             </Button>
           </div>
         )}
@@ -175,7 +172,7 @@ export function LaunchResult({
           title={`${revision.sources.offer} / ${revision.sources.social}-${revision.sources.agentId.slice(-3)} / ${launchCreativeLabel(revision.config)}`}
           aside={
             <span className="launch-result-date">
-              <CalendarDays size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <CalendarDays {...ICON} />
               {dateLabel}
             </span>
           }
@@ -190,7 +187,7 @@ export function LaunchResult({
         >
           <div className="launch-result-content">
             <span className="launch-result-hint">
-              <Info size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <Info {...ICON} />
               {t('launchesCopyHint')}
             </span>
             {(revision.config.creatives?.length ?? 0) > 1 && (
@@ -203,24 +200,21 @@ export function LaunchResult({
             {revision.catalog && (
               <section className="launch-result-copy-section" aria-label={t('launchesCatalog')}>
                 <CopyResultField
-                  compact
                   copyKey="catalog_name"
                   onCopyOutcome={copied('catalog_name')}
                   label={t('launchesCatalogName')}
                   baseline={catalogName}
                   value={catalogName}
                   disabled={disabled}
-                  onChange={() => {}}
                   action={
                     teamId && editable && revision.catalog.available !== false ? (
                       <IconButton
                         label={t('launchCatalogRenameTitle')}
-                        variant="ghost"
                         size="sm"
                         disabled={disabled}
                         onClick={() => setRenameOpen(true)}
                       >
-                        <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        <Pencil {...ICON} />
                       </IconButton>
                     ) : undefined
                   }
@@ -260,12 +254,10 @@ export function LaunchResult({
                     }
                   />
                 )}
-                {revision.catalog.available === false && (
+                {revision.catalog.available === false ? (
                   <span className="launch-result-hint">{t('launchesCatalogDeleted')}</span>
-                )}
-                {revision.catalog.available !== false && (
+                ) : (
                   <CopyResultField
-                    compact
                     openExternal
                     copyKey="catalog_url"
                     onCopyOutcome={copied('catalog_url')}
@@ -312,13 +304,11 @@ export function LaunchResult({
                   return (
                     <CopyResultField
                       key={c.ordinal}
-                      compact
                       campaignOrdinal={String(c.ordinal).padStart(2, '0')}
                       campaignBudget={`$${row?.budget ?? c.budget}`}
                       copyKey={`campaign:${c.ordinal}`}
                       onCopyOutcome={copied('campaign_name')}
                       label={`${t('launchesCampaignName')} #${c.ordinal}`}
-                      displayLabel={String(c.ordinal).padStart(2, '0')}
                       baseline={c.name}
                       validate={v =>
                         parseLaunchOverrides(
@@ -329,7 +319,7 @@ export function LaunchResult({
                       value={row?.name ?? c.name}
                       editable={editable}
                       disabled={disabled}
-                      onChange={v => campaign(c.ordinal, 'name', v, c.name)}
+                      onChange={v => rename(c.ordinal, v, c.name)}
                     />
                   );
                 })}
@@ -340,7 +330,6 @@ export function LaunchResult({
               aria-label={t('launchesAdvertisingUrl')}
             >
               <CopyResultField
-                compact
                 openExternal
                 copyKey="advertising_url"
                 onCopyOutcome={copied('advertising_url')}

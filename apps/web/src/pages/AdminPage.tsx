@@ -20,11 +20,17 @@ import {
   fillRatio
 } from '../components/ui/index';
 import { ToastProvider } from '../components/toast';
+import { PromoCodesPanel } from './admin/PromoCodesPanel';
+import { ReferralsAdmin } from './admin/ReferralsAdmin';
 import { TariffsPanel } from './admin/TariffsPanel';
 import { ReleaseTestersCard } from './admin/ReleaseTestersCard';
+import { UpdatePolicyCard } from './admin/UpdatePolicyCard';
 import { StorageR2PilotsCard } from './admin/StorageR2PilotsCard';
 import { AiBudgetPanel } from './admin/AiBudgetPanel';
 import { ImagePoolPanel } from './admin/ImagePoolPanel';
+import { TailVideoPanel } from './admin/TailVideoPanel';
+import { KnowledgeVideosPanel } from './admin/KnowledgeVideosPanel';
+import { knowledgeVideosWords } from './admin/knowledge-videos-words';
 import { VadyPanel } from './admin/VadyPanel';
 import { TariffsSkeleton } from './admin/TariffsSkeleton';
 import { formatSize } from '../format';
@@ -157,7 +163,7 @@ export default function AdminPage() {
   const { isAdmin, user } = useAuth();
   const { language, t } = useI18n();
   const entering = usePageEntrance();
-  const [range, setRange] = useState<7 | 30 | 90>(30);
+  const [range, setRange] = useState<7 | 30>(30);
   /* 034 — the page opens on tariffs; analytics is read when it is first opened. A `?vady` address
      (the Telegram message's «Звіт») opens the faults instead. */
   const [tab, setTab] = useState<AdminTab>(() =>
@@ -330,11 +336,11 @@ export default function AdminPage() {
             size="sm"
             label={t('dateRange')}
             value={String(range)}
-            options={([7, 30, 90] as const).map(value => ({
+            options={([7, 30] as const).map(value => ({
               value: String(value),
               label: t(`range${value}` as TranslationKey)
             }))}
-            onChange={value => setRange(Number(value) as 7 | 30 | 90)}
+            onChange={value => setRange(Number(value) as 7 | 30)}
           />
         )}
       </header>
@@ -352,7 +358,10 @@ export default function AdminPage() {
         panelId={id => `admin-panel-${id}`}
         items={[
           { id: 'tariffs', label: t('adminTabTariffs') },
+          { id: 'codes', label: t('adminTabCodes') },
           { id: 'imagePool', label: t('adminTabImagePool') },
+          { id: 'tailPool', label: t('adminTabTailPool') },
+          { id: 'knowledge', label: knowledgeVideosWords[language].adminKnowledgeTitle },
           { id: 'aiBudget', label: t('aiBudgetTitle') },
           { id: 'access', label: t('adminTabAccess') },
           { id: 'vady', label: t('adminTabVady') },
@@ -366,9 +375,23 @@ export default function AdminPage() {
             <TariffsPanel />
           </ToastProvider>
         </div>
+      ) : tab === 'codes' ? (
+        <div role="tabpanel" id="admin-panel-codes" aria-labelledby="tab-codes">
+          <ReferralsAdmin>
+            <PromoCodesPanel />
+          </ReferralsAdmin>
+        </div>
       ) : tab === 'imagePool' ? (
         <div role="tabpanel" id="admin-panel-imagePool" aria-labelledby="tab-imagePool">
           <ImagePoolPanel />
+        </div>
+      ) : tab === 'tailPool' ? (
+        <div role="tabpanel" id="admin-panel-tailPool" aria-labelledby="tab-tailPool">
+          <TailVideoPanel />
+        </div>
+      ) : tab === 'knowledge' ? (
+        <div role="tabpanel" id="admin-panel-knowledge" aria-labelledby="tab-knowledge">
+          <KnowledgeVideosPanel />
         </div>
       ) : tab === 'aiBudget' ? (
         <div role="tabpanel" id="admin-panel-aiBudget" aria-labelledby="tab-aiBudget">
@@ -384,6 +407,7 @@ export default function AdminPage() {
         // below a slow analytics load and the owner could not find it).
         <div role="tabpanel" id="admin-panel-access" aria-labelledby="tab-access">
           <ReleaseTestersCard />
+          <UpdatePolicyCard />
           <StorageR2PilotsCard />
         </div>
       ) : (
@@ -715,7 +739,16 @@ export default function AdminPage() {
   );
 }
 
-type AdminTab = 'tariffs' | 'imagePool' | 'aiBudget' | 'access' | 'vady' | 'analytics';
+type AdminTab =
+  | 'tariffs'
+  | 'codes'
+  | 'imagePool'
+  | 'tailPool'
+  | 'knowledge'
+  | 'aiBudget'
+  | 'access'
+  | 'vady'
+  | 'analytics';
 
 /** Loading placeholders that mirror the loaded dashboard geometry — the
  * metric grid, activity chart card, the two breakdown lists and the users

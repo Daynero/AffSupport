@@ -67,6 +67,7 @@ codesign --verify --strict "$finder_extension"
 finder_entitlements=$(codesign -d --entitlements - "$finder_extension" 2>/dev/null)
 print -r -- "$finder_entitlements" | grep -q 'com.apple.security.app-sandbox'
 print -r -- "$finder_entitlements" | grep -q 'com.apple.security.files.user-selected.read-only'
+zsh scripts/verify-folder-provider.sh "$app" "$macho" "${SOTY_FOLDER_TEAM_ID:-}"
 if [[ "$arch" == x64 ]]; then
   print "Intel package static checks passed under intel-user-feedback-v1. Native runtime is unverified; user feedback follows release."
 else

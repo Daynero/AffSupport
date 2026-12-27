@@ -23,6 +23,7 @@ const encodes = vi.hoisted(
       settings: unknown;
       embedding: unknown;
       window: unknown;
+      onChild: unknown;
     }[]
 );
 const detect = vi.hoisted(() => vi.fn());
@@ -43,15 +44,15 @@ vi.mock('../apps/agent/src/ffmpeg/encoder.js', async importOriginal => {
       _onProgress: unknown,
       embedding: unknown,
       _governor: unknown,
-      _onChild: unknown,
+      onChild: unknown,
       _sourceFrameRate: unknown,
       window: unknown
     ) => {
-      encodes.push({ input, output, settings, embedding, window: window ?? null });
+      encodes.push({ input, output, settings, embedding, window: window ?? null, onChild });
       const wait = hold.next ?? Promise.resolve();
       hold.next = null;
       return {
-        child: { pid: 1, kill: () => true },
+        child: { pid: 1, kill: () => true, once: () => {} },
         done: wait
           .then(() => write(output, 'encoded'))
           .then(() => ({
@@ -235,6 +236,28 @@ describe('compressing from the file manager', () => {
       'completed',
       'completed'
     ]);
+  });
+
+  it('kills an FFmpeg pass that only starts after the job was stopped', async () => {
+    let release = () => {};
+    hold.next = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const queue = queueWith({ ...optimalSettings });
+    const {
+      jobs: [job]
+    } = await queue.addFinderCompressions([await source('clip.mov')], { trimStaticEdges: false });
+    await waitFor(() => encodes.length === 1, { describe: 'the encode to start' });
+
+    expect(await queue.cancel(job.id)).toBe(true);
+    // A held final image is built in several passes; the next one reports itself late.
+    const late = { kill: vi.fn(() => true) };
+    (encodes[0].onChild as (child: unknown) => void)(late);
+
+    expect(late.kill).toHaveBeenCalledWith('SIGTERM');
+    release();
+    await drained(queue);
+    expect(queue.state().jobs[0].status).toBe('cancelled');
   });
 
   it('cuts the static edges without embedding anything', async () => {

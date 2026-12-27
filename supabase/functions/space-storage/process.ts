@@ -141,14 +141,14 @@ async function call(rpc: Rpc, name: string, args: Record<string, unknown>): Prom
 
 const IDEMPOTENCY = /^[a-z0-9][a-z0-9._:-]{7,199}$/iu;
 
-function randomTicket(): string {
+export function randomTicket(): string {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replace(/=+$/u, '');
 }
 
-async function ticketHash(ticket: string): Promise<string> {
+export async function ticketHash(ticket: string): Promise<string> {
   const digest = new Uint8Array(
     await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ticket))
   );

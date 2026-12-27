@@ -16,13 +16,11 @@ import { describe, expect, it } from 'vitest';
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const SHEET_DIR = path.join(ROOT, 'apps/web/src/styles');
-const SHEETS = [
-  path.join(ROOT, 'apps/web/src/styles.css'),
-  ...readdirSync(SHEET_DIR)
-    .filter(entry => entry.endsWith('.css'))
-    .map(entry => path.join(SHEET_DIR, entry))
-];
+/** Every sheet of the web: those that lie beside their components too. */
+const SHEETS = readdirSync(path.join(ROOT, 'apps/web/src'), { recursive: true, encoding: 'utf8' })
+  .filter(entry => entry.endsWith('.css'))
+  .sort()
+  .map(entry => path.join(ROOT, 'apps/web/src', entry));
 
 const css = SHEETS.map(sheet => readFileSync(sheet, 'utf8')).join('\n');
 const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
@@ -85,6 +83,55 @@ describe('the stylesheets', () => {
     }
   });
 
+  it('never asks :has() of the page itself, or of every element there is', () => {
+    /*
+     * A selector is matched from its right end, so a part that is `:has()` alone is tried on
+     * every element, the root included; `body:has(…)` is asked of the root outright. Either way
+     * the browser walks up to `<html>` for each node that comes or goes and works out the whole
+     * page again: 20 ms, ten times a second, while a montage played (087). A component says the
+     * fact itself instead: a class on the frame, or `useRootMark` (`lib/root-mark.ts`).
+     */
+    const anchorOf = (selector: string, at: number): string => {
+      let anchor = '';
+      let depth = 0;
+      for (let index = at - 1; index >= 0; index -= 1) {
+        const char = selector[index];
+        if (char === ')') depth += 1;
+        else if (char === '(' && depth > 0) depth -= 1;
+        else if (char === '(') {
+          // Out of the `:not(` or `:is(` that holds it: the anchor is what that is said of.
+          const name = /:[a-z-]+$/.exec(selector.slice(0, index))?.[0] ?? '';
+          index -= name.length;
+          anchor = '';
+        } else if (depth === 0 && /[\s>+~,]/.test(char)) {
+          if (
+            !selector
+              .slice(0, index + 1)
+              .trimEnd()
+              .endsWith('(')
+          )
+            break;
+        } else if (depth === 0) anchor = char + anchor;
+      }
+      return anchor;
+    };
+    // It is about how fast the product draws, so a mock page of a dev build is not asked.
+    const product = SHEETS.filter(
+      sheet => !sheet.includes(`${path.sep}src${path.sep}dev${path.sep}`)
+    )
+      .map(sheet => readFileSync(sheet, 'utf8'))
+      .join('\n')
+      .replace(/\/\*[\s\S]*?\*\//g, ' ');
+    const wide = [...product.matchAll(/([^{}]*:has\([^{}]*)\{/g)].flatMap(([, selector]) =>
+      [...selector.matchAll(/:has\(/g)]
+        .filter(match =>
+          /^(?:\*|html|body|:root|\.app-shell)?$/.test(anchorOf(selector, match.index))
+        )
+        .map(() => selector.trim())
+    );
+    expect(wide).toEqual([]);
+  });
+
   it('opens an anchored surface from 0.95, not from nothing', () => {
     // docs/DESIGN-PRINCIPLES.md: animating from `scale(0)` looks like a glitch.
     for (const name of ['pop-in', 'ui-surface-in']) {
@@ -101,21 +148,13 @@ describe('the stylesheets', () => {
  * whole stylesheet: a blank app. Parsing is the only check that sees it.
  */
 describe('every stylesheet parses', () => {
-  const sources = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
-      entry.isDirectory()
-        ? sources(path.join(dir, entry.name))
-        : entry.name.endsWith('.css')
-          ? [path.join(dir, entry.name)]
-          : []
-    );
-  const files = sources(path.join(ROOT, 'apps/web/src'));
-
-  it('finds the stylesheets it is meant to guard', () => {
-    expect(files.length).toBeGreaterThan(3);
+  it('finds the stylesheets it is meant to guard, beside the components too', () => {
+    const names = SHEETS.map(sheet => path.relative(ROOT, sheet).replaceAll(path.sep, '/'));
+    expect(names).toContain('apps/web/src/styles.css');
+    expect(names).toContain('apps/web/src/team/workspace/space-settings.css');
   });
 
-  it.each(files.map(file => [path.relative(ROOT, file), file]))('%s', async (_name, file) => {
+  it.each(SHEETS.map(file => [path.relative(ROOT, file), file]))('%s', async (_name, file) => {
     const { default: postcss } = await import('postcss');
     expect(() => postcss.parse(readFileSync(file, 'utf8'), { from: file })).not.toThrow();
   });

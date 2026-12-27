@@ -35,7 +35,7 @@ export function useSteadyStage(identity: string, label: TranslationKey): Transla
 }
 
 /** Whether the round itself reports where it is, rather than leaving the profile to guess. */
-function roundReportsStage(row: CatalogRegistryRow): boolean {
+export function roundReportsStage(row: CatalogRegistryRow): boolean {
   return (
     Boolean(row.updateStage) ||
     // An R2 round waiting for its re-stitches has no stage yet; the count is its report.

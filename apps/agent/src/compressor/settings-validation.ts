@@ -11,6 +11,7 @@ import {
   RESOLUTION_MIN,
   VIDEO_BITRATE_MAX_KBPS,
   VIDEO_BITRATE_MIN_KBPS,
+  parseFinalDurationRange,
   type AgentSettings,
   type AgentSettingsPatch,
   type ImageEmbeddingSettings
@@ -124,6 +125,9 @@ export function parseSettingsPatch(
     ) {
       return { ok: false, error: 'Image assets must be selected through the image API.' };
     }
+    if ('endVideos' in body.imageEmbedding) {
+      return { ok: false, error: 'Videos must be added through the end video API.' };
+    }
     const imageEmbedding = { ...currentImageEmbedding };
     for (const key of ['selectedStartImageId', 'selectedEndImageId'] as const) {
       const id = body.imageEmbedding[key];
@@ -191,6 +195,17 @@ export function parseSettingsPatch(
       }
       imageEmbedding.customFinalDurationSeconds = value;
     }
+    const range = body.imageEmbedding.finalDurationRangeSeconds;
+    if (range === null) delete imageEmbedding.finalDurationRangeSeconds;
+    else if (range !== undefined) {
+      const parsed = parseFinalDurationRange(range);
+      if (!parsed) return { ok: false, error: 'INVALID_CUSTOM_IMAGE_DURATION' };
+      imageEmbedding.finalDurationRangeSeconds = parsed;
+    }
+    // A range lives only with its mode, so a later switch cannot bring an old one back.
+    if (imageEmbedding.finalDurationMode !== 'random-centered') {
+      delete imageEmbedding.finalDurationRangeSeconds;
+    }
     if (body.imageEmbedding.startDurationMode !== undefined) {
       if (
         !['one-frame', 'ms-2', 'ms-5', 'ms-10', 'custom'].includes(
@@ -217,6 +232,14 @@ export function parseSettingsPatch(
         return { ok: false, error: 'Invalid image fit mode.' };
       }
       imageEmbedding.fitMode = body.imageEmbedding.fitMode;
+    }
+    if (body.imageEmbedding.endKind !== undefined) {
+      if (body.imageEmbedding.endKind !== 'image' && body.imageEmbedding.endKind !== 'video') {
+        return { ok: false, error: 'Invalid end kind.' };
+      }
+      // The key exists only for a video: a picture tail is a settings object as it always was.
+      if (body.imageEmbedding.endKind === 'video') imageEmbedding.endKind = 'video';
+      else delete imageEmbedding.endKind;
     }
     allowed.imageEmbedding = imageEmbedding;
   }

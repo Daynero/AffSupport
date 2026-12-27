@@ -356,6 +356,16 @@ describe('needsAttention', () => {
       reason: 'COMPUTER_SILENT',
       computerSeenAt: '2026-12-07T19:35:00+00:00'
     });
+    expect(
+      parseCatalogManagerRuntime({
+        video_kept: { reason: 'COMPUTER_SILENT', blockCode: 'RATE_LIMITED' }
+      }).videoKept
+    ).toEqual({ reason: 'COMPUTER_SILENT', blockCode: 'RATE_LIMITED' });
+    expect(
+      parseCatalogManagerRuntime({
+        video_kept: { reason: 'COMPUTER_SILENT', blockCode: 'invalid/provider data' }
+      }).videoKept
+    ).toEqual({ reason: 'COMPUTER_SILENT' });
     expect(videoWaitsForComputer(silent)).toBe(true);
     expect(needsAttention(silent, NOW)).toBe(true);
     // A held publication is the person's own choice: the row stays calm.

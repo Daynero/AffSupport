@@ -25,7 +25,7 @@ import {
   isStitchArgumentError
 } from '../ffmpeg/stitch-presets.js';
 import { imageOrientation } from './exif.js';
-import { runTool, toolSucceeded, type ToolResult } from './run.js';
+import { runTool, toolFailureCode, toolSucceeded, type ToolResult } from './run.js';
 
 export interface ScreenSegmentOptions {
   imagePath: string;
@@ -152,7 +152,7 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
   if (built.step !== 'ok')
     return {
       ok: false,
-      error: last.failure ? failureOf(last.failure, 'SCREEN_ENCODE') : 'SCREEN_ENCODE_FAILED'
+      error: last.failure ? toolFailureCode(last.failure, 'SCREEN_ENCODE') : 'SCREEN_ENCODE_FAILED'
     };
 
   return muxScreen({
@@ -167,7 +167,7 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
   });
 }
 
-interface ScreenMuxOptions {
+export interface ScreenMuxOptions {
   videoPath: string;
   audioPath: string;
   output: string;
@@ -179,7 +179,7 @@ interface ScreenMuxOptions {
 }
 
 /** Cuts the screen's silence from the bank and muxes it with the encoded picture. */
-async function muxScreen(options: ScreenMuxOptions): Promise<SegmentResult> {
+export async function muxScreen(options: ScreenMuxOptions): Promise<SegmentResult> {
   const run = { signal: options.signal, onChild: options.onChild };
   const wantsSilence = options.aacFrames > 0 && options.silenceBankPath;
   if (wantsSilence && options.silenceBankPath) {
@@ -192,7 +192,8 @@ async function muxScreen(options: ScreenMuxOptions): Promise<SegmentResult> {
       }),
       run
     );
-    if (!toolSucceeded(silence)) return { ok: false, error: failureOf(silence, 'SCREEN_SILENCE') };
+    if (!toolSucceeded(silence))
+      return { ok: false, error: toolFailureCode(silence, 'SCREEN_SILENCE') };
   }
 
   const muxed = await runTool(
@@ -205,7 +206,7 @@ async function muxScreen(options: ScreenMuxOptions): Promise<SegmentResult> {
     }),
     run
   );
-  if (!toolSucceeded(muxed)) return { ok: false, error: failureOf(muxed, 'SCREEN_MUX') };
+  if (!toolSucceeded(muxed)) return { ok: false, error: toolFailureCode(muxed, 'SCREEN_MUX') };
 
   return { ok: true, path: options.output };
 }
@@ -241,9 +242,4 @@ export function refitScreenSound(options: ScreenSoundOptions): Promise<SegmentRe
     signal: options.signal,
     onChild: options.onChild
   });
-}
-
-function failureOf(result: { spawnErrorCode: string | null; cancelled: boolean }, stage: string) {
-  if (result.cancelled) return 'STITCH_CANCELLED';
-  return result.spawnErrorCode ? 'MEDIA_TOOL_UNAVAILABLE' : `${stage}_FAILED`;
 }

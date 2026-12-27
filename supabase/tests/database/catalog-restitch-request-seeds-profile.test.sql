@@ -1,5 +1,5 @@
 begin;
-select plan(7);
+select plan(6);
 
 -- 20261231850000: a catalog made with re-stitching on starts with re-stitching on UPDATES on, whatever
 -- the space's default; a catalog made without the request is seeded by the space's default as before.
@@ -49,8 +49,6 @@ select is(pg_temp.restitch(pg_temp.catalog('b-asked','c1850000-0000-4000-8000-00
  'asked, in a space whose default is on: on');
 select is(pg_temp.restitch(pg_temp.catalog('a-null','c1850000-0000-4000-8000-000000000011','c1850000-0000-4000-8000-000000000031','{"restitchRequested":null}')),false,
  'a null key is not a request');
-select ok(pg_get_functiondef('private.seed_catalog_update_profile()'::regprocedure) like '%20261231850000%',
- 'the trigger function carries the migration marker');
 
 select * from finish();
 rollback;

@@ -15,11 +15,12 @@ import {
   TableRow
 } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
-import { ChevronDown, ChevronRight, FolderOpen } from 'lucide-react';
+import { FolderOpen, Paperclip } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { OpenLinkMark } from '../materials/OpenLinkMark';
 import { QueueMark } from './QueueMark';
 import { displayedSize, formatDate } from '../../format';
-import { KIND_LABEL, KIND_REASON, PREVIEWABLE_KINDS, previewSummary } from './rowKinds';
+import { KIND_REASON, PREVIEWABLE_KINDS, kindLabelKey, previewSummary } from './rowKinds';
 import { useExplorer } from './ExplorerProvider';
 import { MorePages } from './MorePages';
 import { sortByColumn, type ExplorerSort, type SortKey } from './sort';
@@ -33,6 +34,8 @@ import { useMaterialDrag } from './materialDrag';
 import { suppressShiftTextSelection, useRowPress } from './useSelectionGestures';
 import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
+import { RowName } from './RowName';
+import { useReturnToViewedFile } from './useReturnToViewedFile';
 import { MaterialTags } from '../labels/MaterialTags';
 import { RankEmblem } from '../ranks/RankEmblem';
 import { launchCountText, rankFactsText } from '../ranks/RankFacts';
@@ -62,6 +65,7 @@ export function ContentList({
   emptyState,
   expectedCount,
   companionCounts,
+  partialId,
   openedCompanions,
   onToggleCompanions,
   onDropMaterials,
@@ -108,6 +112,8 @@ export function ContentList({
   /** An unconfirmed catalog is not an empty folder. */
   /** How many companions each video holds, folded away until opened (024, US25). */
   companionCounts?: ReadonlyMap<string, number>;
+  /** The video whose files are not all read yet: its count is shown as a lower bound. */
+  partialId?: string | null;
   openedCompanions?: ReadonlySet<string>;
   onToggleCompanions?: (rowId: string) => void;
   /** Files dropped on a folder here move into it; absent for a reader who may not move them. */
@@ -120,6 +126,7 @@ export function ContentList({
 }) {
   const { t } = useI18n();
   const { teamId, openFolder, selectedId, selectedIds, toggleSelected } = useExplorer();
+  useReturnToViewedFile();
   const drag = useMaterialDrag({ selectedIds, rows, onDropMaterials });
   /* The team's one thumbnail session, shared with the tiles: asked for only when some row here
      has a picture to show. */
@@ -132,9 +139,17 @@ export function ContentList({
   /* Names start at one x down the list (070): when any video here holds its own files, every
      row keeps the expander's slot, the rows without one an empty slot of the same width. */
   const expanderSlot =
-    Boolean(onToggleCompanions) && rows.some(row => (companionCounts?.get(row.id) ?? 0) > 0);
-  /* The rank's column is named, and drawn only where there is a rank to show (070). */
-  const rankColumn = Boolean(ranks?.known) && rows.some(carriesRank);
+    Boolean(onToggleCompanions) &&
+    (rows.some(row => (companionCounts?.get(row.id) ?? 0) > 0) ||
+      // Kept from the first page on while a video's files wait for it: no sideways step later.
+      (page.hasMore && page.rows.some(row => companionOf(row) !== null)));
+  /* The rank's column is named, and drawn only where a file on the page has earned one: a
+     column of videos that were never launched was a header over nothing (090, FR-037). */
+  const rankColumn =
+    Boolean(ranks?.known) &&
+    rows.some(
+      row => carriesRank(row) && leagueOf(ranks?.ranks.get(row.id)?.rankCredit ?? 0) !== null
+    );
   const press = useRowPress(rows);
   const sortable = (key: SortKey) =>
     sort && onSortChange
@@ -194,7 +209,10 @@ export function ContentList({
         />
       )}
       <Reveal
-        busy={page.loading && page.rows.length === 0}
+        busy={
+          (page.loading && page.rows.length === 0) ||
+          (rows.length === 0 && page.hasMore && !page.error)
+        }
         placeholder={
           placeholderCount(expectedCount, 4) > 0 && (
             <LoadingState
@@ -225,12 +243,12 @@ export function ContentList({
               </TableHeaderCell>
               {/* The honey league and its launch count, under a name of their own (070): an
                   unlabelled number mid-row was a guess, and the column sorts like the rest. */}
-              <TableHeaderCell
-                className="team-explorer-row-rank"
-                {...(rankColumn ? sortable('rank') : {})}
-              >
-                {rankColumn ? t('teamExplorerColumnRank') : null}
-              </TableHeaderCell>
+              {/* A column no row of this page has anything in takes no room (090, FR-037). */}
+              {rankColumn && (
+                <TableHeaderCell className="team-explorer-row-rank" {...sortable('rank')}>
+                  {t('teamExplorerColumnRank')}
+                </TableHeaderCell>
+              )}
               <TableHeaderCell className="team-explorer-row-kind" {...sortable('kind')}>
                 {t('teamExplorerPaneKind')}
               </TableHeaderCell>
@@ -263,10 +281,12 @@ export function ContentList({
                 actions={actions}
                 canTag={canTag}
                 companions={companionCounts?.get(row.id) ?? 0}
+                moreCompanions={row.id === partialId}
                 companionsOpen={openedCompanions?.has(row.id) ?? false}
                 onToggleCompanions={onToggleCompanions}
                 nested={Boolean(companionOf(row))}
                 expanderSlot={expanderSlot}
+                rankColumn={rankColumn}
                 rank={
                   ranks?.known && carriesRank(row)
                     ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
@@ -283,6 +303,7 @@ export function ContentList({
       </Reveal>
       <MorePages
         hasMore={page.hasMore}
+        loaded={page.rows.length}
         loading={page.loading}
         onLoadMore={() => void page.loadMore()}
       />
@@ -309,10 +330,12 @@ function Row({
   drag,
   dropTarget,
   companions = 0,
+  moreCompanions = false,
   companionsOpen = false,
   onToggleCompanions,
   nested = false,
   expanderSlot = false,
+  rankColumn = false,
   rank = null,
   rankNow = 0,
   client,
@@ -337,11 +360,14 @@ function Row({
   canTag?: boolean;
   /** Its own companions, folded away (024, US25), and whether this row is one of them. */
   companions?: number;
+  moreCompanions?: boolean;
   companionsOpen?: boolean;
   onToggleCompanions?: (rowId: string) => void;
   nested?: boolean;
   /** Some row of the list has an expander: this one keeps its slot, empty or not. */
   expanderSlot?: boolean;
+  /** The list has a rank column at all; without one the cell is not drawn. */
+  rankColumn?: boolean;
   rank?: CreativeRank | null;
   rankNow?: number;
 }) {
@@ -407,7 +433,7 @@ function Row({
             aria-label={t(
               companionsOpen ? 'teamExplorerCompanionsHide' : 'teamExplorerCompanions',
               {
-                count: companions
+                count: moreCompanions ? `${companions}+` : companions
               }
             )}
             onClick={event => {
@@ -415,12 +441,10 @@ function Row({
               onToggleCompanions(row.id);
             }}
           >
-            {companionsOpen ? (
-              <ChevronDown size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            ) : (
-              <ChevronRight size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            )}
-            <span>{companions}</span>
+            {/* The tile's own paperclip with its count (090, FR-037); the open state is
+                said by aria-expanded and the aria-label, not by a second glyph. */}
+            <Paperclip size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>{moreCompanions ? `${companions}+` : companions}</span>
           </Button>
         ) : expanderSlot ? (
           <span className="team-explorer-row-companions is-empty" aria-hidden="true" />
@@ -437,21 +461,25 @@ function Row({
         ) : (
           <KindIcon kind={row.kind} />
         )}{' '}
-        <Button
-          variant="ghost"
-          className="team-explorer-row-open"
-          /* The name selects like the rest of the row, and opens on the
+        <RowName row={row} actions={actions}>
+          <Button
+            variant="ghost"
+            className="team-explorer-row-open"
+            /* The list's own keys walk the files; a tab stop on each name would take Space and Enter. */
+            tabIndex={-1}
+            /* The name selects like the rest of the row, and opens on the
              second press like the rest of the row (024): it used to open on
              the first, so the same row did two things depending on where the
              press landed. */
-          onClick={event => {
-            event.stopPropagation();
-            onPress(row, event);
-          }}
-        >
-          {/* A double press reaches the row's own, which opens. */}
-          {row.name}
-        </Button>
+            onClick={event => {
+              event.stopPropagation();
+              onPress(row, event);
+            }}
+          >
+            {/* A double press reaches the row's own, which opens. */}
+            {row.name}
+          </Button>
+        </RowName>
         {/* Its tags follow the name (081), where the colour dot was: one line, so a long
             list keeps one row height. */}
         <MaterialTags teamId={row.teamId} material={row} labels={row.labels} canEdit={canTag} />
@@ -459,24 +487,27 @@ function Row({
             hover and focus, rather than a second line under every such row. */}
         {reason && <KindNote text={t(reason)} />}
         {row.kind !== 'folder' && <QueueMark id={row.id} />}
+        {row.kind !== 'folder' && <OpenLinkMark teamId={row.teamId} id={row.id} />}
       </TableCell>
       {/* Its own column right after the names, so the combs line up down the list; the launch
           count sits beside the comb, the date on hover. A video with no rank (never launched) is left
           blank: that is every video's starting state. */}
-      <TableCell className="team-explorer-row-rank">
-        {rankLeague && rank && (
-          <span className="creative-rank-list-mark">
-            <RankEmblem
-              league={rankLeague}
-              freshness={freshnessOf(rank.lastLaunchedAt, rankNow)}
-              size="list"
-              facts={rankFactsText(rank, t, language, rankNow)}
-            />
-            <span className="creative-rank-list-count">{launchCountText(rank)}</span>
-          </span>
-        )}
-      </TableCell>
-      <TableCell className="team-explorer-row-kind">{t(KIND_LABEL[row.kind])}</TableCell>
+      {rankColumn && (
+        <TableCell className="team-explorer-row-rank">
+          {rankLeague && rank && (
+            <span className="creative-rank-list-mark">
+              <RankEmblem
+                league={rankLeague}
+                freshness={freshnessOf(rank.lastLaunchedAt, rankNow)}
+                size="list"
+                facts={rankFactsText(rank, t, language, rankNow)}
+              />
+              <span className="creative-rank-list-count">{launchCountText(rank)}</span>
+            </span>
+          )}
+        </TableCell>
+      )}
+      <TableCell className="team-explorer-row-kind">{t(kindLabelKey(row))}</TableCell>
       <TableCell className="team-explorer-row-date">
         {formatDate(row.modifiedAt, language)}
       </TableCell>
@@ -484,7 +515,7 @@ function Row({
           before the row's own buttons, which is where the eye already ends its
           run across the row. */}
       <TableCell className="team-explorer-row-meta">
-        {row.kind === 'folder' ? '' : (displayedSize(row.sizeBytes, row.mimeType) ?? '')}
+        {row.kind === 'folder' ? '' : (displayedSize(row.sizeBytes, row.mimeType, language) ?? '')}
       </TableCell>
       {actions && (
         <TableCell className="team-explorer-row-actions" onClick={event => event.stopPropagation()}>

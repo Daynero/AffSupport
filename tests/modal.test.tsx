@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Modal } from '../apps/web/src/components/Modal';
+import { Modal as Window } from '../apps/web/src/components/ui/Overlay';
 
 afterEach(() => {
   cleanup();
@@ -218,5 +219,35 @@ describe('Modal primitive', () => {
 
     view.unmount();
     expect(document.body.style.overflow).toBe('');
+  });
+
+  // «Додати папку» in «Замінити вставки» opened its window under the one it was pressed in.
+  it('stands above a raised window it was opened from, without being told', () => {
+    render(
+      <Window nested title="Raised" onClose={() => undefined}>
+        <Modal labelledBy="picker-title">
+          <h2 id="picker-title">Picker</h2>
+        </Modal>
+        <Window title="Second" onClose={() => undefined}>
+          text
+        </Window>
+      </Window>
+    );
+    const picker = screen.getByRole('dialog', { name: 'Picker' });
+    expect(picker.parentElement?.classList.contains('modal-backdrop-nested')).toBe(true);
+    const second = screen.getByRole('dialog', { name: 'Second' });
+    expect(second.parentElement?.classList.contains('is-nested')).toBe(true);
+  });
+
+  it('leaves a window of an ordinary one on the ordinary layer', () => {
+    render(
+      <Window title="Plain" onClose={() => undefined}>
+        <Modal labelledBy="picker-title">
+          <h2 id="picker-title">Picker</h2>
+        </Modal>
+      </Window>
+    );
+    const picker = screen.getByRole('dialog', { name: 'Picker' });
+    expect(picker.parentElement?.classList.contains('modal-backdrop-nested')).toBe(false);
   });
 });

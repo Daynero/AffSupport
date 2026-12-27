@@ -132,8 +132,8 @@ select pg_temp.mutate(pg_temp.editor(), jsonb_build_object('action','trash','mat
 insert into seen select 'empty2', public.service_empty_space_trash(pg_temp.editor(), pg_temp.team(), null);
 select is((select (value->>'deleted')||':'||(value->>'purgesQueued') from seen where label='empty2'),'3:1',
  'the folder, its child folder and the last file go; the object is queued');
-select is((select reason||':'||state||':'||(due_at<=now()) from public.space_object_purges where team_id=pg_temp.team()),'trash_emptied:due:true',
- 'for deletion at once');
+select is((select reason||':'||state||':'||(due_at=now()+interval '7 days') from public.space_object_purges where team_id=pg_temp.team()),'trash_emptied:due:true',
+ 'for deletion in a week');
 select is((select state from public.space_objects where team_id=pg_temp.team()),'purge_pending','the object waits for the sweeper');
 select is((select coalesce(sum(bytes),0)::bigint from public.space_storage_usage where team_id=pg_temp.team()),0::bigint,'the meter is free again');
 select is(public.service_admit_space_upload(pg_temp.editor(), jsonb_build_object('teamId',pg_temp.team(),'parentMaterialId',pg_temp.root(),

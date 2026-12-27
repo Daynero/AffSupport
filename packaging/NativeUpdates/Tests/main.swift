@@ -110,6 +110,28 @@ do {
   try check(NativeUpdateRecovery.decide(state: state, buildId: "9.0.0+999", revision: String(repeating: "b", count: 40), committedWorkload: true) == .startTarget, "exact committed target can report readiness")
   let wrongPid: [String: Any] = ["pid": 99, "buildId": "9.0.0+999", "sourceRevision": String(repeating: "b", count: 40), "attemptId": "a", "installationId": identity]
   try check(!NativeUpdateReadiness.matches(candidate: state.candidate!, installedBuild: "9.0.0+999", installedRevision: String(repeating: "b", count: 40), payload: wrongPid, agentPid: 100, attempt: "a", installation: identity), "another runtime cannot claim readiness")
+  // The agent died and the host lives on: every stage of an attempt has a way out.
+  var live = NativeUpdateState()
+  live.stage = "preparing"
+  try check(NativeUpdateRecovery.afterAgentStop(state: live) == .prepareAgain, "a download of a dead agent is offered again")
+  live.acceptedAt = 1
+  for stage in ["consented", "draining", "drained"] {
+    live.stage = stage
+    try check(NativeUpdateRecovery.afterAgentStop(state: live) == .deferUnstarted, "a consent of a dead agent is asked again (\(stage))")
+  }
+  for stage in ["install_committed", "recovering"] {
+    live.stage = stage; live.handoffStarted = true; live.replacementRequested = false
+    try check(NativeUpdateRecovery.afterAgentStop(state: live) == .endHandoff, "a handoff nobody confirmed is ended (\(stage))")
+    live.replacementRequested = true
+    try check(NativeUpdateRecovery.afterAgentStop(state: live) == .unchanged, "a requested replacement is left alone (\(stage))")
+  }
+  live.replacementRequested = false; live.targetStarted = true
+  try check(NativeUpdateRecovery.afterAgentStop(state: live) == .unchanged, "a started target proves itself")
+  live.targetStarted = false; live.acceptedAt = nil
+  for stage in ["idle", "offered", "prepared", "deferred", "cancelled", "failed", "recovering", "unknown"] {
+    live.stage = stage
+    try check(NativeUpdateRecovery.afterAgentStop(state: live) == .unchanged, "nothing in flight, nothing to settle (\(stage))")
+  }
   state.nativeSuccess = true
   try check(NativeUpdateRecovery.decide(state: state, buildId: "8.0.0+998", revision: String(repeating: "a", count: 40), committedWorkload: true) == .unknown, "completed receipt cannot authorize an older app copy")
   var stale = NativeUpdateState()

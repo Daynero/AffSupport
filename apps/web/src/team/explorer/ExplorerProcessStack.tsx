@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { TeamMaterialRow } from '@video-compressor/shared';
+import { isR2Space } from '../../api/space-storage';
 import { useI18n } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -113,6 +114,8 @@ export function ExplorerProcessStack({
             rows={rows}
             names={bulkTrash?.names}
             executing={bulkTrash?.executing?.has(group.id)}
+            // Only where the delete ends with its own toast (an R2 space, `tellDeleted`).
+            quietWhenShort={isR2Space(group.teamId)}
             uncertain={bulkTrash?.uncertain ?? true}
             onVisible={bulkTrash!.acknowledgeVisible}
             onDismiss={bulkTrash!.dismiss}

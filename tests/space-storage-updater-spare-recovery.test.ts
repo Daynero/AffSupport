@@ -87,6 +87,8 @@ function world(
     updaterJob?: boolean;
     heartbeat?: unknown;
     complete?: unknown;
+    /** 086: what the tail draw answers. */
+    tails?: unknown;
   } = {}
 ) {
   const calls: Array<[string, Record<string, unknown>]> = [];
@@ -99,6 +101,7 @@ function world(
         return options.variant ?? null;
       case 'service_claim_space_restitch_job':
         return 'job' in options ? options.job : claimed();
+      case 'service_draw_catalog_restitch_screens':
       case 'service_draw_restitch_screens': {
         const next = options.draws?.shift();
         if (next instanceof Error) throw next;
@@ -175,6 +178,9 @@ function world(
         return { cancel: false };
       case 'service_complete_space_catalog_variant_job':
         return { recorded: true };
+      case 'service_draw_restitch_tail_videos':
+        if (options.tails instanceof Error) throw options.tails;
+        return options.tails ?? { own: [], global: [] };
       case 'service_defer_restitch_job':
       case 'service_set_team_operation_intent':
       case 'service_transition_team_operation':
@@ -392,6 +398,76 @@ describe('the background agent makes an R2 catalog’s next video ahead of its r
     });
     // No ticket of the run was issued.
     expect(f.names().filter(name => name === 'issue_team_transfer_grant')).toEqual([]);
+  });
+});
+
+describe('a spare keeps the choice its catalog was created with (20270409100000)', () => {
+  const RANGE = { finalDurationMode: 'random-centered', finalDurationRangeSeconds: [1800, 2400] };
+  const settingsOf = (extra: Record<string, unknown>) => defaults({ ...RANGE, ...extra });
+  const optionsOf = (answer: unknown) =>
+    (answer as { job: { options: Record<string, unknown> } }).job.options;
+  const own = { materialId: PICTURE, contentId: 'e'.repeat(64), sizeBytes: 10 };
+
+  it('the length of the catalog, not of the space', async () => {
+    const f = world({ job: { ...claimed(), catalogSettings: settingsOf({}) } });
+    expect(optionsOf(await claimSpaceUpdaterSpareJob(f.deps, body)).defaults).toEqual(
+      settingsOf({})
+    );
+  });
+
+  it('its pictures are drawn for that catalog, even where the space needs none', async () => {
+    const f = world({
+      job: { ...claimed(), catalogSettings: settingsOf({ automaticEndFrame: false }) }
+    });
+    const options = optionsOf(await claimSpaceUpdaterSpareJob(f.deps, body));
+    expect(options.screens).toHaveLength(1);
+    expect(f.of('service_draw_catalog_restitch_screens')).toEqual([
+      { p_team: TEAM, p_catalog: CATALOG, p_exclude: [] }
+    ]);
+    expect(f.names()).not.toContain('service_draw_restitch_screens');
+  });
+
+  it('a video end takes its clips, when the agent can cut one', async () => {
+    const job = { ...claimed(), catalogSettings: settingsOf({ endKind: 'video' }) };
+    const f = world({ job, tails: { own: [own], global: [] } });
+    const options = optionsOf(await claimSpaceUpdaterSpareJob(f.deps, { ...body, tailVideo: 1 }));
+    expect(options.tailVideos).toEqual([expect.objectContaining({ source: 'space', id: PICTURE })]);
+    expect(options.tailDraw).toEqual({ candidates: 1, failures: 0 });
+
+    const older = world({ job, tails: { own: [own], global: [] } });
+    expect(optionsOf(await claimSpaceUpdaterSpareJob(older.deps, body))).not.toHaveProperty(
+      'tailVideos'
+    );
+    expect(older.names()).not.toContain('service_draw_restitch_tail_videos');
+  });
+
+  it('clips that cannot be drawn never fail the spare', async () => {
+    const f = world({
+      job: { ...claimed(), catalogSettings: settingsOf({ endKind: 'video' }) },
+      tails: new Error('boom')
+    });
+    const options = optionsOf(await claimSpaceUpdaterSpareJob(f.deps, { ...body, tailVideo: 1 }));
+    expect(options).toMatchObject({ tailVideos: [], tailDraw: { candidates: 0, failures: 1 } });
+  });
+
+  it('a picture end draws no clips', async () => {
+    const f = world({
+      defaults: defaults({ endKind: 'video' }),
+      job: { ...claimed(), catalogSettings: settingsOf({}) }
+    });
+    await claimSpaceUpdaterSpareJob(f.deps, { ...body, tailVideo: 1 });
+    expect(f.names()).not.toContain('service_draw_restitch_tail_videos');
+  });
+
+  it('the open page passes on what its Soty can cut', async () => {
+    const job = { ...claimed(), catalogSettings: settingsOf({ endKind: 'video' }) };
+    const f = world({ job, tails: { own: [own], global: [] } });
+    expect(
+      optionsOf(await claimPageUpdaterSpare(f.deps, { ...body, tailVideo: 1 })).tailVideos
+    ).toHaveLength(1);
+    const odd = world({ job });
+    await claimPageUpdaterSpare(odd.deps, { ...body, tailVideo: 'yes' });
+    expect(odd.names()).not.toContain('service_draw_restitch_tail_videos');
   });
 });
 

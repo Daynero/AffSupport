@@ -1,0 +1,3 @@
+/* The open pages' sheet, kept in the soty layer so it lands where index.css would have put it.
+   Loaded with the pages' own lazy chunk. */
+@import './public-landing.css' layer(soty);

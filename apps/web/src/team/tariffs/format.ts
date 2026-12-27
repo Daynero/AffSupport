@@ -1,4 +1,5 @@
-import type { Language } from '../../i18n';
+import { translate, type Language } from '../../i18n';
+import { tariffPlanSpec } from '../../lib/tariff-plans';
 
 /**
  * Tariff dates, as people read them (034).
@@ -85,8 +86,22 @@ export function planName(
   language: Language
 ): string {
   if (!plan) return '';
+  // A plan the grid knows is called the same everywhere, whatever the row in the base says.
+  const known = tariffPlanSpec(plan.planCode);
+  if (known) return translate(language, known.nameKey);
   const name = language === 'uk' ? plan.planNameUk : (plan.planNameEn ?? plan.planNameUk);
   return name ?? plan.planNameUk ?? plan.planCode ?? '';
+}
+
+/** A plan row from the base (code + its two stored names) named the way the grid names it. */
+export function planLabel(
+  plan: { code: string; nameUk: string; nameEn: string },
+  language: Language
+): string {
+  return planName(
+    { planCode: plan.code, planNameUk: plan.nameUk, planNameEn: plan.nameEn },
+    language
+  );
 }
 
 /** The three Ukrainian plural forms (two in English), picked by the platform's own rules. */

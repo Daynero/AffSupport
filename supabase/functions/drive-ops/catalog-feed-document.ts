@@ -58,7 +58,7 @@ export function createCatalogFeedDocumentWriter(deps: {
       if (!CATALOG_FEED_ID.test(feedId)) throw new TeamFunctionError('INVALID_RESPONSE');
       const written = await writeCatalogFeed(
         deps.store,
-        { feedId, rows, marker: authority.operationId },
+        { feedId, rows, marker: authority.operationId, name },
         deps.signal,
         deps.log
       );

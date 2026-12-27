@@ -64,7 +64,7 @@ it.each(['pointerup', 'pointermove', 'abort'])(
 it('portals the decorative ring outside table clipping and removes it on unmount', () => {
   const view = render(<AccountHoldProgress point={{ x: 40, y: 60 }} />);
   const ring = document.querySelector('.account-hold-progress');
-  expect(ring?.parentElement).toBe(document.body);
+  expect(ring?.parentElement?.parentElement).toBe(document.body);
   expect(ring?.getAttribute('aria-hidden')).toBe('true');
   expect(view.container.childElementCount).toBe(0);
   act(() => view.unmount());

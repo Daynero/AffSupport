@@ -67,10 +67,8 @@ describe('the preparation card', () => {
     const { onStart } = renderCard();
     expect(screen.getByRole('heading', { name: 'Re-stitched videos in seconds' })).toBeTruthy();
     expect(screen.getByText('0 of 256 videos ready')).toBeTruthy();
-    // A video re-stitched anywhere counts without the button (071).
-    expect(
-      screen.getByText('Videos you have already re-stitched count on their own.')
-    ).toBeTruthy();
+    // The count and the button say it; no paragraph explains them (091).
+    expect(screen.queryByText(/count on their own/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Speed up the space' }));
     expect(onStart).toHaveBeenCalled();
   });
@@ -171,8 +169,8 @@ describe('the preparation card', () => {
         current: { name: 'BG 12.mp4', since: Date.now() },
         mediaPhase: 'downloading',
         mediaProgress: 0.2,
-        mediaBytes: 400 * 1024 * 1024,
-        mediaBytesTotal: 1024 * 1024 * 1024
+        mediaBytes: 400_000_000,
+        mediaBytesTotal: 1_000_000_000
       }
     });
     expect(screen.getByRole('status').textContent).toBe('Downloading “BG 12.mp4” · 400 MB of 1 GB');

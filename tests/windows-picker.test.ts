@@ -26,6 +26,7 @@ import {
   selectTranscribeMedia,
   selectVideos
 } from '../apps/agent/src/files/picker.js';
+import { setAgentLanguage } from '../apps/agent/src/interface-language/words.js';
 
 describe('Windows directory intake picker', () => {
   it('uses a single folder dialog and preserves cancellation', async () => {
@@ -34,6 +35,20 @@ describe('Windows directory intake picker', () => {
     expect(lastSpawnCall().args[4]).toContain('Choose a folder to add to the team workspace');
     stubPickerRun();
     await expect(selectDirectoryIntakeFolder()).resolves.toBeNull();
+  });
+});
+
+describe('the language of the dialogs', () => {
+  afterEach(() => setAgentLanguage(() => 'en'));
+
+  it('is asked at the moment a dialog opens', async () => {
+    let language: 'en' | 'uk' = 'en';
+    setAgentLanguage(() => language);
+    language = 'uk';
+    stubPickerRun();
+    await selectVideos();
+    expect(lastSpawnCall().args[4]).toContain("$dialog.Title = 'Виберіть відео для стиснення'");
+    expect(lastSpawnCall().args[4]).toContain("$dialog.Filter = 'Відео (*.mp4;");
   });
 });
 

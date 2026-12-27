@@ -8,6 +8,8 @@ import {
   type ReactNode
 } from 'react';
 import { createPortal } from 'react-dom';
+import { popupHost } from '../../lib/layerHost';
+import { useToolActive } from '../../tools/tool-active-context';
 
 /**
  * The "?" beside a setting's name (docs/DESIGN.md: «Група = FieldLabel (назва +
@@ -32,7 +34,8 @@ export function HelpTip({ label, children }: { label: string; children: ReactNod
   });
   const [position, setPosition] = useState({ left: 0, top: 0, arrowX: 0, side: 'bottom' });
   const popover = useRef<HTMLSpanElement>(null);
-  const open = interaction.hovered || interaction.focused || interaction.pinned;
+  const onScreen = useToolActive();
+  const open = onScreen && (interaction.hovered || interaction.focused || interaction.pinned);
   const interact = (value: TooltipInteraction) =>
     setInteraction(current => tooltipInteraction(current, value));
 
@@ -88,6 +91,7 @@ export function HelpTip({ label, children }: { label: string; children: ReactNod
         type="button"
         className="tooltip-button"
         aria-label={label}
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-describedby={open ? id : undefined}
         onMouseEnter={() => interact('hover-in')}
@@ -116,7 +120,7 @@ export function HelpTip({ label, children }: { label: string; children: ReactNod
           >
             {children}
           </span>,
-          document.body
+          popupHost()
         )}
     </span>
   );

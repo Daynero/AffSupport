@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Info, UserPlus } from 'lucide-react';
-import type { TeamBaseRole, TeamTariff } from '@video-compressor/shared';
+import {
+  PRODUCTION_SITE_ORIGIN,
+  type TeamBaseRole,
+  type TeamTariff
+} from '@video-compressor/shared';
 import { TeamApiError, type TeamInvitationSummary, type TeamMemberSummary } from '../../api/team';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { teamErrorMessageFor } from '../errors';
 import { prefersReducedMotion } from '../../lib/navigation';
-import { isR2Space } from '../../api/space-storage';
 import { useOptionalTeam } from '../TeamContext';
 import { ContactAdminButton } from '../tariffs/ContactAdminButton';
 import { planName, pluralForm } from '../tariffs/format';
@@ -15,17 +18,25 @@ import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
 import {
   Alert,
   Button,
+  Collapse,
   FormField,
   Input,
   Select,
   Tooltip,
   IconButton,
-  Popover
+  Popover,
+  PermissionState
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Modal } from '../../components/Modal';
+import { isR2Space } from '../../api/space-storage';
 import { SettingsSection } from '../workspace/SettingsSection';
+import type { HelperPick } from '../pool/HelperField';
+import { HelperField, MoreShare } from '../pool/LazyPool';
 import { MemberRowMenu } from './MemberList';
+import { seatItem, type SeatControls } from './seats';
+import { configuredSiteUrl, siteChannel } from '../../lib/config';
+import { roleWithinReach, withinReach } from './authority';
 
 export interface InvitationPanelClient {
   listInvitations: (teamId: string) => Promise<TeamInvitationSummary[]>;
@@ -33,6 +44,7 @@ export interface InvitationPanelClient {
     teamId: string;
     email: string;
     initialRole?: TeamBaseRole;
+    helperOf?: string;
   }) => Promise<
     Pick<TeamInvitationSummary, 'id' | 'targetEmail' | 'state' | 'deliveryState' | 'expiresAt'> &
       Partial<TeamInvitationSummary>
@@ -51,6 +63,7 @@ export interface InvitationPanelClient {
 /** States in which seats are a limit people see; the old rule and internal spaces have none. */
 const SEATED_STATES = new Set<TeamTariff['state']>(['active', 'expiring', 'grace']);
 
+const NOBODY: readonly TeamMemberSummary[] = [];
 const INVITE_ROLES: readonly TeamBaseRole[] = ['admin', 'editor', 'viewer'];
 const ROLE_LABEL = {
   admin: 'teamRoleAdmin',
@@ -96,12 +109,22 @@ function normalizedInvitation(
   };
 }
 
+/** From `next` it leads to the main site, on the same data: `next` lets in only its testers. */
+function invitationLink(invitationId: string): string {
+  const site = siteChannel() === 'next' ? PRODUCTION_SITE_ORIGIN : configuredSiteUrl();
+  const url = new URL('/account', site);
+  url.searchParams.set('invitation', invitationId);
+  return url.toString();
+}
+
 export function InvitationPanel({
   teamId,
   client,
   canManage,
   directAddMode = 'disabled',
   revision = 0,
+  seats = null,
+  members = NOBODY,
   onChanged
 }: {
   teamId: string;
@@ -109,6 +132,10 @@ export function InvitationPanel({
   canManage: boolean;
   directAddMode?: 'disabled' | 'testing';
   revision?: number;
+  /** Buyers' and helpers' seats (099); null where the plan has one kind. */
+  seats?: SeatControls | null;
+  /** Who is in the space: names for the choice of whose helper is invited. */
+  members?: readonly TeamMemberSummary[];
   onChanged?: () => void;
 }) {
   const { t, language } = useI18n();
@@ -116,7 +143,7 @@ export function InvitationPanel({
   const [confirmingRevoke, setConfirmingRevoke] = useState<string | null>(null);
   const revokeTitleId = useId();
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<TeamBaseRole>(() => rememberedRole(teamId));
+  const [chosenRole, setRole] = useState<TeamBaseRole>(() => rememberedRole(teamId));
   const emailId = useId();
   const roleId = useId();
   const roleHelpAnchor = useRef<HTMLButtonElement>(null);
@@ -126,19 +153,30 @@ export function InvitationPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  /** Kept while it folds away, so there is something to fold. */
+  const [inviteLink, setInviteLink] = useState<{ id: string; email: string; url: string } | null>(
+    null
+  );
+  const [linkOpen, setLinkOpen] = useState(false);
+  const showLink = (link: { id: string; email: string; url: string }) => {
+    setInviteLink(link);
+    setLinkOpen(true);
+    setLinkCopied(false);
+  };
   /*
    * The link is what the person came for, and at 1440×800 it lands under the form, below the
    * fold: the press seemed to do nothing. It is brought into view as it appears.
    */
   const linkPanel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!inviteUrl) return;
+  const revealLink = useCallback(() => {
     linkPanel.current?.scrollIntoView?.({
       block: 'nearest',
       behavior: prefersReducedMotion() ? 'auto' : 'smooth'
     });
-  }, [inviteUrl]);
+  }, []);
+  useEffect(() => {
+    if (linkOpen) revealLink();
+  }, [inviteLink, linkOpen, revealLink]);
   const [linkCopied, setLinkCopied] = useState(false);
   const directAdd = directAddMode === 'testing';
   const linkOnly = import.meta.env.VITE_APP_ENVIRONMENT === 'beta';
@@ -148,6 +186,16 @@ export function InvitationPanel({
   const auth = useOptionalAuth();
   const team = useOptionalTeam();
   const spaceAccess = useOptionalSpaceAccess();
+  /* Nobody invites above themselves; a role kept from before falls back to the highest left. */
+  const authority = team?.teams.find(item => item.id === teamId);
+  const inviteRoles = INVITE_ROLES.filter(value => withinReach(authority, value));
+  const role = inviteRoles.includes(chosenRole) ? chosenRole : (inviteRoles[0] ?? 'viewer');
+  const [helper, setHelper] = useState<HelperPick | null>(null);
+  const [noPlace, setNoPlace] = useState(false);
+  /* Lost while the form is on screen: it stays, with what was typed, and only cannot be sent. */
+  const [couldManage, setCouldManage] = useState(canManage);
+  if (canManage && !couldManage) setCouldManage(true);
+  const lost = couldManage && !canManage;
   const [tariffSnapshot, setTariffSnapshot] = useState<{
     teamId: string;
     client: InvitationPanelClient;
@@ -188,10 +236,22 @@ export function InvitationPanel({
     team?.teams.find(item => item.id === teamId)?.name ?? team?.activeTeam?.name ?? '';
   const myEmail = spaceAccess?.access?.showcase?.email || auth?.user?.email || '';
   const contact = spaceAccess?.access?.showcase?.contact;
-  const pendingIds = invitations.filter(item => item.state === 'pending').map(item => item.id);
+  /* An invitation to a higher role is not theirs to withdraw, as such a member is not to remove. */
+  const revocable = (item: TeamInvitationSummary) =>
+    item.state === 'pending' &&
+    Boolean(client.revokeInvitation) &&
+    roleWithinReach(authority, item.initialRole);
+  const pendingIds = invitations.filter(revocable).map(item => item.id);
 
   useEffect(() => {
     let active = true;
+    // Who was invited is not theirs to read any more.
+    if (lost) {
+      setInvitations([]);
+      setLinkOpen(false);
+      setConfirmingRevoke(null);
+      return;
+    }
     void client
       .listInvitations(teamId)
       .then(value => {
@@ -203,7 +263,7 @@ export function InvitationPanel({
     return () => {
       active = false;
     };
-  }, [client, revision, t, teamId]);
+  }, [client, lost, revision, t, teamId]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -213,8 +273,9 @@ export function InvitationPanel({
     submitPending.current = true;
     setSubmitting(true);
     setError(null);
+    setNoPlace(false);
     setSuccess(null);
-    setInviteUrl(null);
+    setLinkOpen(false);
     try {
       if (directAdd) {
         if (!client.directAddMember) {
@@ -226,15 +287,20 @@ export function InvitationPanel({
       } else {
         rememberRole(teamId, role);
         const created = normalizedInvitation(
-          await client.createInvitation({ teamId, email: normalizedEmail, initialRole: role }),
+          await client.createInvitation({
+            teamId,
+            email: normalizedEmail,
+            initialRole: role,
+            ...(helper?.helperOf ? { helperOf: helper.helperOf } : {})
+          }),
           role
         );
         setInvitations(current => [created, ...current.filter(item => item.id !== created.id)]);
         // An environment that does not deliver invitation mail hands the link
         // back instead. Showing it is the difference between "delivery failed"
         // being a dead end and the invitation flow staying walkable.
-        setInviteUrl(created.inviteUrl ?? null);
-        setLinkCopied(false);
+        if (created.inviteUrl)
+          showLink({ id: created.id, email: created.targetEmail, url: created.inviteUrl });
       }
       setEmail('');
       loadTariff();
@@ -253,6 +319,10 @@ export function InvitationPanel({
         if (caught.code === 'SEATS_FULL') {
           setError(t('tariffErrorSeatsFull'));
           loadTariff();
+        } else if (caught.code === 'HELPER_SEATS_FULL') {
+          setError(helper?.full ?? t('teamPoolSeatsFull'));
+          setNoPlace(true);
+          helper?.reload();
         } else if (caught.code === 'ALREADY_INVITED') setError(t('teamInviteAlreadyInvited'));
         else if (caught.code === 'ALREADY_MEMBER') setError(t('teamInviteAlreadyMember'));
         else if (caught.code === 'TEAM_MEMBER_LIMIT') setError(t('teamInviteLimit'));
@@ -277,13 +347,25 @@ export function InvitationPanel({
       setInvitations(current => current.map(item => (item.id === invitationId ? updated : item)));
       // Where mail is not delivered the link comes back; show it, as a new invitation does.
       if (updated.inviteUrl) {
-        setInviteUrl(updated.inviteUrl);
-        setLinkCopied(false);
+        showLink({ id: updated.id, email: updated.targetEmail, url: updated.inviteUrl });
       }
       push({ tone: 'success', text: t('teamToastInvitationResent') });
       onChanged?.();
     } catch (cause) {
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    }
+  };
+
+  /* The link needs no secret: the server lets in only the address it was sent to, once signed in
+     and confirmed. So it can be handed over again at any time, and sending again ends no link. */
+  const copyLink = async ({ id, targetEmail }: TeamInvitationSummary) => {
+    const link = invitationLink(id);
+    try {
+      await navigator.clipboard.writeText(link);
+      push({ tone: 'success', text: t('teamInvitationLinkCopied') });
+    } catch {
+      // No clipboard here: the link itself is shown, to be taken by hand.
+      showLink({ id, email: targetEmail, url: link });
     }
   };
 
@@ -294,6 +376,7 @@ export function InvitationPanel({
       setInvitations(current =>
         current.map(item => (item.id === invitationId ? { ...item, state: 'revoked' } : item))
       );
+      if (inviteLink?.id === invitationId) setLinkOpen(false);
       push({ tone: 'success', text: t('teamToastInvitationRevoked') });
       loadTariff();
       onChanged?.();
@@ -310,10 +393,15 @@ export function InvitationPanel({
       className="team-invitations"
     >
       {directAdd && canManage && <p className="team-test-mode-note">{t('teamDirectAddNote')}</p>}
-      {seated && tariff && (
+      {!lost && seated && tariff && (
         <p className="tariff-seat-counter text-caption text-ink-muted">
           <span>
-            {t('tariffSeatsCounter', { used: tariff.seatsUsed, total: tariff.seatsTotal })}
+            {seats
+              ? t('teamSeatsCounter', {
+                  buyers: `${seats.seats.buyers.used}/${seats.seats.buyers.total}`,
+                  helpers: `${seats.seats.helpers.used}/${seats.seats.helpers.total}`
+                })
+              : t('tariffSeatsCounter', { used: tariff.seatsUsed, total: tariff.seatsTotal })}
             {tariff.pendingInvites > 0 &&
               ` · ${t(
                 pluralForm(language, tariff.pendingInvites, {
@@ -340,7 +428,7 @@ export function InvitationPanel({
           className="tariff-seats-full"
           action={
             <div className="flex flex-wrap gap-2">
-              {!soloPlan && pendingIds.length > 0 && client.revokeInvitation && (
+              {!soloPlan && pendingIds.length > 0 && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -359,6 +447,8 @@ export function InvitationPanel({
                 variant="outline"
                 icon={false}
                 label={soloPlan ? undefined : t('tariffSeatsAsk')}
+                buy={tariff.isOwner ? { screen: soloPlan ? 'plans' : 'home', space: teamId } : null}
+                buyLabel={soloPlan ? 'billingChangePlan' : 'billingAddMore'}
                 subject={t('tariffMessageSubject')}
                 message={
                   soloPlan
@@ -374,7 +464,7 @@ export function InvitationPanel({
             : t('tariffSeatsFull', { total: tariff.seatsTotal })}
         </Alert>
       )}
-      {canManage && !(seated && (soloPlan || seatsFull)) && (
+      {(lost || (canManage && inviteRoles.length > 0 && !(seated && (soloPlan || seatsFull)))) && (
         <form className="team-invite-form" onSubmit={event => void submit(event)}>
           <FormField
             label={directAdd ? t('teamDirectAddEmail') : t('teamInviteEmail')}
@@ -393,12 +483,26 @@ export function InvitationPanel({
           <FormField label={<span id={roleId}>{t('teamInviteRole')}</span>}>
             <Select
               aria-labelledby={roleId}
-              value={role}
-              disabled={submitting}
-              options={INVITE_ROLES.map(value => ({ value, label: t(ROLE_LABEL[value]) }))}
+              value={lost ? chosenRole : role}
+              disabled={submitting || lost}
+              options={(lost ? [chosenRole] : inviteRoles).map(value => ({
+                value,
+                label: t(ROLE_LABEL[value])
+              }))}
               onChange={next => setRole(next as TeamBaseRole)}
             />
           </FormField>
+          {seats && !directAdd && isR2Space(teamId) && (
+            <HelperField
+              teamId={teamId}
+              me={auth?.user?.id ?? null}
+              role={role}
+              seats={canManage ? seats : null}
+              members={members}
+              disabled={submitting || lost}
+              onPick={setHelper}
+            />
+          )}
           {/* What the chosen role may do, said where it is chosen (024). */}
           <div className="team-invite-role-hint team-invite-role-summary">
             <span>
@@ -433,15 +537,12 @@ export function InvitationPanel({
               <p>{t(ROLE_DESCRIPTION[role])}</p>
             </Popover>
           </div>
-          {!directAdd && linkOnly && (
-            <p className="team-member-scope">{t('teamInvitationBetaHint')}</p>
-          )}
-          {/* A storage pilot space opens to pilot users only (057): said before the invitation
-              is made, not first to the invitee as a refusal. */}
-          {!directAdd && isR2Space(teamId) && (
-            <p className="team-member-scope">{t('teamInvitationPilotHint')}</p>
-          )}
-          <Button type="submit" variant="primary" loading={submitting} disabled={!email.trim()}>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={submitting}
+            disabled={lost || !email.trim()}
+          >
             {directAdd
               ? t('teamDirectAddSubmit')
               : linkOnly
@@ -450,122 +551,171 @@ export function InvitationPanel({
           </Button>
         </form>
       )}
+      <Collapse open={lost}>
+        <PermissionState message={t('teamInviteNoRight')} />
+      </Collapse>
       {error && (
-        <p className="team-inline-error" role="alert">
-          {error}
-        </p>
+        <div className="team-inline-error" role="alert">
+          <span>{error}</span>
+          {noPlace && helper?.place && <MoreShare teamId={teamId} seat />}
+        </div>
       )}
       {success && (
         <p className="team-inline-success" role="status">
           {success}
         </p>
       )}
-      {inviteUrl && (
-        <div ref={linkPanel} className="team-invitation-link" role="status">
-          <strong>{t('teamInvitationLinkTitle')}</strong>
-          <p>{t('teamInvitationLinkHint')}</p>
-          <Input
-            type="text"
-            readOnly
-            value={inviteUrl}
-            aria-label={t('teamInvitationLinkTitle')}
-            onFocus={event => event.currentTarget.select()}
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              void navigator.clipboard?.writeText(inviteUrl).then(
-                () => setLinkCopied(true),
-                () => setLinkCopied(false)
-              );
-            }}
-          >
-            {linkCopied ? t('teamInvitationLinkCopied') : t('teamInvitationLinkCopy')}
-          </Button>
-        </div>
-      )}
+      <div
+        className="team-invitation-link-fold"
+        onTransitionEnd={event => {
+          if (linkOpen && (event.target as Element).parentElement === event.currentTarget)
+            revealLink();
+        }}
+      >
+        <Collapse open={linkOpen}>
+          {inviteLink && (
+            <div ref={linkPanel} className="team-invitation-link" role="status">
+              <strong>{t('teamInvitationLinkTitle')}</strong>
+              <span className="team-invitation-link-email">{inviteLink.email}</span>
+              <Input
+                type="text"
+                readOnly
+                value={inviteLink.url}
+                aria-label={t('teamInvitationLinkTitle')}
+                onFocus={event => event.currentTarget.select()}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(inviteLink.url).then(
+                    () => setLinkCopied(true),
+                    () => setLinkCopied(false)
+                  );
+                }}
+              >
+                {linkCopied ? t('teamInvitationLinkCopied') : t('teamInvitationLinkCopy')}
+              </Button>
+            </div>
+          )}
+        </Collapse>
+      </div>
       <ul className="team-invitation-list" id={listId}>
-        {invitations.map(invitation => (
-          <li key={invitation.id}>
-            {/* Email, its state in one word, and one menu (024, benchmarked on
+        {invitations.map(invitation => {
+          /* Where no mail is ever sent (beta), an invitation not mailed is not a failure. */
+          const delivery =
+            linkOnly && invitation.deliveryState === 'failed'
+              ? 'pending'
+              : invitation.deliveryState;
+          const resendable =
+            !linkOnly &&
+            Boolean(client.resendInvitation) &&
+            withinReach(authority, invitation.initialRole);
+          return (
+            <li key={invitation.id}>
+              {/* Email, its state in one word, and one menu (024, benchmarked on
                 Linear's member invitations): the row used to carry a coloured
                 badge and two bordered buttons, and the second wrapped onto a line
                 of its own. A revoked, accepted or expired invitation says so and
                 offers nothing (FR-063). */}
-            <span className="team-invitation-email">{invitation.targetEmail}</span>
-            <span
-              className={`team-delivery-state is-${
-                invitation.state === 'pending' ? invitation.deliveryState : invitation.state
-              } ui-color-${
-                invitation.state !== 'pending'
-                  ? 'neutral'
-                  : invitation.deliveryState === 'sent'
-                    ? 'success'
-                    : invitation.deliveryState === 'failed'
-                      ? 'error'
-                      : 'neutral'
-              }`}
-            >
-              {invitation.state === 'revoked'
-                ? t('teamInvitationRevoked')
-                : invitation.state === 'declined'
-                  ? t('teamInvitationDeclined')
-                  : invitation.state === 'accepted'
-                    ? t('teamInvitationAccepted')
-                    : invitation.state === 'expired'
-                      ? t('teamInvitationExpired')
-                      : invitation.deliveryState === 'sent'
-                        ? t('teamInvitationSent')
-                        : invitation.deliveryState === 'failed'
-                          ? t('teamInvitationFailed')
-                          : t('teamInvitationPending')}
-            </span>
-            {/* A failed delivery shows its fix on the row (024), not behind "…". */}
-            {canManage &&
-              invitation.state === 'pending' &&
-              invitation.deliveryState === 'failed' &&
-              client.resendInvitation && (
+              <span className="team-invitation-email">{invitation.targetEmail}</span>
+              <span
+                className={`team-delivery-state is-${
+                  invitation.state === 'pending' ? delivery : invitation.state
+                } ui-color-${
+                  invitation.state !== 'pending'
+                    ? 'neutral'
+                    : delivery === 'sent'
+                      ? 'success'
+                      : delivery === 'failed'
+                        ? 'error'
+                        : 'neutral'
+                }`}
+              >
+                {invitation.state === 'revoked'
+                  ? t('teamInvitationRevoked')
+                  : invitation.state === 'declined'
+                    ? t('teamInvitationDeclined')
+                    : invitation.state === 'accepted'
+                      ? t('teamInvitationAccepted')
+                      : invitation.state === 'expired'
+                        ? t('teamInvitationExpired')
+                        : delivery === 'sent'
+                          ? t('teamInvitationSent')
+                          : delivery === 'failed'
+                            ? t('teamInvitationFailed')
+                            : t('teamInvitationPending')}
+                {invitation.state === 'pending' &&
+                  seats?.seats.invitations[invitation.id] === 'helper' &&
+                  ` · ${t('tariffPlanNameStudent')}`}
+              </span>
+              {/* A failed delivery shows its fix on the row (024), not behind "…". */}
+              {canManage &&
+                invitation.state === 'pending' &&
+                delivery === 'failed' &&
+                resendable && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`${t('teamInvitationResend')}: ${invitation.targetEmail}`}
+                    onClick={() => void resend(invitation.id)}
+                  >
+                    {t('teamInvitationResendShort')}
+                  </Button>
+                )}
+              {canManage && invitation.state === 'pending' && (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  aria-label={`${t('teamInvitationResend')}: ${invitation.targetEmail}`}
-                  onClick={() => void resend(invitation.id)}
+                  aria-label={`${t('teamInvitationLinkCopy')}: ${invitation.targetEmail}`}
+                  onClick={() => void copyLink(invitation)}
                 >
-                  {t('teamInvitationResendShort')}
+                  {t('teamInvitationLinkCopy')}
                 </Button>
               )}
-            {canManage &&
-              invitation.state === 'pending' &&
-              (client.resendInvitation || client.revokeInvitation) && (
-                <MemberRowMenu
-                  label={t('teamInvitationActionsFor', { email: invitation.targetEmail })}
-                  items={[
-                    ...(client.resendInvitation
-                      ? [
-                          {
-                            id: 'resend',
-                            label: t('teamInvitationResend'),
-                            onSelect: () => void resend(invitation.id)
-                          }
-                        ]
-                      : []),
-                    ...(client.revokeInvitation
-                      ? [
-                          {
-                            id: 'revoke',
-                            label: t('teamInvitationRevoke'),
-                            destructive: true,
-                            onSelect: () => setConfirmingRevoke(invitation.id)
-                          }
-                        ]
-                      : [])
-                  ]}
-                />
-              )}
-          </li>
-        ))}
+              {canManage &&
+                invitation.state === 'pending' &&
+                (resendable || revocable(invitation)) && (
+                  <MemberRowMenu
+                    label={t('teamInvitationActionsFor', { email: invitation.targetEmail })}
+                    items={[
+                      ...(seats && invitation.initialRole !== 'admin'
+                        ? [
+                            seatItem(
+                              seats,
+                              seats.seats.invitations[invitation.id] ?? 'buyer',
+                              { invitation: invitation.id },
+                              t
+                            )
+                          ]
+                        : []),
+                      ...(resendable
+                        ? [
+                            {
+                              id: 'resend',
+                              label: t('teamInvitationResend'),
+                              onSelect: () => void resend(invitation.id)
+                            }
+                          ]
+                        : []),
+                      ...(revocable(invitation)
+                        ? [
+                            {
+                              id: 'revoke',
+                              label: t('teamInvitationRevoke'),
+                              destructive: true,
+                              onSelect: () => setConfirmingRevoke(invitation.id)
+                            }
+                          ]
+                        : [])
+                    ]}
+                  />
+                )}
+            </li>
+          );
+        })}
       </ul>
       {confirmingRevoke && (
         <Modal labelledBy={revokeTitleId} size="sm" onClose={() => setConfirmingRevoke(null)}>

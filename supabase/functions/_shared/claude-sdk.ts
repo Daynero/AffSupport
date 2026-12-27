@@ -37,7 +37,29 @@ export function createClaudeClient(
                     }
                   ]
                 : request.system,
-              messages: [{ role: 'user', content: request.user }],
+              messages: [
+                {
+                  role: 'user',
+                  // With pictures the content is blocks: every picture in order, each under its
+                  // label when it has one, then the question.
+                  content: request.images?.length
+                    ? [
+                        ...request.images.flatMap(image => [
+                          ...(image.label ? [{ type: 'text' as const, text: image.label }] : []),
+                          {
+                            type: 'image' as const,
+                            source: {
+                              type: 'base64' as const,
+                              media_type: image.mediaType,
+                              data: image.data
+                            }
+                          }
+                        ]),
+                        { type: 'text' as const, text: request.user }
+                      ]
+                    : request.user
+                }
+              ],
               output_config: {
                 effort: request.effort,
                 format: { type: 'json_schema', schema: request.schema }
@@ -61,9 +83,14 @@ export function createClaudeClient(
           }
         };
       } catch (error) {
-        // Only the HTTP status leaves this file: never the provider's body or the key.
-        const status = error instanceof Anthropic.APIError ? (error.status ?? null) : null;
-        throw new ClaudeTransportError(typeof status === 'number' ? status : null);
+        // Only the HTTP status, and whether a picture is to blame, leave this file: never the
+        // provider's body or the key.
+        const failed = error instanceof Anthropic.APIError ? error : null;
+        throw new ClaudeTransportError(
+          typeof failed?.status === 'number' ? failed.status : null,
+          undefined,
+          /\bimage\b/iu.test(failed?.message ?? '')
+        );
       }
     }
   };

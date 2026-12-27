@@ -95,9 +95,9 @@ describe('the catalog card of an R2 space', () => {
     const field = screen.getByRole('textbox', { name: 'Адреса стрічки для Meta' });
     expect(field).toHaveProperty('value', FEED_URL);
     expect(field).toHaveProperty('readOnly', true);
-    await userEvent.click(screen.getByRole('button', { name: 'Скопіювати адресу стрічки Clip' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Копіювати адресу: Clip' }));
     expect(writeText).toHaveBeenCalledWith(FEED_URL);
-    await waitFor(() => expect(screen.getByText('Адресу стрічки скопійовано')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Адресу скопійовано')).toBeTruthy());
     expect(screen.getByRole('link', { name: 'Скачати таблицю Clip' }).getAttribute('href')).toBe(
       FEED_URL
     );
@@ -128,7 +128,7 @@ describe('a Drive catalog', () => {
     expect(screen.getByRole('link', { name: 'Відкрити каталог' }).getAttribute('href')).toBe(
       SHEET_URL
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Скопіювати посилання на каталог' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Копіювати адресу' }));
     expect(writeText).toHaveBeenCalledWith(SHEET_URL);
   });
 

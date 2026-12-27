@@ -56,7 +56,7 @@ it('carries the overview deadline signal through both the accounts and private s
   ).resolves.toMatchObject({ accounts: [] });
   expect(rpc.mock.calls.map(([name]) => name)).toEqual([
     'get_team_accounts_overview',
-    'list_team_account_two_factor_seeds'
+    'list_team_account_two_factor_accounts'
   ]);
   expect(applied).toEqual([controller.signal, controller.signal]);
   controller.abort();

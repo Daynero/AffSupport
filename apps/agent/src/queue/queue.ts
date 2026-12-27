@@ -30,10 +30,12 @@ import {
   type QueueBatch,
   type QueueState,
   type SelectionWarning,
-  type SourceKind
+  type SourceKind,
+  type VideoAsset
 } from '@video-compressor/shared';
 import { encodeVideo, isAudioCopyFailure, type EncodeEmbeddingOptions } from '../ffmpeg/encoder.js';
 import { heldFinalImageSeconds, type SourceWindow } from '../ffmpeg/presets.js';
+import { decoderUnavailable } from '../ffmpeg/decoder-support.js';
 import {
   isMediaToolUnavailableError,
   MediaToolUnavailableError,
@@ -57,6 +59,8 @@ import {
   sourceTrimSeconds
 } from '../images/embedding.js';
 import { ImageAssetError, ImageAssetStore } from '../images/store.js';
+import { VideoAssetStore } from '../images/video-store.js';
+import type { EndVideoTailFactory } from '../compressor/end-video-tail.js';
 import { detectStaticEdgeTrims } from '../images/static-edges.js';
 import type { ManagedSpawnGovernor } from '../power/spawn.js';
 /**
@@ -319,7 +323,9 @@ export class JobQueue {
   private nextEstimatePriorityOrder = 1;
   private warning: string | null = null;
   private estimateHooks: EstimatorHooks | null = null;
-  private runtimeRecovery: ((error: MediaToolUnavailableError) => void) | null = null;
+  private runtimeRecovery:
+    | ((error: MediaToolUnavailableError, released: { id: string; running: boolean }[]) => void)
+    | null = null;
   private updateState: NonNullable<QueueState['update']> = {
     state: 'none',
     targetBuildId: null
@@ -355,7 +361,11 @@ export class JobQueue {
     private batch: QueueBatch | null = null,
     private imageStore = new ImageAssetStore(),
     private random = Math.random,
-    private mediaRuntime: QueueMediaRuntime = defaultMediaRuntime
+    private mediaRuntime: QueueMediaRuntime = defaultMediaRuntime,
+    // 086: where a tail video is kept and where one is read from. Without a factory a video tail
+    // finds nothing, and the job ends in its picture or without a tail.
+    private videoStore = new VideoAssetStore(),
+    private tailVideos: EndVideoTailFactory | null = null
   ) {
     this.notify = (event?: AgentEventType) => {
       this.revision += 1;
@@ -569,7 +579,13 @@ export class JobQueue {
     return this.power?.throttlingSupported() ?? false;
   }
 
-  attachRuntimeRecovery(handler: (error: MediaToolUnavailableError) => void) {
+  /** `released` are the jobs the failure has just taken out of the running batch. */
+  attachRuntimeRecovery(
+    handler: (
+      error: MediaToolUnavailableError,
+      released: { id: string; running: boolean }[]
+    ) => void
+  ) {
     this.runtimeRecovery = handler;
   }
 
@@ -703,6 +719,13 @@ export class JobQueue {
     // The state, not the build: "it went to draining and never reached pending" is the
     // support question, and the build id is already on the health page.
     diagnostics.record('update', 'drain_requested', { state: this.updateState.state });
+    this.notify();
+  }
+
+  /** The handoff did not happen: new work is taken again until it is asked for once more. */
+  cancelUpdateDrain() {
+    if (this.updateState.state === 'none') return;
+    this.updateState = { state: 'none', targetBuildId: null };
     this.notify();
   }
 
@@ -847,6 +870,31 @@ export class JobQueue {
     return previous;
   }
 
+  async addEndVideo(asset: VideoAsset) {
+    const imageEmbedding = cloneImageEmbeddingSettings(this.settings.imageEmbedding);
+    const videos = imageEmbedding.endVideos ?? [];
+    if (!videos.some(candidate => candidate.id === asset.id)) videos.push({ ...asset });
+    imageEmbedding.endVideos = videos;
+    await this.updateSettings({ imageEmbedding });
+  }
+
+  async removeEndVideo(id: string) {
+    const imageEmbedding = cloneImageEmbeddingSettings(this.settings.imageEmbedding);
+    const previous = imageEmbedding.endVideos?.find(asset => asset.id === id) ?? null;
+    if (!previous) return null;
+    const remaining = (imageEmbedding.endVideos ?? []).filter(asset => asset.id !== id);
+    if (remaining.length) imageEmbedding.endVideos = remaining;
+    else delete imageEmbedding.endVideos;
+    await this.updateSettings({ imageEmbedding });
+    return previous;
+  }
+
+  endVideoAsset(id: string) {
+    const fromSettings = this.settings.imageEmbedding.endVideos ?? [];
+    const fromJobs = this.jobs.map(job => job.imageEmbedding?.endVideo ?? null);
+    return [...fromSettings, ...fromJobs].find(asset => asset?.id === id) ?? null;
+  }
+
   imageAsset(id: string) {
     const settingsAssets = [
       ...this.settings.imageEmbedding.startImages,
@@ -859,8 +907,14 @@ export class JobQueue {
     return [...settingsAssets, ...jobAssets].find(asset => asset?.id === id) ?? null;
   }
 
-  async releaseImageIfUnused(asset: ImageAsset | null) {
-    if (asset && !this.imageAsset(asset.id)) await this.imageStore.remove(asset);
+  /** Frees a stored file once nothing — settings or any job — refers to it. */
+  async releaseImageIfUnused(asset: ImageAsset | VideoAsset | null) {
+    if (!asset) return;
+    if (isVideoAsset(asset)) {
+      if (!this.endVideoAsset(asset.id)) await this.videoStore.remove(asset);
+      return;
+    }
+    if (!this.imageAsset(asset.id)) await this.imageStore.remove(asset);
   }
 
   async revalidateSettingsImages() {
@@ -880,9 +934,27 @@ export class JobQueue {
       }
       imageEmbedding[slot] = valid;
     }
+    // 086: a video that is gone from disk, or is not the size it was added with, is dropped the
+    // same way. A job that already drew it keeps its own copy of the record and fails on its own.
+    const invalidVideos: VideoAsset[] = [];
+    if (imageEmbedding.endVideos?.length) {
+      const valid: VideoAsset[] = [];
+      for (const asset of imageEmbedding.endVideos) {
+        try {
+          await this.videoStore.validate(asset);
+          valid.push(asset);
+        } catch {
+          changed = true;
+          invalidVideos.push(asset);
+        }
+      }
+      if (valid.length) imageEmbedding.endVideos = valid;
+      else delete imageEmbedding.endVideos;
+    }
     if (changed) {
       await this.updateSettings({ imageEmbedding });
       for (const asset of invalidAssets) void this.releaseImageIfUnused(asset);
+      for (const asset of invalidVideos) void this.releaseImageIfUnused(asset);
     }
     return changed;
   }
@@ -945,7 +1017,14 @@ export class JobQueue {
   embeddingConfigurationError() {
     if (imageEmbeddingSelectionError(this.settings.imageEmbedding)) return 'IMAGE_UNAVAILABLE';
     const embedding = this.settings.imageEmbedding;
-    if (embedding.enabled && !embedding.startImages.length && !embedding.endImages.length) {
+    // 086: a video end needs no picture: it draws from the member's videos or Soty's shared ones.
+    const videoEnd = embedding.endEnabled && embedding.endKind === 'video';
+    if (
+      embedding.enabled &&
+      !videoEnd &&
+      !embedding.startImages.length &&
+      !embedding.endImages.length
+    ) {
       return 'EMBED_IMAGES_REQUIRED';
     }
     return null;
@@ -994,6 +1073,20 @@ export class JobQueue {
 
   async start(ids: string[]) {
     return this.startGated(ids, false);
+  }
+
+  /**
+   * Goes on with compressions an agent that died had accepted, and says how many. They keep
+   * the settings, the images and the file name they were started with: whatever has been
+   * chosen since is for the next ones.
+   */
+  async resume(ids: string[]): Promise<number> {
+    const wanted = new Set(ids);
+    const left = this.jobs
+      .filter(job => wanted.has(job.id) && job.status !== 'completed')
+      .map(job => job.id);
+    if (!left.length || !(await this.startGated(left, true, true))) return 0;
+    return left.filter(id => this.batch?.jobIds.includes(id)).length;
   }
 
   /**
@@ -1108,7 +1201,7 @@ export class JobQueue {
    * queue happens to be idle, so its jobs join the batch that is already draining instead of
    * being refused like a second press of Compress.
    */
-  private async startGated(ids: string[], joinRunning: boolean) {
+  private async startGated(ids: string[], joinRunning: boolean, resuming = false) {
     // Claimed synchronously, before the first await, so the queue is single-threaded with
     // respect to starting. A caller that arrives while another start is in flight waits for
     // it and then runs the guard below against the state that start actually produced —
@@ -1121,18 +1214,18 @@ export class JobQueue {
     });
     await previous;
     try {
-      return await this.startExclusively(ids, joinRunning);
+      return await this.startExclusively(ids, joinRunning, resuming);
     } finally {
       release();
     }
   }
 
-  private async startExclusively(ids: string[], joinRunning: boolean) {
+  private async startExclusively(ids: string[], joinRunning: boolean, resuming: boolean) {
     // A file can disappear after it was added (or while Soty was closed).
     // There is nothing useful to ask here: quietly forget its card before any
     // output folder or disk-space calculation sees a path that no longer
-    // exists.
-    await this.removeMissingSources();
+    // exists. Not while going on after a crash: its drive may only be late.
+    if (!resuming) await this.removeMissingSources();
     if (
       !this.tools.ffmpeg ||
       !this.tools.ffprobe ||
@@ -1145,20 +1238,27 @@ export class JobQueue {
     const joining = joinRunning && this.batch && !this.batch.finishedAt ? this.batch : null;
     const requested = new Set(ids);
     const rerunnable = this.jobs.filter(job => requested.has(job.id) && this.finished(job));
-    for (const job of rerunnable) await this.resetForRerun(job);
+    for (const job of rerunnable) await this.resetForRerun(job, resuming);
     const jobs = this.jobs.filter(job => requested.has(job.id) && job.status === 'ready');
     if (!jobs.length) return false;
     if (
+      !resuming &&
       jobs.some(job => {
         const embedding = this.settingsFor(job).imageEmbedding;
-        return embedding.enabled && !embedding.startImages.length && !embedding.endImages.length;
+        return (
+          embedding.enabled &&
+          !embedding.startImages.length &&
+          !embedding.endImages.length &&
+          // 086: a video tail has the shared pool behind it, so it is something to embed.
+          !(embedding.endKind === 'video' && embedding.endEnabled !== false)
+        );
       })
     ) {
       return false;
     }
 
     for (const job of jobs) {
-      if (imageEmbeddingSelectionError(this.settingsFor(job).imageEmbedding)) {
+      if (!resuming && imageEmbeddingSelectionError(this.settingsFor(job).imageEmbedding)) {
         throw new Error('IMAGE_UNAVAILABLE');
       }
     }
@@ -1180,6 +1280,22 @@ export class JobQueue {
     }[] = [];
     for (const job of jobs) {
       const jobSettings = this.settingsFor(job);
+      if (resuming) {
+        const free = await access(job.outputPath).then(
+          () => false,
+          () => true
+        );
+        const outputPath = free
+          ? job.outputPath
+          : await this.outputPathFor(
+              job.inputPath,
+              job,
+              jobSettings,
+              prepared.map(entry => entry.outputPath)
+            );
+        prepared.push({ job, imageEmbedding: job.imageEmbedding, outputPath });
+        continue;
+      }
       const estimatedEmbedding = job.imageEmbedding;
       const selectedImages = jobSettings.imageEmbedding.enabled
         ? {
@@ -1230,6 +1346,7 @@ export class JobQueue {
       job.error = null;
       job.errorCode = null;
       job.errorDetails = null;
+      delete job.warningCode;
       job.progress = outputDurationSeconds(job) ? 0 : null;
       job.processingStage = null;
       job.startedAt = null;
@@ -1911,7 +2028,8 @@ export class JobQueue {
     return { warning: null, job };
   }
 
-  private async resetForRerun(job: CompressionJob) {
+  /** @param keep Go on as the job was started instead of taking the current settings. */
+  private async resetForRerun(job: CompressionJob, keep = false) {
     const jobSettings = this.settingsFor(job);
     const previousImages = jobImages(job);
     // Keep what the finished run produced. A repeat that is cancelled before it
@@ -1957,6 +2075,7 @@ export class JobQueue {
     job.startedAt = null;
     job.finishedAt = null;
     job.batchId = null;
+    if (keep) return;
     job.encoding = encodingFromSettings(jobSettings);
     job.imageEmbedding = draftImageEmbedding(jobSettings.imageEmbedding);
     // A repeat must not aim at the file it is repeating: reserve the finished
@@ -2240,6 +2359,13 @@ export class JobQueue {
       if (isCancelled(job)) {
         await unlink(job.outputPath).catch(() => {});
       } else if (result.code === 0) {
+        if (result.tail?.kind === 'none' && job.imageEmbedding) {
+          // 086: the tail was to be a video, none could be read and there was no picture to
+          // hold instead. The file ends with the body, so it is judged as one without a tail —
+          // and says so, rather than passing for what was asked.
+          job.imageEmbedding.finalDurationSeconds = 0;
+          job.warningCode = 'TAIL_VIDEO_UNAVAILABLE';
+        }
         job.processingStage = 'finalizing';
         this.notify();
         const media = await this.mediaRuntime.probeMedia(job.outputPath);
@@ -2362,9 +2488,12 @@ export class JobQueue {
       await unlink(job.outputPath).catch(() => {});
     }
 
+    // An input that was only being read had not been started by anyone.
+    const released = phase === 'input-analysis' ? [] : [{ id: job.id, running: true }];
     if (this.batch) {
       for (const queued of this.jobs) {
         if (queued.batchId !== this.batch.id || queued.status !== 'queued') continue;
+        released.push({ id: queued.id, running: false });
         this.transition(queued, 'ready');
         queued.batchId = null;
         queued.processingStage = null;
@@ -2375,7 +2504,10 @@ export class JobQueue {
     }
     this.notify();
     try {
-      this.runtimeRecovery?.(error);
+      this.runtimeRecovery?.(
+        error,
+        released.filter(({ id }) => !this.teamJobSettings.has(id))
+      );
     } catch {
       // The persisted recovery marker is sufficient for a later manual launch.
     }
@@ -2411,7 +2543,8 @@ export class JobQueue {
     const endImagePath = job.imageEmbedding.endImage
       ? await this.imageStore.validate(job.imageEmbedding.endImage)
       : null;
-    if (job.imageEmbedding.endImage && !job.imageEmbedding.finalDurationSeconds) {
+    const videoTail = job.imageEmbedding.endKind === 'video';
+    if ((job.imageEmbedding.endImage || videoTail) && !job.imageEmbedding.finalDurationSeconds) {
       throw new Error('IMAGE_FILTER_GRAPH_INVALID: final image duration is invalid.');
     }
     return {
@@ -2423,7 +2556,12 @@ export class JobQueue {
       frameRate,
       imageEmbedding: cloneJobImageEmbedding(job.imageEmbedding)!,
       startImagePath,
-      endImagePath
+      endImagePath,
+      ...(videoTail
+        ? {
+            tailVideo: (this.tailVideos ?? NO_TAIL_VIDEOS)(job.imageEmbedding.endVideo ?? null)
+          }
+        : {})
     };
   }
 
@@ -2547,6 +2685,10 @@ export class JobQueue {
       job.pausedTotalMs = 0;
       this.notify();
     }
+    // This run's own stop signal: by the time a later pass spawns, the slot may belong to
+    // the next job.
+    const activity = this.current;
+    const abort = activity.kind === 'encoding' ? activity.abort : null;
     const operation = encodeVideo(
       job.inputPath,
       job.outputPath,
@@ -2561,7 +2703,15 @@ export class JobQueue {
       this.power,
       // A held final image is built in three passes; a stop has to reach whichever is running.
       child => {
-        if (this.current.kind === 'encoding') this.setActivity({ ...this.current, child });
+        // A stop reaches only the pass that was running when it came. FFmpeg answers SIGTERM
+        // with an exit code, which reads as a failed pass, so the slow road would start a
+        // fresh encode for a file nobody wants any more.
+        if (abort?.signal.aborted) {
+          child.kill('SIGTERM');
+          return;
+        }
+        if (this.current.kind === 'encoding' && this.current.abort === abort)
+          this.setActivity({ ...this.current, child });
       },
       job.sourceFrameRate,
       window
@@ -2595,11 +2745,23 @@ function cloneJob(job: CompressionJob): CompressionJob {
   };
 }
 
+/** The stored files a job refers to: its pictures and, for a video tail, the video it drew. */
 function jobImages(job: CompressionJob) {
-  return [job.imageEmbedding?.startImage ?? null, job.imageEmbedding?.endImage ?? null].filter(
-    (image): image is ImageAsset => Boolean(image)
-  );
+  return [
+    job.imageEmbedding?.startImage ?? null,
+    job.imageEmbedding?.endImage ?? null,
+    job.imageEmbedding?.endVideo ?? null
+  ].filter((asset): asset is ImageAsset | VideoAsset => Boolean(asset));
 }
+
+function isVideoAsset(asset: ImageAsset | VideoAsset): asset is VideoAsset {
+  return !('mimeType' in asset);
+}
+
+/** A video tail that has no store to look in: every candidate is missing, and the job falls back. */
+const NO_TAIL_VIDEOS: EndVideoTailFactory = () => ({
+  build: async () => ({ ok: false, cancelled: false, failures: ['TAIL_VIDEO_UNAVAILABLE'] })
+});
 
 function resetEstimate(job: CompressionJob) {
   job.estimateStatus = 'waiting';
@@ -2617,6 +2779,7 @@ function resetEstimate(job: CompressionJob) {
 
 /** The code behind `friendlyError`'s sentence (031 FR-052): same branches, same order. */
 export function friendlyErrorCode(stderr: string): CompressionErrorCode {
+  if (decoderUnavailable(stderr)) return 'UNSUPPORTED_CODEC';
   if (/no space left on device/i.test(stderr)) return 'DISK_FULL';
   if (/permission denied|read-only file system/i.test(stderr)) return 'DESTINATION_NOT_WRITABLE';
   if (/invalid data found|could not find codec parameters/i.test(stderr)) {
@@ -2636,6 +2799,7 @@ export function friendlyErrorCode(stderr: string): CompressionErrorCode {
 }
 
 function friendlyError(stderr: string) {
+  if (decoderUnavailable(stderr)) return 'This video format is not supported yet.';
   if (/no space left on device/i.test(stderr)) return 'There is not enough free disk space.';
   if (/permission denied|read-only file system/i.test(stderr)) {
     return 'The destination folder is not writable.';
@@ -2888,7 +3052,8 @@ function cloneImageEmbeddingSettings(settings: AgentSettings['imageEmbedding']) 
   return {
     ...settings,
     startImages: settings.startImages.map(asset => ({ ...asset })),
-    endImages: settings.endImages.map(asset => ({ ...asset }))
+    endImages: settings.endImages.map(asset => ({ ...asset })),
+    ...(settings.endVideos ? { endVideos: settings.endVideos.map(asset => ({ ...asset })) } : {})
   };
 }
 
@@ -2897,7 +3062,8 @@ function cloneJobImageEmbedding(settings: CompressionJob['imageEmbedding']) {
     ? {
         ...settings,
         startImage: settings.startImage ? { ...settings.startImage } : null,
-        endImage: settings.endImage ? { ...settings.endImage } : null
+        endImage: settings.endImage ? { ...settings.endImage } : null,
+        ...(settings.endVideo ? { endVideo: { ...settings.endVideo } } : {})
       }
     : null;
 }
@@ -2912,6 +3078,8 @@ function imageEmbeddingSettingsKey(settings: AgentSettings['imageEmbedding']) {
     settings.customFinalDurationSeconds,
     settings.startDurationMode,
     settings.customStartDurationMs,
-    settings.fitMode
+    settings.fitMode,
+    ...(settings.endKind === 'video' ? ['video'] : []),
+    ...(settings.finalDurationRangeSeconds ? [settings.finalDurationRangeSeconds] : [])
   ]);
 }

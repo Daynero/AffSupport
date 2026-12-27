@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   patchLaunchUrl,
   normalizeLaunchSub,
+  normalizeLaunchSubName,
   isLaunchUrl,
   missingLaunchSubSlots
 } from '../packages/shared/src/team/launches.js';
@@ -49,9 +50,31 @@ describe('lossless Launch URL', () => {
     expect(normalizeLaunchSub(' roman test ')).toBe('roman_test');
     for (const s of ['Відео', 'a%20b', 'a\nb', 'a\tb', '😀', ''])
       expect(normalizeLaunchSub(s)).toBeNull();
-    expect(() =>
-      patchLaunchUrl('https://example.invalid', { sub1: 'a&token=x', sub2: null, sub3: null })
-    ).toThrow();
+    for (const s of ['a\nb', '\ud800', '', 'a'.repeat(513)])
+      expect(() =>
+        patchLaunchUrl('https://example.invalid?sub1=', { sub1: s, sub2: null, sub3: null })
+      ).toThrow('LAUNCH_SUB_INVALID');
+  });
+  it('writes a name in any alphabet so that a tracker reads the same name', () => {
+    expect(normalizeLaunchSubName(' Соц  Їжак\u00a01 ')).toBe('Соц_Їжак_1');
+    for (const s of ['a\nb', 'a\tb', '\ud800', '  ', '', 7])
+      expect(normalizeLaunchSubName(s)).toBeNull();
+    const original = 'https://example.invalid/p?x=a%2fb+z&sub1=old&m={{campaign.id}}#H';
+    for (const s of [
+      'Соц_Їжак_1',
+      'a&token=x',
+      'a+b%20=#?',
+      '{{campaign.id}}',
+      '😀',
+      'roman-1_a'
+    ]) {
+      const url = patchLaunchUrl(original, { sub1: s, sub2: null, sub3: null });
+      // One decode, as every tracker does it; the rest of the link is byte-for-byte the original.
+      expect(new URL(url).searchParams.getAll('sub1')).toEqual([s]);
+      expect(new URL(url).searchParams.get('token')).toBeNull();
+      expect(url.replace(/sub1=[^&]*/u, 'sub1=old')).toBe(original);
+      expect(url).toMatch(/&sub1=[A-Za-z0-9_.!~*'()%-]+&/u);
+    }
   });
   it('validates without changing the original URL', () => {
     for (const s of [

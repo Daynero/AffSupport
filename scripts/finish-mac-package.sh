@@ -85,6 +85,16 @@ compiled=$(/usr/libexec/PlistBuddy -c 'Print :SotyNativeUpdatesEnabled' "$app/Co
 [[ "$compiled" == "$wanted" ]] \
   || fail FINISH_UPDATER_MISMATCH "the built app has SotyNativeUpdatesEnabled=$compiled, this release needs $wanted"
 
+# The folder of a space is compiled in the same way: the build was told the team its group is named after, or it was
+# not. An ad-hoc signature has no team, so such a release ships no folder.
+wanted_group=""
+if [[ "$identity" != "-" && -n "${SOTY_FOLDER_TEAM_ID:-}" ]]; then
+  wanted_group="$SOTY_FOLDER_TEAM_ID.$(node scripts/environment-meta.mjs production bundle-id)"
+fi
+compiled_group=$(/usr/libexec/PlistBuddy -c 'Print :SotyFolderGroup' "$app/Contents/Info.plist" 2>/dev/null) || compiled_group=""
+[[ "$compiled_group" == "$wanted_group" ]] \
+  || fail FINISH_FOLDER_MISMATCH "SOTY_FOLDER_TEAM_ID was not the same for the hosted build and for this release, or the release is ad-hoc"
+
 if [[ "$identity" == "-" ]]; then
   # The signature the build left must still be whole; nothing here replaces it.
   codesign --verify --deep --strict "$app" 2>/dev/null || fail SIGN_VERIFY_FAILED "$app: the hosted build's signature does not verify"

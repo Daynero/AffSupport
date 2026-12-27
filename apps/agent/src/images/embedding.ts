@@ -27,8 +27,8 @@ export function freezeImageEmbedding(
       : settings
   );
   if (!draft) return null;
-  if (!draft.endImage) return draft;
-  return {
+  if (!draft.endImage && draft.endKind !== 'video') return draft;
+  const frozen: JobImageEmbedding = {
     ...draft,
     finalDurationSeconds:
       draft.finalDurationMode === 'custom'
@@ -36,9 +36,18 @@ export function freezeImageEmbedding(
         : randomFinalImageDurationSeconds(
             draft.finalDurationMode,
             random,
-            settings.customFinalDurationSeconds
+            settings.customFinalDurationSeconds,
+            draft.finalDurationRangeSeconds
           )
   };
+  if (draft.endKind !== 'video') return frozen;
+  // 086: the job's own video, drawn like a picture is; none left means the shared pool.
+  const disabled = new Set(settings.disabledImageIds ?? []);
+  const active = (settings.endVideos ?? []).filter(video => !disabled.has(video.id));
+  const drawn = active.length
+    ? active[Math.min(active.length - 1, Math.floor(Math.max(0, random()) * active.length))]!
+    : null;
+  return { ...frozen, endVideo: drawn ? { ...drawn } : null };
 }
 
 export function outputFrameRate(job: CompressionJob) {

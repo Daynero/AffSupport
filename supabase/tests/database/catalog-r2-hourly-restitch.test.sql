@@ -330,6 +330,7 @@ select is(pg_temp.open_round(), 'schedule/running', 'a change, an hour later');
 select is(pg_temp.reason(), 'RESTITCH_STORAGE_FULL', 'it keeps its video: the space is nearly full');
 select ok(pg_temp.live() = 0 and pg_temp.changes() ? '_videoDeferredAt', 'no set is asked for');
 select is(pg_temp.end_plain(), 'partial:false', 'the table is written; partial, not failed');
+select is(pg_temp.lifecycles(pg_temp.current_outputs()), 'active', 'and nothing is deleted: the videos in use stay');
 
 select * from finish();
 rollback;

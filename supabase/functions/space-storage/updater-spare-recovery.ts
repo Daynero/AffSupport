@@ -22,7 +22,11 @@
  * (`service_finalize_space_process_output`); nothing here writes it.
  */
 // @deno-types="../../../packages/shared/dist/team/restitch.d.ts"
-import { RESTITCH_CONTRACT_VERSION } from '../../../packages/shared/dist/team/restitch.js';
+import {
+  RESTITCH_CONTRACT_VERSION,
+  RESTITCH_TAIL_VIDEO_CAPABILITY,
+  restitchEndKind
+} from '../../../packages/shared/dist/team/restitch.js';
 // @deno-types="../../../packages/shared/dist/team/space-storage.d.ts"
 import { isSpaceUuid } from '../../../packages/shared/dist/team/space-storage.js';
 import { TEAM_RECOVERY_CLAIM_STORE_VERSION } from '../../../packages/shared/dist/team/recovery.js';
@@ -52,6 +56,7 @@ import {
   SPACE_PROCESS_AGENT_CONTRACT,
   type OpenedSpaceProcess
 } from './process.ts';
+import { drawTailVideos } from './tail.ts';
 
 const LEASE_TOKEN = /^[A-Za-z0-9_-]{43}$/u;
 
@@ -70,6 +75,8 @@ interface ClaimBody {
   /** How the agent keeps a held job (TEAM_RECOVERY_CLAIM_STORE_VERSION); 1 when it said nothing. */
   claimStoreVersion?: number;
   screenRefusals?: unknown;
+  /** The agent can end a video with a clip (086): `tailVideo` of its claim. */
+  tailVideo?: number;
 }
 
 type Claimed = { job: null } | { job: Record<string, unknown> };
@@ -111,8 +118,12 @@ export async function claimSpaceUpdaterSpareJob(
       p_error: /^[A-Z_]{2,64}$/u.test(code) ? code : 'PROCESS_FAILED'
     }).catch(() => undefined);
 
+  // The space's settings under the length and the end this catalog was created with
+  // (20270409100000); from a database without it, the space's own.
+  const settings = job.catalogSettings ?? defaults;
+
   // Nothing a run could make without the space's re-stitch settings: fail the job, not the round.
-  if (!defaults || defaults.configured !== true) {
+  if (!settings || settings.configured !== true) {
     await fail('RESTITCH_INVALID');
     return { job: null };
   }
@@ -120,11 +131,17 @@ export async function claimSpaceUpdaterSpareJob(
   // The pictures: none to draw for Soty's standard ending (the agent renders the video's own
   // last frame); otherwise one per slot from the space's pools, each with a ticket.
   let screens: unknown[] | null = null;
-  if (pictures && defaults.automaticEndFrame === true) {
+  if (pictures && settings.automaticEndFrame === true) {
     screens = [];
   } else if (pictures) {
-    const revision = typeof defaults.updatedAt === 'string' ? defaults.updatedAt : '';
-    const drawn = await drawScreens(deps, body.teamId, remembered(body.screenRefusals, revision));
+    const revision = typeof settings.updatedAt === 'string' ? settings.updatedAt : '';
+    const drawn = await drawScreens(
+      deps,
+      body.teamId,
+      null,
+      remembered(body.screenRefusals, revision),
+      job.catalogSettings ? job.jobId : null
+    );
     if (drawn === SCREENS_REFUSED) {
       // Every picture of the pool is one this computer could not decode: waiting changes
       // nothing, so the job fails with the reason, as a run that met the picture would.
@@ -189,6 +206,14 @@ export async function claimSpaceUpdaterSpareJob(
   }
 
   const grants = await issueSpaceProcessGrants(opened, deps);
+  // 086: the clips a video end is cut from, as a variation's claim carries them. Any trouble
+  // leaves them out and the agent makes the picture.
+  const tail =
+    typeof body.tailVideo === 'number' &&
+    body.tailVideo >= RESTITCH_TAIL_VIDEO_CAPABILITY &&
+    restitchEndKind(settings) === 'video'
+      ? await drawTailVideos(deps, body.teamId)
+      : null;
   const source = await sourcePreparation(deps, body.teamId, job.videoMaterialId);
   return {
     job: {
@@ -202,9 +227,15 @@ export async function claimSpaceUpdaterSpareJob(
       // The version the agent holds `prepared` against: the source's content id in R2.
       ...(source ? { videoDriveVersion: source.version } : {}),
       options: {
-        defaults,
+        defaults: settings,
         prepared: source?.prepared ?? null,
-        ...(screens ? { screens, teamId: body.teamId } : {})
+        ...(screens ? { screens, teamId: body.teamId } : {}),
+        ...(tail
+          ? {
+              tailVideos: tail.videos,
+              tailDraw: { candidates: tail.videos.length, failures: tail.failures }
+            }
+          : {})
       },
       sourceGrant: grants.sourceGrant,
       finalizeGrant: grants.finalizeGrant

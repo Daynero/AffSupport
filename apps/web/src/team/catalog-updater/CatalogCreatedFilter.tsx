@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { CalendarDays, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   Button,
@@ -71,13 +71,14 @@ export function CatalogCreatedFilter({
         className="task-date-filter-trigger"
         aria-label={`${t('catalogCreatedFilter')}${selectedLabel ? `: ${selectedLabel}` : ''}`}
         title={t('catalogCreatedFilter')}
+        aria-haspopup="dialog"
         aria-expanded={open}
         leading={<CalendarDays size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+        trailing={<ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         onClick={() => setOpen(current => !current)}
       >
-        {/* A word beside the glyph until a range is on (070, phase 8б): the calendar alone after
-            «Фільтри» read as decoration. */}
-        {selectedLabel || t('catalogCreatedShort')}
+        {/* The word «Створено» always, the chosen period after it: the button reads as a filter. */}
+        {selectedLabel ? `${t('catalogCreatedShort')}: ${selectedLabel}` : t('catalogCreatedShort')}
       </Button>
       {active && (
         <IconButton

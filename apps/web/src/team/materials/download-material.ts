@@ -1,8 +1,4 @@
-import {
-  isMetadataBearingFileName,
-  stripMediaMetadata,
-  type TeamDownloadGrantResult
-} from '@video-compressor/shared';
+import { isMetadataBearingFileName, type TeamDownloadGrantResult } from '@video-compressor/shared';
 import { fetchForDownload, handoffBrowserDownload, saveBytesAsDownload } from './browser-download';
 
 /**
@@ -191,11 +187,15 @@ async function saveInBrowser(
   fileName: string,
   metadata: DownloadMetadata
 ): Promise<void> {
-  const fetched = await fetchForDownload(url);
-  let bytes = fetched.bytes;
   // A name without an extension is looked at by its bytes; a document is left as it came.
   const inspect = !fileName.includes('.') || isMetadataBearingFileName(fileName);
-  if (metadata === 'clean' && inspect) {
+  // The cleaner comes with the file, not after it.
+  const cleaner = metadata === 'clean' && inspect ? import('./clean-bytes') : null;
+  cleaner?.catch(() => undefined);
+  const fetched = await fetchForDownload(url);
+  let bytes = fetched.bytes;
+  if (cleaner) {
+    const { stripMediaMetadata } = await cleaner;
     const result = stripMediaMetadata(bytes);
     // Not a picture or video at all (a name without an extension): saved as it came.
     const notMedia = result.format === 'unknown' && !isMetadataBearingFileName(fileName);

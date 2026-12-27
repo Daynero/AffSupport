@@ -26,13 +26,15 @@ export function LabeledSkeleton({
   const { t } = useI18n();
   return (
     <div className="ui-skeleton-list">
+      <Skeleton shape={shape} count={rows} className={className} />
       {/* The caption stays visible rather than becoming screen-reader-only:
           this product's loads can take a while, and a shimmering bar with no
-          words is indistinguishable from a stuck screen. */}
+          words is indistinguishable from a stuck screen. It stands under the
+          bars: over them it held a line the content does not have, and the
+          content landed that much higher than its placeholder. */}
       <p className="ui-skeleton-label" aria-live="polite">
         {t(label)}
       </p>
-      <Skeleton shape={shape} count={rows} className={className} />
     </div>
   );
 }

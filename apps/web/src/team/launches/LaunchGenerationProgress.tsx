@@ -5,13 +5,14 @@ import {
 } from '@video-compressor/shared';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, Clock3 } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { Alert, Button, Card, StageProgress } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useTeamOperation } from '../processing/useTeamOperation';
 import { useOptionalTeam } from '../TeamContext';
 import { teamErrorMessage } from '../errors';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
+import { RefusalAlert } from '../pool/RefusalAlert';
 import {
   launchProgressStages,
   launchProgressDisplayStage,
@@ -21,25 +22,10 @@ import {
 } from './progress';
 import { restitchSettingsError, restitchMediaError } from './recovery';
 import { parseComputerPresence, stoppedForSilence, useComputerWait } from './computerWait';
+import { RECOVERED_INTERRUPTIONS } from './durableBatchModel';
 import { useLaunchElapsed } from './useLaunchElapsed';
 import { useLaunchProgressWatch } from './useLaunchProgressWatch';
 import { useSustained } from '../../lib/useSustained';
-
-/**
- * Codes with which the server's recovery pass picks an interrupted catalog launch up again by
- * itself, thirty seconds later (service_list_launch_catalog_recovery). Such an interruption is a pause in
- * the run, not its end: 1.4.3 said "Generation stopped" while the server went on to finish it.
- */
-const RECOVERED_INTERRUPTIONS = new Set([
-  'DRIVE_UNAVAILABLE',
-  'RATE_LIMITED',
-  'LAUNCH_INTERNAL_ERROR',
-  'LAUNCH_RESULT_UNCERTAIN',
-  'GROUP_RECONCILING',
-  'LEASE_MISMATCH',
-  'UNKNOWN',
-  'PROCESS_RESULT_UNCERTAIN'
-]);
 
 export function LaunchGenerationProgress({
   generation,
@@ -61,6 +47,7 @@ export function LaunchGenerationProgress({
   launchId,
   requestErrorCode,
   requestErrorDefinitive = false,
+  requestCause,
   retryActions,
   creativeAliases,
   space = false,
@@ -93,6 +80,8 @@ export function LaunchGenerationProgress({
   requestError?: string | null;
   /** The server refused the request outright; no generation is running. */
   requestErrorDefinitive?: boolean;
+  /** What was thrown: a refusal for room carries its numbers. */
+  requestCause?: unknown;
   onRefresh?: (signal: AbortSignal) => Promise<void>;
 }) {
   const { t, language } = useI18n();
@@ -125,11 +114,7 @@ export function LaunchGenerationProgress({
   const requestedStage = retainCanonicalStatus
     ? generation!.stage
     : (pendingStage ?? current?.stage ?? 'validation');
-  const cancelling =
-    pendingStage === 'cancel' ||
-    videoGeneration?.state === 'cancel_requested' ||
-    current?.state === 'cancel_requested' ||
-    current?.state === 'canceled_with_cleanup_pending';
+  const cancelling = pendingStage === 'cancel' || canonicalCancellationPending;
   const cleanupPending = current?.state === 'canceled_with_cleanup_pending';
   const terminal =
     current &&
@@ -158,7 +143,7 @@ export function LaunchGenerationProgress({
     (method === 'catalog' &&
       current?.state === 'interrupted' &&
       !childFailed &&
-      (!current.errorCode || RECOVERED_INTERRUPTIONS.has(current.errorCode)))
+      (!current.errorCode || RECOVERED_INTERRUPTIONS.includes(current.errorCode)))
   );
   const checkingVideoResult = recovering && retainedVideoInterruption;
   // Retry is not offered while the run is still picking itself up; it returns
@@ -279,7 +264,11 @@ export function LaunchGenerationProgress({
     teamId: teamId ?? '',
     pending: videosPending,
     made: `${videoGeneration?.setId ?? ''}:${videoGeneration?.registeredCount ?? 0}`,
-    presence
+    presence,
+    setIds: [
+      ...(videoGeneration?.setId ? [videoGeneration.setId] : []),
+      ...(videoGeneration?.spaceSets?.map(set => set.setId) ?? [])
+    ]
   });
   // The page's own passes are the first to know that Soty is not there (owner, 2026-12-07).
   const computerWait = videosPending && sotyAway ? (quietWait ?? 'waiting') : quietWait;
@@ -316,16 +305,15 @@ export function LaunchGenerationProgress({
   const action = childSucceeded
     ? t('launchesProgressVideoReady')
     : t(
-        observingRestitch && childStage
-          ? (localLabels[childStage] ?? launchStageLabels[stage] ?? 'launchesStageUnknown')
-          : (launchStageLabels[stage] ?? 'launchesStageUnknown')
+        (observingRestitch && childStage ? localLabels[childStage] : undefined) ??
+          launchStageLabels[stage] ??
+          'launchesStageUnknown'
       );
   const measured = current?.progress;
   const validMeasured =
     stage === requestedStage &&
     !observingRestitch &&
     measured &&
-    Number.isFinite(measured.completed) &&
     Number.isFinite(measured.total) &&
     measured.total > 0 &&
     measured.completed >= 0 &&
@@ -335,12 +323,9 @@ export function LaunchGenerationProgress({
     observingRestitch &&
     !childSucceeded &&
     typeof childPercent === 'number' &&
-    Number.isFinite(childPercent) &&
     childPercent >= 0 &&
     childPercent <= 100;
-  const videoPhase = ['downloading', 'processing', 'uploading', 'finalizing'].indexOf(
-    childStage ?? ''
-  );
+  const videoPhase = Object.keys(localLabels).indexOf(childStage ?? '');
   // Encoding 100% is not video delivery: upload and finalization still follow.
   const fraction =
     validChild && videoPhase >= 0
@@ -443,17 +428,18 @@ export function LaunchGenerationProgress({
             className="inline-flex items-center gap-2 rounded-md bg-surface px-3 py-2 text-caption text-muted tabular-nums"
             aria-label={t('launchesProgressElapsed', { time: elapsedLabel })}
           >
-            <Clock3 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <Clock3 {...ICON} />
             <span>{elapsedLabel}</span>
           </span>
         )
       }
     >
       {showError && (
-        <Alert
-          color="error"
+        <RefusalAlert
+          teamId={teamId ?? ''}
+          cause={{ ...(canonicalTerminalCause ? null : (requestCause as object)), code }}
           live="alert"
-          icon={<CircleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+          icon={<CircleAlert {...ICON} />}
           title={t(
             failed
               ? 'launchesProgressStopped'
@@ -465,16 +451,18 @@ export function LaunchGenerationProgress({
                     ? 'launchesProgressErrorUnconfirmed'
                     : 'launchesProgressActionRequired'
           )}
+          hint={
+            unconfirmed && (
+              <span className="launch-progress-error-hint">
+                {t(googleBusy ? 'launchesProgressRetrySafe' : 'launchesProgressUnconfirmedHint')}
+              </span>
+            )
+          }
         >
           {(!canonicalTerminalCause && !reconciling && requestError) ||
             codeMessage ||
             t('launchesProgressActionRequired')}
-          {unconfirmed && (
-            <span className="launch-progress-error-hint">
-              {t(googleBusy ? 'launchesProgressRetrySafe' : 'launchesProgressUnconfirmedHint')}
-            </span>
-          )}
-        </Alert>
+        </RefusalAlert>
       )}
       <StageProgress
         captionBelow
@@ -507,12 +495,11 @@ export function LaunchGenerationProgress({
         </p>
       )}
       {computerWait && teamId && (
-        <div className="flex flex-col items-start gap-2" role="status">
-          <p className="team-inline-note m-0">
-            {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
-          </p>
-          <CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />
-        </div>
+        // The person has to act, so it stands out as the quick launch's does: a quiet note under
+        // «0 з 2» was read as work going on (owner, prod 2026-12-21: «просто сидів чекав»).
+        <Alert color="warning" action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}>
+          {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
+        </Alert>
       )}
       {space && teamId && videoGeneration?.waitReason && videoGeneration.state === 'preparing' && (
         <div className="flex flex-col items-start gap-2" role="status">

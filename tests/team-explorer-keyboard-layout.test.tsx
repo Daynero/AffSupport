@@ -142,32 +142,23 @@ describe('explorer keyboard', () => {
     expect(fireEvent.keyDown(document.body, { key: 'c', metaKey: true })).toBe(false);
   });
 
-  it('follows the selected row in the pane', async () => {
+  it('follows the highlighted row in the pane once the pane is open (090, FR-021)', async () => {
     renderShell(makeClient([row(1)]));
     await screen.findByText('file-1.png');
-    // Nothing selected, no pane: the list has the width (024, FR-091).
+    // Nothing asked for it, no pane: the list has the width (024, FR-091).
     expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
-    fireEvent.click(document.querySelector('.team-explorer-row')!);
-    await waitFor(() =>
-      expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
-        'file-1.png'
-      )
-    );
-  });
-
-  it('waits out a double-click before the pane narrows the list', async () => {
-    renderShell(makeClient([row(1)]));
-    await screen.findByText('file-1.png');
     fireEvent.click(document.querySelector('.team-explorer-row')!);
     await waitFor(() =>
       expect(document.querySelector('.team-explorer-row.is-selected')).not.toBeNull()
     );
-    // next QA 2026-11-17: the pane used to arrive with the first press, the list
-    // reflowed, and the second press of a double-click landed on the pane.
+    // A click chooses; it no longer brings the pane in, so nothing reflows under a double-click.
     expect(document.querySelector('.team-explorer.has-pane')).toBeNull();
     expect(screen.queryByRole('complementary', { name: 'Selected item' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     await waitFor(() =>
-      expect(screen.getByRole('complementary', { name: 'Selected item' })).toBeTruthy()
+      expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
+        'file-1.png'
+      )
     );
   });
 });
@@ -320,7 +311,7 @@ describe('explorer keyboard, second pass', () => {
         expect.objectContaining({ teamId: TEAM.id, materialId: 'id-1' })
       )
     );
-    await screen.findByText('Moved to trash');
+    await screen.findByText('Deleted');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() =>
       expect(actions.restoreMaterial).toHaveBeenCalledWith(
@@ -336,11 +327,9 @@ describe('explorer keyboard, second pass', () => {
     await screen.findByText('file-1.png');
     await user.click(screen.getByRole('button', { name: 'Actions for file-1.png' }));
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
-    const input = within(await screen.findByRole('dialog')).getByRole(
-      'textbox'
-    ) as HTMLInputElement;
-    // The dialog moves focus on the next frame, so this waits for it rather
-    // than assuming the same tick.
+    // The name itself turns into the field: no dialog covers the row (090, FR-033).
+    const input = (await screen.findByRole('textbox', { name: 'New name' })) as HTMLInputElement;
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(input));
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'file-1'.length]);
     // The menu closed behind the form rather than sitting under it.
@@ -431,7 +420,6 @@ describe('the batch entry points', () => {
     const client = makeClient(rows);
     (client.listFolderTree as ReturnType<typeof vi.fn>).mockResolvedValue([FOLDER]);
     const onProcess = vi.fn();
-    const onProcessLibrary = vi.fn();
     render(
       <ToastProvider>
         <TeamProvider realtime={false} initialTeams={[TEAM]}>
@@ -444,12 +432,11 @@ describe('the batch entry points', () => {
             onSearched={vi.fn()}
             onPreview={vi.fn()}
             onProcess={onProcess}
-            onProcessLibrary={onProcessLibrary}
           />
         </TeamProvider>
       </ToastProvider>
     );
-    return { onProcess, onProcessLibrary };
+    return { onProcess };
   }
 
   it('holds the folder work in the toolbar "…", named, and gives focus back on Escape (070, T013)', async () => {
@@ -464,18 +451,17 @@ describe('the batch entry points', () => {
     await user.keyboard('{Enter}');
     const items = await screen.findAllByRole('menuitem');
     // Compressing is one of Process's answers now (owner, 2026-12-04), not its own item.
-    expect(items.map(item => item.textContent?.trim())).toEqual(['Process this folder…', 'Trash']);
+    expect(items.map(item => item.textContent?.trim())).toEqual(['Process this folder…']);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
-  it('offers the whole space from the "…" at the root, where there is no folder to process', async () => {
-    const user = userEvent.setup();
-    const { onProcessLibrary } = renderInFolder([row(1)], null);
-    await user.click(await screen.findByRole('button', { name: 'More actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Process the whole space…' }));
-    expect(onProcessLibrary).toHaveBeenCalledTimes(1);
+  it('leaves the whole space to the space menu: at the root there is no "…" at all (090, FR-014)', async () => {
+    renderInFolder([row(1)], null);
+    await screen.findByText('file-1.png');
+    // The trash moved under the folder tree, so nothing is left to put behind the button.
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
   it('hands the batch every chosen file it can take, and counts only those', async () => {
@@ -499,7 +485,7 @@ describe('the batch entry points', () => {
     await user.click(boxes[1]!);
     await user.click(boxes[2]!);
 
-    const process = await screen.findByRole('button', { name: 'Process 2' });
+    const process = await screen.findByRole('button', { name: 'Process · 2 videos' });
     await user.click(process);
     // One dialog behind every door (070, T062): it opens on the selection, and
     // knows the folder and the space as the other scopes it may offer.
@@ -561,12 +547,14 @@ describe('the batch entry points', () => {
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     const later = await screen.findByText('file-110.png');
     await user.click(later);
+    await user.click(screen.getByRole('button', { name: 'Details' }));
     await waitFor(() =>
       expect(screen.getByRole('complementary', { name: 'Selected item' }).textContent).toContain(
         'file-110.png'
       )
     );
-  });
+    // 120 rows drawn twice: about 4 s on a quiet machine, past the default 5 s on a busy one.
+  }, 20_000);
 
   it('says how much of the selection is no longer on screen', async () => {
     const user = userEvent.setup();
@@ -623,5 +611,110 @@ describe('the batch entry points', () => {
     await screen.findByText('inside.png');
     bar = await screen.findByRole('toolbar', { name: 'What to do with the selection' });
     expect(bar.textContent).toContain('1 of them in other folders');
+  });
+});
+
+/**
+ * 090 (FR-030): the folder strip and the file grid are two lists with their own tracks, and the
+ * arrows walk them as one screen. jsdom has no layout, so each tile is given the box it would
+ * have: folders in a strip of two columns, files in a grid of three.
+ */
+describe('arrows across the folder strip and the file grid', () => {
+  const folder = (index: number) =>
+    row(index, {
+      name: `folder-${index}`,
+      kind: 'folder',
+      category: null,
+      driveFileId: `drive-folder-${index}`
+    } as Partial<TeamMaterialRow>);
+
+  // Centres: folders at 100 and 400 (two wide tracks); files at 100, 250 and 400.
+  const BOXES: Record<string, { top: number; left: number; width: number }> = {
+    'id-1': { top: 0, left: 0, width: 200 },
+    'id-2': { top: 0, left: 300, width: 200 },
+    'id-3': { top: 50, left: 0, width: 200 },
+    'id-4': { top: 200, left: 0, width: 200 },
+    'id-5': { top: 200, left: 150, width: 200 },
+    'id-6': { top: 200, left: 300, width: 200 },
+    'id-7': { top: 350, left: 0, width: 200 }
+  };
+
+  const rows = [folder(1), folder(2), folder(3), row(4), row(5), row(6), row(7)];
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const box = BOXES[this.dataset.materialId ?? ''];
+      if (!box) return new DOMRect(0, 0, 0, 0);
+      return new DOMRect(box.left, box.top, box.width, 40);
+    });
+  });
+
+  async function renderGrid() {
+    const client = makeClient(rows);
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[TEAM]}>
+          <ExplorerShell
+            teamId={TEAM.id}
+            client={client}
+            query={{ ...emptyTeamRouteQuery(), view: 'grid' }}
+            onQueryChange={vi.fn()}
+            onFolderChange={vi.fn()}
+            onSearched={vi.fn()}
+            onPreview={vi.fn()}
+          />
+        </TeamProvider>
+      </ToastProvider>
+    );
+    await screen.findByText('file-7.png');
+    const area = document.querySelector<HTMLElement>('.team-explorer-content-keys')!;
+    const selected = () =>
+      document.querySelector('.team-explorer-tile.is-selected')?.getAttribute('data-material-id');
+    const press = async (key: string, expected: string) => {
+      fireEvent.keyDown(area, { key });
+      await waitFor(() => expect(selected()).toBe(expected));
+    };
+    return { press, selected };
+  }
+
+  it('stands the folders in a strip of their own above the files', async () => {
+    await renderGrid();
+    expect(document.querySelectorAll('.team-explorer-folders .team-explorer-tile')).toHaveLength(3);
+    expect(document.querySelectorAll('.team-explorer-grid .team-explorer-tile')).toHaveLength(4);
+  });
+
+  it('walks left and right through the strip and on into the first file', async () => {
+    const { press } = await renderGrid();
+    await press('ArrowRight', 'id-1');
+    await press('ArrowRight', 'id-2');
+    await press('ArrowRight', 'id-3');
+    await press('ArrowRight', 'id-4');
+    await press('ArrowLeft', 'id-3');
+  });
+
+  it('goes down from the strip into the nearest file and back up through the strip', async () => {
+    const { press } = await renderGrid();
+    await press('ArrowRight', 'id-1');
+    await press('ArrowRight', 'id-2');
+    // The strip's second row holds one folder, at x 100: the strip's own tracks, not the files'.
+    await press('ArrowDown', 'id-3');
+    // The files under it: `id-4` stands at x 100, the nearest.
+    await press('ArrowDown', 'id-4');
+    await press('ArrowRight', 'id-5');
+    await press('ArrowDown', 'id-7');
+    await press('ArrowUp', 'id-4');
+    // Up from the first row of files lands on the strip's last row, and on from there.
+    await press('ArrowUp', 'id-3');
+    await press('ArrowUp', 'id-1');
+  });
+
+  it('keeps the highlight at the very first and very last row, and Home/End span both lists', async () => {
+    const { press } = await renderGrid();
+    await press('End', 'id-7');
+    await press('ArrowDown', 'id-7');
+    await press('Home', 'id-1');
+    await press('ArrowUp', 'id-1');
   });
 });

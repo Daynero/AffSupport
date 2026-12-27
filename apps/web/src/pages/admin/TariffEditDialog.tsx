@@ -1,5 +1,14 @@
 import { useEffect, useId, useState } from 'react';
+import { useOptionalToasts } from '../../components/toast';
+import {
+  CreditedSumWarning,
+  PaidDaysWarning,
+  PaymentField,
+  recordPaymentIfAny,
+  usePayment
+} from './PaymentField';
 import type { AdminTariffRow, TariffPlan } from '@video-compressor/shared';
+import type { AdminPaidDays, AdminTariffPayment } from '../../api/referrals';
 import type { AdminTariffClient, DriveApprovalPreview } from '../../api/team';
 import {
   Alert,
@@ -14,7 +23,11 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../../team/errors';
+import { planLabel } from '../../team/tariffs/format';
 import { TariffDateField } from './TariffDateField';
+import { TariffPayments } from './TariffPayments';
+
+const NONE_PAID: readonly AdminPaidDays[] = [];
 
 /**
  * «Змінити» (034, US3.3): plan, last day, extra seats, the note and the payment
@@ -41,6 +54,8 @@ export function TariffEditDialog({
   const planId = useId();
   const seatsId = useId();
   const noteId = useId();
+  const paymentId = useId();
+  const toasts = useOptionalToasts();
   const refId = useId();
   const googleId = useId();
   const [googleEmail, setGoogleEmail] = useState('');
@@ -77,6 +92,16 @@ export function TariffEditDialog({
   const [error, setError] = useState<string | null>(null);
   const [seatsInUse, setSeatsInUse] = useState(false);
   const selected = plans.find(item => item.code === plan) ?? null;
+  const seats = plan === 'solo' ? 0 : extraSeats;
+  const [payments, setPayments] = useState<readonly AdminTariffPayment[]>([]);
+  const [takenBack, setTakenBack] = useState(0);
+  const payment = usePayment({
+    tariffId: row.id,
+    endsOn,
+    asked: takenBack,
+    changed: plan !== row.planCode || seats !== row.extraSeats
+  });
+  const sooner = endsOn < row.endsOn;
 
   const save = async () => {
     if (googleEmail.trim() && (!googlePreview || !googleConfirmed)) return;
@@ -84,23 +109,26 @@ export function TariffEditDialog({
     setError(null);
     setSeatsInUse(false);
     try {
-      onSaved(
-        await client.update({
-          id: row.id,
-          expectedUpdatedAt: row.updatedAt,
-          plan,
-          endsOn,
-          extraSeats: plan === 'solo' ? 0 : extraSeats,
-          note: note.trim() || null,
-          externalRef: externalRef.trim() || null,
-          ...(googleEmail.trim() && googlePreview && googleConfirmed
-            ? {
-                approvedGoogleEmail: googleEmail.trim(),
-                googleApprovalRevision: googlePreview.revision
-              }
-            : {})
-        })
-      );
+      const saved = await client.update({
+        id: row.id,
+        expectedUpdatedAt: row.updatedAt,
+        plan,
+        endsOn,
+        extraSeats: seats,
+        note: note.trim() || null,
+        externalRef: externalRef.trim() || null,
+        ...(googleEmail.trim() && googlePreview && googleConfirmed
+          ? {
+              approvedGoogleEmail: googleEmail.trim(),
+              googleApprovalRevision: googlePreview.revision
+            }
+          : {})
+      });
+      const unsaved = await recordPaymentIfAny(payment, row.id, row.tariffToday);
+      if (unsaved) {
+        toasts?.push({ tone: 'error', text: t(unsaved) });
+      }
+      onSaved(saved);
     } catch (cause) {
       if (googleEmail.trim()) {
         setGoogleConfirmed(false);
@@ -129,7 +157,11 @@ export function TariffEditDialog({
           <Button
             color="primary"
             loading={busy}
-            disabled={Boolean(googleEmail.trim()) && (!googlePreview || !googleConfirmed)}
+            disabled={
+              !payment.ready ||
+              (sooner && payment.asking) ||
+              (Boolean(googleEmail.trim()) && (!googlePreview || !googleConfirmed))
+            }
             onClick={() => void save()}
           >
             {t(googleEmail.trim() ? 'adminTariffSaveGoogle' : 'adminTariffSave')}
@@ -144,7 +176,7 @@ export function TariffEditDialog({
             value={plan}
             options={plans.map(item => ({
               value: item.code,
-              label: language === 'uk' ? item.nameUk : item.nameEn
+              label: planLabel(item, language)
             }))}
             onChange={next => {
               setPlan(next);
@@ -174,6 +206,23 @@ export function TariffEditDialog({
             />
           </FormField>
         )}
+        <PaymentField id={paymentId} payment={payment} tariffToday={row.tariffToday} />
+        <PaidDaysWarning
+          paid={sooner ? payment.paid : NONE_PAID}
+          failed={sooner && payment.failed}
+          tariffToday={row.tariffToday}
+        />
+        <CreditedSumWarning
+          amount={payment.amount}
+          payments={payments}
+          tariffToday={row.tariffToday}
+        />
+        <TariffPayments
+          tariffId={row.id}
+          tariffToday={row.tariffToday}
+          onPayments={setPayments}
+          onTakenBack={() => setTakenBack(count => count + 1)}
+        />
         <FormField label={t('adminTariffNote')} htmlFor={noteId}>
           <Textarea
             id={noteId}

@@ -40,6 +40,8 @@ export type StreamEndReason =
 export interface StreamStatus {
   open: boolean;
   reason?: StreamEndReason;
+  /** With `shutdown`: why the agent said it was going (`update`, `restart`, `signal`…). */
+  shutdownFor?: string;
 }
 
 interface Config {
@@ -110,7 +112,11 @@ class StreamClient {
   private lastEnd: StreamEndReason | null = null;
   /** Set by the agent's own named events, so the end of the body can be classified. */
   private announced: 'replaced' | 'shutdown' | null = null;
+  /** The reason inside the agent's `shutdown` event, when it gave one. */
+  private shutdownFor: string | undefined;
   private open = false;
+  /** When the open connection last carried a byte, a heartbeat included. */
+  private lastByteAt: number | null = null;
   private openListeners = new Set<(status: StreamStatus) => void>();
 
   constructor() {
@@ -172,6 +178,35 @@ class StreamClient {
     return this.open;
   }
 
+  /**
+   * Whether the agent has just been heard on the open connection.
+   *
+   * `isOpen` alone is not proof of life: a computer that slept wakes up with a socket that
+   * still counts as open. A byte within the last heartbeat and its slack is — the agent wrote
+   * it — so a request that got no answer meanwhile was held up on its way, not refused by an
+   * agent that is gone.
+   */
+  isAlive(): boolean {
+    if (!this.open || this.lastByteAt === null) return false;
+    const quiet = Date.now() - this.lastByteAt;
+    return quiet >= 0 && quiet <= (this.config?.heartbeatMs ?? DEFAULT_HEARTBEAT_MS) + 5_000;
+  }
+
+  /**
+   * Opens the connection again when it was given up for good.
+   *
+   * A refused token or entitlement ends the retries here, because the answer is the owner's to
+   * find. When the owner finds it without a new token — the account check passed, or the agent
+   * accepted the token it had refused — nothing else would start the stream, and the page would
+   * say "connected" with no live updates. Goes through the backoff, so an agent that keeps
+   * refusing the stream while it answers requests is not asked in a tight loop.
+   */
+  resume(): void {
+    if (!this.config || this.listeners.size === 0 || this.parked) return;
+    if (this.abort || this.retryTimer) return;
+    this.scheduleRetry();
+  }
+
   /** Notified whenever the connection opens or drops, with why it dropped. */
   watchConnection(listener: (status: StreamStatus) => void): () => void {
     this.openListeners.add(listener);
@@ -227,6 +262,7 @@ class StreamClient {
     this.retryTimer = null;
     this.failures = 0;
     this.lastEnd = null;
+    this.open = false;
     void this.connect();
   }
 
@@ -248,6 +284,7 @@ class StreamClient {
     const abort = new AbortController();
     this.abort = abort;
     this.announced = null;
+    this.shutdownFor = undefined;
     let reason: StreamEndReason;
     try {
       await readEventStream({
@@ -258,10 +295,15 @@ class StreamClient {
         onOpen: () => {
           this.failures = 0;
           this.open = true;
+          this.lastByteAt = Date.now();
           this.notify({ open: true });
         },
-        onNamedEvent: name => {
+        onActivity: () => {
+          this.lastByteAt = Date.now();
+        },
+        onNamedEvent: (name, data) => {
           if (name === 'replaced' || name === 'shutdown') this.announced = name;
+          if (name === 'shutdown') this.shutdownFor = shutdownReason(data);
         },
         onFrame: frame => this.deliver(frame)
       });
@@ -274,7 +316,11 @@ class StreamClient {
     this.abort = null;
     this.open = false;
     this.lastEnd = reason;
-    this.notify({ open: false, reason });
+    this.notify({
+      open: false,
+      reason,
+      ...(reason === 'shutdown' && this.shutdownFor ? { shutdownFor: this.shutdownFor } : {})
+    });
     // Authentication failures are the owner's to resolve: retrying a rejected token every
     // half second is how a stale tab exhausts the agent's auth budget for every other tab.
     if (reason === 'unauthorized' || reason === 'forbidden') return;
@@ -305,6 +351,16 @@ class StreamClient {
         // One page's handler throwing must not stop the frame reaching the others.
       }
     }
+  }
+}
+
+/** The reason in `event: shutdown`; an older agent or a broken payload simply gives none. */
+function shutdownReason(data: string): string | undefined {
+  try {
+    const reason = (JSON.parse(data) as { reason?: unknown } | null)?.reason;
+    return typeof reason === 'string' ? reason : undefined;
+  } catch {
+    return undefined;
   }
 }
 

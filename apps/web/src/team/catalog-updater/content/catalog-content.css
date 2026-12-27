@@ -1,0 +1,112 @@
+/*
+ * «Change content» (091, wave 5): the window over the manager. Its parts are the card's own
+ * (`.catalog-card-section`, `.catalog-card-line`); this adds the links, which are long and break
+ * anywhere, the marks of what changes in them, and the lists of catalogs with their words.
+ */
+.catalog-content {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.catalog-content-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+.catalog-content-now-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+/* What changes is marked by its line, not by a colour alone: the old part is struck, the new one underlined. */
+.catalog-content-link del {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+.catalog-content-link ins {
+  font-weight: var(--weight-label);
+  text-decoration: underline;
+}
+.catalog-content-example {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.catalog-content-pair {
+  display: grid;
+  gap: var(--space-2);
+}
+.catalog-content-preview {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.catalog-content-preview[data-loading] {
+  color: var(--color-text-muted);
+}
+.catalog-content-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.catalog-content-list > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.catalog-content-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.catalog-content-count {
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* What came of «Revert» comes in where the button was, instead of being there at once. */
+.catalog-content-word {
+  animation: fade-in var(--motion-base) var(--ease-out-curve);
+}
+.catalog-content-skipped {
+  display: grid;
+  gap: var(--space-2);
+}
+.catalog-content-bad {
+  color: var(--color-error-text);
+}
+.catalog-content-result {
+  display: grid;
+  gap: var(--space-4);
+}
+/* «Changed 3 of 12»: the digits keep one width, so the line does not shake as they climb. */
+.catalog-content-progress {
+  display: grid;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+.catalog-content-done {
+  margin: 0;
+}
+/* The new value under a change in the history: quiet, on a line of its own, never wider than the row. */
+.catalog-content-note {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.catalog-content-headline {
+  min-width: 0;
+}
+.catalog-content-arrow {
+  color: var(--color-text-muted);
+}

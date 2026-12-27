@@ -62,8 +62,31 @@ export interface SpaceStorageRow {
 export interface SpaceStorageDiagnosis {
   status: 'ok' | 'unsupported';
   spaces: SpaceStorageRow[];
+  /** The clean copies public links give (20270314100000), all spaces together; null before it. */
+  public_links: PublicLinkFiles | null;
+  /**
+   * The team's pool of the one space asked for (20270331120000): shares, room, asks and who gave what,
+   * ids and numbers only. Null for all spaces, before that projection, and off the team's plan.
+   */
+  team_pool: Record<string, unknown> | null;
   findings: string[];
   blind_spots: string[];
+}
+
+export interface PublicLinkFiles {
+  queued: number;
+  queued_waited_for: number;
+  queued_in_ads: number;
+  queued_failing: number;
+  oldest_queued_at: string | null;
+  error_code: string | null;
+  unranked_spaces: number;
+  ready_as_is: number;
+  ready_copy: number;
+  ready_refused: number;
+  ready_unknown: number;
+  copies: number;
+  copy_bytes: string;
 }
 
 const BLIND_SPOTS = [
@@ -103,13 +126,37 @@ const code = (value: unknown): string | null =>
       ? String(value)
       : 'UNKNOWN';
 
-async function hasProjection(): Promise<boolean> {
+async function hasProjection(name = 'analytics_space_storage'): Promise<boolean> {
   const rows = await query<{ present: boolean }>(
     `select exists (select 1 from information_schema.tables
-      where table_schema = 'public' and table_name = 'analytics_space_storage') as present`,
-    []
+      where table_schema = 'public' and table_name = $1) as present`,
+    [name]
   );
   return rows[0]?.present === true;
+}
+
+async function publicLinks(): Promise<PublicLinkFiles | null> {
+  if (!(await hasProjection('analytics_space_share_files'))) return null;
+  const [raw] = await query<Record<string, unknown>>(
+    'select * from public.analytics_space_share_files',
+    []
+  );
+  if (!raw) return null;
+  return {
+    queued: count(raw.queued),
+    queued_waited_for: count(raw.queued_waited_for),
+    queued_in_ads: count(raw.queued_in_ads),
+    queued_failing: count(raw.queued_failing),
+    oldest_queued_at: time(raw.oldest_queued_at),
+    error_code: code(raw.error_code),
+    unranked_spaces: count(raw.unranked_spaces),
+    ready_as_is: count(raw.ready_as_is),
+    ready_copy: count(raw.ready_copy),
+    ready_refused: count(raw.ready_refused),
+    ready_unknown: count(raw.ready_unknown),
+    copies: count(raw.copies),
+    copy_bytes: bytes(raw.copy_bytes)
+  };
 }
 
 function categories(value: unknown): Record<string, string> {
@@ -161,6 +208,8 @@ function row(raw: Record<string, unknown>): SpaceStorageRow {
       used_by_category: categories(raw.used_by_category)
     },
     purge: {
+      // What was erased from the trash is in here for a week before its time: `oldest_due_at` says
+      // whether anything is late.
       due: count(raw.purges_due),
       in_flight: count(raw.purges_in_flight),
       failed: count(raw.purges_failed),
@@ -236,6 +285,44 @@ function findings(spaces: readonly SpaceStorageRow[], asOf: number): string[] {
   return out;
 }
 
+/** `present`: whether this database has the projection at all; without it "no pool" is not known. */
+async function teamPool(
+  id: string
+): Promise<{ present: boolean; pool: Record<string, unknown> | null }> {
+  if (!(await hasProjection('analytics_team_pools'))) return { present: false, pool: null };
+  const [raw] = await query<{ pool: unknown }>(
+    'select pool from public.analytics_team_pools where team_id = $1::uuid',
+    [id]
+  );
+  const pool = raw?.pool;
+  return {
+    present: true,
+    pool:
+      typeof pool === 'object' && pool !== null && !Array.isArray(pool)
+        ? (pool as Record<string, unknown>)
+        : null
+  };
+}
+
+/** Whoever cannot add anything now, or has started more catalogs than will fit. */
+function poolFindings(pool: Record<string, unknown> | null): string[] {
+  if (!pool) return [];
+  if (pool.pool !== true)
+    return ['team pool: not in force (paying is closed, or the plan ran out); one limit for all'];
+  const shares = Array.isArray(pool.shares) ? (pool.shares as Record<string, unknown>[]) : [];
+  return shares.flatMap(share => {
+    const room = BigInt(bytes(share.room_bytes));
+    const promised = BigInt(bytes(share.promised_bytes));
+    if (room <= 0n)
+      return [`team pool: buyer ${String(share.buyer_id)} has no room left in their share`];
+    return promised > room
+      ? [
+          `team pool: buyer ${String(share.buyer_id)} has started catalogs for ${promised} bytes and has room for ${room}`
+        ]
+      : [];
+  });
+}
+
 export async function getSpaceStorageDiagnosis(
   id: string | null,
   asOf: string = new Date().toISOString()
@@ -244,6 +331,8 @@ export async function getSpaceStorageDiagnosis(
     return {
       status: 'unsupported',
       spaces: [],
+      public_links: null,
+      team_pool: null,
       findings: [],
       blind_spots: [
         'The space storage projection (analytics_space_storage, 057) is not in this database: nothing about R2 spaces can be said, not even zero.',
@@ -251,7 +340,14 @@ export async function getSpaceStorageDiagnosis(
       ]
     };
   if (id !== null && !UUID.test(id))
-    return { status: 'ok', spaces: [], findings: [], blind_spots: BLIND_SPOTS };
+    return {
+      status: 'ok',
+      spaces: [],
+      public_links: null,
+      team_pool: null,
+      findings: [],
+      blind_spots: BLIND_SPOTS
+    };
   const rows = await query<Record<string, unknown>>(
     `select * from public.analytics_space_storage
       where ($1::uuid is null or team_id = $1::uuid)
@@ -259,12 +355,29 @@ export async function getSpaceStorageDiagnosis(
     [id]
   );
   const spaces = rows.slice(0, LIMIT).map(row);
+  const links = id === null ? await publicLinks() : null;
+  const shared = id === null ? null : await teamPool(id);
   return {
     status: 'ok',
     spaces,
-    findings: findings(spaces, Date.parse(asOf)),
+    public_links: links,
+    team_pool: shared?.pool ?? null,
+    findings: [
+      ...findings(spaces, Date.parse(asOf)),
+      ...poolFindings(shared?.pool ?? null),
+      ...(links && links.queued_failing > 0
+        ? [
+            `public links: ${links.queued_failing} file(s) failed to prepare and are tried again (${links.error_code ?? 'UNKNOWN'})`
+          ]
+        : [])
+    ],
     blind_spots: [
       ...(rows.length > LIMIT ? [`Truncated at ${LIMIT} spaces; name one space to see it.`] : []),
+      ...(shared && !shared.present
+        ? [
+            'The team pool projection (analytics_team_pools) is not in this database: whether shares hold anyone here is unknown.'
+          ]
+        : []),
       ...BLIND_SPOTS
     ]
   };

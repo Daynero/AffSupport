@@ -343,9 +343,9 @@ describe('menu-bar widget panel', () => {
   });
 });
 
-describe('Finder action refused for lack of a subscription', () => {
+describe('Finder action refused until the person signs in', () => {
   it('tells 403 ENTITLEMENT_REQUIRED apart from every other refusal', () => {
-    const check = between(launcher, 'private func isEntitlementRequired', '\n}\n');
+    const check = between(launcher, 'private func entitlementRefusal', '\n}\n');
     expect(check).toContain('status == 403');
     expect(check).toContain('refusal.error == "ENTITLEMENT_REQUIRED"');
     const send = between(
@@ -354,36 +354,41 @@ describe('Finder action refused for lack of a subscription', () => {
       'private func sendLegacyImageConversion'
     );
     expect(send).toContain(
-      'requestError == nil && isEntitlementRequired(status: status, body: data)'
+      'requestError == nil ? entitlementRefusal(status: status, body: data) : nil'
     );
     // Handled before the widget would show and before the generic failure.
-    const branch = between(send, 'if entitlementRequired {', 'return\n');
-    expect(branch).toContain('self.showSubscriptionRequired()');
+    const branch = between(send, 'if let signInNeeded {', 'return\n');
+    expect(branch).toContain('self.showSignInNeeded(reason: signInNeeded.reason)');
     expect(branch).not.toContain('widget.show');
-    expect(send.indexOf('if entitlementRequired {')).toBeLessThan(
+    expect(send.indexOf('if let signInNeeded {')).toBeLessThan(
       send.indexOf('self.widget.show(fromIcon: false)')
     );
-    expect(send.indexOf('if entitlementRequired {')).toBeLessThan(
+    expect(send.indexOf('if let signInNeeded {')).toBeLessThan(
       send.indexOf('finderRejectionMessage(')
     );
   });
 
   it('says one short sentence in Ukrainian or English and opens Soty like «Open Soty»', () => {
-    const message = between(launcher, 'private func subscriptionRequiredMessage', '\n}\n');
-    expect(message).toContain('Locale.preferredLanguages');
-    expect(message).toContain('hasPrefix("uk")');
-    expect(message).toContain('"Потрібна підписка Soty"');
-    expect(message).toContain('"Soty subscription required"');
+    const message = between(launcher, 'private func signInMessage', '\n}\n');
+    // Only a proven «nobody is signed in» says to sign in; a person who is signed in, or an
+    // Agent too old to give the reason, is asked to confirm it. A subscription never comes up.
+    expect(message).toContain('reason == "missing" ? .signIn : .confirmSignIn');
+    const words = readFileSync('packaging/MenuBar/Words.swift', 'utf8');
+    expect(words).toContain('("Sign in to Soty, it’s free", "Увійдіть у Soty, це безкоштовно")');
+    expect(words).toContain('"Open Soty to confirm your sign-in, then try again"');
+    expect(words).toContain('"Відкрийте Soty, щоб підтвердити вхід, і спробуйте ще раз"');
+    expect(words).not.toMatch(/Потрібна підписка|subscription required/iu);
+    expect(launcher).not.toMatch(/Потрібна підписка|subscription required/iu);
     const show = between(
       launcher,
-      'private func showSubscriptionRequired()',
+      'private func showSignInNeeded(reason: String?)',
       '@objc private func showFinderFailureDetails'
     );
     // The launcher's notice: the red dot and the menu item, here worded as the sentence itself.
     expect(show).toContain('showFinderActionFailure(message, headline: message)');
     expect(show).toContain('openInterface()');
     expect(show).not.toContain('widget');
-    expect(between(launcher, '@objc private func openInterface()', '\n  }\n')).toContain(
+    expect(between(launcher, 'private func openInterfaceIfAsked()', '\n  }\n')).toContain(
       'agentBaseURL.appendingPathComponent("local")'
     );
     const details = between(
@@ -391,6 +396,6 @@ describe('Finder action refused for lack of a subscription', () => {
       '@objc private func showFinderFailureDetails',
       'private func updateFinderIntegrationItem'
     );
-    expect(details).toContain('lastFinderFailureHeadline ?? "Finder action failed"');
+    expect(details).toContain('say(lastFinderFailureHeadline ?? .finderFailed)');
   });
 });

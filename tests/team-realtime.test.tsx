@@ -3,7 +3,12 @@ import React from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupabaseClient } from '../apps/web/src/lib/supabase';
-import { REALTIME_REJOIN_MS, useTeamRealtime } from '../apps/web/src/team/useTeamRealtime';
+import {
+  REALTIME_CATCH_UP_SPREAD_MS,
+  REALTIME_REJOIN_MS,
+  REALTIME_REREAD_MS,
+  useTeamRealtime
+} from '../apps/web/src/team/useTeamRealtime';
 import { TeamProvider, useTeam } from '../apps/web/src/team/TeamContext';
 import type { TeamContextSnapshot } from '../apps/web/src/api/team';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
@@ -384,7 +389,8 @@ describe('team Realtime invalidation', () => {
     act(() => status('CHANNEL_ERROR'));
     expect(result.current).toBe('reconnecting');
     act(() => status('SUBSCRIBED'));
-    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    // Every open tab comes back at once; each waits its own part of the spread.
+    await act(async () => vi.advanceTimersByTimeAsync(REALTIME_CATCH_UP_SPREAD_MS.visible + 1_000));
     expect(onRefetch).toHaveBeenCalledTimes(2);
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     act(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -406,6 +412,31 @@ describe('team Realtime invalidation', () => {
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     expect(onRefetch).toHaveBeenCalledTimes(2);
     expect(result.current).toBe('connected');
+  });
+
+  it('goes on asking, ever slower, after the quick repeats of a failed read', async () => {
+    const onRefetch = vi.fn().mockRejectedValue(new Error('server away'));
+    const { result } = renderHook(() => useTeamRealtime({ teamId: 'team-1', onRefetch }));
+    act(() => status('SUBSCRIBED'));
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(onRefetch).toHaveBeenCalledTimes(3);
+    expect(result.current).toBe('reconnecting');
+    // The server is back; nothing in the space changes and nobody touches the tab.
+    onRefetch.mockResolvedValue(undefined);
+    await act(async () => vi.advanceTimersByTimeAsync(REALTIME_REREAD_MS[0] + 1_000));
+    expect(onRefetch).toHaveBeenCalledTimes(4);
+    expect(result.current).toBe('connected');
+  });
+
+  it('makes the channel anew soon after the network is back, not at the end of its pause', async () => {
+    const onRefetch = vi.fn().mockResolvedValue(undefined);
+    renderHook(() => useTeamRealtime({ teamId: 'team-1', onRefetch }));
+    const made = () => vi.mocked(vi.mocked(getSupabaseClient)()!.channel).mock.calls.length;
+    const first = made();
+    act(() => status('CLOSED'));
+    act(() => window.dispatchEvent(new Event('online')));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(made()).toBe(first + 1);
   });
 
   it('remounts the subscription on an explicit retry without reloading the page', async () => {
@@ -437,7 +468,7 @@ describe('team Realtime invalidation', () => {
     expect(made()).toBe(first + 1);
     expect(removeChannel).toHaveBeenCalledTimes(1);
     act(() => status('TIMED_OUT'));
-    // The second try waits longer.
+    // The second try waits longer, whatever part of its pause was given away.
     await act(async () => vi.advanceTimersByTimeAsync(REALTIME_REJOIN_MS[0]));
     expect(made()).toBe(first + 1);
     await act(async () => vi.advanceTimersByTimeAsync(REALTIME_REJOIN_MS[1]));

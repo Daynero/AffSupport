@@ -2,107 +2,104 @@ import { useMemo } from 'react';
 import type { CatalogRegistryRow } from '../../api/team';
 import { matchesCatalogCreatedAt } from './catalogCreatedDate';
 import { filterCatalogRows } from './useCatalogUpdater';
-import { catalogRowActivity, needsVideo } from './catalogRowActivity';
+import {
+  catalogRowActivity,
+  lastSuccess,
+  needsVideo,
+  videoKept,
+  videoWaitsForComputer
+} from './catalogRowActivity';
+import { catalogRowWord } from './catalogRowWord';
 
 /**
  * What a row of the catalog manager says about itself, out of the dialog (070, T056) so the
  * list, its filters and its rows read the same answers.
  */
 
-export function lastSuccess(row: CatalogRegistryRow): string | null {
-  return row.profile?.lastSuccessfulAt === undefined
-    ? row.lastUpdatedAt
-    : row.profile.lastSuccessfulAt;
-}
-
-export { needsVideo };
+export { needsVideo, lastSuccess, videoKept, videoWaitsForComputer };
 
 /**
- * The sheet is updated and the video stayed while the next one is made: calm, not a problem to
- * fix (owner, 2026-12-05). The row says «Відео попереднє», and nothing counts it as attention.
+ * Whether the catalog needs a person: exactly the rows whose word says attention or an error
+ * (091), so the «Needs attention» filter and the row can never disagree.
  */
-export function videoKept(row: CatalogRegistryRow): boolean {
-  return (
-    !row.lastUpdateError &&
-    row.profile?.lastResult === 'partial' &&
-    Boolean(row.profile.restitch) &&
-    row.profile.restitchStatus !== 'blocked'
-  );
-}
-
-/**
- * The sheet is updated and the video stayed because the computer that makes it does not answer
- * (20261231934500). Not calm: nothing will make the video until a person opens Soty, so the row
- * says it and the catalog counts as needing attention.
- */
-export function videoWaitsForComputer(row: CatalogRegistryRow): boolean {
-  return videoKept(row) && row.videoKept?.reason === 'COMPUTER_SILENT';
-}
-
 export function needsAttention(row: CatalogRegistryRow, now = Date.now()) {
-  if (row.profile?.reconciliationRequired) return row.profile.lastResult !== 'running';
-  // Work under way needs a person only when it stands on something (072, П5: an error between
-  // retries, a computer that never took the round, a refused re-stitch).
-  const activity = catalogRowActivity(row, now);
-  if (activity.active) return activity.motion === 'problem' || activity.motion === 'stalled';
-  return Boolean(
-    row.lastUpdateError ||
-    (['failed', 'partial', 'unknown'].includes(row.profile?.lastResult ?? '') && !videoKept(row)) ||
-    videoWaitsForComputer(row) ||
-    (needsVideo(row) && row.profile?.restitchStatus === 'blocked')
-  );
+  const tone = catalogRowWord(row, now, { queued: false }).tone;
+  return tone === 'attention' || tone === 'danger';
 }
 
-export type CatalogStatusFilter = 'all' | 'scheduled' | 'off' | 'updating' | 'failed' | 'never';
-export type CatalogRecencyFilter = 'all' | 'day' | 'week' | 'older' | 'never';
+/** The chips of the manager's head (091): one is on, «all» is the rest. */
+export type CatalogStatusFilter = 'all' | 'failed' | 'scheduled' | 'updating';
 export type CatalogSort = 'created' | 'createdAsc' | 'last' | 'next';
+
+export const CATALOG_STATUS_FILTERS: readonly CatalogStatusFilter[] = [
+  'all',
+  'failed',
+  'scheduled',
+  'updating'
+];
+export const CATALOG_SORTS: readonly CatalogSort[] = ['created', 'createdAsc', 'last', 'next'];
+
+/** A value kept from an older version (a removed filter, a typo) quietly becomes «all». */
+export function asCatalogStatusFilter(value: unknown): CatalogStatusFilter {
+  return CATALOG_STATUS_FILTERS.includes(value as CatalogStatusFilter)
+    ? (value as CatalogStatusFilter)
+    : 'all';
+}
+export function asCatalogSort(value: unknown): CatalogSort {
+  return CATALOG_SORTS.includes(value as CatalogSort) ? (value as CatalogSort) : 'created';
+}
 
 export interface CatalogListView {
   query: string;
   status: string;
-  recency: string;
   sortBy: string;
   createdRange: { from: string; to: string };
 }
 
-const DAY_MS = 86_400_000;
-const WEEK_MS = 604_800_000;
+/** Work under way: a round, the check after it, or videos made outside a round. */
+export function isWorking(row: CatalogRegistryRow, now = Date.now()) {
+  return row.updatePending || catalogRowActivity(row, now).active;
+}
 
-/** The list as it is shown: the search, the filters, then the order. */
+/** How many rows each chip of the head stands for, over every catalog of the space. */
+export function catalogChipCounts(rows: readonly CatalogRegistryRow[], now = Date.now()) {
+  const counts: Record<CatalogStatusFilter, number> = {
+    all: rows.length,
+    failed: 0,
+    scheduled: 0,
+    updating: 0
+  };
+  for (const row of rows) {
+    if (needsAttention(row, now)) counts.failed += 1;
+    if (row.updateInterval !== null) counts.scheduled += 1;
+    if (isWorking(row, now)) counts.updating += 1;
+  }
+  return counts;
+}
+
+/** The list as it is shown: the search, the chip, then the order. */
 export function shownCatalogRows(
   rows: readonly CatalogRegistryRow[],
   view: CatalogListView,
   now = Date.now()
 ): CatalogRegistryRow[] {
-  const age = (row: CatalogRegistryRow) => {
-    const at = lastSuccess(row);
-    return at ? now - Date.parse(at) : null;
-  };
+  const status = asCatalogStatusFilter(view.status);
+  const sortBy = asCatalogSort(view.sortBy);
   return filterCatalogRows(rows, view.query)
     .filter(row => {
       if (!matchesCatalogCreatedAt(row.createdAt, view.createdRange)) return false;
-      if (view.status === 'scheduled' && row.updateInterval === null) return false;
-      if (view.status === 'off' && row.updateInterval !== null) return false;
-      if (view.status === 'updating' && !row.updatePending) return false;
-      if (view.status === 'failed' && !needsAttention(row)) return false;
-      if (view.status === 'never' && lastSuccess(row) !== null) return false;
-      const since = age(row);
-      if (view.recency === 'never' && since !== null) return false;
-      if (view.recency === 'day' && (since === null || since > DAY_MS)) return false;
-      if (view.recency === 'week' && (since === null || since > WEEK_MS)) return false;
-      if (view.recency === 'older' && (since === null || since <= WEEK_MS)) return false;
+      if (status === 'scheduled' && row.updateInterval === null) return false;
+      if (status === 'updating' && !isWorking(row, now)) return false;
+      if (status === 'failed' && !needsAttention(row, now)) return false;
       return true;
     })
     .sort((a, b) => {
-      const field =
-        view.sortBy === 'last'
-          ? 'lastUpdatedAt'
-          : view.sortBy === 'next'
-            ? 'nextRunAt'
-            : 'createdAt';
-      const left = (view.sortBy === 'last' ? lastSuccess(a) : a[field]) ?? '';
-      const right = (view.sortBy === 'last' ? lastSuccess(b) : b[field]) ?? '';
-      return view.sortBy === 'next' || view.sortBy === 'createdAsc'
+      // «Давно не оновлювались»: the oldest success first, and a catalog never updated before
+      // them all; the others read from the newest.
+      const field = sortBy === 'next' ? 'nextRunAt' : 'createdAt';
+      const left = (sortBy === 'last' ? lastSuccess(a) : a[field]) ?? '';
+      const right = (sortBy === 'last' ? lastSuccess(b) : b[field]) ?? '';
+      return sortBy === 'next' || sortBy === 'createdAsc' || sortBy === 'last'
         ? left.localeCompare(right) || a.catalogId.localeCompare(b.catalogId)
         : right.localeCompare(left) || a.catalogId.localeCompare(b.catalogId);
     });

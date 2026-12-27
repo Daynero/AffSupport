@@ -29,7 +29,8 @@ describe('shared catalog save authority', () => {
     try {
       await vi.advanceTimersByTimeAsync(15_000);
       expect(read).toHaveBeenCalledTimes(1);
-      expect((await saving).kind).toBe('unknown');
+      // The version did not move: the write is not on the server, and that is said as such.
+      expect((await saving).kind).toBe('not_saved');
       stored = { ...profile, version: 2, restitch: true };
       finish(stored);
       const checked = await saveCatalogProfile({

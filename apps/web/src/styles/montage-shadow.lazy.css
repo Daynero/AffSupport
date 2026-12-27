@@ -1,0 +1,2 @@
+/* The shadow subtitles' sheet comes with the Studio, in the same layer as every other sheet. */
+@import './montage-shadow.css' layer(soty);

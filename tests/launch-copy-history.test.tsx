@@ -40,13 +40,7 @@ function Host({
       values={{ 'campaign:1': value }}
       seedCopies={seedCopies}
     >
-      <CopyResultField
-        compact
-        copyKey="campaign:1"
-        label="Campaign #1"
-        value={value}
-        baseline={value}
-      />
+      <CopyResultField copyKey="campaign:1" label="Campaign #1" value={value} baseline={value} />
     </LaunchCopyHistory>
   );
 }
@@ -278,20 +272,8 @@ it('drains already queued owner-scoped writes after the result closes', async ()
         lineageId="base"
         values={{ 'campaign:1': 'Alpha', 'campaign:2': 'Beta' }}
       >
-        <CopyResultField
-          compact
-          copyKey="campaign:1"
-          label="Campaign #1"
-          value="Alpha"
-          baseline="Alpha"
-        />
-        <CopyResultField
-          compact
-          copyKey="campaign:2"
-          label="Campaign #2"
-          value="Beta"
-          baseline="Beta"
-        />
+        <CopyResultField copyKey="campaign:1" label="Campaign #1" value="Alpha" baseline="Alpha" />
+        <CopyResultField copyKey="campaign:2" label="Campaign #2" value="Beta" baseline="Beta" />
       </LaunchCopyHistory>
     );
   }

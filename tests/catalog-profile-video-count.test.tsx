@@ -4,7 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('../apps/web/src/lib/config', () => ({ builtForEnvironment: () => 'beta' }));
 vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track: vi.fn() } }));
-import { CatalogProfileVideoCount } from '../apps/web/src/team/catalog-updater/CatalogProfileVideoCount';
+import {
+  CatalogVideoCountField,
+  useVideoCountDraft
+} from '../apps/web/src/team/catalog-updater/CatalogProfileVideoCount';
 import { CatalogBulkEditor } from '../apps/web/src/team/catalog-updater/CatalogBulkEditor';
 import { profilePatchMatches } from '../apps/web/src/team/catalog-updater/profilePatchMatches';
 const profile = (id: string, n: number) => ({
@@ -47,14 +50,15 @@ it('keeps mixed N untouched until an explicit value, bounds it by smallest catal
       save={save}
       read={read}
       onSaved={() => {}}
+      onClose={() => {}}
     />
   );
   const input = screen.getByRole('textbox', { name: 'Video variations' });
   expect((input as HTMLInputElement).placeholder).toMatch(/mixed/i);
   fireEvent.change(input, { target: { value: '4' } });
-  expect(screen.getByRole('button', { name: 'Save settings' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: /^Save for/ }).hasAttribute('disabled')).toBe(true);
   fireEvent.change(input, { target: { value: '3' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Save for/ }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   expect(save.mock.calls.map(([id, , p]) => [id, p.videoVariantCount])).toEqual([
     ['A', 3],
@@ -77,21 +81,32 @@ it('does not confirm an N mutation from old readback that omits N', () => {
     profilePatchMatches({ profile: profile('A', 3), interval: null }, { videoVariantCount: 3 })
   ).toBe(true);
 });
-it('detail refuses an out of range count and a dirty concurrent profile change', () => {
+function Count({ value, onSave }: { value: number; onSave: (n: number) => Promise<void> }) {
+  const draft = useVideoCountDraft({ value, productCount: 5, disabled: false, onSave });
+  return (
+    <>
+      <CatalogVideoCountField draft={draft} />
+      <button disabled={!draft.canSave} onClick={() => void draft.save()}>
+        save
+      </button>
+    </>
+  );
+}
+it('the card refuses an out of range count and a dirty concurrent profile change', () => {
   const save = vi.fn(async () => {});
   const view = render(
     <React.StrictMode>
-      <CatalogProfileVideoCount value={2} productCount={5} disabled={false} onSave={save} />
+      <Count value={2} onSave={save} />
     </React.StrictMode>
   );
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '6' } });
-  expect(screen.getByRole('button', { name: 'Save settings' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: 'save' }).hasAttribute('disabled')).toBe(true);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '4' } });
   view.rerender(
     <React.StrictMode>
-      <CatalogProfileVideoCount value={3} productCount={5} disabled={false} onSave={save} />
+      <Count value={3} onSave={save} />
     </React.StrictMode>
   );
-  expect(screen.getByRole('button', { name: 'Save settings' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: 'save' }).hasAttribute('disabled')).toBe(true);
   expect(save).not.toHaveBeenCalled();
 });

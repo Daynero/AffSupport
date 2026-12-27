@@ -24,10 +24,36 @@ describe('catalog video R2 policy and terms', () => {
       'зберігається лише активна версія'
     ])
       expect(legal, phrase).toContain(phrase);
-    // The blanket wording stays: the exception is scoped, not a loophole.
-    expect(legal).toContain('Private media files and thumbnails are not stored on Soty servers');
+    // The blanket wording holds outside a space only: a space in Soty storage keeps its files in R2.
+    // Said once in the policy and once in the terms, in each language.
+    for (const sentence of [
+      'Files you process outside a space stay on your computer.',
+      'Файли, які ви обробляєте поза простором, лишаються на вашому комп’ютері.'
+    ])
+      expect(legal.split(sentence), sentence).toHaveLength(3);
+    for (const falsehood of [
+      'Private media files and thumbnails are not stored',
+      'Soty does not store private media files',
+      'Приватні медіафайли й thumbnails не зберігаються',
+      'не зберігає приватні медіафайли'
+    ])
+      expect(legal, falsehood).not.toContain(falsehood);
     expect(legal).toContain('A catalog video is a second, per-catalog exception');
     expect(legal).toContain('Другий виняток, окремо для кожного каталогу');
+  });
+
+  it('says where the files of a space in Soty storage are and when they are erased', () => {
+    for (const phrase of [
+      "heading: 'Soty storage'",
+      'Files in Soty storage are kept in Cloudflare R2',
+      '7 days later it is erased from storage',
+      'A deleted space can be restored within 7 days',
+      "heading: 'Сховище Soty'",
+      'Файли у сховищі Soty лежать у Cloudflare R2',
+      'через 7 днів стирається зі сховища',
+      'Видалений простір можна відновити протягом 7 днів'
+    ])
+      expect(legal, phrase).toContain(phrase);
   });
 
   it('keeps the checkbox explanation in step with the policy', () => {

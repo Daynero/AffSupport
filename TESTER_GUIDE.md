@@ -49,44 +49,11 @@ To add images, enable **Embed images into video** below the compression settings
 
 The original video is never overwritten. Embedded results use names such as `video_embedded_compressed.mp4`; an existing result receives a numeric suffix. If an image is moved, deleted, or damaged in the Agent's local storage, the affected card shows an error while the remaining queue continues.
 
-## Keep your 2FA keys where you work
+## Get a 2FA code from a key
 
-The **Записник 2FA / 2FA Wallet** tool holds the two-factor keys for the accounts you log
-into all day, one line each. It is the only tool that needs nothing installed — it works with
-the desktop app closed.
-
-1. Press **Додати / Add**. A new line appears in the table itself: give it a name you will
-   recognise, paste the key the service showed you, and confirm with the green tick. A whole
-   `otpauth://` link works too — Soty takes the key out of it and fills in the name. The
-   little arrow beside **Додати** pastes a key straight from your clipboard.
-2. Every line already shows its current code — you do not press anything to see one. Click the
-   digits and they are on your clipboard; switch to the login page and paste. The bar above
-   the column drains as the thirty seconds run out, and all the codes change together when it
-   empties.
-3. Leave the page alone for a couple of minutes and the codes blur, so a screen left on a desk
-   is not a list of live codes. Move the mouse and they are back. There is nothing to switch
-   on or off.
-4. The key icon on the line copies the key without showing it — useful when you are sharing
-   your screen. The eye beside it shows the key next to the code, where you can read it or
-   click it to copy; it is hidden again as soon as you leave the page.
-   The bar at the top of the list stays put while you scroll, so you can always see how long
-   the codes have left.
-5. The pencil renames a line, editing it in place. Leave the key field empty to change only
-   the name. The bin deletes it, and asks first.
-6. The search box at the top finds a line by name **or** by the key — paste a fragment of a
-   key to find out which account it belongs to. **⌘K** jumps to it from anywhere on the page.
-7. The **Швидкий код** field above the table is for a key that is _not_ in the wallet: paste
-   it and its code appears at once, in the same column as all the others. Click the digits to
-   copy. Nothing is saved. Useful when somebody sends you a key or you are half-way through
-   setting an account up.
-8. Tick several lines to delete them together. Deleting asks first, and is permanent.
-
-Your keys are stored privately: only your own account can read them, they are encrypted in
-Soty's vault rather than sitting in a table, and a deleted key is gone — Soty cannot bring it
-back, and you would have to set two-factor up again with the service.
-
-If every code you produce is rejected, check the computer's clock. Soty warns you when it is
-far enough out to break codes, because a wrong clock looks exactly like a wrong key.
+Paste a two-factor key, or a whole `otpauth://` link, into the **Код 2FA / 2FA code** line on
+the home page: the code that is good now appears at once. Click it to copy. It needs nothing
+installed, and nothing is saved.
 
 ## Change the photo screens on a video
 

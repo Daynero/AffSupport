@@ -53,3 +53,36 @@ export function useInstallHandoff(connection: ConnectionState, path: string): vo
     if (path === '/') navigateTo(teamResolverRoute());
   }, [connection, path]);
 }
+
+/**
+ * The installer was fetched from this tab by someone Soty was not known to be on, and they
+ * have not yet said they installed it. While this stands the install dialog says "the file is
+ * downloading" instead of "Soty is already installed" (the click itself marks the app as
+ * known, which used to flip the dialog). Per tab, so it survives a reload of the page.
+ */
+const DOWNLOADING_KEY = 'soty.install-downloading.v1';
+
+export function markInstallDownloading(): void {
+  try {
+    sessionStorage.setItem(DOWNLOADING_KEY, String(Date.now()));
+  } catch {
+    // Storage refused: the dialog just keeps its state for this page view.
+  }
+}
+
+export function installDownloadPending(now = Date.now()): boolean {
+  try {
+    const started = Number(sessionStorage.getItem(DOWNLOADING_KEY));
+    return Number.isFinite(started) && started > 0 && now - started <= HANDOFF_WINDOW_MS;
+  } catch {
+    return false;
+  }
+}
+
+export function clearInstallDownloading(): void {
+  try {
+    sessionStorage.removeItem(DOWNLOADING_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}

@@ -5,6 +5,7 @@ import { useAgent } from '../AgentContext';
 import { useI18n, type TranslationKey } from '../i18n';
 import { installedReleaseStatus } from '../release-manifest';
 import { useNativeAppUpdate } from '../updates/useNativeAppUpdate';
+import { nativeUpdateReason } from '../updates/native-update-reason';
 import { OPEN_NATIVE_APP_UPDATE } from '../updates/openNativeAppUpdate';
 import { Button, IconButton, Modal, Switch } from './ui/index';
 import { StageProgress, type ProgressStage } from './ui/StageProgress';
@@ -34,33 +35,7 @@ function phaseFor(stage: NativeUpdateStage): number {
 function recoveryMessage(state: NativeUpdateSnapshot | null): TranslationKey {
   if (!state || state.stage === 'unknown' || state.stage === 'recovering')
     return 'appUpdateRecovery';
-  switch (state.code) {
-    case 'APP_UPDATE_DISK_FULL':
-      return 'appUpdateDiskFull';
-    case 'APP_UPDATE_DOWNLOAD_FAILED':
-    case 'APP_UPDATE_DOWNLOAD_TIMEOUT':
-      return 'appUpdateDownloadFailed';
-    case 'APP_UPDATE_UNSAFE_INSTALLATION':
-      return 'appUpdateMoveToApplications';
-    case 'APP_UPDATE_PERMISSION_DENIED':
-      return 'appUpdatePermissionDenied';
-    case 'APP_UPDATE_FLUSH_FAILED':
-      return 'appUpdateSaveFailed';
-    case 'APP_UPDATE_BUSY':
-      return 'appUpdateBusy';
-    case 'APP_UPDATE_MANIFEST_INVALID':
-    case 'APP_UPDATE_DIGEST_MISMATCH':
-    case 'APP_UPDATE_IDENTITY_MISMATCH':
-    case 'APP_UPDATE_WRONG_TARGET':
-      return 'appUpdateVerificationFailed';
-    case 'APP_UPDATE_CANDIDATE_CHANGED':
-      return 'appUpdateCandidateChanged';
-    case 'APP_UPDATE_READINESS_TIMEOUT':
-    case 'APP_UPDATE_UI_UNCONFIRMED':
-      return 'appUpdateReadiness';
-    default:
-      return 'appUpdateRetryHelp';
-  }
+  return nativeUpdateReason(state.code) ?? 'appUpdateRetryHelp';
 }
 
 export function NativeAppUpdateNotice({ fallback }: { fallback?: ReactNode }) {

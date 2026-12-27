@@ -70,6 +70,39 @@ function renderMembers(client: MemberManagementClient) {
   );
 }
 
+describe('a member row opens that person’s tasks', () => {
+  it('leads the row menu with Tasks and goes to the board asked for that person', async () => {
+    window.history.replaceState(null, '', `/team/${TEAM_ID}/members`);
+    const client: MemberManagementClient = {
+      listMembers: vi.fn().mockResolvedValue([owner, editor]),
+      updateMembership: vi.fn(),
+      removeMember: vi.fn(),
+      transferOwnership: vi.fn()
+    };
+    const user = userEvent.setup();
+    renderMembers(client);
+    await user.click(await screen.findByRole('button', { name: 'More for Alex Editor' }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items[0]!.textContent).toContain('Tasks');
+    await user.click(items[0]!);
+    expect(window.location.pathname).toBe(`/team/${TEAM_ID}/tasks`);
+    expect(window.location.search).toBe(`?assignee=${MEMBER_ID}`);
+  });
+
+  it('is there on the owner’s row too, with nothing else in it', async () => {
+    const client: MemberManagementClient = {
+      listMembers: vi.fn().mockResolvedValue([owner, editor]),
+      updateMembership: vi.fn(),
+      removeMember: vi.fn(),
+      transferOwnership: vi.fn()
+    };
+    const user = userEvent.setup();
+    renderMembers(client);
+    await user.click(await screen.findByRole('button', { name: 'More for Owner User' }));
+    expect(await screen.findAllByRole('menuitem')).toHaveLength(1);
+  });
+});
+
 describe('team membership management', () => {
   it('edits sparse permissions with edit and metadata visibly independent', async () => {
     const client: MemberManagementClient = {
@@ -139,7 +172,7 @@ describe('team membership management', () => {
     await user.click(screen.getByRole('button', { name: 'More for Alex Editor' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Remove from space' }));
     expect(screen.getByText(/direct Google Drive access is managed separately/i)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Remove member' }));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(client.removeMember).toHaveBeenCalledWith(TEAM_ID, MEMBER_ID));
   });
 });
@@ -188,12 +221,12 @@ it('prevents duplicate removal and closing the confirmation while the request is
   renderMembers(client);
   await user.click(await screen.findByRole('button', { name: 'More for Alex Editor' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Remove from space' }));
-  const button = screen.getByRole('button', { name: 'Remove member' });
+  const button = screen.getByRole('button', { name: 'Remove' });
   await user.dblClick(button);
   expect(client.removeMember).toHaveBeenCalledOnce();
   expect((button as HTMLButtonElement).disabled).toBe(true);
   await user.keyboard('{Escape}');
-  expect(screen.getByRole('dialog', { name: 'Remove member' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Remove from space' })).toBeTruthy();
   resolve({ ok: true, warningCode: 'EXTERNAL_DRIVE_ACCESS_REMAINS' });
   await waitFor(() => expect(screen.queryByText('Alex Editor')).toBeNull());
 });

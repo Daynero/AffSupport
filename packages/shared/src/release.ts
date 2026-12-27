@@ -174,10 +174,29 @@ export const AGENT_TOOL_CONTRACTS = {
   // control is not a tool page, so support is detected by reading this contract
   // directly (see powerThrottleSupported in apps/web).
   power: 1,
-  // The whole computer's load (CPU and GPU, the larger shown) on the `machine-load` stream
-  // channel, for the header's power button. A capability read from the contract: an older
-  // agent publishes no such channel, and the button stays the plain bolt it was.
-  machineLoad: 1
+  // Soty's own load (its process tree's CPU and GPU, the larger shown) on the `machine-load`
+  // stream channel, for the header's power button. A capability read from the contract: an
+  // older agent publishes no such channel, and the button stays the plain bolt it was.
+  // Revision 1 (1.7.2) published the WHOLE computer's load there — a browser's or a game's
+  // work shown next to Soty's name — so the interface treats it as absent, not as Soty's.
+  machineLoad: 2,
+  // Inserts exported from a space (2026-12-12): the agent reads the voiceover as the run's
+  // source and each clip the edited timeline plays with its own download ticket, renders on
+  // this computer and puts the result back into the space. A capability read from the
+  // contract (see `insertsExportSupported`), not a WEB_TOOL_REQUIREMENTS page: an older
+  // agent keeps every other page and the inserts page asks it to update.
+  // Revision 2: caption frames arrive packed (`packQoi`) and a run may name more clips; the page
+  // sends nothing revision 1 could read, so it asks that agent to update instead.
+  inserts: 2,
+  // Finding the old inserts of a finished video (088, "replace the inserts"): the agent reads
+  // the video's frames, shows the page one picture per shot, and measures the places and the
+  // burned-in captions with what the page brings back. A capability read from the contract (see
+  // `reinsertSupported`): with an older agent that page asks to update, and nothing else changes.
+  reinsert: 1,
+  // Blur on inserts: an older agent reads a run without its blur and would show in the file what
+  // the person hid, so a montage with a blurred insert is not handed to it (see
+  // `insertBlurSupported`); one without blur renders there as before.
+  insertBlur: 1
 } as const;
 
 export const WEB_TOOL_REQUIREMENTS = {
@@ -397,6 +416,25 @@ export function teamProcessPauseSupported(contracts: ToolContracts | null): bool
  */
 export function teamRestitchParallelSupported(contracts: ToolContracts | null): boolean {
   return (contracts?.teamRestitchParallel ?? 0) >= AGENT_TOOL_CONTRACTS.teamRestitchParallel;
+}
+
+/** Whether the agent can find the old inserts of a finished video (`/api/reinsert/scan`). */
+export function reinsertSupported(contracts: ToolContracts | null): boolean {
+  return (contracts?.reinsert ?? 0) >= AGENT_TOOL_CONTRACTS.reinsert;
+}
+
+/**
+ * Whether the agent can render an inserts export from a space (`toolId: 'inserts'`). A
+ * capability read from the contract, like the ones above: with an older agent the inserts page
+ * asks for an update, and nothing else changes.
+ */
+export function insertsExportSupported(contracts: ToolContracts | null): boolean {
+  return (contracts?.inserts ?? 0) >= AGENT_TOOL_CONTRACTS.inserts;
+}
+
+/** Whether the agent blurs inserts. Asked only of a montage that has a blurred one. */
+export function insertBlurSupported(contracts: ToolContracts | null): boolean {
+  return (contracts?.insertBlur ?? 0) >= AGENT_TOOL_CONTRACTS.insertBlur;
 }
 
 /**

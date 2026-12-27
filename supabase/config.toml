@@ -47,12 +47,41 @@ verify_jwt = false
 [functions.tariff-notices]
 verify_jwt = false
 
+# Referral messages (099): payout requests and bonus cells; called like the tariff letters.
+[functions.referral-notices]
+verify_jwt = false
+
 # Vady (detector of silent failures): each route checks its own caller. /tick: the catalog-sync
 # secret; /telegram: the webhook's secret header; /agent: the agent's token; /connect: an admin's JWT.
 [functions.vady]
 verify_jwt = false
 
+# Telegram support bot: /telegram checks the webhook's secret header; /tick and /setup the
+# catalog-sync secret, which only the database's cron holds.
+[functions.support-bot]
+verify_jwt = false
+
 [functions.drive-transfer]
+verify_jwt = false
+
+# Auto-inserts: verifies the caller's JWT itself, like the space functions.
+[functions.inserts-plan]
+verify_jwt = false
+
+# Replace inserts: which pieces of a finished video are inserts; verifies the caller's JWT itself.
+[functions.reinsert-find]
+verify_jwt = false
+
+# Inserts: what the clips of a folder show and their themes; verifies the caller's JWT itself.
+[functions.clip-looks]
+verify_jwt = false
+
+# Landing editor: names, prices, translation and case forms; verifies the caller's JWT itself.
+[functions.landing-text]
+verify_jwt = false
+
+# Shadow subtitles of the Studio: the speech in another language; verifies the caller's JWT itself.
+[functions.studio-translate]
 verify_jwt = false
 
 [functions.preview-warm]
@@ -101,5 +130,22 @@ verify_jwt = false
 [functions.space-copy]
 verify_jwt = false
 
+# A space as a folder on a computer: the page's session and the token of the program are both checked
+# inside the function.
+[functions.space-folder]
+verify_jwt = false
+
 [functions.catalog-global-images]
+verify_jwt = false
+
+# Authenticated with authorizeCaller inside the handler.
+[functions.meta-uploads]
+verify_jwt = false
+
+# 099 payments: starts one for the signed-in person (authorizeCaller inside).
+[functions.billing]
+verify_jwt = false
+
+# 099 payments: called by the provider; the signature over the raw body is the check.
+[functions.billing-webhook]
 verify_jwt = false

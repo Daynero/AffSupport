@@ -22,7 +22,11 @@ const PLACES = Object.freeze({
   WHISPER_BINARY: 'runtime/bin/whisper-cli',
   WHISPER_VAD_MODEL: 'runtime/models/ggml-silero-v5.1.2.bin'
 });
-const SOURCES = Object.freeze(['FFMPEG_SOURCE_ARCHIVE', 'X264_SOURCE_ARCHIVE']);
+const SOURCES = Object.freeze([
+  'FFMPEG_SOURCE_ARCHIVE',
+  'X264_SOURCE_ARCHIVE',
+  'DAV1D_SOURCE_ARCHIVE'
+]);
 
 /** @returns {string} the directory to give the beta packager as its source app */
 export function runtimeSource(env, out) {

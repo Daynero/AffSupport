@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { honeycombCells, honeycombGrid, honeycombTraces, honeycombViewBox } from './honeycomb-data';
-import { useTheme, type Theme } from '../lib/theme';
 
 const { width: VW, height: VH } = honeycombViewBox;
 const POOL_CORNERS = [
@@ -20,45 +19,12 @@ const TRACE_WAKE_THROTTLE_MS = 1000;
 const LIFT = 0.075; // max scale-up near the cursor — uniform for every cell
 
 // Full-viewport Soty honeycomb backdrop, rendered as real React elements.
-// Light/dark colours are driven by CSS on :root[data-theme]. On a theme change
-// the tiles flip in a radial wave to reveal the new colour; near the cursor the
+// Colours are driven by CSS on :root[data-theme] (always dark); near the cursor the
 // filled cells rise with a theme-tinted glow, and long electric "bug" traces
 // crawl the cell walls.
 export function HoneycombField() {
   const ref = useRef<SVGSVGElement>(null);
   const traceRef = useRef<SVGSVGElement>(null);
-  const { theme } = useTheme();
-  const prevTheme = useRef<Theme>(theme);
-
-  // Theme-change transition: the honeycomb field cross-fades. A veil painted
-  // with the OLD field colour sits above the scene and fades out, revealing the
-  // new-theme honeycomb underneath — same duration/easing as the UI cross-fade
-  // (theme.ts arms `.is-theming` at the same instant), so everything lands
-  // together.
-  useEffect(() => {
-    const from = prevTheme.current;
-    prevTheme.current = theme;
-    if (from === theme) return;
-    const svg = ref.current;
-    if (!svg) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-
-    const baseVeil = svg.querySelector<SVGRectElement>('.hc-base-veil');
-    if (!baseVeil) return;
-    baseVeil.style.fill = `url(#${from === 'dark' ? 'baseD' : 'baseL'})`;
-    const anim = baseVeil.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: 775,
-      easing: 'cubic-bezier(0.65, 0, 0.35, 1)'
-    });
-    anim.onfinish = () => {
-      baseVeil.style.fill = '';
-    };
-
-    return () => {
-      anim.cancel();
-      baseVeil.style.fill = '';
-    };
-  }, [theme]);
 
   // Spark wake/sleep: `data-awake` on the trace layer runs the CSS animation.
   useEffect(() => {
@@ -277,8 +243,6 @@ export function HoneycombField() {
             />
           ))}
         </g>
-        {/* Old-field veil (sits above the scene) — fades out on a theme change */}
-        <rect className="hc-base-veil" width={VW} height={VH} />
       </svg>
       <svg
         ref={traceRef}

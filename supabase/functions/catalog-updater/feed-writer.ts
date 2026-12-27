@@ -78,6 +78,28 @@ function feedOf(item: ClaimedCatalog) {
   return item.feed;
 }
 
+/** The one read beside the RPCs: the catalog material's name, for the feed's file name. */
+type NameReader = {
+  from(table: 'team_materials'): {
+    select(columns: 'name'): {
+      eq(column: 'id', value: string): { maybeSingle(): PromiseLike<{ data: unknown }> };
+    };
+  };
+};
+
+async function catalogName(service: ServiceRpcClient, catalogId: string): Promise<string | null> {
+  try {
+    const { data } = await (service as unknown as NameReader)
+      .from('team_materials')
+      .select('name')
+      .eq('id', catalogId)
+      .maybeSingle();
+    return isRecord(data) && typeof data.name === 'string' && data.name ? data.name : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The feed's cells, checked to be the template's and the claimed catalog's. */
 export async function readCatalogFeedCells(
   store: CatalogFeedStore,
@@ -315,9 +337,12 @@ export function createCatalogFeedUpdater(deps: {
 
     async write(item, rows, marker) {
       const feed = feedOf(item);
+      // The name as it is now, so a renamed catalog downloads under its new one from this round
+      // on. Unknown is not a reason to fail the round: the feed keeps the name it has.
+      const name = await catalogName(deps.service, item.catalogId);
       const written = await writeCatalogFeed(
         deps.store,
-        { feedId: feed.feedId, rows, marker },
+        { feedId: feed.feedId, rows, marker, ...(name ? { name } : {}) },
         deps.signal,
         deps.log
       );
@@ -404,7 +429,14 @@ export async function applyFeedPublicationCells(
   );
   await writeCatalogFeed(
     store,
-    { feedId: frozen.feedId, rows, marker: frozen.markerValue },
+    {
+      feedId: frozen.feedId,
+      rows,
+      marker: frozen.markerValue,
+      // An edit of the content keeps the marker, so the marker alone does not see one saved since
+      // the read above: over another object the write is refused, and the next try reads the edit.
+      ...(current.held.etag ? { ifMatch: current.held.etag } : {})
+    },
     signal,
     log
   );

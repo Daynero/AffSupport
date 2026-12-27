@@ -71,6 +71,9 @@ export function createProcessTransport(bridge, { timeoutMs = CALL_TIMEOUT_MS } =
             reject(new Error('AGENT_BRIDGE_REPLY_INVALID'));
           }
         });
+        // A bridge that is gone before it reads the request breaks the pipe; unhandled, that
+        // EPIPE ends the process. The call is still judged on `close`, by what the bridge said.
+        child.stdin.on('error', () => {});
         child.stdin.end(`${JSON.stringify(request)}\n`);
       });
     }

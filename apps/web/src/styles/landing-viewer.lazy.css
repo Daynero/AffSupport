@@ -1,0 +1,3 @@
+/* The landing viewer's sheet, kept in the soty layer so its place in the cascade is
+   the one it had when index.css imported it. Loaded with the tool's lazy chunk. */
+@import './landing-viewer.css' layer(soty);

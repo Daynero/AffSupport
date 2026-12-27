@@ -82,9 +82,7 @@ describe('page shell width', () => {
   it.each([
     ['.workspace', '--shell-width'],
     ['.home', '--shell-width'],
-    ['.public-home-content', '--shell-width'],
     ['.page-container', '--shell-width-narrow'],
-    ['.public-footer', '--shell-width-narrow'],
     // `.team-workspace-page` went with the rules nothing renders any more (070 T066).
     ['.team-space-page', '--shell-width-team']
   ])('sizes %s from var(%s)', (selector, token) => {
@@ -98,7 +96,6 @@ describe('page shell width', () => {
       /--shell-gutter:\s*max\(var\(--app-header-padding-inline\), calc\(\(100% - var\(--shell-width\)\) \/ 2\)\)/
     );
     expect(block('.topbar')).toMatch(/padding:\s*0 var\(--shell-gutter\)/);
-    expect(block('.login-topbar.public-topbar')).toMatch(/padding-inline:\s*var\(--shell-gutter\)/);
   });
 });
 
@@ -143,7 +140,6 @@ describe('dialog width ladder', () => {
   // dialogs left this list when they moved onto `Modal`, which picks their rung
   // through `size` — one fewer place a width can be invented.
   it.each([
-    ['.windows-coming-soon-modal', '--dialog-sm'],
     // `.confirm-dialog` left with the dead-rule pass (021, T150): confirmations
     // are the shared pattern now, and it takes its width from `size="sm"`.
     ['.transcript-modal', '--dialog-xl'],

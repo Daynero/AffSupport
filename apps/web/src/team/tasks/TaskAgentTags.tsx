@@ -184,6 +184,7 @@ export function TaskAgentTagsEditor({
   tags,
   canEdit,
   client,
+  onEdit,
   onTagsChange,
   onLaunched
 }: {
@@ -196,6 +197,8 @@ export function TaskAgentTagsEditor({
   tags: TeamTaskAgentTag[];
   canEdit: boolean;
   client: TaskAgentTagsClient;
+  /** Said as the write starts: `onTagsChange` comes only when the server has answered. */
+  onEdit?: () => void;
   onTagsChange: (tags: TeamTaskAgentTag[]) => void;
 }) {
   const { t, language } = useI18n();
@@ -221,6 +224,7 @@ export function TaskAgentTagsEditor({
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     try {
+      onEdit?.();
       await action();
     } catch (cause) {
       fail(cause);

@@ -131,7 +131,7 @@ describe('file actions on the Files rows', () => {
     // The download is named "the original" now that a re-stitched copy can sit beside it.
     // Menu items, not buttons: the row's actions are one grouped menu now, and
     // a menu's rows announce themselves as menu items.
-    for (const label of [/^Download/, 'Rename', 'Move', 'Move to trash', 'Process']) {
+    for (const label of [/^Download/, 'Rename', 'Move to…', 'Delete', 'Process']) {
       expect(screen.getAllByRole('menuitem', { name: label }).length).toBeGreaterThan(0);
     }
   });
@@ -155,9 +155,9 @@ describe('file actions on the Files rows', () => {
     expect(screen.getByRole('menuitem', { name: 'Rename' }).getAttribute('aria-disabled')).toBe(
       'true'
     );
-    expect(
-      screen.getByRole('menuitem', { name: 'Move to trash' }).getAttribute('aria-disabled')
-    ).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Delete' }).getAttribute('aria-disabled')).toBe(
+      'true'
+    );
   });
 
   it('picks a move destination from the folder tree instead of a raw id field', async () => {
@@ -180,7 +180,7 @@ describe('file actions on the Files rows', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Actions for launch.mp4' }, { timeout: 10_000 })
     );
-    await user.click(screen.getByRole('menuitem', { name: 'Move' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move to…' }));
 
     // A dialog of folders, not a text field expecting an id nothing shows you.
     const dialog = await screen.findByRole('dialog');

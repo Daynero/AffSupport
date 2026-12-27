@@ -135,7 +135,8 @@ const PACKAGING_INPUTS = Object.freeze([
   ['WHISPER_BINARY', 'bin/whisper-cli'],
   ['WHISPER_VAD_MODEL', 'models/ggml-silero-v5.1.2.bin'],
   ['FFMPEG_SOURCE_ARCHIVE', 'sources/ffmpeg-7.1.1.tar.xz'],
-  ['X264_SOURCE_ARCHIVE', 'sources/x264-source.tar.gz']
+  ['X264_SOURCE_ARCHIVE', 'sources/x264-source.tar.gz'],
+  ['DAV1D_SOURCE_ARCHIVE', 'sources/dav1d-1.5.5.tar.xz']
 ]);
 
 /**

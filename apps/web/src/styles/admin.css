@@ -303,3 +303,50 @@
 .vady-lines time {
   flex: none;
 }
+
+/* 094 — the atlas's videos: a place with its id and its list, a field with its error, a poster. */
+.knowledge-videos-section {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+}
+.knowledge-videos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.knowledge-videos-card .knowledge-videos-head h4 {
+  margin: 0;
+  color: var(--color-neutral-text);
+  font-size: var(--text-label);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.knowledge-videos-place {
+  display: grid;
+  gap: var(--space-0);
+}
+.knowledge-videos-place small,
+.knowledge-videos-error {
+  font-size: var(--text-caption);
+  color: var(--color-neutral-text-muted);
+}
+.knowledge-videos-error {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-error-text);
+}
+.knowledge-videos-poster {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-surface-muted);
+}
+.knowledge-videos-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

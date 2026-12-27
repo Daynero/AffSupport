@@ -187,6 +187,7 @@ export class SpaceR2Transfer {
 
     await mkdir(this.#temporaryRoot, { recursive: true });
     const workspace = await mkdtemp(path.join(this.#temporaryRoot, 'soty-team-process-'));
+    await request.onWorkspace?.(workspace);
     const cleanup = (() => {
       let cleaned = false;
       return async () => {

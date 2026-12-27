@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import { teamResolverRoute } from '../routes';
+import { useOptionalSpaceAccess } from '../tariffs/useSpaceAccess';
 import { useTeam } from '../TeamContext';
 import { SpaceRemovalDialog, type SpaceRemovalClient } from '../lobby/SpaceRemovalDialog';
 import { SettingsSection } from './SettingsSection';
@@ -23,6 +24,7 @@ export function SpaceRemovalSection({
 }) {
   const { t } = useI18n();
   const { teams, replaceTeams, refreshTeams, setActiveTeamId } = useTeam();
+  const spaceAccess = useOptionalSpaceAccess();
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const space = teams.find(team => team.id === teamId) ?? null;
@@ -51,12 +53,17 @@ export function SpaceRemovalSection({
         <SpaceRemovalDialog
           space={space}
           client={client}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setOpen(false);
+            // The answer to a deletion may have got lost: the list read anew tells.
+            void refreshTeams();
+          }}
           onRemoved={() => {
             setOpen(false);
             setActiveTeamId(null);
             replaceTeams(teams.filter(team => team.id !== teamId));
-            void refreshTeams();
+            // Its plan waits now, and may open another space of theirs.
+            void Promise.all([refreshTeams(), spaceAccess?.recheck()]);
             navigateTo(teamResolverRoute({ showAll: true }), true);
           }}
           onTransferred={() => {

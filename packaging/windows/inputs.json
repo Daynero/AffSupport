@@ -65,7 +65,7 @@
     {
       "id": "ffmpeg",
       "status": "built",
-      "builtFrom": ["ffmpeg-source", "x264-source"],
+      "builtFrom": ["ffmpeg-source", "x264-source", "dav1d-source"],
       "mirrorUrl": null,
       "upstreamUrl": null,
       "sha256": null,
@@ -82,7 +82,7 @@
         }
       ],
       "license": "GPL-2.0-or-later",
-      "provenance": "FFmpeg 7.1.1 with libx264, compiled for win64 by .github/workflows/release-windows.yml from the pinned sources below, using the same configuration as the macOS build (--enable-gpl --enable-libx264 --disable-shared --enable-static). Built rather than taken from a third party so both platforms run the identical FFmpeg version, and so the GPL source offer is the archive we ship ourselves.",
+      "provenance": "FFmpeg 7.1.1 with libx264 and libdav1d (the AV1 decoder; FFmpeg's own av1 decoder needs hardware acceleration, which is not enabled), compiled for win64 by .github/workflows/release-windows.yml from the pinned sources below, using the same configuration as the macOS build (--enable-gpl --enable-libx264 --enable-libdav1d --disable-shared --enable-static). Built rather than taken from a third party so both platforms run the identical FFmpeg version, and so the GPL source offer is the archive we ship ourselves.",
       "sourceArchiveFor": null
     },
     {
@@ -120,6 +120,24 @@
       ],
       "license": "GPL-2.0-or-later",
       "provenance": "VideoLAN x264 at commit 0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee, the same revision recorded in THIRD_PARTY_NOTICES.md for the macOS build. Pinned by commit hash, which is itself cryptographic. The build archives this checkout into licenses/sources/ as the complete corresponding source.",
+      "sourceArchiveFor": "ffmpeg"
+    },
+    {
+      "id": "dav1d-source",
+      "status": "pinned",
+      "mirrorUrl": "https://github.com/Daynero/AffSupport/releases/download/windows-inputs-2/dav1d-1.5.5.tar.xz",
+      "upstreamUrl": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz",
+      "sha256": "ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e",
+      "sizeBytes": 1051484,
+      "archiveKind": "raw",
+      "staging": [
+        {
+          "env": "DAV1D_SOURCE_ARCHIVE_WIN",
+          "memberPath": null
+        }
+      ],
+      "license": "BSD-2-Clause",
+      "provenance": "Official VideoLAN dav1d 1.5.5 release tarball; its sha256 matches the dav1d-1.5.5.tar.xz.sha256 VideoLAN publishes beside it. Linked statically into ffmpeg.exe and ffprobe.exe as the AV1 decoder (--enable-libdav1d). Staged into licenses/sources/ with the other source archives.",
       "sourceArchiveFor": "ffmpeg"
     }
   ]

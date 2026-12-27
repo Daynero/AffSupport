@@ -134,10 +134,11 @@ it('bounds a stalled account read, aborts it and re-reads by itself', async () =
   const view = renderHook(() => useAccounts({ teamId: 'team', client }));
   const track = vi.spyOn(analytics, 'track').mockImplementation(() => {});
   await act(async () => {});
-  await act(async () => vi.advanceTimersByTimeAsync(15_000));
-  // The timeout is recorded, but the list keeps its loading rows instead of an error.
+  await act(async () => vi.advanceTimersByTimeAsync(14_999));
+  // Until the term ends the list keeps its loading rows instead of an error.
   expect(view.result.current.loading).toBe(true);
   expect(view.result.current.error).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(track).toHaveBeenCalledWith(
     'team_account_terminal',
     expect.objectContaining({
@@ -147,7 +148,9 @@ it('bounds a stalled account read, aborts it and re-reads by itself', async () =
     })
   );
   expect((list.mock.calls[0]![1] as { signal: AbortSignal }).signal.aborted).toBe(true);
-  await act(async () => vi.advanceTimersByTimeAsync(1_500));
+  // 092: a read that waited out its whole term is read again at once, not 1.5–4 s later.
+  // (A timer set during a tick is due one fake millisecond later.)
+  await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(list).toHaveBeenCalledTimes(2);
   expect(view.result.current.loading).toBe(false);
   expect(view.result.current.error).toBeNull();
@@ -167,20 +170,22 @@ it('shows the error only after every automatic re-read failed, and Retry starts 
   const view = renderHook(() => useAccounts({ teamId: 'team', client }));
   vi.spyOn(analytics, 'track').mockImplementation(() => {});
   await act(async () => {});
-  expect(list).toHaveBeenCalledTimes(1);
+  // 092: a cut read is read again at once, then on the old schedule.
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(list).toHaveBeenCalledTimes(2);
   expect(view.result.current.error).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(1_500));
   await act(async () => vi.advanceTimersByTimeAsync(4_000));
   expect(view.result.current.error).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
-  expect(list).toHaveBeenCalledTimes(4);
+  expect(list).toHaveBeenCalledTimes(5);
   expect(view.result.current.loading).toBe(false);
   expect(view.result.current.error).toBe('TEAM_TRANSPORT_UNAVAILABLE');
   list.mockResolvedValue([]);
   await act(async () => expect(await view.result.current.refetch()).toEqual([]));
   expect(view.result.current.error).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(20_000));
-  expect(list).toHaveBeenCalledTimes(5);
+  expect(list).toHaveBeenCalledTimes(6);
 });
 
 it('strict refetch waits for the fresh follow-up and returns null after its owner retires', async () => {

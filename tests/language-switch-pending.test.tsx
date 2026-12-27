@@ -34,6 +34,7 @@ vi.mock('../apps/web/src/dictionaries', async importOriginal => {
   };
 });
 
+const { translate } = await import('../apps/web/src/i18n');
 const { LanguageSwitch } = await import('../apps/web/src/components/LanguageSwitch');
 
 beforeEach(() => {
@@ -66,6 +67,14 @@ describe('the language switch on a slow line', () => {
     await act(async () => loads.settle?.reject(new Error('offline')));
     expect(selected()).toBe('UA');
     expect(document.querySelector('.language-switch')?.className).not.toContain('is-pending');
+  });
+
+  it('says that the download failed, on a page with no toasts of its own', async () => {
+    render(<LanguageSwitch />);
+    fireEvent.click(screen.getByText('EN'));
+    await act(async () => loads.settle?.reject(new Error('offline')));
+    expect(await screen.findByText(translate('uk', 'languageLoadFailed'))).toBeTruthy();
+    expect(localStorage.getItem('language')).toBe('uk');
   });
 
   it('starts the download when pointed at, before the click', () => {

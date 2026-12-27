@@ -6,7 +6,18 @@
  * opened, and Enter goes back to the first. Kept in localStorage: a convenience, never a record.
  */
 
-export type RecentKind = 'task' | 'material' | 'folder' | 'account';
+export type RecentKind =
+  'task' | 'material' | 'folder' | 'account' | 'launch' | 'montage' | 'member';
+
+const RECENT_KINDS: readonly string[] = [
+  'task',
+  'material',
+  'folder',
+  'account',
+  'launch',
+  'montage',
+  'member'
+];
 
 export interface RecentEntry {
   kind: RecentKind;
@@ -16,6 +27,8 @@ export interface RecentEntry {
   parentFolderId?: string | null;
   /** For a folder: its Drive id. */
   driveFileId?: string;
+  /** For a montage: the Studio tool it is a project of. */
+  tool?: string;
 }
 
 const LIMIT = 8;
@@ -27,10 +40,9 @@ function isEntry(value: unknown): value is RecentEntry {
   return (
     typeof entry.id === 'string' &&
     typeof entry.name === 'string' &&
-    (entry.kind === 'task' ||
-      entry.kind === 'material' ||
-      entry.kind === 'folder' ||
-      entry.kind === 'account')
+    typeof entry.kind === 'string' &&
+    RECENT_KINDS.includes(entry.kind) &&
+    (entry.kind !== 'montage' || typeof entry.tool === 'string')
   );
 }
 

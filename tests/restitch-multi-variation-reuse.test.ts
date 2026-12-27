@@ -16,9 +16,11 @@ const tools = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   args: [] as string[][]
 }));
-vi.mock('../apps/agent/src/stitcher/run.js', async () => {
+vi.mock('../apps/agent/src/stitcher/run.js', async importOriginal => {
   const fs = await import('node:fs/promises');
+  const actual = await importOriginal<typeof import('../apps/agent/src/stitcher/run.js')>();
   return {
+    toolFailureCode: actual.toolFailureCode,
     runTool: async (_command: string, args: string[], options?: { signal?: AbortSignal }) => {
       tools.calls += 1;
       tools.args.push(args);

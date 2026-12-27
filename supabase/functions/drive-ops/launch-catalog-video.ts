@@ -18,6 +18,7 @@ import {
   type CatalogCreativeKind
 } from './catalog-video-generation.ts';
 import { catalogVideoSettingsDigest } from './catalog-video-set-admission.ts';
+import { withRestitchTail } from './catalog-space-variants.ts';
 /** Trusted generation admission only. Settings, executor authority, clock and
  * all random identifiers are captured before the atomic SQL acceptance. */
 export async function prepareLaunchCatalogVideoAdmission(
@@ -59,7 +60,13 @@ export async function prepareLaunchCatalogVideoAdmission(
   const context = input.spaceStorage
     ? config.catalog.restitchEnabled
       ? await service
-          .rpc('service_space_catalog_variant_defaults', { p_team: teamId, p_actor: actorId })
+          // Counted for the end the Launch chose: it decides which pool, or Soty's own picture,
+          // closes the video. No tail is the picture, whatever the space's own end is.
+          .rpc('service_restitch_settings_for_end', {
+            p_team: teamId,
+            p_actor: actorId,
+            p_end: config.catalog.restitchTail ?? 'image'
+          })
           .then(result => ({
             data: { executorId: null, defaults: result.data },
             error: result.error
@@ -100,6 +107,12 @@ export async function prepareLaunchCatalogVideoAdmission(
     videoPublication: config.catalog.videoPublication ?? { mode: 'immediate' as const },
     ...(config.catalog.restitchEnabled
       ? { restitchDuration: duration, expectedExecutorId: executorId! }
+      : {}),
+    // 086: the Launch's video end, replayed by the catalog step as the dialog's request is.
+    ...(input.spaceStorage &&
+    config.catalog.restitchEnabled &&
+    config.catalog.restitchTail === 'video'
+      ? { restitchTail: 'video' as const }
       : {}),
     // The accepted request payload is these preferences over the base fields, frozen in SQL
     // and replayed verbatim by the catalog step: an option left out here never reaches it.
@@ -147,6 +160,12 @@ export async function prepareLaunchCatalogVideoAdmission(
           }),
       ...duration
     };
+    // 086: a Launch that chose a video end freezes `endKind` into an R2 space's sets, as the
+    // dialog's request does (Drive ignores it). A Launch stores only 'video', and its page reads
+    // no tail as the picture, so absent is the picture here too, whatever the space's own end is.
+    // Needs 20270311100000: before it the acceptance refuses an end that is not the space's.
+    if (input.spaceStorage)
+      settings = withRestitchTail(settings, config.catalog.restitchTail ?? 'image');
   }
   const settingsDigest = settings ? await catalogVideoSettingsDigest(settings) : null;
   let acceptedExecutor = executorId;

@@ -210,7 +210,15 @@ export function createCatalogPublicationAuthority(
       );
     },
     wait: (item, fence) => defer(item, 'waiting', fence),
-    blocked: (item, _reason, fence) => defer(item, 'blocked', fence)
+    async blocked(item, reason, fence) {
+      await defer(item, 'blocked', fence);
+      // The reason is what the page says and what Vady groups by. It is a note on a job already
+      // blocked, so a failure (the function is newer than the database) does not fail the tick.
+      await service.rpc('service_note_catalog_publication_block', {
+        p_job: context(item).jobId,
+        p_reason: reason
+      });
+    }
   };
 }
 export async function runCatalogPublicationScheduler(input: {

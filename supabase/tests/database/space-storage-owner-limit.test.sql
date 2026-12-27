@@ -1,5 +1,5 @@
 begin;
-select plan(38);
+select plan(48);
 
 -- 20261229410000: new spaces live on Soty storage, for everyone. Defaults: 1 space, 25 GB each;
 -- a pilot row overrides both. Someone without it creates under create_team's tariff rule. A deleted
@@ -36,6 +36,23 @@ create function pg_temp.as_user(p_user uuid) returns void language sql as $$
     jsonb_build_object('sub', p_user, 'role', 'authenticated')::text, true) $$;
 grant execute on all functions in schema pg_temp to authenticated;
 
+-- The create step asks before «Continue» who may create at all (20270119500000): the rule of the creation.
+select ok(private.may_create_r2_space('05294000-0000-4000-8000-000000000001'), 'a pilot may');
+select ok(private.may_create_r2_space('05294000-0000-4000-8000-000000000003'), 'an admin of Soty may');
+select ok(private.may_create_r2_space('05294000-0000-4000-8000-000000000004'), 'the owner of a tariff no space holds may (claimed by the confirmed email)');
+select ok(not private.may_create_r2_space('05294000-0000-4000-8000-000000000005'), 'a student with no tariff, no pilot seat and no admin may not');
+select ok(not private.may_create_r2_space(null), 'nobody may not');
+select throws_ok($$select pg_temp.create('05294000-0000-4000-8000-000000000005', 'Nope', 'limit-key-student-00001')$$, '42501', null,
+ 'and the creation refuses the same person');
+update public.space_tariffs set ends_on = current_date - 2 where owner_email='limit-plain@test.invalid';
+select ok(not private.may_create_r2_space('05294000-0000-4000-8000-000000000004'), 'an ended tariff does not allow');
+update public.space_tariffs set ends_on = current_date + 30, revoked_at = now() where owner_email='limit-plain@test.invalid';
+select ok(not private.may_create_r2_space('05294000-0000-4000-8000-000000000004'), 'a revoked one does not either');
+update public.space_tariffs set revoked_at = null where owner_email='limit-plain@test.invalid';
+select ok(private.may_create_r2_space('05294000-0000-4000-8000-000000000004'), 'a tariff given back allows again');
+select set_config('request.jwt.claim.sub', '', true);
+select ok(public.storage_r2_space_allowance() is null, 'a call without a person is told nothing');
+
 select is((select max_spaces from public.storage_r2_pilots where user_id=pg_temp.pilot()), 1::smallint,
  'a pilot may own one space on Soty storage unless the admin says more');
 select throws_ok($$update public.storage_r2_pilots set max_spaces=0 where user_id=pg_temp.pilot()$$, '23514', null,
@@ -57,10 +74,10 @@ select ok(public.service_create_r2_space(pg_temp.pilot(), 'Limit copy', 'limit-k
 -- The signed-in pilot sees the limit before trying.
 set local role authenticated;
 select pg_temp.as_user(pg_temp.pilot());
-select is(public.storage_r2_space_allowance(), '{"maxSpaces":1,"ownedSpaces":2}'::jsonb,
+select is(public.storage_r2_space_allowance(), '{"maxSpaces":1,"ownedSpaces":2,"canCreate":true}'::jsonb,
  'the pilot is told the limit and how many spaces they own');
 select pg_temp.as_user('05294000-0000-4000-8000-000000000003');
-select is(public.storage_r2_space_allowance(), '{"maxSpaces":1,"ownedSpaces":0}'::jsonb,
+select is(public.storage_r2_space_allowance(), '{"maxSpaces":1,"ownedSpaces":0,"canCreate":true}'::jsonb,
  'someone without an override is told the default');
 select throws_ok($$select public.service_create_r2_space_v2(pg_temp.pilot(), 'X', 'limit-key-browser-0001')$$, '42501', null,
  'the browser cannot create past the space-storage function');
@@ -103,7 +120,7 @@ select is((select storage_backend||':'||storage_pilot from public.teams where id
 select is((select count(*)::integer from public.space_tariffs where owner_id=pg_temp.plain() and team_id=pg_temp.team('plain')), 1,
  'it takes one of their tariffs');
 select ok(private.team_workspace_allowed(pg_temp.team('plain')), 'so it is open');
-select is(private.space_capacity_bytes(pg_temp.team('plain')), 25000000000::bigint, 'with 25 GB');
+select is(private.space_capacity_bytes(pg_temp.team('plain')), 30000000000::bigint, 'with 30 GB: the solo tariff it takes sets the size');
 insert into public.space_tariffs(owner_email, plan_code, ends_on) values ('limit-plain@test.invalid','solo',current_date + 60);
 select throws_ok($$select pg_temp.create(pg_temp.plain(), 'Plain two', 'limit-key-plain-000002')$$, 'P0001', 'SPACE_LIMIT_REACHED',
  'their second space is refused, a tariff in hand or not');
@@ -134,7 +151,7 @@ select pg_temp.as_user(pg_temp.pilot());
 select lives_ok(format($$select * from public.transfer_ownership(%L, %L, 'editor')$$, pg_temp.v('third')->>'teamId', pg_temp.member()),
  'with room for one more, it is handed over');
 select pg_temp.as_user(pg_temp.member());
-select is(public.storage_r2_space_allowance(), '{"maxSpaces":2,"ownedSpaces":2}'::jsonb, 'and counts as theirs');
+select is(public.storage_r2_space_allowance(), '{"maxSpaces":2,"ownedSpaces":2,"canCreate":true}'::jsonb, 'and counts as theirs');
 reset role;
 -- Taking an override away puts its owner back on the defaults.
 update public.storage_r2_pilots set removed_at=now() where user_id=pg_temp.member();

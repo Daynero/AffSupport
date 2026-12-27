@@ -193,6 +193,9 @@ export function trackLinkRecovered(
     mode: RecoveryMode;
     instanceChanged: boolean;
     tokenChanged: boolean;
+    /** What the loss was reported with: the recovery alone then tells the whole break. */
+    reason?: LinkReasonProp;
+    transport?: LinkTransport;
   },
   tracker: LinkTracker = analytics
 ): void {
@@ -201,7 +204,9 @@ export function trackLinkRecovered(
     duration_ms: boundedDuration(input.durationMs),
     recovery_mode: input.mode,
     instance_changed: input.instanceChanged,
-    token_changed: input.tokenChanged
+    token_changed: input.tokenChanged,
+    ...(input.transport ? { link_transport: input.transport } : {}),
+    ...(input.reason ? { link_reason: input.reason } : {})
   });
 }
 

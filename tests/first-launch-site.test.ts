@@ -101,7 +101,8 @@ describe('first launch opens the site (wiring)', () => {
   it('the Windows installer still offers "Start Soty", ticked by default', async () => {
     const installer = await readFile('packaging/windows-installer.iss', 'utf8');
     const run = installer.slice(installer.indexOf('[Run]'), installer.indexOf('[UninstallRun]'));
-    expect(run).toContain('Description: "Start Soty"');
+    expect(run).toContain('Description: "{cm:StartSoty}"');
+    expect(installer).toContain('en.StartSoty=Start Soty');
     expect(run).toContain('postinstall');
     expect(run).not.toContain('unchecked');
   });

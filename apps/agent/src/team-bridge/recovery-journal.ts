@@ -17,8 +17,13 @@ export interface RecoveryCheckpoint {
   retryNotBefore?: number;
   /** Server floor; zero explicitly distinguishes a local-only cooldown from a legacy journal. */
   serverRetryNotBefore?: number;
+  /** Earliest safe probe, independent of the claim/retry budget. */
+  probeNotBefore?: number;
+  rateLimitAction?: 'probe' | 'claim' | 'rotate';
   retryAttempt?: number;
   retrySince?: number;
+  /** When this delegation last asked for work: the server's 30 seconds outlive a restart. */
+  claimedAt?: number;
   /** 072: the code that parked this delegation, while `stage` is 'blocked'. */
   blockCode?: string;
   /** 072: the blocked code the server last accepted from this computer; absent: it holds none. */
@@ -42,6 +47,7 @@ export interface RecoveryEnrollmentMetadata {
   installationId: string;
   endpoint: string;
   account: string;
+  createdAt?: number;
   renewalDelegationId?: string;
 }
 const UUID = /^[0-9a-f-]{36}$/iu;
@@ -69,6 +75,10 @@ export function parseRecoveryCheckpoint(value: unknown): RecoveryCheckpoint | nu
       (typeof value.serverRetryNotBefore !== 'number' ||
         !Number.isFinite(value.serverRetryNotBefore) ||
         value.serverRetryNotBefore < 0)) ||
+    (value.probeNotBefore !== undefined &&
+      (typeof value.probeNotBefore !== 'number' ||
+        !Number.isFinite(value.probeNotBefore) ||
+        value.probeNotBefore < 0)) ||
     (value.retryAttempt !== undefined &&
       (typeof value.retryAttempt !== 'number' ||
         !Number.isInteger(value.retryAttempt) ||
@@ -93,6 +103,10 @@ export function parseRecoveryCheckpoint(value: unknown): RecoveryCheckpoint | nu
     typeof value.reportedBlock === 'string' && BLOCK_CODE.test(value.reportedBlock)
       ? value.reportedBlock
       : undefined;
+  const claimedAt =
+    typeof value.claimedAt === 'number' && Number.isFinite(value.claimedAt) && value.claimedAt > 0
+      ? value.claimedAt
+      : undefined;
   return {
     delegationId: value.delegationId,
     requestId: value.requestId,
@@ -109,10 +123,24 @@ export function parseRecoveryCheckpoint(value: unknown): RecoveryCheckpoint | nu
     ...(typeof value.serverRetryNotBefore === 'number'
       ? { serverRetryNotBefore: value.serverRetryNotBefore }
       : {}),
+    ...(typeof value.probeNotBefore === 'number' ? { probeNotBefore: value.probeNotBefore } : {}),
+    ...(value.rateLimitAction === 'probe' ||
+    value.rateLimitAction === 'claim' ||
+    value.rateLimitAction === 'rotate'
+      ? { rateLimitAction: value.rateLimitAction }
+      : {}),
+    ...(claimedAt ? { claimedAt } : {}),
     ...(blockCode ? { blockCode } : {}),
     ...(reportedBlock ? { reportedBlock } : {})
   };
 }
+/**
+ * How many spaces one computer works for. Only a bound for the journal's size, far above what a
+ * person has: the server's limits are shared between the spaces by turns (recovery-turns.ts).
+ */
+export const RECOVERY_MAX_SPACES = 50;
+/** For each space also the credential being replaced: the new one is stored first. */
+const MAX_RECORDS = 2 * RECOVERY_MAX_SPACES;
 /** Atomic, environment-scoped metadata only. Secrets live in platform storage. */
 export class RecoveryJournal {
   #chain: Promise<void> = Promise.resolve();
@@ -130,16 +158,20 @@ export class RecoveryJournal {
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
         return { registrations: [], checkpoints: [] };
+      // The disk or an antivirus would not give the file now; its content is still good. Only
+      // content that cannot be understood is damage (the caller sets such a journal aside).
+      if (error instanceof Error && 'code' in error && typeof error.code === 'string')
+        throw new Error('AGENT_REQUIRED', { cause: error });
       throw new Error('INVALID_RESPONSE', { cause: error });
     }
     if (
       !isRecord(value) ||
       !Array.isArray(value.registrations) ||
       !Array.isArray(value.checkpoints) ||
-      value.registrations.length > 6 ||
-      value.checkpoints.length > 6 ||
+      value.registrations.length > MAX_RECORDS ||
+      value.checkpoints.length > MAX_RECORDS ||
       (value.enrollments !== undefined &&
-        (!Array.isArray(value.enrollments) || value.enrollments.length > 6))
+        (!Array.isArray(value.enrollments) || value.enrollments.length > RECOVERY_MAX_SPACES))
     )
       throw new Error('INVALID_RESPONSE');
     const registrations: RecoveryRegistration[] = [];
@@ -200,6 +232,9 @@ export class RecoveryJournal {
         installationId: item.installationId as string,
         endpoint: item.endpoint,
         account: item.account,
+        ...(typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+          ? { createdAt: item.createdAt }
+          : {}),
         ...(typeof item.renewalDelegationId === 'string'
           ? { renewalDelegationId: item.renewalDelegationId }
           : {})
@@ -230,9 +265,9 @@ export class RecoveryJournal {
     const data = JSON.stringify(value);
     if (
       data.length > 256 * 1024 ||
-      value.registrations.length > 6 ||
-      value.checkpoints.length > 6 ||
-      (value.enrollments?.length ?? 0) > 6
+      value.registrations.length > MAX_RECORDS ||
+      value.checkpoints.length > MAX_RECORDS ||
+      (value.enrollments?.length ?? 0) > RECOVERY_MAX_SPACES
     )
       return Promise.reject(new Error('TOO_LARGE'));
     const task = this.#chain

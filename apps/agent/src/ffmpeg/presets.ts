@@ -257,8 +257,11 @@ export function heldFinalImageSeconds(
   _frameRate: number
 ): number | null {
   const seconds = embedding.finalDurationSeconds;
-  if (!embedding.endImage || !seconds || !(seconds > 0)) return null;
-  return isHeldScreen(seconds) ? seconds : null;
+  const video = embedding.endKind === 'video';
+  if ((!embedding.endImage && !video) || !seconds || !(seconds > 0)) return null;
+  // A video tail is always built on its own and joined, however short: it is cut from a file,
+  // which the single encode that keeps a short picture inside the body cannot do.
+  return video || isHeldScreen(seconds) ? seconds : null;
 }
 
 /** How many pictures a held final image is, and exactly how long that many last. */

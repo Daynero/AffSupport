@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   catalogCountKey,
   catalogSelectedCountKey,
+  creditsUpToKey,
   fileCountKey,
   landingCountKey,
   selectedCountKey,
@@ -97,5 +98,20 @@ describe('catalog counts in the updater (023)', () => {
     expect(translate('uk', catalogCountKey('uk', 5), { count: 5 })).toBe('5 каталогів');
     expect(translate('en', catalogCountKey('en', 1), { count: 1 })).toBe('1 catalog');
     expect(translate('en', catalogCountKey('en', 3), { count: 3 })).toBe('3 catalogs');
+  });
+});
+
+describe('a price after «до»', () => {
+  it('takes the genitive for every number, so «до 3 чарунок» and never «до 3 чарунки»', () => {
+    const word = (language: Language, count: number) =>
+      translate(language, creditsUpToKey(language, count), { count });
+    for (let count = 1; count <= 200; count += 1) {
+      const one = count % 10 === 1 && count % 100 !== 11;
+      expect(word('uk', count)).toBe(`${count} ${one ? 'чарунки' : 'чарунок'}`);
+      expect(word('en', count)).toBe(`${count} ${count === 1 ? 'credit' : 'credits'}`);
+    }
+    expect(translate('uk', 'insertsAutoPrice', { price: word('uk', 3) })).toBe(
+      'до 3 чарунок на день'
+    );
   });
 });

@@ -78,6 +78,11 @@ export interface ClaimedRestitchJob {
   destinationFolderId: string | null;
   updateCount: number;
   defaults: Record<string, unknown> | null;
+  /**
+   * The space's settings under the choice this catalog was created with (20270409100000); null
+   * from a database without it, and the space's own settings stand.
+   */
+  catalogSettings: Record<string, unknown> | null;
   prepared: Record<string, unknown> | null;
 }
 
@@ -134,6 +139,7 @@ export function parseClaimedRestitchJob(value: unknown): ClaimedRestitchJob | nu
     destinationFolderId: text('destinationFolderId'),
     updateCount,
     defaults: isRecord(value.defaults) ? value.defaults : null,
+    catalogSettings: isRecord(value.catalogSettings) ? value.catalogSettings : null,
     prepared: isRecord(value.prepared) ? value.prepared : null
   };
 }
@@ -199,7 +205,9 @@ async function drawScreens(
   leaseHash: string,
   teamId: string,
   refusalHistory: unknown[] = [],
-  settingsRevision = ''
+  settingsRevision = '',
+  /** The catalog whose own end the space's pool is drawn for (20270409100000). */
+  catalogId: string | null = null
 ): Promise<unknown[] | null> {
   if (!deps.screenGrant) {
     await fail(deps, actorId, jobId, leaseHash, 'RESTITCH_SOURCE_FORBIDDEN');
@@ -210,12 +218,15 @@ async function drawScreens(
   for (let round = 0; round < 32; round += 1) {
     let drawn: unknown;
     try {
-      drawn = await deps.rpc('service_draw_restitch_screens', {
-        p_team: teamId,
-        p_actor: actorId,
-        // A copy: the list grows between rounds, and a recorded call must say what it was told.
-        p_exclude: [...excluded]
-      });
+      drawn = await deps.rpc(
+        catalogId ? 'service_draw_catalog_restitch_screens' : 'service_draw_restitch_screens',
+        {
+          p_team: teamId,
+          ...(catalogId ? { p_catalog: catalogId } : { p_actor: actorId }),
+          // A copy: the list grows between rounds, and a recorded call must say what it was told.
+          p_exclude: [...excluded]
+        }
+      );
     } catch (error) {
       const code = errorCode(error);
       if (code === 'RESTITCH_POOL_EMPTY') {
@@ -317,7 +328,9 @@ export async function claimRestitchJob(
   if (claimed === null || claimed === undefined) return { job: null };
   const job = parseClaimedRestitchJob(claimed);
   if (!job) throw new TeamFunctionError('INVALID_RESPONSE', { retryable: true });
-  job.defaults = defaults;
+  // Under them, the length and the end this catalog was created with.
+  const settings = job.catalogSettings ?? defaults;
+  job.defaults = settings;
 
   // Nothing a run could make without the space's re-stitch settings: fail the job, not the round.
   if (!job.defaults || job.defaults.configured !== true) {
@@ -338,7 +351,8 @@ export async function claimRestitchJob(
         body.screenRefusals,
         typeof defaults?.updatedAt === 'string' ? defaults.updatedAt : ''
       ),
-      typeof defaults?.updatedAt === 'string' ? defaults.updatedAt : ''
+      typeof defaults?.updatedAt === 'string' ? defaults.updatedAt : '',
+      job.catalogSettings ? job.jobId : null
     );
     if (drawn === null) return { job: null };
     screens = drawn;

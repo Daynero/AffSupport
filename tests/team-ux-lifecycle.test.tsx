@@ -85,7 +85,7 @@ describe('invitations in the lobby', () => {
     renderSpace(client);
 
     await user.click(await screen.findByRole('button', { name: 'Accept' }));
-    await waitFor(() => expect(acceptInvitation).toHaveBeenCalledWith('invitation-1', undefined));
+    await waitFor(() => expect(acceptInvitation).toHaveBeenCalledWith('invitation-1'));
     await waitFor(() => expect(window.location.pathname).toBe(`/team/${SPACE_ID}`));
   });
 

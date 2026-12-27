@@ -53,7 +53,7 @@ const CANDIDATES = [
 
 /** Never pressed: they write, or they are one of many identical row controls. */
 const SKIP_CLASS =
-  /team-task-status-option|team-task-card-select|team-explorer-check|row-check|danger|team-space-tabs/u;
+  /team-task-status-option|team-task-card-select|row-check|danger|team-space-tabs/u;
 const SKIP_WORDS =
   /видал|delete|архів|archive|вийти|sign out|leave|покинути|перепідключ|reconnect|синхроніз|sync now|згенер|generate|зберегти|save|надіслат|send|оплат|pay|скасувати|cancel|запросити|invite|передати|transfer|стиснути|compress|завантаж|upload|download/iu;
 

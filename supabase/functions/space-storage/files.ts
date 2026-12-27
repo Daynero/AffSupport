@@ -22,6 +22,14 @@ import {
   type SpaceReadBucket,
   type SpaceReadDeps
 } from '../../../packages/shared/dist/team/space-read.js';
+// @deno-types="../../../packages/shared/dist/team/space-share-read.d.ts"
+import {
+  createCachedShareResolver,
+  handleSpaceShareRead,
+  parseSpaceShareRows,
+  SPACE_SHARE_CACHE_MS,
+  type SpaceShareTarget
+} from '../../../packages/shared/dist/team/space-share-read.js';
 // @deno-types="../../../packages/shared/dist/team/space-read-grant.d.ts"
 import {
   importSpaceReadGrantKey,
@@ -116,6 +124,8 @@ export interface LocalSpaceReadDeps {
   epoch: (teamId: string) => Promise<bigint | null>;
   allowedOrigins: readonly string[];
   nowSeconds: () => number;
+  /** `service_space_share_open(token)` with the service key; null = no live link. */
+  shareResolve?: (token: string) => Promise<SpaceShareTarget | null>;
 }
 
 const absent = (): Response =>
@@ -139,6 +149,15 @@ export function serveLocalSpaceRead(
   deps: LocalSpaceReadDeps
 ): Promise<Response> | Response {
   if (!deps.config || !deps.bucket) return absent();
+  if (new URL(request.url).pathname.startsWith(`${prefix}/s/`)) {
+    // A public single-file share link: the token is the authority, no grant.
+    if (!deps.shareResolve) return absent();
+    return handleSpaceShareRead(request, {
+      resolve: deps.shareResolve,
+      bucket: deps.bucket,
+      pathPrefix: prefix
+    });
+  }
   const read: SpaceReadDeps = {
     environment: deps.config.environment,
     filesHost: null,
@@ -179,4 +198,16 @@ export function parseEpoch(value: unknown): bigint | null {
     if (epoch <= 9_223_372_036_854_775_807n) return epoch;
   }
   throw new Error('Epoch lookup malformed');
+}
+
+/** The share-link lookup for the local route, cached ≤30 s like the Worker's. */
+export function localShareResolver(
+  load: (token: string) => Promise<unknown>
+): (token: string) => Promise<SpaceShareTarget | null> {
+  return createCachedShareResolver({
+    load: async token => parseSpaceShareRows(JSON.stringify(await load(token))),
+    nowMs: () => Date.now(),
+    ttlMs: SPACE_SHARE_CACHE_MS,
+    maxEntries: 500
+  });
 }

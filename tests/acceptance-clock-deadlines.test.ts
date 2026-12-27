@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
+import { searchTaskFiles } from './support/task-cleanup';
 
 let db: TeamTestDb;
 const owner = randomUUID();
@@ -209,10 +210,12 @@ it.each([-5, 5])(
         )
       )[0].r.id;
     const first = await detach();
-    const claims = async () =>
-      (
+    const claims = async () => {
+      await searchTaskFiles(db);
+      return (
         await db.root<{ r: Array<{ id: string }> }>('select public.service_claim_task_cleanup() r')
       )[0].r;
+    };
     expect((await claims()).some(row => row.id === first)).toBe(false);
     await db.asUser(owner, 'select public.undo_task_material_detach($1,$2)', [team, first]);
     const second = await detach();

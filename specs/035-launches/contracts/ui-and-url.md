@@ -16,6 +16,8 @@ Copy Launch: новий draft, tomorrow/todo, config і material references, б�
 
 Raw variable → trim зовнішніх пробілів Zs → replace внутрішніх Zs на `_` → ASCII regex `^[A-Za-z0-9_-]+$`. Control/tab/newline/кирилиця/emoji/% не допускаються, без транслітерації. Buyer і creative alias перевіряються завжди; інші sources — коли вибрані. Креатив береться зі stem filename, alias редагується окремо. Фізичний filename і соц не перейменовуються. Невалідне використане джерело блокує Generate із field-specific помилкою.
 
+**25.12.2026:** Buyer і соц — будь-який алфавіт: Zs → `_`, без керівних символів, у посиланні percent-код (`normalizeLaunchSubName`). Правило ASCII вище лишається для creative alias і ручного SUB.
+
 Ordered enum arrays buyer/social/adAccountSuffix/creative, без повтору в одному SUB. Join через `-`; final SUB також validate. Empty array = preserve original, не empty string assignment.
 
 ## Literal URL mutation

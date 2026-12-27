@@ -1,0 +1,104 @@
+{
+  "about": "When the cursor moves. `items`: the numbers of the rows in the message, null when it has none. `complete` is false when rows are missing between `prev` and `seq`. `result`: applied, known (nothing new), gap (ask /changes from the old cursor), otherEpoch.",
+  "messages": [
+    {
+      "name": "joins the cursor",
+      "cursor": 10,
+      "epoch": "same",
+      "prev": 10,
+      "seq": 12,
+      "items": [11, 12],
+      "complete": true,
+      "result": "applied",
+      "cursorAfter": 12
+    },
+    {
+      "name": "begins before the cursor",
+      "cursor": 10,
+      "epoch": "same",
+      "prev": 8,
+      "seq": 12,
+      "items": [9, 11, 12],
+      "complete": true,
+      "result": "applied",
+      "cursorAfter": 12
+    },
+    {
+      "name": "a hole before it",
+      "cursor": 10,
+      "epoch": "same",
+      "prev": 11,
+      "seq": 12,
+      "items": [12],
+      "complete": true,
+      "result": "gap",
+      "cursorAfter": 10
+    },
+    {
+      "name": "too many rows to send",
+      "cursor": 10,
+      "epoch": "same",
+      "prev": 10,
+      "seq": 40,
+      "items": null,
+      "complete": false,
+      "result": "gap",
+      "cursorAfter": 10
+    },
+    {
+      "name": "a repeat after a change of somebody else",
+      "cursor": 10,
+      "epoch": "same",
+      "prev": 10,
+      "seq": 15,
+      "items": [11],
+      "complete": false,
+      "result": "gap",
+      "cursorAfter": 10
+    },
+    {
+      "name": "an old one",
+      "cursor": 10,
+      "epoch": "same",
+      "prev": 8,
+      "seq": 9,
+      "items": [9],
+      "complete": true,
+      "result": "known",
+      "cursorAfter": 10
+    },
+    {
+      "name": "nothing changed",
+      "cursor": 10,
+      "epoch": "same",
+      "prev": 10,
+      "seq": 10,
+      "items": [],
+      "complete": true,
+      "result": "known",
+      "cursorAfter": 10
+    },
+    {
+      "name": "nothing changed, but the space went on",
+      "cursor": 10,
+      "epoch": "same",
+      "prev": 14,
+      "seq": 14,
+      "items": [],
+      "complete": true,
+      "result": "gap",
+      "cursorAfter": 10
+    },
+    {
+      "name": "another history",
+      "cursor": 10,
+      "epoch": "other",
+      "prev": 10,
+      "seq": 11,
+      "items": [11],
+      "complete": true,
+      "result": "otherEpoch",
+      "cursorAfter": 10
+    }
+  ]
+}

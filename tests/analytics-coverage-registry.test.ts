@@ -69,8 +69,7 @@ const HELPER_ONLY_EVENTS = new Set([
   'team_landing_gallery_view',
   'team_landing_open',
   'team_library_batch_completed',
-  'team_library_processing_completed',
-  'team_task_completed'
+  'team_library_processing_completed'
 ]);
 
 function hasProducer(event: string): boolean {

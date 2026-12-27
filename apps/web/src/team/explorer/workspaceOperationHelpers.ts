@@ -72,7 +72,11 @@ export function terminalState(
   issueCount: number
 ): LocalOperationState {
   const succeeded = group.items.filter(item => item.state === 'succeeded').length;
-  const failed = group.items.some(item => item.state === 'failed' || item.state === 'skipped');
+  // A name the person passed over is their answer, not a fault; a file skipped for a reason
+  // (its folder failed, its name was refused) carries an error code and still counts.
+  const failed = group.items.some(
+    item => item.state === 'failed' || (item.state === 'skipped' && Boolean(item.errorCode))
+  );
   if (!failed && issueCount === 0) return 'succeeded';
   return succeeded > 0 ? 'partial' : 'failed';
 }

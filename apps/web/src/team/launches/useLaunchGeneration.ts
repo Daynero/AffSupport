@@ -16,6 +16,7 @@ import {
 import { runLaunchRestitch } from './restitch-runner';
 import { agentCanRunSpaceVariants, cancelTeamAgentProcess } from '../../api/client';
 import type {
+  LaunchCarriedOverrides,
   LaunchDetail,
   LaunchDraft,
   LaunchSourceSnapshot,
@@ -84,6 +85,7 @@ export function useLaunchGeneration(
       }
     };
   }, []);
+  const readDetail = (id: string) => launchReply(launchApi.detail(teamId, id));
   const notify = (detail: LaunchDetail) => {
     const known = lastObserved.current;
     if (
@@ -129,10 +131,7 @@ export function useLaunchGeneration(
         // Settlement can have recorded a failed child before Realtime arrives.
         // Expose that durable state so Repeat chooses retry, not another replay.
         try {
-          const latest = await whileLaunchActive(
-            launchReply(launchApi.detail(teamId, detail.id)),
-            signal
-          );
+          const latest = await whileLaunchActive(readDetail(detail.id), signal);
           if (
             attempt === execution.current &&
             latest.id === detail.id &&
@@ -146,10 +145,7 @@ export function useLaunchGeneration(
       }
     }
     if (attempt !== execution.current) return;
-    const latest = await whileLaunchActive(
-      launchReply(launchApi.detail(teamId, detail.id)),
-      signal
-    );
+    const latest = await whileLaunchActive(readDetail(detail.id), signal);
     if (attempt === execution.current) notify(latest);
   };
   const submitting = useRef(false);
@@ -190,7 +186,7 @@ export function useLaunchGeneration(
         )
       );
       requireRequestOwner();
-      const latest = receipt?.detail ?? (await launchReply(launchApi.detail(teamId, pending.id)));
+      const latest = receipt?.detail ?? (await readDetail(pending.id));
       requireRequestOwner();
       const canceledGenerationId =
         typeof receipt?.id === 'string' ? receipt.id : activeReceipt.current?.generationId;
@@ -208,9 +204,7 @@ export function useLaunchGeneration(
         );
       notify(latest);
       releaseSubmission();
-      request.current = null;
-      saveIntent.current = null;
-      flow.current = null;
+      forgetRequest();
       cancelRequestIntent.current = null;
       if (mounted.current)
         launchAction({ flowId: pending.key, launchId: pending.id }, 'cancel', 'success');
@@ -272,21 +266,30 @@ export function useLaunchGeneration(
     spaceRestitch?: boolean;
     spaceForeground?: boolean;
   } | null>(null);
-  const requireRequestOwner = () => {
+  const carried = useRef<LaunchCarriedOverrides | undefined>(undefined);
+  const forgetRequest = () => {
+    request.current = null;
+    saveIntent.current = null;
+    flow.current = null;
+  };
+  /** The space and the signed-in person are still those the request was made for. */
+  const ownsRequest = () => {
     const owner = requestOwner.current;
-    if (
-      owner &&
-      (owner.teamId !== teamId ||
-        owner.actor !== privateCacheActor() ||
-        owner.epoch !== privateCacheActorEpoch())
-    )
-      throw new TeamApiError('PERMISSION_DENIED', false);
+    return (
+      owner?.teamId === teamId &&
+      owner.actor === privateCacheActor() &&
+      owner.epoch === privateCacheActorEpoch()
+    );
+  };
+  const requireRequestOwner = () => {
+    if (requestOwner.current && !ownsRequest()) throw new TeamApiError('PERMISSION_DENIED', false);
   };
   const generate = async (
     detail: LaunchDetail | null,
     config: LaunchDraft,
     sources: LaunchSourceSnapshot | null,
-    expectedVersion: string | null
+    expectedVersion: string | null,
+    carryOverrides?: LaunchCarriedOverrides
   ) => {
     if (submitting.current) return;
     if (request.current || saveIntent.current) requireRequestOwner();
@@ -297,6 +300,8 @@ export function useLaunchGeneration(
     activeReceipt.current = null;
     if (!request.current && !saveIntent.current) {
       cancelRequested.current = false;
+      // Frozen with the request: a repeat of it carries what the first press did.
+      carried.current = carryOverrides;
       requestOwner.current = {
         teamId,
         actor: privateCacheActor(),
@@ -339,12 +344,10 @@ export function useLaunchGeneration(
         if (!saveIntent.current) throw new TeamApiError('INVALID_RESPONSE', false);
         const intended = saveIntent.current;
         // This computer is asked while the draft is written, not after it.
-        if (
-          spaceVariations &&
+        const restitch =
           intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
-          intended.config.catalog.restitchEnabled
-        )
-          agentProbe = agentCanRunSpaceVariants();
+          intended.config.catalog.restitchEnabled;
+        if (spaceVariations && restitch) agentProbe = agentCanRunSpaceVariants();
         const saved = await active(launchReply(launchApi.save(intended)));
         if (attempt !== execution.current) return;
         requireRequestOwner();
@@ -354,20 +357,10 @@ export function useLaunchGeneration(
           version: saved.version,
           key: flowId,
           sourceMaterialId: intended.config.materialId,
-          foregroundRequired:
-            intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
-            intended.config.catalog.restitchEnabled &&
-            !spaceVariations,
-          ...(intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
-          intended.config.catalog.restitchEnabled &&
-          !spaceVariations
-            ? { expectedExecutorId: recoveryInstallation() ?? undefined }
-            : {}),
-          ...(intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
-          intended.config.catalog.restitchEnabled &&
-          spaceVariations
-            ? { spaceRestitch: true }
-            : {})
+          foregroundRequired: restitch && !spaceVariations,
+          expectedExecutorId:
+            restitch && !spaceVariations ? (recoveryInstallation() ?? undefined) : undefined,
+          spaceRestitch: restitch && spaceVariations
         };
         saveIntent.current = null;
         if (!mounted.current) return;
@@ -399,28 +392,23 @@ export function useLaunchGeneration(
         return withLaunchTransientRetry(
           () =>
             launchReply(
-              pending.spaceForeground
-                ? launchApi.generate(
-                    teamId,
-                    pending.id,
-                    pending.version,
-                    pending.key,
-                    undefined,
-                    undefined,
-                    {
-                      spaceForeground: true
+              launchApi.generate(
+                teamId,
+                pending.id,
+                pending.version,
+                pending.key,
+                pending.spaceForeground || foregroundExecutor
+                  ? undefined
+                  : pending.expectedExecutorId,
+                pending.spaceForeground ? undefined : foregroundExecutor,
+                pending.spaceForeground || carried.current
+                  ? {
+                      ...(pending.spaceForeground ? { spaceForeground: true } : {}),
+                      ...(carried.current ? { carryOverrides: carried.current } : {})
                     }
-                  )
-                : pending.expectedExecutorId || foregroundExecutor
-                  ? launchApi.generate(
-                      teamId,
-                      pending.id,
-                      pending.version,
-                      pending.key,
-                      foregroundExecutor ? undefined : pending.expectedExecutorId,
-                      foregroundExecutor
-                    )
-                  : launchApi.generate(teamId, pending.id, pending.version, pending.key)
+                  : undefined,
+                controller.signal
+              )
             ),
           {
             signal: controller.signal,
@@ -458,7 +446,7 @@ export function useLaunchGeneration(
         if (request.current === pending) await cancelPending();
         return;
       }
-      const acceptedDetail = await active(launchReply(launchApi.detail(teamId, pending.id)));
+      const acceptedDetail = await active(readDetail(pending.id));
       if (
         acceptedDetail.id !== pending.id ||
         !acceptedDetail.generation ||
@@ -489,31 +477,25 @@ export function useLaunchGeneration(
           'failure',
           teamErrorCodeOf(error) ?? undefined
         );
-      const owner = requestOwner.current;
       // The wrapper brands a local failure only after a proved server refusal.
       // Unknown admission replies retain the original intent and keys.
       if (
         isCatalogForegroundPreparationFailure(error) &&
         request.current &&
         !cancelRequested.current &&
-        owner?.teamId === teamId &&
-        owner.actor === privateCacheActor() &&
-        owner.epoch === privateCacheActorEpoch()
+        ownsRequest()
       ) {
-        request.current = null;
-        saveIntent.current = null;
-        flow.current = null;
+        forgetRequest();
       }
       // A proved rejection before acceptance allows correction; an uncertain network outcome retains the same keys and payload.
       if (
         !acceptanceConfirmed &&
-        owner?.teamId === teamId &&
-        owner.actor === privateCacheActor() &&
-        owner.epoch === privateCacheActorEpoch() &&
+        ownsRequest() &&
         error instanceof TeamApiError &&
         !error.retryable &&
         [
           'INVALID_INPUT',
+          'LAUNCH_URL_INVALID',
           'RESTITCH_INVALID',
           'RESTITCH_SOURCES_INVALID',
           'SOURCE_CHANGED',
@@ -523,9 +505,7 @@ export function useLaunchGeneration(
           'WRONG_STATE'
         ].includes(error.code)
       ) {
-        saveIntent.current = null;
-        request.current = null;
-        flow.current = null;
+        forgetRequest();
       }
       throw error;
     } finally {
@@ -561,7 +541,7 @@ export function useLaunchGeneration(
           await active(launchReply(teamApi.cancelOperation(teamId, failedRestitchOperationId)));
 
         await active(launchReply(launchApi.settleRestitch(teamId, gen.id)));
-        const latest = await active(launchReply(launchApi.detail(teamId, detail.id)));
+        const latest = await active(readDetail(detail.id));
         if (attempt !== execution.current) return;
         if (latest.generation?.id !== gen.id || latest.generation.requestKey !== gen.requestKey)
           throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
@@ -613,18 +593,25 @@ export function useLaunchGeneration(
           retryIntent.current = null;
         }
         await active(
-          launchReply(launchApi.generate(teamId, detail.id, gen.inputVersion, gen.requestKey))
+          launchReply(
+            launchApi.generate(
+              teamId,
+              detail.id,
+              gen.inputVersion,
+              gen.requestKey,
+              undefined,
+              undefined,
+              undefined,
+              controller.signal
+            )
+          )
         );
       }
       if (attempt !== execution.current) return;
       acceptedWork.current = true;
       if (mounted.current)
         launchAction({ launchId: detail.id, generationId: gen.id }, 'retry', 'success');
-      await continueAccepted(
-        await active(launchReply(launchApi.detail(teamId, detail.id))),
-        attempt,
-        controller.signal
-      );
+      await continueAccepted(await active(readDetail(detail.id)), attempt, controller.signal);
     } catch (error) {
       if (attempt !== execution.current) return;
       if (mounted.current)
@@ -667,7 +654,7 @@ export function useLaunchGeneration(
         const operationId = detail.generation.videoGeneration.activeChildOperationId;
         if (operationId && ['cancel_requested', 'canceled'].includes(receipt.state))
           void launchReply(cancelTeamAgentProcess(operationId)).catch(() => false);
-        const latest = await launchReply(launchApi.detail(teamId, detail.id));
+        const latest = await readDetail(detail.id);
         if (!ownsReply()) return;
         notify(latest);
         cancelIntent.current = null;
@@ -691,7 +678,7 @@ export function useLaunchGeneration(
         void launchReply(cancelTeamAgentProcess(detail.generation.restitchOperationId)).catch(
           () => false
         );
-      const latest = receipt?.detail ?? (await launchReply(launchApi.detail(teamId, detail.id)));
+      const latest = receipt?.detail ?? (await readDetail(detail.id));
       if (
         !cancelAccepted &&
         mounted.current &&
@@ -706,9 +693,7 @@ export function useLaunchGeneration(
         );
       notify(latest);
       releaseSubmission();
-      request.current = null;
-      saveIntent.current = null;
-      flow.current = null;
+      forgetRequest();
       cancelIntent.current = null;
       if (mounted.current) launchAction({ launchId: detail.id, generationId }, 'cancel', 'success');
     } catch (error) {
@@ -745,7 +730,7 @@ export function useLaunchGeneration(
       setBusy(true);
       let latest: LaunchDetail;
       try {
-        latest = await launchReply(launchApi.detail(teamId, pending.id));
+        latest = await readDetail(pending.id);
       } catch (error) {
         if (reconciliation !== execution.current) return;
         if (mounted.current)
@@ -769,9 +754,7 @@ export function useLaunchGeneration(
         latest.generation?.requestKey === pending.key &&
         ['failed', 'partial', 'interrupted'].includes(latest.generation.state)
       ) {
-        request.current = null;
-        saveIntent.current = null;
-        flow.current = null;
+        forgetRequest();
         return resume(latest);
       }
     }
@@ -789,15 +772,7 @@ export function useLaunchGeneration(
             older(detail.generation?.stateVersion, known.generation?.stateVersion)))
       )
         return false;
-      const owner = requestOwner.current;
-      if (
-        cancelRequested.current &&
-        (!owner ||
-          owner.teamId !== teamId ||
-          owner.actor !== privateCacheActor() ||
-          owner.epoch !== privateCacheActorEpoch())
-      )
-        return false;
+      if (cancelRequested.current && !ownsRequest()) return false;
       lastObserved.current = detail;
       const terminal =
         detail.generation &&
@@ -821,9 +796,7 @@ export function useLaunchGeneration(
         ['canceled', 'succeeded'].includes(detail.generation!.state)
       ) {
         if (!released) releaseSubmission();
-        request.current = null;
-        saveIntent.current = null;
-        flow.current = null;
+        forgetRequest();
         cancelRequestIntent.current = null;
         cancelRequested.current = false;
         if (mounted.current) refreshIntentState(value => value + 1);
@@ -843,9 +816,7 @@ export function useLaunchGeneration(
         if (mounted.current) setPendingStage(null);
         return false;
       }
-      request.current = null;
-      saveIntent.current = null;
-      flow.current = null;
+      forgetRequest();
       if (mounted.current) {
         setPendingStage(null);
         refreshIntentState(value => value + 1);

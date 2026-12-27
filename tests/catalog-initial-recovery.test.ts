@@ -198,3 +198,33 @@ it('057: a plain R2 creation whose request is unreadable or foreign is paced, no
   });
   logged.mockRestore();
 });
+it('says in one line what a creation waits for when only a person can mend it', async () => {
+  const rpc = vi.fn(async (name: string) => ({
+    data:
+      name === 'service_list_initial_catalog_recovery'
+        ? [{ teamId, actorId, idempotencyKey: key }]
+        : name === 'service_read_initial_catalog_request'
+          ? { teamId, idempotencyKey: key, catalogVideoProtocolVersion: 1 }
+          : 'deferred',
+    error: null
+  }));
+  const executeFrozen = vi.fn(async () => {
+    throw new TeamFunctionError('WRONG_STATE', { details: { reason: 'settings_missing' } });
+  });
+  const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const waits = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    await runInitialCatalogRecovery({ rpc }, { enabled: true, executeFrozen });
+    expect(failed).not.toHaveBeenCalled();
+    expect(waits.mock.calls).toEqual([
+      ['[catalog] initial recovery waits', key, 'WRONG_STATE', 'settings_missing']
+    ]);
+    expect(rpc).toHaveBeenLastCalledWith(
+      'service_defer_initial_catalog_recovery',
+      expect.objectContaining({ p_code: 'WRONG_STATE' })
+    );
+  } finally {
+    failed.mockRestore();
+    waits.mockRestore();
+  }
+});

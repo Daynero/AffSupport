@@ -98,7 +98,7 @@
   --radius-showcase-panel: calc(26 * var(--showcase-unit));
   --radius-showcase-plan: calc(18 * var(--showcase-unit));
 
-  color-scheme: light;
+  color-scheme: dark;
 
   /* ---- Palette (private) --------------------------------------------------
      The only place a hex literal is allowed. Roles below are built from these;
@@ -124,7 +124,6 @@
   --honey-600: #d98508;
   --honey-700: #b36a06;
   --honey-800: #8a5205;
-  --honey-900: #5c3603;
   --honey-950: #2d1a05;
 
   --grey-50: #f7f4fa;
@@ -154,12 +153,8 @@
   --green-950: #06301a;
 
   --red-300: #ff9b9b;
-  --red-350: #ff7a6b;
   --red-400: #ff6b6b;
-  --red-450: #ff5f56;
   --red-500: #ef4444;
-  --red-550: #ff4d4d;
-  --red-600: #dc2626;
   --red-700: #b34343;
   --red-950: #360a0a;
 
@@ -167,7 +162,6 @@
   --amber-200: #ffebac;
   --amber-300: #ffd780;
   --amber-400: #ff9a33;
-  --amber-450: #ffa023;
   --amber-500: #eab308;
   --amber-550: #fb8b1e;
   --amber-600: #ff8c1a;
@@ -186,7 +180,7 @@
   --home-transcription: #22d3ee;
   --home-optimizer: #22c55e;
   --home-preview: #f6c453;
-  --home-two-factor: #3b82f6;
+  --home-editor: #7cb2ff;
   --ice-50: #eafcff;
 
   /* ---- Identity hues ------------------------------------------------------
@@ -372,6 +366,67 @@
   --color-storage-trash: #5f6b7a;
   --color-storage-reserved: #9a90a5;
 
+  /* ---- Montage (087) --------------------------------------------------------
+     What a lane of the timeline holds, as data, not state: the task-tag hues,
+     which follow the theme on their own. */
+  --montage-track-main: var(--task-tag-blue);
+  --montage-track-insert: var(--task-tag-purple);
+  --montage-track-hook: var(--task-tag-honey);
+  --montage-track-music: var(--task-tag-green);
+  --montage-track-text: var(--task-tag-slate);
+
+  /* ---- Landing editor (097) -------------------------------------------------
+     What was found on a landing, as data, not state: the card and its words on
+     the page share a hue. The page itself is another document and is painted by
+     the local app (apps/agent/src/landing-editor/bridge.ts) with the same hues, written
+     there by hand: change one, change the other. */
+  --landing-person: var(--task-tag-purple);
+  --landing-product: var(--task-tag-teal);
+  --landing-price: var(--task-tag-honey);
+  --landing-own: var(--task-tag-pink);
+  /* The Studio's editor fills the window, so its geometry is its own: the bar,
+     the three columns and the timeline, sized so that at 1440×800 (a MacBook
+     Air) the picture gets the height that is left, about 400px of it. A lane is
+     a strip of frames with the sound under it; the wave is the part the volume
+     line owns, the frames are the part a press selects and drags. */
+  --montage-bar-height: 52px;
+  --montage-panel-width: 320px;
+  --montage-inspector-width: 280px;
+  --montage-head-height: 44px;
+  --montage-timeline-height: 268px;
+  --montage-toolbar-height: 42px;
+  --montage-zoom-width: 120px;
+  --montage-transport-height: 46px;
+  --montage-shadow-height: 42px;
+  --montage-heads-width: 76px;
+  --montage-ruler-height: 22px;
+  --montage-lane-captions: 24px;
+  --montage-lane-inserts: 58px;
+  --montage-lane-main: 62px;
+  --montage-lane-music: 30px;
+  --montage-wave: 22px;
+  --montage-grip: 7px;
+  --montage-row-height: 30px;
+  --montage-handle: 12px;
+  --montage-caption-list-min: 160px;
+  --montage-caption-time-width: 48px;
+  --montage-row-label: 84px;
+  --montage-thumb: 40px;
+  --montage-stepper-width: 104px;
+  --montage-export-width: 360px;
+  --montage-tile-min: 84px;
+  --montage-drag-image: 72px;
+  --montage-foot-height: 54px;
+  --montage-number-width: 40px;
+  --montage-name-width: 320px;
+  --montage-popfields-width: 272px;
+  --montage-inspector-max: 220px;
+  --montage-panel-narrow: 264px;
+  --montage-inspector-narrow: 232px;
+  --montage-stage-narrow: 360px;
+  --montage-home-tile-min: 160px;
+  --montage-home-search-width: 220px;
+
   /* ---- Ink tints ----------------------------------------------------------
      Three steps of the page's own ink, for washes that must stay readable over
      whatever surface they land on. */
@@ -403,7 +458,6 @@
      customer's own artefact, not our surface: they stay on paper in both
      themes, because inverting someone else's page is lying about it. */
   --color-paper: var(--color-white);
-  --color-on-paper: #10111a;
 
   /* ---- Account identity ---------------------------------------------------
      An account's colour is derived from its id (`teamAccountHue`), so the hue
@@ -417,6 +471,8 @@
      curves, because the built-in CSS keywords are weak. ease-out for entering
      and leaving; ease-in-out only for something already on screen. */
   --motion-fast: 150ms;
+  /* A fade alone, with nothing moving: reduced motion keeps it. */
+  --motion-fade: 150ms;
   --motion-base: 220ms;
   --motion-slow: 300ms;
   --motion-progress: 750ms;
@@ -429,6 +485,16 @@
   --ease-out-curve: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out-curve: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-linear: linear;
+  /* Changing the tool (the tabs of the free tools): the pages slide on this curve while the
+     marker sweeps along the strip. At speed it is drawn out by a share of its way, up to the
+     maximum, and loses a little height — in full from the given distance on. No overshoot;
+     past the 300ms ceiling because the eye follows a thing across the screen. */
+  --motion-tab: 380ms;
+  --ease-tab: cubic-bezier(0.22, 0.9, 0.3, 1);
+  --tab-stretch: 0.4;
+  --tab-stretch-max: 96px;
+  --tab-squash: 0.16;
+  --tab-squash-over: 160px;
   /* Entering, for a large surface (058). On the steep curve above four fifths
      of a fade happen in its first three frames, and a dialog the size of the
      window read as appearing at once; this one spends its time evenly enough
@@ -535,6 +601,8 @@
   /* Launch cards reserve room for wrapping facts and asynchronous progress. */
   --launch-card-min-width: 280px;
   --launch-card-min-height: 256px;
+  /* A task card with its strip, one line of title, the scale and its foot: what a skeleton holds. */
+  --task-card-height: 156px;
 
   --control-height-xs: 24px;
   --control-height-sm: 30px;
@@ -552,8 +620,14 @@
      plate — never shrink the icon. */
   --icon-size: 20px;
   --icon-size-sm: 16px;
-  --icon-stroke: 1.75;
   --icon-plate-tile: 34px;
+  /* What a grid tile is taken to measure before it has been drawn (content-visibility: auto):
+     its 4:3 picture at the narrowest track, plus a two-line caption. Only a guess for the
+     scrollbar; the browser keeps the real height once the tile has been on screen. */
+  --tile-intrinsic-size: 208px;
+  /* The narrowest a folder in the strip above the files may be: glyph, a name like "Огляд UI —
+     тест" and the count on one line. The strip has its own tracks, wider than the files'. */
+  --folder-tile-min: 232px;
   --icon-plate-row-width: 44px;
   --icon-plate-row-height: 38px;
   /* The picture that introduces a file's name in the explorer's list: about the tile's 4:3,
@@ -861,7 +935,6 @@
   --color-action: var(--color-primary-solid);
   --color-action-hover: var(--color-primary-hover);
   --color-action-active: var(--color-primary-active);
-  --color-action-soft: var(--color-primary-soft);
   --color-on-action: var(--color-primary-on-solid);
 
   /* Status: the old names carried both the solid and the text role */
@@ -917,13 +990,11 @@
 }
 
 :root {
-  --account-unified-width: 1380px;
   --account-finance-cell: 96px;
   --account-row-height: 44px;
   --account-input-height: 30px;
   --account-actions-width: 98px;
   --account-status-width: 112px;
-  --account-finance-action: 44px;
 }
 
 :root {
@@ -979,20 +1050,25 @@
 :root {
   --catalog-disabled-opacity: 0.55;
   --catalog-manager-width: 1240px;
+  /* The manager's one bottom strip: the undo line and the selection panel share its height. */
+  --catalog-footer-height: var(--control-height-xl);
   /* 063: transcript translation surfaces. */
   --translation-launcher-width: 380px;
   --video-text-viewer-width: 760px;
   --video-text-viewer-height: 720px;
   --catalog-schedule-panel-scale: 0.825;
-  --catalog-schedule-panel-height: 338.8px;
+  /* Six cadences, then the days and the time with nothing to scroll to; without those two, less. */
+  --catalog-schedule-panel-height: 388px;
+  --catalog-schedule-panel-height-plain: 360px;
   --catalog-manager-height: 680px;
-  /* The two columns at what they hold (070, phase 8б): five 44px plates and their gaps, and
-     «Вимкнено ▾» / «Кожні 30 хв ▾». The width they gave up goes to the catalog's name, which
-     was cut at «QA-next-1411 — p…» beside 90px of nothing. */
-  --catalog-toggle-column: 284px;
-  --catalog-schedule-column: 176px;
-  --catalog-success-column: 128px;
-  --catalog-actions-column: 108px;
+  /* The columns at what they hold (070, phase 8б; 091): the schedule's «Кожні 30 хв ▾», the
+     state's longest word with its figure, and the row's three buttons. The toggles' column is
+     as wide as the places the space has (set on the table by --catalog-toggle-slots). What they
+     give up goes to the catalog's name. */
+  --catalog-schedule-column: 160px;
+  --catalog-state-column: 184px;
+  --catalog-actions-column: 152px;
+  --catalog-row-height: 48px;
   --duration-spinner: 900ms;
 }
 
@@ -1021,4 +1097,171 @@
   --widget-track: #2e2639;
   --hex-honey: var(--color-primary-solid);
   --hex-done: var(--grey-600);
+}
+
+/* Hive home: wall */
+/* The names on the glass cases of the open home page (hive-wall.css). */
+@property --hive-wall-opacity {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+:root {
+  --hive-label-ink: #fdfcff;
+  --hive-label-open: #8fe6bd;
+  --hive-label-space: #cfc2ff;
+  /* hive/wall/label-type.ts measures the names at this weight: change both together. */
+  --hive-label-weight: 680;
+  --hive-label-note-weight: 520;
+  /* The wall coming in over its picture, and a line of a shown screen. */
+  --hive-motion-reveal: 600ms;
+}
+
+/* Hive home: shows */
+/* The live shows of the open home page (hive-show.css), which is dark whatever the theme. */
+:root {
+  /* Type: headings follow the window; the rest is the size inside a shown screen, in pixels,
+     because the panel is a picture whose parts must keep to each other. */
+  --hive-text-title: clamp(32px, 3.7vw, 56px);
+  --hive-text-title-low: clamp(30px, 5.4vh, 46px);
+  --hive-text-section: clamp(27px, 2.7vw, 40px);
+  --hive-text-lead: clamp(16px, 1.35vw, 19px);
+  --hive-text-page: clamp(24px, 3.5cqw, 42px);
+  --hive-text-29: 29px;
+  --hive-text-25: 25px;
+  --hive-text-23: 23px;
+  --hive-text-22: 22px;
+  --hive-text-21: 21px;
+  --hive-text-19: 19px;
+  --hive-text-18: 18px;
+  --hive-text-17: 17px;
+  --hive-text-16: 16px;
+  --hive-text-15: 15px;
+  --hive-text-14: 14px;
+  --hive-text-13: 13px;
+  --hive-text-12: 12px;
+  --hive-text-tiny: 9.5px;
+
+  --radius-hive-panel: 28px;
+  --radius-hive-panel-phone: 22px;
+  --radius-hive-card: 16px;
+  --radius-hive-control: 12px;
+  --radius-hive-chip: 8px;
+
+  --hive-wash-card: rgba(255, 255, 255, 0.04);
+  --hive-wash-raised: rgba(255, 255, 255, 0.07);
+  --hive-wash-line: rgba(255, 255, 255, 0.09);
+  --hive-wash-knob: rgba(255, 255, 255, 0.14);
+  --hive-wash-edge: rgba(255, 255, 255, 0.18);
+  --hive-shade-well: rgba(0, 0, 0, 0.35);
+  --hive-shade-over: rgba(0, 0, 0, 0.53);
+
+  --hive-lead: #cabfd2;
+  --hive-good: #6fe0aa;
+  --hive-good-text: #7ee7b4;
+  --hive-good-on-solid: #06281a;
+  --hive-queued: #5b8df0;
+  --hive-queued-text: #a9c4ff;
+  --hive-work-text: #ffd27a;
+  --hive-drop-text: #ffe2a6;
+  --hive-rim: rgba(255, 233, 196, 0.7);
+  --hive-panel-back: linear-gradient(180deg, #18131f, #0d0a12 70%);
+  --hive-progress: linear-gradient(90deg, #ff9f1b, #ffc94a);
+  --hive-scan: linear-gradient(90deg, transparent, rgba(255, 201, 74, 0.4) 90%, #ffffff);
+  --hive-shadow-phone: 0 0 0 3px #3b3345, 0 14px 30px rgba(0, 0, 0, 0.6);
+  --hive-shadow-lifted: 0 18px 40px rgba(0, 0, 0, 0.8), 0 0 34px rgba(255, 181, 27, 0.5);
+
+  /* The landings shown inside: light pages of their own. */
+  --hive-page: #fbf8f3;
+  --hive-page-line: #cfc7bd;
+  --hive-page-ink: #241c22;
+  --hive-page-muted: #5b4f57;
+  --hive-page-bar: #ece5dc;
+  --hive-page-dot: #cbc1b5;
+  --hive-page-action: #1f7a62;
+
+  /* Each show's own light. */
+  --hive-glow-compress: #ff7a3c;
+  --hive-glow-cover: #ff5f9e;
+  --hive-glow-transcribe: #6f8bff;
+  --hive-glow-landopt: #38c98c;
+  --hive-glow-landview: #ffb03a;
+  --hive-glow-studio: #7b5cff;
+  --hive-glow-launches: #ff9a2e;
+  --hive-glow-catalogs: #4f7dff;
+  --hive-glow-landings: #2fbf9b;
+  --hive-glow-files: #b06bff;
+
+  --hive-motion-state: 400ms;
+  --hive-motion-panel: 800ms;
+}
+
+/* Hive home: page */
+/* The first screen, the bar and the end of the open home page (hive-home.css). Written on a
+   scroll into the one element that shows them, so they are not inherited: a change restyles
+   neither the neighbours nor the children. */
+@property --hive-gone {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+@property --hive-head {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+:root {
+  --hive-text-hero: clamp(44px, 5.7vw, 88px);
+  --hive-text-hero-phone: clamp(40px, 12vw, 54px);
+  --hive-text-hero-lead: clamp(17px, 1.4vw, 20px);
+
+  --hive-back: #070609;
+  --hive-hero-lead: #d5cbdc;
+  --hive-dot-open: #56d597;
+  --hive-dot-space: #bca7f7;
+  --hive-start-glow: 0 0 90px rgba(255, 181, 27, 0.35);
+
+  /* hive/director.ts moves a cell into its show for the same time: change both together. */
+  --hive-travel: 950ms;
+}
+
+/* ---- Holiday decorations (lib/holiday-gate.ts) -----------------------------------------
+   Only the lazy holiday sheets read these; outside a holiday's season nothing names them.
+   Winter: settled snow and icicles, a garland's lights and falling flakes. */
+:root {
+  /* On the light theme a drift sits on white cards and a white stage, so it is faintly
+     blue all over and blue-grey underneath; pure white would vanish. */
+  --holiday-snow: #f5f8fe;
+  --holiday-snow-mid: #e1e9f7;
+  --holiday-snow-shade: #9fb5db;
+  --holiday-cap-opacity: 1;
+  --holiday-ice: #f2f8ff;
+  --holiday-ice-shade: #a7c4e6;
+  /* The garland along the space's header: a dark wire and warm lights that glow. */
+  --holiday-wire: rgba(74, 54, 38, 0.55);
+  --holiday-light-warm: #ffc247;
+  --holiday-light-warm-glow: rgba(255, 176, 46, 0.5);
+  --holiday-light-red: #ff6a5c;
+  --holiday-light-red-glow: rgba(255, 92, 72, 0.45);
+  --holiday-twinkle: 2.4s;
+  --holiday-flake: #ffffff;
+  --holiday-flake-opacity: 0.7;
+  --holiday-fall-near: 16s;
+  --holiday-fall-far: 30s;
+  --holiday-flake-far-opacity: 0.7;
+}
+
+:root[data-theme='dark'] {
+  /* On the dark theme a bright white drift glares like a hole in the card: the snow is
+     softer and its underside darker, so it reads as a heap and not a flat patch. */
+  --holiday-snow: #eef3fb;
+  --holiday-snow-mid: #c9d5e8;
+  --holiday-snow-shade: #7d90b3;
+  --holiday-cap-opacity: 0.9;
+  --holiday-ice: #e3eefc;
+  --holiday-ice-shade: #7f9bc4;
+  --holiday-wire: rgba(232, 220, 196, 0.35);
+  --holiday-light-warm-glow: rgba(255, 176, 46, 0.6);
+  --holiday-light-red-glow: rgba(255, 92, 72, 0.55);
+  --holiday-flake-opacity: 0.32;
 }

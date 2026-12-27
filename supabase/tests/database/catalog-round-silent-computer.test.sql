@@ -1,5 +1,5 @@
 begin;
-select plan(24);
+select plan(35);
 
 -- A round is not handed to a computer that has been silent for two hours, and its result says
 -- that the video stayed because the computer does not answer (20261231934500).
@@ -92,6 +92,14 @@ select ok(pg_temp.changes('gone')?'_computerSeenAt','the date stays too');
 select is(pg_temp.note('gone')->>'reason','COMPUTER_SILENT','the row is told why the video stayed');
 select is((pg_temp.note('gone')->>'computerSeenAt')::timestamptz,(pg_temp.changes('gone')->>'_computerSeenAt')::timestamptz,'and since when the computer is silent');
 select is(private.catalog_manager_runtime('c0934500-0000-4000-8000-000000000011',(select id from cat where name='gone'),null)->'video_kept'->>'reason','COMPUTER_SILENT','the snapshot row carries it');
+-- Accepted native reports identify the real reason while the same round is waiting.
+update private.team_recovery_delegations set agent_block_reason='retry_exhausted',agent_block_code='RATE_LIMITED',agent_block_at=clock_timestamp()
+ where id='c0934500-0000-4000-8000-000000000041';
+select is(pg_temp.note('gone')->>'blockCode','RATE_LIMITED','the row carries the reported block of its sole executor');
+select is(private.catalog_manager_runtime('c0934500-0000-4000-8000-000000000011',(select id from cat where name='gone'),null)->'video_kept'->>'blockCode','RATE_LIMITED','the runtime projection preserves the exact code');
+update private.team_recovery_delegations set agent_block_reason=null,agent_block_code=null,agent_block_at=null
+ where id='c0934500-0000-4000-8000-000000000041';
+select ok(not (pg_temp.note('gone')?'blockCode'),'clearing a block restores the historical silence note');
 select pg_temp.computer_seen(interval '0 seconds');
 select ok(pg_temp.note('gone') is null,'once the computer is back the row no longer says it is silent');
 select ok(not (private.catalog_manager_runtime('c0934500-0000-4000-8000-000000000011',(select id from cat where name='gone'),null)?'video_kept'),'and the snapshot row drops the key');
@@ -118,6 +126,42 @@ select pg_temp.computer_seen(interval '3 hours');
 select ok(private.catalog_executor_last_seen('c0934500-0000-4000-8000-000000000011',gen_random_uuid(),null) is null,'a person without a computer has none');
 select ok(private.catalog_executor_last_seen('c0934500-0000-4000-8000-000000000011','c0934500-0000-4000-8000-000000000001','c0934500-0000-4000-8000-000000000051')
  < clock_timestamp()-interval '2 hours','the last sign is the delegation''s when nothing is being made');
+
+-- 5. The same computer at work in another space of the person is not silent in this one (20270303100000).
+insert into public.teams(id,name,owner_id) values
+ ('c0934500-0000-4000-8000-000000000012','The busy space','c0934500-0000-4000-8000-000000000001');
+insert into private.team_recovery_delegations(id,team_id,actor_id,installation_id,refresh_hash,last_claim_at) values
+ ('c0934500-0000-4000-8000-000000000042','c0934500-0000-4000-8000-000000000012','c0934500-0000-4000-8000-000000000001',
+  'c0934500-0000-4000-8000-000000000051',decode(repeat('cd',32),'hex'),clock_timestamp()-interval '10 seconds');
+create function pg_temp.seen() returns interval language sql as $$
+ select clock_timestamp()-private.catalog_executor_last_seen('c0934500-0000-4000-8000-000000000011','c0934500-0000-4000-8000-000000000001',null);
+$$;
+select ok(pg_temp.seen()<interval '1 minute','a claim for another space shows the computer is there');
+update private.team_recovery_delegations set agent_block_reason='retry_exhausted',agent_block_code='RATE_LIMITED',agent_block_at=clock_timestamp()
+ where id='c0934500-0000-4000-8000-000000000041';
+select ok(pg_temp.seen()>interval '2 hours','a space with an obstacle of its own borrows nothing');
+update private.team_recovery_delegations set agent_block_reason=null,agent_block_code=null,agent_block_at=null
+ where id='c0934500-0000-4000-8000-000000000041';
+select pg_temp.computer_seen(interval '25 hours');
+select ok(pg_temp.seen()>interval '24 hours','nor does a permission unused for a day');
+select pg_temp.computer_seen(interval '3 hours');
+update private.team_recovery_delegations set installation_id='c0934500-0000-4000-8000-000000000052' where id='c0934500-0000-4000-8000-000000000042';
+select ok(pg_temp.seen()>interval '2 hours','another computer of the person says nothing about this one');
+update private.team_recovery_delegations set installation_id='c0934500-0000-4000-8000-000000000051',last_claim_at=clock_timestamp()-interval '3 hours'
+ where id='c0934500-0000-4000-8000-000000000042';
+-- A long R2 re-stitch: it beats on its variation and claims nothing.
+insert into private.space_catalog_variant_sets(id,team_id,actor_id,source_content_id,settings,settings_digest,variant_count) values
+ ('c0934500-0000-4000-8000-000000000061','c0934500-0000-4000-8000-000000000012','c0934500-0000-4000-8000-000000000001',repeat('a',64),'{}',repeat('b',64),1);
+insert into private.space_catalog_variants(set_id,ordinal,request_id,team_id,job_id,lease_hash,lease_expires_at) values
+ ('c0934500-0000-4000-8000-000000000061',0,gen_random_uuid(),'c0934500-0000-4000-8000-000000000012',gen_random_uuid(),decode(repeat('ef',32),'hex'),clock_timestamp()+interval '2 minutes');
+select ok(pg_temp.seen()<interval '1 minute','a beat of its long work there counts too');
+insert into private.team_recovery_delegations(id,team_id,actor_id,installation_id,refresh_hash,created_at) values
+ ('c0934500-0000-4000-8000-000000000043','c0934500-0000-4000-8000-000000000012','c0934500-0000-4000-8000-000000000001',
+  'c0934500-0000-4000-8000-000000000053',decode(repeat('12',32),'hex'),clock_timestamp()-interval '3 hours');
+select ok(pg_temp.seen()>interval '2 hours','but not when it may be the beat of a second computer');
+update private.team_recovery_delegations set created_at=clock_timestamp()-interval '25 hours' where id='c0934500-0000-4000-8000-000000000043';
+select ok(pg_temp.seen()<interval '1 minute','a second computer unused for a day beats on nothing');
+select ok(private.catalog_executor_last_seen('c0934500-0000-4000-8000-000000000011',gen_random_uuid(),null) is null,'and never for another person');
 
 select * from finish();
 rollback;

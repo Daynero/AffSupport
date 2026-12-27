@@ -142,10 +142,14 @@ describe('the token layer', () => {
     expect(light.get('--motion-destructive-hold')).toBe('3000ms');
     // Deleting a whole space asks for a longer, deliberate hold (2026-11-25).
     expect(light.get('--motion-space-delete-hold')).toBe('5000ms');
+    // The marker of the free tools' tabs crosses the whole strip and the pages slide with it:
+    // the eye follows one thing across the screen (2026-12-23).
+    expect(light.get('--motion-tab')).toBe('380ms');
     for (const [name, value] of light) {
       if (
         !name.startsWith('--motion-') ||
         AMBIENT.has(name) ||
+        name === '--motion-tab' ||
         name === '--motion-account-hold' ||
         name === '--motion-destructive-hold' ||
         name === '--motion-space-delete-hold'

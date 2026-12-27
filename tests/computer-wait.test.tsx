@@ -2,9 +2,12 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const seams = vi.hoisted(() => ({ executor: 'background' as string }));
+const seams = vi.hoisted(() => ({ executor: 'background' as string, runsHere: false }));
 vi.mock('../apps/web/src/team/launches/useRestitchExecutor', () => ({
   useRestitchExecutor: () => seams.executor
+}));
+vi.mock('../apps/web/src/team/product-catalog/spaceCatalogVariants', () => ({
+  variantRunsHere: () => seams.runsHere
 }));
 
 import {
@@ -20,6 +23,7 @@ const at = (minutes: number) => new Date(Date.UTC(2026, 11, 7, 10, minutes)).toI
 
 beforeEach(() => {
   seams.executor = 'background';
+  seams.runsHere = false;
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -94,6 +98,18 @@ describe('waiting for a person’s computer', () => {
     const here = renderHook(() => useComputerWait({ teamId: 't', pending: true, made: '0' }));
     act(() => vi.advanceTimersByTime(60 * 60_000));
     expect(here.result.current).toBeNull();
+  });
+
+  it('does not ask to open Soty while this page is making the set with it, whatever the server heard', () => {
+    // Production 2026-12-21: a two-minute stitch on a busy Mac; the server heard nothing of it.
+    const presence = { waitingSince: at(0), seenAt: at(0), now: at(5) };
+    const view = renderHook(() =>
+      useComputerWait({ teamId: 't', pending: true, made: '0', presence, setIds: ['set'] })
+    );
+    expect(view.result.current).toBe('waiting');
+    seams.runsHere = true;
+    view.rerender();
+    expect(view.result.current).toBeNull();
   });
 
   it('says nothing when nothing is left to make', () => {

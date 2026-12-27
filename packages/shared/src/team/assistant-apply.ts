@@ -247,6 +247,8 @@ export function applyAssistantChange(
       const catalog = { ...next.catalog } as Record<string, unknown>;
       if (value === undefined) delete catalog[key];
       else catalog[key] = value;
+      // As the parser reads it: an end belongs to a re-stitch.
+      if (!catalog.restitchEnabled) delete catalog.restitchTail;
       next.catalog = catalog as unknown as LaunchDraft['catalog'];
       return { ok: true, draft: fitCatalogToCreatives(next) };
     }

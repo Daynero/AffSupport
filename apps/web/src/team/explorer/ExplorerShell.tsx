@@ -1,30 +1,29 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type {
   TeamAnalyticsStorage,
   TeamMaterialRow,
   TeamPermissions
 } from '@video-compressor/shared';
 import type { DriveCatalogResyncResult, TeamMaterialSummary } from '../../api/team';
-import { Button } from '../../components/ui/index';
+import { Button, type FileTriggerHandle } from '../../components/ui/index';
 import { usePaneArrival } from './usePaneArrival';
 import { crossfadePart } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
-import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { useOptionalAgent } from '../../AgentContext';
 import type { TeamCatalogClient } from '../catalog/TeamCatalog';
-import { TrashView } from '../catalog/TrashView';
+import { LazyTrashView } from './lazyTrashView';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import {
   defaultMaterialActionsClient,
   type MaterialActionsClient
 } from '../catalog/material-actions-client';
 import type { TeamRouteQuery, ExplorerView } from '../routes';
-import { ContentGrid, type ContentGridClient } from './ContentGrid';
+import type { ContentGridClient } from './ContentGrid';
+import { ExplorerContent } from './ExplorerContent';
 import { useCreativeRanks, type CreativeRanksClient } from '../ranks/useCreativeRanks';
 import { carriesRank } from '../ranks/creativeRanks';
-import { ContentList } from './ContentList';
 import { ExplorerProvider, useExplorer, type ExplorerClient } from './ExplorerProvider';
 import {
   readRememberedSort,
@@ -35,53 +34,52 @@ import {
   type ExplorerSort
 } from './sort';
 import { ExplorerFolderPane } from './ExplorerFolderPane';
+import { ExplorerSidePane } from './ExplorerSidePane';
+import { useExplorerRoom, useExplorerSidePanel } from './useExplorerSidePanel';
+import {
+  NO_DETAILS,
+  useExplorerDetails,
+  useDetailsState,
+  ExplorerDetailsContext
+} from './detailsPane';
 import { useAgentQueue } from './useAgentQueue';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
 import { useExplorerClipboard } from './useExplorerClipboard';
-import {
-  folderOrigin,
-  type FolderSubtreeClient,
-  type ProcessOrigin
-} from '../processing/processScope';
-import { compressJobs, type CompressPlan } from './TeamCompressorDialog';
+import { type FolderSubtreeClient, type ProcessOrigin } from '../processing/processScope';
 import { useCompanionFold } from './useCompanionFold';
 import { useFolderPage } from './useFolderPage';
 import { useVisibleRowAnchor } from './useVisibleRowAnchor';
 import { useMarqueeSelection } from './useSelectionGestures';
 import type { FolderResyncClient } from './useFolderResync';
-import { SyncStatusPanel } from './SyncStatusPanel';
 import { usePosterFrames } from './usePosterFrames';
 import { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import { useExplorerRestitch } from './useExplorerRestitch';
 import { useExplorerResync } from './useExplorerResync';
 import { useExplorerReveal } from './useExplorerReveal';
-import {
-  expectedFolderCount,
-  LIST_MOVERS,
-  usePreparedIds,
-  useStorageKind
-} from './useExplorerRowFacts';
+import { expectedFolderCount, usePreparedIds, useStorageKind } from './useExplorerRowFacts';
 import { useExplorerFileOps } from './useExplorerFileOps';
 import { useExplorerUploads } from './useExplorerUploads';
 import { useExplorerKeyboard } from './useExplorerKeyboard';
 import { useExplorerMeasure } from './useExplorerMeasure';
 import { explorerRowActions } from './explorerRowActions';
 import { ExplorerResults } from './ExplorerResults';
-import { RESULT_LIST_ATTRIBUTE } from './ResultList';
 import { useExplorerSearch } from './useExplorerSearch';
-import { ExplorerToolbar } from './ExplorerToolbar';
+import { ExplorerHeader } from './ExplorerHeader';
 import { KIND_LABEL } from './rowKinds';
-import { ExplorerSelection, type SelectedMaterial, type SelectionActs } from './ExplorerSelection';
+import { LazySelection } from './lazySelection';
+import type { SelectedMaterial, SelectionActs } from './ExplorerSelection';
+import { useWarmExplorerChunks } from './useWarmExplorerChunks';
 import { ExplorerDropZone } from './ExplorerDropZone';
 import { useCanTrimUpload } from './uploadVideoChoice';
 import { ExplorerListArrangement, ExplorerListStrip, ExplorerNotices } from './ExplorerNotices';
 import { useExplorerTreePane } from './ExplorerTreePane';
 import { ExplorerProcessStack } from './ExplorerProcessStack';
 import { ExplorerDialogs } from './ExplorerDialogs';
-import { DeleteItemsDialog } from '../DeleteItemsDialog';
-import type { TrashableMaterial } from './useExplorerFileOps';
-import { isR2Space } from '../../api/space-storage';
+import type { BackgroundMenuActs } from './ExplorerBackgroundMenu';
+import { LazyBackgroundMenu } from './lazyBackgroundMenu';
+import { backgroundHasActs, useExplorerContextRouting } from './explorerContextRouting';
+import { folderContentsState } from './folderContentsState';
 
 export type ExplorerShellClient = ExplorerClient &
   FolderResyncClient &
@@ -122,7 +120,11 @@ export type ExplorerShellProps = {
   onCreateTaskFromSelection?: (assets: Array<{ id: string; name: string }>) => void;
   /** Opens the one processing dialog on the scope the door names (070, T062). */
   onProcess?: (origin: ProcessOrigin) => void;
-  onProcessLibrary?: () => void;
+  /**
+   * The address named a folder or a file that is not in the space any more. The shell says so
+   * and clears the address (092); the explorer only knows the fact.
+   */
+  onNotFound?: (kind: 'folder' | 'file') => void;
   onChanged?: () => void;
   onReset?: () => void;
   actionsClient?: MaterialActionsClient;
@@ -146,21 +148,26 @@ export function ExplorerShell(props: ExplorerShellProps) {
     actionsClient = defaultMaterialActionsClient,
     readOnly = false
   } = props;
+  /* The pane's switch is the shell's, above the explorer's provider: the toolbar draws its
+     button and the body its pane from the same one. */
+  const details = useDetailsState();
   return (
-    <ExplorerProvider
-      teamId={teamId}
-      client={client}
-      revision={revision}
-      folderId={query.folderId}
-      onFolderChange={onFolderChange}
-    >
-      <ExplorerBody
-        {...props}
+    <ExplorerDetailsContext.Provider value={details}>
+      <ExplorerProvider
+        teamId={teamId}
+        client={client}
         revision={revision}
-        actionsClient={actionsClient}
-        readOnly={readOnly}
-      />
-    </ExplorerProvider>
+        folderId={query.folderId}
+        onFolderChange={onFolderChange}
+      >
+        <ExplorerBody
+          {...props}
+          revision={revision}
+          actionsClient={actionsClient}
+          readOnly={readOnly}
+        />
+      </ExplorerProvider>
+    </ExplorerDetailsContext.Provider>
   );
 }
 
@@ -177,9 +184,9 @@ function ExplorerBody({
   onCreateTask,
   onCreateTaskFromSelection,
   onProcess,
-  onProcessLibrary,
   onChanged,
   onReset,
+  onNotFound,
   actionsClient,
   readOnly,
   trashReturnLabel
@@ -215,14 +222,11 @@ function ExplorerBody({
     nodeOf
   } = explorer;
   const [processing, setProcessing] = useState<{ row: TeamMaterialRow } | null>(null);
-  const [catalogFor, setCatalogFor] = useState<TeamMaterialRow | null>(null);
   const agentCtx = useOptionalAgent();
-  /* Reading a folder's subtree, and what the answer is for. All three of the
-     folder-wide commands need the same walk, so they share one window. */
-  /* The one compression dialog (070, T062): which door, which scope it opens on. */
-  const [compressOrigin, setCompressOrigin] = useState<ProcessOrigin | null>(null);
   const workspaceOperations = useOptionalWorkspaceOperations();
   const addMenuAnchor = useRef<HTMLButtonElement | null>(null);
+  /* The toolbar's file picker: the empty place's «Завантажити файли…» opens this very one. */
+  const filePickerRef = useRef<FileTriggerHandle>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const closeCreateFolder = useCallback(() => setCreatingFolder(false), []);
@@ -248,6 +252,7 @@ function ExplorerBody({
   const openSearchBox = useRef<(() => void) | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const explorerSurfaceRef = useRef<HTMLDivElement>(null);
+  useWarmExplorerChunks(explorerSurfaceRef);
   const explorerHeaderRef = useRef<HTMLDivElement>(null);
   const explorerListHeaderRef = useRef<HTMLDivElement>(null);
   useExplorerMeasure(explorerSurfaceRef, explorerHeaderRef, explorerListHeaderRef);
@@ -268,14 +273,11 @@ function ExplorerBody({
   });
   const unindexedFolder = Boolean(currentFolderId && nodeOf(currentFolderId)?.indexedAt === null);
   const expectedCount = expectedFolderCount(currentFolderId ? nodeOf(currentFolderId) : null);
-  const contentsPending = folderResync.running || uploadingThisFolder || unindexedFolder;
-  const emptyState = uploadingThisFolder
-    ? 'uploading'
-    : folderResync.running
-      ? 'syncing'
-      : unindexedFolder
-        ? 'unchecked'
-        : undefined;
+  const { contentsPending, emptyState } = folderContentsState({
+    syncRunning: folderResync.running,
+    uploadingThisFolder,
+    unindexed: unindexedFolder
+  });
   const page = useFolderPage({
     teamId,
     client,
@@ -293,11 +295,8 @@ function ExplorerBody({
     () => sortRows(page.rows, sort, ranks.ranks, kind => t(KIND_LABEL[kind])),
     [page.rows, sort, ranks.ranks, t]
   );
-  const { folded, openedCompanions, toggleCompanions } = useCompanionFold(
-    allRows,
-    view,
-    currentFolderId
-  );
+  const companions = useCompanionFold(allRows, view, currentFolderId, page, query);
+  const { folded, held, openedCompanions, toggleCompanions } = companions;
   const sortedRows = folded.rows;
   const rowIds = useMemo(() => sortedRows.map(row => row.id), [sortedRows]);
   captureAnchorRef.current = useVisibleRowAnchor(
@@ -319,8 +318,10 @@ function ExplorerBody({
     explorer,
     currentFolderId,
     page,
+    held,
     onPreview,
-    onQueryChange
+    onQueryChange,
+    onNotFound
   });
   const preparedIds = usePreparedIds(teamId, page.rows);
   // Drive has no picture for some videos and never will. The paired app makes
@@ -350,35 +351,23 @@ function ExplorerBody({
   const space = useOptionalSpaceAgentQueue();
   const addToTask = useOptionalAddToTask();
   const queue = space?.queue ?? localQueue;
-  const [pendingTrash, setPendingTrash] = useState<TrashableMaterial[] | null>(null);
 
-  const { tailClient, dropMaterials, downloadOriginal, trashRows } = useExplorerFileOps({
-    teamId,
-    actionsClient,
-    page,
-    currentFolderId,
-    permissions,
-    workspaceOperations,
-    changed,
-    clearSelection,
-    select,
-    nodeOf,
-    pathTo
-  });
-
-  /* In an R2 space a deletion asks first, and the question carries «Видалити назавжди». */
-  const askTrash = (rows: TrashableMaterial[]) => {
-    if (isR2Space(teamId) && permissions?.delete && !query.trash) setPendingTrash(rows);
-    else void trashRows(rows);
-  };
-
-  const treePane = useExplorerTreePane({
-    teamId,
-    currentFolderId,
-    elsewhere: query.trash || searching,
-    onDropMaterials: dropMaterials,
-    onReset
-  });
+  const { tailClient, dropMaterials, downloadOriginal, askTrash, trashDialog } = useExplorerFileOps(
+    {
+      teamId,
+      actionsClient,
+      page,
+      currentFolderId,
+      permissions,
+      workspaceOperations,
+      changed,
+      clearSelection,
+      select,
+      nodeOf,
+      pathTo,
+      inTrash: query.trash
+    }
+  );
 
   /* Copy, cut and paste, in their own file for the same reason (024). */
   const clipboard = useExplorerClipboard({
@@ -396,23 +385,31 @@ function ExplorerBody({
   };
 
   const canTrim = useCanTrimUpload(permissions);
-  const { upload, uploadDrop, pickFolder, createFolder, uploading, conflict, videoQuestion } =
-    useExplorerUploads({
-      teamId,
-      client,
-      currentFolderId,
-      nodeOf,
-      explorer,
-      page,
-      permissions,
-      workspaceOperations,
-      retryGroupId,
-      onRetryComplete,
-      onChanged,
-      changed,
-      onFolderCreated: closeCreateFolder,
-      canTrim
-    });
+  const {
+    upload,
+    uploadDrop,
+    pickFolder,
+    createFolder,
+    uploading,
+    conflict,
+    videoQuestion,
+    pending
+  } = useExplorerUploads({
+    teamId,
+    client,
+    currentFolderId,
+    nodeOf,
+    explorer,
+    page,
+    permissions,
+    workspaceOperations,
+    retryGroupId,
+    onRetryComplete,
+    onChanged,
+    changed,
+    onFolderCreated: closeCreateFolder,
+    canTrim
+  });
 
   const actions = explorerRowActions({
     teamId,
@@ -429,9 +426,12 @@ function ExplorerBody({
     onPreview,
     onCreateTaskFromSelection,
     deliverRestitched,
-    setCatalogFor,
     setProcessing,
-    onProcessScope: onProcess
+    onProcessScope: onProcess,
+    onTranscribe: row =>
+      queue.enqueueTranscriptions([
+        { id: row.id, name: row.name, folderId: row.parentFolderId ?? currentFolderId ?? null }
+      ])
   });
 
   // The batch spans folders, so it comes from the accumulated selection map
@@ -439,16 +439,43 @@ function ExplorerBody({
   const selectedRows = useMemo(() => Array.from(selectedRowsMap.values()), [selectedRowsMap]);
   const focused = page.rows.find(row => row.id === selectedId) ?? null;
   const mainRef = useRef<HTMLDivElement | null>(null);
-  const paneShown = usePaneArrival(!query.trash && (searching ? resultPane : focused !== null));
-  // The pane narrows the list by a third, and the read-only note above it wraps to a second
-  // line: every tile and row is somewhere else in the next frame. They travel there (058) —
-  // the list used to dissolve and come back lower, and the eye lost the file it was on.
-  const rememberListPlaces = useCallback(() => rememberPlaces(mainRef.current, LIST_MOVERS), []);
-  useLayoutEffect(() => {
-    moveFromPlaces(mainRef.current);
-  }, [paneShown]);
+  /* The details pane is opened by its button or `I`, never by a click (090, FR-021); what a
+     search's results show beside them is still theirs, and arrives with a selection. */
+  const { open: detailsOpen, toggle: toggleDetails } = useExplorerDetails() ?? NO_DETAILS;
+  const resultPaneShown = usePaneArrival(!query.trash && searching && resultPane);
+  const letGoOfResult = useRef<(() => void) | null>(null);
+  const paneShown = searching ? resultPaneShown : !query.trash && detailsOpen;
+  /* What the open pane describes: one file in full; several as a summary; none, the folder. */
+  const described =
+    selectedRows.length > 1
+      ? selectedRows
+      : focused
+        ? [focused]
+        : selectedRows.length === 1
+          ? selectedRows
+          : [];
+  const room = useExplorerRoom(explorerSurfaceRef, view);
+  const treePane = useExplorerTreePane({
+    crowdedBy: paneShown ? room : null,
+    teamId,
+    currentFolderId,
+    elsewhere: query.trash || searching,
+    inTrash: query.trash,
+    onOpenTrash: () => onQueryChange({ trash: true }),
+    onDropMaterials: dropMaterials,
+    onReset
+  });
+  // The pane narrows the list: every tile and row is somewhere else in the next frame. They
+  // travel there (058), and the file the eye is on keeps its height.
+  const sidePanel = useExplorerSidePanel({
+    room,
+    mainRef,
+    shown: paneShown,
+    view,
+    treePane,
+    selectedId
+  });
 
-  const runCompressPlan = (plan: CompressPlan) => queue.enqueue(compressJobs(plan));
   /* What a selection can be handed to, the same in the folder and in the results (T024). */
   const selectionActs: SelectionActs<SelectedMaterial> = {
     permissions,
@@ -457,12 +484,39 @@ function ExplorerBody({
     onProcess,
     onDownloadRestitched: rows => void deliverRestitched(rows),
     onTrash: askTrash,
+    onMove: dropMaterials,
+    browseClient: client,
+    clipboard,
     currentFolderId,
     currentFolder: currentFolderId ? explorer.nodeOf(currentFolderId) : null
   };
   const shownIds = useMemo(() => new Set(page.rows.map(row => row.id)), [page.rows]);
 
   const trash = query.trash;
+  /*
+   * What the empty place of the open folder can do (090, FR-007), and where a right-click goes:
+   * the selection's menu, the empty place's, or the row's own. Neither of the first two exists
+   * in the trash or in a search.
+   */
+  const backgroundActs: BackgroundMenuActs = {
+    canUpload: Boolean(permissions?.upload),
+    canPaste: clipboard.has() && Boolean(permissions?.upload || permissions?.edit),
+    canSelectAll: sortedRows.some(row => !selectedRowsMap.has(row.id)),
+    onCreateFolder: () => setCreatingFolder(true),
+    onUploadFiles: () => filePickerRef.current?.open(),
+    onUploadFolder: () => void pickFolder(),
+    onPaste: () => void clipboard.paste(),
+    onSelectAll: () => explorer.selectRows(sortedRows)
+  };
+  const contextMenus = useExplorerContextRouting({
+    zoneRef: mainRef,
+    contentRef,
+    enabled: !trash && !searching,
+    rows: page.rows,
+    checked: selectedRowsMap,
+    replaceSelection: explorer.replaceSelection,
+    background: () => backgroundHasActs(backgroundActs)
+  });
   /*
    * An empty folder is resolved by putting something in it, so the empty state
    * offers the same control the toolbar does rather than describing it. A
@@ -503,15 +557,15 @@ function ExplorerBody({
     readOnly,
     onQueryChange,
     clipboard,
-    currentFolderId
+    currentFolderId,
+    onToggleDetails: toggleDetails
   });
 
   return (
-    /* `team-panel`, like Accounts and Tasks: this was the one tab in the space
-       with no card under it, so the marketing honeycomb showed through every
-       gutter — and then a card appeared out of nowhere the moment somebody
-       pressed Search, because that view brought its own. One card now, and the
-       views inside it no longer carry their own. */
+    /* `team-panel`, like Accounts and Tasks: this was the one tab in the space with no card under
+      it, so the marketing honeycomb showed through every gutter — and then a card appeared out of
+      nowhere the moment somebody pressed Search, because that view brought its own. One card now,
+      and the views inside it no longer carry their own. */
     <div
       ref={explorerSurfaceRef}
       /* A rectangle starts anywhere in the panel's empty space — the gutters around the tiles
@@ -519,90 +573,43 @@ function ExplorerBody({
       onPointerDown={marquee.onPointerDown}
       /* The detail pane arrives with a selection (024, FR-091) — a folder row's, or a search
          result's (070, T023); at rest it is not there to say "choose a file". */
-      className={`team-panel team-explorer${paneShown ? ' has-pane' : ''}${
+      className={`team-panel team-explorer${sidePanel.className}${
         treePane.asDrawer ? ' has-tree-drawer' : ''
       }`}
-      style={treePane.surfaceStyle}
+      style={sidePanel.style}
     >
       {treePane.tree}
-      <BeforeChange of={paneShown} run={rememberListPlaces} />
-      <div ref={explorerHeaderRef} className="team-explorer-header">
-        <ExplorerToolbar
-          teamId={teamId}
-          treeAsDrawer={treePane.asDrawer}
-          treeOpen={treePane.open}
-          onToggleTree={treePane.toggle}
-          trash={trash}
-          trashReturnLabel={trashReturnLabel}
-          onLeaveTrash={() => onQueryChange({ trash: false })}
-          backToTask={query.back}
-          searching={searching}
-          onOpenSearch={text => onQueryChange({ q: text, scope: 'space' })}
-          onCloseSearch={() => onQueryChange({ q: '', scope: 'folder', filters: undefined })}
-          canUpload={Boolean(permissions?.upload)}
-          onPickFiles={files => void uploadDrop(files.map(file => ({ kind: 'file', file })))}
-          onPickFolder={() => void pickFolder()}
-          onCreateFolder={() => setCreatingFolder(true)}
-          addMenuOpen={addMenuOpen}
-          addMenuAnchor={addMenuAnchor}
-          onOpenAddMenu={anchor => {
-            addMenuAnchor.current = anchor;
-            setAddMenuOpen(true);
-          }}
-          onCloseAddMenu={() => setAddMenuOpen(false)}
-          resync={
-            canResync &&
-            client.getFolderSyncStatus &&
-            (currentFolderId ? client.resyncFolder : client.resyncDrive)
-              ? {
-                  busy: folderResync.running || uploadingThisFolder,
-                  inFolder: Boolean(currentFolderId),
-                  onStart: () => void folderResync.start()
-                }
-              : null
-          }
-          process={
-            permissions?.process
-              ? {
-                  folder: currentFolderId ? explorer.nodeOf(currentFolderId) : null,
-                  onFolder: folder =>
-                    onProcess?.(folderOrigin('process', folder, selectedRows, currentFolderId)),
-                  onSpace: onProcessLibrary
-                }
-              : null
-          }
-          onOpenTrash={() => onQueryChange({ trash: true })}
-          view={view}
-          onViewChange={setView}
-          inlineSearch={
-            search.inline
-              ? {
-                  value: search.draft,
-                  onChange: search.setDraft,
-                  openRef: openSearchBox,
-                  onToResults: () =>
-                    explorerSurfaceRef.current
-                      ?.querySelector<HTMLElement>(`[${RESULT_LIST_ATTRIBUTE}]`)
-                      ?.focus()
-                }
-              : null
-          }
-          backToResults={
-            search.returnTo && !searching
-              ? { query: search.returnTo.q, onBack: search.backToResults }
-              : null
-          }
-        />
-        {folderResync.status && (
-          <SyncStatusPanel
-            status={folderResync.status}
-            scopeName={syncScopeName}
-            onCancel={canResync ? () => void folderResync.cancel() : undefined}
-            onRetry={canResync ? () => void folderResync.start() : undefined}
-            onDismiss={folderResync.dismiss}
-          />
-        )}
-      </div>
+      <BeforeChange of={sidePanel.flow} run={sidePanel.beforeFlow} />
+      <ExplorerHeader
+        headerRef={explorerHeaderRef}
+        surfaceRef={explorerSurfaceRef}
+        openSearchBox={openSearchBox}
+        teamId={teamId}
+        client={client}
+        treePane={treePane}
+        explorer={explorer}
+        currentFolderId={currentFolderId}
+        permissions={permissions}
+        trash={trash}
+        trashReturnLabel={trashReturnLabel}
+        query={query}
+        onQueryChange={onQueryChange}
+        onProcess={onProcess}
+        searching={searching}
+        search={search}
+        selectedRows={selectedRows}
+        uploadDrop={uploadDrop}
+        filePickerRef={filePickerRef}
+        pickFolder={pickFolder}
+        addMenu={{ open: addMenuOpen, anchor: addMenuAnchor, setOpen: setAddMenuOpen }}
+        setCreatingFolder={setCreatingFolder}
+        canResync={canResync}
+        folderResync={folderResync}
+        uploadingThisFolder={uploadingThisFolder}
+        syncScopeName={syncScopeName}
+        view={view}
+        setView={setView}
+      />
       <ExplorerDropZone
         zoneRef={mainRef}
         uploading={uploading}
@@ -633,7 +640,7 @@ function ExplorerBody({
           {!trash && (
             <ExplorerListStrip hostRef={setStripHost}>
               {searching ? null : selectedRows.length > 0 ? (
-                <ExplorerSelection
+                <LazySelection
                   items={selectedRows}
                   shownIds={shownIds}
                   selectable={sortedRows}
@@ -641,6 +648,8 @@ function ExplorerBody({
                   onClear={clearSelection}
                   onSelectAll={() => explorer.selectRows(sortedRows)}
                   acts={selectionActs}
+                  menuAt={contextMenus.selectionAt}
+                  onMenuClose={contextMenus.closeSelection}
                 />
               ) : (
                 <ExplorerListArrangement
@@ -655,7 +664,7 @@ function ExplorerBody({
           )}
         </ExplorerNotices>
         {trash ? (
-          <TrashView key={`trash:${teamId}`} teamId={teamId} />
+          <LazyTrashView key={`trash:${teamId}`} teamId={teamId} pictures={client} />
         ) : searching ? (
           <ExplorerResults
             key={`search:${teamId}`}
@@ -664,7 +673,7 @@ function ExplorerBody({
             query={query}
             currentFolderId={currentFolderId}
             search={search}
-            hosts={{ strip: stripHost, pane: paneShown ? paneHost : null }}
+            hosts={{ strip: stripHost, pane: paneShown ? paneHost : null, letGo: letGoOfResult }}
             onPaneShown={setResultPane}
             acts={selectionActs}
             revision={revision}
@@ -678,72 +687,69 @@ function ExplorerBody({
             layout={view}
           />
         ) : (
-          <div
-            ref={contentRef}
-            className="team-explorer-content-keys"
-            tabIndex={0}
-            role="presentation"
-            data-rows={page.rows.length}
-            data-selected={selectedId ?? ''}
+          <ExplorerContent
+            contentRef={contentRef}
             onKeyDown={onContentKeyDown}
-          >
-            {view === 'grid' ? (
-              <ContentGrid
-                onDropMaterials={dropMaterials}
-                client={client}
-                page={page}
-                onPreview={onPreview}
-                actions={actions}
-                rows={sortedRows}
-                companionRows={folded.children}
-                ranks={ranks}
-                canTag={canTag}
-                emptyAction={emptyUploadAction}
-                emptyState={emptyState}
-                expectedCount={expectedCount}
-              />
-            ) : (
-              <ContentList
-                onDropMaterials={dropMaterials}
-                client={client}
-                page={page}
-                onPreview={onPreview}
-                actions={actions}
-                rows={sortedRows}
-                companionCounts={folded.counts}
-                openedCompanions={openedCompanions}
-                onToggleCompanions={toggleCompanions}
-                ranks={ranks}
-                canTag={canTag}
-                emptyAction={emptyUploadAction}
-                emptyState={emptyState}
-                expectedCount={expectedCount}
-                sort={sort}
-                onSortChange={changeSort}
-              />
-            )}
-          </div>
+            selectedId={selectedId}
+            view={view}
+            shared={{
+              onDropMaterials: dropMaterials,
+              client,
+              page,
+              onPreview,
+              actions,
+              rows: sortedRows,
+              ranks,
+              canTag,
+              emptyAction: emptyUploadAction,
+              emptyState,
+              expectedCount
+            }}
+            pending={pending}
+            browseClient={client}
+            onStepItem={itemId => onQueryChange({ itemId })}
+            grid={{ companionRows: folded.children, partialId: folded.partial }}
+            list={{
+              companionCounts: folded.counts,
+              partialId: folded.partial,
+              openedCompanions,
+              onToggleCompanions: toggleCompanions,
+              sort,
+              onSortChange: changeSort
+            }}
+          />
         )}
       </ExplorerDropZone>
-      {paneShown && focused && !searching && (
-        <ExplorerFolderPane
-          row={focused}
-          client={client}
-          revision={revision}
-          permissions={permissions}
-          currentFolderId={currentFolderId}
-          queue={queue}
-          onChanged={changed}
-          onPreview={onPreview}
-          onCreateTask={onCreateTask}
-          onDownload={row => void downloadOriginal(row)}
-          onDeliverRestitched={rows => void deliverRestitched(rows)}
-          onTrash={askTrash}
-          onClose={() => select(null)}
-        />
-      )}
-      {/* The search's details pane lands here (070, T023); it takes the same column. */}
-      <div ref={setPaneHost} className="team-explorer-pane-host" />
+      <ExplorerSidePane
+        shown={paneShown}
+        searching={searching}
+        described={described}
+        folderName={
+          currentFolderId ? (nodeOf(currentFolderId)?.name ?? '') : t('teamExplorerRootLabel')
+        }
+        folderCount={page.total ?? page.rows.length}
+        size={sidePanel.size}
+        setHost={setPaneHost}
+        list={() => mainRef.current?.querySelector<HTMLElement>('.team-explorer-content-keys')}
+        onClose={() => (searching ? letGoOfResult.current?.() : toggleDetails())}
+        renderFile={row => (
+          <ExplorerFolderPane
+            row={row}
+            client={client}
+            revision={revision}
+            permissions={permissions}
+            currentFolderId={currentFolderId}
+            queue={queue}
+            onChanged={changed}
+            onPreview={onPreview}
+            onCreateTask={onCreateTask}
+            onDownload={file => void downloadOriginal(file)}
+            onDeliverRestitched={rows => void deliverRestitched(rows)}
+            onTrash={askTrash}
+            onClose={toggleDetails}
+          />
+        )}
+      />
       {/* One corner, one stack: both panels are reachable from the same
           selection, and pinned to the same pixel the second hid the first. */}
       <ExplorerProcessStack
@@ -758,34 +764,22 @@ function ExplorerBody({
         delivering={deliveringMaterial}
         onCancelDelivery={materialId => restitch.cancel(materialId)}
       />
-      {pendingTrash && (
-        <DeleteItemsDialog
-          teamId={teamId}
-          names={pendingTrash.map(row => row.name)}
-          onCancel={() => setPendingTrash(null)}
-          onConfirm={permanent => {
-            const rows = pendingTrash;
-            setPendingTrash(null);
-            void trashRows(rows, { permanent });
-          }}
-        />
-      )}
+      {trashDialog}
+      <LazyBackgroundMenu
+        at={contextMenus.backgroundAt}
+        onClose={contextMenus.closeBackground}
+        acts={backgroundActs}
+      />
       <ExplorerDialogs
         teamId={teamId}
         client={client}
         query={query}
         currentFolderId={currentFolderId}
-        compressOrigin={compressOrigin}
-        onCloseCompress={() => setCompressOrigin(null)}
-        onRunCompress={runCompressPlan}
         conflict={conflict}
         creatingFolder={creatingFolder}
         onCreateFolder={createFolder}
         onCloseCreateFolder={closeCreateFolder}
         restitchStates={restitch.states}
-        catalogFor={catalogFor}
-        onCloseCatalog={() => setCatalogFor(null)}
-        onChanged={changed}
         processing={processing}
         onCloseProcessing={() => {
           setProcessing(null);

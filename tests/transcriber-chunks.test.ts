@@ -83,6 +83,83 @@ describeRequiring(ffmpegBinaries, 'bounded transcription pipeline', () => {
     ]
   });
 
+  it('listens to the whole recording in one run when asked for one', async () => {
+    // Twenty words, one a second: nothing audible is left without words.
+    const words = Array.from({ length: 20 }, (_, index) => `word${index}`);
+    const sentence = words.join(' ');
+    const { source, counter, transcribe } = await fixture({
+      stderr: speechLog,
+      whisperAttempts: [
+        {
+          text: sentence,
+          json: {
+            transcription: [
+              {
+                text: sentence,
+                offsets: { from: 0, to: 20_000 },
+                tokens: words.map((word, index) => ({
+                  text: ` ${word}`,
+                  offsets: { from: index * 1000, to: index * 1000 + 900 }
+                }))
+              }
+            ]
+          }
+        }
+      ]
+    });
+    const result = await transcribe({
+      inputPath: source,
+      language: 'en',
+      windows: 'whole',
+      onProgress: () => {}
+    }).done;
+    expect(result).toMatchObject({ code: 0, text: sentence });
+    expect(result.words).toHaveLength(20);
+    expect(await readFile(counter, 'utf8')).toBe('1');
+  }, 20_000);
+
+  // The windows overlap by two seconds. Words kept out of that overlap leave each seam to one
+  // window, so the merge has nothing to reconcile and no window is decoded again.
+  const midWindowJson = (text: string) => {
+    const words = text.split(' ');
+    const step = 5000 / words.length;
+    return {
+      transcription: [
+        {
+          text,
+          offsets: { from: 0, to: 8000 },
+          tokens: words.map((word, index) => ({
+            text: ` ${word}`,
+            offsets: {
+              from: Math.round(2500 + index * step),
+              to: Math.round(2500 + (index + 1) * step)
+            }
+          }))
+        }
+      ]
+    };
+  };
+
+  it('falls back to bounded windows when the single run leaves sound without words', async () => {
+    const texts = ['Alpha bravo charlie.', 'Delta echo foxtrot.', 'Golf hotel india.'];
+    const { source, counter, transcribe } = await fixture({
+      stderr: speechLog,
+      whisperAttempts: [
+        { text: 'Only the start', json: speechJson('Only the start') },
+        ...texts.map(text => ({ text, json: midWindowJson(text) }))
+      ]
+    });
+    const result = await transcribe({
+      inputPath: source,
+      language: 'en',
+      windows: 'whole',
+      onProgress: () => {}
+    }).done;
+    expect(result.code).toBe(0);
+    for (const text of texts) expect(result.text).toContain(text);
+    expect(await readFile(counter, 'utf8')).toBe('4');
+  }, 20_000);
+
   it('retries an empty speech decode and keeps the recovered output', async () => {
     const sentence = 'A recovered spoken sentence.';
     const { source, counter, transcribe } = await fixture({

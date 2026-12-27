@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   launchBudgets,
   launchPreview,
+  launchSubPreview,
   launchTomorrow,
   parseLaunchConfig
 } from '../packages/shared/src/team/launches.js';
@@ -50,6 +51,40 @@ describe('Launch pure domain', () => {
     expect(launchPreview(launchConfig(), { ...launchSources, agentId: 'not-numeric' }).ok).toBe(
       false
     );
+  });
+  it('makes a link from a social and a buyer in any alphabet, and keeps a Latin one as it was', () => {
+    const subConfig = {
+      schemaVersion: 1 as const,
+      sub1: ['buyer', 'social', 'adAccountSuffix'] as const,
+      sub2: ['social'] as const,
+      sub3: []
+    };
+    const config = launchConfig({
+      originalUrl: 'https://example.invalid/?x={{campaign.id}}&sub1=&sub2=old',
+      subConfig: { ...subConfig, sub1: [...subConfig.sub1], sub2: [...subConfig.sub2] }
+    });
+    const link = (buyer: string, social: string) => {
+      const made = launchPreview(config, { ...launchSources, buyer, social });
+      if (!made.ok) throw new Error(JSON.stringify(made));
+      const read = new URL(made.value.advertisingUrl).searchParams;
+      const shown = launchSubPreview(config.subConfig, config.creativeAlias, {
+        ...launchSources,
+        buyer,
+        social
+      });
+      // The tracker reads what the form shows and the Launch keeps.
+      expect([read.get('sub1'), read.get('sub2')]).toEqual([shown.sub1, shown.sub2]);
+      expect(made.value.subValues).toEqual(shown);
+      return made.value.advertisingUrl;
+    };
+    const suffix = launchSources.agentId.slice(-3);
+    expect(link('roman', 'g1')).toBe(
+      `https://example.invalid/?x={{campaign.id}}&sub1=roman-g1-${suffix}&sub2=g1`
+    );
+    expect(decodeURIComponent(link('Роман Кравчук', 'Соц Їжак'))).toBe(
+      `https://example.invalid/?x={{campaign.id}}&sub1=Роман_Кравчук-Соц_Їжак-${suffix}&sub2=Соц_Їжак`
+    );
+    expect(launchPreview(config, { ...launchSources, social: 'a\nb' }).ok).toBe(false);
   });
   it('computes next calendar day in a supplied timezone around DST and year end', () => {
     expect(launchTomorrow(new Date('2026-12-31T23:30:00Z'), 'Europe/Kyiv')).toBe('2027-01-02');

@@ -7,8 +7,9 @@
  * standard pictures, forty to fifty minutes (20261224170000_restitch_builtin_defaults.sql).
  */
 
-import { RESTITCH_BUILTIN_SCREENS } from '@video-compressor/shared';
+import { RESTITCH_BUILTIN_SCREENS, restitchEndKind } from '@video-compressor/shared';
 import type {
+  RestitchEndKind,
   ImageFitMode,
   RestitchPoolSummary,
   RestitchSlot,
@@ -27,6 +28,8 @@ export interface RestitchForm {
   endEnabled: boolean;
   startDurationMode: StartImageDurationMode;
   customStartDurationMs: number;
+  /** What follows the video: a picture (always until chosen) or a video (086). */
+  endKind: RestitchEndKind;
 }
 
 export const FORM_DEFAULTS: RestitchForm = {
@@ -37,7 +40,8 @@ export const FORM_DEFAULTS: RestitchForm = {
   startEnabled: true,
   endEnabled: true,
   startDurationMode: 'one-frame',
-  customStartDurationMs: 100
+  customStartDurationMs: 100,
+  endKind: 'image'
 };
 
 export function formOf(defaults: TeamRestitchDefaults | null): RestitchForm {
@@ -54,7 +58,8 @@ export function formOf(defaults: TeamRestitchDefaults | null): RestitchForm {
     startEnabled: defaults.startEnabled !== false || defaults.builtin?.start === true,
     endEnabled: defaults.endEnabled !== false || defaults.builtin?.end === true,
     startDurationMode: defaults.startDurationMode ?? 'one-frame',
-    customStartDurationMs: defaults.customStartDurationMs ?? 100
+    customStartDurationMs: defaults.customStartDurationMs ?? 100,
+    endKind: restitchEndKind(defaults)
   };
 }
 

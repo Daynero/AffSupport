@@ -13,9 +13,9 @@ import { formatTariffDay } from '../../team/tariffs/format';
 import { kyivToday } from './tariffModel';
 
 /**
- * The last day of a term, picked on the product's one calendar (024).
+ * A day of a term, picked on the product's one calendar (024).
  *
- * Days before today cannot be chosen — the server refuses them with
+ * Unless `minDay` says otherwise, days before today cannot be chosen — the server refuses them with
  * `TARIFF_DATE_INVALID` (US1.4), and a calendar that offers what will be
  * refused is a form that fails on submit for no visible reason.
  */
@@ -23,17 +23,20 @@ export function TariffDateField({
   value,
   onChange,
   tariffToday,
+  minDay = tariffToday ?? kyivToday(),
   label
 }: {
   value: string | null;
   tariffToday?: string;
+  /** The first day that can be chosen; null: any. */
+  minDay?: string | null;
   onChange: (value: string) => void;
   label: string;
 }) {
   const { t, language } = useI18n();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const minValue = toCalendarDate(tariffToday ?? kyivToday()) ?? undefined;
+  const minValue = toCalendarDate(minDay) ?? undefined;
 
   return (
     <>

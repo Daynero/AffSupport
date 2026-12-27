@@ -1,7 +1,7 @@
 import { syncUpdateStateFiles } from '../update/receipt.js';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   LANDING_ASSET_LIFECYCLE,
@@ -25,7 +25,14 @@ import { activeGovernorOrNull } from '../power/spawn.js';
 import { fileSize } from '../files/paths.js';
 import { decideTransition } from '../queue/transitions.js';
 import { encodeImageToWebp } from './images.js';
-import { isRewritableFile, rewriteReferences, type RenameMap } from './references.js';
+import {
+  decodeLandingText,
+  isRewritableFile,
+  mayNameFiles,
+  namedFiles,
+  rewriteReferences,
+  type RenameMap
+} from './references.js';
 import { classifyAsset, detectLandingRoot, walkFiles } from './scan.js';
 import { optimizeVideo } from './video.js';
 import { stripFileMetadata } from './metadata.js';
@@ -129,6 +136,8 @@ class LandingJobOptimizer {
   /** What "run it again" would prepare from. Null for anything that arrived as bytes. */
   private repeatSource: { kind: 'zip' | 'folder'; path: string } | null = null;
   private pendingName = 'landing';
+  /** Names of files kept outside for the run, which come back under them. */
+  private reserved: readonly string[] = [];
   private running = false;
   private controller: AbortController | null = null;
   /** Set by cancel() so the aborted run reports "cancelled", not "failed". */
@@ -343,7 +352,8 @@ class LandingJobOptimizer {
   }
 
   /** Finishes an uploaded folder: the files are already in place, just scan. */
-  async finishFolderUpload() {
+  async finishFolderUpload(reserved: readonly string[]) {
+    this.reserved = reserved;
     await this.finalizePreparation();
   }
 
@@ -493,7 +503,10 @@ class LandingJobOptimizer {
 
   private async processAssets(signal: AbortSignal) {
     const root = this.landingRoot!;
-    const scanned = new Set((await walkFiles(root)).map(file => file.relPath));
+    const scanned = new Set([
+      ...(await walkFiles(root)).map(file => file.relPath),
+      ...this.reserved
+    ]);
     applyJobProgress(this.job!);
     for (const item of this.job!.assets) {
       throwIfAborted(signal);
@@ -748,8 +761,8 @@ class LandingJobOptimizer {
      * the HTML gets told is the end of that chain, not the middle of it.
      */
     if (this.active.renameMedia) {
-      const onDisk = new Set((await walkFiles(root)).map(file => file.relPath));
-      const numbered = numberedRenames(this.job!.assets, onDisk);
+      const taken = [...(await walkFiles(root)).map(file => file.relPath), ...this.reserved];
+      const numbered = numberedRenames(this.job!.assets, new Set(taken));
       for (const item of this.job!.assets) {
         const current = item.newRelPath ?? item.relPath;
         const target = numbered.get(current);
@@ -763,27 +776,50 @@ class LandingJobOptimizer {
       }
     }
     if (renames.size) {
+      const walked = await walkFiles(root);
+      const onDisk = new Set(walked.map(file => file.relPath));
+      const rewritten = new Set<string>();
       let updated = 0;
-      for (const file of await walkFiles(root)) {
+      for (const file of walked) {
         throwIfAborted(signal);
         if (!isRewritableFile(file.relPath)) continue;
-        const text = await readText(file.absPath);
-        if (text === null) continue;
-        const result = rewriteReferences(text, file.relPath, renames);
+        const source = await readText(file.absPath);
+        if (!source?.encode) continue;
+        const result = rewriteReferences(source.text, file.relPath, renames, onDisk);
         if (result.count > 0) {
-          await writeFile(file.absPath, result.text, 'utf8');
+          await writeFile(file.absPath, source.encode(result.text));
           updated += result.count;
+          for (const from of result.rewritten) rewritten.add(from);
         }
       }
       this.job!.referencesUpdated = updated;
+
+      // A name another file now carries is that file's: never deleted, never copied over.
+      const targets = new Set([...renames.values()].map(name => name.toLowerCase()));
+      const moved = [...renames].filter(
+        ([from, target]) => from !== target && !targets.has(from.toLowerCase())
+      );
+      const names = moved.map(([from]) => from);
+      const stillNamed = new Set<string>();
+      for (const file of walked) {
+        throwIfAborted(signal);
+        if (!mayNameFiles(file.relPath)) continue;
+        const source = await readText(file.absPath);
+        if (!source) continue;
+        for (const from of namedFiles(source.text, file.relPath, names, onDisk))
+          stillNamed.add(from);
+      }
       /* Only after references point to the new assets do we drop the originals, and only
-         once the replacement is confirmed on disk. A renumber moved the file rather than
-         copying it, so `from` is usually gone already — `unlink` of a missing path is
-         exactly the no-op we want, and never the deletion of something still in use. */
-      for (const [from, target] of renames) {
-        if (from === target) continue;
-        if (await exists(path.join(root, target))) {
+         once the replacement is confirmed on disk. An original goes when something was
+         rewritten away from it and nothing names it any more. A renumber moved the file
+         rather than copying it, so a name still in use gets its copy back. */
+      for (const [from, target] of moved) {
+        if (!(await exists(path.join(root, target)))) continue;
+        const present = await exists(path.join(root, from));
+        if (present && rewritten.has(from) && !stillNamed.has(from)) {
           await unlink(path.join(root, from)).catch(() => {});
+        } else if (!present && stillNamed.has(from)) {
+          await copyFile(path.join(root, target), path.join(root, from));
         }
       }
     }
@@ -812,7 +848,7 @@ class LandingJobOptimizer {
 /** Owns independent workspaces and drains landing jobs through one resource-safe queue. */
 export class LandingOptimizer {
   private settingsSave = Promise.resolve();
-  private settings: LandingSettings = defaultLandingSettings();
+  private settings: LandingSettings;
   private workers: LandingJobOptimizer[] = [];
   private teamWorkers = new Set<LandingJobOptimizer>();
   private teamJobIds = new Set<string>();
@@ -827,8 +863,11 @@ export class LandingOptimizer {
 
   constructor(
     private tools: { ffmpeg: boolean; ffprobe: boolean },
-    private notifyRaw: Notify
+    private notifyRaw: Notify,
+    /** For a run that is not the person's own list: nothing is read from or saved to their file. */
+    initialSettings: LandingSettings = defaultLandingSettings()
   ) {
+    this.settings = { ...initialSettings };
     this.notify = ((event?: Parameters<Notify>[0]) => {
       this.revision += 1;
       this.notifyRaw(event);
@@ -968,11 +1007,12 @@ export class LandingOptimizer {
     }
   }
 
-  async finishFolderUpload() {
+  /** `reserved`: names nothing in the result may take, by their paths in the landing. */
+  async finishFolderUpload(reserved: readonly string[] = []) {
     const worker = this.activeUpload;
     if (!worker) throw new Error('No landing upload is in progress.');
     try {
-      await worker.finishFolderUpload();
+      await worker.finishFolderUpload(reserved);
       this.activeUpload = null;
     } catch (error) {
       this.activeUpload = null;
@@ -1395,9 +1435,9 @@ function throwIfAborted(signal: AbortSignal) {
   if (signal.aborted) throw signal.reason ?? new Error('PROCESS_CANCELED');
 }
 
-async function readText(absPath: string): Promise<string | null> {
+async function readText(absPath: string) {
   try {
-    return await readFile(absPath, 'utf8');
+    return decodeLandingText(await readFile(absPath));
   } catch {
     return null;
   }

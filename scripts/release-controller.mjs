@@ -52,7 +52,8 @@ async function runnerEnvironment(repositoryRoot) {
     'WHISPER_BINARY',
     'WHISPER_VAD_MODEL',
     'FFMPEG_SOURCE_ARCHIVE',
-    'X264_SOURCE_ARCHIVE'
+    'X264_SOURCE_ARCHIVE',
+    'DAV1D_SOURCE_ARCHIVE'
   ]);
   const env = { ...process.env, SOTY_RELEASE_RUNNER_DIR: root };
   for (const line of file.split('\n').filter(Boolean)) {

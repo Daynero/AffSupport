@@ -69,9 +69,23 @@ export interface NativeActivitySummary {
   state: NativeActivityState;
 }
 
+/**
+ * The background picture work of R2 spaces (previews of files the browser could not picture).
+ * Nobody asked for it from the file manager, so it is not an item of the list: it is one line
+ * with a count, and it neither moves `summary` nor can be cancelled.
+ */
+export interface NativePreviewProgress {
+  /** Jobs finished in the current run of work. */
+  done: number;
+  /** `done` plus the running job plus what the spaces still hold; null while that is unknown. */
+  total: number | null;
+}
+
 export interface NativeActivitySnapshot {
   items: NativeActivityItem[];
   summary: NativeActivitySummary;
+  /** Present only while pictures are being made. */
+  previews?: NativePreviewProgress;
 }
 
 export interface NativeActionAccepted {

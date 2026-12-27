@@ -1,7 +1,7 @@
 import { Braces } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LaunchNameBlock } from '@video-compressor/shared';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { Button, DropdownMenu } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 
@@ -70,8 +70,7 @@ export function blocksFromParts<Field extends string>(
   const flush = () => {
     if (!text) return;
     const same = old.findIndex((run, index) => !used.has(index) && run.text === text);
-    const preferred =
-      old[runIndex] && !used.has(runIndex) && old[runIndex]!.text === text ? runIndex : same;
+    const preferred = !used.has(runIndex) && old[runIndex]?.text === text ? runIndex : same;
     if (preferred >= 0) {
       used.add(preferred);
       result.push(...old[preferred]!.blocks);
@@ -235,10 +234,7 @@ export function LaunchNameTemplateText<Field extends string>({
 
   useEffect(() => {
     for (const element of root.current?.querySelectorAll<HTMLElement>('[data-field]') ?? [])
-      element.toggleAttribute(
-        'data-highlighted',
-        highlighted !== null && element.dataset.index === String(highlighted)
-      );
+      element.toggleAttribute('data-highlighted', element.dataset.index === String(highlighted));
   });
 
   useEffect(() => {
@@ -269,10 +265,7 @@ export function LaunchNameTemplateText<Field extends string>({
           const known = previous[Number(child.dataset.index)];
           // A variable dragged as a copy is a new block, not a second place for the same one.
           const block =
-            child.dataset.index !== undefined &&
-            known?.kind === 'field' &&
-            known.field === child.dataset.field &&
-            !taken.has(known)
+            known?.kind === 'field' && known.field === child.dataset.field && !taken.has(known)
               ? known
               : ({ kind: 'field', field: child.dataset.field as Field } as FieldBlock<Field>);
           taken.add(block);
@@ -325,7 +318,7 @@ export function LaunchNameTemplateText<Field extends string>({
     }
     range.deleteContents();
     const fragment = document.createDocumentFragment();
-    nodes.forEach(node => fragment.append(node));
+    fragment.append(...nodes);
     const last = nodes.at(-1);
     range.insertNode(fragment);
     if (last) range.setStartAfter(last);
@@ -452,7 +445,7 @@ export function LaunchNameTemplateText<Field extends string>({
             disabled={blocks.length >= 100}
             onClick={() => setMenu(!menu)}
           >
-            <Braces size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+            <Braces {...ICON} />
             {t('launchNameInsertVariable')}
           </Button>
         )}

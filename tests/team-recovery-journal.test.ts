@@ -51,7 +51,9 @@ describe('durable recovery metadata', () => {
         reason: 'retry_exhausted',
         updatedAt: new Date().toISOString(),
         retryNotBefore: Date.now() + 120000,
-        serverRetryNotBefore: value === 0 ? 0 : Date.now() + value
+        serverRetryNotBefore: value === 0 ? 0 : Date.now() + value,
+        probeNotBefore: Date.now() + 61_000,
+        rateLimitAction: 'probe' as const
       };
       await new RecoveryJournal(root).save({ registrations: [], checkpoints: [checkpoint] });
       expect((await new RecoveryJournal(root).load()).checkpoints).toEqual([checkpoint]);
@@ -69,6 +71,17 @@ describe('durable recovery metadata', () => {
           reason: 'retry_exhausted',
           updatedAt: new Date().toISOString(),
           serverRetryNotBefore: value
+        })
+      ).toBeNull();
+      expect(
+        parseRecoveryCheckpoint({
+          delegationId: '34000000-0000-4000-8000-000000000001',
+          requestId: '34000000-0000-4000-8000-000000000002',
+          operationId: null,
+          stage: 'blocked',
+          reason: 'retry_exhausted',
+          updatedAt: new Date().toISOString(),
+          probeNotBefore: value
         })
       ).toBeNull();
     }

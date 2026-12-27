@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useOptionalAuth } from '../auth/AuthContext';
 import { createReadCoordinator, withReadDeadline } from './readCoordinator';
+import { invalidateSpaceReads } from '../api/space-reads';
 import { privateCacheEpoch, privateClientId, setPrivateCacheScope } from './private-cache-scope';
 import type { TeamPermissionFlag, TeamPermissions } from '@video-compressor/shared';
 import { requestSpaceAccessRecheck, type TeamContextSnapshot } from '../api/team';
@@ -140,9 +141,17 @@ export function TeamProvider({
       .map(team => [team.id, team.permissions])
       .sort((left, right) => String(left[0]).localeCompare(String(right[0])))
   ]);
-  setPrivateCacheScope(actor, privateAccessScope);
+  // Without the rights: they govern a window's buttons (`can`), they never rebuild it over what
+  // was typed there. Only a space one may no longer see takes its windows with it.
+  const spacesAccess = Object.fromEntries(
+    teams.map(team => [
+      team.id,
+      JSON.stringify([client ? privateClientId(client) : null, team.permissions.view])
+    ])
+  );
+  setPrivateCacheScope(actor, privateAccessScope, spacesAccess);
   useEffect(() => {
-    setPrivateCacheScope(actor, privateAccessScope);
+    setPrivateCacheScope(actor, privateAccessScope, spacesAccess);
     const epoch = privateCacheEpoch();
     return () => {
       if (privateCacheEpoch() === epoch) setPrivateCacheScope(null, '');
@@ -169,6 +178,9 @@ export function TeamProvider({
   const [realtimeRetryNonce, setRealtimeRetryNonce] = useState(0);
   const [activeTeamId, setActiveTeamIdState] = useState<string | null>(() => persistedTeamId());
   const activeTeamIdRef = useRef(activeTeamId);
+  // Leaving a space drops what was read in it (092): coming back reads it afresh.
+  if (activeTeamIdRef.current && activeTeamIdRef.current !== activeTeamId)
+    invalidateSpaceReads(activeTeamIdRef.current);
   activeTeamIdRef.current = activeTeamId;
 
   // No implicit `teams[0]` fallback: "no space entered" is a first-class state
@@ -210,6 +222,9 @@ export function TeamProvider({
   }, [setActiveTeamId]);
 
   const replaceTeams = useCallback((nextTeams: TeamContextSnapshot[]) => {
+    // A read still on its way was asked before this and would put the old list back.
+    teamsReadGeneration.current += 1;
+    setLoadingTeams(false);
     setTeams(nextTeams);
   }, []);
 
@@ -295,6 +310,22 @@ export function TeamProvider({
       const broad = domains.includes('all') || domains.includes('membership');
       const catalog = broad || domains.includes('catalog') || domains.includes('launches');
       const accounts = broad || domains.includes('accounts') || domains.includes('launches');
+      // Before any revision moves: a section that reads again on it must reach the server (092).
+      const stale = activeTeamIdRef.current;
+      if (stale)
+        invalidateSpaceReads(
+          stale,
+          broad
+            ? undefined
+            : [
+                ...(catalog ? (['catalogs', 'files', 'launches'] as const) : []),
+                ...(accounts ? (['accounts', 'tasks'] as const) : []),
+                ...(domains.includes('updater') ? (['catalogs'] as const) : []),
+                ...(domains.includes('storage') ? (['storage', 'files'] as const) : []),
+                ...(domains.includes('ranks') ? (['files'] as const) : []),
+                ...(domains.includes('teams') ? (['members'] as const) : [])
+              ]
+        );
       if (broad || domains.includes('updater') || domains.includes('launches'))
         setUpdaterRevision(value => value + 1);
       if (broad || domains.includes('storage') || domains.includes('launches'))

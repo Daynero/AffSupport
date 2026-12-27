@@ -1,6 +1,6 @@
 import { Timer } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 
 /** «2:08», or «1:02:08» past an hour. */
@@ -42,14 +42,14 @@ export function QuickCatalogTimer({
   useEffect(() => {
     if (!createdAt || done !== null) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    return () => clearInterval(timer);
   }, [createdAt, done]);
   if (!createdAt) return null;
   const started = Date.parse(createdAt);
   if (!Number.isFinite(started)) return null;
   return (
     <span className="quick-catalog-timer" role="timer" aria-live="off">
-      <Timer size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      <Timer {...ICON} />
       {done !== null
         ? t('quickCatalogTimerDone', { time: formatBatchDuration(done) })
         : formatBatchDuration(now - started)}

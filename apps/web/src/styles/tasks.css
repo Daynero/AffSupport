@@ -23,19 +23,15 @@
    ============================================================ */
 
 .team-task-grid {
-  /* No floor (024, benchmarked on Linear's board): a card is as tall as its
-     task. Not stretched to the row either: one long brief made every card
-     beside it a tall empty frame, and the board showed half the tasks. */
-  grid-auto-rows: min-content;
-  align-items: start;
+  /* Cards of one row are one height (089), the foot of each — the assignee, the date — at the
+     bottom of it. The brief is clamped, so a row is as tall as its tallest clamped card. */
+  grid-auto-rows: auto;
+  align-items: stretch;
 }
-
-/* One column: a card is as tall as its task, no floor — an empty description
-   must not be 300px of nothing on a phone. */
-@media (max-width: 768px) {
-  .team-task-grid {
-    grid-auto-rows: auto;
-  }
+/* A card on its way is a short card's height, not a picture's. */
+.team-task-grid:not(.launch-grid) > .ui-skeleton--tile {
+  height: var(--task-card-height);
+  aspect-ratio: auto;
 }
 
 /* "+2": the rest of the accounts, folded. */
@@ -45,8 +41,7 @@
 }
 
 .team-task-card {
-  /* As tall as the task, not as the row (024). */
-  height: auto;
+  height: 100%;
   grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-3) 10px;
@@ -77,11 +72,26 @@
  */
 .team-task-card-menu,
 .team-task-card-duplicate {
-  margin-left: auto;
   opacity: 0;
   transition: opacity var(--motion-fast) var(--ease-standard);
 }
-.team-task-card-duplicate + .team-task-card-menu {
+/* The actions hang over the end of the strip instead of taking room in it: coming up on hover
+   must not move the words beside them (089). */
+.team-task-card:not(.launch-card) .team-task-card-menu,
+.team-task-card:not(.launch-card) .team-task-card-duplicate {
+  position: absolute;
+  top: var(--space-3);
+  inset-inline-end: var(--space-3);
+  background-color: var(--color-surface);
+}
+.team-task-card:not(.launch-card) .team-task-card-duplicate {
+  inset-inline-end: calc(var(--space-3) + var(--space-6) + var(--space-2));
+}
+.launch-card .team-task-card-menu,
+.launch-card .team-task-card-duplicate {
+  margin-left: auto;
+}
+.launch-card .team-task-card-duplicate + .team-task-card-menu {
   margin-left: 0;
 }
 .team-task-card:hover .team-task-card-duplicate,
@@ -698,14 +708,16 @@ button.team-task-label-chip:hover:not(:disabled),
   max-width: 40%;
   flex: 0 1 auto;
 }
-/* On a tile the tags have their own line above the facts; the empty way to add one sits at the
-   far end of the facts' line instead. */
+/* On a tile the facts are always the first line under the name, so they stand at one height along
+   a row whatever the tiles carry (090, FR-031); the tags take their own line beneath them, and a
+   tile with none has no empty line. The empty way to add a tag sits at the far end of the facts'
+   line instead. */
 .team-explorer-tile-meta {
   flex-wrap: wrap;
 }
 .team-explorer-tile-meta > .team-material-tags-slot:has(.team-material-tags) {
   flex: 1 0 100%;
-  order: -1;
+  order: 2;
 }
 .team-explorer-tile-meta > .team-material-tags-slot:has(.team-material-tags-add) {
   order: 1;
@@ -747,7 +759,7 @@ button.team-task-label-chip:hover:not(:disabled),
   width: 100%;
   font-size: var(--text-sm);
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   padding: var(--space-2);
 }
 
@@ -760,6 +772,11 @@ button.team-task-label-chip:hover:not(:disabled),
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+}
+
+/* With the gap, the list starts as far under the field as the field is from the edge. Only
+   when something follows: a field on its own keeps the same margin on all four sides. */
+.team-task-label-menu-search:not(:last-child) {
   margin-bottom: var(--space-1);
 }
 
@@ -779,7 +796,8 @@ button.team-task-label-chip:hover:not(:disabled),
   gap: var(--space-2);
   padding: 0 var(--space-2);
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  /* The search field's corner, so a lit row and the box above it are one column. */
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--color-text);
   cursor: pointer;
@@ -796,14 +814,10 @@ button.team-task-label-chip:hover:not(:disabled),
   background: var(--color-accent-softer);
 }
 
-/* "Create the tag «…»" — the word you typed, offered as a thing to make. Set
-   apart from the tags themselves, because it is an action and they are not. */
+/* "Create the tag «…»" — the word you typed, offered as a thing to make. The plus and the
+   accent set it apart from the tags; a hairline and its own box made the menu's spacing uneven. */
 .team-task-label-option.is-create {
   justify-content: flex-start;
-  border-top: 1px solid var(--color-border);
-  border-radius: 0;
-  margin-top: var(--space-1);
-  padding-top: var(--space-2);
   color: var(--color-accent);
   font-weight: 600;
 }
@@ -1157,6 +1171,24 @@ button.team-task-label-chip:hover:not(:disabled),
   }
 }
 
+.team-task-labels-removed {
+  margin-top: var(--space-2);
+}
+
+.team-task-labels-removed-mark {
+  transition: transform var(--motion-base) var(--ease-out-curve);
+}
+
+.team-task-labels-removed [aria-expanded='true'] .team-task-labels-removed-mark {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-task-labels-removed-mark {
+    transition: none;
+  }
+}
+
 /* A list that is on screen but could not be refreshed: said once, quietly, in
    the muted voice — the tags themselves are still usable. */
 .team-task-labels-stale {
@@ -1412,13 +1444,6 @@ button.team-task-label-chip:hover:not(:disabled),
   line-height: 1;
 }
 
-/* "Catalog" in words (024) came out wider than the tile could hold beside the eye and "…", which
-   then wrapped onto a line of its own. The words keep their size; the padding gives way. */
-.team-task-attachment-actions .ui-material-actions-worded {
-  gap: var(--space-1);
-  min-width: 0;
-  padding-inline: var(--space-px);
-}
 .team-task-attachment-actions.ui-material-actions {
   gap: var(--space-px);
 }
@@ -1608,10 +1633,6 @@ button.team-task-label-chip:hover:not(:disabled),
 .launch-list-toolbar > .task-date-filter {
   flex: 1 1 auto;
   min-width: 0;
-}
-
-.launch-list-toolbar > .launch-list-new {
-  margin-inline-start: auto;
 }
 
 /* The selection takes the controls' place (070, phase 9ж), as it does in the explorer: the bar
@@ -1932,6 +1953,8 @@ button.team-task-label-chip:hover:not(:disabled),
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  /* Clear of the dialog's close button, which is pinned to the corner. */
+  padding-inline-end: calc(var(--space-6) + var(--space-2));
 }
 .team-task-picker-view-toggle svg {
   width: 20px;
@@ -1944,6 +1967,12 @@ button.team-task-label-chip:hover:not(:disabled),
 }
 .team-task-picker-tile {
   cursor: pointer;
+}
+/* Folders, pictures and plain files are three runs, each from its own row: a line beside a
+   picture would be stretched to the picture's height. */
+.team-task-picker-tile.is-folder + .team-task-picker-tile:not(.is-folder),
+.team-task-picker-tile:not(.is-plain) + .team-task-picker-tile.is-plain {
+  grid-column-start: 1;
 }
 .team-task-picker-tile .team-explorer-tile-icon svg {
   width: 32px;
@@ -2191,4 +2220,201 @@ button.team-task-label-chip:hover:not(:disabled),
     gap: var(--space-1);
     padding-inline: var(--space-2);
   }
+}
+
+/* A finished task is quieter than an open one on the board of everything (089): its words go
+   to the muted role, which is still a readable contrast. */
+.team-task-grid[data-status-filter='all'] .team-task-card[data-status='done'] :is(h3, p) {
+  color: var(--color-text-muted);
+}
+.team-task-grid[data-status-filter='all'] .team-task-card[data-status='done'] {
+  box-shadow: var(--shadow-sm);
+}
+
+/* ============================================================
+   Who made it, and the list view (089).
+   ============================================================ */
+
+/* «Author → assignee»: both names are cut by the line, never wrapped; the arrow is a glyph. */
+.team-task-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.team-task-assignee > svg {
+  flex: none;
+}
+.team-task-author,
+.team-task-people-assignee {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-task-people-arrow {
+  opacity: 0.7;
+}
+
+/* The editor's row of facts leads with the author, muted, before the assignee's select. */
+.team-task-editor-author {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 10rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+
+/* The view's switch sits at the row's right edge, after the statuses. */
+.task-view-toggle {
+  flex: none;
+  margin-inline-start: var(--space-1);
+}
+
+.team-task-list {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* One line a task: a tick, the status, the title, the chips, the files, who, when, the "…". */
+.team-task-row {
+  display: flex;
+  /* A card stacks its parts; a row lays them along one line. */
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height-md);
+  /* Ten briefs and more on a 1440×800 screen: the line is as tall as its status control. */
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--control-height-xl);
+}
+.team-task-row:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.team-task-row > * {
+  min-width: 0;
+}
+.team-task-row-select {
+  display: inline-flex;
+  flex: none;
+  width: var(--space-6);
+  opacity: 0.55;
+}
+.team-task-row:hover .team-task-row-select,
+.team-task-row:focus-within .team-task-row-select,
+.team-task-row-select:has(input:checked) {
+  opacity: 1;
+}
+.team-task-row .team-task-status-control {
+  flex: none;
+}
+.team-task-row-title {
+  flex: 1 1 0;
+  min-width: 8rem;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-body);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The chips are cut at the edge of their column, not wrapped under it. */
+.team-task-row-chips {
+  display: flex;
+  flex: 0 1 16rem;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.team-task-row-chips .team-task-agent-tags,
+.team-task-row-chips .team-task-label-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+.team-task-row-chips .team-task-agent-chip,
+.team-task-row-chips .team-task-label-chip {
+  flex: none;
+  min-height: var(--control-height-xs);
+}
+.team-task-row-files {
+  display: inline-flex;
+  flex: 0 0 3rem;
+  justify-content: flex-end;
+}
+.team-task-row-people {
+  display: inline-flex;
+  flex: 0 1 12rem;
+  overflow: hidden;
+}
+/* On a card the names share the footer with the date; in a row the column is theirs. */
+.team-task-row-people .team-task-assignee {
+  max-width: 100%;
+}
+.team-task-row-date {
+  flex: 0 0 4.5rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.team-task-row-menu-slot {
+  display: inline-flex;
+  flex: none;
+  width: var(--control-height-xs);
+}
+.team-task-row-menu {
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.team-task-row:hover .team-task-row-menu,
+.team-task-row:focus-within .team-task-row-menu {
+  opacity: 1;
+}
+/* A finished task is quieter than an open one on the list of everything, as on the cards. */
+.team-task-list[data-status-filter='all'] .team-task-row[data-status='done'] :is(h3, time) {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 768px) {
+  .team-task-row-chips,
+  .team-task-row-people,
+  .team-task-row-files {
+    display: none;
+  }
+}
+
+/* "Mine" takes the row's spare width, so it and the statuses sit together at the right. */
+.task-date-filter > .task-mine-toggle {
+  margin-inline-start: auto;
+}
+.task-date-filter > .task-mine-toggle + .task-status-filter {
+  margin-inline-start: 0;
+}
+
+/* The brief's length under its field, from nine tenths of the limit (089). Empty, it takes no room. */
+.task-note-counter {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.task-note-counter:empty {
+  margin: 0;
+}
+.task-note-counter[data-limit] {
+  color: var(--color-error-text);
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useScopedRefresh } from '../useScopedRefresh';
 import {
   teamApi,
@@ -73,7 +73,8 @@ function useRefreshing<T>(
   const { revision: generalRevision, updaterRevision, accessRevision, activeTeam } = useTeam();
   const revision = updaterRevision ?? generalRevision;
   return useScopedRefresh({
-    scope: JSON.stringify([scope, accessRevision, activeTeam?.permissions]),
+    scope: JSON.stringify([scope, activeTeam?.permissions?.view]),
+    refreshKey: JSON.stringify([accessRevision, activeTeam?.permissions]),
     load,
     source,
     enabled,
@@ -117,34 +118,50 @@ export function useCatalogUpdater(teamId: string, client: CatalogUpdaterClient =
 type RegistrySnapshot = { rows: CatalogRegistryRow[]; invalidRowCount: number };
 // Per client: one in the app; each test brings its own, so no list leaks from one to the next.
 const registries = new WeakMap<CatalogUpdaterClient, Map<string, RegistrySnapshot>>();
-const warmings = new WeakMap<CatalogUpdaterClient, Set<string>>();
-const registryOf = (client: CatalogUpdaterClient) => {
+const snapshotReads = new WeakMap<
+  CatalogUpdaterClient,
+  Map<string, Promise<RegistrySnapshot | null>>
+>();
+export const registryOf = (client: CatalogUpdaterClient) => {
   let map = registries.get(client);
   if (!map) registries.set(client, (map = new Map()));
   return map;
 };
-const warmingOf = (client: CatalogUpdaterClient) => {
-  let set = warmings.get(client);
-  if (!set) warmings.set(client, (set = new Set()));
-  return set;
-};
-const registryKey = (teamId: string) => `${privateCacheActor() ?? ''}:${teamId}`;
+export const registryKey = (teamId: string) => `${privateCacheActor() ?? ''}:${teamId}`;
 
-export function warmCatalogRegistry(teamId: string, client: CatalogUpdaterClient = defaultClient) {
+/**
+ * One read of the manager's snapshot per space, shared by whoever asks first: the head start the
+ * window takes, and the address of a catalog the Explorer shows (091). Resolves to the cached
+ * list when there is one, and to `null` when the read cannot be made or fails.
+ */
+export function catalogSnapshotOnce(
+  teamId: string,
+  client: CatalogUpdaterClient = defaultClient
+): Promise<RegistrySnapshot | null> {
   const key = registryKey(teamId);
-  const lastRegistry = registryOf(client);
-  const warming = warmingOf(client);
-  if (lastRegistry.has(key) || warming.has(key) || !client.listCatalogManagerSnapshot) return;
-  warming.add(key);
-  void client
+  const cache = registryOf(client);
+  const cached = cache.get(key);
+  if (cached) return Promise.resolve(cached);
+  let reads = snapshotReads.get(client);
+  if (!reads) snapshotReads.set(client, (reads = new Map()));
+  const inFlight = reads.get(key);
+  if (inFlight) return inFlight;
+  if (!client.listCatalogManagerSnapshot) return Promise.resolve(null);
+  const read = client
     .listCatalogManagerSnapshot(teamId)
     .then(snapshot => {
-      if (!lastRegistry.has(key)) lastRegistry.set(key, snapshot);
+      if (!cache.has(key)) cache.set(key, snapshot);
+      return cache.get(key) ?? snapshot;
     })
-    .catch(() => {
-      // A head start only: the window reads the list itself when it opens.
-    })
-    .finally(() => warming.delete(key));
+    .catch(() => null)
+    .finally(() => reads.delete(key));
+  reads.set(key, read);
+  return read;
+}
+
+export function warmCatalogRegistry(teamId: string, client: CatalogUpdaterClient = defaultClient) {
+  // A head start only: the window reads the list itself when it opens.
+  void catalogSnapshotOnce(teamId, client);
 }
 
 export function useCatalogRegistry(
@@ -223,6 +240,20 @@ export function useCatalogRegistry(
     // Every read re-arms it: after the "near" read the same time still needs its after-read.
   }, [enabled, nextDue, poll, value]);
   const key = registryKey(teamId);
+  // Opened while the space page is still reading ahead: that answer comes first, and is shown
+  // then. Unheard, it left the window empty until its own read, begun later, was back.
+  const [, headStartLanded] = useState(0);
+  useEffect(() => {
+    const early = enabled ? snapshotReads.get(client)?.get(key) : undefined;
+    if (!early) return;
+    let open = true;
+    void early.then(snapshot => {
+      if (open && snapshot) headStartLanded(count => count + 1);
+    });
+    return () => {
+      open = false;
+    };
+  }, [enabled, client, key]);
   if (value) registryOf(client).set(key, value);
   const shown = value ?? (enabled ? (registryOf(client).get(key) ?? null) : null);
   return {

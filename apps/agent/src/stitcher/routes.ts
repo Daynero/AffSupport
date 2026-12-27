@@ -12,10 +12,13 @@ import path from 'node:path';
 const MAX_MEDIA_UPLOAD_BYTES = 100 * 1024 * 1024 * 1024;
 import type { FastifyInstance, RouteHandlerMethod } from 'fastify';
 import {
+  parseStitchFinalChoice,
   parseStitchSettingsPatch,
   stitchUnsupportedReason,
   type ImageEmbeddingSettings,
   type SourceProfile,
+  type StitchFinalChoice,
+  type StitchFinalErrorCode,
   type StitchJob,
   type StitchOperation,
   type StitchScreens
@@ -48,6 +51,9 @@ interface JobBody {
   destination?: unknown;
   outputSuffix?: unknown;
   endDurationSeconds?: unknown;
+  endKind?: unknown;
+  endVideoIds?: unknown;
+  finalDurationRangeSeconds?: unknown;
 }
 
 export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContext): void {
@@ -112,10 +118,12 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
       if (!source) return reply.code(400).send({ error: 'STITCH_PATH_INVALID' });
       if (!grant(source)) return reply.code(403).send({ error: 'PATH_NOT_GRANTED' });
       if (!ctx.tools().ffprobe) return reply.code(503).send({ error: 'MEDIA_TOOL_UNAVAILABLE' });
+      const final = finalFor(request.body, ctx);
+      if (!final.ok) return reply.code(400).send({ error: final.error });
 
       const inspection = await inspectSource({
         path: source,
-        screens: screensFor(request.body, ctx),
+        screens: screensFor(request.body, ctx, final.value),
         operation: operationOf(request.body?.operation),
         boundaries: boundariesOf(request.body?.boundaries)
       });
@@ -194,7 +202,7 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
    * between is the setting that runs, and a random screen length is drawn once per row. What
    * the source already carries is found by the run itself — see the queue's inspecting stage.
    */
-  app.post<{ Body: { ids?: unknown; operation?: unknown } }>(
+  app.post<{ Body: Pick<JobBody, FinalField> & { ids?: unknown; operation?: unknown } }>(
     '/api/stitcher/start',
     { bodyLimit: 64 * 1024 },
     async (request, reply) => {
@@ -206,6 +214,8 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
         : [];
       if (!ids.length) return reply.code(400).send({ error: 'STITCH_NOTHING_SELECTED' });
       const operation = operationOf(request.body?.operation) ?? 'restitch';
+      const final = finalFor(request.body, ctx);
+      if (!final.ok) return reply.code(400).send({ error: final.error });
 
       const settings = queue.currentSettings();
       const failures: { id: string; error: string }[] = [];
@@ -218,9 +228,14 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
         /* The profile is remembered while the row is in the list, and the list outlives the
            process: rows are persisted, the profiles behind them are not. A row whose profile
            is gone starts with none and the run probes for itself, rather than refusing. */
-        const screens = screensFromEmbedding(ctx.embedding());
+        const screens = screensFromEmbedding(ctx.embedding(), { final: final.value });
         // The one refusal that needs nothing from the file, so it is answered at once.
-        if (!screens.startImageId && !screens.endImageId && operation !== 'unstitch') {
+        if (
+          !screens.startImageId &&
+          !screens.endImageId &&
+          !screens.endKind &&
+          operation !== 'unstitch'
+        ) {
           failures.push({ id, error: 'no-screens' });
           continue;
         }
@@ -230,7 +245,8 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
           screens,
           operation,
           destination: settings.destination,
-          outputSuffix: settings.outputSuffix
+          outputSuffix: settings.outputSuffix,
+          final: final.value
         });
       }
       return reply.code(202).send({ state: queue.state(), failures });
@@ -244,16 +260,7 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
     if (!job) return reply.code(404).send({ error: 'STITCH_JOB_UNKNOWN' });
     if (!grant(job.sourcePath)) return reply.code(403).send({ error: 'PATH_NOT_GRANTED' });
 
-    // A repeat keeps what the first run found, so it costs the search only once.
-    const screens = screensFromEmbedding(ctx.embedding());
-    queue.start(job.id, {
-      profile: queue.profileOf(job.id) ?? placeholderProfile(job),
-      detected: job.detected,
-      screens,
-      operation: job.operation,
-      destination: job.destination,
-      outputSuffix: job.outputSuffix
-    });
+    runStitchAgain(queue, job, ctx.embedding());
     return reply.code(202).send({ state: queue.state() });
   });
 
@@ -302,6 +309,8 @@ export function registerStitcherRoutes(app: FastifyInstance, ctx: StitcherContex
     async (request, reply) => {
       const patch = parseStitchSettingsPatch(request.body);
       if (!patch.ok) return reply.code(400).send({ error: patch.error });
+      const unknown = unknownVideo(patch.value, ctx);
+      if (unknown) return reply.code(400).send({ error: unknown });
       queue.updateSettings(patch.value);
       return { state: queue.state() };
     }
@@ -352,13 +361,75 @@ function grant(candidate: string): boolean {
  * An image id is a **pin**, not a filter: omitted, the slot draws at random from the enabled
  * images exactly as the compressor does; `null` means the user asked for no screen there.
  */
-function screensFor(body: JobBody | undefined, ctx: StitcherContext): StitchScreens {
+function screensFor(
+  body: JobBody | undefined,
+  ctx: StitcherContext,
+  final: StitchFinalChoice
+): StitchScreens {
   const chosen = Number(body?.endDurationSeconds);
   return screensFromEmbedding(ctx.embedding(), {
     startImageId: 'startImageId' in (body ?? {}) ? pinned(body?.startImageId) : undefined,
     endImageId: 'endImageId' in (body ?? {}) ? pinned(body?.endImageId) : undefined,
-    endDurationSeconds: Number.isFinite(chosen) && chosen > 0 ? chosen : null
+    endDurationSeconds: Number.isFinite(chosen) && chosen > 0 ? chosen : null,
+    final
   });
+}
+
+/** The same row again, as it was asked for: a person's repeat, or a run an agent crash cut off. */
+export function runStitchAgain(
+  queue: StitchQueue,
+  job: StitchJob,
+  embedding: ImageEmbeddingSettings
+): boolean {
+  // A repeat keeps what the first run found, so it costs the search only once.
+  // Unless the final itself failed: its message says to choose another one.
+  const final =
+    (job.errorCode === 'STITCH_VIDEO_UNAVAILABLE' ? null : job.final) ??
+    finalOf(queue.currentSettings());
+  return queue.start(job.id, {
+    profile: queue.profileOf(job.id) ?? placeholderProfile(job),
+    detected: job.detected,
+    screens: screensFromEmbedding(embedding, { final }),
+    operation: job.operation,
+    destination: job.destination,
+    outputSuffix: job.outputSuffix,
+    final
+  });
+}
+
+type FinalField = 'endKind' | 'endVideoIds' | 'finalDurationRangeSeconds';
+
+function finalOf(value: StitchFinalChoice): StitchFinalChoice {
+  const { endKind, endVideoIds, finalDurationRangeSeconds } = value;
+  return {
+    ...(endKind === undefined ? {} : { endKind }),
+    ...(endVideoIds === undefined ? {} : { endVideoIds }),
+    ...(finalDurationRangeSeconds === undefined ? {} : { finalDurationRangeSeconds })
+  };
+}
+
+/** The final part of one run: the saved choice, with the fields this request names over it. */
+function finalFor(
+  body: unknown,
+  ctx: StitcherContext
+): { ok: true; value: StitchFinalChoice } | { ok: false; error: string } {
+  const asked = parseStitchFinalChoice(body ?? {});
+  if (!asked.ok) return asked;
+  const unknown = unknownVideo(asked.value, ctx);
+  if (unknown) return { ok: false, error: unknown };
+  return { ok: true, value: { ...finalOf(ctx.queue.currentSettings()), ...asked.value } };
+}
+
+/**
+ * Only what a caller names now is held to the library. A remembered id whose video was deleted
+ * since is not an error: it drops out of the draw.
+ */
+function unknownVideo(
+  choice: StitchFinalChoice,
+  ctx: StitcherContext
+): StitchFinalErrorCode | null {
+  const known = new Set((ctx.embedding().endVideos ?? []).map(video => video.id));
+  return choice.endVideoIds?.some(id => !known.has(id)) ? 'STITCH_VIDEO_UNKNOWN' : null;
 }
 
 function pinned(value: unknown): string | null {

@@ -6,11 +6,16 @@
  * the service functions and turns their refusals into typed errors. Shared by
  * transcript-translate and assistant.
  */
+import './deno-type-dependencies.ts';
+// @deno-types="../../../packages/shared/dist/team/ai-credits.d.ts"
+import type { AiCreditFeature } from '../../../packages/shared/dist/team/ai-credits.js';
 import type { ClaudeModel } from './claude.ts';
 import { modelPrice } from './claude.ts';
 import type { Rpc, RpcFailure } from './ai-allowance.ts';
+import { againIfRolledBack } from './rolled-back.ts';
 
-export type CreditFeature = 'transcript_translation' | 'launch_assistant';
+/** The names of shared `AI_CREDIT_FEATURES`; the database's copy is `private.ai_features`. */
+export type CreditFeature = AiCreditFeature;
 
 export type CreditRefusalCode =
   'INSUFFICIENT_CREDITS' | 'AI_MONTH_EXHAUSTED' | 'PRICE_CHANGED' | 'KEY_REUSED';
@@ -78,18 +83,22 @@ export interface DebitResult {
 }
 
 export async function debitCredits(rpc: Rpc, input: DebitInput): Promise<DebitResult> {
-  const { data, error } = await rpc('service_ai_credit_debit', {
-    p_user: input.userId,
-    p_op_key: input.opKey,
-    p_feature: input.feature,
-    p_amount: input.amount,
-    p_price_version: input.priceVersion,
-    p_subject: input.subjectId,
-    p_usd_upper: Number(input.usdUpper.toFixed(8))
-  });
+  // Undone by the database is not charged, and the key charges once whatever happens.
+  const { data, error } = await againIfRolledBack('ai_credit_debit', () =>
+    rpc('service_ai_credit_debit', {
+      p_user: input.userId,
+      p_op_key: input.opKey,
+      p_feature: input.feature,
+      p_amount: input.amount,
+      p_price_version: input.priceVersion,
+      p_subject: input.subjectId,
+      p_usd_upper: Number(input.usdUpper.toFixed(8))
+    })
+  );
   if (error) {
     const refusal = creditRefusal(error);
     if (refusal) throw refusal;
+    console.error('ai_credit_debit failed', error.code ?? 'unknown');
     throw new CreditsUnavailable();
   }
   const record = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};

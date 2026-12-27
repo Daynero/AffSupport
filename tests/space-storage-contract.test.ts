@@ -16,6 +16,7 @@ import {
   parseSpaceReadGrantResult,
   parseSpaceStorageSummary,
   parseSpaceMaterialSnapshot,
+  parseSpaceMediaFacts,
   parseSpaceMutationResult,
   parseSpaceTrashEmptied,
   spaceFilesUrl,
@@ -108,6 +109,24 @@ describe('byte counts', () => {
       parseSpaceStorageSummary({ ...summary, segments: [summary.segments[0], summary.segments[0]] })
         .ok
     ).toBe(false);
+  });
+
+  it('a storage summary says it is a share only where the server says so', () => {
+    const summary = {
+      capacityBytes: '5',
+      usedBytes: '0',
+      reservedBytes: '0',
+      revision: 1,
+      segments: []
+    };
+    const scopeOf = (value: unknown) => {
+      const parsed = parseSpaceStorageSummary(value);
+      return parsed.ok && 'scope' in parsed.value ? parsed.value.scope : null;
+    };
+    expect(scopeOf({ ...summary, scope: 'share' })).toBe('share');
+    // A space without a pool reads exactly as it did.
+    expect(scopeOf(summary)).toBeNull();
+    expect(scopeOf({ ...summary, scope: 'space' })).toBeNull();
   });
 
   it('quota details carry need and free bytes as decimal strings', () => {
@@ -434,9 +453,19 @@ describe('materials and mutations (T023, T025)', () => {
     ).toBe(true);
     expect(parseSpaceMutationResult({ materials: [file], contentRevision: 4 }).ok).toBe(false);
     expect(parseSpaceMutationResult({ materials: [{}], contentRevision: '4' }).ok).toBe(false);
-    expect(parseSpaceTrashEmptied({ deleted: 2, purgesQueued: 1, contentRevision: '5' }).ok).toBe(
-      true
-    );
+    const emptied = {
+      ...{ deleted: 2, purgesQueued: 1, contentRevision: '5', remaining: 3, held: 1 },
+      untoldCatalogs: 2
+    };
+    expect(parseSpaceTrashEmptied(emptied)).toEqual({ ok: true, value: emptied });
+    expect(parseSpaceTrashEmptied({ ...emptied, remaining: -1 }).ok).toBe(false);
+    const erased = { materials: [file], contentRevision: '4', deleted: 0, untoldCatalogs: 1 };
+    expect(parseSpaceMutationResult(erased)).toMatchObject({ value: { untoldCatalogs: 1 } });
+    expect(parseSpaceMutationResult({ ...erased, held: 'a' }).ok).toBe(false);
+    expect(parseSpaceTrashEmptied({ ...emptied, untoldCatalogs: '2' }).ok).toBe(false);
+    expect(
+      parseSpaceTrashEmptied({ deleted: 2, purgesQueued: 1, contentRevision: '5' })
+    ).toMatchObject({ ok: true, value: { untoldCatalogs: 0 } });
     expect(parseSpaceTrashEmptied({ deleted: -1, purgesQueued: 1, contentRevision: '5' }).ok).toBe(
       false
     );
@@ -461,5 +490,24 @@ describe('materials and mutations (T023, T025)', () => {
         grant: 'x'
       })
     ).toThrow();
+  });
+});
+
+describe('media facts: the span of the sprite', () => {
+  it('takes a whole number of milliseconds, or nothing', () => {
+    expect(parseSpaceMediaFacts({ durationMs: 470_000, spriteSpanMs: 235_000 })).toMatchObject({
+      ok: true,
+      value: { spriteSpanMs: 235_000 }
+    });
+    expect(parseSpaceMediaFacts({ durationMs: 1000 })).toMatchObject({
+      ok: true,
+      value: { spriteSpanMs: null }
+    });
+    expect(parseSpaceMediaFacts(null)).toMatchObject({ ok: true, value: { spriteSpanMs: null } });
+  });
+
+  it('refuses a negative, fractional or absurd span', () => {
+    for (const spriteSpanMs of [-1, 1.5, 604_800_001, '5', Number.NaN])
+      expect(parseSpaceMediaFacts({ spriteSpanMs }).ok).toBe(false);
   });
 });

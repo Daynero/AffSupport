@@ -6,21 +6,24 @@ The catalog-image Edge function embeds the exact libwebp WASM distributed with P
 
 JPEG validation uses the decoder from jpeg-js 0.4.4, with strict bounds and local ESM adaptation. Source provenance and Apache-2.0/BSD notices are retained in `supabase/functions/_shared/catalog-jpeg/`. Validation never re-encodes JPEG image data.
 
-## FFmpeg 7.1.1 and x264
+## FFmpeg 7.1.1, x264 and dav1d
 
-The application bundles arm64 `ffmpeg` and `ffprobe`, built locally from the official FFmpeg 7.1.1 release source and VideoLAN x264 commit `0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee`. Build flags include `--enable-gpl --enable-libx264 --disable-shared --enable-static --disable-ffplay --disable-sdl2`; `--enable-nonfree` is not used. The resulting programs are distributed under GNU GPL version 2 or later. Complete corresponding source archives are included in `Contents/Resources/licenses/sources/` inside the app bundle.
+The application bundles arm64 `ffmpeg` and `ffprobe`, built locally from the official FFmpeg 7.1.1 release source and VideoLAN x264 commit `0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee`, with the VideoLAN dav1d 1.5.5 AV1 decoder linked statically. Build flags include `--enable-gpl --enable-libx264 --enable-libdav1d --disable-shared --enable-static --disable-ffplay --disable-sdl2`; `--enable-nonfree` is not used. The resulting programs are distributed under GNU GPL version 2 or later. Complete corresponding source archives are included in `Contents/Resources/licenses/sources/` inside the app bundle.
 
 - FFmpeg source: https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz
 - FFmpeg project and license: https://ffmpeg.org/
 - x264 source: https://code.videolan.org/videolan/x264
 - x264 license: GNU GPL version 2 or later
+- dav1d source: https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
+- dav1d license: BSD 2-Clause (Copyright 2018, VideoLAN and dav1d authors, and the Alliance for Open Media; the full text is `COPYING` in the source archive and is shipped in `Contents/Resources/licenses/sources/`)
 
 Build artifact SHA-256 values:
 
-- `ffmpeg`: `2a1ea219bd952fabaf858a070f231f31f7bacfd06c5215a62bd416c3eaf56178`
-- `ffprobe`: `82c5020f737a87410c0888623ebd1235cb3afc08dcdb2bbe100a27aa4e5c151e`
+- `ffmpeg`: `32c277ca809e384d25069494e0bf06bb099fff8ff9da311e3363da360f4629aa`
+- `ffprobe`: `3c827b15001f36f44907ed40a2ceea53f265ef44cdd79d37eb7fa9ac597440a8`
 - FFmpeg source: `733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1`
 - x264 source: `be32b1e787ca8e905c10b956d2a5be0b99847deea2ff53be0cd93e488cd90323`
+- dav1d source: `ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e`
 
 No FFmpeg or FFprobe binary from Homebrew is included.
 
@@ -44,7 +47,7 @@ The Windows package bundles different builds from the macOS one. Exact provenanc
 
 - Node.js: official 24.13.0 Windows x64 distribution (MIT), same version as the Apple Silicon macOS package.
 - whisper.cpp: see above.
-- FFmpeg and FFprobe: compiled for win64 by `.github/workflows/release-windows.yml` from the official FFmpeg 7.1.1 release tarball and VideoLAN x264 commit `0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee` — the same version and revision the macOS binaries are built from — with `--enable-gpl --enable-libx264 --disable-shared --enable-static`. No third-party build is bundled: no static win64 GPL build of the 7.1.x line is still published anywhere, and a different version would put Windows encoding out of step with macOS. The complete corresponding source archives for both are staged into `licenses/sources/` inside the installed application, exactly as the macOS bundle does.
+- FFmpeg and FFprobe: compiled for win64 by `.github/workflows/release-windows.yml` from the official FFmpeg 7.1.1 release tarball and VideoLAN x264 commit `0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee` and the VideoLAN dav1d 1.5.5 release tarball (BSD 2-Clause, the AV1 decoder) — the same versions and revision the macOS binaries are built from — with `--enable-gpl --enable-libx264 --enable-libdav1d --disable-shared --enable-static`. No third-party build is bundled: no static win64 GPL build of the 7.1.x line is still published anywhere, and a different version would put Windows encoding out of step with macOS. The complete corresponding source archives for both are staged into `licenses/sources/` inside the installed application, exactly as the macOS bundle does.
 
 ## Playwright and Chromium Headless Shell
 
@@ -63,7 +66,7 @@ The Google "G" asset used by the sign-in button is an unmodified current asset f
 
 ## Intel macOS runtime
 
-`packaging/macos/inputs.json` pins the official Node 22.23.4 x64 distribution (MIT), FFmpeg 7.1.1, x264 revision 0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee, Whisper 1.9.1 and Silero VAD 5.1.2. `scripts/build-intel-inputs.sh` builds static CPU engines for macOS 13 without host CPU tuning or Homebrew runtime dependencies. Node 24 requires macOS 13.5; Intel uses the maintained Node 22 LTS line to preserve the macOS 13 minimum. Each staged input has a verified SHA-256, source URL, version and license in `approved-inputs.json`. GPL source archives, complete license texts and the build recipe accompany the installed runtime under `licenses/`.
+`packaging/macos/inputs.json` pins the official Node 22.23.4 x64 distribution (MIT), FFmpeg 7.1.1, x264 revision 0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee, dav1d 1.5.5, Whisper 1.9.1 and Silero VAD 5.1.2. `scripts/build-intel-inputs.sh` builds static CPU engines for macOS 13 without host CPU tuning or Homebrew runtime dependencies. Node 24 requires macOS 13.5; Intel uses the maintained Node 22 LTS line to preserve the macOS 13 minimum. Each staged input has a verified SHA-256, source URL, version and license in `approved-inputs.json`. GPL source archives, complete license texts and the build recipe accompany the installed runtime under `licenses/`.
 
 Chromium headless shell is the Playwright-pinned revision 1234. The Intel mac14 download contains x86_64 Mach-O files with deployment target macOS 13.0; package inspection verifies every native helper. The archive label alone is not runtime acceptance on macOS 13.
 

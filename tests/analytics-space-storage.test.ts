@@ -92,6 +92,68 @@ describe('space-storage', () => {
     );
   });
 
+  it('says how many files of public links wait, and why, for all spaces together', async () => {
+    await db.exec(PROJECTION);
+    expect((await getSpaceStorageDiagnosis(null, AS_OF)).public_links).toBeNull();
+    await db.exec(`create table public.analytics_space_share_files(
+        queued bigint, queued_waited_for bigint, queued_in_ads bigint, queued_failing bigint,
+        oldest_queued_at timestamptz, error_code text, unranked_spaces bigint, ready_as_is bigint,
+        ready_copy bigint, ready_refused bigint, ready_unknown bigint, copies bigint, copy_bytes bigint);
+      insert into public.analytics_space_share_files values
+        (7,1,2,3,'2026-11-28T11:00:00Z','STORAGE_UNAVAILABLE',4,50,20,5,6,21,9007199254740993);`);
+    const value = await getSpaceStorageDiagnosis(null, AS_OF);
+    expect(value.public_links).toEqual({
+      queued: 7,
+      queued_waited_for: 1,
+      queued_in_ads: 2,
+      queued_failing: 3,
+      oldest_queued_at: '2026-11-28T11:00:00.000Z',
+      error_code: 'STORAGE_UNAVAILABLE',
+      unranked_spaces: 4,
+      ready_as_is: 50,
+      ready_copy: 20,
+      ready_refused: 5,
+      ready_unknown: 6,
+      copies: 21,
+      copy_bytes: '9007199254740993'
+    });
+    expect(value.findings).toEqual([
+      'public links: 3 file(s) failed to prepare and are tried again (STORAGE_UNAVAILABLE)'
+    ]);
+    // One space's answer does not carry what is counted for all of them.
+    expect((await getSpaceStorageDiagnosis(LIVE, AS_OF)).public_links).toBeNull();
+  });
+
+  it('shows the pool of one team and who is out of room, and says when it cannot know', async () => {
+    await db.exec(`${PROJECTION};`);
+    const unknown = await getSpaceStorageDiagnosis(LIVE, AS_OF);
+    expect(unknown.team_pool).toBeNull();
+    expect(unknown.blind_spots.join(' ')).toContain('analytics_team_pools');
+
+    const share = (buyer: string, room: string, promised: string) => ({
+      buyer_id: buyer,
+      share_gb: 30,
+      room_bytes: room,
+      promised_bytes: promised
+    });
+    const pool = {
+      pool: true,
+      shares: [share('full', '0', '0'), share('over', '5', '6'), share('fine', '5', '5')]
+    };
+    await db.exec(`create table public.analytics_team_pools(team_id uuid, pool jsonb);
+      insert into public.analytics_team_pools values
+        ('${LIVE}', '${JSON.stringify(pool)}'), ('${GONE}', '{"pool":false,"shares":[]}');`);
+    const known = await getSpaceStorageDiagnosis(LIVE, AS_OF);
+    expect(known.team_pool).toEqual(pool);
+    expect(known.findings).toEqual([
+      'team pool: buyer full has no room left in their share',
+      'team pool: buyer over has started catalogs for 6 bytes and has room for 5'
+    ]);
+    expect(known.blind_spots.join(' ')).not.toContain('analytics_team_pools');
+    expect((await getSpaceStorageDiagnosis(GONE, AS_OF)).findings[0]).toMatch(/not in force/u);
+    expect((await getSpaceStorageDiagnosis(null, AS_OF)).team_pool).toBeNull();
+  });
+
   it('narrows to one space and answers nothing for an id that is not one', async () => {
     await db.exec(`${PROJECTION};
       insert into public.analytics_space_storage(space_state,team_id,pilot,capacity_bytes,used_bytes,counted_objects,

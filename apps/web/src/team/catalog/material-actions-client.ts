@@ -64,6 +64,8 @@ export interface MaterialActionsClient {
     idempotencyKey: string;
     expectedActorId?: string;
     permanent?: boolean;
+    /** With `permanent`: the catalogs the person was shown (20270221110000). */
+    withCatalogs?: readonly string[];
   }): Promise<TeamFileOperationResult>;
   restoreMaterial(input: {
     teamId: string;

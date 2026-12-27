@@ -16,8 +16,22 @@ export function isRewritableFile(relPath: string): boolean {
  * genuinely renamed asset keeps the pass safe: unrelated strings, external
  * URLs and untouched files never match the rename map.
  */
-const TOKEN_PATTERN =
-  /[^\s'"()<>,`]*\.(?:jpe?g|png|webp|gif|svg|mp4|mov|m4v|mkv|webm|avi|mpe?g|mts|m2ts)(?:[?#][^\s'"()<>,`]*)?/gi;
+const MEDIA = String.raw`\.(?:jpe?g|png|webp|gif|svg|mp4|mov|m4v|mkv|webm|avi|mpe?g|mts|m2ts)`;
+/** A whole quoted value, which may hold spaces and brackets a bare address cannot. */
+const quoted = (quote: string) =>
+  String.raw`(?<=${quote})[^${quote}<>\r\n]*?${MEDIA}(?:[?#][^${quote}<>\r\n]*)?(?=${quote})`;
+/** Starts only where a token does: tried from every character, an inlined picture takes minutes. */
+const BARE = String.raw`(?<![^\s'"()<>,\x60])[^\s'"()<>,\x60]*${MEDIA}(?:[?#][^\s'"()<>,\x60]*)?`;
+const BARE_PATTERN = new RegExp(BARE, 'gi');
+const TOKEN_PATTERN = new RegExp(`${quoted('"')}|${quoted("'")}|${BARE}`, 'gi');
+const SEPARATOR = /[\s'"()<>,`]/;
+
+/** Text files that are never rewritten but can still name a file. */
+const NAMING_EXTENSIONS = new Set(['.json', '.svg', '.xml', '.php', '.txt', '.webmanifest']);
+
+export function mayNameFiles(relPath: string): boolean {
+  return isRewritableFile(relPath) || NAMING_EXTENSIONS.has(path.extname(relPath).toLowerCase());
+}
 
 /** A scheme (`http:`, `data:`, `blob:`, `mailto:` …) or protocol-relative URL. */
 const EXTERNAL_PATTERN = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/;
@@ -27,17 +41,6 @@ const EXTERNAL_PATTERN = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/;
  * expressed with POSIX separators and their real (decoded) file names.
  */
 export type RenameMap = Map<string, string>;
-
-interface ResolvedLookup {
-  exact: RenameMap;
-  lower: Map<string, string>;
-}
-
-function buildLookup(renames: RenameMap): ResolvedLookup {
-  const lower = new Map<string, string>();
-  for (const [from, to] of renames) lower.set(from.toLowerCase(), to);
-  return { exact: renames, lower };
-}
 
 function safeDecode(value: string): string {
   try {
@@ -61,10 +64,6 @@ export function resolveReference(fileRelPath: string, tokenPath: string): string
   const normalized = path.posix.normalize(joined);
   if (normalized.startsWith('../') || normalized === '..') return null;
   return normalized.replace(/^\.\//, '');
-}
-
-function lookupRename(lookup: ResolvedLookup, resolved: string): string | null {
-  return lookup.exact.get(resolved) ?? lookup.lower.get(resolved.toLowerCase()) ?? null;
 }
 
 /** Splits a matched token into its path and its `?query`/`#hash` suffix. */
@@ -91,18 +90,27 @@ function splitSuffix(token: string): { pathPart: string; suffix: string } {
 export function rewriteReferences(
   text: string,
   fileRelPath: string,
-  renames: RenameMap
-): { text: string; count: number } {
-  if (!renames.size) return { text, count: 0 };
-  const lookup = buildLookup(renames);
+  renames: RenameMap,
+  /** Every file of the landing: a quoted address naming one of them is left whole. */
+  files: ReadonlySet<string> = new Set()
+): { text: string; count: number; rewritten: Set<string> } {
+  const rewritten = new Set<string>();
+  if (!renames.size) return { text, count: 0, rewritten };
+  const lower = new Map([...renames.keys()].map(from => [from.toLowerCase(), from]));
   let count = 0;
-  const next = text.replace(TOKEN_PATTERN, match => {
+  const rewrite = (match: string): string => {
     const { pathPart, suffix } = splitSuffix(match);
     if (EXTERNAL_PATTERN.test(pathPart)) return match;
     const resolved = resolveReference(fileRelPath, pathPart);
     if (!resolved) return match;
-    const target = lookupRename(lookup, resolved);
-    if (!target) return match;
+    const from = renames.has(resolved) ? resolved : lower.get(resolved.toLowerCase());
+    const target = from === undefined ? undefined : renames.get(from);
+    if (from === undefined || !target) {
+      // Not one address after all, so the addresses inside it are read one by one.
+      return SEPARATOR.test(match) && !files.has(resolved)
+        ? match.replace(BARE_PATTERN, rewrite)
+        : match;
+    }
     // Only the last segment, and only when the file stayed where it was: a rename that also
     // moved the file would need every prefix recomputed per referring file, and nothing here
     // produces one.
@@ -118,9 +126,87 @@ export function rewriteReferences(
     );
     if (rewrittenPath === pathPart) return match;
     count += 1;
+    rewritten.add(from);
     return `${rewrittenPath}${suffix}`;
+  };
+  return { text: text.replace(TOKEN_PATTERN, rewrite), count, rewritten };
+}
+
+/**
+ * Which of these files a text still names. It errs towards yes: a file kept for nothing costs
+ * some bytes, a file deleted while something asks for it is a hole in the landing.
+ */
+export function namedFiles(
+  text: string,
+  fileRelPath: string,
+  relPaths: readonly string[],
+  files: ReadonlySet<string>
+): string[] {
+  /** The names written in the text, with the other files of the landing they lead to. */
+  const written = new Map<string, Set<string | null>>();
+  for (const token of text.match(BARE_PATTERN) ?? []) {
+    const { pathPart } = splitSuffix(token);
+    if (EXTERNAL_PATTERN.test(pathPart)) continue;
+    const resolved = resolveReference(fileRelPath, pathPart);
+    const name = path.posix.basename(safeDecode(pathPart)).toLowerCase();
+    const leads = written.get(name) ?? new Set();
+    leads.add(resolved && files.has(resolved) ? resolved : null);
+    written.set(name, leads);
+  }
+  let haystack: string | null = null;
+  return relPaths.filter(relPath => {
+    const name = path.posix.basename(relPath).toLowerCase();
+    // A name with a space can be written unquoted, where no pattern would see it whole.
+    if (SEPARATOR.test(name)) {
+      const all = (haystack ??= text.toLowerCase());
+      return [name, encodeURI(name), encodeURIComponent(name)].some(form =>
+        all.includes(form.toLowerCase())
+      );
+    }
+    const leads = written.get(name);
+    return Boolean(leads && (leads.has(null) || leads.has(relPath)));
   });
-  return { text: next, count };
+}
+
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const CP1251 = new TextDecoder('windows-1251');
+let cp1251Bytes: Map<string, number> | null = null;
+
+function encodeCp1251(text: string): Buffer {
+  cp1251Bytes ??= new Map(
+    [...CP1251.decode(Uint8Array.from({ length: 256 }, (_, byte) => byte))].map((char, byte) => [
+      char,
+      byte
+    ])
+  );
+  const bytes: number[] = [];
+  for (const char of text) {
+    const byte = cp1251Bytes.get(char);
+    // Only a new file name can bring such a character, and an address may be percent-encoded.
+    if (byte === undefined) bytes.push(...Buffer.from(encodeURIComponent(char)));
+    else bytes.push(byte);
+  }
+  return Buffer.from(bytes);
+}
+
+/**
+ * A landing's text, with the way back to its bytes. What is not UTF-8 goes through
+ * windows-1251, which gives every byte its own character, so an edit leaves the rest as it
+ * was. UTF-16 is read only: `encode` is null.
+ */
+export function decodeLandingText(bytes: Uint8Array): {
+  text: string;
+  encode: ((text: string) => Buffer) | null;
+} {
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) {
+    const label = bytes[0] === 0xff ? 'utf-16le' : 'utf-16be';
+    return { text: new TextDecoder(label).decode(bytes), encode: null };
+  }
+  try {
+    return { text: UTF8.decode(bytes), encode: text => Buffer.from(text, 'utf8') };
+  } catch {
+    return { text: CP1251.decode(bytes), encode: encodeCp1251 };
+  }
 }
 
 export function toPosix(value: string): string {

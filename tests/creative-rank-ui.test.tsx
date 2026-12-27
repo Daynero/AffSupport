@@ -146,6 +146,21 @@ describe('a tile', () => {
     ]);
     expect(screen.queryByRole('img', { name: /Rank:/ })).toBeNull();
   });
+
+  it('holds the line of the facts before the ranks answer, so the tile keeps its height', () => {
+    // The line came with the answer, and every row of tiles below moved down by it.
+    const place = '.team-explorer-tile-rank';
+    const unknown = grid({ ranks: new Map(), known: false, now: NOW }, [row('v1', 'clip.mp4')]);
+    expect(unknown.container.querySelector(place)?.textContent).toBe('');
+    cleanup();
+    const known = grid({ ranks: new Map([['v1', rank()]]), known: true, now: NOW }, [
+      row('v1', 'clip.mp4')
+    ]);
+    expect(known.container.querySelector(place)?.textContent).toBe('16 launches · 3 days ago');
+    cleanup();
+    const never = grid({ ranks: new Map(), known: true, now: NOW }, [row('v1', 'clip.mp4')]);
+    expect(never.container.querySelector(place)?.textContent).toBe('');
+  });
 });
 
 describe('the card', () => {

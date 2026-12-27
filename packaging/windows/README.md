@@ -2,7 +2,7 @@
 
 C#/.NET 8 WinForms tray application mirroring the macOS menu-bar launcher
 (`packaging/Launcher.swift`). It owns the single-instance lock, spawns the bundled
-Node agent with the packaged environment, restarts it after transient failures,
+Node agent with the packaged environment, brings it back whenever it stops by itself,
 monitors installed updates, and exposes Open Soty / Quit from the notification area.
 
 ## Expected install layout
@@ -114,6 +114,13 @@ It does not replace packaged Windows acceptance or exercise the WinForms error d
   windowless processes, so the host uses `Process.Kill(entireProcessTree: true)`. The
   agent additionally watches its parent PID and exits if the host disappears, so the
   host must stay the agent's direct parent (it does).
+- **Restart after a crash.** Any exit except 76 (update handoff) is answered with a quiet
+  restart after 1, 5, 30, 120 and then every 300 seconds; ten minutes of steady work start
+  the pauses over. The rules live in `SotyAgentHost/AgentRestart.cs` and are the same as in
+  `packaging/MenuBar/AgentRestart.swift`: change both. A window appears only for a Soty that
+  was never ready in this run and was opened by a person. Before the restart the host ends
+  what the dead agent left running out of `runtime/`. The new agent gets
+  `AGENT_START_REASON=restart` and goes on with its queues.
 - **Quit guard.** The tray Quit action probes `/health` and asks for confirmation when
   `busy` is true instead of quitting unconditionally.
 - **Installed-location guard.** The macOS "move to /Applications" DMG check has no
@@ -151,3 +158,17 @@ download dialog.
 FFmpeg 7.1.1 and x264 are now built from pinned sources in CI. Run
 `node scripts/fetch-windows-inputs.mjs --verify-only` from any supported build
 host to verify every downloadable input before starting the Windows workflow.
+
+## Start Soty when I sign in
+
+The host, not the installer, owns `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Soty`
+(`LoginItem.cs`). It runs as the signed-in person, so the value lands in their hive even when
+the installer was elevated with another account's credentials. On every start the lock owner
+applies the person's choice from `%APPDATA%\Soty\login-item.json` (absent = on for `stable`,
+off for beta/dev) and writes the value as `"<install>\SotyAgentHost.exe" --login`; every 3 s it
+applies a new choice from the page and reports what Windows says in `login-item-state.json`.
+Task Manager → Startup apps keeps the Run value and marks it in `StartupApproved\Run`; the host
+reads that as `blocked` and never overrides it. The agent gets `AGENT_LOGIN_ITEM=1` and
+`AGENT_START_REASON` (`login` / `manual` / `update` / `install`), serves
+`GET/POST /api/login-item`, and writes `startReason` into the `boot:started` journal record.
+The macOS twin is `packaging/MenuBar/LoginItem.swift` (SMAppService.mainApp).

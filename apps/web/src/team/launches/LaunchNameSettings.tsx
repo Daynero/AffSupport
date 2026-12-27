@@ -1,10 +1,11 @@
+import { localDay } from '../../updates/update-reminder';
 import { CollisionPriority, CollisionType, type CollisionDetector } from '@dnd-kit/abstract';
 import { PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { ArrowLeft, ArrowRight, Braces, Plus, Undo2, X } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { useEffect, useId, useRef, useState } from 'react';
+import { ICON, ICON_SIZE } from '../../components/icons';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   CAMPAIGN_NAME_FIELDS,
   CATALOG_NAME_FIELDS,
@@ -31,6 +32,7 @@ import {
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { catalogVariantAfterMarker, catalogVariantMisplaced } from './catalogNamePreview';
+import { launchNameStep, moveLaunchNameBlock } from './launchNameMove';
 import { LaunchNameTemplateText, literalBlocks } from './LaunchNameTemplateText';
 import {
   catalogPreferenceKey,
@@ -304,6 +306,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   const selectedIndex = blocks.findIndex(block => blockId(block) === selected);
   const current = blocks[selectedIndex];
   const typedAt = useRef(0);
+  const dragHome = useRef<Element | null>(null);
   /** Typing in the template line is one step of history per pause, not one per letter. */
   const change = (next: typeof stored, typing = false) => {
     const now = Date.now();
@@ -363,16 +366,20 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
     ids.current.set(block, blockId(current));
     change(blocks.map(item => (item === current ? block : item)));
   };
-  const moved = (from: number, to: number) => {
-    const next = [...blocks];
-    next.splice(to, 0, next.splice(from, 1)[0]!);
-    return next;
-  };
+  // Kept between renders: a separator written anew in it keeps its id while the drag stays put.
+  const mirrored = useMemo(
+    () => mirror && moveLaunchNameBlock(blocks, mirror.from, mirror.to),
+    [blocks, mirror]
+  );
   const reorder = (from: number, to: number) => {
     if (from === to || to < 0 || to >= blocks.length) return;
-    change(moved(from, to));
+    const next = moveLaunchNameBlock(blocks, from, to);
+    const same = next.length === blocks.length && next.every((block, at) => block === blocks[at]);
+    if (!same) change(next);
     select(blockId(blocks[from]!));
   };
+  const step = (from: number, direction: number) =>
+    reorder(from, launchNameStep(blocks, from, direction < 0 ? -1 : 1));
   const label = (block: LaunchNameBlock<Field>) =>
     block.kind === 'field'
       ? t(`launchNameField_${block.field}`)
@@ -380,7 +387,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
         ? t('launchNameSpace')
         : block.text;
   const renderBlocks = (preview: boolean) => {
-    const list = mirror && mirror.preview !== preview ? moved(mirror.from, mirror.to) : blocks;
+    const list = mirrored && mirror?.preview !== preview ? mirrored : blocks;
     const parts = new Map<number, string>();
     if (preview)
       renderLaunchName(list, example, nameLimit, (index, value) =>
@@ -390,6 +397,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
     return (
       <DragDropProvider
         sensors={templateSensors}
+        onBeforeDragStart={event => {
+          dragHome.current = event.operation.source?.element?.nextElementSibling ?? null;
+        }}
         onDragStart={() => {
           onDragging(true);
           inspect(false);
@@ -406,13 +416,23 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               to: preview ? visibleIndices[target.index]! : target.index
             });
         }}
-        onDragEnd={event => {
+        onDragEnd={(event, manager) => {
           onDragging(false);
           setMirror(null);
           const source = event.operation.source;
-          if (event.canceled || !event.operation.target || !source || !isSortable(source)) return;
+          if (event.canceled || !source || !isSortable(source)) return;
+          const landed = source.index;
+          /* The drag moved the button and renumbered its neighbours by itself, for a list with
+             that one block moved. Ours moves separators too, or nothing at all: both go back to
+             what was last drawn, and the new order is drawn from there. */
+          const element = source.element;
+          if (element && element.nextElementSibling !== dragHome.current)
+            element.parentElement?.insertBefore(element, dragHome.current);
+          for (const item of manager.registry.droppables)
+            if (isSortable(item)) item.sortable.index = item.sortable.initialIndex;
+          if (!event.operation.target) return;
           const from = blocks.findIndex(block => blockId(block) === source.id);
-          if (from >= 0) reorder(from, preview ? visibleIndices[source.index]! : source.index);
+          if (from >= 0) reorder(from, preview ? visibleIndices[landed]! : landed);
         }}
       >
         {list.map((block, index) => {
@@ -446,7 +466,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                 select(id);
                 inspect(true);
               }}
-              onMove={offset => reorder(index, index + offset)}
+              onMove={offset => step(index, offset)}
             >
               {preview ? value : display}
             </SortableNameBlock>
@@ -497,7 +517,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               aria-expanded={adding}
               onClick={() => setAdding(!adding)}
             >
-              <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+              <Plus {...ICON} />
               {t('launchNameAddBlock')}
             </Button>
           )}
@@ -532,7 +552,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
         <div className="flex flex-wrap items-center gap-2">
           {history.length > 0 && JSON.stringify(stored) !== JSON.stringify(saved) && (
             <Button size="sm" variant="ghost" onClick={undo}>
-              <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+              <Undo2 {...ICON} />
               {t('launchNameUndo')}
             </Button>
           )}
@@ -594,7 +614,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                   disabled={blocks.length >= 99}
                   onClick={() => setSplitting(!splitting)}
                 >
-                  <Braces size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                  <Braces {...ICON} />
                   {t('launchNameInsertVariable')}
                 </Button>
                 <span className="text-caption text-ink-muted">{t('launchNameSplitHint')}</span>
@@ -650,25 +670,22 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
             <div className="flex items-center gap-1">
               <IconButton
                 size="sm"
-                variant="ghost"
                 label={t('launchNameMoveEarlier')}
                 disabled={selectedIndex === 0}
-                onClick={() => reorder(selectedIndex, selectedIndex - 1)}
+                onClick={() => step(selectedIndex, -1)}
               >
                 <ArrowLeft size={ICON_SIZE} />
               </IconButton>
               <IconButton
                 size="sm"
-                variant="ghost"
                 label={t('launchNameMoveLater')}
                 disabled={selectedIndex === blocks.length - 1}
-                onClick={() => reorder(selectedIndex, selectedIndex + 1)}
+                onClick={() => step(selectedIndex, 1)}
               >
                 <ArrowRight size={ICON_SIZE} />
               </IconButton>
               <IconButton
                 size="sm"
-                variant="ghost"
                 label={t('launchNameRemove')}
                 onClick={() => {
                   change(blocks.filter(item => item !== current));
@@ -898,6 +915,7 @@ export function LaunchNameSettings({
   return (
     <Modal
       title={t('launchNameSettings')}
+      knowledgePlace="launch-names"
       closeOnEscape={!dragging}
       className="launch-name-modal"
       size="lg"
@@ -949,7 +967,6 @@ export function LaunchNameSettings({
         {editable && conflict ? (
           <Alert
             color="warning"
-            live="status"
             action={
               <Button size="sm" disabled={busy} onClick={() => void keepDraft()}>
                 {t('launchNameKeepDraft')}
@@ -1054,19 +1071,18 @@ export function LaunchNameSettings({
               ) && (
                 // Names are free text, so nothing breaks — but every catalog would be called
                 // the same and the owner could no longer tell them apart (079 UI review).
-                <Alert color="warning" live="status" className="mb-3">
+                <Alert color="warning" className="mb-3">
                   {t('launchNameCatalogWithoutCreative')}
                 </Alert>
               )}
               {catalogNumbersRunTogether(shownCatalog) && (
-                <Alert color="warning" live="status" className="mb-3">
+                <Alert color="warning" className="mb-3">
                   {t('launchNameCatalogNumbersRunTogether')}
                 </Alert>
               )}
               {catalogVariantMisplaced(shownCatalog) && (
                 <Alert
                   color="warning"
-                  live="status"
                   className="mb-3"
                   action={
                     (mine || editable) && !busy ? (
@@ -1105,7 +1121,7 @@ export function LaunchNameSettings({
                         ...catalogExample,
                         offer: '',
                         buyer: '',
-                        date: new Date().toISOString().slice(0, 10)
+                        date: localDay(Date.now())
                       }
                     : catalogExample
                 }

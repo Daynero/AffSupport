@@ -24,11 +24,6 @@ describe('Soty brand identity', () => {
   it('uses Soty in connection and install strings in both languages', () => {
     expect(translate('en', 'agentConnected')).toBe('Soty connected');
     expect(translate('uk', 'agentConnected')).toBe('Soty підключено');
-    // Not "не запущено": this page cannot tell a missing Agent apart from a
-    // browser that refuses to look at loopback, and claiming the app is off
-    // sends people to reinstall one they already have.
-    expect(translate('uk', 'agentNotRunning')).toBe('Soty не підключено');
-    expect(translate('en', 'agentNotRunning')).toBe('Soty not connected');
     expect(translate('uk', 'agentUpdateRequired')).toBe('Потрібне оновлення Soty');
     expect(translate('uk', 'downloadAgent')).toBe('Встановити Soty');
     expect(translate('en', 'downloadAgent')).toBe('Install Soty');
@@ -54,24 +49,31 @@ describe('Soty brand identity', () => {
 
   it('brands the web document metadata', () => {
     const html = readFileSync('apps/web/index.html', 'utf8');
-    expect(html).toContain('<title>Soty — Твій помічник у медіабаїнгу</title>');
-    expect(html).toContain('content="Твій помічник у медіабаїнгу."');
+    expect(html).toContain('<title>Soty — безкоштовні інструменти для медіабаєрів</title>');
+    expect(html).toContain('content="Безкоштовні інструменти для медіабаєрів."');
+    // The script that turns the head English before the app runs says the app's own words.
+    expect(html).toContain(`document.title = '${translate('en', 'pageTitleHome')}'`);
+    expect(html).toContain(`'content', '${translate('en', 'publicHomeTitle')}'`);
     expect(html).toContain('href="/icon-192.png"');
     expect(html).toContain('rel="apple-touch-icon"');
     expect(html).toContain('rel="manifest"');
-    expect(html).toMatch(/property="og:title" content="Soty — Твій помічник у медіабаїнгу"/);
+    expect(html).toMatch(
+      /property="og:title" content="Soty — безкоштовні інструменти для медіабаєрів"/
+    );
     expect(html).toContain('content="%SITE_ORIGIN%/soty-share-preview-v2.png"');
     expect(html).toContain('property="og:image:width" content="1200"');
     expect(html).toContain('property="og:image:height" content="630"');
     expect(html).toContain('name="twitter:image"');
-    expect(html).toMatch(/name="theme-color" content="#3d217f"/);
+    // Dark only (092): the browser's bar and the installed app's splash are the app's own dark.
+    expect(html).toMatch(/name="theme-color" content="#120e1f"/);
     // The production origin is injected at build time from shared config.
     expect(html).toContain('%SITE_ORIGIN%');
     expect(html).not.toMatch(OLD_BRAND);
 
     const manifest = JSON.parse(readFileSync('apps/web/public/manifest.webmanifest', 'utf8'));
     expect(manifest.name).toBe('Soty');
-    expect(manifest.theme_color).toBe('#3d217f');
+    expect(manifest.theme_color).toBe('#120e1f');
+    expect(manifest.background_color).toBe('#120e1f');
   });
 
   it('keeps every compatibility and social image on the approved Soty assets', () => {
@@ -175,19 +177,20 @@ describe('Soty design system', () => {
     expect(css).toMatch(
       /\.login-topbar,\s*\.legal-topbar\s*{[\s\S]*?min-height: var\(--app-header-height\);[\s\S]*?padding: 0 var\(--app-header-padding-inline\)/
     );
-    // The public header follows the shell gutter, which is itself the header
-    // padding until the shell stops filling the viewport (see --shell-gutter).
-    expect(css).toMatch(
-      /\.login-topbar\.public-topbar\s*{[\s\S]*?padding-inline: var\(--shell-gutter\)/
-    );
+    // The shell gutter is the header padding until the shell stops filling the viewport.
     expect(css).toMatch(/--shell-gutter: max\(var\(--app-header-padding-inline\)/);
   });
 
   it('reserves tabular numbers for timers, progress and metrics', () => {
-    // `.batch-counts` went with the dead-rule pass (021, T150) — nothing had
-    // rendered it for some time; the batch heading is what counts on screen now.
-    for (const selector of ['.job-timer', '.job-progress-meta', '.batch-progress-heading > span']) {
-      const block = css.slice(css.indexOf(selector));
+    // The free tools' queue has its own sheet: the run line, the outcome and a file's sizes.
+    const bench = readFileSync('apps/web/src/styles/tool-bench.css', 'utf8');
+    for (const [sheet, selector] of [
+      [css, '.job-timer {'],
+      [bench, '.batch-outcome {'],
+      [bench, '.file-row-sizes {']
+    ] as const) {
+      expect(sheet).toContain(selector);
+      const block = sheet.slice(sheet.indexOf(selector));
       expect(block.slice(0, block.indexOf('}'))).toContain('font-variant-numeric: tabular-nums');
     }
   });

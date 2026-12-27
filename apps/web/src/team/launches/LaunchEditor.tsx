@@ -1,7 +1,7 @@
 import { LaunchNotesEditor } from './LaunchNotes';
 import { CircleHelp, Pencil, RefreshCw } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ICON } from '../../components/icons';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   launchBudgets,
   clampStitchEndDuration,
@@ -40,9 +40,11 @@ import { LaunchAccountSelector } from './LaunchAccountSelector';
 import { LaunchSelector } from './LaunchSelectors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { creativesPatch, draftCreatives, withVariationCount } from './launchCreatives';
+import type { CreativeUploads } from './useCreativeUploads';
 import { teamErrorMessageFor } from '../errors';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField.js';
 import { SubBuilder } from './SubBuilder';
+import { RestitchModeControl, restitchModeOf, withRestitchMode } from './RestitchModeControl';
 import { LaunchPreview } from './LaunchPreview';
 import { LaunchBudgetPreview } from './LaunchBudgetPreview';
 import { LaunchDateField } from './LaunchDateField';
@@ -55,6 +57,9 @@ import {
 import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
 import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { useRestitchExecutor } from './useRestitchExecutor';
+// Not split out on its own: the quick catalogs in the session's chunk import it too, so it is
+// loaded before this editor ever is — a lazy part only made the catalog shelf pop in (096).
+import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
@@ -62,12 +67,6 @@ import { teamApi } from '../../api/team';
 
 /** As long as the flash on a field with an error (launch-settings.css). */
 const ATTENTION_MS = 1_600;
-const loadCatalogVideoFields = () => import('./LaunchCatalogVideoFields');
-const LaunchCatalogVideoFields = lazy(() =>
-  loadCatalogVideoFields().then(module => ({
-    default: module.LaunchCatalogVideoFields
-  }))
-);
 export function LaunchEditor({
   campaignTemplate,
   templateReadError,
@@ -83,9 +82,10 @@ export function LaunchEditor({
   onCreate,
   onDictionaryChanged,
   onDictionaryBusyChange,
+  unnamedEnd = 'image',
   disabled,
   onRefreshSources,
-  onUploadBusyChange,
+  creativeUploads,
   sourceNotice,
   submitted = false,
   submitAttempt = 0,
@@ -111,7 +111,10 @@ export function LaunchEditor({
   onDictionaryBusyChange?: (busy: boolean) => void;
   disabled: boolean;
   onRefreshSources: () => void;
-  onUploadBusyChange?: (busy: boolean) => void;
+  /** The session's own uploads: they go on while this form is closed or locked. */
+  creativeUploads?: CreativeUploads;
+  /** What a re-stitch without a named end shows; null while the person's own is not known yet. */
+  unnamedEnd?: 'image' | 'video' | null;
   /** A question the sources raised — the offer's saved settings — asked right under them. */
   sourceNotice?: ReactNode;
   submitted?: boolean;
@@ -143,12 +146,30 @@ export function LaunchEditor({
   const [editingBudget, setEditingBudget] = useState(false);
   const [manualBudgetDraft, setManualBudgetDraft] = useState<number[]>(config.budgets ?? []);
   const editorRef = useRef<HTMLDivElement>(null);
-  // The catalog shelf's lazy part is fetched with the editor, not when the shelf opens: it
-  // popped in a beat after the rest of the shelf (next QA 2026-11-21).
+  // The R2 switch's answer is asked for with the editor, not when the shelf opens: it popped in
+  // a beat after the rest of the shelf (next QA 2026-11-21).
   useEffect(() => {
-    void loadCatalogVideoFields();
     prefetchCatalogVideoR2Availability(teamId, teamApi.catalogVideoR2);
   }, [teamId]);
+  // The form arrives after its window, and the window had already put the caret on «×»: the
+  // first field takes it, so typing starts at once (096, beta walk). A caret the person has
+  // already placed somewhere is left where it is.
+  // The window focuses its «×» after this form's own effects ran (a parent's effects come
+  // last), so the look is taken a frame later, once the window has done it.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const root = editorRef.current;
+      if (!root || !(active instanceof HTMLElement) || root.contains(active)) return;
+      if (!active.closest('.ui-modal') || active.matches('input, textarea, select')) return;
+      root
+        .querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), [role="combobox"]'
+        )
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   useEffect(() => {
     if (config.budgetMode === 'manual' && config.budgets) setManualBudgetDraft([...config.budgets]);
   }, [config.budgetMode, config.budgets]);
@@ -188,7 +209,7 @@ export function LaunchEditor({
   const parsed = parseLaunchConfig(config);
   const preview = parsed.ok && sources ? launchPreview(parsed.value, sources) : null;
   const errors: Record<string, string> = {
-    ...(preview && !preview.ok ? preview.errors : !parsed.ok ? parsed.errors : {})
+    ...(parsed.ok ? preview && !preview.ok && preview.errors : parsed.errors)
   };
   const invalidSubSettings = Boolean(errors.sub1 || errors.sub2 || errors.sub3);
   useEffect(() => {
@@ -249,7 +270,7 @@ export function LaunchEditor({
   const helpHint = (text: string) => (
     <Tooltip label={text} asChild>
       <span tabIndex={0} aria-label={text} className="inline-flex text-ink-muted">
-        <CircleHelp size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <CircleHelp {...ICON} />
       </span>
     </Tooltip>
   );
@@ -259,8 +280,12 @@ export function LaunchEditor({
     minBudget: 'launchSettingsBudgetFrom',
     maxBudget:
       config.budgetMode === 'single' ? 'launchesBudgetPerCampaign' : 'launchSettingsBudgetTo',
-    age: 'launchSettingsAge',
-    productCount: 'launchSettingsProducts'
+    age: 'launchSettingsAge'
+  };
+  const invalidLabels: Record<string, TranslationKey> = {
+    campaignCount: 'launchesCampaignCountInvalid',
+    adsCount: 'launchesAdsCountInvalid',
+    age: 'launchesAgeInvalid'
   };
   // Before the error below is decided: budgets that are each valid but cannot all differ
   // (30 campaigns between 5 $ and 30 $) were caught only after it, so the preview went
@@ -313,14 +338,10 @@ export function LaunchEditor({
     key: string,
     label: TranslationKey,
     children: React.ReactNode,
-    validate = true,
     help?: TranslationKey
   ) => {
     const showError =
-      validate &&
-      !budgetKeys.includes(key) &&
-      Boolean(errors[key]) &&
-      (submitted || touched.has(key) || (key === 'productCount' && touched.has('catalog')));
+      !budgetKeys.includes(key) && Boolean(errors[key]) && (submitted || touched.has(key));
     return (
       <FormField
         label={t(shortLabels[key] ?? label)}
@@ -336,18 +357,9 @@ export function LaunchEditor({
                   : // «Потрібно заповнити» for an empty field and only for it: 101 campaigns,
                     // typed, was called missing, and an unchosen РК «Перевірте значення»
                     // (next QA 2026-11-21).
-                    !emptyValue(key)
-                    ? key === 'campaignCount'
-                      ? 'launchesCampaignCountInvalid'
-                      : key === 'adsCount'
-                        ? 'launchesAdsCountInvalid'
-                        : key === 'age'
-                          ? 'launchesAgeInvalid'
-                          : key === 'productCount'
-                            ? 'launchesProductCountInvalid'
-                            : 'launchesInvalid'
-                    : 'launchesRequired',
-                { max: countMax.text }
+                    emptyValue(key)
+                    ? 'launchesRequired'
+                    : (invalidLabels[key] ?? 'launchesInvalid')
               )
             : undefined
         }
@@ -397,7 +409,6 @@ export function LaunchEditor({
     key: 'campaignCount' | 'minBudget' | 'maxBudget' | 'adsCount' | 'age',
     label: TranslationKey,
     suffix?: string,
-    help?: TranslationKey,
     trailing?: React.ReactNode
   ) => {
     const input = (
@@ -480,9 +491,7 @@ export function LaunchEditor({
         </div>
       ) : (
         input
-      ),
-      true,
-      help
+      )
     );
   };
   const previewRows = launchNamingPreview(config, localSources, campaignTemplate);
@@ -522,11 +531,10 @@ export function LaunchEditor({
               <IconButton
                 className="launch-editor-refresh"
                 label={t('launchesRefreshSources')}
-                variant="ghost"
                 disabled={disabled}
                 onClick={onRefreshSources}
               >
-                <RefreshCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <RefreshCw {...ICON} />
               </IconButton>
             </div>
             {sourceNotice}
@@ -540,32 +548,29 @@ export function LaunchEditor({
                   { value: 'other', label: t('launchesOther') }
                 ]}
                 onChange={method => {
-                  if (method === 'catalog' || method === 'other') {
-                    const chosen = draftCreatives(config);
-                    // "Other" takes one creative: the first stays, the list is dropped.
-                    setKeptFirstCreative(method === 'other' && chosen.length > 1);
-                    changed({
-                      method,
-                      ...(method === 'other'
-                        ? {
-                            creatives: undefined,
-                            creativeKind: undefined,
-                            creativeLabel: undefined
-                          }
-                        : {}),
-                      ...(method === 'catalog' && !config.catalog
-                        ? {
-                            catalog: withRememberedCatalog(
-                              withRememberedDuration(
-                                { catalog: newLaunchCatalogConfig() },
-                                rememberedDuration.read()
-                              ),
-                              rememberedCatalog.read()
-                            ).catalog
-                          }
-                        : {})
-                    });
-                  }
+                  // "Other" takes one creative: the first stays, the list is dropped.
+                  setKeptFirstCreative(method === 'other' && creativeCount > 1);
+                  changed({
+                    method,
+                    ...(method === 'other'
+                      ? {
+                          creatives: undefined,
+                          creativeKind: undefined,
+                          creativeLabel: undefined
+                        }
+                      : {}),
+                    ...(method === 'catalog' && !config.catalog
+                      ? {
+                          catalog: withRememberedCatalog(
+                            withRememberedDuration(
+                              { catalog: newLaunchCatalogConfig() },
+                              rememberedDuration.read()
+                            ),
+                            rememberedCatalog.read()
+                          ).catalog
+                        }
+                      : {})
+                  });
                 }}
               />
               {config.method === 'catalog' && config.catalog && (
@@ -683,7 +688,7 @@ export function LaunchEditor({
                   sources={sources}
                   config={config}
                   onChange={changed}
-                  onBusyChange={onUploadBusyChange}
+                  uploads={creativeUploads}
                   submitted={submitted}
                   disabled={disabled}
                 />
@@ -737,7 +742,6 @@ export function LaunchEditor({
                     }}
                     onChange={e => changed({ originalUrl: e.target.value.replace(/[\r\n]+/g, '') })}
                   />,
-                  true,
                   'launchesUrlHelp'
                 )}
                 <p className="launch-editor-url-warning" role="status" aria-live="polite">
@@ -806,9 +810,7 @@ export function LaunchEditor({
                   }
                 ]}
                 openIds={subOpenIds}
-                onToggle={id =>
-                  setSubSettingsOpen(open => (id === 'launch-sub-settings' ? !open : open))
-                }
+                onToggle={() => setSubSettingsOpen(open => !open)}
               />
             )}
           </section>
@@ -848,33 +850,32 @@ export function LaunchEditor({
                       onChange={mode => {
                         if (mode === 'single')
                           changed({ budgetMode: 'single', budgets: null, minBudget: undefined });
-                        else if (mode === 'auto' || mode === 'manual')
-                          if (mode === 'auto') changed({ budgetMode: 'auto', budgets: null });
-                          else {
-                            const manual =
-                              manualBudgetDraft.length === (config.campaignCount ?? 0)
-                                ? manualBudgetDraft
-                                : budgets.length && config.budgetMode !== 'single'
-                                  ? budgets
-                                  : Array.from(
-                                      {
-                                        length:
-                                          Number.isInteger(config.campaignCount) &&
-                                          config.campaignCount! >= 1 &&
-                                          config.campaignCount! <= 100
-                                            ? config.campaignCount!
-                                            : 0
-                                      },
-                                      () => 0
-                                    );
-                            setManualBudgetDraft(manual);
-                            changed({
-                              budgetMode: 'manual',
-                              budgets: manual,
-                              minBudget: manual[0] > 0 ? manual[0] : undefined,
-                              ...(manual.length ? { maxBudget: Math.max(...manual) } : {})
-                            });
-                          }
+                        else if (mode === 'auto') changed({ budgetMode: 'auto', budgets: null });
+                        else {
+                          const manual =
+                            manualBudgetDraft.length === (config.campaignCount ?? 0)
+                              ? manualBudgetDraft
+                              : budgets.length && config.budgetMode !== 'single'
+                                ? budgets
+                                : Array.from(
+                                    {
+                                      length:
+                                        Number.isInteger(config.campaignCount) &&
+                                        config.campaignCount! >= 1 &&
+                                        config.campaignCount! <= 100
+                                          ? config.campaignCount!
+                                          : 0
+                                    },
+                                    () => 0
+                                  );
+                          setManualBudgetDraft(manual);
+                          changed({
+                            budgetMode: 'manual',
+                            budgets: manual,
+                            minBudget: manual[0] > 0 ? manual[0] : undefined,
+                            ...(manual.length ? { maxBudget: Math.max(...manual) } : {})
+                          });
+                        }
                       }}
                     />
                   </FormField>
@@ -887,7 +888,6 @@ export function LaunchEditor({
                         'maxBudget',
                         'launchesBudgetMaximum',
                         '$',
-                        undefined,
                         budgets.length > 0 ? (
                           <LaunchBudgetPreview
                             budgets={budgets}
@@ -962,7 +962,7 @@ export function LaunchEditor({
           <Collapse open={config.method === 'catalog'} className="launch-editor-collapse">
             {config.catalog && (
               <section
-                className="launch-editor-section launch-editor-method"
+                className="launch-editor-section"
                 aria-labelledby={`${prefix}-method-heading`}
               >
                 <div className="launch-editor-section-heading">
@@ -970,30 +970,38 @@ export function LaunchEditor({
                     <h3 id={`${prefix}-method-heading`}>{t('launchesCatalog')}</h3>
                   </div>
                 </div>
-                {config.catalog && (
-                  <div className="launch-editor-catalog-options">
-                    <div className="launch-editor-catalog-switches">
-                      {/* One row per option, each as tall as its tallest control from the start, so
+                <div className="launch-editor-catalog-options">
+                  <div className="launch-editor-catalog-switches">
+                    {/* One row per option, each as tall as its tallest control from the start, so
                           a switch never moves under the pointer: turning re-stitch on used to add a
                           labelled field above the row and drop the switch a line down (next QA
                           2026-11-21). What an option adds appears beside it, in its row or in the column
                           to the right. */}
-                      {creativeKind !== 'image' && (
-                        <div className="launch-editor-catalog-row">
-                          <div className="launch-editor-restitch">
-                            <Switch
-                              label={t('launchesRestitch')}
-                              checked={config.catalog.restitchEnabled}
+                    {creativeKind !== 'image' && (
+                      <div className="launch-editor-catalog-row">
+                        <div className="launch-editor-restitch">
+                          <FormField label={t('launchesRestitch')}>
+                            <RestitchModeControl
+                              teamId={teamId}
+                              value={
+                                config.catalog.restitchEnabled && !config.catalog.restitchTail
+                                  ? unnamedEnd
+                                  : restitchModeOf(config.catalog)
+                              }
                               disabled={disabled}
-                              onChange={restitchEnabled => {
+                              onChange={mode => {
                                 const current = config.catalog!;
+                                const restitchEnabled = mode !== 'off';
                                 // Turning restitch on with several videos starts at one variation per
                                 // video, the least the launch accepts — not at an error the user did
                                 // not make. Turning it off returns a v1 catalog to its one original.
-                                const next = { ...current, restitchEnabled };
+                                // Moving between picture and video changes only the tail.
+                                const wasOn = current.restitchEnabled;
+                                const next = withRestitchMode(current, mode);
                                 changed({
                                   catalog:
                                     restitchEnabled &&
+                                    !wasOn &&
                                     creativeCount > 1 &&
                                     (current.videoVariationCount ?? 1) < creativeCount
                                       ? withVariationCount(
@@ -1007,102 +1015,97 @@ export function LaunchEditor({
                                 });
                               }}
                             />
+                          </FormField>
+                        </div>
+                        {config.catalog.restitchEnabled && (
+                          <div className="launch-editor-variations launch-editor-appear">
+                            <LaunchCatalogVideoFields
+                              part="variations"
+                              value={config.catalog}
+                              disabled={disabled}
+                              creativeCopies={
+                                creativeCount > 1
+                                  ? draftCreatives(config).map(c => c.copies)
+                                  : undefined
+                              }
+                              onChange={catalog => changed({ catalog })}
+                            />
                           </div>
-                          {config.catalog.restitchEnabled && (
-                            <div className="launch-editor-variations launch-editor-appear">
-                              <Suspense fallback={null}>
-                                <LaunchCatalogVideoFields
-                                  part="variations"
-                                  value={config.catalog}
-                                  disabled={disabled}
-                                  creativeCopies={
-                                    creativeCount > 1
-                                      ? draftCreatives(config).map(c => c.copies)
-                                      : undefined
-                                  }
-                                  onChange={catalog => changed({ catalog })}
-                                />
-                              </Suspense>
-                            </div>
-                          )}
-                          {/* 077: who will re-stitch, said where it is switched on — not after
+                        )}
+                        {/* 077: who will re-stitch, said where it is switched on — not after
                               Start, by rows nobody was there to prepare. On a line of its own
                               under the switch, so it wraps inside this column. */}
-                          {config.catalog.restitchEnabled &&
-                            (executor === 'none' || executor === 'background') && (
-                              <p role="status" className="launch-editor-restitch-note">
-                                {t(
-                                  executor === 'none'
-                                    ? 'restitchExecutorNone'
-                                    : 'restitchExecutorBackground'
-                                )}
-                              </p>
-                            )}
-                        </div>
-                      )}
-                      {!feedSpace && (
-                        <div className="launch-editor-catalog-row">
-                          <CatalogVideoR2Toggle
-                            mode="create"
-                            teamId={teamId}
-                            control="switch"
-                            media={creativeKind === 'image' ? 'image' : 'video'}
-                            checked={config.catalog!.copyVideoToR2 === true}
-                            disabled={disabled}
-                            onChange={copyVideoToR2 =>
-                              changed({ catalog: { ...config.catalog!, copyVideoToR2 } })
-                            }
-                          />
-                        </div>
-                      )}
-                      <div className="launch-editor-catalog-publication flex basis-full flex-col gap-2">
-                        <Suspense fallback={null}>
-                          <LaunchCatalogVideoFields
-                            part="publication"
-                            media={creativeKind === 'image' ? 'image' : 'video'}
-                            value={config.catalog!}
-                            remembered={rememberedCatalog.read().publication}
-                            disabled={disabled}
-                            onChange={catalog => {
-                              const before = config.catalog?.videoPublication ?? {
-                                mode: 'immediate'
-                              };
-                              const after = catalog.videoPublication ?? { mode: 'immediate' };
-                              if (JSON.stringify(before) !== JSON.stringify(after))
-                                rememberedCatalog.rememberPublication(after);
-                              changed({ catalog });
-                            }}
-                          />
-                        </Suspense>
-                        {creativeKind === 'image' && scheduledPublication && (
-                          <p className="ui-field-help">{t('launchImagesScheduleHint')}</p>
-                        )}
+                        {config.catalog.restitchEnabled &&
+                          (executor === 'none' || executor === 'background') && (
+                            <p role="status" className="launch-editor-restitch-note">
+                              {t(
+                                executor === 'none'
+                                  ? 'restitchExecutorNone'
+                                  : 'restitchExecutorBackground'
+                              )}
+                            </p>
+                          )}
                       </div>
-                    </div>
-                    {/* The duration takes the half of the shelf the switches leave empty. */}
-                    {creativeKind !== 'image' && (
-                      <Collapse
-                        open={config.catalog.restitchEnabled}
-                        className="launch-editor-catalog-fold"
-                      >
-                        <LaunchRestitchDurationField
-                          value={config.catalog}
-                          disabled={disabled}
-                          error={
-                            errors.customFinalDurationSeconds &&
-                            (submitted || touched.has('catalog'))
-                              ? t('launchesDurationInvalid')
-                              : undefined
-                          }
-                          onChange={duration => {
-                            rememberedDuration.save(duration);
-                            changed({ catalog: { ...config.catalog!, ...duration } });
-                          }}
-                        />
-                      </Collapse>
                     )}
+                    {!feedSpace && (
+                      <div className="launch-editor-catalog-row">
+                        <CatalogVideoR2Toggle
+                          mode="create"
+                          teamId={teamId}
+                          control="switch"
+                          media={creativeKind ?? 'video'}
+                          checked={config.catalog!.copyVideoToR2 === true}
+                          disabled={disabled}
+                          onChange={copyVideoToR2 =>
+                            changed({ catalog: { ...config.catalog!, copyVideoToR2 } })
+                          }
+                        />
+                      </div>
+                    )}
+                    <div className="launch-editor-catalog-publication flex basis-full flex-col gap-2">
+                      <LaunchCatalogVideoFields
+                        part="publication"
+                        media={creativeKind ?? 'video'}
+                        value={config.catalog!}
+                        remembered={rememberedCatalog.read().publication}
+                        disabled={disabled}
+                        onChange={catalog => {
+                          const before = config.catalog?.videoPublication ?? {
+                            mode: 'immediate'
+                          };
+                          const after = catalog.videoPublication ?? { mode: 'immediate' };
+                          if (JSON.stringify(before) !== JSON.stringify(after))
+                            rememberedCatalog.rememberPublication(after);
+                          changed({ catalog });
+                        }}
+                      />
+                      {creativeKind === 'image' && scheduledPublication && (
+                        <p className="ui-field-help">{t('launchImagesScheduleHint')}</p>
+                      )}
+                    </div>
                   </div>
-                )}
+                  {/* The duration takes the half of the shelf the switches leave empty. */}
+                  {creativeKind !== 'image' && (
+                    <Collapse
+                      open={config.catalog.restitchEnabled}
+                      className="launch-editor-catalog-fold"
+                    >
+                      <LaunchRestitchDurationField
+                        value={config.catalog}
+                        disabled={disabled}
+                        error={
+                          errors.customFinalDurationSeconds && (submitted || touched.has('catalog'))
+                            ? t('launchesDurationInvalid')
+                            : undefined
+                        }
+                        onChange={duration => {
+                          rememberedDuration.save(duration);
+                          changed({ catalog: { ...config.catalog!, ...duration } });
+                        }}
+                      />
+                    </Collapse>
+                  )}
+                </div>
               </section>
             )}
           </Collapse>
@@ -1123,9 +1126,7 @@ export function LaunchEditor({
                   { value: 'W', label: t('launchesGenderFemale') },
                   { value: 'ALL', label: t('launchesGenderAll') }
                 ]}
-                onChange={v => {
-                  if (v === 'M' || v === 'W' || v === 'ALL') changed({ gender: v });
-                }}
+                onChange={gender => changed({ gender })}
               />
               <Switch
                 label={t('launchesAdvantage')}
@@ -1160,13 +1161,13 @@ export function LaunchEditor({
           {templateReadError ? (
             <p role="alert">{teamErrorMessageFor(templateReadError, t)}</p>
           ) : (
-            <LaunchPreview value={null} rows={previewRows} />
+            <LaunchPreview rows={previewRows} />
           )}
         </div>
         {onNameTemplate && (
           // The same entry as the quick catalog form's: a pencil says it opens an editor.
           <Button size="sm" variant="ghost" onClick={onNameTemplate}>
-            <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <Pencil {...ICON} />
             {t('launchNameEntry')}
           </Button>
         )}

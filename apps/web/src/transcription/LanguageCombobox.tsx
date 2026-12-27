@@ -33,6 +33,7 @@ export const LanguageCombobox = memo(function LanguageCombobox({
   pinned,
   emptyLabel,
   ariaLabelledBy,
+  hint,
   onChange
 }: {
   value: string;
@@ -48,6 +49,8 @@ export const LanguageCombobox = memo(function LanguageCombobox({
   emptyLabel?: string;
   /** The visible label's id, when there is one; the accessible name then follows it. */
   ariaLabelledBy?: string;
+  /** What the setting does, read out after its name. */
+  hint?: string;
   /**
    * Kept for the callers that pass it. The list is always on the body now —
    * anchoring is what sends it there, and a list card clips anything that is
@@ -150,6 +153,7 @@ export const LanguageCombobox = memo(function LanguageCombobox({
         role="combobox"
         aria-label={ariaLabelledBy ? undefined : label}
         aria-labelledby={ariaLabelledBy}
+        aria-describedby={hint ? `${listId}-hint` : undefined}
         aria-autocomplete="list"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -193,6 +197,11 @@ export const LanguageCombobox = memo(function LanguageCombobox({
           }
         }}
       />
+      {hint && (
+        <span id={`${listId}-hint`} hidden>
+          {hint}
+        </span>
+      )}
       {/*
        * One list, in one of two homes. Inside a list card the card clips what
        * spills past its edge, so there the surface is anchored — and anchoring

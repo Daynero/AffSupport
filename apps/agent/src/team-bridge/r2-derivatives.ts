@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {
   BUILD_ID,
@@ -12,6 +13,7 @@ import {
   parseTeamTransferGrant,
   sniffSpaceDerivative,
   spaceDerivativeSlotsFor,
+  type NativePreviewProgress,
   type SpaceDerivativeDeclaration,
   type SpaceDerivativeVariant,
   type SpaceMediaFacts,
@@ -19,7 +21,8 @@ import {
 } from '@video-compressor/shared';
 import { ffmpegPath, ffprobePath } from '../ffmpeg/tools.js';
 import { decodePng, encodeWebp } from '../landing/webp.js';
-import { activeGovernorOrNull, spawnManaged } from '../power/spawn.js';
+import { activeGovernorOrNull, activeThreadBudget, spawnManaged } from '../power/spawn.js';
+import { diagnostics } from '../server/diagnostics-log.js';
 import type { DownloadedTeamSource, TeamSourceDownloadRequest } from './transfer.js';
 
 /**
@@ -33,9 +36,11 @@ import type { DownloadedTeamSource, TeamSourceDownloadRequest } from './transfer
  * checks each picture as it checks the browser's. A format nothing here can read (a PDF: the
  * bundled ffmpeg has no PDF renderer) is answered `unsupported`, and the file says so (FR-012).
  *
- * Every ffmpeg goes through the power governor, one job at a time, so a folder of HEVC clips
- * never takes the machine away from the person in front of it. Paths are built with `path` and
- * never through a shell, so Windows and macOS run the same code.
+ * Nobody waits for these pictures, so every ffmpeg goes through the power governor, one job at
+ * a time, at the lowest priority and on a couple of threads: a folder of HEVC clips never takes
+ * the machine away from the person in front of it. A sprite seeks to its ten moments instead of
+ * decoding the whole video for them. Paths are built with `path` and never through a shell, so
+ * Windows and macOS run the same code.
  */
 
 export interface SpaceDerivativeJobInput {
@@ -49,6 +54,8 @@ export interface SpaceDerivativeJobInput {
   needsMediaFacts: boolean;
   leaseToken: string;
   source: TeamTransferGrant;
+  /** Jobs of the space still waiting after this one, when the server counts them. */
+  remaining?: number;
 }
 
 export interface SpaceDerivativeRequest {
@@ -90,6 +97,8 @@ export interface SpaceDerivativeOutcome {
 const DEFAULT_TIMEOUT_MS = 20 * 60_000;
 /** One second in, as the browser's poster. */
 const POSTER_SECONDS = 1;
+/** How long a run of jobs stays one run between two of them (a claim and a hand-over). */
+export const PREVIEW_RUN_GAP_MS = 20_000;
 
 // ffprobe -----------------------------------------------------------------------------------
 
@@ -184,22 +193,60 @@ export class SpaceDerivativeBridge {
   readonly #tools: SpaceDerivativeTools;
   readonly #fetch: typeof fetch;
   readonly #timeoutMs: number;
+  readonly #now: () => number;
   #active: AbortController | null = null;
+  /** The current run of jobs: what is done, and what each space said it still holds. */
+  #wave: { done: number; remaining: Map<string, number>; endedAt: number } | null = null;
+  /** How the running job ended, for the journal; `error` until it is told to the server. */
+  #outcome = 'error';
 
   constructor(options: {
     transfer: SpaceDerivativeTransfer;
     tools?: SpaceDerivativeTools;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
+    now?: () => number;
   }) {
     this.#transfer = options.transfer;
     this.#tools = options.tools ?? ffmpegDerivativeTools;
     this.#fetch = options.fetchImpl ?? fetch;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.#now = options.now ?? Date.now;
   }
 
   busy(): boolean {
     return this.#active !== null;
+  }
+
+  /** «Previews · N of M» for the activity feed; null when there is no work to show. */
+  progress(): NativePreviewProgress | null {
+    const wave = this.#wave;
+    if (!wave) return null;
+    const running = this.#active !== null;
+    let left: number | null = null;
+    for (const count of wave.remaining.values()) left = (left ?? 0) + count;
+    // Between two jobs the run holds on while more is known to wait, or may (no count).
+    if (!running && (left === 0 || this.#now() - wave.endedAt > PREVIEW_RUN_GAP_MS)) return null;
+    return {
+      done: wave.done,
+      total: left === null ? null : wave.done + (running ? 1 : 0) + left
+    };
+  }
+
+  #joinWave(job: SpaceDerivativeJobInput): void {
+    if (this.progress() === null) this.#wave = { done: 0, remaining: new Map(), endedAt: 0 };
+    if (job.remaining !== undefined) this.#wave?.remaining.set(job.teamId, job.remaining);
+  }
+
+  #leaveWave(job: SpaceDerivativeJobInput): void {
+    const wave = this.#wave;
+    if (!wave) return;
+    wave.done += 1;
+    wave.endedAt = this.#now();
+    diagnostics.record('team', 'space_derivative', {
+      outcome: this.#outcome,
+      ...(job.remaining !== undefined ? { remaining: job.remaining } : {})
+    });
   }
 
   async shutdown(): Promise<void> {
@@ -209,8 +256,10 @@ export class SpaceDerivativeBridge {
 
   async run(request: SpaceDerivativeRequest): Promise<SpaceDerivativeOutcome> {
     if (this.#active) throw new Error('WRONG_STATE');
+    this.#joinWave(request.job);
     const controller = new AbortController();
     this.#active = controller;
+    this.#outcome = 'error';
     const deadline = setTimeout(
       () => controller.abort(new Error('DERIVATIVE_TIMEOUT')),
       activeGovernorOrNull()?.scaleTimeout(this.#timeoutMs) ?? this.#timeoutMs
@@ -271,7 +320,10 @@ export class SpaceDerivativeBridge {
         width: media.width,
         height: media.height,
         codec: media.codec,
-        fps: media.fps
+        fps: media.fps,
+        // The agent's sprite spreads over the whole length; saying so replaces a browser's
+        // shorter span left from before.
+        spriteSpanMs: made.some(item => item.variant === 'sprite') ? media.durationMs : null
       };
       return await this.#finish(
         request,
@@ -281,6 +333,7 @@ export class SpaceDerivativeBridge {
     } finally {
       clearTimeout(deadline);
       if (this.#active === controller) this.#active = null;
+      this.#leaveWave(job);
       await downloaded?.cleanup().catch(() => undefined);
     }
   }
@@ -424,6 +477,7 @@ export class SpaceDerivativeBridge {
         : { ...lease, outcome: result.outcome, errorCode: result.errorCode },
       signal
     );
+    this.#outcome = result.outcome;
     const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
     return {
       state: typeof record.state === 'string' ? record.state : 'unknown',
@@ -468,6 +522,10 @@ export function spaceDerivativeRequest(value: unknown): SpaceDerivativeRequest |
     !/^https?:\/\//u.test(body.cloudBaseUrl)
   )
     return null;
+  const remaining =
+    typeof job.remaining === 'number' && Number.isSafeInteger(job.remaining) && job.remaining >= 0
+      ? job.remaining
+      : null;
   return {
     job: {
       teamId: job.teamId,
@@ -479,7 +537,8 @@ export function spaceDerivativeRequest(value: unknown): SpaceDerivativeRequest |
       made: [...job.made],
       needsMediaFacts: job.needsMediaFacts,
       leaseToken: job.leaseToken,
-      source
+      source,
+      ...(remaining !== null ? { remaining } : {})
     },
     transferUrl: body.transferUrl,
     cloudBaseUrl: body.cloudBaseUrl
@@ -495,7 +554,8 @@ function runTool(
   collect = false
 ): Promise<{ code: number | null; stdout: string }> {
   const child = spawnManaged(activeGovernorOrNull(), command, args, {
-    toolId: 'space-derivatives'
+    toolId: 'space-derivatives',
+    background: true
   });
   let stdout = '';
   if (collect)
@@ -519,6 +579,101 @@ function runTool(
 const scale = (edge: number) =>
   `scale=w='min(${edge},iw)':h='min(${edge},ih)':force_original_aspect_ratio=decrease`;
 
+/** Two threads at most, a quarter of the cores, and never above the person's own limit. */
+export function derivativeThreads(
+  cpuCount = os.cpus().length,
+  budget: number | null = activeThreadBudget()
+): number {
+  return Math.max(1, Math.min(2, Math.floor(cpuCount / 4), budget ?? 2));
+}
+
+export function derivativeFrameArgs(input: {
+  file: string;
+  seconds: number | null;
+  maxEdge: number;
+  target: string;
+  threads: number;
+}): string[] {
+  const threads = String(input.threads);
+  return [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-filter_threads',
+    threads,
+    '-threads',
+    threads,
+    ...(input.seconds !== null ? ['-ss', String(input.seconds)] : []),
+    '-i',
+    input.file,
+    '-frames:v',
+    '1',
+    '-vf',
+    scale(input.maxEdge),
+    '-pix_fmt',
+    'rgba',
+    '-c:v',
+    'png',
+    '-threads',
+    threads,
+    '-y',
+    input.target
+  ];
+}
+
+/**
+ * The sprite's moments are the middles of ten equal stretches, as in the browser's (the first
+ * frame is so often black). The file is opened once per moment and sought there, so an hour of
+ * video costs ten short decodes rather than all of it.
+ */
+export function derivativeSpriteArgs(input: {
+  file: string;
+  durationSeconds: number;
+  target: string;
+  threads: number;
+}): string[] {
+  const { frames, columns, frameMaxEdge } = SPACE_DERIVATIVE_SPRITE;
+  const rows = Math.ceil(frames / columns);
+  const threads = String(input.threads);
+  const moments = Array.from({ length: frames }, (_, index) => index);
+  const cells = moments.map(
+    index =>
+      `[${index}:v:0]trim=end_frame=1,${scale(frameMaxEdge)},setsar=1,setpts=PTS-STARTPTS[f${index}]`
+  );
+  return [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-filter_complex_threads',
+    threads,
+    ...moments.flatMap(index => [
+      '-threads',
+      threads,
+      '-ss',
+      ((input.durationSeconds * (index + 0.5)) / frames).toFixed(3),
+      '-i',
+      input.file
+    ]),
+    '-filter_complex',
+    `${cells.join(';')};${moments.map(index => `[f${index}]`).join('')}` +
+      `concat=n=${frames}:v=1:a=0,tile=${columns}x${rows}[sprite]`,
+    '-map',
+    '[sprite]',
+    '-frames:v',
+    '1',
+    '-pix_fmt',
+    'rgba',
+    '-c:v',
+    'png',
+    '-threads',
+    threads,
+    '-y',
+    input.target
+  ];
+}
+
 export const ffmpegDerivativeTools: SpaceDerivativeTools = {
   async probe(file, signal) {
     const result = await runTool(
@@ -534,57 +689,19 @@ export const ffmpegDerivativeTools: SpaceDerivativeTools = {
       return null;
     }
   },
-  async frame({ file, seconds, maxEdge, target }, signal) {
+  async frame(input, signal) {
     const result = await runTool(
       ffmpegPath,
-      [
-        '-nostdin',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        ...(seconds !== null ? ['-ss', String(seconds)] : []),
-        '-i',
-        file,
-        '-frames:v',
-        '1',
-        '-vf',
-        scale(maxEdge),
-        '-pix_fmt',
-        'rgba',
-        '-c:v',
-        'png',
-        '-y',
-        target
-      ],
+      derivativeFrameArgs({ ...input, threads: derivativeThreads() }),
       signal
     );
     if (signal.aborted) throw signal.reason ?? new Error('DERIVATIVE_CANCELED');
     return result.code === 0;
   },
-  async sprite({ file, durationSeconds, target }, signal) {
-    const { frames, columns, frameMaxEdge } = SPACE_DERIVATIVE_SPRITE;
-    const rows = Math.ceil(frames / columns);
-    const rate = Math.max(frames / Math.max(durationSeconds, 0.1), 0.001);
+  async sprite(input, signal) {
     const result = await runTool(
       ffmpegPath,
-      [
-        '-nostdin',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-i',
-        file,
-        '-vf',
-        `fps=${rate.toFixed(6)},${scale(frameMaxEdge)},tile=${columns}x${rows}`,
-        '-frames:v',
-        '1',
-        '-pix_fmt',
-        'rgba',
-        '-c:v',
-        'png',
-        '-y',
-        target
-      ],
+      derivativeSpriteArgs({ ...input, threads: derivativeThreads() }),
       signal
     );
     if (signal.aborted) throw signal.reason ?? new Error('DERIVATIVE_CANCELED');

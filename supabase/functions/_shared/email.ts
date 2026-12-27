@@ -52,6 +52,28 @@ export function escapeHtml(value: string): string {
   });
 }
 
+/**
+ * The frame every letter of a worker shares: greeting, paragraphs, one link. The texts are plain and
+ * are escaped here; `footerHtml` is ready markup, so its caller escapes what goes into it.
+ */
+export function emailLetterHtml(letter: {
+  lang: 'uk' | 'en';
+  greeting: string;
+  paragraphs: string[];
+  link: string;
+  action: string;
+  footerHtml?: string;
+}): string {
+  return `<!doctype html>
+<html lang="${letter.lang}">
+  <body style="font-family:system-ui,-apple-system,sans-serif;color:#171717;line-height:1.5">
+    <p>${escapeHtml(letter.greeting)}</p>
+${letter.paragraphs.map(paragraph => `    <p>${escapeHtml(paragraph)}</p>`).join('\n')}
+    <p><a href="${escapeHtml(letter.link)}">${escapeHtml(letter.action)}</a></p>${letter.footerHtml ?? ''}
+  </body>
+</html>`;
+}
+
 /** One line of plain text: no markup brackets, no control characters, no runs of whitespace. */
 export function safePlainText(value: string): string {
   return (

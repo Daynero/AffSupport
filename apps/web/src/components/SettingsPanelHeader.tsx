@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ChevronDown, Settings as SettingsIcon } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from './icons';
-import { Button } from './ui/index';
+import { Button, Collapse } from './ui/index';
 
 /**
  * The folding header of a tool's settings panel (070 T035–T037).
@@ -37,6 +37,8 @@ export function SettingsPanelHeader({
   return (
     <div
       className="settings-collapse-row section-heading"
+      // The panel unfolds and takes the files with it; a copy dissolving over that would blur it.
+      data-crossfade="off"
       onClick={event => {
         // The button answers for itself; the rest of the strip is its larger target.
         if (!(event.target as Element).closest('.settings-collapse')) onToggle();
@@ -63,5 +65,24 @@ export function SettingsPanelHeader({
         aria-hidden="true"
       />
     </div>
+  );
+}
+
+/** What the header folds: it opens to its own height, and the files below ride along. */
+export function SettingsBody({
+  id,
+  open,
+  children
+}: {
+  id: string;
+  open: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Collapse open={open} className="settings-fold">
+      <div id={id} className="settings-body">
+        {children}
+      </div>
+    </Collapse>
   );
 }

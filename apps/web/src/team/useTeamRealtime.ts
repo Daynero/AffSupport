@@ -27,6 +27,22 @@ export type TeamRealtimeState = 'disabled' | 'connecting' | 'connected' | 'recon
  */
 export const REALTIME_REJOIN_MS = [10_000, 30_000, 60_000, 120_000] as const;
 
+/**
+ * After two quick repeats a read that keeps failing is asked again this often. It used to be
+ * asked no more: a server that was away for ten seconds left the space «reconnecting» over a
+ * live channel until something in it changed or the tab was left and opened again.
+ */
+export const REALTIME_REREAD_MS = [5_000, 15_000, 30_000, 60_000] as const;
+
+/**
+ * A server that comes back is met by every open tab at once, and each reads its whole space.
+ * The catch-up read is spread over this long; a tab nobody looks at waits in the longer line.
+ */
+export const REALTIME_CATCH_UP_SPREAD_MS = { visible: 3_000, hidden: 15_000 } as const;
+
+/** Up to a third sooner, so tabs that lost the server together do not return together. */
+const spread = (ms: number) => ms * (1 - Math.random() / 3);
+
 export function useTeamRealtime(input: {
   teamId: string | null;
   onRefetch: (domains?: readonly TeamRealtimeDomain[]) => void | Promise<void>;
@@ -45,12 +61,18 @@ export function useTeamRealtime(input: {
   // Bumped by the watchdog below: the channel is made anew, quietly.
   const [rejoin, setRejoin] = useState(0);
   const rejoins = useRef(0);
+  // The channel was lost since it last subscribed; outlives the channel that is made anew.
+  const lost = useRef(false);
+  const pressed = useRef(retryNonce);
   useEffect(() => {
     const supabase = getSupabaseClient();
     if (!enabled || !supabase || !teamId) {
       setState('disabled');
       return;
     }
+    // Somebody pressed "try again": one tab, not all of them, and it reads at once.
+    if (pressed.current !== retryNonce) lost.current = false;
+    pressed.current = retryNonce;
 
     let active = true;
     let subscribed = false;
@@ -64,6 +86,7 @@ export function useTeamRealtime(input: {
     let refetchTimer: number | null = null;
     let lastFlushAt = 0;
     let watchdog: number | null = null;
+    let catchUp: number | null = null;
     const watch = () => {
       if (watchdog !== null) return;
       const delay = REALTIME_REJOIN_MS[Math.min(rejoins.current, REALTIME_REJOIN_MS.length - 1)];
@@ -72,7 +95,7 @@ export function useTeamRealtime(input: {
         if (!active || subscribed) return;
         rejoins.current += 1;
         setRejoin(value => value + 1);
-      }, delay);
+      }, spread(delay));
     };
     // An event on the channel is proof that it is joined, whatever its last status said: a
     // rejoin Supabase made by itself delivers changes again before (or without) a SUBSCRIBED.
@@ -111,6 +134,16 @@ export function useTeamRealtime(input: {
           dirty = true;
           requestedDomains.forEach(domain => domains.add(domain));
           if (attempt) membershipDirty = true;
+        } else {
+          // Everything, once: what was asked for since is part of it. A hidden tab reads when
+          // it is looked at again.
+          const pause =
+            REALTIME_REREAD_MS[Math.min(failedReads - 3, REALTIME_REREAD_MS.length - 1)];
+          if (catchUp !== null) window.clearTimeout(catchUp);
+          catchUp = window.setTimeout(() => {
+            catchUp = null;
+            if (document.visibilityState !== 'hidden') refetch();
+          }, spread(pause));
         }
         setState('reconnecting');
       } finally {
@@ -138,6 +171,15 @@ export function useTeamRealtime(input: {
       if (typeof domain === 'string') domains.add(domain);
       else domain.forEach(value => domains.add(value));
       if (!refreshing) schedule();
+    };
+    /** The read after a break every open tab went through, each in its own moment. */
+    const catchUpSoon = () => {
+      const line = document.visibilityState === 'hidden' ? 'hidden' : 'visible';
+      if (catchUp !== null) window.clearTimeout(catchUp);
+      catchUp = window.setTimeout(() => {
+        catchUp = null;
+        refetch();
+      }, Math.random() * REALTIME_CATCH_UP_SPREAD_MS[line]);
     };
     const workspace: RealtimeChannel = supabase
       .channel(realtimeTopic(`team-workspace:${teamId}`))
@@ -307,9 +349,14 @@ export function useTeamRealtime(input: {
         rejoins.current = 0;
         if (watchdog !== null) window.clearTimeout(watchdog);
         watchdog = null;
-        refetch();
+        if (!lost.current) refetch();
+        else {
+          lost.current = false;
+          catchUpSoon();
+        }
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         subscribed = false;
+        lost.current = true;
         setState('reconnecting');
         watch();
       }
@@ -318,11 +365,32 @@ export function useTeamRealtime(input: {
     const onVisibility = () => {
       if (document.visibilityState === 'visible') refetch();
     };
+    // The network is back: the pause was counted for a server that did not answer, and may have
+    // two minutes left to run.
+    const onOnline = () => {
+      if (subscribed) {
+        catchUpSoon();
+        return;
+      }
+      if (watchdog === null) return;
+      window.clearTimeout(watchdog);
+      rejoins.current = 0;
+      watchdog = window.setTimeout(
+        () => {
+          watchdog = null;
+          if (active && !subscribed) setRejoin(value => value + 1);
+        },
+        1_000 + Math.random() * 1_000
+      );
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
     setState('connecting');
     return () => {
       active = false;
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      if (catchUp !== null) window.clearTimeout(catchUp);
       if (refetchTimer !== null) {
         window.clearTimeout(refetchTimer);
         refetchTimer = null;

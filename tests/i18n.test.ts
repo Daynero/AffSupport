@@ -8,6 +8,7 @@ import {
   translate,
   type TranslationKey
 } from '../apps/web/src/i18n';
+import { folderCopy } from '../apps/web/src/team/space-folder/folder-copy';
 import { translationKeys } from './support/translation-keys';
 
 const teamSourceDirectory = join(dirname(fileURLToPath(import.meta.url)), '../apps/web/src/team');
@@ -56,9 +57,7 @@ describe('language selection and dictionaries', () => {
   // Compiles the team UI's keys against the dictionaries: ~4 s on an idle machine, so the 5 s
   // default fails it under load (next:quick, 2026-12-09 and 12-10).
   it('compile-checks and renders every translation key used by the team UI', async () => {
-    const declaredTeamKeys = new Set<TranslationKey>(
-      translationKeys.filter((key): key is TranslationKey => key.startsWith('team'))
-    );
+    const declaredTeamKeys = new Set<string>(translationKeys.filter(key => key.startsWith('team')));
     const usedTeamKeys = new Set<string>();
     for (const path of await teamUiSourceFiles()) {
       const source = await readFile(path, 'utf8');
@@ -69,7 +68,7 @@ describe('language selection and dictionaries', () => {
 
     expect(usedTeamKeys.size).toBeGreaterThan(100);
     for (const key of usedTeamKeys) {
-      expect(declaredTeamKeys.has(key as TranslationKey), `missing team key: ${key}`).toBe(true);
+      expect(declaredTeamKeys.has(key), `missing team key: ${key}`).toBe(true);
       const checkedKey = key as TranslationKey;
       const english = translate('en', checkedKey);
       const ukrainian = translate('uk', checkedKey);
@@ -78,6 +77,18 @@ describe('language selection and dictionaries', () => {
       expect(placeholders(ukrainian), `placeholder drift: ${key}`).toEqual(placeholders(english));
     }
   }, 20_000);
+
+  // They stand in the window's own chunk (`folder-copy.ts`), under keys that the compiler knows.
+  it("keeps the words of a space's folder in English/Ukrainian parity", () => {
+    const ukrainian = Object.entries<string>(folderCopy('uk'));
+    const english: Record<string, string> = folderCopy('en');
+    expect(ukrainian.length).toBeGreaterThan(80);
+    for (const [key, words] of ukrainian) {
+      expect(words.trim(), `empty Ukrainian copy: ${key}`).not.toBe('');
+      expect(english[key]?.trim(), `empty English copy: ${key}`).toBeTruthy();
+      expect(placeholders(words), `placeholder drift: ${key}`).toEqual(placeholders(english[key]!));
+    }
+  });
 
   it('keeps every shared-landings and previewer-interop key in English/Ukrainian parity', () => {
     const keys = translationKeys.filter(
@@ -115,7 +126,11 @@ describe('language selection and dictionaries', () => {
     expect(translate('en', 'macAppleSilicon')).toBe('Mac (Apple Silicon)');
     expect(translate('uk', 'macAppleSilicon')).toBe('Mac (Apple Silicon)');
     expect(translate('en', 'windows')).toBe('Windows');
-    expect(translate('uk', 'windowsComingSoonBody')).toContain('ще в розробці');
+    // Windows is always a download; the install window only adds a calm note about SmartScreen.
+    expect(translate('uk', 'installWindowsShort')).toContain('Докладніше');
+    expect(
+      translate('uk', 'installWindowsShort') + translate('uk', 'installWindowsUnsigned')
+    ).not.toMatch(/небезпеч|вірус|ризик|недоступн/iu);
   });
 
   it('formats timer/status/tooltip text in both languages', () => {
@@ -123,8 +138,7 @@ describe('language selection and dictionaries', () => {
       'statusProcessing',
       'ongoingTimer',
       'frameRateTooltip',
-      'dropTitle',
-      'invalidBitrate'
+      'dropTitle'
     ] as const) {
       expect(translate('en', key)).not.toBe(translate('uk', key));
     }

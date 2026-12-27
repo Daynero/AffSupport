@@ -9,6 +9,7 @@ import {
   assertSpaceCatalogRequest,
   noDriveForSpace,
   spaceCatalogDeps,
+  spaceCatalogRpc,
   spaceCatalogRequest
 } from '../supabase/functions/drive-ops/catalog-space-source';
 import {
@@ -366,5 +367,45 @@ describe('a catalog of an R2 space', () => {
       code: 'STORAGE_BACKEND_MISMATCH'
     });
     await expect(drive.getFile('x')).rejects.toMatchObject({ code: 'STORAGE_BACKEND_MISMATCH' });
+  });
+});
+
+describe('two catalogs of one video made at once', () => {
+  const refusal = (error: { code?: string }) => new Error(`refused ${error.code}`);
+  const answering = (...codes: Array<string | null>) =>
+    vi.fn(async () => {
+      const code = codes.shift() ?? null;
+      return code ? { data: null, error: { code } } : { data: { linked: true }, error: null };
+    });
+
+  it('links the second one itself when its turn came after the statement ran out of time', async () => {
+    const rpc = answering('57014', '55P03');
+    const sleep = vi.fn(async () => undefined);
+    const call = spaceCatalogRpc({ rpc }, refusal, sleep);
+    await expect(call('service_link_space_catalog_feed', { p_video: VIDEO })).resolves.toEqual({
+      linked: true
+    });
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(rpc).toHaveBeenLastCalledWith('service_link_space_catalog_feed', { p_video: VIDEO });
+    expect(sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops after its tries, and never repeats a refusal or another call', async () => {
+    const sleep = async () => undefined;
+    const busy = answering(...Array<string>(9).fill('57014'));
+    await expect(
+      spaceCatalogRpc({ rpc: busy }, refusal, sleep)('service_link_space_catalog_feed', {})
+    ).rejects.toThrow('refused 57014');
+    expect(busy).toHaveBeenCalledTimes(4);
+    const refused = answering('55000');
+    await expect(
+      spaceCatalogRpc({ rpc: refused }, refusal, sleep)('service_link_space_catalog_feed', {})
+    ).rejects.toThrow('refused 55000');
+    expect(refused).toHaveBeenCalledTimes(1);
+    const other = answering('57014');
+    await expect(
+      spaceCatalogRpc({ rpc: other }, refusal, sleep)('service_commit_space_catalog_feed', {})
+    ).rejects.toThrow('refused 57014');
+    expect(other).toHaveBeenCalledTimes(1);
   });
 });

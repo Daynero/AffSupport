@@ -206,6 +206,7 @@ function originalJob(job: TranscriptionJob): TranscriptionJob {
     'preview',
     'error',
     'errorCode',
+    'errorCause',
     'errorDetails',
     'batchId',
     'createdAt',
@@ -485,6 +486,9 @@ export class TranscriptionQueue {
     const job = this.jobs.find(candidate => candidate.sourceKey === sourceKey);
     return job && this.teamJobIds.has(job.id) ? { ...job } : null;
   }
+  private stopping = false;
+  /** Files stopped before they were probed: the language guess must not start for them. */
+  private readonly unwanted = new Set<string>();
   /** Files from `addLocalTracked` still waiting for their probe, and the chain that runs it. */
   private pendingAdds = 0;
   private deferredProbes: Promise<void> = Promise.resolve();
@@ -697,7 +701,7 @@ export class TranscriptionQueue {
     if (!this.jobs.includes(job)) return false;
     job.durationSeconds = durationSeconds;
     transitionJob(job, 'ready');
-    this.scheduleLanguageProbe(job);
+    if (!this.unwanted.delete(job.id)) this.scheduleLanguageProbe(job);
     this.notify();
     return true;
   }
@@ -888,6 +892,7 @@ export class TranscriptionQueue {
       job.progress = null;
       job.error = null;
       job.errorCode = null;
+      delete job.errorCause;
       job.errorDetails = null;
       job.text = null;
       job.characters = null;
@@ -965,6 +970,18 @@ export class TranscriptionQueue {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Stops what runs for a file that was never started: the language guess, which is a
+   * whisper of its own, and the preview. The file stays in the list, ready to run.
+   */
+  stopSideWork(id: string): void {
+    const job = this.jobs.find(item => item.id === id);
+    if (!job) return;
+    if (job.status === 'analyzing') this.unwanted.add(id);
+    this.stopJobSideWork(id);
+    this.notify();
   }
 
   private stopJobSideWork(id: string): void {
@@ -1053,6 +1070,9 @@ export class TranscriptionQueue {
   }
 
   async shutdown(): Promise<void> {
+    // A run still waiting to start must not start into a process that is leaving: nothing
+    // would reap its whisper.
+    this.stopping = true;
     for (const journal of this.attemptJournals.values())
       journal.terminal('interrupted', 'INTERRUPTED');
     this.attemptJournals.clear();
@@ -1073,7 +1093,7 @@ export class TranscriptionQueue {
   }
 
   private async pump(): Promise<void> {
-    if (this.inFlight) return;
+    if (this.inFlight || this.stopping) return;
     if (!this.tools.ffmpeg || !this.tools.whisper) return;
     const job = this.jobs.find(item => item.status === 'queued');
     if (!job) return;
@@ -1113,8 +1133,23 @@ export class TranscriptionQueue {
     let failureDetail: TranscriptionFailureDetail | null = null;
     // A file the person started before its guess landed still gets it, and any other
     // file's probe steps aside for this run.
+    const attemptId = job.attemptId;
     await this.settleLanguageProbe(job.id);
-    transitionJob(job, 'processing');
+    // That wait lasts up to twenty seconds, and a stop can land inside it. The answer must
+    // be read: a cancelled job whose run started anyway listened to the whole file while
+    // the list said it was stopped, and nothing could stop it a second time.
+    if (
+      this.stopping ||
+      job.attemptId !== attemptId ||
+      !this.jobs.includes(job) ||
+      !transitionJob(job, 'processing')
+    ) {
+      this.inFlight = false;
+      this.notify();
+      queueMicrotask(() => void this.pump());
+      queueMicrotask(() => this.pumpProbes());
+      return;
+    }
     job.quality = quality;
     job.startedAt = Date.now();
     job.progress = null;
@@ -1235,12 +1270,15 @@ export class TranscriptionQueue {
         job.text = null;
       } else if (transitionJob(job, 'failed')) {
         job.progress = null;
-        job.error =
-          result.failedStage === 'extract'
-            ? 'The audio track could not be prepared.'
-            : 'The transcription engine failed.';
         job.errorCode = transcriptionRunErrorCode(result);
+        job.error =
+          job.errorCode === 'NO_AUDIO_TRACK'
+            ? 'The file has no audio track.'
+            : result.failedStage === 'extract'
+              ? 'The audio track could not be prepared.'
+              : 'The transcription engine failed.';
         failureDetail = transcriptionFailureDetail(result);
+        job.errorCause = failureDetail.cause;
         job.errorDetails = result.stderr.slice(-4_000) || result.spawnErrorCode;
         job.finishedAt = Date.now();
       }
@@ -1334,6 +1372,9 @@ export function transcriptionRunErrorCode(result: {
   stderr: string;
 }): TranscriptionErrorCode {
   if (result.spawnErrorCode) return 'MEDIA_TOOL_UNAVAILABLE';
+  if (result.failedStage === 'extract' && /^NO_AUDIO_TRACK\b/u.test(result.stderr)) {
+    return 'NO_AUDIO_TRACK';
+  }
   if (/no space left on device/i.test(result.stderr)) return 'DISK_FULL';
   return result.failedStage === 'extract' ? 'AUDIO_EXTRACT_FAILED' : 'TRANSCRIBE_FAILED';
 }

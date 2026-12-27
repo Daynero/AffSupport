@@ -3,6 +3,7 @@ import type { TeamTaskSummary } from '@video-compressor/shared';
 import { useI18n } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
+import { trackTaskCreated } from './taskAnalytics';
 
 import {
   beginWorkspaceOperation,
@@ -104,6 +105,7 @@ export function useTaskClipboard({
       void client.copyTasks!({ teamId, taskIds: taskIds, idempotencyKey })
         .then(async ids => {
           flow.stage('confirmed');
+          trackTaskCreated('duplicate');
           await onPasted(ids);
           pending.current = null;
           try {

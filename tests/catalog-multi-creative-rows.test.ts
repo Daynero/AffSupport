@@ -449,6 +449,88 @@ describe('createProductCatalog and the update profile’s re-stitching', () => {
   });
 });
 
+describe('createProductCatalog and the update choice of the creation window (091)', () => {
+  const body = (extra: Record<string, unknown> = {}) => ({
+    teamId: TEAM,
+    videoMaterialId: M(1),
+    sourceLink: 'https://offer.example.test/',
+    productCount: 2,
+    replacesMaterialId: null,
+    idempotencyKey: 'catalog:0003-attempt',
+    ...extra
+  });
+  const snapshotOf = async (extra: Record<string, unknown>) => {
+    const { deps } = setup();
+    await createProductCatalog(deps, body(extra), ACTOR);
+    return deps.link.mock.calls[0][0].record.settingsSnapshot;
+  };
+  const choice = {
+    refreshImages: false,
+    growProducts: true,
+    growCount: 7,
+    updateInterval: '1d',
+    restitch: true
+  };
+
+  it('writes the choice into the snapshot as updateRequested', async () => {
+    expect((await snapshotOf({ updateProfile: choice })).updateRequested).toEqual(choice);
+  });
+
+  it('writes nothing without the key, or with an empty object', async () => {
+    expect('updateRequested' in (await snapshotOf({}))).toBe(false);
+    expect('updateRequested' in (await snapshotOf({ updateProfile: {} }))).toBe(false);
+  });
+
+  it('accepts a count up to the product limit', () => {
+    expect(
+      parseCreateProductCatalogRequest(body({ updateProfile: { growCount: 2500 } })).updateProfile
+    ).toEqual({ growCount: 2500 });
+  });
+
+  it('reads null as no choice, like a missing key', async () => {
+    expect(parseCreateProductCatalogRequest(body({ updateProfile: null }))).not.toHaveProperty(
+      'updateProfile'
+    );
+    expect('updateRequested' in (await snapshotOf({ updateProfile: null }))).toBe(false);
+  });
+
+  it('keeps explicit nulls: no schedule, the 1–5 draw', () => {
+    const parsed = parseCreateProductCatalogRequest(
+      body({ updateProfile: { growCount: null, updateInterval: null } })
+    );
+    expect(parsed.updateProfile).toEqual({ growCount: null, updateInterval: null });
+  });
+
+  it.each([
+    ['an unknown sub-key', { grow: true }],
+    ['a string for a switch', { growProducts: 'true' }],
+    ['a count of zero', { growCount: 0 }],
+    ['a count over the limit', { growCount: 2501 }],
+    ['a fractional count', { growCount: 1.5 }],
+    ['an unknown interval', { updateInterval: '2d' }],
+    ['an interval over 720 hours', { updateInterval: '721h' }],
+    ['a number for an interval', { updateInterval: 24 }]
+  ])('refuses %s', (_name, updateProfile) => {
+    expect(() => parseCreateProductCatalogRequest(body({ updateProfile }))).toThrow(
+      expect.objectContaining({ code: 'INVALID_INPUT' })
+    );
+  });
+
+  it('refuses a profile that is not an object', () => {
+    for (const updateProfile of ['yes', [], 3])
+      expect(() => parseCreateProductCatalogRequest(body({ updateProfile }))).toThrow(
+        expect.objectContaining({ code: 'INVALID_INPUT' })
+      );
+  });
+
+  it('parses its own result again unchanged (admit, run, durable)', () => {
+    const first = parseCreateProductCatalogRequest(body({ updateProfile: choice }));
+    const second = parseCreateProductCatalogRequest(first);
+    expect(second).toEqual(first);
+    expect(parseCreateProductCatalogRequest(second)).toEqual(first);
+  });
+});
+
 describe('createProductCatalog with images', () => {
   const images = (overrides: Record<string, unknown> = {}) =>
     request({

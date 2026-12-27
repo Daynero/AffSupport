@@ -13,6 +13,7 @@ import {
   type TeamTaskLabelColor
 } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
+import { invalidateSpaceReads } from '../../api/space-reads';
 import { getSupabaseClient } from '../../lib/supabase';
 
 /**
@@ -38,7 +39,14 @@ export interface TaskLabelsClient {
     color: TeamTaskLabelColor;
   }): Promise<TeamTaskLabel>;
   deleteTaskLabel(input: { teamId: string; labelId: string }): Promise<true>;
+  /** Left out by a source with no way back; the panel then offers none. */
+  listRemovedTaskLabels?(teamId: string, scope?: TeamLabelScope): Promise<RemovedTeamLabel[]>;
+  restoreTaskLabel?(input: { teamId: string; labelId: string }): Promise<true>;
+  eraseTaskLabel?(input: { teamId: string; labelId: string }): Promise<true>;
 }
+
+/** A tag taken off the space, and how many things it was on. */
+export type RemovedTeamLabel = Pick<TeamTaskLabel, 'id' | 'name' | 'color' | 'taskCount'>;
 
 const defaultClient: TaskLabelsClient = teamApi;
 
@@ -71,12 +79,9 @@ export function useTaskLabels({
 }) {
   const auth = useOptionalAuth();
   const team = useOptionalTeam();
-  const identity = JSON.stringify([
-    auth?.user?.id ?? null,
-    teamId,
-    team?.permissions,
-    team?.accessRevision
-  ]);
+  const identity = JSON.stringify([auth?.user?.id ?? null, teamId, team?.permissions?.view]);
+  // Read again on a change of rights, with the tags staying where they are.
+  const rights = JSON.stringify([team?.permissions, team?.accessRevision]);
   const {
     commit,
     rows: labels,
@@ -127,7 +132,12 @@ export function useTaskLabels({
     },
     [client, lifetimeKey, scope, teamId]
   );
-  const refetch = useVisibleSerialRead({ client, scopeKey: lifetimeKey, revision, read });
+  const refetch = useVisibleSerialRead({
+    client,
+    scopeKey: lifetimeKey + rights,
+    revision,
+    read
+  });
   const refetchRef = useRef(refetch);
   useEffect(() => {
     refetchRef.current = refetch;
@@ -143,6 +153,7 @@ export function useTaskLabels({
     let active = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const scheduleRefetch = () => {
+      invalidateSpaceReads(teamId, ['labels']);
       if (!active) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
@@ -222,5 +233,15 @@ export function useTaskLabels({
     [client, commit, refetch, teamId]
   );
 
-  return { labels, loading, error, refetch, create, update, remove };
+  const restore = useCallback(
+    async (labelId: string) => {
+      await client.restoreTaskLabel?.({ teamId, labelId });
+      // What it is on again is the server's to count.
+      invalidateSpaceReads(teamId, ['labels']);
+      await refetch();
+    },
+    [client, refetch, teamId]
+  );
+
+  return { labels, loading, error, refetch, create, update, remove, restore };
 }

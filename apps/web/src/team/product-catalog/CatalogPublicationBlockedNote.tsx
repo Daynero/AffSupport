@@ -54,6 +54,13 @@ export function CatalogPublicationBlockedNote({
   const driveLost = !feed && driveState !== undefined && driveState !== 'connected';
   const say = (key: TranslationKey) => t(catalogFeedWording(key, feed));
 
+  // Freeing room is the person's; the write then goes on by itself.
+  if (job.waitReason === 'no_room')
+    return (
+      <p role="status" className="team-inline-note">
+        {t('catalogPublicationNoRoom')}
+      </p>
+    );
   // Just sent back by this note: say that, not «the first write failed».
   if (retried === job.id && ['waiting', 'preparing', 'retry_wait'].includes(job.state))
     return (

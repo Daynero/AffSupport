@@ -114,7 +114,8 @@ describe('friction', () => {
 describe('features', () => {
   it('lists the interaction events without a producer', () => {
     const signals = featureUnsupportedSignals().map(row => row.signal);
-    expect(signals).toEqual(['feature_disabled', 'feature_help_opened']);
+    // `feature_help_opened` left this list with 093: the referral rules window emits it.
+    expect(signals).toEqual(['feature_disabled']);
   });
 });
 

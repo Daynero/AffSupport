@@ -43,9 +43,7 @@ function setup(editable = true) {
     teamId: 'team',
     launchId: 'launch',
     sourceAgentRowId: first,
-    accounts: rows,
     editable,
-    hasResults: true,
     onConfirmed: confirmed
   };
   const view = render(<LaunchAssignmentControls {...props} />);

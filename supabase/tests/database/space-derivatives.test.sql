@@ -1,5 +1,5 @@
 begin;
-select plan(44);
+select plan(45);
 
 -- 057 T046: derivatives of an R2 space (20261226350000). The browser declares what it made and
 -- the edge function tells the commit which ones it checked; the commit records them, the media
@@ -165,6 +165,9 @@ select throws_ok($$select public.service_claim_space_derivative_jobs(pg_temp.tea
 insert into seen select 'claim1', public.service_claim_space_derivative_jobs(pg_temp.team(), pg_temp.editor(), pg_temp.lease('1'));
 select is((select value->'jobs'->0->>'reason' from seen where label='claim1'), 'browser_unsupported',
   'what the browser could not read goes first');
+select is((select (value->>'remaining')::integer from seen where label='claim1'),
+  (select count(*)::integer from public.space_derivative_jobs where team_id = pg_temp.team() and state = 'pending_agent'),
+  'the claim says how many jobs are still waiting (20270103100000)');
 select is((select state||':'||attempts from public.space_derivative_jobs where object_id = (select (value->'jobs'->0->>'objectId')::uuid from seen where label='claim1')),
   'claimed:1', 'the job is leased, attempt one');
 select throws_ok(format($$select public.service_finish_space_derivative(%L, %L, %L, '{"outcome":"ready"}'::jsonb)$$,

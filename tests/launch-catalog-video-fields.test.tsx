@@ -58,30 +58,46 @@ it('limits N to products and retains incomplete calendar choices in the draft', 
 });
 
 // 1.8.2: switching «later» on in a launch starts from the time this person used last.
-it('switches «later» on at the remembered time, today or tomorrow', () => {
+it('switches «later» on an hour from now while no time is remembered (owner, 2026-12-20)', () => {
   const change = vi.fn();
   render(
     <LaunchCatalogVideoFields
       value={catalog}
+      // The space's last time no longer decides: only «Запам'ятати час» does.
       remembered={{ delayed: false, time: '23:59', zone: 'UTC' }}
       disabled={false}
       onChange={change}
     />
   );
+  const before = Date.now();
   fireEvent.click(screen.getByRole('switch', { name: 'Schedule the video link' }));
-  const now = new Date();
-  const day = (offset: number) =>
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset))
-      .toISOString()
-      .slice(0, 10);
-  const passed = now.getUTCHours() === 23 && now.getUTCMinutes() === 59;
-  expect(change).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      videoPublication: expect.objectContaining({
-        mode: 'scheduled',
-        localDateTime: `${day(passed ? 1 : 0)}T23:59`,
-        timeZone: 'UTC'
-      })
-    })
+  const next = change.mock.lastCall![0].videoPublication;
+  expect(next).toMatchObject({ mode: 'scheduled', timeZone: 'UTC' });
+  const due = Date.parse(`${next.localDateTime}:00Z`);
+  // An hour on, to the minute.
+  expect(due).toBeGreaterThan(before + 59 * 60_000);
+  expect(due).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+});
+
+it('offers «Remember the time» beside a scheduled link', () => {
+  render(
+    <LaunchCatalogVideoFields
+      value={{
+        ...catalog,
+        catalogVideoProtocolVersion: 1,
+        videoPublication: {
+          mode: 'scheduled',
+          localDateTime: '2099-01-01T10:00',
+          timeZone: 'UTC',
+          resolvedOffset: '+00:00',
+          dueAt: '2099-01-01T10:00:00.000Z'
+        }
+      }}
+      disabled={false}
+      onChange={vi.fn()}
+    />
   );
+  expect(
+    (screen.getByRole('checkbox', { name: 'Remember the time' }) as HTMLInputElement).checked
+  ).toBe(false);
 });

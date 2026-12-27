@@ -198,6 +198,12 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
   const [error, setError] = useState<unknown>(null);
   const [readError, setReadError] = useState<unknown>(null);
   const [uploadedBytes, setUploadedBytes] = useState(0);
+  /** The files last sent and the import they went to: the queue is emptied once they are there. */
+  const [sent, setSent] = useState<{
+    jobId: string | null;
+    files: readonly QueuedCatalogImage[];
+  } | null>(null);
+  const [sentBytes, setSentBytes] = useState<ReadonlyMap<string, number>>(new Map());
   const [waitingUploads, setWaitingUploads] = useState(0);
   const [inputDelivery, setInputDelivery] = useState<{
     phase: 'idle' | 'preparing' | 'uploading' | 'delivered' | 'attention';
@@ -211,6 +217,9 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
   const actionKeys = useRef(new Map<string, string>());
   const observedFlows = useRef(new Map<string, string>());
   const inputFailureJob = useRef<string | null>(null);
+  const choiceError = useRef<TeamApiError | null>(null);
+  const libraryNow = useRef(library);
+  libraryNow.current = library;
   const actionKey = (key: string) => {
     const existing = actionKeys.current.get(key);
     if (existing) return existing;
@@ -223,7 +232,12 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       if (next.teamId !== teamId) throw new TeamApiError('INVALID_RESPONSE', false);
       selected.current = next.id;
       setJob(previous =>
-        previous?.id === next.id && previous.revision > next.revision ? previous : next
+        previous?.id === next.id &&
+        (previous.revision > next.revision ||
+          // The same reading, only its first page: the pages already read stay.
+          (previous.revision === next.revision && previous.entries.length > next.entries.length))
+          ? previous
+          : next
       );
       // An authoritative successful terminal supersedes a lost upload reply.
       // Partial progress alone cannot establish delivery of the remaining files.
@@ -281,7 +295,22 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
         setStorageError(null);
       } else setStorageError(usage.reason);
       if (archived.status === 'fulfilled') {
-        setLibrary(archived.value);
+        let page = archived.value;
+        // A library already read past its first page is read again as far: cut back to that
+        // page, it would take a person's selection with it.
+        const had = libraryNow.current;
+        if (page && had && had.items.length > page.items.length) {
+          const items = new Map(page.items.map(item => [item.id, item]));
+          const cursors = new Set<string>();
+          while (page.hasMore && page.nextCursor && !cursors.has(page.nextCursor)) {
+            cursors.add(page.nextCursor);
+            page = await client.readLibrary(teamId, page.nextCursor);
+            if (generation !== active.current) return;
+            for (const item of page.items) items.set(item.id, item);
+          }
+          page = { ...page, items: [...items.values()] };
+        }
+        setLibrary(page);
         setLibraryError(null);
       } else setLibraryError(archived.reason);
       const id =
@@ -342,6 +371,7 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     setJob(null);
     setRevocationRequested(false);
     setFiles([]);
+    setSent(null);
     setFolder(null);
     setBusy(false);
     setWaitingUploads(0);
@@ -407,6 +437,14 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     );
   }, [job]);
 
+  /** A refusal of the choice itself: it is said beside the choice and leaves with its window. */
+  const refuseChoice = (code: ConstructorParameters<typeof TeamApiError>[0]) => {
+    choiceError.current = new TeamApiError(code, false);
+    setError(choiceError.current);
+  };
+  const forgetChoiceError = () =>
+    setError((previous: unknown) => (previous === choiceError.current ? null : previous));
+  /** Files the screen has already sorted: one that does not fit never gets here. */
   const queueFiles = (incoming: readonly File[]) => {
     if (busy || incoming.length === 0) return;
     const all = [...files, ...incoming.map(file => ({ key: crypto.randomUUID(), file }))];
@@ -414,15 +452,7 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       all.length > CATALOG_IMAGE_LIMITS.maxFiles ||
       all.reduce((sum, item) => sum + item.file.size, 0) > CATALOG_IMAGE_LIMITS.maxJobBytes
     ) {
-      setError(new TeamApiError('IMAGE_QUOTA_EXCEEDED', false));
-      return;
-    }
-    if (incoming.some(file => file.size === 0 || file.size > CATALOG_IMAGE_LIMITS.maxBytes)) {
-      setError(new TeamApiError('IMAGE_TOO_LARGE', false));
-      return;
-    }
-    if (incoming.some(file => !/\.(?:png|jpe?g|webp)$/iu.test(file.name))) {
-      setError(new TeamApiError('IMAGE_UNSUPPORTED_FORMAT', false));
+      refuseChoice('IMAGE_QUOTA_EXCEEDED');
       return;
     }
     setFolder(null);
@@ -444,6 +474,12 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     inputFailureJob.current = null;
     setInputDelivery({ phase: 'idle', jobId: null });
     setError(null);
+    intent.current = crypto.randomUUID();
+  };
+
+  const clearFolder = () => {
+    if (busy) return;
+    setFolder(null);
     intent.current = crypto.randomUUID();
   };
 
@@ -489,6 +525,8 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     // 057: a folder of an R2 space is the space's own files, never Drive.
     const sourceKind =
       folder || loadDriveSources ? (isR2Space(teamId) ? 'space' : 'drive') : 'local';
+    setSent(sourceKind === 'local' ? { jobId: null, files } : null);
+    setSentBytes(new Map());
     imageInputSignal('operation_started', flowId, 'requested', sourceKind);
     let current: CatalogImageImportJob | null = null;
     try {
@@ -522,21 +560,28 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
               item => item.file.name === entry.displayName && item.file.size === entry.declaredSize
             )
         );
-      current =
-        resume && resumableJob
-          ? await client.getImport(resumableJob.id)
-          : await client.beginImport({
-              teamId,
-              sourceKind,
-              idempotencyKey: intent.current,
-              ...(sourceKind !== 'local' ? { sourceMaterialIds } : {})
-            });
+      const begin = () =>
+        client.beginImport({
+          teamId,
+          sourceKind,
+          idempotencyKey: intent.current,
+          ...(sourceKind !== 'local' ? { sourceMaterialIds } : {})
+        });
+      current = resume && resumableJob ? await client.getImport(resumableJob.id) : await begin();
+      if (!resume && ['cancelled', 'failed', 'expired'].includes(current.state)) {
+        // The key of an import that is already over answers with that import: it would take no
+        // file, and the choice would be cleared as if it had been sent.
+        if (generation !== active.current || abort.signal.aborted) return;
+        intent.current = crypto.randomUUID();
+        current = await begin();
+      }
       if (generation !== active.current || abort.signal.aborted) return;
       acceptJob(current);
       setInputDelivery({
         phase: sourceKind === 'local' ? 'uploading' : 'delivered',
         jobId: current.id
       });
+      if (sourceKind === 'local') setSent({ jobId: current.id, files });
       observedFlows.current.set(current.id, flowId);
       imageInputSignal(
         'operation_stage_completed',
@@ -577,13 +622,13 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       }
       const entries = await allEntries(current);
       const work = entries.filter(entry => entry.state === 'waiting_source');
-      const fileFor = new Map<string, File>();
+      const fileFor = new Map<string, QueuedCatalogImage>();
       for (const entry of work) {
         const byKey = selectedFiles.find(item => item.key === entry.clientFileKey);
         const candidates = selectedFiles.filter(
           item => item.file.name === entry.displayName && item.file.size === entry.declaredSize
         );
-        const found = byKey?.file ?? (candidates.length === 1 ? candidates[0]?.file : undefined);
+        const found = byKey ?? (candidates.length === 1 ? candidates[0] : undefined);
         if (!found) throw new TeamApiError('IMAGE_LOCAL_SOURCE_REQUIRED', false);
         fileFor.set(entry.id, found);
       }
@@ -596,8 +641,8 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
           const entry = work[next++];
           if (!entry) return;
           try {
-            const file = fileFor.get(entry.id);
-            if (!file) throw new TeamApiError('IMAGE_LOCAL_SOURCE_REQUIRED', false);
+            const item = fileFor.get(entry.id);
+            if (!item) throw new TeamApiError('IMAGE_LOCAL_SOURCE_REQUIRED', false);
             const grantGeneration = entry.grantGeneration ?? 0;
             const grant = await requestCatalogImageGrant(
               client,
@@ -611,12 +656,13 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
               }
             );
             if (generation !== active.current || abort.signal.aborted) return;
-            await uploadCatalogImage(grant, file, {
+            await uploadCatalogImage(grant, item.file, {
               signal: abort.signal,
               onProgress: bytes => {
                 progress.set(entry.id, bytes);
-                if (generation === active.current)
-                  setUploadedBytes([...progress.values()].reduce((a, b) => a + b, 0));
+                if (generation !== active.current) return;
+                setUploadedBytes([...progress.values()].reduce((a, b) => a + b, 0));
+                setSentBytes(current => new Map(current).set(item.key, bytes));
               }
             });
             if (generation !== active.current || abort.signal.aborted) return;
@@ -674,17 +720,34 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     if (!job || (busy && kind !== 'cancel')) return;
     const generation = active.current;
     try {
+      // Every delivered file and every step of the server moves the revision on: a cancel needs
+      // the current one, not the one the screen was drawn from, and may still be overtaken.
+      const cancel = async (attempt = 1): Promise<CatalogImageImportJob> => {
+        const current = await client.getImport(job.id);
+        if (generation !== active.current || terminal(current)) return current;
+        try {
+          return await client.cancel(job.id, {
+            revision: current.revision,
+            idempotencyKey: actionKey(`cancel:${job.id}:${current.revision}`)
+          });
+        } catch (cause) {
+          if (attempt < 4 && cause instanceof TeamApiError && cause.code === 'WRONG_STATE')
+            return cancel(attempt + 1);
+          throw cause;
+        }
+      };
       const snapshot =
         kind === 'cancel'
-          ? await client.cancel(job.id, {
-              revision: job.revision,
-              idempotencyKey: actionKey(`cancel:${job.id}:${job.revision}`)
-            })
+          ? await cancel()
           : await client.retry(job.id, {
               idempotencyKey: actionKey(`retry:${job.id}:${job.revision}`)
             });
       if (generation !== active.current) return;
-      if (kind === 'cancel') transfer.current?.abort();
+      if (kind === 'cancel') {
+        transfer.current?.abort();
+        // The same files sent again are a new import, not the cancelled one.
+        intent.current = crypto.randomUUID();
+      }
       if (kind === 'retry') setInputDelivery({ phase: 'idle', jobId: null });
       acceptJob(snapshot);
       await refresh();
@@ -798,7 +861,11 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       const cursors = new Set<string>();
       for (;;) {
         if (generation !== active.current) return;
-        setLibrary({ ...page, items: [...items.values()] });
+        const read = { ...page, items: [...items.values()] };
+        // Read again, the list does not shrink to its first page on the way.
+        setLibrary(previous =>
+          page.hasMore && previous && previous.items.length > read.items.length ? previous : read
+        );
         if (!page.hasMore) {
           if (items.size !== page.total) throw new TeamApiError('INVALID_RESPONSE', false);
           stamp.succeed();
@@ -981,12 +1048,16 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
     error: error ?? readError,
     readError,
     uploadedBytes,
+    sent,
+    sentBytes,
     waitingUploads,
     inputDelivery,
     totalBytes: files.reduce((sum, item) => sum + item.file.size, 0),
     queueFiles,
     removeFile,
     chooseFolder,
+    clearFolder,
+    forgetChoiceError,
     start,
     refresh,
     selectJob,

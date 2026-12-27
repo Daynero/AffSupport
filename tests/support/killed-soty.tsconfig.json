@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "paths": { "@video-compressor/shared": ["../../packages/shared/src/index.ts"] }
+  }
+}

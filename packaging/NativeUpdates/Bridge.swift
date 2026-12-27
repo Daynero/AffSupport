@@ -30,8 +30,17 @@ final class NativeUpdateSocket {
   private func serve() {
     while fd >= 0 {
       let client = accept(fd, nil, nil)
-      if client < 0 { return }
-      handle(client)
+      if client < 0 {
+        // Only a closed socket ends the bridge. Anything else passes (a signal, a client that
+        // left, no free descriptor), and returning would cut the agent off until Soty restarts.
+        if errno == EBADF || errno == EINVAL { return }
+        usleep(200_000)
+        continue
+      }
+      // This loop holds one dispatch worker for the life of the app, so libdispatch never
+      // drains the pool around it. The agent asks up to twice a second; without a pool per
+      // request, 4.8 KB of each question and answer stayed (2.7 GB in nine days, 2026-12-23).
+      autoreleasepool { handle(client) }
       Darwin.close(client)
     }
   }
@@ -61,8 +70,11 @@ final class NativeUpdateSocket {
     // alert) must not stall the agent's handshake until it times out (1.7.0 qualification).
     let done = DispatchSemaphore(value: 0)
     CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
-      do { response["value"] = try self.handler(request) }
-      catch { response["error"] = (error as? NativeUpdateFailure)?.rawValue ?? NativeUpdateFailure.invalid.rawValue }
+      // A pool of its own: whether the run loop drains one per block is up to the macOS version.
+      autoreleasepool {
+        do { response["value"] = try self.handler(request) }
+        catch { response["error"] = (error as? NativeUpdateFailure)?.rawValue ?? NativeUpdateFailure.invalid.rawValue }
+      }
       done.signal()
     }
     CFRunLoopWakeUp(CFRunLoopGetMain())

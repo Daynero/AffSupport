@@ -84,8 +84,8 @@ describe('release identity', () => {
       available: true
     });
 
-    // The mac fallback stays downloadable; the Windows fallback is only a
-    // predicted URL, so the UI must keep its coming-soon treatment.
+    // Without a channel artifact both release-blocking platforms fall back to the installer
+    // of the release pinned into this build: Windows is a download, never «coming soon».
     expect(downloadUrlForPlatform(null, 'macos-arm64')).toEqual({
       url: RELEASE_DOWNLOAD_URL,
       available: true
@@ -96,11 +96,11 @@ describe('release identity', () => {
     };
     expect(downloadUrlForPlatform(withoutWindows, 'windows-x64')).toEqual({
       url: RELEASE_DOWNLOAD_URL_WINDOWS,
-      available: false
+      available: true
     });
     expect(downloadUrlForPlatform(null, 'windows-x64')).toEqual({
       url: RELEASE_DOWNLOAD_URL_WINDOWS,
-      available: false
+      available: true
     });
   });
 
@@ -315,7 +315,7 @@ describe('release identity', () => {
     expect(launcher).toContain('__AGENT_PORT__');
     expect(launcher).toContain('__SUPPORT_DIRECTORY_NAME__');
     expect(launcher).toContain('installedLocationAllowed()');
-    expect(launcher).toContain('finished.terminationStatus == 75');
+    expect(launcher).toContain('self.recoverAgent(');
     expect(readFileSync('scripts/verify-dmg.sh', 'utf8')).toContain(
       'WISHLY_ALLOW_UNINSTALLED_AGENT=1'
     );

@@ -1,0 +1,174 @@
+/*
+ * The canvas of a news scene and the parts every scene shares. A scene is drawn at one fixed
+ * size and scaled whole, so its sizes are canvas units (--wn-u), not steps of the page's scale.
+ */
+
+@layer soty {
+  .wn-stage {
+    --wn-u: 1px;
+    position: relative;
+    aspect-ratio: 1040 / 585;
+    overflow: hidden;
+    contain: strict;
+    border-radius: var(--radius-xl);
+    background: radial-gradient(
+      90% 90% at 70% 25%,
+      color-mix(in oklab, var(--color-accent) 38%, var(--color-bg)),
+      color-mix(in oklab, var(--color-accent) 14%, var(--color-bg))
+    );
+  }
+  .wn-stage :is(.sc, .sc-pane) {
+    position: absolute;
+    inset: 0;
+    display: block;
+    padding: 0;
+    background: none;
+    overflow: hidden;
+    line-height: 1.4;
+  }
+  .wn-stage .sc-ghosts {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .wn-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
+  .wn-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    color: var(--color-text);
+    font-size: calc(var(--wn-u) * 16);
+    text-align: left;
+    user-select: none;
+    pointer-events: none;
+  }
+  .wn-in {
+    position: relative;
+    width: 1040px;
+    height: 585px;
+    overflow: hidden;
+  }
+  .is-tall > .wn-in {
+    width: 358px;
+    height: 448px;
+  }
+  .wn-canvas :is(i, em) {
+    font-style: normal;
+  }
+  .wn-canvas b {
+    font-weight: var(--weight-emphasis);
+  }
+  .wn-canvas svg:not(.wn-pic, .wn-cur, .wn-raw) {
+    display: block;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.75;
+  }
+  .wn-pic {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .wn-cur {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    width: 34px;
+    height: 34px;
+    opacity: 0;
+    transform-origin: 4px 2px;
+    filter: drop-shadow(0 3px 5px color-mix(in srgb, var(--color-black) 50%, transparent));
+  }
+  .is-tall .wn-cur {
+    width: 27px;
+    height: 27px;
+  }
+  .wn-canvas.is-tall .wn-wide {
+    display: none;
+  }
+  .wn-mut {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text-muted);
+  }
+  .wn-pn {
+    position: absolute;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: calc(var(--wn-u) * 16);
+    background: var(--color-surface);
+  }
+  .wn-yb {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 104px;
+    height: 42px;
+    padding: 0 20px;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    background: var(--color-action);
+    color: var(--color-on-action);
+    font-weight: var(--weight-emphasis);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .wn-yb > i {
+    position: absolute;
+    inset: 0;
+    background: var(--color-white);
+    opacity: 0.4;
+    transform-origin: 0 50%;
+  }
+  .wn-yb > span {
+    position: relative;
+  }
+  .wn-gb {
+    color: var(--color-text-muted);
+    font-weight: var(--weight-label);
+  }
+  .wn-tabs {
+    display: flex;
+    gap: 18px;
+    padding: 14px 14px 4px;
+    color: var(--color-text-muted);
+    font-weight: var(--weight-label);
+  }
+  .wn-tabs b {
+    color: var(--color-accent-text);
+  }
+  .wn-ok {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 13px 19px;
+    border-radius: calc(var(--wn-u) * 12);
+    background: color-mix(in srgb, var(--color-success-text) 24%, var(--color-white));
+    color: var(--color-success-on-solid);
+    font-size: calc(var(--wn-u) * 18);
+    font-weight: var(--weight-heading);
+    white-space: nowrap;
+    opacity: 0;
+    box-shadow: 0 14px 40px color-mix(in srgb, var(--color-black) 60%, transparent);
+  }
+  .wn-ok b {
+    margin-left: 10px;
+    padding-left: 14px;
+    border-left: 1px solid color-mix(in srgb, var(--color-success-on-solid) 25%, transparent);
+  }
+  .is-tall .wn-ok {
+    padding: 10px 14px;
+    font-size: calc(var(--wn-u) * 15);
+  }
+}

@@ -1,8 +1,10 @@
-import type { KeyboardEvent, RefObject } from 'react';
+import type { CSSProperties, KeyboardEvent, RefObject } from 'react';
 import type { CatalogRegistryRow } from '../../api/team';
-import { Button } from '../../components/ui/index';
+import { Button, LoadingState } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { CatalogUpdaterRow, type CatalogRowContext } from './CatalogUpdaterRow';
+import { CatalogSelectAll } from './CatalogUpdaterToolbar';
+import { CatalogGrowSlotContext, useCatalogToggleSlots } from './CatalogIconControls';
 
 /** Alt+↑/↓ on a row's control moves to the same control a row up or down. */
 function moveAlongColumn(event: KeyboardEvent<HTMLTableElement>) {
@@ -44,7 +46,10 @@ export function CatalogUpdaterList({
   onShowMore,
   onReload,
   onBrowseFiles,
-  onClearFilters
+  hasQuery,
+  onClearSearch,
+  onClearFilters,
+  selectAll
 }: {
   rows: readonly CatalogRegistryRow[];
   shown: readonly CatalogRegistryRow[];
@@ -62,11 +67,20 @@ export function CatalogUpdaterList({
   onReload: () => void;
   onBrowseFiles: () => void;
   onClearFilters: () => void;
+  /** The search has words: an empty result then offers to clear them. */
+  hasQuery: boolean;
+  onClearSearch: () => void;
+  /** Absent for a reader who cannot run updates: there is nothing to select for. */
+  selectAll?: Parameters<typeof CatalogSelectAll>[0];
 }) {
   const { t } = useI18n();
+  const growSlot = rows.some(
+    row => row.profile?.growProducts === true && row.profile.growCount !== undefined
+  );
+  const toggleSlots = useCatalogToggleSlots(growSlot);
   return (
     <div className="team-updater-list">
-      {loading && !failed && <p className="team-updater-empty">{t('catalogUpdaterLoading')}</p>}
+      {loading && !failed && <LoadingState count={6} label={t('catalogUpdaterLoading')} />}
       {failed && loading && (
         <div className="team-inline-error" role="alert">
           {t('catalogUpdaterLoadFailed')}{' '}
@@ -86,47 +100,56 @@ export function CatalogUpdaterList({
       {rows.length > 0 && shown.length === 0 && (
         <div className="team-updater-empty">
           <p>{t('catalogUpdaterNoMatches')}</p>
-          <Button type="button" size="sm" variant="ghost" onClick={onClearFilters}>
-            {t('catalogUpdaterClearFilters')}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={hasQuery ? onClearSearch : onClearFilters}
+          >
+            {t(hasQuery ? 'catalogUpdaterClearSearch' : 'catalogUpdaterShowAll')}
           </Button>
         </div>
       )}
       {shown.length > 0 && (
-        <table className="catalog-compact-table" ref={listRef} onKeyDown={moveAlongColumn}>
-          <thead>
-            <tr>
-              <th aria-label={t('catalogUpdaterSelectAll')} />
-              <th>
-                <div className="catalog-name-heading">
-                  <span>{t('catalogIconsCatalog')}</span>
-                  <span>{t('catalogCreatedFilter')}</span>
-                </div>
-              </th>
-              <th>
-                <span className="catalog-video-heading">{t('catalogIconsVideo')}</span>
-                {t('catalogIconsChanges')}
-              </th>
-              <th>{t('catalogIconsSchedule')}</th>
-              <th>{t('catalogIconsLastSuccess')}</th>
-              <th>{t('catalogIconsActions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.slice(0, visibleCount).map(filteredRow => {
-              const row = rowsById.get(filteredRow.catalogId) ?? filteredRow;
-              return (
-                <CatalogUpdaterRow
-                  key={row.catalogId}
-                  row={row}
-                  ctx={ctx}
-                  selected={selected.has(row.catalogId)}
-                  duplicateName={duplicateNames.has(row.name)}
-                  onToggle={() => onToggle(row.catalogId)}
-                />
-              );
-            })}
-          </tbody>
-        </table>
+        <CatalogGrowSlotContext.Provider value={growSlot}>
+          <table
+            className="catalog-compact-table"
+            ref={listRef}
+            onKeyDown={moveAlongColumn}
+            style={{ '--catalog-toggle-slots': toggleSlots.length } as CSSProperties}
+          >
+            <thead>
+              <tr>
+                <th>{selectAll && <CatalogSelectAll {...selectAll} />}</th>
+                <th>
+                  <div className="catalog-name-heading">
+                    <span>{t('catalogIconsCatalog')}</span>
+                    <span>{t('catalogColCreated')}</span>
+                  </div>
+                </th>
+                <th>{t('catalogColState')}</th>
+                <th>{t('catalogColWhat')}</th>
+                <th>{t('catalogIconsSchedule')}</th>
+                <th aria-label={t('catalogIconsActions')} />
+              </tr>
+            </thead>
+            <tbody>
+              {shown.slice(0, visibleCount).map(filteredRow => {
+                const row = rowsById.get(filteredRow.catalogId) ?? filteredRow;
+                return (
+                  <CatalogUpdaterRow
+                    key={row.catalogId}
+                    row={row}
+                    ctx={ctx}
+                    selected={selected.has(row.catalogId)}
+                    duplicateName={duplicateNames.has(row.name)}
+                    onToggle={() => onToggle(row.catalogId)}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </CatalogGrowSlotContext.Provider>
       )}
       {shown.length > visibleCount && (
         <Button type="button" size="sm" variant="ghost" onClick={onShowMore}>

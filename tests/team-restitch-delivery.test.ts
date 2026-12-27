@@ -210,6 +210,8 @@ describe('a re-stitched delivery', () => {
   });
   it.each([
     ['BODY_HEAD_FAILED', 'BODY_HEAD_FAILED'],
+    // The computer's disk filled: the person is told to free space, not that the file is bad.
+    ['DISK_FULL', 'DISK_FULL'],
     ['/private/media/source.mp4 provider detail', 'PROCESS_FAILED']
   ])('reports a bounded media failure from %s as %s', async (failure, code) => {
     const record = vi.spyOn(diagnostics, 'record');

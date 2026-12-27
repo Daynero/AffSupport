@@ -10,7 +10,8 @@ import {
   WIDGET_DONE,
   WIDGET_FINISHING,
   WIDGET_IDLE,
-  WIDGET_LIST
+  WIDGET_LIST,
+  WIDGET_PREVIEWS
 } from '../apps/web/src/widget/fixtures';
 import {
   cutHead,
@@ -321,10 +322,16 @@ describe('the bridge to the native window', () => {
     expect(windows).toHaveBeenCalledWith({ type: 'expand' });
   });
 
-  it('gives the shell setMode, and ignores a mode it does not know', () => {
-    const host: { sotyWidget?: { setMode(mode: string): void } } = {};
+  it('gives the shell setMode and setLanguage, and ignores a value it does not know', () => {
+    const host: {
+      sotyWidget?: { setMode(mode: string): void; setLanguage(language: string): void };
+    } = {};
     const setMode = vi.fn();
-    const dispose = exposeWidgetApi(setMode, host);
+    const setLanguage = vi.fn();
+    const dispose = exposeWidgetApi(setMode, setLanguage, host);
+    host.sotyWidget!.setLanguage('uk');
+    host.sotyWidget!.setLanguage('de');
+    expect(setLanguage.mock.calls).toEqual([['uk']]);
     host.sotyWidget!.setMode('pill');
     host.sotyWidget!.setMode('banner');
     expect(setMode.mock.calls).toEqual([['pill']]);
@@ -379,7 +386,7 @@ describe('the widget page', () => {
   it('turns each press into its call, and shows the answer at once', async () => {
     const client = fakeClient();
     const user = userEvent.setup();
-    render(<WidgetApp client={client} t={t} />);
+    render(<WidgetApp client={client} language="uk" />);
     await user.click(await screen.findByRole('button', { name: 'Завершити після цього' }));
     expect(client.finishAfterCurrent).toHaveBeenCalledOnce();
     expect(await screen.findByText('3 з 5')).toBeTruthy();
@@ -394,7 +401,7 @@ describe('the widget page', () => {
     (window as { webkit?: unknown }).webkit = { messageHandlers: { soty: { postMessage } } };
     const client = fakeClient();
     const user = userEvent.setup();
-    render(<WidgetApp client={client} t={t} />);
+    render(<WidgetApp client={client} language="uk" />);
 
     await user.click(await screen.findByRole('button', { name: 'Згорнути' }));
     expect(document.querySelector('.widget-pill')).toBeTruthy();
@@ -412,18 +419,30 @@ describe('the widget page', () => {
   it('stays up when the feed is empty: opened from the icon, it shows its empty card', async () => {
     const postMessage = vi.fn();
     (window as { webkit?: unknown }).webkit = { messageHandlers: { soty: { postMessage } } };
-    render(<WidgetApp client={fakeClient(WIDGET_IDLE)} t={t} />);
+    render(<WidgetApp client={fakeClient(WIDGET_IDLE)} language="uk" />);
     expect(await screen.findByText('Немає задач')).toBeTruthy();
     expect(postMessage).not.toHaveBeenCalledWith({ type: 'close' });
   });
 
   it('obeys the window when it asks for the pill', async () => {
-    render(<WidgetApp client={fakeClient()} t={t} />);
+    render(<WidgetApp client={fakeClient()} language="uk" />);
     await screen.findByText('3 з 7');
     act(() =>
       (window as { sotyWidget?: { setMode(mode: string): void } }).sotyWidget!.setMode('pill')
     );
     expect(document.querySelector('.widget-pill')).toBeTruthy();
+  });
+
+  it('changes its words while open when the window names another language', async () => {
+    render(<WidgetApp client={fakeClient(WIDGET_IDLE)} language="uk" />);
+    await screen.findByText('Немає задач');
+    act(() =>
+      (window as { sotyWidget?: { setLanguage(language: string): void } }).sotyWidget!.setLanguage(
+        'en'
+      )
+    );
+    expect(screen.queryByText('Немає задач')).toBeNull();
+    expect(document.documentElement.lang).toBe('en');
   });
 });
 
@@ -476,5 +495,30 @@ describe('polling', () => {
     await act(() => vi.advanceTimersByTimeAsync(WIDGET_POLL_MS * 3));
     expect(read.mock.calls.length).toBeGreaterThan(2);
     expect(result.current.snapshot).toBe(WIDGET_LIST);
+  });
+});
+
+describe('the background previews in the widget', () => {
+  it('are one line with a count and a bar when nothing else runs', () => {
+    draw(WIDGET_PREVIEWS);
+    expect(screen.getByText('Прев’ю · 12 з 290')).toBeTruthy();
+    expect(screen.getByText('4 %')).toBeTruthy();
+    expect(screen.queryByText('Немає задач')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Скасувати' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Закрити' })).toBeTruthy();
+  });
+
+  it('are a last row under the files, which keep their own count', () => {
+    draw({ ...WIDGET_LIST, previews: { done: 1, total: 3 } });
+    expect(screen.getByText('3 з 7')).toBeTruthy();
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(8);
+    expect(rows.at(-1)!.textContent).toBe('Прев’ю · 1 з 3');
+  });
+
+  it('name no numbers while the size of the work is unknown', () => {
+    draw({ ...WIDGET_PREVIEWS, previews: { done: 2, total: null } });
+    expect(screen.getByText('Прев’ю')).toBeTruthy();
+    expect(document.querySelector('.widget-bar')).toBeNull();
   });
 });

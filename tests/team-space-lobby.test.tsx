@@ -28,6 +28,33 @@ function renderSpace(client: ReturnType<typeof makeClient>) {
 }
 
 describe('team space lobby', () => {
+  it('opens the editor’s old address in the Studio of the space the entry picks (097)', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    history.replaceState(null, '', '/team?to=landing-editor');
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([makeTeam()]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    renderSpace(client);
+    await waitFor(() => expect(location.pathname).toBe(`/team/${makeTeam().id}/studio/landing`));
+    vi.unstubAllEnvs();
+  });
+
+  it('asks which space first where nothing answers it, and then opens the editor (097)', async () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    history.replaceState(null, '', '/team?to=landing-editor');
+    const other = makeTeam({ id: '20000000-0000-4000-8000-000000000002', name: 'DreamTeam' });
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([makeTeam(), other]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    const user = userEvent.setup();
+    renderSpace(client);
+    await user.click(await screen.findByRole('button', { name: /DreamTeam/ }));
+    await waitFor(() => expect(location.pathname).toBe(`/team/${other.id}/studio/landing`));
+    vi.unstubAllEnvs();
+  });
+
   it('keeps missing-root recovery limited to the owner', () => {
     for (const role of ['admin', 'editor', 'viewer'] as const) {
       expect(spaceReadiness(makeTeam({ role, connectionState: 'root_missing' }))).toBe('preparing');
@@ -89,8 +116,11 @@ describe('team space lobby', () => {
         launches: 0,
         accounts: 0,
         storedVideos: 0,
+        storedPictures: 0,
+        sharedLinks: 0,
         tariff: false,
-        driveFolder: 'Media'
+        driveFolder: 'Media',
+        purgeAfter: '2026-12-31T12:00:00Z'
       })
     });
     const user = userEvent.setup();
@@ -116,8 +146,11 @@ describe('team space lobby', () => {
         launches: 0,
         accounts: 0,
         storedVideos: 0,
+        storedPictures: 0,
+        sharedLinks: 0,
         tariff: true,
-        driveFolder: 'Media'
+        driveFolder: 'Media',
+        purgeAfter: '2026-12-31T12:00:00Z'
       })
     });
     const user = userEvent.setup();
@@ -131,10 +164,52 @@ describe('team space lobby', () => {
     expect(dialog.textContent).toContain(
       'The “Media” folder and every file in your Google Drive stay'
     );
-    expect(dialog.textContent).toContain('moves to the next space you create');
+    expect(dialog.textContent).toContain('You can bring the space back until December 31.');
+    expect(dialog.textContent).toContain('it waits for this space or a new one');
+    // Its catalogs read a sheet and videos in the person's own Drive: nothing ends there.
+    expect(dialog.textContent).not.toContain('Facebook');
     // A click is not a decision.
     await user.click(screen.getByRole('button', { name: 'Delete space' }));
     expect(client.deleteSpace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['on Soty storage', 'r2', 2, 0],
+    ['on Drive whose catalogs show pictures from Soty', 'drive', 0, 3]
+  ] as const)('says until when Facebook reads the catalogs of a space %s', async (...at) => {
+    const [, storageBackend, storedVideos, storedPictures] = at;
+    history.replaceState(null, '', '/team?all=1');
+    const client = makeClient({
+      listTeams: vi
+        .fn()
+        .mockResolvedValue([makeTeam({ connectionState: 'needs_reauth', storageBackend })]),
+      getSpaceRemovalPreview: vi.fn().mockResolvedValue({
+        role: 'owner',
+        otherMembers: 0,
+        pendingInvitations: 0,
+        files: 11,
+        catalogs: 2,
+        tasks: 0,
+        launches: 0,
+        accounts: 0,
+        storedVideos,
+        storedPictures,
+        sharedLinks: storageBackend === 'r2' ? 1 : 0,
+        tariff: false,
+        driveFolder: null,
+        purgeAfter: '2026-12-31T12:00:00Z'
+      })
+    });
+    const user = userEvent.setup();
+    renderSpace(client);
+    await user.click(await screen.findByRole('button', { name: 'Space actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete space…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete “Media buyers”?' });
+    expect(dialog.textContent).toContain('keep working in Facebook until December 31.');
+    expect(dialog.textContent?.includes('Google Drive')).toBe(storageBackend !== 'r2');
+    expect(dialog.textContent?.includes('Links to files close at once.')).toBe(
+      storageBackend === 'r2'
+    );
   });
 
   it('lets the owner enter an existing space with a missing Drive root for recovery', async () => {
@@ -179,7 +254,7 @@ describe('team space lobby', () => {
 
     expect(await screen.findByRole('heading', { name: 'Your workspace' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Write to the administrator' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Get a plan' })).toBeTruthy();
     expect(screen.getAllByRole('radio')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Speed up development' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create your first space' })).toBeNull();

@@ -1,11 +1,13 @@
 import {
   launchCardState,
   launchCardLabels,
+  launchCardStageLabel,
   launchCardProgress,
+  campaignCountLabel,
   type LaunchCardState
 } from './launchPresentation.js';
 import { formatTaskDate } from '../tasks/TaskDateField';
-import { useRef, useState } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import {
   Check,
   CircleDashed,
@@ -13,6 +15,8 @@ import {
   AlertCircle,
   Square,
   Link2,
+  FolderOpen,
+  ListTodo,
   MoreHorizontal,
   Trash2
 } from 'lucide-react';
@@ -26,9 +30,8 @@ import {
   IconButton,
   Progress
 } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON, ICON_SIZE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { campaignCountLabel } from './campaignCountLabel';
 import { CreativePicture, useCreativePictures } from './creativePictures';
 import type { LaunchCardSummary } from '../../api/launch-card-creatives';
 
@@ -68,13 +71,40 @@ function LaunchCardCreatives({
   );
 }
 
+const GENDER_LABELS = {
+  M: 'launchesGenderMale',
+  W: 'launchesGenderFemale',
+  ALL: 'launchesGenderAll'
+} as const;
+
+/** One formatter a language for every card: building it was the costliest line of a card. */
+const stamps = new Map<string, Intl.DateTimeFormat>();
+function createdStamp(language: string): Intl.DateTimeFormat {
+  let stamp = stamps.get(language);
+  if (!stamp) {
+    stamp = new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-US', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    stamps.set(language, stamp);
+  }
+  return stamp;
+}
+
 export function LaunchCard({
   teamId,
   value,
   onOpen,
   onCopyLink,
+  onCreateTask,
+  onOpenTask,
+  onShowInFolder,
+  taskTitle,
   onDelete,
   selected = false,
+  recent = false,
   onSelectedChange,
   queueState,
   actionsDisabled = false,
@@ -85,8 +115,20 @@ export function LaunchCard({
   value: LaunchCardSummary;
   onOpen: () => void;
   onCopyLink?: () => void;
+  /** «Створити завдання» on this launch; absent for someone who may not edit. */
+  onCreateTask?: () => void;
+  /** The task this launch was made from (096): named on the card, and a way back to it. */
+  taskTitle?: string;
+  onOpenTask?: () => void;
+  /** Only for a launch of exactly one creative file. */
+  onShowInFolder?: () => void;
   onDelete?: () => void;
   selected?: boolean;
+  /**
+   * Its window was the last one closed (096): marked, so the eye finds where it came back to —
+   * with motion or without.
+   */
+  recent?: boolean;
   onSelectedChange?: (selected: boolean, modifiers?: { shiftKey: boolean }) => void;
   actionsDisabled?: boolean;
   /** Why "Delete" cannot run now, shown under it while it is dimmed. */
@@ -97,6 +139,20 @@ export function LaunchCard({
   const menuAnchor = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const state = queueState ?? launchCardState(value);
+  // Forward only (096): the videos' count filled the bar, then the catalog's own count started
+  // it again from nothing. What a generation has reached on this card it keeps.
+  const reached = useRef<{ generation: string | null; value: number }>({
+    generation: null,
+    value: 0
+  });
+  const generationId = value.generation?.id ?? null;
+  if (reached.current.generation !== generationId)
+    reached.current = { generation: generationId, value: 0 };
+  const rawProgress = queueState ? undefined : launchCardProgress(value);
+  if (rawProgress !== undefined)
+    reached.current.value = Math.max(reached.current.value, rawProgress);
+  const progress = rawProgress === undefined ? undefined : reached.current.value;
+  const stateLabel = (!queueState && launchCardStageLabel(value)) || launchCardLabels[state];
   const color =
     state === 'ready'
       ? 'success'
@@ -123,24 +179,14 @@ export function LaunchCard({
     ? teamTaskDate({ dateOn: null, createdAt: value.createdAt })
     : null;
   const shownOn = value.launchDate ?? createdOn;
-  const ageLabel =
-    value.gender === 'M'
-      ? language === 'uk'
-        ? 'Чоловіки'
-        : 'Men'
-      : value.gender === 'W'
-        ? language === 'uk'
-          ? 'Жінки'
-          : 'Women'
-        : value.gender === 'ALL'
-          ? language === 'uk'
-            ? 'Усі'
-            : 'All'
-          : null;
+  const genderLabel = value.gender && GENDER_LABELS[value.gender];
   const accountLabel = value.accountName?.trim() || value.social.trim();
   const agentSuffix = value.agentSuffix?.trim() || value.agentId?.trim().slice(-3);
+  // A very long social name is shortened here, so the ad account's digits are never the cut part.
+  const social = value.social.trim() || accountLabel;
+  const shortSocial = social.length > 12 ? `${social.slice(0, 9)}…` : social;
   const accountChipLabel = agentSuffix
-    ? [value.social.trim() || accountLabel, agentSuffix].filter(Boolean).join('-')
+    ? [shortSocial, agentSuffix].filter(Boolean).join('-')
     : accountLabel;
   const assignment = value.assignment;
   const matchingCurrentAssignment =
@@ -189,25 +235,27 @@ export function LaunchCard({
     .join(' · ');
   const heading =
     value.offer.trim() || creativeLabel || [accountLabel, methodLabel].filter(Boolean).join(' · ');
+  /** A press opens the launch, with a modifier key it selects; selecting text is neither. */
+  const press = (event: MouseEvent) => {
+    if (window.getSelection()?.toString()) return;
+    if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange)
+      onSelectedChange(!selected, { shiftKey: event.shiftKey });
+    else onOpen();
+  };
   return (
     <Card
-      role="surface"
       interactive
       selected={selected}
       className="launch-card team-task-card"
       data-state={state}
       data-launch-id={value.id}
+      data-recent={recent || undefined}
       onClick={event => {
         const target = event.target;
         // Keep selection and the menu independent, including portal menu events.
         if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
         if (target.closest('button, a, input, label, [role="checkbox"], [role="menuitem"]')) return;
-        if (window.getSelection()?.toString()) return;
-        if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange) {
-          onSelectedChange(!selected, { shiftKey: event.shiftKey });
-          return;
-        }
-        onOpen();
+        press(event);
       }}
     >
       <div className="team-task-card-strip">
@@ -219,17 +267,7 @@ export function LaunchCard({
             onChange={onSelectedChange}
           />
         )}
-        <Button
-          variant="ghost"
-          className="launch-card-heading"
-          title={heading}
-          onClick={event => {
-            if (window.getSelection()?.toString()) return;
-            if ((event.metaKey || event.ctrlKey || event.shiftKey) && onSelectedChange)
-              onSelectedChange(!selected, { shiftKey: event.shiftKey });
-            else onOpen();
-          }}
-        >
+        <Button variant="ghost" className="launch-card-heading" title={heading} onClick={press}>
           {heading}
         </Button>
         {accountChipLabel && (
@@ -242,19 +280,17 @@ export function LaunchCard({
             <span className="launch-card-account-label">{accountChipLabel}</span>
           </span>
         )}
-        {(onCopyLink || onDelete) && (
+        {(onCopyLink || onCreateTask || onDelete) && (
           <>
             <IconButton
               ref={menuAnchor}
               title=""
               size="xs"
-              variant="ghost"
-              color="neutral"
               className="team-task-card-menu"
               label={t('launchesCardActions')}
               onClick={() => setMenuOpen(current => !current)}
             >
-              <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <MoreHorizontal {...ICON} />
             </IconButton>
             <DropdownMenu
               open={menuOpen}
@@ -270,6 +306,36 @@ export function LaunchCard({
                         label: t('launchesCopyLink'),
                         icon: <Link2 size={ICON_SIZE} />,
                         onSelect: onCopyLink
+                      }
+                    ]
+                  : []),
+                ...(onOpenTask
+                  ? [
+                      {
+                        id: 'task',
+                        label: t('quickCatalogBatchOpenTask'),
+                        icon: <ListTodo size={ICON_SIZE} />,
+                        onSelect: onOpenTask
+                      }
+                    ]
+                  : []),
+                ...(onShowInFolder
+                  ? [
+                      {
+                        id: 'folder',
+                        label: t('studioFolder'),
+                        icon: <FolderOpen size={ICON_SIZE} />,
+                        onSelect: onShowInFolder
+                      }
+                    ]
+                  : []),
+                ...(onCreateTask
+                  ? [
+                      {
+                        id: 'create-task',
+                        label: t('launchesCreateTask'),
+                        icon: <ListTodo {...ICON} />,
+                        onSelect: onCreateTask
                       }
                     ]
                   : []),
@@ -294,8 +360,8 @@ export function LaunchCard({
       <div className="launch-card-body">
         <span className="launch-card-content">
           <Badge color={color} className="launch-card-state">
-            <StateIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            {t(launchCardLabels[state])}
+            <StateIcon {...ICON} />
+            {t(stateLabel)}
           </Badge>
           <span
             className="launch-card-context"
@@ -310,13 +376,17 @@ export function LaunchCard({
                 {value.campaignCount} {campaignCountLabel(language, value.campaignCount)}
               </span>
             ) : null}
-            {ageLabel && value.age ? (
+            {genderLabel && value.age ? (
               <span>
-                {ageLabel} {value.age}+
+                {t(genderLabel)} {value.age}+
               </span>
             ) : null}
-            {value.advantagePlus ? (
-              <span>{language === 'uk' ? 'Advantage+' : 'Advantage+'}</span>
+            {value.advantagePlus ? <span>Advantage+</span> : null}
+            {taskTitle ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <ListTodo className="shrink-0" size={ICON_SIZE} />
+                <span className="truncate">{taskTitle}</span>
+              </span>
             ) : null}
           </span>
         </span>
@@ -333,12 +403,7 @@ export function LaunchCard({
       </div>
       <div className="launch-card-progress">
         {(state === 'running' || state === 'queued' || state === 'partial') && (
-          <Progress
-            size="xs"
-            color={color}
-            label={t(launchCardLabels[state])}
-            value={queueState ? undefined : launchCardProgress(value)}
-          />
+          <Progress size="xs" color={color} label={t(stateLabel)} value={progress} />
         )}
       </div>
       <div className="team-task-card-footer">
@@ -361,12 +426,7 @@ export function LaunchCard({
             {value.createdAt && Number.isFinite(Date.parse(value.createdAt)) && (
               <span className="text-micro text-ink-muted">
                 {t('launchesBulkCreated', {
-                  date: new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-US', {
-                    day: '2-digit',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  }).format(new Date(value.createdAt))
+                  date: createdStamp(language).format(new Date(value.createdAt))
                 })}
               </span>
             )}

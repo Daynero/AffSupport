@@ -115,6 +115,43 @@ describe('workspace upload coordinator', () => {
     });
   });
 
+  it('ends the upload toast at once when the only file was passed over (090)', async () => {
+    const uploadFile = vi.fn();
+    // A catalog read that would take its time: nothing landed, so nothing should wait for it.
+    const confirmCatalog = vi.fn(() => new Promise<void>(() => undefined));
+    const view = renderHook(() => useWorkspaceOperations(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <ToastProvider>
+          <WorkspaceOperationsProvider
+            teamId={teamId}
+            client={{ ensureFolder: vi.fn(), uploadFile }}
+          >
+            {children}
+          </WorkspaceOperationsProvider>
+        </ToastProvider>
+      )
+    });
+    let group!: WorkspaceOperationGroup;
+    await act(async () => {
+      group = await view.result.current.startUploadGroup({
+        teamId,
+        destination,
+        manifest: await buildLocalManifest([{ kind: 'file', file: localFile('same.txt') }]),
+        findConflicts: async () => new Map([['same.txt', 'existing']]),
+        onConflict: async () => 'skip' as const,
+        confirmCatalog
+      });
+    });
+    expect(group.stage).toBe('done');
+    // The person's own answer is no failure: the panel does not call it one.
+    expect(group.state).toBe('succeeded');
+    expect(group.items[0]?.state).toBe('skipped');
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(confirmCatalog).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Підтверджено|Confirmed|Uploading/)).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
   it('retries only catalog confirmation when all mutations already succeeded', async () => {
     const journal = new WorkspaceOperationJournal({
       actorId: 'actor',

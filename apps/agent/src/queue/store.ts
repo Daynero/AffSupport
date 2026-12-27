@@ -16,8 +16,10 @@ import {
   encodingFromSettings,
   defaultImageEmbeddingSettings,
   draftImageEmbedding,
+  parseFinalDurationRange,
   COMPRESSION_ERROR_CODES,
   ESTIMATE_ERROR_CODES,
+  RESTITCH_TAIL_VIDEO_EXTENSIONS,
   type AgentSettings,
   type CompressionErrorCode,
   type EstimateErrorCode,
@@ -27,7 +29,8 @@ import {
   type ImageAsset,
   type ImageEmbeddingSettings,
   type JobImageEmbedding,
-  type QueueBatch
+  type QueueBatch,
+  type VideoAsset
 } from '@video-compressor/shared';
 import { currentPlatform } from '../platform/platform.js';
 
@@ -58,7 +61,14 @@ export function defaultStatePath() {
   return process.env.AGENT_STATE_PATH ?? path.join(applicationSupportRoot(), 'state.json');
 }
 
-export async function loadState(file = defaultStatePath()): Promise<PersistedState> {
+/**
+ * `awaited` are the jobs that go on after a crash: they stay in the list even when their source
+ * cannot be reached, because the drive it is on may only be late (crash-resume.ts).
+ */
+export async function loadState(
+  file = defaultStatePath(),
+  awaited: readonly string[] = []
+): Promise<PersistedState> {
   try {
     const data = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
     const settings = migrateSettings(data.settings);
@@ -72,7 +82,7 @@ export async function loadState(file = defaultStatePath()): Promise<PersistedSta
           try {
             await access(pathToCheck);
           } catch {
-            return null;
+            return job.status !== 'completed' && awaited.includes(job.id) ? job : null;
           }
           // A2(ii). A record still saying `processing` is one whose agent died mid-encode:
           // nothing got the chance to clean up, so a truncated file is sitting next to the
@@ -303,6 +313,9 @@ function migrateJob(value: unknown, settings: AgentSettings): CompressionJob | n
       ? { errorCode: raw.errorCode as CompressionErrorCode }
       : {}),
     errorDetails: typeof raw.errorDetails === 'string' ? raw.errorDetails : null,
+    ...(raw.warningCode === 'TAIL_VIDEO_UNAVAILABLE'
+      ? { warningCode: 'TAIL_VIDEO_UNAVAILABLE' as const }
+      : {}),
     encoding,
     imageEmbedding:
       migrateJobImageEmbedding(raw.imageEmbedding) ??
@@ -364,6 +377,10 @@ function migrateImageEmbeddingSettings(value: unknown): ImageEmbeddingSettings {
   if (!value || typeof value !== 'object') return defaults;
   const raw = value as Record<string, unknown>;
   const duration = Number(raw.customFinalDurationSeconds);
+  const range =
+    raw.finalDurationMode === 'random-centered'
+      ? parseFinalDurationRange(raw.finalDurationRangeSeconds)
+      : null;
   return {
     enabled: raw.enabled === true,
     selectedStartImageId:
@@ -394,6 +411,7 @@ function migrateImageEmbeddingSettings(value: unknown): ImageEmbeddingSettings {
       duration <= MAX_CUSTOM_FINAL_IMAGE_DURATION_SECONDS
         ? duration
         : DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
+    ...(range ? { finalDurationRangeSeconds: range } : {}),
     startDurationMode:
       raw.startDurationMode === 'ms-2' ||
       raw.startDurationMode === 'ms-5' ||
@@ -406,7 +424,13 @@ function migrateImageEmbeddingSettings(value: unknown): ImageEmbeddingSettings {
     fitMode:
       raw.fitMode === 'contain' || raw.fitMode === 'stretch' || raw.fitMode === 'cover'
         ? raw.fitMode
-        : defaults.fitMode
+        : defaults.fitMode,
+    // 086: both keys exist only when the person chose a video, so settings that never did are
+    // exactly what they were.
+    ...(raw.endKind === 'video' ? { endKind: 'video' as const } : {}),
+    ...(migrateVideoAssets(raw.endVideos).length
+      ? { endVideos: migrateVideoAssets(raw.endVideos) }
+      : {})
   };
 }
 
@@ -415,7 +439,8 @@ function migrateJobImageEmbedding(value: unknown): JobImageEmbedding | null {
   const raw = value as Record<string, unknown>;
   const startImage = migrateImageAsset(raw.startImage);
   const endImage = migrateImageAsset(raw.endImage);
-  if (!startImage && !endImage) return null;
+  const videoTail = raw.endKind === 'video';
+  if (!startImage && !endImage && !videoTail) return null;
   const settings = migrateImageEmbeddingSettings({ ...raw, enabled: true });
   const rawDuration = Number(raw.finalDurationSeconds);
   return {
@@ -431,19 +456,66 @@ function migrateJobImageEmbedding(value: unknown): JobImageEmbedding | null {
     customStartDurationMs: settings.customStartDurationMs,
     finalDurationMode: settings.finalDurationMode,
     finalDurationSeconds:
-      endImage && Number.isInteger(rawDuration) && rawDuration > 0
+      (endImage || videoTail) && Number.isInteger(rawDuration) && rawDuration > 0
         ? Math.min(MAX_CUSTOM_FINAL_IMAGE_DURATION_SECONDS, rawDuration)
-        : endImage && settings.finalDurationMode === 'custom'
-          ? settings.customFinalDurationSeconds
-          : null,
+        : // The zero a finished job writes when its video tail could not be made.
+          videoTail && raw.finalDurationSeconds === 0
+          ? 0
+          : (endImage || videoTail) && settings.finalDurationMode === 'custom'
+            ? settings.customFinalDurationSeconds
+            : null,
     finalDurationCenterSeconds:
-      endImage && settings.finalDurationMode === 'random-centered'
+      (endImage || videoTail) && settings.finalDurationMode === 'random-centered'
         ? settings.customFinalDurationSeconds
         : null,
+    ...((endImage || videoTail) && settings.finalDurationRangeSeconds
+      ? { finalDurationRangeSeconds: settings.finalDurationRangeSeconds }
+      : {}),
     fitMode: settings.fitMode,
     replaceExisting: raw.replaceExisting === true,
     sourceTrimStartSeconds: nonNegativeNumber(raw.sourceTrimStartSeconds),
-    sourceTrimEndSeconds: nonNegativeNumber(raw.sourceTrimEndSeconds)
+    sourceTrimEndSeconds: nonNegativeNumber(raw.sourceTrimEndSeconds),
+    ...(videoTail ? { endKind: 'video' as const, endVideo: migrateVideoAsset(raw.endVideo) } : {})
+  };
+}
+
+function migrateVideoAssets(value: unknown): VideoAsset[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.map(migrateVideoAsset).filter((asset): asset is VideoAsset => {
+    if (!asset || seen.has(asset.id)) return false;
+    seen.add(asset.id);
+    return true;
+  });
+}
+
+function migrateVideoAsset(value: unknown): VideoAsset | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const width = Number(raw.width);
+  const height = Number(raw.height);
+  const size = Number(raw.size);
+  const duration = Number(raw.durationSeconds);
+  if (
+    typeof raw.id !== 'string' ||
+    typeof raw.fileName !== 'string' ||
+    !Number.isFinite(width) ||
+    width <= 0 ||
+    !Number.isFinite(height) ||
+    height <= 0 ||
+    !Number.isFinite(size) ||
+    size <= 0 ||
+    !(RESTITCH_TAIL_VIDEO_EXTENSIONS as readonly unknown[]).includes(raw.extension)
+  )
+    return null;
+  return {
+    id: raw.id,
+    fileName: raw.fileName,
+    size,
+    durationSeconds: Number.isFinite(duration) && duration > 0 ? duration : null,
+    width,
+    height,
+    extension: raw.extension as VideoAsset['extension']
   };
 }
 

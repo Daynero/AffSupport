@@ -1,6 +1,7 @@
 import {
   importGlobalAliasKey,
   signGlobalImageAlias,
+  verifyGlobalImageAlias,
   type GlobalAliasEnvironment
 } from '../../../packages/shared/dist/team/catalog-global-alias.js';
 import {
@@ -20,6 +21,19 @@ import { keepLease } from '../_shared/lease-keeper.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 
 const permit = createCatalogImagePermit();
+/**
+ * Cloudflare refused to run the delivery Worker at all (Workers Free daily limit: error 1027 on a
+ * fail-closed route, or a 429). That says nothing about the picture, so a health probe stops
+ * without recording a failure: the pictures keep their current state and content proof and are
+ * probed again on the next run.
+ */
+class DeliveryRefused extends Error {}
+async function refusedByPlatform(response: Response): Promise<boolean> {
+  if (response.status === 429) return true;
+  if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/html')) return false;
+  const text = (await response.text()).slice(0, 65_536);
+  return /\b1027\b/u.test(text);
+}
 export interface GlobalWorkerDeps {
   service: CatalogImageRpc;
   r2: CatalogImageR2;
@@ -61,7 +75,16 @@ export async function runGlobalImageWorker(deps: GlobalWorkerDeps): Promise<unkn
   const fetcher = deps.fetcher ?? fetch;
   let claim: Record<string, unknown> | null = null;
   let stop: ReturnType<typeof keepLease> | undefined;
-  const probe = async (item: Record<string, unknown>) => {
+  // Whether the delivery Worker serves a key version is a property of the Worker and the key, not
+  // of a picture: an import reads every new alias back through the Worker (`readEvery`), while a
+  // health probe reads one alias per environment and key version per run back through it and
+  // checks every other alias by its signature against the canonical bytes it has just read from
+  // R2. A key is counted as served only after a successful read, so a Worker that dropped a key
+  // (or stopped serving) still fails every picture that holds it. Each read through the Worker is
+  // a billed Workers request; per-picture reads were half of the account's daily Workers Free
+  // budget (100 000) on 14.12.
+  const servedKeys = new Set<string>();
+  const probe = async (item: Record<string, unknown>, readEvery = false) => {
     const id = catalogImageString(item.id),
       mime = catalogImageString(item.mime),
       sha = catalogImageString(item.sha256),
@@ -106,18 +129,39 @@ export async function runGlobalImageWorker(deps: GlobalWorkerDeps): Promise<unkn
           : `${origin}/g/${token}.${mime === 'image/jpeg' ? 'jpg' : 'png'}`;
       if (!url.startsWith(`${origin}/g/`))
         throw new TeamFunctionError('GLOBAL_IMAGE_POLICY_CONFLICT');
-      const served = await fetcher(url, { signal: abort.signal, redirect: 'error' });
+      // Locally, only what the Worker itself checks: a valid signature for this picture and type.
+      // A URL that does not pass is still read through the Worker, exactly as before.
+      const route = /^\/g\/([A-Za-z0-9_-]{82})\.(jpg|png)$/u.exec(url.slice(origin.length));
+      const claims =
+        route && !readEvery
+          ? await verifyGlobalImageAlias(route[1]!, environment, deps.keys)
+          : null;
+      const signed =
+        claims !== null &&
+        claims.imageId === id &&
+        claims.mime === mime &&
+        (route![2] === 'jpg' ? 'image/jpeg' : 'image/png') === mime;
+      const served = signed ? `${environment}:${claims.keyVersion}` : null;
+      if (served !== null && servedKeys.has(served)) {
+        if (a.historical !== true)
+          await rpc('alias', { imageId: id, generation, keyVersion, url, revision });
+        continue;
+      }
+      const response = await fetcher(url, { signal: abort.signal, redirect: 'error' });
       if (
-        served.status !== 200 ||
-        served.headers.get('content-type')?.split(';')[0] !== mime ||
-        served.headers.get('x-content-type-options') !== 'nosniff'
+        response.status !== 200 ||
+        response.headers.get('content-type')?.split(';')[0] !== mime ||
+        response.headers.get('x-content-type-options') !== 'nosniff'
       ) {
-        await served.body?.cancel();
+        if (!readEvery && response.status !== 200 && (await refusedByPlatform(response)))
+          throw new DeliveryRefused();
+        await response.body?.cancel().catch(() => undefined);
         throw new TeamFunctionError('GLOBAL_IMAGE_READINESS_UNKNOWN');
       }
-      const publicBytes = await readCatalogImageBytes(served, Number(item.size));
+      const publicBytes = await readCatalogImageBytes(response, Number(item.size));
       if ((await validateCatalogImage(publicBytes, mime)).sha256 !== sha)
         throw new TeamFunctionError('IMAGE_CONTENT_INVALID');
+      if (served !== null) servedKeys.add(served);
       if (a.historical !== true)
         await rpc('alias', { imageId: id, generation, keyVersion, url, revision });
     }
@@ -127,6 +171,7 @@ export async function runGlobalImageWorker(deps: GlobalWorkerDeps): Promise<unkn
     // Health and ahead-alias maintenance must run even while a large/failed import queue exists.
     const candidates = await rpc('probe_candidates', { dueOnly: true });
     if (!Array.isArray(candidates)) throw new TeamFunctionError('INVALID_RESPONSE');
+    let refused = false;
     for (const rawItem of candidates) {
       const item = catalogImageObject(rawItem);
       // A picture is marked unknown only by a probe that failed twice, and never by this run
@@ -134,13 +179,15 @@ export async function runGlobalImageWorker(deps: GlobalWorkerDeps): Promise<unkn
       if (abort.signal.aborted) break;
       try {
         await probe(item);
-      } catch {
-        if (abort.signal.aborted) break;
+      } catch (error) {
+        if (error instanceof DeliveryRefused) refused = true;
+        if (refused || abort.signal.aborted) break;
         try {
           await probe(item);
           continue;
-        } catch {
-          if (abort.signal.aborted) break;
+        } catch (error) {
+          if (error instanceof DeliveryRefused) refused = true;
+          if (refused || abort.signal.aborted) break;
         }
         await rpc('probe', {
           imageId: item.id,
@@ -151,6 +198,8 @@ export async function runGlobalImageWorker(deps: GlobalWorkerDeps): Promise<unkn
         });
       }
     }
+    // An import must read its new aliases back through the same refused Worker: leave it queued.
+    if (refused) return { probed: candidates.length, deferred: 'DELIVERY_REFUSED' };
     const raw = await rpc('claim');
     if (raw === null) return { probed: candidates.length };
     claim = catalogImageObject(raw);
@@ -193,15 +242,18 @@ export async function runGlobalImageWorker(deps: GlobalWorkerDeps): Promise<unkn
         abort.signal,
         optimized.image.sha256
       );
-    await probe({
-      ...candidate,
-      ...claim,
-      id: candidate.id,
-      key: candidate.key,
-      sha256: optimized.image.sha256,
-      mime: optimized.image.mime,
-      size: optimized.image.size
-    });
+    await probe(
+      {
+        ...candidate,
+        ...claim,
+        id: candidate.id,
+        key: candidate.key,
+        sha256: optimized.image.sha256,
+        mime: optimized.image.mime,
+        size: optimized.image.size
+      },
+      true
+    );
     await rpc('finish', { ...base, success: true });
     return { imported: true };
   } catch (error) {

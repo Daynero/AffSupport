@@ -1,0 +1,1015 @@
+/* Navigation prototypes (dev only). Variant C: a rail of pinned tools and an overview of the space. */
+
+.np-c-shell {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  height: 100dvh;
+  background: transparent;
+  color: var(--foreground);
+}
+
+/* ── Rail ───────────────────────────────────────────────────────────────── */
+
+.np-c-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 0;
+  background: var(--surface);
+  border-right: var(--border-width) solid var(--border);
+  padding: var(--space-3) 0;
+  gap: var(--space-2);
+  position: relative;
+  z-index: 1;
+}
+
+.np-c-rail-top,
+.np-c-rail-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.np-c-rail-bottom {
+  padding-top: var(--space-2);
+}
+
+.np-c-pop {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+/* The pop-over grows from the rail's right edge, level with its button. */
+.np-c-pop-anchor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(100% + var(--space-2));
+  width: var(--border-width);
+  pointer-events: none;
+}
+
+.np-c-item:focus-visible,
+.np-c-cmd:focus-visible,
+.np-c-crumbs a:focus-visible,
+.np-c-stat:focus-visible,
+.np-c-card-link:focus-visible,
+.np-c-step:focus-visible,
+.np-c-recent-row:focus-visible,
+.np-c-setrow:focus-visible {
+  outline: calc(var(--border-width) * 2) solid var(--focus);
+  outline-offset: calc(var(--border-width) * -2);
+}
+
+.np-c-tools {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  scrollbar-width: none;
+}
+
+.np-c-sep {
+  width: 32px;
+  margin: var(--space-1) 0;
+  border: 0;
+  border-top: var(--border-width) solid var(--border);
+}
+
+.np-c-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 76px;
+  min-height: 54px;
+  padding: calc(var(--space-1) / 2) 0;
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  text-decoration: none;
+  transition: color var(--motion-fast);
+}
+
+.np-c-glyph {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  transition: background-color var(--motion-fast);
+}
+
+/* «Ще» is a cell of the rail like the rest, and it opens a list instead of a place. */
+button.np-c-item {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.np-c-item:hover,
+.np-c-item[aria-expanded='true'] {
+  color: var(--foreground);
+}
+
+.np-c-item[aria-expanded='true'] .np-c-glyph {
+  background: var(--surface-tertiary);
+}
+
+.np-c-item:hover .np-c-glyph {
+  background: var(--surface-secondary);
+}
+
+.np-c-item[aria-current='page'] {
+  color: var(--foreground);
+}
+
+.np-c-item[aria-current='page'] .np-c-glyph {
+  background: var(--surface-tertiary);
+}
+
+.np-c-item-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-caption);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Here only because it was opened last: quieter than a pin until it is one. */
+.np-c-item[data-quiet='true']:not([aria-current='page']) .np-c-glyph {
+  outline: var(--border-width) dashed var(--border);
+  outline-offset: calc(var(--border-width) * -1);
+}
+
+/* Where a dragged pin will stand. */
+.np-c-item[data-drop='before'] {
+  box-shadow: 0 calc(var(--border-width) * -2) 0 0 var(--color-secondary-solid);
+}
+
+.np-c-item[data-drop='after'] {
+  box-shadow: 0 calc(var(--border-width) * 2) 0 0 var(--color-secondary-solid);
+}
+
+/* More cells than the window is tall: the words go, the pictures stay, each with its title. */
+.np-c-rail[data-dense='true'] .np-c-item {
+  min-height: 40px;
+  justify-content: center;
+}
+
+.np-c-rail[data-dense='true'] .np-c-item-label {
+  display: none;
+}
+
+.np-c-rail[data-dense='true'] .np-c-glyph {
+  height: 36px;
+}
+
+.np-c-tile-dot {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-warning-solid);
+  box-shadow: 0 0 0 var(--space-0) var(--surface);
+}
+
+.np-c-more-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.np-c-more-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-right: var(--space-2);
+}
+
+.np-c-more-row .np-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.np-c-mark {
+  position: absolute;
+  top: calc(var(--space-1) * -1);
+  right: calc(var(--space-1) * -1);
+  display: flex;
+  pointer-events: none;
+}
+
+.np-c-bell-dot {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-secondary-solid);
+  box-shadow: 0 0 0 var(--space-0) var(--surface);
+}
+
+.np-c-popover {
+  min-width: 280px;
+  max-width: 360px;
+}
+
+/* ── Top bar ────────────────────────────────────────────────────────────── */
+
+.np-c-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.np-c-topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 400px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  height: 48px;
+  flex: none;
+  padding: 0 var(--space-4);
+  background: var(--surface);
+  border-bottom: var(--border-width) solid var(--border);
+  position: relative;
+  z-index: var(--layer-raised);
+}
+
+.np-c-crumbs ol {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-label);
+}
+
+.np-c-crumbs li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.np-c-crumbs li:last-child {
+  flex: none;
+}
+
+.np-c-crumbs li.is-current {
+  flex: none;
+}
+
+/* The space and the gear of its settings: one thing, the first in the trail. */
+.np-c-crumb-space {
+  gap: var(--space-0);
+}
+
+.np-c-crumb-space a {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* The guide's pin stands after the place's name; its caption opens over the bar's empty part. */
+.np-c-crumb-guide {
+  flex: none;
+  margin-left: var(--space-2);
+  overflow: visible;
+}
+
+.np-c-guide {
+  position: relative;
+  display: block;
+}
+
+.np-c-guide .kg-trigger {
+  cursor: pointer;
+}
+
+.np-c-guide-video {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  background: var(--surface-tertiary);
+}
+
+.np-c-guide-play {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-solid);
+  color: var(--color-primary-on-solid);
+}
+
+.np-c-crumbs a,
+.np-c-crumbs span[aria-current] {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-c-crumbs a {
+  color: var(--muted);
+  text-decoration: none;
+  transition: color var(--motion-fast);
+}
+
+.np-c-crumbs a:hover {
+  color: var(--foreground);
+  background: var(--surface-secondary);
+}
+
+.np-c-crumbs span[aria-current] {
+  font-weight: 600;
+}
+
+.np-c-crumb-sep {
+  flex: none;
+  color: var(--muted);
+}
+
+.np-c-cmd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-secondary);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-label);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.np-c-cmd:hover {
+  background: var(--surface-tertiary);
+  color: var(--foreground);
+}
+
+.np-c-cmd svg {
+  flex: none;
+}
+
+.np-c-cmd-text {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-c-cmd-key {
+  flex: none;
+  padding: 0 var(--space-1-5);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: inherit;
+  font-size: var(--text-caption);
+}
+
+.np-c-topbar-end {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.np-c-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ── The shell in trouble ───────────────────────────────────────────────── */
+
+.np-c-strip {
+  flex: none;
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+
+.np-c-strip > .ui-alert {
+  border: 0;
+  border-radius: 0;
+}
+
+.np-c-center {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: var(--space-6);
+}
+
+.np-c-center > * {
+  padding: calc(var(--space-6) * 2) var(--space-6);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.np-c-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 100%;
+  padding: var(--space-6);
+  background: var(--surface);
+}
+
+/* ── Overview ───────────────────────────────────────────────────────────── */
+
+/* The overview is a slab on the honeycomb: the brand's field stays around it. */
+.np-c-hub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  position: relative;
+  max-width: 1120px;
+  margin: var(--space-6) auto var(--space-4);
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.np-c-hub-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.np-c-hub-title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.np-c-h1 {
+  margin: 0;
+  font-size: var(--text-title);
+  line-height: 1.2;
+}
+
+.np-c-role {
+  color: var(--muted);
+  font-size: var(--text-label);
+}
+
+.np-c-hub-people {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.np-c-trouble {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.np-c-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.np-c-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-secondary-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-secondary-soft);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--motion-fast);
+}
+
+.np-c-step:hover {
+  background: var(--surface-secondary);
+}
+
+.np-c-step-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.np-c-step svg {
+  flex: none;
+  color: var(--color-secondary-text);
+}
+
+.np-c-recent {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.np-c-recent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--motion-fast);
+}
+
+.np-c-recent-row:hover {
+  background: var(--surface-secondary);
+}
+
+.np-c-recent-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.np-c-recent-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.np-c-recent-title {
+  overflow: hidden;
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-c-recent-where,
+.np-c-recent-when {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-c-recent-when {
+  flex: none;
+}
+
+.np-c-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.np-c-stats[data-count='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.np-c-stat[data-tone='warning'] {
+  border-color: var(--color-warning-border);
+}
+
+.np-c-stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 84px;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--motion-fast);
+}
+
+.np-c-stat:hover {
+  background: var(--surface-secondary);
+}
+
+.np-c-stat-title {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.np-c-stat-value {
+  overflow: hidden;
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-c-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.np-c-h2 {
+  margin: 0;
+  font-size: var(--text-section);
+  line-height: 1.2;
+}
+
+.np-c-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.np-c-group + .np-c-group {
+  margin-top: var(--space-2);
+}
+
+.np-c-group-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.np-c-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.np-c-card {
+  position: relative;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  transition: background-color var(--motion-fast);
+}
+
+.np-c-card:hover {
+  background: var(--surface-secondary);
+}
+
+.np-c-card-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  height: 100%;
+  min-height: 112px;
+  padding: var(--space-4);
+  border-radius: inherit;
+  color: inherit;
+  text-decoration: none;
+}
+
+.np-c-card-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--color-secondary-soft);
+  color: var(--color-secondary-text);
+}
+
+.np-c-card-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.np-c-card-fact {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-c-card-pin {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  color: var(--muted);
+}
+
+.np-c-card[data-pinned='true'] .np-c-card-pin {
+  color: var(--color-secondary-text);
+}
+
+.np-c-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.np-c-setrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--motion-fast);
+}
+
+.np-c-setrow:hover {
+  background: var(--surface-secondary);
+}
+
+.np-c-setrow-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.np-c-setrow-value {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np-c-setrow svg {
+  flex: none;
+  color: var(--muted);
+}
+
+[data-more='true'] .np-c-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* ── Settings ───────────────────────────────────────────────────────────── */
+
+.np-c-settings-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 720px);
+  min-height: 100%;
+}
+
+.np-c-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-right: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+
+/* The other door: whoever came to the wrong settings is one press from the right ones. */
+.np-c-settings-cross {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.np-c-settings-pane > .ui-alert {
+  margin-bottom: var(--space-4);
+}
+
+.np-c-settings-pane {
+  min-width: 0;
+  padding: var(--space-6);
+}
+
+/* ── Narrower windows ───────────────────────────────────────────────────── */
+
+@media (max-width: 1280px) {
+  [data-more='true'] .np-c-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* The trail keeps its room: the command field gives way first. */
+  .np-c-topbar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 320px) minmax(0, 1fr);
+  }
+
+  .np-c-hub {
+    margin-inline: var(--space-4);
+  }
+}
+
+@media (max-width: 1024px) {
+  .np-c-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .np-c-topbar-end {
+    display: none;
+  }
+
+  .np-c-cmd {
+    width: 36px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .np-c-cmd-text,
+  .np-c-cmd-key {
+    display: none;
+  }
+
+  .np-c-cards,
+  [data-more='true'] .np-c-cards,
+  .np-c-stats,
+  .np-c-stats[data-count='3'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .np-c-steps,
+  .np-c-recent {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .np-c-settings-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  .np-c-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .np-c-hub-head {
+    flex-wrap: wrap;
+  }
+}
+
+/* ── Winter holidays ────────────────────────────────────────────────────────
+   The product's own decorations (styles/holiday-winter.css) hang on the working shell's
+   header and body; this shell has neither, so the same pieces — the heap, the icicles, the
+   garland, from the same pictures and tokens — are laid where they cover no work: a small
+   heap on the space's tile on every screen; under the top bar and on the slab only where
+   the page stands on the honeycomb (the overview, the settings). The fall of snow is the
+   product's layer itself. */
+:root[data-holiday='winter'] .np-c-rail-top .np-c-pop::before {
+  content: '';
+  position: absolute;
+  z-index: var(--layer-raised);
+  top: calc(var(--space-1) * -1);
+  left: calc(50% - var(--space-5));
+  width: calc(var(--space-5) * 2);
+  height: var(--space-3);
+  opacity: var(--holiday-cap-opacity);
+  background: linear-gradient(
+    to bottom,
+    var(--holiday-snow) 0 25%,
+    var(--holiday-snow-mid) 55%,
+    var(--holiday-snow-shade)
+  );
+  -webkit-mask: url('../../../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
+  mask: url('../../../holiday/winter/snow-cap.svg') 0 0 / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+:root[data-holiday='winter'] :is(.np-c-hub, .np-c-settings-pane .np-pane)::before {
+  content: '';
+  position: absolute;
+  z-index: var(--layer-raised);
+  top: calc(var(--space-1-5) - var(--space-6));
+  left: 58%;
+  width: calc(var(--space-6) * 5);
+  height: var(--space-6);
+  opacity: var(--holiday-cap-opacity);
+  background: linear-gradient(
+    to bottom,
+    var(--holiday-snow) 0 25%,
+    var(--holiday-snow-mid) 55%,
+    var(--holiday-snow-shade)
+  );
+  -webkit-mask: url('../../../holiday/winter/snow-cap-twin.svg') 0 0 / 100% 100% no-repeat;
+  mask: url('../../../holiday/winter/snow-cap-twin.svg') 0 0 / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+:root[data-holiday='winter'] .np-c-settings-pane .np-pane {
+  position: relative;
+}
+
+/* Icicles under the bar and a garland along its lower edge, over the honeycomb only. */
+:root[data-holiday='winter'] .np-c-shell[data-airy='true'] .np-c-topbar::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: var(--space-4);
+  opacity: var(--holiday-cap-opacity);
+  background: linear-gradient(to bottom, var(--holiday-ice), var(--holiday-ice-shade));
+  -webkit-mask:
+    url('../../../holiday/winter/icicles.svg') var(--space-6) 0 / calc(var(--space-6) * 7) 100%
+      no-repeat,
+    url('../../../holiday/winter/icicles.svg') 78% 0 / calc(var(--space-6) * 5) 80% no-repeat;
+  mask:
+    url('../../../holiday/winter/icicles.svg') var(--space-6) 0 / calc(var(--space-6) * 7) 100%
+      no-repeat,
+    url('../../../holiday/winter/icicles.svg') 78% 0 / calc(var(--space-6) * 5) 80% no-repeat;
+  pointer-events: none;
+}
+
+:root[data-holiday='winter'] .np-c-shell[data-airy='true'] .np-c-topbar::after {
+  --holiday-loop: calc(var(--space-6) * 3);
+  content: '';
+  position: absolute;
+  top: calc(100% - var(--space-1));
+  left: 26%;
+  width: min(calc(var(--holiday-loop) * 6), 40%);
+  height: var(--space-5);
+  background:
+    radial-gradient(
+        circle at 25% 66%,
+        var(--holiday-light-warm) 0 calc(var(--space-1) * 0.75),
+        var(--holiday-light-warm-glow) var(--space-1-5),
+        transparent var(--space-3)
+      )
+      0 0 / calc(var(--holiday-loop) * 2) 100% repeat-x,
+    radial-gradient(
+        circle at 75% 66%,
+        var(--holiday-light-red) 0 calc(var(--space-1) * 0.75),
+        var(--holiday-light-red-glow) var(--space-1-5),
+        transparent var(--space-3)
+      )
+      0 0 / calc(var(--holiday-loop) * 2) 100% repeat-x,
+    radial-gradient(
+        ellipse 50% 60% at 50% 0,
+        transparent 86%,
+        var(--holiday-wire) 90% 97%,
+        transparent 100%
+      )
+      0 0 / var(--holiday-loop) 100% repeat-x;
+  animation: holiday-twinkle var(--holiday-twinkle) steps(6) infinite alternate;
+  pointer-events: none;
+}
+
+:root.holiday-paused .np-c-topbar::after {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-holiday='winter'] .np-c-shell[data-airy='true'] .np-c-topbar::after {
+    animation: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  :root[data-holiday='winter'] .np-c-shell[data-airy='true'] .np-c-topbar::after {
+    content: none;
+  }
+}

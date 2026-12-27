@@ -252,6 +252,28 @@ describe('final image duration configuration', () => {
     });
     expect(queue.embeddingConfigurationError()).toBe('EMBED_IMAGES_REQUIRED');
   });
+
+  it('asks for no picture when the end is a video (086)', async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), 'embedding-video-end-'));
+    const queue = new JobQueue(
+      { ffmpeg: true, ffprobe: true },
+      () => {},
+      [],
+      {
+        ...optimalSettings,
+        imageEmbedding: makeEmbeddingSettings({
+          ...defaultImageEmbeddingSettings(),
+          enabled: true,
+          startEnabled: false,
+          endEnabled: true,
+          endKind: 'video'
+        })
+      },
+      null,
+      new ImageAssetStore(path.join(directory, 'images'))
+    );
+    expect(queue.embeddingConfigurationError()).toBeNull();
+  });
 });
 
 describe('embedded output model and FFmpeg graph', () => {

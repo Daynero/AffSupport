@@ -34,12 +34,15 @@ export function useAgentEventStream<T>(input: {
   onMessage: (event: T) => void;
   onOpen?: () => void;
   onDisconnect?: (reason?: StreamEndReason) => void;
+  /** The connection was put away with the hidden tab: not a loss, but news stops until it opens. */
+  onParked?: () => void;
   /**
    * Called before a retry, with why the connection ended. On the multiplexed path the
    * shared client retries by itself; this is the owner's chance to re-read the agent's
    * state, re-pair on `unauthorized`, or refresh the entitlement on `forbidden`.
+   * `shutdownFor` is the agent's own word on why it went, when it said goodbye.
    */
-  onReconnect?: (reason?: StreamEndReason) => void | Promise<void>;
+  onReconnect?: (reason?: StreamEndReason, shutdownFor?: string) => void | Promise<void>;
   reconnectDelayMs?: number;
   /**
    * How long an interruption must last before the interface hears about it.
@@ -75,7 +78,10 @@ export function useAgentEventStream<T>(input: {
         return;
       }
       // Parking is not a loss: the tab is hidden and will reconnect when looked at.
-      if (status.reason === 'parked') return;
+      if (status.reason === 'parked') {
+        callbacks.current.onParked?.();
+        return;
+      }
       if (graceTimer === null && !reportedDisconnect) {
         graceTimer = setTimeout(() => {
           graceTimer = null;
@@ -83,7 +89,7 @@ export function useAgentEventStream<T>(input: {
           callbacks.current.onDisconnect?.(status.reason);
         }, callbacks.current.graceMs ?? DEFAULT_GRACE_MS);
       }
-      void callbacks.current.onReconnect?.(status.reason);
+      void callbacks.current.onReconnect?.(status.reason, status.shutdownFor);
     });
     return () => {
       unwatch();

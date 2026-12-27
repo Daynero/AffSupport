@@ -82,17 +82,52 @@ function dictionary(source, name) {
   return entries;
 }
 
+/* One string and a separator instead of an array of quoted strings: the quotes and commas of
+ * six thousand entries, three times over, were worth 4 kB of gzip. The first separator no string
+ * holds: a translation that gains a line break moves the whole list to the next one. */
+const SEPARATORS = ['\n', '\u001f', '\u001e'];
+/** @param {string[]} strings */
+function packed(strings) {
+  const separator =
+    SEPARATORS.find(mark => !strings.some(text => text.includes(mark))) ?? invalid();
+  return `${JSON.stringify(strings.join(separator))}.split(${JSON.stringify(separator)})`;
+}
+
+/* Neighbouring keys of a dictionary mostly begin alike (`teamExplorerMove…`), so each is stored as
+ * how many words of the one before it repeats and the rest. Whole words, and the counts in a string
+ * of their own, one character from «0» each: names and numbers compress apart better than mixed,
+ * 2.4 kB of gzip against counting letters in front of every name.
+ * Capped so the character stays clear of the backslash. */
+const REPEAT_CAP = 42;
+/** A word is a capital and what follows it to the next one. The built module splits by it too. */
+const WORDS = /[^][^A-Z]*/g;
+/** @param {string[]} keys */
+function frontCoded(keys) {
+  /** @type {string[]} */
+  let previous = [];
+  let counts = '';
+  const rest = keys.map(key => {
+    const words = key.match(WORDS) ?? [];
+    let same = 0;
+    while (same < REPEAT_CAP && same < words.length && words[same] === previous[same]) same++;
+    previous = words;
+    counts += String.fromCharCode(48 + same);
+    return words.slice(same).join('');
+  });
+  return { counts, rest };
+}
+
 /** Build-only data representation. No source evaluation or translation removal.
  * @param {string} english @param {string} ukrainian */
 export function compactLocaleSources(english, ukrainian) {
   const en = dictionary(english, 'en'),
     uk = dictionary(ukrainian, 'uk');
   if (en.length !== uk.length || en.some(([key], index) => key !== uk[index][0])) invalid();
-  const keys = en.map(([key]) => key);
+  const { counts, rest } = frontCoded(en.map(([key]) => key));
   const module = (name, entries) =>
-    `import{keys}from${JSON.stringify(REQUEST)};const values=${JSON.stringify(entries.map(([, value]) => value))};export const ${name}={};for(let i=0;i<keys.length;i++)Object.defineProperty(${name},keys[i],{value:values[i],enumerable:true,configurable:true,writable:true});`;
+    `import{keys}from${JSON.stringify(REQUEST)};const values=${packed(entries.map(([, value]) => value))};export const ${name}={};for(let i=0;i<keys.length;i++)Object.defineProperty(${name},keys[i],{value:values[i],enumerable:true,configurable:true,writable:true});`;
   return {
-    keys: `export const keys=${JSON.stringify(keys)};`,
+    keys: `export const keys=((counts,words)=>${packed(rest)}.map((rest,i)=>(words=words.slice(0,counts.charCodeAt(i)-48).concat(rest.match(${WORDS})||[])).join('')))(${JSON.stringify(counts)},[]);`,
     en: module('en', en),
     uk: module('uk', uk)
   };

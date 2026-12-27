@@ -9,6 +9,7 @@ import {
   type ReactNode
 } from 'react';
 import { createPortal } from 'react-dom';
+import { usePopupHost } from '../lib/layerHost';
 import { useI18n } from '../i18n';
 import { X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from './icons';
@@ -122,6 +123,7 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<readonly ToastMessage[]>([]);
   const nextId = useRef(0);
+  const gone = useRef(false);
   const timers = useRef(new Map<number, number>());
 
   const dismiss = useCallback((id: number) => {
@@ -135,6 +137,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback(
     (input: ToastInput) => {
+      if (gone.current) return 0;
       const id = ++nextId.current;
       setToasts(current => [...current, { ...input, id }]);
       if (!input.sticky) {
@@ -168,7 +171,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const pending = timers.current;
+    gone.current = false;
     return () => {
+      gone.current = true;
       for (const timer of pending.values()) window.clearTimeout(timer);
       pending.clear();
     };
@@ -194,6 +199,7 @@ function ToastRegion({
   toasts: readonly ToastMessage[];
   onDismiss: (id: number) => void;
 }) {
+  const host = usePopupHost();
   const { t } = useI18n();
   /*
    * On the body, and always there (024, T113).
@@ -308,7 +314,7 @@ function ToastRegion({
       ))}
     </div>
   );
-  return typeof document === 'undefined' ? region : createPortal(region, document.body);
+  return host ? createPortal(region, host) : region;
 }
 
 export function ToastContextOverride({

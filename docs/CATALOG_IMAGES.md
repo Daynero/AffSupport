@@ -5,7 +5,7 @@ upload videos, thumbnails or re-stitch screens. A local drop never creates a Dri
 files remain on the user's computer/Drive. Soty retains metadata and R2 URL mappings, not another
 permanent local media library.
 
-An authorized manager explicitly starts **Проаналізувати й завантажити**. Named clothes are matched
+An authorized manager explicitly starts **Завантажити**. Named clothes are matched
 by garment/color; ordinary names become ready unclassified images used randomly. Unsupported bytes
 are errors independently of classification. The first verified ready dictionary commit completes
 the same explicit import action by admitting the team's v2 catalog pool. Dropping files or reading

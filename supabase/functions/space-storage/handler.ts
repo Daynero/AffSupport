@@ -26,6 +26,7 @@ import {
   type StorageBackend
 } from '../../../packages/shared/dist/team/space-storage.js';
 import { knownTeamErrorCode, TeamFunctionError } from '../_shared/errors.ts';
+import { isRolledBack } from '../_shared/rolled-back.ts';
 import { isRecord } from '../_shared/validation.ts';
 
 export type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -47,13 +48,41 @@ export const SPACE_STORAGE_ROUTES = [
   '/materials/read',
   '/trash/empty',
   '/read-grant',
+  '/share-link',
   '/process/start',
   '/catalog-variants/run',
+  // 088: a catalog's video takes a new version made in the Studio (catalog-reinsert.ts).
+  '/catalog-reinsert/register',
+  '/catalog-reinsert/read',
+  '/catalog-reinsert/accept',
+  '/catalog-reinsert/decline',
+  '/catalog-reinsert/undo',
+  '/catalog-reinsert/swap-cancel',
+  '/catalog-reinsert/swap',
   '/updater/claim',
   '/updater/heartbeat',
   '/updater/complete',
   '/materials/agent-grant',
   '/agent/source',
+  // 086: the shared tail pool. `/agent/tail` is `/agent/source`'s protocol for a video outside
+  // every space (ticket trade by POST, ranges by GET); `/agent/tail-global` draws one for the
+  // compressor, which has no space and no claim.
+  '/agent/tail',
+  // 19.12: an agent that had to encode a shape no copy exists for says so, with its ticket.
+  '/agent/tail-demand',
+  '/agent/tail-global',
+  // 086 follow-up: the admin page adds a video to that pool (tail-pool.ts).
+  '/tail-pool/begin',
+  '/tail-pool/parts',
+  '/tail-pool/complete',
+  '/tail-pool/abort',
+  // 19.12: the administrator's agent uploads the pool's ready copies (tail-pool.ts).
+  '/tail-pool/copy-list',
+  '/tail-pool/copy-source',
+  '/tail-pool/copy-begin',
+  '/tail-pool/copy-parts',
+  '/tail-pool/copy-complete',
+  '/tail-pool/copy-abort',
   '/process/output/start',
   '/process/output/parts',
   '/process/output/copy',
@@ -223,8 +252,19 @@ export async function requireSpaceRequest(
   return checkSpaceRequest(context);
 }
 
-/** A database refusal carries its code in the message; anything else is a retryable 503. */
-export function spaceRpcError(error: { message?: unknown; code?: unknown }): TeamFunctionError {
+/** The 503s of calls the database undid as a whole: these may be asked again at once. */
+const undone = new WeakSet<Error>();
+export const isUndoneSpaceCall = (error: unknown): boolean =>
+  error instanceof Error && undone.has(error);
+
+/**
+ * A database refusal carries its code in the message; anything else is a retryable 503, and what
+ * it was is said in the log: the SQLSTATE and the words, without what the words quote.
+ */
+export function spaceRpcError(
+  error: { message?: unknown; code?: unknown },
+  call = 'unknown'
+): TeamFunctionError {
   if (error.code === '23505') return new TeamFunctionError('NAME_CONFLICT', { retryable: false });
   const candidates = [error.message, error.code]
     .filter((value): value is string => typeof value === 'string')
@@ -233,7 +273,17 @@ export function spaceRpcError(error: { message?: unknown; code?: unknown }): Tea
     const code = knownTeamErrorCode(candidate);
     if (code) return new TeamFunctionError(code);
   }
-  return new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
+  console.error(
+    '[space-storage] database call failed',
+    call,
+    typeof error.code === 'string' && error.code ? error.code : 'no code',
+    String(error.message ?? '')
+      .replace(/(["'(]).*(["')])/gsu, '$1…$2')
+      .slice(0, 160)
+  );
+  const failure = new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
+  if (isRolledBack(error)) undone.add(failure);
+  return failure;
 }
 
 // /spaces/create ---------------------------------------------------------------------------

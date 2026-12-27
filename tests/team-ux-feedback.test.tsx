@@ -112,8 +112,8 @@ describe('every action reports its outcome', () => {
     const client = actionsClient();
     await openMenu(client);
 
-    await clickMaterialAction('Move to trash');
-    expect(await screen.findByText('Moved to trash')).toBeTruthy();
+    await clickMaterialAction('Delete');
+    expect(await screen.findByText('Deleted')).toBeTruthy();
   });
 
   it('turns a failure code into a sentence, and never shows the code itself', async () => {
@@ -121,7 +121,7 @@ describe('every action reports its outcome', () => {
     vi.mocked(client.trashMaterial).mockRejectedValue(new Error('PERMISSION_DENIED'));
     await openMenu(client);
 
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     expect(await screen.findByText('You do not have permission for this.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('PERMISSION_DENIED');
   });
@@ -131,7 +131,7 @@ describe('every action reports its outcome', () => {
     vi.mocked(client.trashMaterial).mockRejectedValue(new Error('SOMETHING_NEW_FROM_A_MIGRATION'));
     await openMenu(client);
 
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
     expect(await screen.findByText('Something went wrong. Try again in a moment.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('SOMETHING_NEW');
   });
@@ -197,7 +197,7 @@ describe('toasts', () => {
     const client = actionsClient();
     vi.mocked(client.trashMaterial).mockRejectedValue(new Error('RATE_LIMITED'));
     await openMenu(client);
-    await clickMaterialAction('Move to trash');
+    await clickMaterialAction('Delete');
 
     expect(await screen.findByText('Too many requests. Wait a moment and try again.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));

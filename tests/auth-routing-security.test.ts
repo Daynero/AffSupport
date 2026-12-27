@@ -6,10 +6,13 @@ import { loginUrl, safeReturnPath } from '../apps/web/src/lib/redirects';
 import { protectedRouteDecision } from '../apps/web/src/Root';
 import { routeKind, webTools } from '../apps/web/src/lib/tool-registry';
 import { translate } from '../apps/web/src/i18n';
+import { homeWords } from '../apps/web/src/hive/home-words';
 
 describe('protected routing and safe OAuth returns', () => {
   it('preserves only known internal Soty routes', () => {
     expect(safeReturnPath('/compressor')).toBe('/compressor');
+    // 097 — no tool any more, and still an address a person can be on the way to.
+    expect(safeReturnPath('/landing-editor')).toBe('/landing-editor');
     expect(safeReturnPath('/account?tab=privacy')).toBe('/account?tab=privacy');
     expect(safeReturnPath('/admin#users')).toBe('/admin#users');
     expect(safeReturnPath('https://evil.example/steal')).toBe('/');
@@ -31,6 +34,16 @@ describe('protected routing and safe OAuth returns', () => {
       expect(loginUrl(toolPath)).toBe(`/login?returnTo=${encodeURIComponent(toolPath)}`);
     }
   );
+
+  it('comes back to the address inside a space, and to nothing that only looks like one', () => {
+    // A catalog of the folder on the computer, opened in a browser without a session.
+    const catalog = '/team/68c0f741-970c-4de1-8e71-121d490b8a39?updater=1&catalog=c1';
+    expect(safeReturnPath(catalog)).toBe(catalog);
+    expect(safeReturnPath('/team')).toBe('/team');
+    expect(safeReturnPath('/teammate')).toBe('/');
+    expect(safeReturnPath('https://evil.example/team/1')).toBe('/');
+    expect(safeReturnPath('/team/..//evil.example')).toBe('/');
+  });
 
   it('gates protected content until session and profile checks finish', () => {
     expect(
@@ -90,20 +103,33 @@ describe('protected routing and safe OAuth returns', () => {
   });
 
   it('keeps the public Soty purpose visible at the root before sign-in', async () => {
-    const [root, publicHome] = await Promise.all([
+    const [root, publicHome, publicShell, staticPages] = await Promise.all([
       readFile('apps/web/src/Root.tsx', 'utf8'),
-      readFile('apps/web/src/PublicHomePage.tsx', 'utf8')
+      readFile('apps/web/src/PublicHomePage.tsx', 'utf8'),
+      readFile('apps/web/src/public/PublicShell.tsx', 'utf8'),
+      readFile('apps/web/src/static-public-pages.ts', 'utf8')
     ]);
     expect(root).toContain(
       "path === '/' && (decision === 'configuration-error' || decision === 'login')"
     );
     expect(root).toContain('<PublicHomePage />');
-    expect(publicHome).toContain("t('publicHomeDescription')");
-    expect(publicHome).toContain("t('publicHomeEyebrow')");
-    expect(publicHome).toContain("t('publicHomeTitle')");
+    // The first screen says what Soty is for in its own words, in both languages…
+    expect(publicHome).toContain('{words.title}');
+    expect(publicHome).toContain('{words.lead}');
     expect(publicHome).toContain("t('publicHomeSignIn')");
-    expect(publicHome).toContain('href="/privacy"');
-    expect(publicHome).toContain('href="/terms"');
+    for (const words of [homeWords.uk, homeWords.en]) {
+      expect(words.title.replaceAll('\u00ad', '')).toMatch(/медіабаєра|media buyer/u);
+      expect(words.lead).toMatch(/Відео, ленди|Videos, landings/u);
+    }
+    // …and the page's description and its copy without scripts carry the longer promise.
+    expect(publicShell).toContain("description: 'publicHomeDescription'");
+    expect(staticPages).toContain('words.publicHomeTitle');
+    expect(staticPages).toContain('words.publicHomeDescription');
+    // The home page is drawn inside the shared public shell, whose footer carries the legal links.
+    expect(publicHome).toContain('<PublicShell page="home"');
+    expect(publicShell).toContain("t('publicHomeFooter')");
+    expect(publicShell).toContain('href="/privacy"');
+    expect(publicShell).toContain('href="/terms"');
   });
 
   it('publishes the Google Drive data-use disclosures required for OAuth review', async () => {
@@ -120,10 +146,10 @@ describe('protected routing and safe OAuth returns', () => {
 
   it('paints the legal surface while its lazy route chunk loads', async () => {
     const root = await readFile('apps/web/src/Root.tsx', 'utf8');
-    expect(root.match(/fallback={<LegalLoadingScreen \/>}/g)).toHaveLength(2);
+    expect(root.match(/fallback={<LegalLoadingScreen \/>}/g)).toHaveLength(3);
     expect(root).toContain('<div className="legal-page">');
     expect(root).not.toMatch(
-      /path === '\/(?:privacy|terms)'[\s\S]{0,180}fallback={<AuthLoadingScreen \/>}/
+      /path === '\/(?:privacy|terms|data-deletion)'[\s\S]{0,180}fallback={<AuthLoadingScreen \/>}/
     );
   });
 });

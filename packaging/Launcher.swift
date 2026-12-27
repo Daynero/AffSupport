@@ -257,48 +257,45 @@ private func finderAnswerWasLost(_ error: Error?) -> Bool {
 
 /// What the person reads when the Agent does not take a Finder action. Every refusal
 /// is said; a 501 is not a network fault, so it names what this Soty cannot do.
-private func finderRejectionMessage(kind: String, status: Int?) -> String {
-  let doing: String
+private func finderRejectionMessage(kind: String, status: Int?) -> Phrase {
+  let deed: Phrase.FinderDeed
   switch kind {
-  case "transcription": doing = "transcribe files"
-  case "compress": doing = "compress videos"
-  case "compress-trim": doing = "compress and trim videos"
-  default: doing = "convert images"
+  case "transcription": deed = .transcribe
+  case "compress": deed = .compress
+  case "compress-trim": deed = .compressTrim
+  default: deed = .convert
   }
   switch status {
-  case 400:
-    return "Soty could not accept these files. Select them in Finder and try again."
-  case 404:
-    return "Soty is finishing an update and cannot \(doing) yet. Try again after it restarts."
-  case 409:
-    return "Soty is getting ready to install an update. Try again after it restarts."
-  case 501:
-    return "This version of Soty cannot \(doing) from Finder on this Mac."
-  default:
-    return "Soty could not hand the request to its local engine."
+  case 400: return .finderBadFiles
+  case 404: return .finderRestarting(deed)
+  case 409: return .finderUpdating
+  case 501: return .finderUnsupported(deed)
+  default: return .finderNotHandedOver
   }
 }
 
-/// `POST /native/actions` refuses transcription and compression for an account without a
-/// subscription with 403 `{error:"ENTITLEMENT_REQUIRED"}` (CONTRACT). That is not a fault
-/// of Soty and has its own answer, so it is told apart from every other refusal.
+/// `POST /native/actions` refuses transcription and compression with 403
+/// `{error:"ENTITLEMENT_REQUIRED", reason}` when the Agent holds no valid proof of the
+/// account. No subscription is involved: every active account gets that proof by signing in.
+/// `missing` — nobody is signed in here; `expired` — somebody is, but Soty has not been
+/// opened online for so long that the proof ran out.
 private struct NativeActionRefusal: Decodable {
   let error: String?
+  let reason: String?
 }
 
-private func isEntitlementRequired(status: Int?, body: Data?) -> Bool {
+private func entitlementRefusal(status: Int?, body: Data?) -> NativeActionRefusal? {
   guard status == 403, let body,
-    let refusal = try? JSONDecoder().decode(NativeActionRefusal.self, from: body)
-  else { return false }
-  return refusal.error == "ENTITLEMENT_REQUIRED"
+    let refusal = try? JSONDecoder().decode(NativeActionRefusal.self, from: body),
+    refusal.error == "ENTITLEMENT_REQUIRED"
+  else { return nil }
+  return refusal
 }
 
-/// The one sentence for that refusal, in the person's language: the launcher's other
-/// messages are English, but this one is read by someone who may not sign in in English.
-private func subscriptionRequiredMessage(preferredLanguages: [String] = Locale.preferredLanguages) -> String {
-  preferredLanguages.first?.lowercased().hasPrefix("uk") == true
-    ? "Потрібна підписка Soty"
-    : "Soty subscription required"
+/// The one sentence for that refusal. Only `missing` proves that nobody is signed in; anything
+/// else asks to confirm the sign-in.
+private func signInMessage(reason: String?) -> Phrase {
+  reason == "missing" ? .signIn : .confirmSignIn
 }
 
 /// The hint about the Finder menu is shown only when macOS says the extension is turned
@@ -317,15 +314,6 @@ private func finderOfferBuildIdentifier(info: [String: Any]) -> String {
   let version = info["CFBundleShortVersionString"] as? String ?? "0"
   let build = info["CFBundleVersion"] as? String ?? "0"
   return "\(version)+\(build)"
-}
-
-/// The hint's words, in the person's language, like `subscriptionRequiredMessage`.
-private func finderExtensionHint(
-  preferredLanguages: [String] = Locale.preferredLanguages
-) -> (message: String, open: String, later: String) {
-  preferredLanguages.first?.lowercased().hasPrefix("uk") == true
-    ? ("Меню Finder не ввімкнене.", "Відкрити налаштування", "Не зараз")
-    : ("The Finder menu is turned off.", "Open Settings", "Not now")
 }
 
 // Native startup evidence: closed fields only; no exception text or user paths.
@@ -472,14 +460,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var installedUpdatePending = false
   private var statusItem: NSStatusItem?
   private var lockFD: Int32 = -1
+  private var quitChosen = false
   private var isTerminating = false
   private var restartingIntoInstalledBuild = false
-  private var runtimeRestartAttempts = 0
+  private var restartPolicy = AgentRestartPolicy()
+  /// The one start waiting for its pause to end; nil when none is.
+  private var agentRestartTimer: Timer?
+  private var agentGroup: AgentProcessGroup?
+  /// The agent being started now replaces one that stopped by itself.
+  private var restartingAgent = false
   private var pendingFinderActions: [FinderActionPayload] = []
   private var nativeStartupAttempt = UUID()
   private var agentReady = false
   /// Set once, on the first start for this user (see `claimFirstLaunch`).
   private var openSiteWhenReady = false
+  /// Another copy of Soty was asked to leave so that this one can work.
+  private var replacedRunningCopy = false
+  /// «Open Soty» was chosen while no agent answered.
+  private var openInterfaceWhenAnswered = false
+  /// login, manual or update — how this launcher was started (packages/shared/src/login-item.ts).
+  private var startReason = "manual"
+  /// «Open Soty at Login» (packaging/MenuBar/LoginItem.swift); only the lock owner applies it.
+  private lazy var loginItem: LoginItemController? = {
+    guard
+      let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+        .first
+    else { return nil }
+    return LoginItemController(
+      directory: root.appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true),
+      // On for released builds; a beta, dev or test-fixture bundle on a developer's Mac is not.
+      enabledByDefault: releaseChannel == "stable" && effectiveSupportDirectoryName == supportDirectoryName
+    )
+  }()
+  private weak var loginItemMenuItem: NSMenuItem?
+  /// The language of every word below (packaging/MenuBar/Words.swift).
+  private lazy var language = LanguageChoice(
+    directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true))
+  private weak var openMenuItem: NSMenuItem?
+  private weak var versionMenuItem: NSMenuItem?
+  private weak var quitMenuItem: NSMenuItem?
+  private var folderMenu: FolderMenu?
+  /// What the update row says now, to be said anew in another language.
+  private var shownUpdateStatus: Phrase?
+  /// The folders of the spaces (packaging/FolderProvider/App); nil in a Soty without their extension.
+  private lazy var spaceFolders = FolderService(
+    support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true),
+    language: language.current)
   /// The first start opens the site; the Finder offer, 1.5 s after readiness, landed on
   /// top of the page the person came for and took its focus (070 T069). On that start it
   /// waits: the offer is not marked as made, so the next start of Soty makes it.
@@ -495,7 +523,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var finderMissingPolls: [String: Int] = [:]
   /// True while the pending ids came from an Agent that predates `/native/actions`.
   private var finderPollUsesLegacyFeed = false
-  private var lastFinderFailure: String?
+  private var lastFinderFailure: Phrase?
+  /// Why, when the agent named a cause a person can act on.
+  private var lastFinderFailureReason: Phrase?
   private var busyPollTimer: Timer?
   private var busyPollInFlight = false
   private var agentBusy = false
@@ -511,15 +541,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var lastFinderFailureFromFeed = false
   /// Set when the failure is one plain sentence (no subscription): the menu item and the
   /// alert say it instead of «Finder action failed».
-  private var lastFinderFailureHeadline: String?
+  private var lastFinderFailureHeadline: Phrase?
   /// Several actions refused at once must open Soty's window once, not once each.
-  private var lastSubscriptionPromptAt: Date?
+  private var lastSignInPromptAt: Date?
   private var statusIcon: ObidokStatusIcon?
   private var statusMenu: NSMenu?
   private lazy var widget: SotyWidgetController = {
     let widget = SotyWidgetController(
       agentBaseURL: agentBaseURL, inspectable: releaseChannel != "stable"
     ) { [weak self] in self?.statusItem?.button }
+    widget.setLanguage(language.current)
     return widget
   }()
   private weak var finderStatusItem: NSMenuItem?
@@ -527,12 +558,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private weak var updateStatusItem: NSMenuItem?
   private weak var restartUpdateItem: NSMenuItem?
 
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    // The open-application event that says «login item» is current only now.
+    if ProcessInfo.processInfo.environment["AGENT_UPDATE_HANDOFF"] == "1" {
+      startReason = "update"
+    } else if launchedAsLoginItem() {
+      startReason = "login"
+    }
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard installedLocationAllowed() else {
       showFailure(
-        "Move Soty to Applications before opening it.",
-        details:
-          "Running directly from a DMG or Downloads can make the bundled media tools disappear while a video is being processed. Drag Soty to Applications, then open that installed copy."
+        .moveToApplications, details: say(.moveToApplicationsWhy)
       )
       return
     }
@@ -548,6 +586,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // Soty has run here before.
       openSiteWhenReady = decideFirstLaunch()
       finderOfferDeferred = openSiteWhenReady
+      loginItem?.reconcileAtStart()
+      spaceFolders?.start()
       initializeNativeUpdates()
       startAgentWhenPortIsFree()
     } else if ProcessInfo.processInfo.environment["AGENT_UPDATE_HANDOFF"] == "1" {
@@ -559,24 +599,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+  /// Soty opened again while it runs, which is what the page advises when the agent is silent.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    endRestartPause()
+    return true
+  }
+
+  /// Only a Soty with the folder of a space says in its Info.plist that it opens anything.
+  func application(_ application: NSApplication, open urls: [URL]) { spaceFolders?.openFiles(urls) }
+
   func applicationDidBecomeActive(_ notification: Notification) {
     updateFinderIntegrationItem()
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if nativeUpdates?.permitsQuit == false { return .terminateCancel }
+    if nativeUpdates?.permitsQuit == false {
+      quitChosen = false
+      return .terminateCancel
+    }
+    if lockFD >= 0, quitChosen || quitAskedFromOutside() { markQuitByPerson() }
     isTerminating = true
     readinessTimer?.invalidate()
     handoffTimer?.invalidate()
     updateMonitorTimer?.invalidate()
     updateWaitTimer?.invalidate()
     busyPollTimer?.invalidate()
+    cancelAgentRestart()
     NSApp.servicesProvider = nil
     if let process, process.isRunning {
       process.terminate()
+      // The agent gives itself 20 s to stop. One that hangs must not keep Soty from closing.
+      DispatchQueue.global().asyncAfter(deadline: .now() + 25) {
+        if process.isRunning { _ = Darwin.kill(process.processIdentifier, SIGKILL) }
+      }
       process.waitUntilExit()
+      if process.terminationReason == .uncaughtSignal { agentGroup?.stopLeftovers() }
     }
     return .terminateNow
+  }
+
+  /// «Quit» sent by another program, such as Activity Monitor. A log-out or a shutdown sends the
+  /// same event with a reason in it, and after those Soty goes on with its work.
+  private func quitAskedFromOutside() -> Bool {
+    guard let event = NSAppleEventManager.shared().currentAppleEvent,
+      event.eventClass == AEEventClass(kCoreEventClass),
+      event.eventID == AEEventID(kAEQuitApplication)
+    else { return false }
+    return event.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) == nil
+  }
+
+  /// Read by the next agent (crash-resume.ts): only after this does unfinished work stay waiting.
+  private func markQuitByPerson() { try? Data().write(to: quitMark) }
+
+  private var quitMark: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent(effectiveSupportDirectoryName, isDirectory: true)
+      .appendingPathComponent("quit-by-person")
   }
 
   private func initializeNativeUpdates() {
@@ -592,12 +670,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           // A handoff proven not to have replaced this bundle gives the person their agent back.
           nativeUpdates?.onAgentRestartRequired = { [weak self] in
             guard let self, !self.isTerminating, self.process == nil else { return }
+            self.cancelAgentRestart()
             self.startAgentWhenPortIsFree()
           }
           refreshNativeUpdateMenu()
         } catch {
           nativeUpdateStartupFailed = true
-          updateStatusItem?.title = "Soty update needs attention…"
+          shownUpdateStatus = .updateNeedsAttention
+          updateStatusItem?.title = say(.updateNeedsAttention)
           updateStatusItem?.isHidden = false
         }
       }
@@ -605,7 +685,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func refreshNativeUpdateMenu() {
     guard let updater = nativeUpdates else { return }
-    updateStatusItem?.title = updater.menuTitle()
+    shownUpdateStatus = updater.menuTitle()
+    updateStatusItem?.title = say(updater.menuTitle())
     updateStatusItem?.isEnabled = true
     updateStatusItem?.isHidden = false
     updateStatusItem?.action = #selector(checkForNativeUpdate)
@@ -613,7 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func checkForNativeUpdate() {
-    if process?.isRunning != true, let help = URL(string: "__PUBLIC_SITE_ORIGIN__") {
+    if process?.isRunning != true, agentRestartTimer == nil, let help = URL(string: "__PUBLIC_SITE_ORIGIN__") {
       NSWorkspace.shared.open(help)
       return
     }
@@ -652,7 +733,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func installMenuBarItem() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     if let button = item.button {
-      statusIcon = ObidokStatusIcon(button: button, name: applicationName)
+      statusIcon = ObidokStatusIcon(button: button, name: applicationName) { [weak self] phrase in
+        self?.say(phrase) ?? phrase.logged
+      }
       // Left click toggles the widget; right click and control-click open the menu.
       // The menu is attached only while it is shown, or AppKit would open it on every click.
       button.target = self
@@ -661,17 +744,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     let menu = NSMenu()
     let openItem = menu.addItem(
-      withTitle: "Open Soty",
+      withTitle: say(.openSoty),
       action: #selector(openInterface),
       keyEquivalent: "o"
     )
     openItem.target = self
+    openMenuItem = openItem
+    if spaceFolders != nil {
+      folderMenu = FolderMenu(menu: menu, above: openItem) { [weak self] phrase in
+        self?.say(phrase) ?? phrase.logged
+      }
+      folderMenu?.refresh()
+    }
     let versionItem = menu.addItem(
-      withTitle: "Version \(expectedVersion)",
+      withTitle: say(.version(expectedVersion)),
       action: nil,
       keyEquivalent: ""
     )
     versionItem.isEnabled = false
+    versionMenuItem = versionItem
+    let loginMenuItem = menu.addItem(
+      withTitle: say(.openAtLogin),
+      action: #selector(toggleLoginItem),
+      keyEquivalent: ""
+    )
+    loginMenuItem.target = self
+    loginItemMenuItem = loginMenuItem
     let updateItem = menu.addItem(
       withTitle: "",
       action: nil,
@@ -681,7 +779,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     updateItem.isHidden = true
     updateStatusItem = updateItem
     let restartItem = menu.addItem(
-      withTitle: "Restart Soty now…",
+      withTitle: say(.restartSotyNow),
       action: #selector(restartSotyNow),
       keyEquivalent: ""
     )
@@ -689,7 +787,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     restartItem.isHidden = true
     restartUpdateItem = restartItem
     let integrationItem = menu.addItem(
-      withTitle: "Enable Finder Actions…",
+      withTitle: say(.finderEnable),
       action: #selector(manageFinderIntegration),
       keyEquivalent: ""
     )
@@ -697,7 +795,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     finderIntegrationItem = integrationItem
     updateFinderIntegrationItem()
     let finderItem = menu.addItem(
-      withTitle: "Finder actions ready",
+      withTitle: "",
       action: #selector(showFinderFailureDetails),
       keyEquivalent: ""
     )
@@ -706,16 +804,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     finderStatusItem = finderItem
     menu.addItem(.separator())
     let quitItem = menu.addItem(
-      withTitle: "Quit \(applicationName)",
+      withTitle: say(.quit(applicationName)),
       action: #selector(quit),
       keyEquivalent: "q"
     )
     quitItem.target = self
+    quitMenuItem = quitItem
     statusMenu = menu
     statusItem = item
   }
 
   @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+    endRestartPause()
     let event = NSApp.currentEvent
     let wantsMenu = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
     // Without an answering Agent there is no widget page to show; the menu (Open, Quit,
@@ -727,8 +827,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  private func refreshLoginItemMenu() {
+    guard let item = loginItemMenuItem else { return }
+    let status = loginItem?.status ?? "unsupported"
+    item.isHidden = loginItem == nil
+    item.state = status == "enabled" ? .on : .off
+    item.title = say(status == "blocked" ? .openAtLoginBlocked : .openAtLogin)
+  }
+
+  @objc private func toggleLoginItem() {
+    guard let loginItem else { return }
+    if loginItem.status == "blocked" {
+      loginItem.openSystemSettings()
+      return
+    }
+    loginItem.setFromMenu(loginItem.status != "enabled")
+    refreshLoginItemMenu()
+  }
+
   private func showStatusMenu() {
     guard let statusItem, let statusMenu else { return }
+    pollLanguage()
+    refreshLoginItemMenu()
     widget.hide()
     statusItem.menu = statusMenu
     statusItem.button?.performClick(nil)
@@ -736,8 +856,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     statusItem.menu = nil
   }
 
-  private func showUpdateStatus(_ message: String, canRestartNow: Bool) {
-    updateStatusItem?.title = message
+  private func say(_ phrase: Phrase) -> String { phrase.said(in: language.current) }
+
+  /// The person chose another language in Soty: everything already on the screen is said anew.
+  private func pollLanguage() {
+    guard language.poll() else { return }
+    openMenuItem?.title = say(.openSoty)
+    folderMenu?.draw()
+    versionMenuItem?.title = say(.version(expectedVersion))
+    refreshLoginItemMenu()
+    if let shownUpdateStatus { updateStatusItem?.title = say(shownUpdateStatus) }
+    restartUpdateItem?.title = say(.restartSotyNow)
+    updateFinderIntegrationItem()
+    if lastFinderFailure != nil {
+      finderStatusItem?.title = say(lastFinderFailureHeadline ?? .finderFailedDetails)
+    }
+    quitMenuItem?.title = say(.quit(applicationName))
+    statusIcon?.languageChanged()
+    widget.setLanguage(language.current)
+    spaceFolders?.speak(language.current)
+  }
+
+  private func showUpdateStatus(_ message: Phrase, canRestartNow: Bool) {
+    shownUpdateStatus = message
+    updateStatusItem?.title = say(message)
     updateStatusItem?.isHidden = false
     restartUpdateItem?.isHidden = !canRestartNow
   }
@@ -753,11 +895,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.alertStyle = .informational
-    alert.messageText = "Restart Soty now?"
-    alert.informativeText =
-      "Soty will close the previous local session. Any task still running will be marked as interrupted and can be retried safely."
-    alert.addButton(withTitle: "Restart Now")
-    alert.addButton(withTitle: "Keep Working")
+    alert.messageText = say(.restartQuestion)
+    alert.informativeText = say(.restartExplanation)
+    alert.addButton(withTitle: say(.restartConfirm))
+    alert.addButton(withTitle: say(.restartCancel))
     guard alert.runModal() == .alertFirstButtonReturn else { return }
 
     if installedUpdatePending {
@@ -765,7 +906,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
     waitingForPreviousAgent = true
-    showUpdateStatus("Finishing the Soty update…", canRestartNow: true)
+    showUpdateStatus(.updateFinishing, canRestartNow: true)
     forceStopPreviousAgent()
   }
 
@@ -780,7 +921,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
           self.waitingForPreviousAgent = true
           self.showUpdateStatus(
-            "Soty is waiting for a previous session to close…",
+            .waitingForPrevious,
             canRestartNow: false
           )
           self.beginHandoff()
@@ -795,7 +936,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.handleExistingInstance(attempt: attempt + 1)
           }
         } else {
-          self.showUpdateStatus("Soty is getting ready…", canRestartNow: false)
+          self.showUpdateStatus(.gettingReady, canRestartNow: false)
           DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             self.handleExistingInstance(attempt: 0)
           }
@@ -819,8 +960,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if health.busy != false {
       showUpdateStatus(
         health.busy == true
-          ? "Soty will finish updating after the current task."
-          : "Soty is preparing an update…",
+          ? .updateAfterTask
+          : .updatePreparing,
         canRestartNow: true
       )
       // Current Agents understand a drain request even while work is active:
@@ -831,7 +972,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
 
-    showUpdateStatus("Finishing the Soty update…", canRestartNow: true)
+    showUpdateStatus(.updateFinishing, canRestartNow: true)
     requestPreviousAgentDrain(fallbackWhenIdle: true)
   }
 
@@ -892,6 +1033,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       )
       .filter { $0.processIdentifier != ownPID }
     for application in others { _ = application.terminate() }
+    if !others.isEmpty { replacedRunningCopy = true }
   }
 
   private func terminateVerifiedAgentListeningOnPort() -> Bool {
@@ -977,6 +1119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if acquireInstanceLock() {
       handoffTimer?.invalidate()
       handoffTimer = nil
+      loginItem?.reconcileAtStart()
+      spaceFolders?.start()
       portWaitAttempts = 0
       startAgentWhenPortIsFree()
     } else if handoffAttempts >= 48 {
@@ -984,7 +1128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // fatal technical alert. The menu item provides an explicit restart for
       // the rare case where the previous session never returns.
       handoffAttempts = 0
-      showUpdateStatus("Soty is waiting for a previous session to close…", canRestartNow: true)
+      showUpdateStatus(.waitingForPrevious, canRestartNow: true)
     }
   }
 
@@ -993,6 +1137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     probeHealth(timeout: 0.35) { [weak self] health in
       guard let self, !self.isTerminating else { return }
       if let health {
+        self.openInterfaceIfAsked()
         if self.matchesExpectedBuild(health), health.ready {
           // An exact-build orphan is still safe to use. Do not spawn a
           // duplicate just because its old menu-bar host vanished.
@@ -1028,18 +1173,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     waitingForPreviousAgent = true
     let canRestartNow = agentListenerPID().map { isBundledAgentProcess($0) } ?? false
     showUpdateStatus(
-      "Soty is waiting for a previous local session to close…",
+      .waitingForPreviousLocal,
       canRestartNow: canRestartNow
     )
     beginPreviousAgentWait()
   }
 
   private func beginPreviousAgentWait() {
-    guard !isTerminating else { return }
-    if updateWaitTimer == nil {
-      updateWaitTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-        self?.checkPreviousAgentForHandoff()
-      }
+    // Every look that finds the port taken comes back here. Only the first one looks at once;
+    // the timer brings the rest, or the looks would follow each other without a pause.
+    guard !isTerminating, updateWaitTimer == nil else { return }
+    updateWaitTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+      self?.checkPreviousAgentForHandoff()
     }
     checkPreviousAgentForHandoff()
   }
@@ -1072,6 +1217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.updateDrainRequestInFlight = false
       self.clearUpdateStatus()
       if self.acquireInstanceLock() {
+        self.loginItem?.reconcileAtStart()
+        self.spaceFolders?.start()
         self.startAgentWhenPortIsFree()
       } else {
         self.beginHandoff()
@@ -1148,7 +1295,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return compareNumbers(first.build, second.build)
   }
 
+  // MARK: Bringing a stopped agent back (rules: packaging/MenuBar/AgentRestart.swift)
+
+  /// Quietly starts the agent again after a pause, or — when a restart cannot help — says why
+  /// Soty cannot work.
+  private func recoverAgent(
+    after failure: AgentRestartPolicy.Failure, _ message: Phrase, details: String
+  ) {
+    guard !isTerminating, agentRestartTimer == nil else { return }
+    guard
+      let pause = restartPolicy.pause(
+        after: failure, at: ProcessInfo.processInfo.systemUptime,
+        unattended: startReason == "login")
+    else {
+      showFailure(message, details: details)
+      return
+    }
+    // Alive but never ready: it holds the port, so it has to go before another can start.
+    if let unready = process, unready.isRunning { stopUnreadyAgent(unready) }
+    launcherLogger.error(
+      "\(message.logged, privacy: .public) Restart \(self.restartPolicy.attempts, privacy: .public) in \(pause, privacy: .public) s. \(details, privacy: .private)"
+    )
+    // Common modes: a menu or an alert left open must not hold the restart back.
+    let timer = Timer(timeInterval: pause, repeats: false) { [weak self] _ in
+      self?.restartAgentNow()
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    agentRestartTimer = timer
+  }
+
+  private func restartAgentNow() {
+    cancelAgentRestart()
+    // A new build taking over starts its own agent; if it does not, checkInstalledBuild
+    // tries it again. An unready agent still on its way out brings the restart when it ends.
+    guard !isTerminating, !restartingIntoInstalledBuild, process == nil else { return }
+    restartingAgent = true
+    stderrText = ""
+    portWaitAttempts = 0
+    startAgentWhenPortIsFree()
+  }
+
+  /// Somebody is waiting now: do not sit out the rest of a restart pause.
+  private func endRestartPause() {
+    if agentRestartTimer != nil { restartAgentNow() }
+  }
+
+  private func cancelAgentRestart() {
+    agentRestartTimer?.invalidate()
+    agentRestartTimer = nil
+  }
+
+  private func stopUnreadyAgent(_ unready: Process) {
+    unready.terminate()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+      if unready.isRunning { _ = Darwin.kill(unready.processIdentifier, SIGKILL) }
+    }
+  }
+
   private func spawnAgent() {
+    if process?.isRunning == true {
+      // Two waits can end at the same moment (the port, a restart, the updater). The agent
+      // that is already there is the one to wait for.
+      if !agentReady { beginReadinessChecks() }
+      return
+    }
     nativeStartupAttempt = UUID()
     let startupAttempt = nativeStartupAttempt
     recordNativeStartup(.boot, .begin, startupAttempt)
@@ -1165,13 +1375,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       })
     else {
       recordNativeStartup(.runtime_check, FileManager.default.isExecutableFile(atPath: executable.path) ? .runtimeMissing : .nodeMissing, startupAttempt)
-      showFailure(
-        "The bundled media runtime is unavailable.",
-        details:
-          "Reinstall Soty in Applications. Your local queue and original files are safe."
+      recoverAgent(
+        after: .filesMissing, .runtimeMissing, details: say(.runtimeMissingAdvice)
       )
       return
     }
+    if restartingAgent { nativeUpdates?.agentWillRestart() }
+    // The copy this one asked to leave took that for a person's «Quit»: its work goes on here.
+    if replacedRunningCopy { try? FileManager.default.removeItem(at: quitMark) }
+    replacedRunningCopy = false
     let child = Process()
     let output = Pipe()
     child.executableURL = executable
@@ -1204,6 +1416,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       "AGENT_INSTALLED_RELEASE_PATH": resources.appendingPathComponent("release.json").path,
       "AGENT_NATIVE_TOKEN": nativeToken,
       "AGENT_ENTITLEMENT_PUBLIC_KEY": "__AGENT_ENTITLEMENT_PUBLIC_KEY__",
+      // This launcher serves «Open Soty at Login» (packaging/MenuBar/LoginItem.swift) and says
+      // how it was started: login, manual or update, and restart for an agent that replaces
+      // one that stopped by itself (packages/shared/src/login-item.ts).
+      "AGENT_LOGIN_ITEM": loginItem == nil ? "0" : "1",
+      "AGENT_INTERFACE_LANGUAGE": "1",
+      "AGENT_SYSTEM_LANGUAGE": InterfaceLanguage.ofSystem().rawValue,
+      "AGENT_SPACE_FOLDER": spaceFolders == nil ? "0" : "1",
+      "AGENT_START_REASON": restartingAgent ? "restart" : startReason,
     ]
     if let updater = nativeUpdates {
       packagedEnvironment["AGENT_NATIVE_UPDATES"] = "1"
@@ -1220,9 +1440,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       _, packaged in packaged
     }
     output.fileHandleForReading.readabilityHandler = { [weak self] handle in
-      guard let text = String(data: handle.availableData, encoding: .utf8), !text.isEmpty else {
+      let data = handle.availableData
+      if data.isEmpty {
+        // The agent is gone. Left in place, this is called without pause for as long as the
+        // process object lives, which the start-failure alert makes minutes or days.
+        handle.readabilityHandler = nil
         return
       }
+      guard let text = String(data: data, encoding: .utf8) else { return }
       DispatchQueue.main.async {
         self?.stderrText = String(((self?.stderrText ?? "") + text).suffix(12_000))
       }
@@ -1235,19 +1460,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.stopBusyMonitoring()
         self.readinessTimer?.invalidate()
         self.process = nil
+        let status = finished.terminationStatus
+        let group = self.agentGroup
+        self.agentGroup = nil
+        if status != updateHandoffExitStatus { group?.stopLeftovers() }
         if let updater = self.nativeUpdates, updater.awaitingAgentExit {
-          updater.agentDidExit(finished.terminationStatus)
-          return // Sparkle must retain this host until its replacement handoff.
+          updater.agentDidExit(status)
+          // Sparkle must retain this host until its replacement handoff. An agent that died
+          // instead of handing over ends the attempt, and is brought back like any other.
+          if status == updateHandoffExitStatus { return }
         }
-        self.nativeUpdates?.agentDidExit(finished.terminationStatus)
-        if finished.terminationStatus == updateHandoffExitStatus, let updater = self.nativeUpdates,
+        self.nativeUpdates?.agentDidExit(status)
+        if status == updateHandoffExitStatus, let updater = self.nativeUpdates,
           updater.releasedWithoutHandoff {
           // The agent left for a native update that ended (proven) without a handoff — Sparkle
           // failed in the same instant. Bring the agent back instead of quitting Soty.
           self.startAgentWhenPortIsFree()
           return
         }
-        if finished.terminationStatus == updateHandoffExitStatus {
+        if status == updateHandoffExitStatus {
           // The Agent accepted a coordinated update drain. When this app was
           // updated in place, reopen the new payload; when a newer launcher is
           // already waiting, simply release our lock for it.
@@ -1258,21 +1489,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           }
           return
         }
-        if finished.terminationStatus == 75 && self.runtimeRestartAttempts < 2 {
-          self.runtimeRestartAttempts += 1
-          self.portWaitAttempts = 0
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
-            guard !self.isTerminating else { return }
-            self.startAgentWhenPortIsFree()
-          }
-          return
-        }
         if self.portIsOccupied() {
+          // Another copy owns the port: wait for it to go, do not run against it.
+          self.restartingAgent = true
           self.waitForPortToBecomeAvailable()
           return
         }
-        self.showFailure(
-          "The local agent exited with status \(finished.terminationStatus).",
+        self.recoverAgent(
+          after: .stopped, .agentExited(Int(status)),
           details: self.stderrText
         )
       }
@@ -1281,22 +1505,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       recordNativeStartup(.spawn, .begin, startupAttempt)
       try child.run()
       process = child
+      agentGroup = AgentProcessGroup(leader: child.processIdentifier)
       nativeUpdates?.agentPid = child.processIdentifier
       beginReadinessChecks()
     } catch {
       recordNativeStartup(.spawn, nativeStartupFailureCode(error), startupAttempt)
-      showFailure(
-        "The bundled agent runtime could not be started.", details: error.localizedDescription)
+      recoverAgent(
+        after: .stopped, .agentNotStarted,
+        details: error.localizedDescription)
     }
   }
 
   private func beginReadinessChecks() {
     readinessAttempts = 0
-    readinessTimer?.invalidate()
-    readinessTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-      self?.checkReadiness()
-    }
+    scheduleReadinessChecks(every: 0.25)
     checkReadiness()
+  }
+
+  private func scheduleReadinessChecks(every interval: TimeInterval) {
+    readinessTimer?.invalidate()
+    readinessTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) {
+      [weak self] _ in self?.checkReadiness()
+    }
   }
 
   private func checkReadiness() {
@@ -1304,18 +1534,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let startupAttempt = nativeStartupAttempt
     probeHealth(timeout: 1) { [weak self] health in
       guard let self, !self.isTerminating, self.nativeStartupAttempt == startupAttempt else { return }
-      if let health, self.matchesExpectedBuild(health), health.ready,
-          self.process?.isRunning == true,
-          let observedAttempt = health.nativeStartupId,
-          UUID(uuidString: observedAttempt) == startupAttempt
-      {
+      let answered = health.map {
+        self.matchesExpectedBuild($0) && self.process?.isRunning == true
+          && $0.nativeStartupId.flatMap(UUID.init(uuidString:)) == startupAttempt
+      } == true
+      if answered { self.openInterfaceIfAsked() }
+      if answered, let health, health.ready {
         self.readinessTimer?.invalidate()
         recordNativeStartup(.readiness, .ready, startupAttempt)
         self.agentReady = true
+        self.restartPolicy.becameReady(at: ProcessInfo.processInfo.systemUptime)
+        self.restartingAgent = false
         self.beginBusyMonitoring()
         self.flushFinderActions()
         self.openSiteOnFirstLaunch()
         self.scheduleFinderIntegrationOffer()
+      } else if answered, self.restartingAgent {
+        // It works, only ffmpeg did not answer its probe yet. The agent asks again every 10 s
+        // and its page says what is wrong; killing it every 5 min would help nobody.
+        if self.readinessAttempts == 120 { self.scheduleReadinessChecks(every: 3) }
+        self.readinessAttempts = min(self.readinessAttempts, 120)
       } else if let health, !self.matchesExpectedBuild(health) {
         self.readinessTimer?.invalidate()
         if self.shouldReplaceWithExpectedBuild(health) {
@@ -1330,10 +1568,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 5 min — longer than the native 2 min target-readiness deadline, which then records
         // the slow target first and lets it still prove itself late.
         self.readinessTimer?.invalidate()
-        if self.portIsOccupied() {
+        // The port may well be held by this very agent, and it is no other session to wait for.
+        if self.process?.isRunning != true, self.portIsOccupied() {
           self.waitForPortToBecomeAvailable()
         } else {
-          self.showFailure("The local agent did not become ready.", details: self.stderrText)
+          self.recoverAgent(
+            after: .notReady, .agentNotReady, details: self.stderrText)
         }
       }
     }
@@ -1342,6 +1582,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func beginInstalledBuildMonitoring() {
     updateMonitorTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
       self?.checkInstalledBuild()
+      self?.pollLanguage()
+      // Here and not as the menu opens: a row must not come under the pointer.
+      self?.folderMenu?.refresh()
+      // The same tick applies a choice made on the page and notices one made in System
+      // Settings. Only the copy holding the instance lock speaks for this Mac.
+      if let self, self.lockFD >= 0, !self.isTerminating { self.loginItem?.poll() }
     }
   }
 
@@ -1357,7 +1603,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.restartIntoInstalledBuild()
       } else {
         self.showUpdateStatus(
-          "Soty will finish updating after the current task.",
+          .updateAfterTask,
           canRestartNow: true
         )
       }
@@ -1392,7 +1638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           self.restartingIntoInstalledBuild = false
           self.installedUpdatePending = true
           self.showUpdateStatus(
-            "Soty could not finish the update. Try again from the menu.",
+            .updateFailed,
             canRestartNow: true
           )
           launcherLogger.error("Could not restart installed update: \(error.localizedDescription, privacy: .public)")
@@ -1406,6 +1652,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   // The packaged web interface and Agent are built from the same contract. Opening the
   // loopback copy makes UI/Agent updates atomic and also avoids browser private-network rules.
   @objc private func openInterface() {
+    openInterfaceWhenAnswered = true
+    // A previous session that is still finishing its work serves the page too.
+    if agentReady || waitingForPreviousAgent { openInterfaceIfAsked() } else { endRestartPause() }
+  }
+
+  /// Once something answers on the port; before that the browser would only show an error.
+  private func openInterfaceIfAsked() {
+    guard openInterfaceWhenAnswered else { return }
+    openInterfaceWhenAnswered = false
     NSWorkspace.shared.open(agentBaseURL.appendingPathComponent("local"))
   }
 
@@ -1431,7 +1686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       })
     else {
       launcherLogger.error("Rejected invalid Finder action service request")
-      error.pointee = "Soty received an invalid Finder request."
+      error.pointee = say(.finderInvalidRequest) as NSString
       return
     }
     launcherLogger.notice(
@@ -1439,7 +1694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
     clearFinderActionFailure()
     pendingFinderActions.append(payload)
-    if agentReady { flushFinderActions() }
+    if agentReady { flushFinderActions() } else { endRestartPause() }
   }
 
   private func flushFinderActions() {
@@ -1475,15 +1730,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         requestError == nil && status == 202
         ? data.flatMap { try? JSONDecoder().decode(FinderActionAccepted.self, from: $0) }
         : nil
-      let entitlementRequired = requestError == nil && isEntitlementRequired(status: status, body: data)
+      let signInNeeded = requestError == nil ? entitlementRefusal(status: status, body: data) : nil
       DispatchQueue.main.async {
         guard let self else { return }
-        if entitlementRequired {
+        if let signInNeeded {
           // Nothing was started, so the widget stays closed; Soty's window is where the
-          // person signs in or subscribes.
+          // person signs in.
           launcherLogger.notice(
-            "Finder action needs a subscription: kind=\(action.kind, privacy: .public)")
-          self.showSubscriptionRequired()
+            "Finder action needs a sign-in: kind=\(action.kind, privacy: .public), reason=\(signInNeeded.reason ?? "-", privacy: .public)"
+          )
+          self.showSignInNeeded(reason: signInNeeded.reason)
           return
         }
         if let accepted, !accepted.items.isEmpty {
@@ -1594,7 +1850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func trackFinderItems(_ items: [FinderActionAcceptedItem]) {
     for item in items {
       if item.status == "failed" {
-        showFinderActionFailure("Soty could not start one of the selected files.")
+        showFinderActionFailure(.finderFileNotStarted)
       } else if item.status == "queued" || item.status == "processing" {
         if pendingFinderJobIDs.isEmpty { finderPollStalls = 0 }
         pendingFinderJobIDs.insert(item.id)
@@ -1619,7 +1875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       pendingFinderJobIDs.removeAll()
       finderPendingSnapshot.removeAll()
       finderMissingPolls.removeAll()
-      showFinderActionFailure("A Finder action stopped making progress. Open Soty to check it.")
+      showFinderActionFailure(.finderStalled)
       return
     }
     let legacy = finderPollUsesLegacyFeed
@@ -1648,6 +1904,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }.resume()
   }
 
+  /// The codes of the agent's three queues, as `/native/actions` gives them; the rest say nothing.
+  private func finderFailureReason(_ code: String?) -> Phrase? {
+    switch code {
+    case "PERMISSION_DENIED": return .finderNoPermission
+    case "INPUT_UNAVAILABLE", "SOURCE_NOT_FOUND": return .finderFileGone
+    case "UNSUPPORTED_MEDIA", "UNSUPPORTED_CODEC": return .finderNotSupported
+    case "DESTINATION_NOT_WRITABLE": return .finderCannotSave
+    case "DISK_FULL": return .finderDiskFull
+    case "MODEL_MISSING": return .finderModelMissing
+    case "ANIMATED_IMAGE_UNSUPPORTED": return .finderAnimated
+    case "IMAGE_TOO_LARGE": return .finderTooLarge
+    default: return nil
+    }
+  }
+
   private func applyFinderActivity(_ items: [FinderActivityItem]) {
     let itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     var moved = false
@@ -1672,9 +1943,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       case "failed":
         forgetFinderItem(id)
         moved = true
-        let details = item.error ?? item.errorCode ?? "Unknown error."
+        // The agent's own words are English and technical: they are for the journal.
+        launcherLogger.error(
+          "Finder action failed: code=\(item.errorCode ?? "-", privacy: .public), error=\(item.error ?? "-", privacy: .private)"
+        )
         showFinderActionFailure(
-          item.name.map { "\($0): \(details)" } ?? details, fromFeed: !finderPollUsesLegacyFeed)
+          item.name.map { .finderFileFailed($0) } ?? .finderSomethingFailed,
+          reason: finderFailureReason(item.errorCode),
+          fromFeed: !finderPollUsesLegacyFeed)
       default:
         let fingerprint = "\(item.status):\(item.progress ?? -1)"
         // Waiting in the queue is not a stall: one whisper run per machine can hold
@@ -1826,6 +2102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func clearFinderActionFailure() {
     lastFinderFailure = nil
+    lastFinderFailureReason = nil
     lastFinderFailureFromFeed = false
     lastFinderFailureHeadline = nil
     refreshStatusIcon()
@@ -1834,26 +2111,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// The red dot on the icon, and the menu item that tells what happened.
   private func showFinderActionFailure(
-    _ details: String, fromFeed: Bool = false, headline: String? = nil
+    _ details: Phrase, reason: Phrase? = nil, fromFeed: Bool = false, headline: Phrase? = nil
   ) {
     lastFinderFailure = details
+    lastFinderFailureReason = reason
     lastFinderFailureFromFeed = fromFeed
     lastFinderFailureHeadline = headline
     if fromFeed { activityPicture.failed = true }
     refreshStatusIcon()
-    finderStatusItem?.title = headline ?? "Finder action failed — Details…"
+    finderStatusItem?.title = say(headline ?? .finderFailedDetails)
     finderStatusItem?.isHidden = false
     NSApp.requestUserAttention(.informationalRequest)
   }
 
   /// 403 ENTITLEMENT_REQUIRED: one short sentence where Finder failures are told, and
   /// Soty's own window, the way «Open Soty» opens it, so the person can sign in.
-  private func showSubscriptionRequired() {
-    let message = subscriptionRequiredMessage()
+  private func showSignInNeeded(reason: String?) {
+    let message = signInMessage(reason: reason)
     showFinderActionFailure(message, headline: message)
     let now = Date()
-    if let last = lastSubscriptionPromptAt, now.timeIntervalSince(last) < 10 { return }
-    lastSubscriptionPromptAt = now
+    if let last = lastSignInPromptAt, now.timeIntervalSince(last) < 10 { return }
+    lastSignInPromptAt = now
     openInterface()
   }
 
@@ -1862,18 +2140,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = lastFinderFailureHeadline ?? "Finder action failed"
-    alert.informativeText = lastFinderFailureHeadline == nil ? lastFinderFailure : ""
-    alert.addButton(withTitle: "OK")
+    alert.messageText = say(lastFinderFailureHeadline ?? .finderFailed)
+    alert.informativeText =
+      lastFinderFailureHeadline == nil
+      ? [lastFinderFailure, lastFinderFailureReason].compactMap { $0.map(say) }.joined(separator: "\n\n")
+      : ""
+    alert.addButton(withTitle: say(.ok))
     alert.runModal()
     clearFinderActionFailure()
   }
 
   private func updateFinderIntegrationItem() {
-    finderIntegrationItem?.title =
-      FIFinderSyncController.isExtensionEnabled
-      ? "Finder Actions Settings…"
-      : "Enable Finder Actions…"
+    finderIntegrationItem?.title = say(
+      FIFinderSyncController.isExtensionEnabled ? .finderSettings : .finderEnable)
   }
 
   @objc private func manageFinderIntegration() {
@@ -1945,27 +2224,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         !FIFinderSyncController.isExtensionEnabled
       else { return }
       NSApp.activate(ignoringOtherApps: true)
-      let hint = finderExtensionHint()
       let alert = NSAlert()
       alert.alertStyle = .informational
-      alert.messageText = hint.message
-      alert.addButton(withTitle: hint.open)
-      alert.addButton(withTitle: hint.later)
+      alert.messageText = self.say(.finderHint)
+      alert.addButton(withTitle: self.say(.finderHintOpen))
+      alert.addButton(withTitle: self.say(.finderHintLater))
       if alert.runModal() == .alertFirstButtonReturn {
         self.manageFinderIntegration()
       }
     }
   }
 
-  @objc private func quit() { NSApp.terminate(nil) }
+  @objc private func quit() {
+    quitChosen = true
+    NSApp.terminate(nil)
+  }
 
-  private func showFailure(_ message: String, details: String) {
+  private func showFailure(_ message: Phrase, details: String) {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.alertStyle = .critical
-    alert.messageText = "\(applicationName) could not start"
-    alert.informativeText = details.isEmpty ? message : "\(message)\n\n\(details)"
-    alert.addButton(withTitle: "Quit")
+    alert.messageText = say(.couldNotStart(applicationName))
+    alert.informativeText = details.isEmpty ? say(message) : "\(say(message))\n\n\(details)"
+    alert.addButton(withTitle: say(.quitButton))
     alert.runModal()
     NSApp.terminate(nil)
   }

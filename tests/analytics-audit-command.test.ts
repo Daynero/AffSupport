@@ -149,7 +149,8 @@ describe('audit · capability status', () => {
     const data = await getAudit(ALL);
     expect(capability(data, 'team.tasks')).toMatchObject({
       status: 'uncovered',
-      producer_status: 'unsupported_by_producer',
+      // 089: the web emits team_task_created / team_task_completed, so no events here is a gap, not a missing producer.
+      producer_status: 'emitted',
       samples: 0
     });
     expect(capability(data, 'transcription.run')).toMatchObject({

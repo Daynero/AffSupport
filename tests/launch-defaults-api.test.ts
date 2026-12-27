@@ -92,3 +92,12 @@ it('does not read back a link an older profile kept', async () => {
   const profile = await launchApi.defaults('team', 'offer');
   expect(profile?.config).toEqual({ age: 40 });
 });
+
+it('leaves out a kept draft it cannot read instead of closing the whole history', async () => {
+  const good = { id: 'copy', createdAt: '2026-12-20T10:00:00Z', config: launchConfig() };
+  rpc.mockResolvedValue({
+    data: [{ ...good, id: 'broken', config: null }, { ...good, createdAt: 'never' }, good],
+    error: null
+  });
+  expect((await launchApi.draftSnapshots('team', 'launch')).map(row => row.id)).toEqual(['copy']);
+});

@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
-import { Button, IconButton, Progress } from '../../components/ui/index';
+import { Button, Collapse, IconButton, Progress } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 
@@ -34,6 +34,7 @@ export function ProcessPanel({
   phase,
   progress,
   active,
+  aside,
   actions,
   onDismiss,
   dismissLabel,
@@ -48,6 +49,8 @@ export function ProcessPanel({
   progress: number;
   /** False while held, so the bar stops animating and says so. */
   active: boolean;
+  /** The way out of what `phase` says, beside it. */
+  aside?: ReactNode;
   actions: ProcessPanelAction[];
   onDismiss?: () => void;
   dismissLabel?: string;
@@ -55,6 +58,10 @@ export function ProcessPanel({
 }) {
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState(false);
+
+  // Folding away needs the words it folds: the last ones stay until it has closed.
+  const said = useRef<{ phase?: string | null; aside?: ReactNode }>({});
+  if (phase) said.current = { phase, aside };
 
   // A new process opens the panel again: a strip left over from the last one would hide the
   // start of this one.
@@ -94,8 +101,16 @@ export function ProcessPanel({
 
       {!collapsed && (
         <>
-          {detail && <p className="team-process-panel-detail">{detail}</p>}
-          {phase && <p className="team-process-panel-phase">{phase}</p>}
+          {/* One block: a folded step must not leave the panel's gap behind. */}
+          <div className="team-process-panel-now">
+            {detail && <p className="team-process-panel-detail">{detail}</p>}
+            <Collapse open={Boolean(phase)}>
+              <div className="team-process-panel-step">
+                <p className="team-process-panel-phase">{said.current.phase}</p>
+                {said.current.aside}
+              </div>
+            </Collapse>
+          </div>
           {children}
           <div className="team-process-panel-actions">
             {actions

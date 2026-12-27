@@ -52,6 +52,12 @@ export function isTerminal(status: NativeActivityStatus): boolean {
   return TERMINAL.has(status);
 }
 
+/** The share of the background picture work done, 0…100; null while its size is unknown. */
+export function previewsPercent(previews: NonNullable<WidgetSnapshot['previews']>): number | null {
+  if (!previews.total) return null;
+  return clamp((previews.done * 100) / previews.total);
+}
+
 export function widgetState(snapshot: WidgetSnapshot): WidgetState {
   // Trust the agent's word when it gives one; an older agent does not, and the rule is short.
   const stated = snapshot.summary.state;
@@ -102,63 +108,4 @@ export function glyphFor(kind: NativeActionKind): HexGlyphName {
   return 'compress';
 }
 
-/**
- * A file name cut in the middle: the head gives way to an ellipsis, the tail stays.
- *
- * The end of a name is what tells two takes apart («…_v2.mp4», «…таргету.mp4»), so the tail is
- * the last word when it is short, otherwise the last few characters, always with the
- * extension. The cut itself is drawn by CSS on the head, so a name that fits is never touched.
- * The head keeps the space before the last word, so when it is cut the ellipsis takes that
- * space's place and the tail starts flush; a space in the tail would always show as a gap.
- */
-export function splitName(name: string, tailLength = 9): { head: string; tail: string } {
-  const dot = name.lastIndexOf('.');
-  const base = dot > 0 ? name.slice(0, dot) : name;
-  const space = base.lastIndexOf(' ');
-  const cut =
-    space >= 0 && base.length - space - 1 <= tailLength
-      ? space + 1
-      : Math.max(0, base.length - Math.min(tailLength, 6));
-  return { head: name.slice(0, cut), tail: name.slice(cut) };
-}
-
-const ELLIPSIS = '…';
-
-/** User-perceived characters, so a cut never splits an emoji, a flag or a combining accent. */
-export function graphemes(text: string): string[] {
-  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
-    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-    return Array.from(segmenter.segment(text), part => part.segment);
-  }
-  return Array.from(text);
-}
-
-/**
- * The head of a name, cut so that head + «…» + tail fits `available` pixels, or null when the
- * whole name fits.
- *
- * CSS `text-overflow` cannot do this: it ends the head on the last glyph that fits and leaves the
- * rest of the head's box empty, so a gap of up to a character opens between «…» and the tail.
- * Cutting the text itself puts the ellipsis tight against the tail. Spaces before the cut are
- * dropped so the ellipsis never stands alone after a word.
- */
-export function cutHead(
-  head: string,
-  tail: string,
-  available: number,
-  measure: (text: string) => number
-): string | null {
-  if (measure(head + tail) <= available) return null;
-  const room = available - measure(tail);
-  const parts = graphemes(head);
-  const at = (count: number) => parts.slice(0, count).join('').trimEnd() + ELLIPSIS;
-  // Widths grow with the count, so the longest fitting prefix is found by halving.
-  let low = 0;
-  let high = parts.length;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (measure(at(mid)) <= room) low = mid;
-    else high = mid - 1;
-  }
-  return at(low);
-}
+export { cutHead, graphemes, splitName } from '../lib/fileName';

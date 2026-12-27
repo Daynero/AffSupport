@@ -1313,12 +1313,14 @@ it('keeps a bounded folder traversal explicitly incomplete even before any image
     select $2,team_id,connection_id,'synthetic-wide-root',parent_folder_id,'Wide folder','folder','application/vnd.google-apps.folder','1' from public.team_materials where id=$1`,
     [f.image, folder]
   );
-  await db.root(
-    `insert into public.team_materials(team_id,connection_id,drive_file_id,parent_folder_id,name,kind,mime_type,drive_version)
-    select m.team_id,m.connection_id,'wide-child-'||nums.n::text,'synthetic-wide-root','Nested folder','folder','application/vnd.google-apps.folder','1'
-    from public.team_materials m cross join generate_series(1,5001) nums(n) where m.id=$1`,
-    [f.image]
-  );
+  // In parts: one insert of all 5001 held the thread for 28-34 s on a hosted runner.
+  for (let first = 1; first <= 5001; first += 500)
+    await db.root(
+      `insert into public.team_materials(team_id,connection_id,drive_file_id,parent_folder_id,name,kind,mime_type,drive_version)
+      select m.team_id,m.connection_id,'wide-child-'||nums.n::text,'synthetic-wide-root','Nested folder','folder','application/vnd.google-apps.folder','1'
+      from public.team_materials m cross join generate_series($2::integer,least($2::integer+499,5001)) nums(n) where m.id=$1`,
+      [f.image, first]
+    );
   await db.root(
     "insert into public.team_restitch_sources(team_id,slot,material_id,kind,sort_order,added_by) values($1,'end',$2,'folder',1,$3)",
     [f.team, folder, owner]
@@ -1335,9 +1337,10 @@ it('keeps a bounded folder traversal explicitly incomplete even before any image
   )[0]!.value;
   expect(pool).toMatchObject({ complete: false, truncated: true, eligibleObserved: 0 });
   expect(pool.candidates).toHaveLength(0);
-  // The 5001-row fixture runs ingestion triggers (~13s); the bounded query itself
-  // measures ~24ms. Allow setup headroom without changing any product deadline.
-}, 30000);
+  // The 5001-row fixture runs ingestion triggers: 13-26 s on a hosted runner alone, up to
+  // 66 s beside another shard. The bounded query itself measures ~24ms. Allow setup headroom
+  // without changing any product deadline.
+}, 150_000);
 
 it('does not initialize fresh accounting for an existing operation whose root is missing', async () => {
   const f = await manualFixture();

@@ -219,7 +219,7 @@ describe('native update window', () => {
     });
     show();
     const dialog = await openUpdate();
-    expect(dialog.getByText(/still finishing background work/)).toBeTruthy();
+    expect(dialog.getByText(/still finishing its work/)).toBeTruthy();
     expect(dialog.queryByText(/APP_UPDATE/)).toBeNull();
   });
   it('reopens a cancelled update on intent and checks again', async () => {

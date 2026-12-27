@@ -99,12 +99,15 @@ it('drops all unsent typing timers when taking the reviewed server version', asy
 });
 it('ignores a conflict read that finishes after the user dismissed that decision', async () => {
   let resolve!: (value: TeamTaskSummary) => void;
-  const read = vi.fn(
-    () =>
-      new Promise<TeamTaskSummary>(yes => {
-        resolve = yes;
-      })
-  );
+  const read = vi
+    .fn<() => Promise<TeamTaskSummary>>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(
+      () =>
+        new Promise(yes => {
+          resolve = yes;
+        })
+    );
   const { result } = renderHook(() =>
     useTaskAutosave({
       write: vi.fn().mockRejectedValue(new Error('SOURCE_CHANGED')),
@@ -114,6 +117,9 @@ it('ignores a conflict read that finishes after the user dismissed that decision
   );
   await act(async () => result.current.save({ title: 'Local' }));
   expect(result.current.state).toBe('conflict');
+  // The newer task could not be read, and is being read again.
+  act(() => void result.current.review());
+  expect(read).toHaveBeenCalledTimes(2);
   act(() => result.current.takeNewer());
   await act(async () => {
     resolve(task());
@@ -149,4 +155,32 @@ it('rejects a confirmed override belonging to another task or space', async () =
   await act(async () => result.current.save({ title: 'Local' }));
   act(() => result.current.takeNewer({ ...task(), id: 'other-task', teamId: 'other-space' }));
   expect(saved).toHaveBeenCalledWith(task());
+});
+
+it('sends what is waiting when the tab closes, and asks first until the server has it', async () => {
+  let finish!: (value: TeamTaskSummary) => void;
+  const write = vi.fn(
+    () =>
+      new Promise<TeamTaskSummary>(resolve => {
+        finish = resolve;
+      })
+  );
+  const { result } = renderHook(() =>
+    useTaskAutosave({ write, read: async () => task(), onSaved: vi.fn() })
+  );
+  const leave = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(leave()).toBe(false);
+  act(() => result.current.saveSoon({ note: 'Last words' }));
+  let asked = false;
+  act(() => {
+    asked = leave();
+  });
+  expect(asked).toBe(true);
+  expect(write).toHaveBeenCalledExactlyOnceWith({ note: 'Last words' });
+  await act(async () => finish(task()));
+  expect(leave()).toBe(false);
 });

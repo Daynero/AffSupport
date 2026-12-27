@@ -157,7 +157,11 @@ export async function rebuildOneSprite(
     await put.body?.cancel().catch(() => undefined);
     if (!put.ok) throw new RebuildFailure('DERIVATIVE_REJECTED');
     step = 'FINISH';
-    const finished = await deps.finish(job, { outcome: 'ready', derivative });
+    const finished = await deps.finish(job, {
+      outcome: 'ready',
+      derivative,
+      spriteSpanMs: made.media?.spriteSpanMs ?? null
+    });
     if (finished.state !== 'ready') return 'failed';
     deps.rebuilt(job.teamId, job.contentId);
     return 'ready';

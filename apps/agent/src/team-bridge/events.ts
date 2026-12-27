@@ -1,4 +1,4 @@
-import type { DiagnosticRecord } from '@video-compressor/shared';
+import { PROCESS_INTERRUPTED, type DiagnosticRecord } from '@video-compressor/shared';
 
 export type TeamLocalOperationState = 'running' | 'succeeded' | 'failed' | 'canceled';
 export type TeamLocalOperationStage =
@@ -82,6 +82,26 @@ export class TeamOperationEvents {
         updatedAt: new Date(record.at).toISOString()
       });
     }
+  }
+
+  /**
+   * What the previous Soty wrote down of its runs before it ended (see `RunJournal`), so the page
+   * that was waiting for one hears its end from this Soty.
+   */
+  restoreRuns(runs: { done: readonly string[]; interrupted: readonly string[] }): void {
+    const restore = (state: 'succeeded' | 'failed') => (operationId: string) => {
+      const done = state === 'succeeded';
+      this.#operations.set(operationId, {
+        operationId,
+        state,
+        stage: done ? 'completed' : 'failed',
+        progress: done ? 100 : 0,
+        errorCode: done ? null : PROCESS_INTERRUPTED,
+        updatedAt: new Date().toISOString()
+      });
+    };
+    runs.done.forEach(restore('succeeded'));
+    runs.interrupted.forEach(restore('failed'));
   }
 
   remove(operationId: string): boolean {

@@ -70,7 +70,8 @@ export function catalogSheetValueProblem(
 ): CatalogSheetValueProblem | null {
   if (value.length > LIMITS[column]) return 'too_long';
   if (column === 'description') return CONTROL.test(value) ? 'line_break' : null;
-  if (/[\r\n]/u.test(value) || CONTROL.test(value)) return 'line_break';
+  // A tab is refused here as the database refuses it: a row pasted from a sheet carries tabs.
+  if (/[\r\n\t]/u.test(value) || CONTROL.test(value)) return 'line_break';
   if (value.trim().length === 0) return 'required';
   if (column === 'price') return CATALOG_SHEET_PRICE.test(value) ? null : 'price_format';
   if (column === 'link' || column === 'image_link')

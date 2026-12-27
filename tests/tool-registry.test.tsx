@@ -58,7 +58,13 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 import HomePage from '../apps/web/src/HomePage';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import type { TeamContextSnapshot } from '../apps/web/src/api/team';
-import { catalogueTools, routeKind, toolByPath, webTools } from '../apps/web/src/lib/tool-registry';
+import {
+  catalogueTools,
+  isOffered,
+  routeKind,
+  toolByPath,
+  webTools
+} from '../apps/web/src/lib/tool-registry';
 import { featureFlags } from '../apps/web/src/lib/feature-flags';
 import { translate } from '../apps/web/src/i18n';
 import { markAgentSeen } from '../apps/web/src/api/pairing-token';
@@ -112,6 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('web tool registry', () => {
@@ -124,7 +131,6 @@ describe('web tool registry', () => {
       { id: 'stitcher', path: '/stitcher' },
       { id: 'transcription', path: '/transcription' },
       { id: 'landingOptimizer', path: '/landing-optimizer' },
-      { id: 'twoFactor', path: '/2fa' },
       { id: 'landingPreview', path: '/landing-preview' }
     ]);
     // Every tool that needs the local app maps onto the shared agent contract.
@@ -139,8 +145,7 @@ describe('web tool registry', () => {
     const rank = { available: 0, beta: 1, 'coming-soon': 2, 'in-development': 3 } as const;
     const shown = catalogueTools.map(tool => rank[tool.status]);
     expect(shown).toEqual([...shown].sort((a, b) => a - b));
-    // Every tool is still in it, and equal standing keeps declaration order —
-    // the sort carries the catalogue, it does not filter it.
+    // Every tool is in it, and equal standing keeps declaration order.
     expect(catalogueTools).toHaveLength(webTools.length);
     const available = catalogueTools.filter(tool => tool.status === 'available');
     expect(available.map(tool => tool.id)).toEqual(
@@ -177,9 +182,17 @@ describe('web tool registry', () => {
     }
   });
 
-  it('renders a home-page tile for every registered tool, and the tile is a link', () => {
+  it('has no tile and no tool address for the landing editor: it is a tab of a space', () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
     renderHome();
-    for (const tool of webTools) {
+    expect(document.querySelector('a[href="/landing-editor"]')).toBeNull();
+    expect(toolByPath('/landing-editor')).toBeUndefined();
+    expect(routeKind('/landing-editor')).toBe('home');
+  });
+
+  it('renders a home-page tile for every offered tool, and the tile is a link', () => {
+    renderHome();
+    for (const tool of catalogueTools.filter(isOffered)) {
       // The tile's title is the link, so its accessible name is the tool's name
       // and nothing else; the caption describes it rather than being part of it.
       const link = screen.getByRole('link', { name: translate('en', tool.labelKey) });
@@ -190,6 +203,12 @@ describe('web tool registry', () => {
     // No button inside a tile, and no primary action on the page at all.
     expect(document.querySelectorAll('.home-tile button')).toHaveLength(0);
     expect(document.querySelectorAll('.ui-color-primary')).toHaveLength(0);
+  });
+
+  it('has no tile for auto inserts: they are a tool of a space’s studio', () => {
+    renderHome();
+    expect(screen.queryByRole('link', { name: translate('en', 'insertsPageTitle') })).toBeNull();
+    expect(document.querySelector('a[href="/inserts"]')).toBeNull();
   });
 
   it('draws one row per group, in reading order', async () => {
@@ -203,19 +222,19 @@ describe('web tool registry', () => {
     expect(headings).toEqual([
       translate('en', 'teamWorkspace'),
       translate('en', 'homeGroupVideo'),
-      translate('en', 'homeGroupLanding'),
-      translate('en', 'homeGroupOther')
+      translate('en', 'homeGroupLanding')
     ]);
   });
 
   it('leaves "connected" to the header, and says nothing per tile', () => {
     renderHome();
     // The fact is still in the tree for a reader that asks; it is not drawn twice.
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByRole('status', { hidden: true }).textContent).toBe(
-      translate('en', 'agentConnected')
-    );
-    expect(screen.queryByText(translate('en', 'agentRequired'))).toBeNull();
+    const said = translate('en', 'agentConnected');
+    expect(screen.queryAllByRole('status').map(node => node.textContent)).not.toContain(said);
+    expect(
+      screen.getAllByRole('status', { hidden: true }).filter(node => node.textContent === said)
+    ).toHaveLength(1);
+    expect(screen.queryByText('Local Soty app required')).toBeNull();
     expect(screen.queryByRole('button', { name: translate('en', 'homeHowToStart') })).toBeNull();
   });
 
@@ -276,65 +295,17 @@ describe('web tool registry', () => {
   it('leaves a modified click to the browser', () => {
     const navigate = vi.fn();
     renderHome(navigate);
-    const link = screen.getByRole('link', { name: translate('en', 'twoFactorNotebook') });
+    const link = screen.getByRole('link', { name: translate('en', 'videoCompressor') });
     fireEvent.click(link, { metaKey: true });
     expect(navigate).not.toHaveBeenCalled();
   });
 });
 
-describe('a tool that runs in the browser', () => {
-  /**
-   * Feature 016. The 2FA notebook is the first tool that needs nothing from the
-   * local app, and the registry had no way to say so: every tool was gated on a
-   * connected, contract-compatible agent, and `toolAvailable` takes a
-   * `SotyToolId` — an id from the signed release contract.
-   *
-   * These cases pin the two halves of that. The behaviour: with the app closed,
-   * a browser tool opens and an agent tool does not. And the release posture:
-   * a browser tool stays out of `WEB_TOOL_REQUIREMENTS`, because that map is
-   * byte-compared against the published `stable.json`, so a key there would
-   * block `deploy:web` on an agent release this tool has no stake in.
-   */
-  const browserTools = webTools.filter(tool => tool.runtime === 'browser');
-
+describe('a tool tile with the app closed', () => {
   /** A tile is followed through its title, which is a link named after the tool. */
   function tileFor(labelKey: Parameters<typeof translate>[1]): HTMLElement {
     return screen.getByRole('link', { name: translate('en', labelKey) });
   }
-
-  it('has at least one, or these cases prove nothing', () => {
-    expect(browserTools.length).toBeGreaterThan(0);
-  });
-
-  it('stays out of the signed agent contract', () => {
-    for (const tool of browserTools) {
-      expect(tool.id in WEB_TOOL_REQUIREMENTS).toBe(false);
-      expect(tool.capability).toBeUndefined();
-    }
-  });
-
-  it('opens with the local app closed, without asking the agent anything', () => {
-    agent.connection = 'disconnected';
-    agent.toolAvailable.mockImplementation(() => false);
-    const navigate = vi.fn();
-
-    for (const tool of browserTools) {
-      if (tool.featureFlag)
-        localStorage.setItem(`wishly.feature-unlock.${tool.featureFlag}`, 'true');
-    }
-    renderHome(navigate);
-
-    for (const tool of browserTools) {
-      fireEvent.click(tileFor(tool.labelKey));
-      expect(navigate).toHaveBeenCalledWith(tool.path);
-      // And it does not claim to need what it never calls.
-      expect(tileFor(tool.labelKey).getAttribute('aria-describedby')).not.toMatch(/-note/);
-    }
-    // Not merely "it navigated anyway": the agent was never consulted at all.
-    for (const call of agent.toolAvailable.mock.calls) {
-      expect(browserTools.map(tool => tool.id)).not.toContain(call[0]);
-    }
-  });
 
   it('says an agent tool needs Soty on a computer, and still opens its page', () => {
     agent.connection = 'disconnected';

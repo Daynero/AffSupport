@@ -23,12 +23,14 @@ const DEFAULT_ASPECT = 16 / 9;
  * - It plays as soon as it can. With sound when the browser allows it — the press that opened
  *   it usually counts — and otherwise muted, with one obvious control to turn the sound on; any
  *   key or press elsewhere in the viewer turns it on as well.
+ * - An address may run out while somebody watches: the next one goes on from the same second.
  */
 export function VideoStage({
   src,
   poster,
   waiting,
   onReady,
+  onWaits,
   onFailed
 }: {
   /** The stream; null while it is still being granted. */
@@ -37,6 +39,8 @@ export function VideoStage({
   /** Nothing to watch yet: the wait is shown in the frame. */
   waiting: boolean;
   onReady: () => void;
+  /** It has run out of data: its address may be dead. */
+  onWaits?: () => void;
   onFailed: () => void;
 }) {
   const { t } = useI18n();
@@ -47,6 +51,8 @@ export function VideoStage({
   const stage = useRef<HTMLDivElement | null>(null);
   /** The stream playback was started for: a re-render, or a pause, never starts it again. */
   const startedFor = useRef<string | null>(null);
+  /** Where it stands and whether it plays, for the next address of the same video. */
+  const now = useRef({ at: 0, playing: true });
 
   const unmute = () => {
     if (video.current) video.current.muted = false;
@@ -55,7 +61,9 @@ export function VideoStage({
 
   const play = (element: HTMLVideoElement) => {
     if (!src || startedFor.current === src) return;
+    const renewed = startedFor.current !== null;
     startedFor.current = src;
+    if (renewed && !now.current.playing) return;
     const attempt = () => {
       try {
         return element.play() as Promise<void> | undefined;
@@ -136,7 +144,25 @@ export function VideoStage({
           onLoadedMetadata={event => {
             const { videoWidth, videoHeight } = event.currentTarget;
             if (videoWidth > 0 && videoHeight > 0) setAspect(videoWidth / videoHeight);
+            if (now.current.at > 0) event.currentTarget.currentTime = now.current.at;
           }}
+          onTimeUpdate={event => {
+            // A player that changes its address says "0" once, before it has opened the new one.
+            if (event.currentTarget.readyState > 0)
+              now.current.at = event.currentTarget.currentTime;
+          }}
+          onPlay={() => {
+            now.current.playing = true;
+          }}
+          onPause={event => {
+            // A player that has failed stops by itself; nobody asked it to.
+            if (!event.currentTarget.error) now.current.playing = false;
+          }}
+          onSeeking={event => {
+            now.current.at = event.currentTarget.currentTime;
+            onWaits?.();
+          }}
+          onWaiting={onWaits}
           onLoadedData={event => {
             onReady();
             play(event.currentTarget);

@@ -14,6 +14,7 @@ import { useAccounts } from '../apps/web/src/team/accounts/useAccounts';
 import { DEFAULT_ROLE_PERMISSIONS, type TeamAccountSummary } from '@video-compressor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
+import { teamApi } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { persistedViewKey } from '../apps/web/src/team/persistedView';
 import { AccountSpace, type AccountSpaceClient } from '../apps/web/src/team/accounts';
@@ -135,6 +136,8 @@ function client(accounts: TeamAccountSummary[] = fixture()): AccountSpaceClient 
     })),
     deleteAccount: vi.fn().mockResolvedValue(true),
     setAccountTwoFactor: vi.fn().mockResolvedValue(undefined),
+    getAccountTwoFactorCode: vi.fn().mockResolvedValue({ code: '042917', expiresInMs: 12_000 }),
+    getAccountTwoFactorSeed: vi.fn().mockResolvedValue('JBSWY3DPEHPK3PXP'),
     addAccountAgent: vi.fn(async ({ accountId, agentId, note }) =>
       agent(accountId, agentId, note ?? null)
     ),
@@ -211,7 +214,7 @@ function client(accounts: TeamAccountSummary[] = fixture()): AccountSpaceClient 
 
 function render(
   api: AccountSpaceClient,
-  role: 'editor' | 'viewer' = 'editor',
+  role: 'admin' | 'editor' | 'viewer' = 'admin',
   focusAgentId: string | null = null
 ) {
   localStorage.setItem('wishly.active-team.v1', TEAM_ID);
@@ -328,6 +331,39 @@ describe('handing an id over', () => {
     // The id is text beside the copy now, so the row is where it shows up.
     await waitFor(() => expect(row.textContent).toContain('1000098765434'));
     expect(screen.getByText('Could not copy — the full ID is shown instead.')).toBeTruthy();
+  });
+});
+
+describe('a task from an agent (092, W5)', () => {
+  it('makes a task named by the agent, tagged with it, and offers it open', async () => {
+    const create = vi
+      .spyOn(teamApi, 'createTask')
+      .mockResolvedValue({ id: 'task-1', title: 'v31-434' } as never);
+    const attach = vi.spyOn(teamApi, 'attachTaskAgent').mockResolvedValue([]);
+    render(client());
+    await waitForGroups();
+    const row = rows().find(item => item.textContent?.includes('v31-434'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /^More actions for v31-434/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Create task v31-434/ }));
+    await waitFor(() => expect(attach).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: TEAM_ID, title: 'v31-434' })
+    );
+    expect(attach).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      taskId: 'task-1',
+      agentRowId: row.getAttribute('data-agent-row-id')
+    });
+    expect(await screen.findByRole('button', { name: 'Open' })).toBeTruthy();
+  });
+
+  it('is not offered to a viewer', async () => {
+    render(client(), 'viewer');
+    await waitForGroups();
+    const row = rows().find(item => item.textContent?.includes('v31-434'))!;
+    fireEvent.click(within(row).getByRole('button', { name: /^More actions for v31-434/ }));
+    await screen.findByRole('menuitem', { name: /^Copy full ID/ });
+    expect(screen.queryByRole('menuitem', { name: /^Create task/ })).toBeNull();
   });
 });
 
@@ -790,6 +826,59 @@ describe('accounts and agents', () => {
       'An ID is 1–64 characters without spaces.'
     );
     expect(api.addAccountAgent).not.toHaveBeenCalled();
+  });
+
+  it('gives a viewer the code of an account and nothing that holds the key', async () => {
+    const api = client();
+    const known = await api.listAccounts(TEAM_ID);
+    api.listAccounts = vi.fn(async () =>
+      known.map(account => ({ ...account, hasTwoFactor: account.name === 'v31' }))
+    );
+    const user = userEvent.setup();
+    const copied = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    render(api, 'viewer');
+    await waitForGroups();
+    const codes = screen.getAllByRole('button', { name: /^2FA/ });
+    expect(codes).toHaveLength(1);
+    await user.click(codes[0]!);
+    await waitFor(() => expect(copied).toHaveBeenCalledWith('042917'));
+    expect(api.getAccountTwoFactorCode).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      accountId: V31
+    });
+    expect(api.getAccountTwoFactorSeed).not.toHaveBeenCalled();
+  });
+
+  it('asks for the key only when an account is edited, and leaves it alone unless changed', async () => {
+    const api = client();
+    const known = await api.listAccounts(TEAM_ID);
+    api.listAccounts = vi.fn(async () =>
+      known.map(account => ({ ...account, hasTwoFactor: true }))
+    );
+    const user = userEvent.setup();
+    render(api, 'editor');
+    await waitForGroups();
+    expect(api.getAccountTwoFactorSeed).not.toHaveBeenCalled();
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
+    await user.click(within(v31).getByRole('button', { name: 'More actions for v31' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename account: v31' }));
+    const key = await screen.findByRole('textbox', { name: /^Social account 2FA key/ });
+    await waitFor(() => expect((key as HTMLInputElement).value).toBe('JBSWY3DPEHPK3PXP'));
+    const name = screen.getByRole('textbox', { name: /^Account name/ });
+    await user.clear(name);
+    await user.type(name, 'v32{Enter}');
+    await waitFor(() => expect(api.renameAccount).toHaveBeenCalled());
+    expect(api.setAccountTwoFactor).not.toHaveBeenCalled();
+  });
+
+  it('leaves an editor the archive and no way to delete for good', async () => {
+    const user = userEvent.setup();
+    render(client(), 'editor');
+    await waitForGroups();
+    const v31 = screen.getByRole('rowgroup', { name: 'v31' });
+    await user.click(within(v31).getByRole('button', { name: 'More actions for v31' }));
+    expect(await screen.findByRole('menuitem', { name: 'Rename account: v31' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /^Delete account/ })).toBeNull();
   });
 
   it('asks before deleting an account and names what goes with it', async () => {

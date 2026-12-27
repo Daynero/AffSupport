@@ -40,10 +40,8 @@ import {
 } from 'lucide-react';
 import {
   countTeamAccounts,
-  generateTotp,
   normalizeTeamAccountName,
   parseTwoFactorSeed,
-  totpStepEndsAt,
   type TeamAccountAgentSummary,
   type TeamAccountSummary,
   type TeamAgentRun,
@@ -58,7 +56,7 @@ import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { internalLink } from '../../lib/navigation';
 import { teamErrorMessageFor } from '../errors';
-import { copyText } from '../../two-factor/clipboard';
+import { copyPromised } from '../../two-factor/clipboard';
 import { buildTeamRoute } from '../routes';
 import { AgentEditRow, AgentRow, EditField } from './AgentRow';
 import { ArchivedAccountActions } from './AccountArchiveDrawer';
@@ -150,6 +148,7 @@ export function AccountGroup({
   onArchive,
   onRestore,
   canManageArchived = false,
+  canDelete = false,
   onHistory,
   /** The agents the filter left; the count in the head is of all of them. */
   visibleAgents,
@@ -164,6 +163,8 @@ export function AccountGroup({
   onEditingChange,
   onRename,
   onSetTwoFactor,
+  onReadTwoFactorCode,
+  onReadTwoFactorSeed,
   onDelete,
   onAddAgent,
   onUpdateAgent,
@@ -195,6 +196,8 @@ export function AccountGroup({
   onArchive?: (agent?: TeamAccountAgentSummary) => void;
   onRestore?: (agent?: TeamAccountAgentSummary) => void;
   canManageArchived?: boolean;
+  /** Erasing for good. Archiving and restoring go with `canEdit`. */
+  canDelete?: boolean;
   onHistory?: (agent: TeamAccountAgentSummary) => void;
   account: TeamAccountSummary;
   visibleAgents: TeamAccountAgentSummary[];
@@ -212,6 +215,10 @@ export function AccountGroup({
   onEditingChange: (editing: AgentEditing) => void;
   onRename: (name: string) => Promise<void>;
   onSetTwoFactor?: (seed: string | null) => Promise<void>;
+  /** The code of this minute, for anyone in the space. */
+  onReadTwoFactorCode?: () => Promise<{ code: string; expiresInMs: number }>;
+  /** The key itself, for whoever may change it. */
+  onReadTwoFactorSeed?: () => Promise<string | null>;
   onDelete: () => Promise<void>;
   onAddAgent: (value: { agentId: string; note: string | null; timezone?: string }) => Promise<void>;
   onUpdateAgent: (agent: TeamAccountAgentSummary, agentId: string) => Promise<void>;
@@ -270,18 +277,26 @@ export function AccountGroup({
       window.removeEventListener('focus', wake);
     };
   }, [totpDeadlineMs]);
+  const [totpReading, setTotpReading] = useState(false);
   const copyTotp = () => {
-    if (!account.twoFactorSeed) return;
-    const now = Date.now();
-    const code = generateTotp(account.twoFactorSeed, now);
-    const deadline = totpStepEndsAt(now);
-    const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
-    void copyText(code).then(ok => {
-      if (ok) {
-        setTotpSeconds(seconds);
-        setTotpDeadlineMs(deadline);
-        push({ tone: 'success', text: t('teamAccountTwoFactorCopied') });
-      } else push({ tone: 'error', text: t('teamAgentTwoFactorCopyFailed') });
+    if (!onReadTwoFactorCode || totpReading) return;
+    setTotpReading(true);
+    // Counted from before the question, so the timer never outlives the code.
+    const asked = Date.now();
+    const answer = onReadTwoFactorCode();
+    void copyPromised(answer.then(({ code }) => code)).then(async ok => {
+      try {
+        const deadline = asked + (await answer).expiresInMs;
+        if (ok) {
+          setTotpSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+          setTotpDeadlineMs(deadline);
+          push({ tone: 'success', text: t('teamAccountTwoFactorCopied') });
+        } else push({ tone: 'error', text: t('teamAgentTwoFactorCopyFailed') });
+      } catch (cause) {
+        push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+      } finally {
+        setTotpReading(false);
+      }
     });
   };
   const counts = countTeamAccounts([account]);
@@ -428,14 +443,15 @@ export function AccountGroup({
       {renaming ? (
         <AccountNameRow
           initialName={account.name}
-          twoFactorSeed={account.twoFactorSeed ?? null}
+          hasTwoFactor={account.hasTwoFactor}
+          onReadTwoFactor={onReadTwoFactorSeed}
           canSave={canEdit}
           hold={hold}
           onDirtyChange={onDirtyChange}
           onCancel={() => closeEditor(...HEAD_FOCUS)}
           onSave={async (name, seed) => {
             await onRename(name);
-            await onSetTwoFactor?.(seed);
+            if (seed !== undefined) await onSetTwoFactor?.(seed);
             closeEditor(...HEAD_FOCUS);
           }}
         />
@@ -603,8 +619,9 @@ export function AccountGroup({
             aria-colindex={4}
             onClick={event => event.stopPropagation()}
           >
-            {account.twoFactorSeed && (
+            {account.hasTwoFactor && onReadTwoFactorCode && (
               <Button
+                loading={totpReading}
                 size="sm"
                 variant="outline"
                 color={totpSeconds !== null ? 'success' : 'secondary'}
@@ -644,7 +661,7 @@ export function AccountGroup({
                 }}
                 busy={deleting}
                 onRestore={() => onRestore?.()}
-                onDelete={() => setConfirming(true)}
+                onDelete={canDelete ? () => setConfirming(true) : undefined}
               />
             )}
             {canEdit && (
@@ -723,15 +740,19 @@ export function AccountGroup({
                           }
                         ]
                       : []),
-                    'separator' as const,
-                    {
-                      id: 'delete',
-                      label: t('teamAccountDelete'),
-                      ariaLabel: `${t('teamAccountDelete')}: ${account.name}`,
-                      icon: <Trash2 size={ICON} strokeWidth={ICON_STROKE} />,
-                      destructive: true,
-                      onSelect: () => setConfirming(true)
-                    }
+                    ...(canDelete
+                      ? [
+                          'separator' as const,
+                          {
+                            id: 'delete',
+                            label: t('teamAccountDelete'),
+                            ariaLabel: `${t('teamAccountDelete')}: ${account.name}`,
+                            icon: <Trash2 size={ICON} strokeWidth={ICON_STROKE} />,
+                            destructive: true,
+                            onSelect: () => setConfirming(true)
+                          }
+                        ]
+                      : [])
                   ]}
                 />
               </>
@@ -782,6 +803,7 @@ export function AccountGroup({
                         accountName={account.name}
                         canEdit={canEdit && !agent.archivedAt}
                         canManageArchived={canManageArchived}
+                        canDelete={canDelete}
                         parentArchived={Boolean(account.archivedAt)}
                         onRestore={onRestore ? () => onRestore(agent) : undefined}
                         pending={pendingAgentIds?.has(agent.id) ?? false}
@@ -854,7 +876,7 @@ export function AccountGroup({
         </div>
       )}
 
-      {confirming && (canEdit || canManageArchived) && (
+      {confirming && canDelete && (
         <ConfirmDialog
           title={t('teamAccountDeleteTitle', { name: account.name })}
           body={t('accountsDeleteSocialWarning')}
@@ -889,7 +911,8 @@ export function AccountGroup({
 export function AccountNameRow({
   canSave = true,
   initialName = '',
-  twoFactorSeed = null,
+  hasTwoFactor = false,
+  onReadTwoFactor,
   hold = false,
   onDirtyChange,
   onSave,
@@ -897,10 +920,13 @@ export function AccountNameRow({
 }: {
   canSave?: boolean;
   initialName?: string;
-  twoFactorSeed?: string | null;
+  hasTwoFactor?: boolean;
+  /** Reads the key being changed; it is asked for only when this row opens. */
+  onReadTwoFactor?: () => Promise<string | null>;
   hold?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
-  onSave: (name: string, seed: string | null) => Promise<void>;
+  /** `seed` is left out when the key was not changed. */
+  onSave: (name: string, seed?: string | null) => Promise<void>;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
@@ -908,8 +934,10 @@ export function AccountNameRow({
   const [error, setError] = useState<TranslationKey | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const [seed, setSeed] = useState(twoFactorSeed ?? '');
-  const [savedSeed, setSavedSeed] = useState(twoFactorSeed ?? '');
+  const [seed, setSeed] = useState('');
+  const [savedSeed, setSavedSeed] = useState('');
+  /** Until the stored key is here, its field stays shut: an empty one would read as "no key". */
+  const [seedKnown, setSeedKnown] = useState(!hasTwoFactor);
   const [seedError, setSeedError] = useState<TranslationKey | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const seedField = useRef<HTMLInputElement>(null);
@@ -922,6 +950,29 @@ export function AccountNameRow({
     field.current?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
     field.current?.select();
   }, []);
+
+  const readKey = useRef(onReadTwoFactor);
+  readKey.current = onReadTwoFactor;
+  useEffect(() => {
+    if (seedKnown || !canSave) return;
+    let shown = true;
+    readKey.current?.().then(
+      stored => {
+        if (!shown) return;
+        setSeed(stored ?? '');
+        setSavedSeed(stored ?? '');
+        setSeedKnown(true);
+      },
+      cause => {
+        if (!shown) return;
+        const key = nameErrorKey(cause);
+        setSeedError(key === 'teamErrorPermissionDenied' ? key : 'teamErrorUnknown');
+      }
+    );
+    return () => {
+      shown = false;
+    };
+  }, [canSave, seedKnown]);
 
   useEffect(() => {
     if (creating && seedOffered) {
@@ -962,7 +1013,8 @@ export function AccountNameRow({
     savingRef.current = true;
     setSaving(true);
     try {
-      await onSave(clean, parsed?.ok ? parsed.secret : null);
+      if (seed === savedSeed) await onSave(clean);
+      else await onSave(clean, parsed?.ok ? parsed.secret : null);
       if (initialName) {
         setSeed(parsed?.ok ? parsed.secret : '');
         setSavedSeed(parsed?.ok ? parsed.secret : '');
@@ -1007,6 +1059,7 @@ export function AccountNameRow({
             className="team-account-edit-two-factor"
             value={seed}
             label={t('teamAccountTwoFactorPlaceholder')}
+            disabled={!seedKnown}
             onChange={value => {
               setSeed(value);
               setSeedError(null);

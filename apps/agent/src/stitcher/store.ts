@@ -10,11 +10,15 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   STITCH_ERROR_CODES,
+  STITCH_FINAL_ERROR_CODES,
   defaultStitchSettings,
   knownErrorCode,
+  parseStitchFinalChoice,
   parseStitchSettingsPatch,
+  type StitchFinalChoice,
   type StitchJob,
-  type StitchSettings
+  type StitchSettings,
+  type StitchTail
 } from '@video-compressor/shared';
 import { applicationSupportRoot } from '../files/support-dir.js';
 
@@ -32,6 +36,30 @@ export function stitcherStatePath(root = applicationSupportRoot()): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The final part as it was saved, one field at a time: a field this build cannot read is left
+ * out, and does not take the destination folder with it.
+ */
+function storedFinalChoice(value: Record<string, unknown>): StitchFinalChoice {
+  const choice: StitchFinalChoice = {};
+  for (const field of ['endKind', 'endVideoIds', 'finalDurationRangeSeconds']) {
+    const parsed = parseStitchFinalChoice({ [field]: value[field] });
+    if (parsed.ok) Object.assign(choice, parsed.value);
+  }
+  return choice;
+}
+
+function storedTail(value: unknown): StitchTail | null {
+  if (!isRecord(value) || (value.kind !== 'video' && value.kind !== 'image')) return null;
+  return {
+    kind: value.kind,
+    ...(value.source === 'own' || value.source === 'global' ? { source: value.source } : {}),
+    failures: Array.isArray(value.failures)
+      ? value.failures.filter((code): code is string => typeof code === 'string')
+      : []
+  };
 }
 
 /** A stored job is untrusted like anything else off disk: unrecognisable entries are dropped. */
@@ -64,8 +92,23 @@ function parseJob(value: unknown): StitchJob | null {
     detected: isRecord(value.detected) ? job.detected : null,
     plan: isRecord(value.plan) ? job.plan : null,
     // Kept only when it is one of the closed codes (033 FR-007); an older record has none.
-    errorCode: status === 'failed' ? knownErrorCode(STITCH_ERROR_CODES, value.errorCode) : null
+    errorCode:
+      status === 'failed'
+        ? (knownErrorCode(STITCH_ERROR_CODES, value.errorCode) ??
+          knownErrorCode(STITCH_FINAL_ERROR_CODES, value.errorCode))
+        : null,
+    ...(isRecord(value.final) ? { final: storedFinalChoice(value.final) } : {}),
+    ...(value.tail === undefined ? {} : { tail: storedTail(value.tail) })
   };
+}
+
+/** The limit is on history. A row still waiting for its run is work, however many there are. */
+function remembered(jobs: readonly StitchJob[]): StitchJob[] {
+  const settled = jobs.filter(
+    ({ status }) => status === 'done' || status === 'failed' || status === 'cancelled'
+  );
+  const forgotten = new Set(settled.slice(0, -MAX_REMEMBERED_JOBS));
+  return jobs.filter(job => !forgotten.has(job));
 }
 
 export async function loadStitcherState(
@@ -74,13 +117,21 @@ export async function loadStitcherState(
   try {
     const raw: unknown = JSON.parse(await readFile(stitcherStatePath(root), 'utf8'));
     if (!isRecord(raw)) return { settings: defaultStitchSettings(), jobs: [] };
-    const patch = parseStitchSettingsPatch(raw.settings);
+    const saved = isRecord(raw.settings) ? raw.settings : {};
+    const patch = parseStitchSettingsPatch({
+      ...('destination' in saved ? { destination: saved.destination } : {}),
+      ...('outputSuffix' in saved ? { outputSuffix: saved.outputSuffix } : {})
+    });
     const jobs = Array.isArray(raw.jobs)
       ? raw.jobs.map(parseJob).filter((job): job is StitchJob => job !== null)
       : [];
     return {
-      settings: { ...defaultStitchSettings(), ...(patch.ok ? patch.value : {}) },
-      jobs: jobs.slice(-MAX_REMEMBERED_JOBS)
+      settings: {
+        ...defaultStitchSettings(),
+        ...(patch.ok ? patch.value : {}),
+        ...storedFinalChoice(saved)
+      },
+      jobs: remembered(jobs)
     };
   } catch {
     return { settings: defaultStitchSettings(), jobs: [] };
@@ -99,7 +150,7 @@ export async function saveStitcherState(
   const target = stitcherStatePath(root);
   const staging = `${target}.tmp`;
   const payload = JSON.stringify(
-    { settings: state.settings, jobs: state.jobs.slice(-MAX_REMEMBERED_JOBS) },
+    { settings: state.settings, jobs: remembered(state.jobs) },
     null,
     2
   );

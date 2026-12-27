@@ -1,0 +1,295 @@
+/* Navigation prototype B (dev only): one 48 px bar. Tokens only; classes are np-b-*. */
+.np-b-shell {
+  --np-b-bar-h: 48px;
+  --np-b-tab-h: var(--control-height-md);
+  --np-b-underline: calc((var(--np-b-bar-h) - var(--np-b-tab-h)) / -2);
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: transparent;
+  color: var(--foreground);
+}
+
+/* ── The bar ─────────────────────────────────────────────────────────── */
+.np-b-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  height: var(--np-b-bar-h);
+  padding: 0 var(--space-3);
+  background: var(--surface);
+}
+.np-b-bar::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--border-width);
+  background: var(--border);
+  pointer-events: none;
+}
+.np-b-left {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 100%;
+}
+.np-b-right {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 100%;
+}
+.np-b-bar-personal {
+  justify-content: space-between;
+}
+.np-b-sep {
+  flex: none;
+  width: var(--border-width);
+  height: var(--space-5);
+  background: var(--border);
+}
+
+/* ── The space ───────────────────────────────────────────────────────── */
+.np-b-space,
+.np-b-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: var(--np-b-tab-h);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-label);
+  font-weight: var(--weight-emphasis);
+  text-decoration: none;
+  cursor: pointer;
+}
+.np-b-back {
+  padding-right: var(--space-3);
+}
+.np-b-space:hover,
+.np-b-back:hover,
+.np-b-space[aria-expanded='true'] {
+  background: var(--surface-secondary);
+}
+.np-b-space-name {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.np-b-chevron {
+  flex: none;
+  color: var(--muted);
+}
+.np-b-bar.is-narrow .np-b-space-name {
+  display: none;
+}
+
+/* ── The tabs ────────────────────────────────────────────────────────── */
+.np-b-slot {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 100%;
+}
+.np-b-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 100%;
+}
+.np-b-tabs.is-pending {
+  visibility: hidden;
+}
+.np-b-tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: var(--np-b-tab-h);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.np-b-tab.is-icon {
+  padding: 0 var(--space-2);
+}
+.np-b-tab:hover,
+.np-b-more[aria-expanded='true'] {
+  background: var(--surface-secondary);
+  color: var(--foreground);
+}
+.np-b-tab[aria-current='page'] {
+  color: var(--foreground);
+}
+.np-b-tab[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--np-b-underline);
+  left: var(--space-2);
+  height: 2px;
+  border-radius: var(--radius-full) var(--radius-full) 0 0;
+  background: var(--color-secondary-solid);
+}
+.np-b-tab:focus-visible,
+.np-b-space:focus-visible,
+.np-b-back:focus-visible,
+.np-b-search:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The hidden copy the widths are read from: laid out, never seen, never reached. */
+.np-b-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.np-b-measure-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: max-content;
+}
+.np-b-measure-item {
+  display: inline-flex;
+  flex: none;
+}
+
+/* The menu of what did not fit. */
+.np-b-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 240px;
+  padding: var(--space-1);
+}
+
+/* ── Me and what is common ───────────────────────────────────────────── */
+.np-b-search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 200px;
+  height: var(--np-b-tab-h);
+  margin: 0 var(--space-1);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: var(--border-width) solid var(--field-border);
+  border-radius: var(--radius-md);
+  background: var(--field-background);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-label);
+  text-align: left;
+  cursor: pointer;
+}
+.np-b-search:hover {
+  border-color: var(--color-neutral-border-strong);
+  color: var(--foreground);
+}
+.np-b-search-label {
+  flex: 1 1 auto;
+}
+.np-b-kbd {
+  padding: var(--space-px) var(--space-1-5);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-secondary);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-caption);
+}
+.np-b-bell {
+  position: relative;
+  display: inline-flex;
+}
+.np-b-bell-count {
+  position: absolute;
+  top: var(--space-px);
+  right: var(--space-px);
+  box-sizing: border-box;
+  min-width: var(--space-4);
+  height: var(--space-4);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  outline: 2px solid var(--surface);
+  background: var(--color-secondary-solid);
+  color: var(--color-secondary-on-solid);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-emphasis);
+  line-height: var(--space-4);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* ── The page ────────────────────────────────────────────────────────── */
+.np-b-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.np-b-settings {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 0;
+}
+.np-b-settings-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  padding: var(--space-4) var(--space-3);
+  overflow: auto;
+  border-right: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+.np-b-settings-main {
+  min-width: 0;
+  overflow: auto;
+}
+.np-b-settings-pane {
+  box-sizing: border-box;
+  max-width: 720px;
+  padding: var(--space-6);
+}

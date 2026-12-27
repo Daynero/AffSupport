@@ -69,7 +69,7 @@ describe.skipIf(!container && !connection)(
       await admin.connect();
       // Match retained local beta function ownership; the clone migration runner uses supabase_admin.
       await admin.query(
-        `alter role postgres password '${url.password}'; do $$ begin if to_regprocedure('private.tariff_now()') is not null then alter function private.tariff_now() owner to postgres; end if; end $$; alter function private.kyiv_today(timestamptz) owner to postgres;`
+        `alter role postgres password '${url.password}'; do $$ begin if to_regprocedure('private.tariff_now()') is not null then alter function private.tariff_now() owner to postgres; alter function private.guard_task_cleanup_reference() owner to postgres; end if; end $$; alter function private.kyiv_today(timestamptz) owner to postgres;`
       );
       url.username = 'postgres';
       rootUrl = url.toString();

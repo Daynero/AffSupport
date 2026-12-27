@@ -210,3 +210,52 @@ describe('ContentGrid', () => {
     expect(container.querySelector('.team-explorer-tile-icon')).toBeTruthy();
   });
 });
+
+describe('the folders strip and the tile names (090)', () => {
+  function folder(index: number): TeamMaterialRow {
+    return row(100 + index, {
+      name: `folder-${index}`,
+      kind: 'folder',
+      category: null,
+      mimeType: 'application/vnd.google-apps.folder',
+      fileExtension: null,
+      sizeBytes: null,
+      driveFileId: `drive-folder-${index}`
+    });
+  }
+
+  it('stands folders in a strip of their own above the files, in the order given', async () => {
+    const { container } = renderGrid(makeClient([folder(1), folder(2), row(1), row(2)]));
+    await screen.findByText('file-1.png');
+    const strip = container.querySelector('.team-explorer-folders')!;
+    const files = container.querySelector('.team-explorer-grid')!;
+    expect(strip.querySelectorAll('.team-explorer-tile.is-folder')).toHaveLength(2);
+    expect(strip.querySelector('.is-image')).toBeNull();
+    expect(files.querySelectorAll('.team-explorer-tile')).toHaveLength(2);
+    expect(files.querySelector('.is-folder')).toBeNull();
+    // The strip comes first, so the arrow keys' order (folders, then files) is the page's order.
+    expect(strip.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('draws no strip when there are no folders, and keeps a mixed order as it is', async () => {
+    const { container } = renderGrid(makeClient([row(1), row(2)]));
+    await screen.findByText('file-1.png');
+    expect(container.querySelector('.team-explorer-folders')).toBeNull();
+
+    cleanup();
+    clearThumbnailSessions();
+    const mixed = renderGrid(makeClient([row(1), folder(1), row(2)]));
+    await screen.findByText('file-1.png');
+    expect(mixed.container.querySelector('.team-explorer-folders')).toBeNull();
+    expect(
+      mixed.container.querySelectorAll('.team-explorer-grid .team-explorer-tile')
+    ).toHaveLength(3);
+  });
+
+  it('gives a tile its whole name as a title, for the name that is cut at two lines', async () => {
+    const long = 'a-very-long-creative-name-that-will-not-fit-in-two-lines-of-a-tile.png';
+    renderGrid(makeClient([row(1, { name: long })]));
+    const name = await screen.findByText(long);
+    expect(name.getAttribute('title')).toBe(long);
+  });
+});

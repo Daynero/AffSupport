@@ -62,18 +62,30 @@ export function connectionString(): string {
   return url;
 }
 
+/**
+ * One connection, closed a second after it goes quiet. The role has a handful of
+ * connections for every session that studies the data at once, and the pooler keeps a
+ * server connection a while after the client leaves, so a CLI that takes three each
+ * starves its neighbours. Queries that were parallel now queue on the one connection:
+ * the connect timeout also bounds that wait, so it covers a queue of 30 s queries.
+ */
+export const ANALYTICS_POOL_LIMITS = {
+  max: 1,
+  idleTimeoutMillis: 1000,
+  connectionTimeoutMillis: 60000
+} as const;
+
 function getPool(): pg.Pool {
   if (pool) return pool;
   pool = new Pool({
     connectionString: connectionString(),
-    max: 3,
+    ...ANALYTICS_POOL_LIMITS,
     // Force a read-only, time-bounded session regardless of the role's own
     // defaults, so writes are impossible even if the URL points at a wider role.
     options: '-c default_transaction_read_only=on -c statement_timeout=30000',
     ssl: process.env.ANALYTICS_DB_NO_SSL === '1' ? undefined : { rejectUnauthorized: false },
     // A server deadline cannot bound a lost response on the client socket.
-    query_timeout: 30000,
-    connectionTimeoutMillis: 15000
+    query_timeout: 30000
   });
   return pool;
 }

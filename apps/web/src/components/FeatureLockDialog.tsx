@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { useI18n } from '../i18n';
-import { unlockFeature, type FeatureId } from '../lib/feature-flags';
+import { unlockFeature, useUnlockQuestion, type FeatureId } from '../lib/feature-flags';
 import { Modal } from './Modal';
 import { Button } from './ui/index';
 
@@ -42,7 +42,9 @@ export default function FeatureLockDialog({
         <h2 id={titleId}>{t('featureLockTitle')}</h2>
         <p>{t('featureLockBody1')}</p>
         <p>{t('featureLockBody2')}</p>
-        <p className="lock-note">{t('featureLockLocal')}</p>
+        <p className="lock-note">
+          {t(feature === 'studio' ? 'studioProcessing' : 'featureLockLocal')}
+        </p>
       </header>
 
       <div className="lock-actions">
@@ -54,5 +56,21 @@ export default function FeatureLockDialog({
         </Button>
       </div>
     </Modal>
+  );
+}
+
+/** The question `askToUnlock` asks from inside a page; the app shell holds one (ProtectedSoty). */
+export function FeatureLockQuestion() {
+  const [question, close] = useUnlockQuestion();
+  if (!question) return null;
+  return (
+    <FeatureLockDialog
+      feature={question.feature}
+      onClose={close}
+      onUnlocked={() => {
+        close();
+        question.then();
+      }}
+    />
   );
 }

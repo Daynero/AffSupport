@@ -19,11 +19,32 @@ import {
   type TeamTaskSummary
 } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
+import { invalidateSpaceReads } from '../../api/space-reads';
 import { oneOf, persistedViewKey, stringList, usePersistedState } from '../persistedView';
 import { getSupabaseClient } from '../../lib/supabase';
+import { trackTaskCreated, trackTaskWrite } from './taskAnalytics';
 
 export type TaskDateFilter = { kind: 'all' } | { kind: 'range'; from: string; to: string };
 export type TaskStatusFilter = 'all' | TeamTaskStatus;
+/**
+ * Whose tasks the board shows (089): everyone's, the signed-in person's, one member's, or the
+ * pile nobody is on. The server narrows it, page by page.
+ */
+export type TaskAssigneeFilter =
+  { kind: 'all' } | { kind: 'mine' } | { kind: 'member'; userId: string } | { kind: 'unassigned' };
+
+export function parseTaskAssigneeFilter(value: unknown): TaskAssigneeFilter | null {
+  if (typeof value !== 'string') return null;
+  if (value === 'all' || value === 'mine' || value === 'unassigned') return { kind: value };
+  if (value.startsWith('member:') && value.length > 'member:'.length) {
+    return { kind: 'member', userId: value.slice('member:'.length) };
+  }
+  return null;
+}
+
+export function encodeTaskAssigneeFilter(value: TaskAssigneeFilter): string {
+  return value.kind === 'member' ? `member:${value.userId}` : value.kind;
+}
 /**
  * Which accounts' tasks the list shows (017): everything, one account's, or
  * one agent's. Carried by the address, so the Accounts tab can link to it.
@@ -114,6 +135,10 @@ export interface TasksClient {
     status?: TeamTaskStatus | null;
     agentRowId?: string | null;
     accountId?: string | null;
+    /** Only this person's tasks (089). */
+    assigneeId?: string | null;
+    /** Only the tasks nobody is on (089). Never together with `assigneeId`. */
+    unassigned?: boolean;
     /** Only tasks carrying any of these tags (018). */
     labelIds?: readonly string[] | null;
     /** How the server orders the page (018). */
@@ -134,6 +159,19 @@ export interface TasksClient {
 
 const defaultClient: TasksClient = teamApi;
 const PAGE_SIZE = 50;
+/** A teammate's change is shown at once after a quiet moment, and a burst of them is one read. */
+const LIVE_GATHER_MS = 300;
+const LIVE_READ_EVERY_MS = 1_500;
+
+/** How long the list waits before it asks again by itself after a failed read. */
+const LIST_RETRY_PAUSES_MS = [1_500, 5_000];
+/** Answers that asking again does not change. */
+const LIST_REFUSALS: ReadonlySet<string> = new Set([
+  'PERMISSION_DENIED',
+  'NOT_FOUND',
+  'UNAUTHENTICATED',
+  'INVALID_INPUT'
+]);
 
 export function localDateValue(date: Date): string {
   const year = date.getFullYear();
@@ -184,12 +222,14 @@ export function useTasks({
 }) {
   const auth = useOptionalAuth();
   const team = useOptionalTeam();
+  // Whose rows these are: another account, space or a lost view empties the board at once.
   const identityScope = JSON.stringify([
     auth?.user?.id ?? null,
     teamId,
-    team?.permissions ?? null,
-    team?.accessRevision ?? 0
+    team?.permissions?.view ?? null
   ]);
+  // Rights may change the answer, not its owner: the rows stay while they are read again.
+  const rights = JSON.stringify([team?.permissions ?? null, team?.accessRevision ?? 0]);
   // Every choice below is the space's and outlives a reload (persistedView).
   const [filter, setFilter] = usePersistedState<TaskDateFilter>(
     persistedViewKey(teamId, 'tasks.date'),
@@ -226,6 +266,20 @@ export function useTasks({
     '',
     value => (typeof value === 'string' ? value : null)
   );
+  /*
+   * Whose tasks (089). Kept per space and per person: what "mine" means is the signed-in
+   * person's, and a browser two people share must not hand one the other's narrowing.
+   */
+  const myId = auth?.user?.id ?? null;
+  const [assignee, setAssignee] = usePersistedState<TaskAssigneeFilter>(
+    persistedViewKey(teamId, `tasks.assignee:${myId ?? ''}`),
+    { kind: 'all' },
+    parseTaskAssigneeFilter,
+    encodeTaskAssigneeFilter
+  );
+  const assigneeId =
+    assignee.kind === 'mine' ? myId : assignee.kind === 'member' ? assignee.userId : null;
+  const unassigned = assignee.kind === 'unassigned';
   const bounds = useMemo(() => taskFilterBounds(filter), [filter]);
   const status = statusFilter === 'all' ? null : statusFilter;
   const agentRowId = scope.kind === 'agent' ? scope.agentRowId : null;
@@ -243,6 +297,8 @@ export function useTasks({
     status ?? '',
     agentRowId ?? '',
     accountId ?? '',
+    assigneeId ?? '',
+    unassigned ? 'nobody' : '',
     labelKey,
     sort
   ].join('|');
@@ -279,6 +335,8 @@ export function useTasks({
     };
   }, [identityScope, cacheKey]);
 
+  /** Counts the first page's failed reads, so each one starts its own quiet retry. */
+  const [failedReads, setFailedReads] = useState(0);
   const read = useCallback(
     async (signal: AbortSignal, deferFresh: () => void) => {
       pageRead.current?.abort();
@@ -302,6 +360,8 @@ export function useTasks({
               status,
               agentRowId,
               accountId,
+              ...(assigneeId ? { assigneeId } : {}),
+              ...(unassigned ? { unassigned } : {}),
               labelIds: labelFilter,
               sort,
               pageSize: PAGE_SIZE,
@@ -328,6 +388,7 @@ export function useTasks({
       } catch (cause) {
         if (!signal.aborted && requestGeneration === generation.current) {
           setError(cause instanceof Error ? cause.message : 'INVALID_RESPONSE');
+          setFailedReads(count => count + 1);
         }
       } finally {
         if (requestGeneration === generation.current) readingFirstPage.current = false;
@@ -337,6 +398,8 @@ export function useTasks({
     [
       accountId,
       agentRowId,
+      assigneeId,
+      unassigned,
       bounds?.from,
       bounds?.to,
       cacheKey,
@@ -352,20 +415,52 @@ export function useTasks({
 
   const refetch = useVisibleSerialRead({
     client,
-    scopeKey: identityScope + cacheKey,
+    scopeKey: identityScope + cacheKey + rights,
     revision,
     read
   });
 
-  // Live sync: refetch whenever any team member creates, edits, or (de)attaches
-  // a task. The team_tasks / team_task_attachments tables are published over
-  // Supabase Realtime (RLS-scoped to team viewers), so peers see changes without
-  // reopening the workspace. A ref keeps the subscription stable across filter
+  // Live sync: refetch whenever any team member creates, edits, deletes or attaches
+  // to a task. Both tables heard below are published over Supabase Realtime
+  // (RLS-scoped to team viewers), so peers see changes without reopening the workspace. A ref keeps the subscription stable across filter
   // changes while always refetching with the current filters.
   const refetchRef = useRef(refetch);
   useEffect(() => {
     refetchRef.current = refetch;
   }, [refetch]);
+
+  /*
+   * A list that failed to load asks again by itself (089). In production the most frequent
+   * error of Tasks was this read failing in transport — 225 times for 25 people in thirty days —
+   * and the board then stood under «could not load» until something else made it read. Two
+   * quiet tries, and one more whenever the network comes back; the error is said only once
+   * they are spent. A refusal is not asked again: the answer would be the same.
+   */
+  const autoRetries = useRef(0);
+  const retryable = error !== null && !LIST_REFUSALS.has(error);
+  useEffect(() => {
+    if (error === null) {
+      autoRetries.current = 0;
+      return;
+    }
+    if (!retryable) return;
+    const again = () => void refetchRef.current();
+    window.addEventListener('online', again);
+    const pause = LIST_RETRY_PAUSES_MS[autoRetries.current];
+    const timer =
+      pause === undefined
+        ? null
+        : setTimeout(() => {
+            autoRetries.current += 1;
+            again();
+          }, pause);
+    return () => {
+      window.removeEventListener('online', again);
+      if (timer) clearTimeout(timer);
+    };
+  }, [error, retryable, failedReads]);
+  /** Still trying by itself: the board waits instead of saying it failed. */
+  const settling = retryable && autoRetries.current < LIST_RETRY_PAUSES_MS.length;
 
   useEffect(() => {
     // A custom client is normally an isolated/test data source, so it cannot
@@ -375,22 +470,34 @@ export function useTasks({
     if (!supabase || !teamId) return;
 
     let active = true;
+    let away = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let readAt = 0;
     const scheduleRefetch = () => {
-      if (!active) return;
-      // Coalesce bursts (e.g. a peer attaching many materials at once).
-      if (timer) clearTimeout(timer);
+      invalidateSpaceReads(teamId, ['tasks']);
+      // Later changes join the read already on its way instead of putting it off.
+      if (!active || timer) return;
+      const pause = Math.max(LIVE_GATHER_MS, readAt + LIVE_READ_EVERY_MS - Date.now());
       timer = setTimeout(() => {
         timer = null;
+        readAt = Date.now();
         void refetchRef.current();
-      }, 300);
+      }, pause);
     };
 
     const channel: RealtimeChannel = supabase
       .channel(realtimeTopic(`team-tasks:${teamId}`))
+      // One signal of the space moves with every write to tasks, their agents and tags, and the
+      // tag dictionary. It is what tells of a deletion: a delete of the row itself carries only
+      // the key, which a filter by space never lets through.
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_tasks', filter: `team_id=eq.${teamId}` },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'team_account_workspace_signals',
+          filter: `team_id=eq.${teamId}`
+        },
         scheduleRefetch
       )
       .on(
@@ -403,42 +510,14 @@ export function useTasks({
         },
         scheduleRefetch
       )
-      // The tags a card shows (017) — and whether each tagged agent is free —
-      // live in two more tables. A teammate marking a run must turn the dot
-      // on the card without a reload.
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_task_agents', filter: `team_id=eq.${teamId}` },
-        scheduleRefetch
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'team_account_agents',
-          filter: `team_id=eq.${teamId}`
-        },
-        scheduleRefetch
-      )
-      // The tags a card shows (018) and the dictionary they read their name
-      // and colour from: a rename by one person must reach everyone's board.
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'team_task_label_links',
-          filter: `team_id=eq.${teamId}`
-        },
-        scheduleRefetch
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'team_task_labels', filter: `team_id=eq.${teamId}` },
-        scheduleRefetch
-      )
-      .subscribe();
+      .subscribe(status => {
+        // What changed while the channel was away is not replayed.
+        if (status !== 'SUBSCRIBED') away = true;
+        else if (away) {
+          away = false;
+          scheduleRefetch();
+        }
+      });
 
     return () => {
       active = false;
@@ -481,6 +560,8 @@ export function useTasks({
             status,
             agentRowId,
             accountId,
+            ...(assigneeId ? { assigneeId } : {}),
+            ...(unassigned ? { unassigned } : {}),
             labelIds: labelFilter,
             sort,
             cursor,
@@ -503,6 +584,8 @@ export function useTasks({
   }, [
     accountId,
     agentRowId,
+    assigneeId,
+    unassigned,
     bounds?.from,
     bounds?.to,
     client,
@@ -525,7 +608,11 @@ export function useTasks({
       initialMaterialId?: string | null;
     }) =>
       commit(
-        () => client.createTask({ teamId, ...input }),
+        async () => {
+          const created = await client.createTask({ teamId, ...input });
+          trackTaskCreated('board');
+          return created;
+        },
         created => setTasks(current => mergeTasks(current, [created], sort)),
         refetch
       ),
@@ -540,6 +627,7 @@ export function useTasks({
             ...patch,
             ...(options.checkVersion === false ? {} : { expectedUpdatedAt: task.updatedAt })
           });
+          trackTaskWrite(patch, updated);
           // The bare write row does not include derived counts, agents or labels.
           return {
             ...updated,
@@ -549,7 +637,11 @@ export function useTasks({
           };
         },
         next => {
-          const stillShown = status === null || next.status === status;
+          const stillShown =
+            (status === null || next.status === status) &&
+            (unassigned
+              ? next.assigneeId === null
+              : assigneeId === null || next.assigneeId === assigneeId);
           setTasks(current =>
             current
               .flatMap(item => {
@@ -570,7 +662,7 @@ export function useTasks({
         },
         refetch
       ),
-    [client, commit, refetch, sort, status, teamId]
+    [assigneeId, client, commit, refetch, sort, status, teamId, unassigned]
   );
 
   /** The editor hung or removed a tag (018); the card follows at once. */
@@ -610,7 +702,7 @@ export function useTasks({
    * away from the press that changed it.
    */
   const placedDone = useRef(new Map<string, boolean>());
-  const boardKey = `${teamId}|${JSON.stringify(filter)}|${statusFilter}|${sort}|${agentRowId}|${accountId}|${labelIds.join(',')}`;
+  const boardKey = `${teamId}|${JSON.stringify(filter)}|${statusFilter}|${sort}|${agentRowId}|${accountId}|${encodeTaskAssigneeFilter(assignee)}|${labelIds.join(',')}`;
   const placedFor = useRef(boardKey);
   if (placedFor.current !== boardKey) {
     placedFor.current = boardKey;
@@ -644,14 +736,17 @@ export function useTasks({
     setFilter,
     statusFilter,
     setStatusFilter,
+    assignee,
+    setAssignee,
+    myId,
     labelIds,
     setLabelIds,
     sort,
     setSort,
-    loading,
+    loading: loading || (settling && tasks.length === 0),
     loadingMore,
     hasMore,
-    error,
+    error: settling ? null : error,
     refetch,
     loadMore,
     create,

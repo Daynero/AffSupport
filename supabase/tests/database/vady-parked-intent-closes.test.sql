@@ -1,5 +1,5 @@
 begin;
-select plan(10);
+select plan(14);
 
 -- catalog-flow 2.2 (20261231935000, 20261231936000): a creation of an R2 space whose re-stitched
 -- variation used its three runs is closed at once with the code that run failed with — the
@@ -140,6 +140,18 @@ select is((pg_temp.intent(2)).state||':'||pg_temp.set_state(2), 'canceled:cancel
 select is((pg_temp.row(2)).state, 'canceled', 'its row stays canceled, not failed');
 select is((pg_temp.intent(3)).state||':'||pg_temp.set_state(3), 'interrupted:preparing', 'a held one is left alone');
 select is(pg_temp.closure(2), 'quick:video_failed:STITCH_TOOL_FAILED', 'recorded as closed for the failed video');
+
+-- Vady 2026-12-13 (bf7d77e6, 20270102100000): a row that had already failed keeps the moment it
+-- failed when a later sweep closes its creation — otherwise a days-old failure reads as a new one.
+select pg_temp.quick(4, 'failed', 'PROCESS_FAILED');
+select pg_temp.run(4, 0, 3, 'failed', 'STITCH_TOOL_FAILED');
+select pg_temp.run(4, 1, 3, 'failed', 'STITCH_TOOL_FAILED');
+update private.quick_catalog_attempts set canceled_at = now() - interval '3 days' where id = pg_temp.id(3,4);
+update private.quick_catalog_rows set updated_at = now() - interval '3 days' where attempt_id = pg_temp.id(3,4);
+select ok(private.close_failed_space_creation_videos(100) is not null, 'the sweep runs over an already failed row');
+select is((pg_temp.intent(4)).state||':'||pg_temp.set_state(4), 'canceled:canceled', 'its set and creation are closed');
+select is((pg_temp.row(4)).state||':'||(pg_temp.row(4)).error_code, 'failed:STITCH_TOOL_FAILED', 'the row learns the code the video failed with');
+select is((pg_temp.row(4)).updated_at, now() - interval '3 days', 'and keeps the moment it failed');
 
 select * from finish();
 rollback;

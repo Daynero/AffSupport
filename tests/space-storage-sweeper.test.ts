@@ -488,6 +488,7 @@ describe('robustness', () => {
 
   it('answers only a POST with the scheduler secret and a known route', async () => {
     const run = vi.fn(async () => ({ route: 'sweep' }) as never);
+    const share = vi.fn(async () => ({}) as never);
     const authorize = vi.fn(async (request: Request) => {
       if (request.headers.get('x-catalog-sync-secret') !== 's')
         throw new TeamFunctionError('AUTH_REQUIRED');
@@ -499,23 +500,31 @@ describe('robustness', () => {
         body: JSON.stringify(body)
       });
     expect(
-      (await handleSpaceStorageSweeperRequest(post({ route: 'sweep' }), { authorize, run })).status
+      (await handleSpaceStorageSweeperRequest(post({ route: 'sweep' }), { authorize, run, share }))
+        .status
     ).toBe(200);
     expect(
-      (await handleSpaceStorageSweeperRequest(post({ route: 'sweep' }, 'x'), { authorize, run }))
-        .status
+      (
+        await handleSpaceStorageSweeperRequest(post({ route: 'sweep' }, 'x'), {
+          authorize,
+          run,
+          share
+        })
+      ).status
     ).toBe(401);
     expect(
-      (await handleSpaceStorageSweeperRequest(post({ route: 'drop' }), { authorize, run })).status
+      (await handleSpaceStorageSweeperRequest(post({ route: 'drop' }), { authorize, run, share }))
+        .status
     ).toBe(400);
     expect(
       (
         await handleSpaceStorageSweeperRequest(
           new Request('https://edge.test/functions/v1/space-storage-sweeper'),
-          { authorize, run }
+          { authorize, run, share }
         )
       ).status
     ).toBe(400);
     expect(run).toHaveBeenCalledTimes(1);
+    expect(share).not.toHaveBeenCalled();
   });
 });

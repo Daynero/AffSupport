@@ -1,5 +1,6 @@
 import {
   isRecord,
+  PROCESS_INTERRUPTED,
   TEAM_ERROR_CODES,
   STITCH_ERROR_CODES,
   COMPRESSION_ERROR_CODES
@@ -27,7 +28,8 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 const CODES = new Set<string>([
   ...TEAM_ERROR_CODES,
   ...STITCH_ERROR_CODES,
-  ...COMPRESSION_ERROR_CODES
+  ...COMPRESSION_ERROR_CODES,
+  PROCESS_INTERRUPTED
 ]);
 const STAGES = new Set([
   'downloading',

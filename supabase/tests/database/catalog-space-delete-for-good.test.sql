@@ -1,11 +1,11 @@
 begin;
-select plan(22);
+select plan(23);
 
--- 20261227220000: a catalog of an R2 space is deleted at once and for good. A trashed catalog is
--- purged by `service_purge_trashed_space_catalogs` (space-storage calls it right after a trash);
--- with it go its feed, its updater's item, the copies its updater made (the files in «Restitched»
--- and their bytes) and a run still making its next video. Its original video stays, and so does
--- anything else that was in the trash.
+-- What leaves with a catalog of an R2 space when it is erased from the trash (20261227220000): its
+-- feed, its updater's item, the copies its updater made (the files in «Restitched» and their bytes)
+-- and a run still making its next video. Its original video stays, and so does anything else in the
+-- trash. Trashing alone erases nothing (20270221110000): `service_purge_trashed_space_catalogs`,
+-- which older functions still call, does nothing.
 
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
  ('05272200-0000-4000-8000-000000000001','authenticated','authenticated','purge-owner@test.invalid','{}','{}'),
@@ -83,20 +83,22 @@ insert into seen select 'removals-before', to_jsonb((select count(*) from privat
 -- 1. Who may, and what counts ------------------------------------------------------------------
 select ok(not has_function_privilege('authenticated','public.service_purge_trashed_space_catalogs(uuid,uuid,uuid[])','execute'),
  'only the service calls it');
-select throws_ok($$select public.service_purge_trashed_space_catalogs('05272200-0000-4000-8000-000000000002', pg_temp.team(), array[pg_temp.id('gone')])$$,
- null, null, 'a person outside the space purges nothing');
+select throws_ok($$select public.service_empty_space_trash('05272200-0000-4000-8000-000000000002', pg_temp.team(), array[pg_temp.id('gone')])$$,
+ null, null, 'a person outside the space erases nothing');
 select is(public.service_purge_trashed_space_catalogs(pg_temp.owner(), pg_temp.team(), '{}'::uuid[]),
  '{"deleted":0,"kept":0}'::jsonb,'nothing asked, nothing done');
 select is(public.service_purge_trashed_space_catalogs(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('gone')]),
- '{"deleted":0,"kept":0}'::jsonb,'a catalog that is not in the trash is left alone');
+ '{"deleted":0,"kept":1}'::jsonb,'a catalog that is not in the trash is left alone');
 select is((pg_temp.trash(pg_temp.id('note'))->>'kind'),'ok','an ordinary file goes to the trash');
 select is(public.service_purge_trashed_space_catalogs(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('note')]),
- '{"deleted":0,"kept":0}'::jsonb,'and stays there: only catalogs leave at once');
+ '{"deleted":0,"kept":1}'::jsonb,'and stays there');
 
 -- 2. The catalog leaves for good, with everything that was only its own -------------------------
 select is((pg_temp.trash(pg_temp.id('gone'))->>'kind'),'ok','the catalog is trashed');
-select is(public.service_purge_trashed_space_catalogs(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('gone'), pg_temp.id('note'), gen_random_uuid()]),
- '{"deleted":1,"kept":0}'::jsonb,'and purged in the same breath');
+select is(public.service_purge_trashed_space_catalogs(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('gone')]),
+ '{"deleted":0,"kept":1}'::jsonb,'and nothing erases it at once');
+select is(public.service_empty_space_trash(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('gone')])->>'deleted','1',
+ 'erased from the trash');
 select ok(not exists(select 1 from public.team_materials where id=pg_temp.id('gone'))
   and not exists(select 1 from public.team_product_catalogs where material_id=pg_temp.id('gone')),'no row of it is left');
 select is((select count(*)::integer from public.team_catalog_updater_items where catalog_material_id=pg_temp.id('gone'))
@@ -131,7 +133,7 @@ select is((select lifecycle from public.team_materials where id=pg_temp.id('othe
 
 -- 5. The last catalog -----------------------------------------------------------------------------
 select is((pg_temp.trash(pg_temp.id('kept'))->>'kind'),'ok','the second catalog is trashed');
-select is(public.service_purge_trashed_space_catalogs(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('kept')])->>'deleted','1',
+select is(public.service_empty_space_trash(pg_temp.owner(), pg_temp.team(), array[pg_temp.id('kept')])->>'deleted','1',
  'and leaves as well');
 
 select * from finish();

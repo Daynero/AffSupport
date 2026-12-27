@@ -13,6 +13,7 @@ import { allowanceFigures } from '../apps/web/src/translation/format';
 import type { TranslationClient } from '../apps/web/src/translation/api';
 import { TeamApiError } from '../apps/web/src/api/team';
 import { refreshCredits } from '../apps/web/src/credits/store';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 
 // 064: translation pays in credits; the balance comes from one server read the test controls.
 let creditsStatus = {
@@ -100,6 +101,9 @@ beforeEach(async () => {
   await refreshCredits();
 });
 afterEach(() => cleanup());
+
+// A person with a paid space, who is shown чарунки.
+beforeEach(() => primeCellsVisible(true));
 
 describe('allowance figures', () => {
   it('shows minutes of text that agree with the decision', () => {

@@ -8,7 +8,7 @@ import type {
   TranscriptionReliability,
   TranscriptionJob
 } from '@video-compressor/shared';
-import { ffmpegPath, probeDuration } from '../ffmpeg/tools.js';
+import { ffmpegPath, probeDuration, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
 import { currentPlatform, runtimeArchitecture } from '../platform/platform.js';
 import {
   currentModelPath,
@@ -18,7 +18,7 @@ import {
 } from './tools.js';
 import { ProgressSmoother } from './progress-smoother.js';
 import { lexicalUnitSpans } from '../transcription/segmentation.js';
-import { isDigitalSilence, measureSpeechExtent } from './silence-tail.js';
+import { hasAudibleGap, isDigitalSilence, measureSpeechExtent } from './silence-tail.js';
 import { recoveryContextSeconds, stitchChunkResult, transcriptionChunks } from './chunks.js';
 import {
   hasDecodeLoop,
@@ -44,7 +44,8 @@ export {
   attachInactivityWatchdog,
   defaultWhisperThreads,
   sweepAbandonedTempDirectories,
-  TEMP_DIRECTORY_PREFIX
+  TEMP_DIRECTORY_PREFIX,
+  VIDEO_TEMP_PREFIXES
 } from './runtime.js';
 
 export interface TranscribeOptions {
@@ -64,6 +65,14 @@ export interface TranscribeOptions {
   onLanguage?: (language: string) => void;
   /** Length of the source, already probed by the queue; drives the extract's share. */
   durationSeconds?: number | null;
+  /**
+   * `whole` hands the model the entire recording in one run, for callers that need the words
+   * and their times quickly: the model is loaded once instead of once per window. It runs
+   * without VAD, because whisper.cpp then times words on the audio with the pauses cut out.
+   * A run that leaves audible sound without words falls back to the bounded windows, which
+   * stay the default.
+   */
+  windows?: 'bounded' | 'whole';
 }
 
 export interface TranscribeResult {
@@ -247,6 +256,11 @@ export function transcribe(options: TranscribeOptions): TranscribeHandle {
       // first stage sat at zero. A file whose probe failed at intake is asked once more.
       const durationSeconds =
         options.durationSeconds ?? (await probeDuration(inputPath).catch(() => null));
+      // A file with no sound is told so before FFmpeg is asked for a track that is not there.
+      if (await sourceHasNoAudio(inputPath)) {
+        return result(1, false, '', null, NO_AUDIO_TRACK_MARKER, 'extract', null);
+      }
+      if (cancelled) return result(null, true, '', null, '', null, null);
       const extract = await runExtract(inputPath, rawWavPath, adopt, {
         durationSeconds,
         onProgress: value => smoother.report((value * DECODE_SHARE) / 100),
@@ -324,23 +338,27 @@ export function transcribe(options: TranscribeOptions): TranscribeHandle {
       options.onPhase?.('transcribe');
       const sourceEnd = SOURCE_END;
       smoother.startPhase(EXTRACT_SHARE, sourceEnd, extent.audibleSeconds * 2);
-      const source = await runPass(
-        {
-          wavPath,
-          outputBase: sourceBase,
-          language,
-          quality,
-          audibleSeconds: extent.audibleSeconds
-        },
-        adopt,
-        value => {
-          if (value !== null) {
-            smoother.report(EXTRACT_SHARE + (value * (sourceEnd - EXTRACT_SHARE)) / 100);
-          }
-        },
-        () => paused,
-        options.onLanguage
-      );
+      const pass = (whole: boolean) =>
+        runPass(
+          {
+            wavPath,
+            outputBase: sourceBase,
+            language,
+            quality,
+            audibleSeconds: extent.audibleSeconds
+          },
+          whole,
+          adopt,
+          value => {
+            if (value !== null) {
+              smoother.report(EXTRACT_SHARE + (value * (sourceEnd - EXTRACT_SHARE)) / 100);
+            }
+          },
+          () => paused,
+          options.onLanguage
+        );
+      let source = await pass(options.windows === 'whole');
+      if (source.fallBack && !cancelled) source = await pass(false);
       reliability = source.reliability;
       if (cancelled)
         return result(null, true, '', source.detectedLanguage, source.stderr, null, null);
@@ -395,14 +413,16 @@ export function transcribe(options: TranscribeOptions): TranscribeHandle {
 
   async function runPass(
     params: Parameters<typeof runWhisper>[0] & { audibleSeconds: number },
+    whole: boolean,
     onChild: Parameters<typeof runWhisper>[1],
     report: Parameters<typeof runWhisper>[2],
     isPaused: () => boolean,
     onLanguage?: (language: string) => void
   ) {
-    const chunks = transcriptionChunks(params.audibleSeconds);
+    const chunks = whole ? [] : transcriptionChunks(params.audibleSeconds);
     // Preserve the existing single-pass behavior for empty/short sources.
-    if (!chunks.length) chunks.push({ startSeconds: 0, durationSeconds: 0 });
+    if (!chunks.length)
+      chunks.push({ startSeconds: 0, durationSeconds: whole ? params.audibleSeconds : 0 });
     let text = '';
     const canonicalWords: WhisperWord[] = [];
     const passReliability: TranscriptionReliability = {
@@ -465,7 +485,8 @@ export function transcribe(options: TranscribeOptions): TranscribeHandle {
           wavPath: chunkPath,
           outputBase,
           language: detectedLanguage ?? params.language,
-          audibleSeconds: chunk.durationSeconds
+          audibleSeconds: chunk.durationSeconds,
+          disableVad: whole
         },
         onChild,
         value => report(value === null ? null : ((index + value / 100) / chunks.length) * 100),
@@ -537,6 +558,25 @@ export function transcribe(options: TranscribeOptions): TranscribeHandle {
         canonicalWords.slice(-64).some(word => word.endMs > chunk.startSeconds * 1000);
       const needsCoverageRecovery = !silent && speechExpected && (!chunkText || missing > 1500);
       let decodeLoop = hasDecodeLoop(chunkText, json);
+      // Re-running the whole recording twice would cost more than the bounded windows,
+      // which repair only the part that went wrong.
+      if (
+        whole &&
+        !silent &&
+        (decodeLoop || (await hasAudibleGap(rawAudioPath, chunkWords, params.audibleSeconds)))
+      ) {
+        return {
+          code: 0,
+          spawnErrorCode: null,
+          stderr: diagnostics,
+          detectedLanguage,
+          text: '',
+          words: [],
+          reliability: undefined,
+          failedStage: null,
+          fallBack: true
+        };
+      }
       // Normalized background can fool VAD after a long gap. Preserve a real
       // delayed outro, but never label such an isolated tail as verified.
       const previousEnd = canonicalWords.at(-1)?.endMs;
@@ -1218,4 +1258,23 @@ export function collapseTranscriptArtifacts(lines: string[]): string[] {
     out.push(line);
   }
   return out;
+}
+
+/** What the run's output holds when the source has no audio track; read back as a code. */
+export const NO_AUDIO_TRACK_MARKER = 'NO_AUDIO_TRACK';
+
+/**
+ * True only when ffprobe read the file (it named a container) and found no audio stream: a probe
+ * that failed says nothing about sound, and that file goes on to the extract as before.
+ */
+export function hasNoAudioTrack(media: Pick<MediaInfo, 'formatName' | 'hasAudio'>): boolean {
+  return media.formatName !== null && !media.hasAudio;
+}
+
+async function sourceHasNoAudio(inputPath: string): Promise<boolean> {
+  try {
+    return hasNoAudioTrack(await probeMedia(inputPath));
+  } catch {
+    return false;
+  }
 }

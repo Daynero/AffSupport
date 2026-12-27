@@ -2,7 +2,8 @@ import { analytics } from '../../analytics/service';
 import { captureAnalyticsActor } from '../../analytics/actorScope';
 import { TEAM_ERROR_CODES, type TeamErrorCode } from '@video-compressor/shared';
 const causes = new Set<string>(TEAM_ERROR_CODES);
-export type MaterialLinkAction = 'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard';
+export type MaterialLinkAction =
+  'get_link' | 'share' | 'confirm' | 'readback' | 'clipboard' | 'close';
 export type MaterialLinkStage =
   | 'requested'
   | 'url_verified'
@@ -18,7 +19,9 @@ export type MaterialLinkStage =
   | 'preference_unknown'
   | 'url_visible'
   | 'clipboard_copied'
-  | 'clipboard_denied';
+  | 'clipboard_denied'
+  | 'links_closed'
+  | 'links_partly_closed';
 
 /** Closed observations only: never URLs, material names, paths or provider payloads. */
 export function beginMaterialLinkFlow(
@@ -81,7 +84,11 @@ export function beginMaterialLinkFlow(
       ended = true;
       emit(
         'operation_completed',
-        action === 'clipboard' ? 'clipboard_copied' : 'url_visible',
+        action === 'close'
+          ? 'links_closed'
+          : action === 'clipboard'
+            ? 'clipboard_copied'
+            : 'url_visible',
         goalReached
       );
     },

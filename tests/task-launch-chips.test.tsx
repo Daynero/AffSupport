@@ -67,7 +67,9 @@ it('reads the launches of its own space out of a brief, from any host, with thei
   expect(parseTaskNote(text, TEAM)).toEqual([
     'Залити ',
     { launchId: ONE, url: `${url(TEAM, ONE)}&tab=result` },
-    `, потім\n${url(OTHER, TWO)} і `,
+    `, потім\n`,
+    { external: url(OTHER, TWO) },
+    ' і ',
     { launchId: TWO, url: url(TEAM, TWO, 'http://127.0.0.1:5177') }
   ]);
 });

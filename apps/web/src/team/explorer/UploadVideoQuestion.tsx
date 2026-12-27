@@ -11,13 +11,13 @@ import type { UploadVideoQuestion as Question } from './useExplorerUploads';
  * 2026-11-24), over the list the files are landing in rather than in a window over the page:
  * the drop is the context, and a dialog would take the folder away to ask about it.
  *
- * The choice made last time stands highlighted and holds the focus, so Enter repeats it; it
- * is not a rule — the next drop asks again. Esc calls the whole drop off. The two answers
- * keep their places whichever is highlighted, so the hand does not have to look for them.
+ * The answer is kept for the space, so this is asked once, with the first video; «Original»
+ * stands highlighted and holds the focus, so Enter takes it. The kept choice is changed in the
+ * menu of «Завантажити». Esc calls the whole drop off and keeps nothing.
  */
 export function UploadVideoQuestion({ question }: { question: Question }) {
   const { t } = useI18n();
-  const last = useRef<UploadVideoChoice>(lastVideoChoice()).current;
+  const last = useRef<UploadVideoChoice>(lastVideoChoice(question.teamId)).current;
   const settled = useRef(false);
   const settle = (choice: UploadVideoChoice | null) => {
     if (settled.current) return;

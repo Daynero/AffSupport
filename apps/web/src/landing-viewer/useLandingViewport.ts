@@ -46,7 +46,6 @@ export interface UseLandingViewport {
   zoomOut: () => void;
   resetZoom: () => void;
   toggleFullscreen: () => void;
-  resetScroll: () => void;
   canvasHandlers: {
     onPointerDown: (event: PointerEvent<HTMLElement>) => void;
     onPointerMove: (event: PointerEvent<HTMLElement>) => void;
@@ -110,8 +109,11 @@ export function useLandingViewport({
   useEffect(() => {
     const element = canvasRef.current;
     if (!element) return;
-    const measure = () =>
+    const measure = () => {
+      // Behind another tab it has no size; keeping the last one keeps the place in the landing.
+      if (!element.clientWidth || !element.clientHeight) return;
       setCanvasSize({ width: element.clientWidth, height: element.clientHeight });
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -200,10 +202,6 @@ export function useLandingViewport({
     canvasRef.current?.classList.remove('is-panning');
   };
 
-  const resetScroll = useCallback(() => {
-    requestAnimationFrame(() => canvasRef.current?.scrollTo?.({ top: 0, left: 0 }));
-  }, [canvasRef]);
-
   return {
     scale,
     zoomMode,
@@ -215,7 +213,6 @@ export function useLandingViewport({
     zoomOut,
     resetZoom,
     toggleFullscreen,
-    resetScroll,
     canvasHandlers: {
       onPointerDown,
       onPointerMove,

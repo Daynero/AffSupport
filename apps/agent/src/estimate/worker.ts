@@ -1,5 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { spawnTracked } from '../power/spawn.js';
+import { scaled, spawnTracked } from '../power/spawn.js';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import {
   type CompressionJob,
   type EstimateErrorCode
 } from '@video-compressor/shared';
+import { decoderUnavailable } from '../ffmpeg/decoder-support.js';
 import { heldPictureBytes } from '../ffmpeg/held-picture.js';
 import {
   buildEstimateArgs,
@@ -28,6 +29,9 @@ import { ImageAssetError, ImageAssetStore } from '../images/store.js';
 import { detectStaticEdgeTrims } from '../images/static-edges.js';
 import { EstimateCache, estimateCacheKey } from './cache.js';
 import { createSamplePlan, estimateBreakdownFromSamples } from './sampler.js';
+
+/** The longest one sample may run before it counts as failed. */
+const SAMPLE_DEADLINE_MS = 5 * 60_000;
 
 type EstimatePatch = Partial<
   Pick<
@@ -64,6 +68,8 @@ export class EstimationWorker {
   private currentAbort: AbortController | null = null;
   /** Set when an FFmpeg sample could not even be started, so the failure says so. */
   private spawnFailed = false;
+  /** Set when a sample's FFmpeg had no decoder it could use for the source's video. */
+  private decoderMissing = false;
 
   constructor(
     private jobs: () => CompressionJob[],
@@ -330,6 +336,7 @@ export class EstimationWorker {
       );
       temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'local-video-estimate-'));
       this.spawnFailed = false;
+      this.decoderMissing = false;
       const sizes: number[] = [];
       const durations: number[] = [];
       for (let index = 0; index < plan.length; index++) {
@@ -347,6 +354,10 @@ export class EstimationWorker {
           )
         );
         if (this.cancelled(job.id, generation, prioritized)) throw new Cancelled();
+        // Every other sample would fail the same way, each reading the whole file to do so.
+        if (this.decoderMissing) {
+          throw new EstimateFailure('UNSUPPORTED_CODEC', 'No decoder for the source video.');
+        }
         if (result === 0) {
           sizes.push((await stat(output)).size);
           durations.push(sample.duration);
@@ -530,11 +541,35 @@ export class EstimationWorker {
     return new Promise<number | null>(resolve => {
       const child = spawnTracked(ffmpegPath, args, { toolId: 'estimate' });
       this.child = child;
+      /*
+       * Both pipes are read to the end; only the last few kilobytes of the log are kept, to
+       * tell a source FFmpeg cannot decode from one that merely failed. An unread pipe holds
+       * 64 KB. A source FFmpeg cannot decode (AV1 on a Mac without AV1 hardware) logs three
+       * lines for every packet of the whole file, the pipe fills, FFmpeg blocks writing its
+       * next line and never exits, and the estimate queue waits on it until the agent
+       * restarts. Measured on 1.8.5: one such sample sat for thirteen hours with 65 495 bytes
+       * unread; SIGTERM alone does not end it.
+       */
+      child.stdout.resume();
+      let log = '';
+      child.stderr.on('data', chunk => {
+        log = (log + chunk.toString()).slice(-4_000);
+      });
+      // A sample is a few seconds of video. One that is still running after this has
+      // stopped making progress (a source volume that went away), and a failed sample is
+      // already an outcome the estimate handles.
+      const deadline = setTimeout(() => child.kill('SIGKILL'), scaled(SAMPLE_DEADLINE_MS));
+      deadline.unref();
       child.on('error', () => {
+        clearTimeout(deadline);
         this.spawnFailed = true;
         resolve(null);
       });
-      child.on('close', resolve);
+      child.on('close', code => {
+        clearTimeout(deadline);
+        if (code !== 0 && decoderUnavailable(log)) this.decoderMissing = true;
+        resolve(code);
+      });
     });
   }
 }

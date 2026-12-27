@@ -1,6 +1,7 @@
 import { taskAttempt, taskFlowFor } from './diagnostics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  TEAM_TASK_NOTE_MAX,
   teamTaskDate,
   canOfferTaskDetachUndo,
   type TaskCleanupReceipt
@@ -35,7 +36,7 @@ import {
   Select
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { ArrowRight, MoreHorizontal, Trash2 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
   attachTaskMaterialsInChunks,
@@ -52,8 +53,15 @@ import { navigateTo } from '../../lib/navigation';
 import { useRestitchDelivery } from '../restitch/useRestitchDelivery';
 import { RestitchDeliveryNotices } from '../restitch/RestitchDeliveryNotices';
 import { TaskProgressScale } from './TaskProgressScale';
-import { useCoalescedWrite } from './useCoalescedWrite';
+import { askBeforeUnload } from './askBeforeUnload';
 import { useTaskAutosave } from './useTaskAutosave';
+import {
+  dropUnsentTaskEdit,
+  keepUnsentTaskEdit,
+  sameTaskField,
+  unsentEditIsStale,
+  unsentTaskEdit
+} from './unsentTaskEdits';
 import { TaskStatusControl } from './TaskStatusControl';
 import { TaskAgentTagsEditor, type TaskAgentTagsClient } from './TaskAgentTags';
 import { TaskLabelsEditor, type TaskLabelsEditorClient } from './TaskLabelsEditor';
@@ -62,8 +70,9 @@ import { useToasts } from '../../components/toast';
 import { uploadTeamFile } from '../catalog/material-actions-client';
 import { classifyMaterial } from '@video-compressor/shared';
 import { teamErrorMessageFor } from '../errors';
-import { PermissionState, Skeleton } from '../../components/ui/index';
+import { Alert, Collapse, PermissionState, Skeleton } from '../../components/ui/index';
 import { TaskNoteEditor } from './TaskNoteEditor';
+import { TaskWork, type TaskWorkClient } from './TaskWork';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuDialog';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
@@ -76,6 +85,7 @@ import {
 import { attachResultToTask } from '../explorer/useAgentQueue';
 import { onTaskAttachmentsChanged } from './taskAttachmentEvents';
 import { spaceRouteFor } from '../SpaceSettingsLink';
+import { trackTaskWrite } from './taskAnalytics';
 
 export interface TaskEditorClient
   extends
@@ -83,7 +93,8 @@ export interface TaskEditorClient
     TaskAttachmentPickerClient,
     TaskAttachmentPreviewClient,
     TaskAgentTagsClient,
-    TaskLabelsEditorClient {
+    TaskLabelsEditorClient,
+    Partial<TaskWorkClient> {
   getTask(input: {
     teamId: string;
     taskId: string;
@@ -133,19 +144,17 @@ function uniqueAttachments(
   current: TeamTaskAttachmentSummary[],
   incoming: TeamTaskAttachmentSummary[]
 ) {
-  const byId = new Map(current.map(item => [item.id, item]));
-  for (const item of incoming) byId.set(item.id, item);
   /*
-   * A draft tile stands in for a file until the server's own row for it arrives (024). The two
-   * have different ids, so merging by id alone kept both: one file attached read "3 attachments"
-   * with a copy stuck on "Attaching…". The real row replaces the draft for the same file.
+   * One tile per file. A tile put up before the server's own row arrives (a draft, or a file just
+   * dropped here) has another id for the same file, so merging by id kept both. The row read last
+   * wins, except that a draft never replaces a row that is already there.
    */
-  const real = new Set(
-    [...byId.values()].filter(item => !item.id.startsWith('draft:')).map(item => item.materialId)
-  );
-  return [...byId.values()]
-    .filter(item => !item.id.startsWith('draft:') || !real.has(item.materialId))
-    .sort((left, right) => left.position - right.position);
+  const byFile = new Map(current.map(item => [item.materialId, item]));
+  for (const item of incoming) {
+    if (item.id.startsWith('draft:') && byFile.has(item.materialId)) continue;
+    byFile.set(item.materialId, item);
+  }
+  return [...byFile.values()].sort((left, right) => left.position - right.position);
 }
 
 /**
@@ -202,6 +211,10 @@ function canDrop(event: { dataTransfer: DataTransfer | null }): boolean {
   return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files'));
 }
 
+/** What a write carries together with the version it was typed over; the scale goes without one. */
+const GUARDED_FIELDS = ['title', 'note', 'status', 'assigneeId', 'dateOn'] as const;
+const isGuarded = (patch: TeamTaskPatch) => GUARDED_FIELDS.some(field => field in patch);
+
 function draftAttachment(
   taskId: string,
   material: TaskAttachmentCandidate,
@@ -236,6 +249,8 @@ export function TaskEditor({
   client = defaultClient,
   labels = [],
   onClose,
+  onEdit,
+  onReopen,
   onChanged,
   onTagsChange,
   onLabelsChange,
@@ -250,6 +265,10 @@ export function TaskEditor({
   /** The space's tag dictionary (018), for the picker. */
   labels?: readonly TeamTaskLabel[];
   onClose: () => void;
+  /** The person changed something: said at once, not when it is saved. */
+  onEdit?: () => void;
+  /** Back to this task, from the message that its last words were not saved. */
+  onReopen?: () => void;
   onChanged: (task: TeamTaskSummary) => void;
   /** The tags changed (017) — written at once, unlike the staged form. */
   onTagsChange?: (tags: TeamTaskAgentTag[]) => void;
@@ -342,6 +361,16 @@ export function TaskEditor({
   const taskRef = useRef(task);
   taskRef.current = task;
   const confirmedTask = useRef(initialTask);
+  /**
+   * Every field writes itself (024).
+   *
+   * The version the write expects is the newest one this editor has seen, held
+   * in a ref rather than read from state: two changes a keystroke apart would
+   * otherwise both quote the version before the first, and the second would be
+   * refused as a conflict with the reader's own edit. It is the whole task at
+   * that version: what is typed is measured against it.
+   */
+  const versionBase = useRef(initialTask);
   const pendingConflictChoice = useRef<ReturnType<typeof taskAttempt> | null>(null);
   useEffect(
     () => () => {
@@ -367,15 +396,29 @@ export function TaskEditor({
   // flight must not replace an account/tag change made after it started.
   const relationRevision = useRef({ agents: 0, labels: 0 });
   const readRevision = useRef(0);
-  const [title, setTitle] = useState(initialTask.title);
-  const [note, setNote] = useState(initialTask.note ?? '');
-  const [status, setStatus] = useState(initialTask.status);
-  const [assigneeId, setAssigneeId] = useState(initialTask.assigneeId ?? '');
+  // Left before the server took it: it comes back into the fields, and is sent again.
+  // Without the right to edit, only the words come back: to be read and copied, not sent.
+  const [unsent] = useState(() => unsentTaskEdit(initialTask.id));
+  const [seed] = useState(() => {
+    if (canEdit) return { ...initialTask, ...unsent?.patch };
+    const { title = initialTask.title, note = initialTask.note } = unsent?.patch ?? {};
+    return { ...initialTask, title, note };
+  });
+  const [title, setTitle] = useState(seed.title);
+  const opensInTitle = useRef(initialTask.title === t('teamTaskUntitled'));
+  const [note, setNote] = useState(seed.note ?? '');
+  const [status, setStatus] = useState(seed.status);
+  const [assigneeId, setAssigneeId] = useState(seed.assigneeId ?? '');
+  // Who made it (089): named from the space's members, and not shown when they are who has it.
+  const editorAuthor =
+    initialTask.createdBy && initialTask.createdBy !== assigneeId
+      ? (members.find(member => member.userId === initialTask.createdBy)?.displayName ?? null)
+      : null;
   /** The day the task is for; null is "the day it was created". */
-  const [dateOn, setDateOn] = useState<string | null>(initialTask.dateOn);
-  const [progressMax, setProgressMax] = useState(initialTask.progressMax);
-  const [progressMaxInput, setProgressMaxInput] = useState(String(initialTask.progressMax));
-  const [progressValue, setProgressValue] = useState(initialTask.progressValue);
+  const [dateOn, setDateOn] = useState<string | null>(seed.dateOn);
+  const [progressMax, setProgressMax] = useState(seed.progressMax);
+  const [progressMaxInput, setProgressMaxInput] = useState(String(seed.progressMax));
+  const [progressValue, setProgressValue] = useState(seed.progressValue);
   const [detachDelivered, setDetachDelivered] = useState<WorkspaceOperationFlow | null>(null);
   useEffect(() => {
     if (document.visibilityState === 'visible') detachDelivered?.visible();
@@ -424,14 +467,10 @@ export function TaskEditor({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   /**
-   * What went wrong last, if anything: reading the task, or writing it.
-   *
-   * One boolean said "could not save your last changes" for both, so a failed
-   * *read* — a re-read while a big upload was using the connection, say —
-   * accused the person of losing edits they had not made. The upload itself
-   * reports through its own tile and toast.
+   * Reading the task failed. A failed write is the autosave's to say, and an upload reports
+   * through its own tile and toast.
    */
-  const [error, setError] = useState<'read' | 'write' | null>(null);
+  const [error, setError] = useState<'read' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editorMenuOpen, setEditorMenuOpen] = useState(false);
   const editorMenuTrigger = useRef<HTMLButtonElement>(null);
@@ -522,21 +561,50 @@ export function TaskEditor({
       current.progressValue !== previous.progressValue
     );
   };
+  /** What nobody touched here takes the newer words; what is not saved yet stays as it is. */
   const hydrateTask = (next: TeamTaskSummary, previous = confirmedTask.current) => {
-    setTitle(current => (current === previous.title ? next.title : current));
-    setNote(current => (current === (previous.note ?? '') ? (next.note ?? '') : current));
-    setStatus(current => (current === previous.status ? next.status : current));
-    setAssigneeId(current =>
-      current === (previous.assigneeId ?? '') ? (next.assigneeId ?? '') : current
+    const held = autosave.unsaved();
+    const taken =
+      <T,>(field: keyof TeamTaskPatch, before: T, after: T) =>
+      (current: T): T =>
+        field in held || !sameTaskField(current, before) || sameTaskField(after, before)
+          ? current
+          : after;
+    setTitle(taken('title', previous.title, next.title));
+    setNote(taken('note', previous.note ?? '', next.note ?? ''));
+    setStatus(taken('status', previous.status, next.status));
+    setAssigneeId(taken('assigneeId', previous.assigneeId ?? '', next.assigneeId ?? ''));
+    setDateOn(taken('dateOn', previous.dateOn, next.dateOn));
+    setProgressMax(taken('progressMax', previous.progressMax, next.progressMax));
+    setProgressMaxInput(
+      taken('progressMax', String(previous.progressMax), String(next.progressMax))
     );
-    setDateOn(current => (current === previous.dateOn ? next.dateOn : current));
-    setProgressMax(current => (current === previous.progressMax ? next.progressMax : current));
-    setProgressMaxInput(current =>
-      current === String(previous.progressMax) ? String(next.progressMax) : current
-    );
-    setProgressValue(current =>
-      current === previous.progressValue ? next.progressValue : current
-    );
+    setProgressValue(taken('progressValue', previous.progressValue, next.progressValue));
+  };
+
+  /** Whether `next` says something else than `over` in a field that is typed in or not saved. */
+  const clashes = (next: TeamTaskSummary, over: TeamTaskSummary, seen: TeamTaskSummary) => {
+    const held = autosave.unsaved();
+    return GUARDED_FIELDS.some(field => {
+      const here = field in held ? held[field] : draft.current[field];
+      return (
+        (field in held || !sameTaskField(here, seen[field])) &&
+        !sameTaskField(here, next[field]) &&
+        !sameTaskField(next[field], over[field])
+      );
+    });
+  };
+
+  /*
+   * A newer copy of the task, from wherever it came. The version and the fields move together: the
+   * version alone let a sentence typed over the old words go over a teammate's as if it had seen
+   * them. So what is untouched takes the new words, and where somebody else wrote in the very field
+   * something is typed in the version stays, for the server to refuse and the person to choose.
+   */
+  const receive = (next: TeamTaskSummary, previous = confirmedTask.current) => {
+    if (!clashes(next, versionBase.current, previous)) versionBase.current = next;
+    hydrateTask(next, previous);
+    confirmedTask.current = next;
   };
 
   useEffect(() => {
@@ -552,13 +620,9 @@ export function TaskEditor({
       taskFlowFor(initialTask)
     );
     receipt.accepted();
-    hydrateTask(initialTask, previous);
     setRefreshReceipt(receipt);
-    confirmedTask.current = initialTask;
-    setTask(current => ({
-      ...initialTask,
-      updatedAt: dirty ? current.updatedAt : initialTask.updatedAt
-    }));
+    receive(initialTask);
+    setTask(initialTask);
   }, [initialTask]);
 
   const load = useCallback(
@@ -583,10 +647,9 @@ export function TaskEditor({
           return;
         const previous = confirmedTask.current;
         const dirty = hasLocalEdits(previous);
-        confirmedTask.current = value.task;
+        receive(value.task);
         setTask(current => ({
           ...value.task,
-          updatedAt: dirty ? current.updatedAt : value.task.updatedAt,
           agents:
             relations.agents === relationRevision.current.agents
               ? value.task.agents
@@ -602,7 +665,6 @@ export function TaskEditor({
             taskFlowFor(value.task)
           );
           receipt.accepted();
-          hydrateTask(value.task, previous);
           setRefreshReceipt(receipt);
         }
         if (resetAttachmentDraft) {
@@ -723,10 +785,27 @@ export function TaskEditor({
         })),
     [persistedAttachments, teamId]
   );
+  /* Where a file picked a moment ago lives, until the task's own folders are read again. */
+  const [pickedFrom, setPickedFrom] = useState<ReadonlyMap<string, string | null>>(() => new Map());
+  const pathOfAttachment = (materialId: string): string | null =>
+    attachmentFolders.pathOf(materialId) ??
+    (pickedFrom.has(materialId)
+      ? folderPathLabel(
+          pickedFrom.get(materialId),
+          attachmentFolders.folders,
+          t('teamExplorerRootLabel')
+        )
+      : null);
   /* Paths only where they tell files apart: on a task whose files all share one folder the
-     same line under every tile says nothing. */
+     same line under every tile says nothing. A path not known yet is no second folder: counted
+     as one, every added file gave each tile a line for a second and took it back, and the whole
+     dialog grew and shrank (owner, 2026-12-22). */
   const pathsDiffer =
-    new Set(persistedAttachments.map(item => attachmentFolders.pathOf(item.materialId))).size > 1 ||
+    new Set(
+      persistedAttachments
+        .map(item => pathOfAttachment(item.materialId))
+        .filter(path => path !== null)
+    ).size > 1 ||
     new Set(persistedAttachments.map(item => item.name)).size < persistedAttachments.length;
 
   const loadMore = async () => {
@@ -761,12 +840,19 @@ export function TaskEditor({
     const known = new Set(persistedAttachments.map(attachment => attachment.materialId));
     const additions = materials.filter(material => !known.has(material.id));
     if (additions.length === 0) return;
+    onEdit?.();
     const position = Math.max(-1, ...persistedAttachments.map(item => item.position));
     // On screen first: the wait is the server's, and a tile that appears when
     // the request returns makes a good connection feel like a slow one.
     const optimistic = additions.map((material, index) =>
       draftAttachment(task.id, material, position + index + 1)
     );
+    setPickedFrom(current => {
+      const next = new Map(current);
+      for (const { id, parentFolderId } of additions)
+        if (parentFolderId !== undefined) next.set(id, parentFolderId);
+      return next;
+    });
     setPersistedAttachments(current => uniqueAttachments(current, optimistic));
     try {
       const result = await attachTaskMaterialsInChunks({
@@ -812,11 +898,15 @@ export function TaskEditor({
   /** How many files one drop may carry: a mis-drop of a home folder is not a task. */
   const MAX_DROPPED_FILES = 200;
 
-  const uploadDropped = async (
-    files: File[],
-    folders: FileSystemDirectoryEntry[] = []
-  ): Promise<void> => {
+  /* Until the last file is in and linked the page asks before it unloads, whichever task is open
+     by then: it is this page that links it. */
+  const uploadDropped = (files: File[], folders: FileSystemDirectoryEntry[] = []) =>
+    askBeforeUnload(copyDropped(files, folders));
+
+  const copyDropped = async (files: File[], folders: FileSystemDirectoryEntry[]): Promise<void> => {
     if ((files.length === 0 && folders.length === 0) || !canEdit || !can('upload')) return;
+    // Before the first byte: a new task left while its file is on the way is not an empty draft.
+    onEdit?.();
     /*
      * The seam is for tests; the real screens hand this editor the shared
      * `teamApi`, which is a different object from `defaultClient` — so a drop
@@ -834,8 +924,15 @@ export function TaskEditor({
       return;
     }
 
-    /** Sends one file into a folder and returns the material it became. */
-    const sendOne = async (file: File, destinationMaterialId: string): Promise<string | null> => {
+    /**
+     * Sends one file into a folder. Its tile stands until `attach` is done: gone with the last
+     * byte, it left its cell empty until the server had written the link.
+     */
+    const sendOne = async (
+      file: File,
+      destinationMaterialId: string,
+      attach?: (materialId: string) => Promise<void>
+    ): Promise<void> => {
       const tracking = {
         id: `${Date.now()}:${file.name}:${Math.random().toString(36).slice(2, 8)}`,
         name: file.name,
@@ -865,12 +962,12 @@ export function TaskEditor({
             )
         });
         if (!uploaded.materialId) throw new Error('INVALID_RESPONSE');
+        await attach?.(uploaded.materialId);
         update(notice, {
           tone: 'success',
           sticky: false,
           text: t('teamTaskAttachmentUploaded', { name: file.name })
         });
-        return uploaded.materialId;
       } catch (cause) {
         update(notice, {
           tone: 'error',
@@ -880,7 +977,6 @@ export function TaskEditor({
             reason: teamErrorMessageFor(cause, t)
           })
         });
-        return null;
       } finally {
         setUploads(current => current.filter(item => item.id !== tracking.id));
       }
@@ -952,7 +1048,13 @@ export function TaskEditor({
       parentMaterialId: string,
       budget: { left: number }
     ): Promise<void> => {
-      const made = await ensureFolder(teamId, { name: directory.name, parentMaterialId });
+      // The second «landing» dropped is another landing: its files must not mix with the first's.
+      const dropped = parentMaterialId === root.materialId;
+      const made = await ensureFolder(teamId, {
+        name: directory.name,
+        parentMaterialId,
+        ...(dropped ? { fresh: true } : {})
+      });
       const children = await readEntries(directory.createReader());
       for (const child of children) {
         if (budget.left <= 0) return;
@@ -965,7 +1067,7 @@ export function TaskEditor({
         budget.left -= 1;
         await sendOne(file, made.materialId);
       }
-      if (parentMaterialId === root.materialId) {
+      if (dropped) {
         await attachOne({
           materialId: made.materialId,
           name: made.name,
@@ -998,10 +1100,9 @@ export function TaskEditor({
         break;
       }
       budget.left -= 1;
-      const materialId = await sendOne(file, root.materialId);
-      if (materialId) {
-        await attachOne({ materialId, name: file.name, category: fileCategory(file) });
-      }
+      await sendOne(file, root.materialId, materialId =>
+        attachOne({ materialId, name: file.name, category: fileCategory(file) })
+      );
     }
     if (budget.left <= 0 && folders.length > 0) {
       push({
@@ -1028,6 +1129,13 @@ export function TaskEditor({
     setPersistedAttachments(current =>
       current.filter(item => item.materialId !== attachment.materialId)
     );
+    // The count leaves with the tile: a count left behind reads as "one more to load".
+    const count = (step: number) =>
+      setTask(current => ({
+        ...current,
+        attachmentCount: Math.max(0, current.attachmentCount + step)
+      }));
+    count(-1);
     let receipt: TaskCleanupReceipt | null = null;
     try {
       if (client.detachTaskMaterialSafely) {
@@ -1044,6 +1152,7 @@ export function TaskEditor({
     } catch (cause) {
       flow.fail(cause);
       setPersistedAttachments(current => uniqueAttachments(current, [attachment]));
+      count(1);
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
       return;
     } finally {
@@ -1058,6 +1167,7 @@ export function TaskEditor({
             current.map(item => (item.id === restored.id ? restored : item))
           );
           setPersistedAttachments(current => uniqueAttachments(current, [attachment]));
+          count(1);
           onChanged({ ...task, attachmentCount: persistedAttachments.length });
         } else
           await addAttachments([
@@ -1075,7 +1185,13 @@ export function TaskEditor({
     setDetachDelivered(flow);
     push({
       tone: 'info',
-      text: t('teamToastAttachmentDetached', { name: attachment.name }),
+      // Waiting: the file was uploaded for this task, and leaves with it unless it is kept.
+      text: t(
+        receipt?.state === 'waiting'
+          ? 'teamToastAttachmentDetachedTrash'
+          : 'teamToastAttachmentDetached',
+        { name: attachment.name }
+      ),
       action:
         !receipt || (client.undoTaskMaterialDetach && canOfferTaskDetachUndo(receipt))
           ? { label: t('teamUndo'), run: () => void undo() }
@@ -1083,42 +1199,49 @@ export function TaskEditor({
     });
   };
 
-  const updateProgressMax = (raw: string) => {
-    setProgressMaxInput(raw);
-    if (!/^\d+$/u.test(raw)) return;
-    const normalized = Math.min(TASK_PROGRESS_MAX, Math.max(1, Number(raw)));
-    /*
-     * The value moves with the scale rather than being cut down to fit it: 90
-     * of 100 becomes 9 of 10, which is the same progress said in a different
-     * unit. Clamping instead reported the task as finished — 10 of 10 — for
-     * the sake of a change that was about the unit, not the work.
-     */
-    setProgressValue(current => {
-      const previous = Math.max(1, progressMax);
-      const scaled = Math.round((current / previous) * normalized);
-      return Math.min(normalized, Math.max(0, scaled));
+  /* Restored text over a field somebody else has since changed quotes the version it was typed
+     over, so the server refuses it and the two are put side by side. */
+  const restoredOver = useRef(
+    unsent && unsentEditIsStale(unsent, initialTask) ? unsent.base.updatedAt : null
+  );
+
+  /* What the last write was made over. A read that lands behind a refused write must not pass
+     for the version the text was typed over, or the text would go over somebody else's. */
+  const sentOver = useRef(unsent?.base ?? initialTask);
+
+  const keepLost = (patch: TeamTaskPatch) => {
+    const base = sentOver.current;
+    keepUnsentTaskEdit({ base, patch });
+    push({
+      tone: 'error',
+      sticky: true,
+      text: t('teamTaskSaveLost', { name: patch.title ?? base.title }),
+      action: onReopen && { label: t('teamTaskOpenCreated'), run: onReopen }
     });
-    setProgressMax(normalized);
-    if (String(normalized) !== raw) setProgressMaxInput(String(normalized));
   };
 
-  /**
-   * Every field writes itself (024).
-   *
-   * The version the write expects is the newest one this editor has seen, held
-   * in a ref rather than read from state: two changes a keystroke apart would
-   * otherwise both quote the version before the first, and the second would be
-   * refused as a conflict with the reader's own edit.
-   */
-  const versionRef = useRef(task.updatedAt);
-  versionRef.current = task.updatedAt;
+  /* A number still being typed when the task is left goes first, into the queue the autosave
+     empties behind it: its own effect, declared below, is undone after this one. */
+  const leave = useRef<() => void>(() => undefined);
+  useEffect(() => () => leave.current(), []);
 
   const autosave = useTaskAutosave({
     write: async patch => {
-      const response = await client.updateTask(teamId, task.id, {
-        ...patch,
-        expectedUpdatedAt: versionRef.current
-      });
+      if (!restoredOver.current) {
+        const { progressValue, progressMax } = confirmedTask.current;
+        sentOver.current = { ...versionBase.current, progressValue, progressMax };
+      }
+      // The scale alone is not held to a version: one field, last writer wins — a slider is not
+      // something two people argue over. In the queue with the rest, it is retried and never lost.
+      const expectedUpdatedAt =
+        restoredOver.current ?? (isGuarded(patch) ? versionBase.current.updatedAt : undefined);
+      const response = await client.updateTask(
+        teamId,
+        task.id,
+        expectedUpdatedAt ? { ...patch, expectedUpdatedAt } : patch
+      );
+      restoredOver.current = null;
+      trackTaskWrite(patch, response);
       // The update RPC returns only the physical row. Keep derived relations
       // from the latest state, including changes made while this write awaited.
       const current = taskRef.current;
@@ -1133,8 +1256,31 @@ export function TaskEditor({
       const value = await client.getTask({ teamId, taskId: task.id });
       return value?.task ?? null;
     },
-    onSaved: updated => {
-      versionRef.current = updated.updatedAt;
+    rebase: newer => {
+      const over = restoredOver.current ? sentOver.current : versionBase.current;
+      if (clashes(newer, over, confirmedTask.current)) return false;
+      hydrateTask(newer);
+      confirmedTask.current = newer;
+      versionBase.current = newer;
+      restoredOver.current = null;
+      return true;
+    },
+    onEdit,
+    onLeaving: () => leave.current(),
+    onLost: keepLost,
+    onSaved: (updated, patch) => {
+      const known = confirmedTask.current;
+      if (patch && !isGuarded(patch)) {
+        if (compareTaskVersions(updated.updatedAt, known.updatedAt) >= 0) {
+          // The scale may have been moved again since, and stays where it is.
+          const { progressValue, progressMax } = updated;
+          receive(updated, { ...known, progressValue, progressMax });
+          setTask(updated);
+        }
+        onChanged(updated);
+        return;
+      }
+      versionBase.current = updated;
       if (pendingConflictChoice.current) {
         setRefreshReceipt(pendingConflictChoice.current);
         pendingConflictChoice.current = null;
@@ -1147,6 +1293,15 @@ export function TaskEditor({
     }
   });
 
+  const resend = useRef(unsent);
+  useEffect(() => {
+    const edit = resend.current;
+    if (!edit || !canEdit) return;
+    resend.current = undefined;
+    dropUnsentTaskEdit(edit.base.id);
+    autosave.save(edit.patch);
+  }, [autosave, canEdit]);
+
   useEffect(() => {
     const attempt = pendingConflictChoice.current;
     if (!attempt || (autosave.state !== 'failed' && autosave.state !== 'conflict')) return;
@@ -1158,15 +1313,11 @@ export function TaskEditor({
   }, [autosave.state, autosave.conflict]);
 
   const takeServerVersion = () => {
+    const reviewed = autosave.conflict;
+    if (!reviewed) return;
     pendingConflictChoice.current?.finish('cancelled');
     pendingConflictChoice.current = null;
-    const reviewed = autosave.conflict;
-    if (!reviewed) {
-      // A failed read cannot supply a version to accept. Cancel preserves RAM edits.
-      autosave.takeNewer();
-      setError('read');
-      return;
-    }
+    restoredOver.current = null;
     const observed = confirmedTask.current;
     const newer =
       observed.id === reviewed.id &&
@@ -1195,35 +1346,31 @@ export function TaskEditor({
     attempt.accepted();
     pendingConflictChoice.current = attempt;
     // Explicit review selects this version; a further peer change still conflicts.
-    versionRef.current = newer.updatedAt;
-    setTask(current => ({ ...current, updatedAt: newer.updatedAt }));
+    restoredOver.current = null;
+    versionBase.current = newer;
     autosave.overwrite();
   };
 
   /*
-   * Progress is saved the moment it is let go, like the status. It carries the
-   * scale it was set on, and is not held to the copy's `updatedAt`: one field,
-   * last writer wins — a slider is not something two people argue over.
+   * The scale is changed once, when its number is finished (Enter, leaving the field, leaving the
+   * task): read digit by digit, 4 of 10 on the way to 100 went through 1 and came out as 100 of 100.
+   *
+   * The value moves with the scale rather than being cut down to fit it: 90 of 100 becomes 9 of
+   * 10, which is the same progress said in a different unit. Clamping instead reported the task as
+   * finished — 10 of 10 — for the sake of a change that was about the unit, not the work.
    */
-  const progressWriter = useCoalescedWrite<{ progressValue: number; progressMax: number }>({
-    write: async value => {
-      const response = await client.updateTask(teamId, task.id, value);
-      confirmedTask.current = response;
-      setTask(current => ({
-        ...response,
-        attachmentCount: current.attachmentCount,
-        agents: current.agents,
-        labels: current.labels
-      }));
-      onChanged({
-        ...response,
-        attachmentCount,
-        agents: taskRef.current.agents,
-        labels: taskRef.current.labels
-      });
-    },
-    onError: () => setError('write')
-  });
+  const commitProgressMax = () => {
+    const next = /^\d+$/u.test(progressMaxInput)
+      ? Math.min(TASK_PROGRESS_MAX, Math.max(1, Number(progressMaxInput)))
+      : progressMax;
+    setProgressMaxInput(String(next));
+    if (!canEdit || next === progressMax) return;
+    const value = Math.min(next, Math.round((progressValue / Math.max(1, progressMax)) * next));
+    setProgressMax(next);
+    setProgressValue(value);
+    autosave.save({ progressValue: value, progressMax: next });
+  };
+  leave.current = commitProgressMax;
 
   const saveStatus = (next: TeamTaskSummary['status']) => {
     if (!canEdit || next === status) return;
@@ -1246,143 +1393,176 @@ export function TaskEditor({
     onClose();
   };
 
-  return (
-    <>
-      <Modal
-        labelledBy="team-task-editor-title"
-        onClose={requestClose}
-        closeLabel={t('teamCancel')}
-        initialFocus="#team-task-title"
-        size="xl"
-      >
-        <div className="team-task-editor-frame">
-          <div className="team-task-editor">
-            <h2 id="team-task-editor-title" className="visually-hidden">
-              {t('teamTaskEditTitle')}
-            </h2>
-            <form
-              className="team-dialog-form team-task-editor-brief"
-              // Nothing submits any more; Enter in a field must not reload the page.
-              onSubmit={event => event.preventDefault()}
+  /* Beside the board nothing takes the focus from the card: the arrows go on to the next one.
+     Only a new task opens in its name. */
+  useEffect(() => {
+    if (!import.meta.env.VITE_SIDE_PANEL || !opensInTitle.current) return;
+    document.getElementById('team-task-title')?.focus({ preventScroll: true });
+  }, []);
+
+  /* The right to edit was taken with words still on screen that the server does not have. */
+  const saved = confirmedTask.current;
+  const unsavedText = canEdit
+    ? []
+    : [
+        title.trim() !== saved.title.trim() ? title : null,
+        note.trim() !== (saved.note ?? '').trim() ? note : null
+      ].filter((text): text is string => Boolean(text?.trim()));
+  const copyUnsaved = async () => {
+    try {
+      await navigator.clipboard.writeText(unsavedText.join('\n\n'));
+      push({ tone: 'success', text: t('teamTaskUnsavedCopied') });
+    } catch {
+      push({ tone: 'error', text: t('teamTaskUnsavedCopyFailed') });
+    }
+  };
+
+  const frame = (
+    <div className="team-task-editor-frame">
+      <div className="team-task-editor">
+        <h2 id="team-task-editor-title" className="visually-hidden" tabIndex={-1}>
+          {t('teamTaskEditTitle')}
+        </h2>
+        <form
+          className="team-dialog-form team-task-editor-brief"
+          // Nothing submits any more; Enter in a field must not reload the page.
+          onSubmit={event => event.preventDefault()}
+        >
+          {/* A viewer sees a dialog of dead fields and no reason for it. The
+            fields stay — reading them is the point — and the boundary is
+            said once, at the top, in the product's own words (FR-004). */}
+          {!canEdit && <PermissionState message={t('teamTaskReadOnly')} />}
+          <Collapse open={unsavedText.length > 0 && autosave.state !== 'saving'}>
+            <Alert
+              color="warning"
+              live="alert"
+              action={
+                <Button type="button" size="sm" variant="ghost" onClick={() => void copyUnsaved()}>
+                  {t('teamTaskUnsavedCopy')}
+                </Button>
+              }
             >
-              {/* A viewer sees a dialog of dead fields and no reason for it. The
-                fields stay — reading them is the point — and the boundary is
-                said once, at the top, in the product's own words (FR-004). */}
-              {!canEdit && <PermissionState message={t('teamTaskReadOnly')} />}
-              {/* The title and the editor's own receipt and menu share a line (024):
-                  a row above the title held one "…" and pushed the task down a line
-                  on a laptop screen. */}
-              <div className="team-task-title-row">
-                <FormField
-                  className="team-task-title-field"
-                  label={t('teamTaskTitle')}
-                  htmlFor="team-task-title"
-                >
-                  <Input
-                    id="team-task-title"
-                    value={title}
-                    maxLength={160}
-                    required
-                    disabled={!canEdit}
-                    /* A brand-new task opens with a stand-in name; selecting it
-                     means the first thing typed replaces it instead of landing
-                     after it. */
-                    onFocus={event => {
-                      if (event.target.value === t('teamTaskUntitled')) event.target.select();
-                    }}
-                    onChange={event => {
-                      setTitle(event.target.value);
-                      if (canEdit) autosave.saveSoon({ title: event.target.value });
-                    }}
-                    onBlur={autosave.flush}
-                  />
-                </FormField>
-                <div className="team-task-editor-heading">
-                  {/* Quiet when it works, loud when it does not. A save that
-                    succeeded is a receipt that fades; a save that failed keeps
-                    the words on screen and offers the retry, because the one
-                    thing worse than a spinner is silence over lost work. */}
-                  {canEdit && autosave.state === 'saving' && (
-                    <small className="team-task-saved" aria-live="polite">
-                      {t('teamTaskSaving')}
-                    </small>
-                  )}
-                  {canEdit && autosave.state === 'saved' && (
-                    <small className="team-task-saved" aria-live="polite">
-                      {t('teamTaskSaved')}
-                    </small>
-                  )}
-                  {canEdit && autosave.state === 'failed' && (
-                    <small className="team-task-save-failed" role="alert">
-                      {t('teamTaskSaveFailed')}
-                      <Button size="sm" color="error" variant="ghost" onClick={autosave.overwrite}>
-                        {t('teamTaskRetrySave')}
-                      </Button>
-                    </small>
-                  )}
-                  {/* Deleting lives in the editor's own menu (024, FR-088): a red
-                    button in the middle of the form was the loudest thing on a
-                    screen about a brief. It still confirms — a task cannot be
-                    given back whole, so an Undo would be a quieter lie (021, R3). */}
-                  {canEdit && onDelete && (
-                    <>
-                      <IconButton
-                        title=""
-                        ref={editorMenuTrigger}
-                        className="team-task-editor-menu"
-                        size="sm"
-                        variant="ghost"
-                        label={t('teamTaskEditorMenu')}
-                        onClick={() => setEditorMenuOpen(true)}
-                      >
-                        <MoreHorizontal
-                          size={ICON_SIZE}
-                          strokeWidth={ICON_STROKE}
-                          aria-hidden="true"
-                        />
-                      </IconButton>
-                      <DropdownMenu
-                        open={editorMenuOpen}
-                        onClose={() => setEditorMenuOpen(false)}
-                        anchor={editorMenuTrigger}
-                        label={t('teamTaskEditorMenu')}
-                        items={[
-                          {
-                            id: 'delete',
-                            label: t('teamTaskDelete'),
-                            destructive: true,
-                            icon: (
-                              <Trash2
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
-                            ),
-                            onSelect: () => setConfirmingDelete(true)
-                          }
-                        ]}
-                      />
-                    </>
-                  )}
-                </div>
-              </div>
-              {/* What the task is, read across one line (024, FR-085): its state,
-                who has it, when it is for. */}
-              <div className="team-task-editor-facts">
-                <TaskStatusControl
-                  adaptive
-                  value={status}
-                  disabled={!canEdit}
-                  onChange={next => void saveStatus(next)}
-                />
-                {/* Always in the editor (the owner, 024, revising FR-089): hidden
-                    in a space of one, the field looked lost rather than quiet —
-                    and its last line is how the second person gets invited. */}
+              {t('teamTaskUnsavedNoRight')}
+            </Alert>
+          </Collapse>
+          {/* The title and the editor's own receipt and menu share a line (024):
+              a row above the title held one "…" and pushed the task down a line
+              on a laptop screen. */}
+          <div className="team-task-title-row">
+            <FormField
+              className="team-task-title-field"
+              label={t('teamTaskTitle')}
+              htmlFor="team-task-title"
+            >
+              <Input
+                id="team-task-title"
+                value={title}
+                maxLength={160}
+                required
+                disabled={!canEdit}
+                /* A brand-new task opens with a stand-in name; selecting it
+                 means the first thing typed replaces it instead of landing
+                 after it. */
+                onFocus={event => {
+                  if (event.target.value === t('teamTaskUntitled')) event.target.select();
+                }}
+                onChange={event => {
+                  const next = event.target.value;
+                  setTitle(next);
+                  if (!canEdit) return;
+                  // A name cleared to be typed again is not a name to save (089): sent as
+                  // it was, it failed, and every edit after it was lost with the dialog.
+                  if (next.trim()) autosave.saveSoon({ title: next });
+                  else autosave.forget('title');
+                }}
+                onBlur={() => {
+                  if (!title.trim()) setTitle(confirmedTask.current.title);
+                  autosave.flush();
+                }}
+              />
+            </FormField>
+            <div className="team-task-editor-heading">
+              {/* Quiet when it works, loud when it does not. A save that
+                succeeded is a receipt that fades; a save that failed keeps
+                the words on screen and offers the retry, because the one
+                thing worse than a spinner is silence over lost work. */}
+              {canEdit && autosave.state === 'saving' && (
+                <small className="team-task-saved" aria-live="polite">
+                  {t('teamTaskSaving')}
+                </small>
+              )}
+              {canEdit && autosave.state === 'saved' && (
+                <small className="team-task-saved" aria-live="polite">
+                  {t('teamTaskSaved')}
+                </small>
+              )}
+              {/* Deleting lives in the editor's own menu (024, FR-088): a red
+                button in the middle of the form was the loudest thing on a
+                screen about a brief. It still confirms — a task cannot be
+                given back whole, so an Undo would be a quieter lie (021, R3). */}
+              {canEdit && onDelete && (
                 <>
-                  {/* Who has it: the select says "not assigned" by itself, so it needs no
-                    caption beside it, and the person you want may not be in the space yet —
-                    inviting them is the list's last line rather than a second button (024,
-                    FR-031, US14). */}
+                  <IconButton
+                    title=""
+                    ref={editorMenuTrigger}
+                    className="team-task-editor-menu"
+                    size="sm"
+                    variant="ghost"
+                    label={t('teamTaskEditorMenu')}
+                    onClick={() => setEditorMenuOpen(true)}
+                  >
+                    <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </IconButton>
+                  <DropdownMenu
+                    open={editorMenuOpen}
+                    onClose={() => setEditorMenuOpen(false)}
+                    anchor={editorMenuTrigger}
+                    label={t('teamTaskEditorMenu')}
+                    items={[
+                      {
+                        id: 'delete',
+                        label: t('teamTaskDelete'),
+                        destructive: true,
+                        icon: (
+                          <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        ),
+                        onSelect: () => setConfirmingDelete(true)
+                      }
+                    ]}
+                  />
+                </>
+              )}
+            </div>
+          </div>
+          {/* Under the name, not beside it (089): beside it the words took the name's room
+              and left one word of it on screen. */}
+          {canEdit && autosave.state === 'failed' && (
+            <small className="team-task-save-failed" role="alert">
+              {t('teamTaskSaveFailed')}
+              <Button size="sm" color="error" variant="ghost" onClick={autosave.overwrite}>
+                {t('teamTaskRetrySave')}
+              </Button>
+            </small>
+          )}
+          {/* What the task is, read across one line (024, FR-085): its state,
+            who has it, when it is for. */}
+          <div className="team-task-editor-facts">
+            <TaskStatusControl
+              adaptive
+              value={status}
+              disabled={!canEdit}
+              onChange={next => void saveStatus(next)}
+            />
+            {/* Always in the editor (the owner, 024, revising FR-089): hidden
+                in a space of one, the field looked lost rather than quiet —
+                and its last line is how the second person gets invited. */}
+            <>
+              {/* Who has it: the select says "not assigned" by itself, so it needs no
+                caption beside it, and the person you want may not be in the space yet —
+                inviting them is the list's last line rather than a second button (024,
+                FR-031, US14). */}
+              {(() => {
+                const assignee = (
                   <Select
                     id="team-task-assignee"
                     className="team-task-assignee-select"
@@ -1419,438 +1599,507 @@ export function TaskEditor({
                       if (canEdit) autosave.save({ assigneeId: next || null });
                     }}
                   />
-                </>
-                <TaskDateField
-                  value={teamTaskDate({ dateOn, createdAt: task.createdAt })}
-                  isCustom={dateOn !== null}
-                  createdOn={teamTaskDate({ dateOn: null, createdAt: task.createdAt })}
-                  disabled={!canEdit}
-                  onChange={next => {
-                    setDateOn(next);
-                    if (canEdit) autosave.save({ dateOn: next });
-                  }}
-                />
-              </div>
-              {/* The accounts and the tags, right under state · who · when (024): which
-                  agent a launch is on is the task's main fact, and it sat under a tall
-                  empty drop tile in the other column. */}
-              <div className="team-task-editor-tags">
-                {/* The accounts this task is about (017). Written at once, like
-                status: a tag is a fact about the task, not a draft of one. */}
-                <TaskAgentTagsEditor
-                  teamId={teamId}
-                  taskId={task.id}
-                  taskTitle={title}
-                  tags={task.agents}
-                  canEdit={canEdit}
-                  client={client}
-                  onTagsChange={agents => {
-                    relationRevision.current.agents += 1;
-                    setTask(current => ({ ...current, agents }));
-                    onTagsChange?.(agents);
-                  }}
-                  /* A launch means the work has started (024): a task still "To do" after its
-                     launch was marked read as if nothing had happened. */
-                  onLaunched={() => {
-                    if (status === 'todo') void saveStatus('in_progress');
-                  }}
-                />
-                {/* The team's own tags (018), from the dictionary in settings. */}
-                <TaskLabelsEditor
-                  teamId={teamId}
-                  taskId={task.id}
-                  labels={task.labels}
-                  available={labels}
-                  canEdit={canEdit}
-                  client={client}
-                  onLabelsChange={next => {
-                    relationRevision.current.labels += 1;
-                    setTask(current => ({ ...current, labels: next }));
-                    onLabelsChange?.(next);
-                  }}
-                  // A tag made from inside the task belongs to the space, so the
-                  // dictionary the board and the settings read has to learn it too.
-                  onLabelCreated={onLabelCreated}
-                />
-              </div>
-              <FormField
-                className="team-task-brief-field"
-                label={t('teamTaskDescription')}
-                htmlFor="team-task-description"
-              >
-                {/* Short when the brief is short; it grows as it is written (FR-087). A launch's
-                    address in it reads as the launch, and a click opens it (2026-12-05). */}
-                <TaskNoteEditor
-                  id="team-task-description"
-                  teamId={teamId}
-                  className="ui-textarea team-task-description-input"
-                  label={t('teamTaskDescription')}
-                  placeholder={t('teamTaskDescriptionPlaceholder')}
-                  value={note}
-                  maxLength={2_000}
-                  disabled={!canEdit}
-                  onChange={value => {
-                    setNote(value);
-                    if (canEdit) autosave.saveSoon({ note: value || null });
-                  }}
-                  onBlur={autosave.flush}
-                  onOpenLaunch={autosave.flush}
-                />
-              </FormField>
-              {/* Named where it stands, like Accounts and Tags below it: a
-                  red bar with a "0" on it and no word read as an error, not
-                  as "nothing done yet". */}
-              <div
-                className="team-task-editor-progress-group"
-                role="group"
-                aria-labelledby="team-task-progress-title"
-              >
-                <TaskProgressScale
-                  value={progressValue}
-                  max={progressMax}
-                  disabled={!canEdit}
-                  label={t('teamTaskProgressScale')}
-                  onChange={setProgressValue}
-                  onCommit={next => {
-                    if (canEdit) progressWriter.send({ progressValue: next, progressMax });
-                  }}
-                />
-                {/* Keep the name and its value at the end of the scale: the bar and
-                    its reading are one control, not two stacked fields. */}
-                <div className="team-task-editor-progress-head">
-                  <span id="team-task-progress-title" className="team-task-accounts-label">
-                    {t('teamTaskProgressTitle')}
+                );
+                // Who made the task, muted and before who has it: the arrow says the rest.
+                // One group, so the name never stays on a line the field has left.
+                return editorAuthor ? (
+                  <span className="team-task-editor-who">
+                    <span className="team-task-editor-author">
+                      <span className="team-task-author">{editorAuthor}</span>
+                      <ArrowRight
+                        className="team-task-people-arrow"
+                        size={ICON_SIZE}
+                        strokeWidth={ICON_STROKE}
+                        aria-hidden="true"
+                      />
+                    </span>
+                    {assignee}
                   </span>
-                  <span className="team-task-progress-readout">
-                    <span>{progressValue}</span>
-                    <span aria-hidden="true">/</span>
-                    <Input
-                      id="team-task-progress-max"
-                      className="team-task-progress-max-inline"
-                      aria-label={t('teamTaskProgressMax')}
-                      size="sm"
-                      inputMode="numeric"
-                      type="number"
-                      min={1}
-                      max={TASK_PROGRESS_MAX}
-                      value={progressMaxInput}
-                      disabled={!canEdit}
-                      onChange={event => updateProgressMax(event.target.value)}
-                      onBlur={() => {
-                        if (!/^\d+$/u.test(progressMaxInput))
-                          setProgressMaxInput(String(progressMax));
-                      }}
-                    />
-                  </span>
-                  {canEdit &&
-                    can('manage_metadata') &&
-                    defaultMax !== null &&
-                    progressMax !== defaultMax && (
-                      <Button
-                        className="team-task-progress-max-save"
-                        size="sm"
-                        color="neutral"
-                        variant="ghost"
-                        disabled={savingDefaultMax}
-                        onClick={async () => {
-                          setSavingDefaultMax(true);
-                          try {
-                            await teamApi.setTaskProgressMaxDefault(teamId, progressMax);
-                            setDefaultMax(progressMax);
-                            push({ tone: 'success', text: t('teamTaskProgressMaxSaved') });
-                          } catch {
-                            push({ tone: 'error', text: t('teamTaskAttachmentActionFailed') });
-                          } finally {
-                            setSavingDefaultMax(false);
-                          }
-                        }}
-                      >
-                        {t('teamTaskProgressMaxSaveDefault')}
-                      </Button>
-                    )}
-                </div>
-              </div>
-              {error && (
-                <ErrorState
-                  message={t(error === 'read' ? 'teamTaskReadFailed' : 'teamTaskSaveFailed')}
-                  onRetry={error === 'read' ? () => void load({ hydrate: true }) : undefined}
+                ) : (
+                  assignee
+                );
+              })()}
+            </>
+            <TaskDateField
+              value={teamTaskDate({ dateOn, createdAt: task.createdAt })}
+              isCustom={dateOn !== null}
+              createdOn={teamTaskDate({ dateOn: null, createdAt: task.createdAt })}
+              disabled={!canEdit}
+              onChange={next => {
+                setDateOn(next);
+                if (canEdit) autosave.save({ dateOn: next });
+              }}
+            />
+          </div>
+          {/* The accounts and the tags, right under state · who · when (024): which
+              agent a launch is on is the task's main fact, and it sat under a tall
+              empty drop tile in the other column. */}
+          <div className="team-task-editor-tags">
+            {/* The accounts this task is about (017). Written at once, like
+            status: a tag is a fact about the task, not a draft of one. */}
+            <TaskAgentTagsEditor
+              teamId={teamId}
+              taskId={task.id}
+              taskTitle={title}
+              tags={task.agents}
+              canEdit={canEdit}
+              client={client}
+              onEdit={onEdit}
+              onTagsChange={agents => {
+                relationRevision.current.agents += 1;
+                setTask(current => ({ ...current, agents }));
+                onTagsChange?.(agents);
+              }}
+              /* A launch means the work has started (024): a task still "To do" after its
+                 launch was marked read as if nothing had happened. */
+              onLaunched={() => {
+                if (status === 'todo') void saveStatus('in_progress');
+              }}
+            />
+            {/* The team's own tags (018), from the dictionary in settings. */}
+            <TaskLabelsEditor
+              teamId={teamId}
+              taskId={task.id}
+              labels={task.labels}
+              available={labels}
+              canEdit={canEdit}
+              client={client}
+              onEdit={onEdit}
+              onLabelsChange={next => {
+                relationRevision.current.labels += 1;
+                setTask(current => ({ ...current, labels: next }));
+                onLabelsChange?.(next);
+              }}
+              // A tag made from inside the task belongs to the space, so the
+              // dictionary the board and the settings read has to learn it too.
+              onLabelCreated={onLabelCreated}
+            />
+          </div>
+          <FormField
+            className="team-task-brief-field"
+            label={t('teamTaskDescription')}
+            htmlFor="team-task-description"
+          >
+            {/* Short when the brief is short; it grows as it is written (FR-087). A launch's
+                address in it reads as the launch, and a click opens it (2026-12-05). */}
+            <TaskNoteEditor
+              id="team-task-description"
+              teamId={teamId}
+              className="ui-textarea team-task-description-input"
+              label={t('teamTaskDescription')}
+              placeholder={t('teamTaskDescriptionPlaceholder')}
+              value={note}
+              maxLength={TEAM_TASK_NOTE_MAX}
+              disabled={!canEdit}
+              onChange={value => {
+                setNote(value);
+                // A brief of spaces alone is no brief (089); sent as text it was refused.
+                if (canEdit) autosave.saveSoon({ note: value.trim() ? value : null });
+              }}
+              onBlur={autosave.flush}
+              onOpenLaunch={autosave.flush}
+            />
+          </FormField>
+          {/* Named where it stands, like Accounts and Tags below it: a
+              red bar with a "0" on it and no word read as an error, not
+              as "nothing done yet". */}
+          <div
+            className="team-task-editor-progress-group"
+            role="group"
+            aria-labelledby="team-task-progress-title"
+          >
+            <TaskProgressScale
+              value={progressValue}
+              max={progressMax}
+              disabled={!canEdit}
+              label={t('teamTaskProgressScale')}
+              onChange={setProgressValue}
+              onCommit={next => {
+                if (canEdit) autosave.save({ progressValue: next, progressMax });
+              }}
+            />
+            {/* Keep the name and its value at the end of the scale: the bar and
+                its reading are one control, not two stacked fields. */}
+            <div className="team-task-editor-progress-head">
+              <span id="team-task-progress-title" className="team-task-accounts-label">
+                {t('teamTaskProgressTitle')}
+              </span>
+              <span className="team-task-progress-readout">
+                <span>{progressValue}</span>
+                <span aria-hidden="true">/</span>
+                <Input
+                  id="team-task-progress-max"
+                  className="team-task-progress-max-inline"
+                  aria-label={t('teamTaskProgressMax')}
+                  size="sm"
+                  inputMode="numeric"
+                  type="number"
+                  min={1}
+                  max={TASK_PROGRESS_MAX}
+                  value={progressMaxInput}
+                  disabled={!canEdit}
+                  onChange={event => {
+                    onEdit?.();
+                    setProgressMaxInput(event.target.value);
+                  }}
+                  onBlur={commitProgressMax}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') commitProgressMax();
+                  }}
                 />
-              )}
-            </form>
-            {/* What the task is about: its materials first, because they are the work. */}
-            <div className="team-task-editor-work">
-              <RestitchDeliveryNotices
-                states={restitch.states}
-                onConfigure={can('manage_metadata') ? openRestitchSettings : null}
-              />
-              {/* The whole section takes a drop, not a small strip inside it: a
-              person aims at "the attachments", and a target the size of the
-              thing it is named after cannot be missed. */}
-              <section
-                className={`team-task-attachments${dropping ? ' is-dropping' : ''}`}
-                aria-labelledby="team-task-attachments-title"
-                onDragEnter={event => {
-                  if (!canDrop(event)) return;
-                  event.preventDefault();
-                  dropDepth.current += 1;
-                  setDropping(true);
-                }}
-                onDragOver={event => {
-                  if (!canDrop(event)) return;
-                  // Without this the browser opens the file instead, which loses
-                  // the task and everything typed into it.
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'copy';
-                }}
-                onDragLeave={() => {
-                  // Counted, not toggled: dragging over a tile inside the section
-                  // fires `leave` for the section itself.
-                  dropDepth.current = Math.max(0, dropDepth.current - 1);
-                  if (dropDepth.current === 0) setDropping(false);
-                }}
-                onDrop={event => {
-                  if (!canDrop(event)) return;
-                  event.preventDefault();
-                  dropDepth.current = 0;
-                  setDropping(false);
-                  // Read synchronously: `webkitGetAsEntry` is only valid for the
-                  // duration of the event, and it is the only way to tell a folder
-                  // from a file before trying to send it.
-                  /*
-                   * Entries, not `files`: a folder is in `files` too, as a
-                   * zero-byte record that would upload as an empty file of that
-                   * name. The entries are the only way to walk into it, and they
-                   * are only valid for the length of this event.
-                   */
-                  const dropped = droppedEntries(event.dataTransfer);
-                  void uploadDropped(dropped.files, dropped.folders);
-                }}
-              >
-                <div className="team-task-attachments-heading">
-                  <div>
-                    <h3 id="team-task-attachments-title">{t('teamTaskAttachments')}</h3>
-                    {/* Said while there is nothing yet; once there are files the
-                    tiles and the picker speak for themselves (024, US14). */}
-                    {shownCount === 0 && (
-                      <p>
-                        {canEdit && can('upload')
-                          ? t('teamTaskAttachmentsDropHint')
-                          : t('teamTaskAttachmentsHint')}
-                      </p>
-                    )}
-                  </div>
-                  {/* A zero says nothing the empty grid does not (024). */}
-                  {shownCount > 0 && (
-                    <div className="team-task-attachments-acts">
-                      {!holdAttachments && launchable.length > 1 && (
-                        <SelectionLaunch
-                          items={launchable}
-                          permissions={activeTeam?.permissions ?? null}
-                        />
-                      )}
-                      <Badge size="sm">
-                        {t('teamTaskAttachmentsCount', { count: shownCount })}
-                      </Badge>
-                    </div>
-                  )}
-                </div>
-
-                {/* A re-read with nothing to stand in for (no count yet) still says so. */}
-                {loading && !holdAttachments && (
-                  <LabeledSkeleton label="teamTaskLoadingAttachments" rows={2} />
-                )}
-                <div className="team-task-attachment-grid">
-                  {/* The shape of what is coming, so the list does not jump when it lands — and
-                    the sentence stays, because a bare shimmer is indistinguishable from a stuck
-                    screen. */}
-                  {Array.from({ length: pendingTiles }, (_, index) => (
-                    <div
-                      key={`pending:${index}`}
-                      className="team-task-attachment is-placeholder"
-                      aria-hidden={index > 0 || undefined}
-                    >
-                      <div className="team-task-attachment-preview">
-                        {index === 0 && (
-                          <span className="team-task-attachment-fallback" aria-live="polite">
-                            {t('teamTaskLoadingAttachments')}
-                          </span>
-                        )}
-                      </div>
-                      <div className="team-task-attachment-caption">
-                        {/* A third line for the folder path, which only a task with more
-                          than one file can show. */}
-                        <Skeleton shape="text" count={pendingTiles > 1 ? 3 : 2} />
-                        <Skeleton shape="row" />
-                      </div>
-                    </div>
-                  ))}
-                  {(holdAttachments ? [] : visibleAttachments).map(attachment => (
-                    <TaskAttachmentTile
-                      key={attachment.id}
-                      teamId={teamId}
-                      attachment={attachment}
-                      client={client}
-                      isDraft={attachment.id.startsWith('draft:')}
-                      onDetach={canEdit ? () => void detach(attachment) : undefined}
-                      onReveal={() => void revealAttachment(attachment)}
-                      onDownloadRestitched={
-                        can('download') ? () => deliverRestitched(attachment) : undefined
-                      }
-                      onProductCatalog={
-                        attachment.category === 'video' && !attachment.id.startsWith('draft:')
-                          ? () =>
-                              void findParentFolder(attachment).then(parentFolderId =>
-                                setCatalogFor({
-                                  id: attachment.materialId,
-                                  name: attachment.name,
-                                  parentFolderId
-                                })
-                              )
-                          : undefined
-                      }
-                      onTranscribe={
-                        spaceQueue && attachment.category === 'video'
-                          ? () =>
-                              void findParentFolder(attachment).then(folderId =>
-                                spaceQueue.enqueueTranscriptions([
-                                  {
-                                    id: attachment.materialId,
-                                    name: attachment.name,
-                                    folderId: folderId ?? null,
-                                    attachTo: { taskId: task.id }
-                                  }
-                                ])
-                              )
-                          : undefined
-                      }
-                      onCompress={
-                        spaceQueue && attachment.category === 'video'
-                          ? () =>
-                              void findParentFolder(attachment).then(folderId =>
-                                setCompressing({
-                                  id: attachment.materialId,
-                                  name: attachment.name,
-                                  folderId: folderId ?? null
-                                })
-                              )
-                          : undefined
-                      }
-                      onProcess={() =>
-                        void findParentFolder(attachment).then(folderId =>
-                          setProcessing({
-                            material: {
-                              id: attachment.materialId,
-                              name: attachment.name,
-                              category: attachment.category
-                            },
-                            folderId: folderId ?? null
-                          })
-                        )
-                      }
-                      browseClient={client}
-                      companionsRevision={companionsRevision}
-                      folderPath={
-                        pathsDiffer ? attachmentFolders.pathOf(attachment.materialId) : null
-                      }
-                      restitching={restitch.states[attachment.materialId]?.kind === 'running'}
-                    />
-                  ))}
-                  {uploads.map(item => (
-                    <div key={item.id} className="team-task-attachment is-uploading">
-                      <div className="team-task-attachment-preview">
-                        <span className="team-task-attachment-fallback">
-                          {t('teamTaskAttachmentUploadingShare', {
-                            percent: item.total > 0 ? Math.round((item.sent / item.total) * 100) : 0
-                          })}
-                        </span>
-                      </div>
-                      <div className="team-task-attachment-caption">
-                        <div className="team-task-attachment-caption-heading">
-                          <div>
-                            <strong title={item.name}>{item.name}</strong>
-                            <small>{t('teamTaskAttachmentUploadingLabel')}</small>
-                          </div>
-                        </div>
-                        <Progress
-                          className="team-task-attachment-progress"
-                          size="xs"
-                          label={t('teamTaskAttachmentUploading', { name: item.name })}
-                          value={item.total > 0 ? (item.sent / item.total) * 100 : 0}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                  {canEdit && (
-                    <TaskAttachmentPicker
-                      teamId={teamId}
-                      client={client}
-                      attachedMaterialIds={visibleMaterialIds}
-                      startTrail={
-                        persistedAttachments[0]
-                          ? attachmentFolders.trailOf(persistedAttachments[0].materialId)
-                          : undefined
-                      }
-                      pathOf={parent =>
-                        folderPathLabel(
-                          parent,
-                          attachmentFolders.folders,
-                          t('teamExplorerRootLabel')
-                        )
-                      }
-                      trailTo={attachmentFolders.trailTo}
-                      onAdd={addAttachments}
-                    />
-                  )}
-                </div>
-                {pendingDetaches > 0 && <p role="status">{t('teamTaskDetachPending')}</p>}
-                {(cleanupReceipts.length > 0 || cleanupReadFailed) && (
-                  <div role="status" aria-live="polite">
-                    {cleanupReadFailed && <p>{t('teamBulkTrashUnknown')}</p>}
-                    {cleanupReceipts
-                      .filter(item => item.state !== 'cancelled')
-                      .map(item => (
-                        <p key={item.id}>
-                          {t(
-                            item.state === 'trashed'
-                              ? 'teamTaskCleanupTrashed'
-                              : item.state === 'retained'
-                                ? 'teamTaskCleanupRetained'
-                                : 'teamTaskCleanupWaiting'
-                          )}
-                        </p>
-                      ))}
-                  </div>
-                )}
-                {!holdAttachments && persistedAttachments.length < task.attachmentCount && (
+              </span>
+              {canEdit &&
+                can('manage_metadata') &&
+                defaultMax !== null &&
+                progressMax !== defaultMax && (
                   <Button
+                    className="team-task-progress-max-save"
+                    size="sm"
                     color="neutral"
-                    variant="outline"
-                    loading={loadingMore}
-                    onClick={() => void loadMore()}
+                    variant="ghost"
+                    disabled={savingDefaultMax}
+                    onClick={async () => {
+                      setSavingDefaultMax(true);
+                      try {
+                        await teamApi.setTaskProgressMaxDefault(teamId, progressMax);
+                        setDefaultMax(progressMax);
+                        push({ tone: 'success', text: t('teamTaskProgressMaxSaved') });
+                      } catch {
+                        push({ tone: 'error', text: t('teamTaskAttachmentActionFailed') });
+                      } finally {
+                        setSavingDefaultMax(false);
+                      }
+                    }}
                   >
-                    {t('teamTaskLoadMoreAttachments')}
+                    {t('teamTaskProgressMaxSaveDefault')}
                   </Button>
                 )}
-              </section>
             </div>
           </div>
+          {error && (
+            <ErrorState
+              message={t('teamTaskReadFailed')}
+              onRetry={() => void load({ hydrate: true })}
+              retryLabel={t('teamTaskRetrySave')}
+            />
+          )}
+        </form>
+        {/* What the task is about: its materials first, because they are the work. */}
+        <div className="team-task-editor-work">
+          <RestitchDeliveryNotices
+            states={restitch.states}
+            onConfigure={can('manage_metadata') ? openRestitchSettings : null}
+          />
+          {/* The whole section takes a drop, not a small strip inside it: a
+          person aims at "the attachments", and a target the size of the
+          thing it is named after cannot be missed. */}
+          <section
+            className={`team-task-attachments${dropping ? ' is-dropping' : ''}`}
+            aria-labelledby="team-task-attachments-title"
+            onDragEnter={event => {
+              if (!canDrop(event)) return;
+              event.preventDefault();
+              dropDepth.current += 1;
+              setDropping(true);
+            }}
+            onDragOver={event => {
+              if (!canDrop(event)) return;
+              // Without this the browser opens the file instead, which loses
+              // the task and everything typed into it.
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'copy';
+            }}
+            onDragLeave={() => {
+              // Counted, not toggled: dragging over a tile inside the section
+              // fires `leave` for the section itself.
+              dropDepth.current = Math.max(0, dropDepth.current - 1);
+              if (dropDepth.current === 0) setDropping(false);
+            }}
+            onDrop={event => {
+              if (!canDrop(event)) return;
+              event.preventDefault();
+              dropDepth.current = 0;
+              setDropping(false);
+              // Read synchronously: `webkitGetAsEntry` is only valid for the
+              // duration of the event, and it is the only way to tell a folder
+              // from a file before trying to send it.
+              /*
+               * Entries, not `files`: a folder is in `files` too, as a
+               * zero-byte record that would upload as an empty file of that
+               * name. The entries are the only way to walk into it, and they
+               * are only valid for the length of this event.
+               */
+              const dropped = droppedEntries(event.dataTransfer);
+              void uploadDropped(dropped.files, dropped.folders);
+            }}
+          >
+            <div className="team-task-attachments-heading">
+              <div>
+                <h3 id="team-task-attachments-title">{t('teamTaskAttachments')}</h3>
+                {/* Said while there is nothing yet; once there are files the
+                tiles and the picker speak for themselves (024, US14). */}
+                {shownCount === 0 && (
+                  <p>
+                    {canEdit && can('upload')
+                      ? t('teamTaskAttachmentsDropHint')
+                      : t('teamTaskAttachmentsHint')}
+                  </p>
+                )}
+              </div>
+              {/* A zero says nothing the empty grid does not (024). */}
+              {shownCount > 0 && (
+                <div className="team-task-attachments-acts">
+                  {!holdAttachments && launchable.length > 1 && (
+                    <SelectionLaunch
+                      items={launchable}
+                      permissions={activeTeam?.permissions ?? null}
+                    />
+                  )}
+                  <Badge size="sm">{t('teamTaskAttachmentsCount', { count: shownCount })}</Badge>
+                </div>
+              )}
+            </div>
+
+            {/* A re-read with nothing to stand in for (no count yet) still says so. */}
+            {loading && !holdAttachments && (
+              <LabeledSkeleton label="teamTaskLoadingAttachments" rows={2} />
+            )}
+            <div className="team-task-attachment-grid">
+              {/* The shape of what is coming, so the list does not jump when it lands — and
+                the sentence stays, because a bare shimmer is indistinguishable from a stuck
+                screen. */}
+              {Array.from({ length: pendingTiles }, (_, index) => (
+                <div
+                  key={`pending:${index}`}
+                  className="team-task-attachment is-placeholder"
+                  aria-hidden={index > 0 || undefined}
+                >
+                  <div className="team-task-attachment-preview">
+                    {index === 0 && (
+                      <span className="team-task-attachment-fallback" aria-live="polite">
+                        {t('teamTaskLoadingAttachments')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="team-task-attachment-caption">
+                    {/* A third line for the folder path, which only a task with more
+                      than one file can show. */}
+                    <Skeleton shape="text" count={pendingTiles > 1 ? 3 : 2} />
+                    <Skeleton shape="row" />
+                  </div>
+                </div>
+              ))}
+              {(holdAttachments ? [] : visibleAttachments).map(attachment => (
+                <TaskAttachmentTile
+                  // By the file, not the row: the draft becomes the attachment in place,
+                  // with its picture, instead of being taken down and loaded again.
+                  key={attachment.materialId}
+                  teamId={teamId}
+                  attachment={attachment}
+                  client={client}
+                  isDraft={attachment.id.startsWith('draft:')}
+                  onDetach={canEdit ? () => void detach(attachment) : undefined}
+                  onReveal={() => void revealAttachment(attachment)}
+                  onDownloadRestitched={
+                    can('download') ? () => deliverRestitched(attachment) : undefined
+                  }
+                  onProductCatalog={
+                    attachment.category === 'video' && !attachment.id.startsWith('draft:')
+                      ? () =>
+                          void findParentFolder(attachment).then(parentFolderId =>
+                            setCatalogFor({
+                              id: attachment.materialId,
+                              name: attachment.name,
+                              parentFolderId
+                            })
+                          )
+                      : undefined
+                  }
+                  onTranscribe={
+                    spaceQueue && attachment.category === 'video'
+                      ? () =>
+                          void findParentFolder(attachment).then(folderId =>
+                            spaceQueue.enqueueTranscriptions([
+                              {
+                                id: attachment.materialId,
+                                name: attachment.name,
+                                folderId: folderId ?? null,
+                                attachTo: { taskId: task.id }
+                              }
+                            ])
+                          )
+                      : undefined
+                  }
+                  onCompress={
+                    spaceQueue && attachment.category === 'video'
+                      ? () =>
+                          void findParentFolder(attachment).then(folderId =>
+                            setCompressing({
+                              id: attachment.materialId,
+                              name: attachment.name,
+                              folderId: folderId ?? null
+                            })
+                          )
+                      : undefined
+                  }
+                  onProcess={() =>
+                    void findParentFolder(attachment).then(folderId =>
+                      setProcessing({
+                        material: {
+                          id: attachment.materialId,
+                          name: attachment.name,
+                          category: attachment.category
+                        },
+                        folderId: folderId ?? null
+                      })
+                    )
+                  }
+                  browseClient={client}
+                  companionsRevision={companionsRevision}
+                  folderPath={pathsDiffer ? pathOfAttachment(attachment.materialId) : null}
+                  restitching={restitch.states[attachment.materialId]?.kind === 'running'}
+                />
+              ))}
+              {uploads.map(item => (
+                <div key={item.id} className="team-task-attachment is-uploading">
+                  <div className="team-task-attachment-preview">
+                    <span className="team-task-attachment-fallback">
+                      {t('teamTaskAttachmentUploadingShare', {
+                        percent: item.total > 0 ? Math.round((item.sent / item.total) * 100) : 0
+                      })}
+                    </span>
+                  </div>
+                  <div className="team-task-attachment-caption">
+                    <div className="team-task-attachment-caption-heading">
+                      <div>
+                        <strong title={item.name}>{item.name}</strong>
+                        <small>{t('teamTaskAttachmentUploadingLabel')}</small>
+                      </div>
+                    </div>
+                    <Progress
+                      className="team-task-attachment-progress"
+                      size="xs"
+                      label={t('teamTaskAttachmentUploading', { name: item.name })}
+                      value={item.total > 0 ? (item.sent / item.total) * 100 : 0}
+                    />
+                  </div>
+                </div>
+              ))}
+              {canEdit && (
+                <TaskAttachmentPicker
+                  teamId={teamId}
+                  client={client}
+                  attachedMaterialIds={visibleMaterialIds}
+                  uploads={uploads.map(item => item.id).join()}
+                  startTrail={
+                    persistedAttachments[0]
+                      ? attachmentFolders.trailOf(persistedAttachments[0].materialId)
+                      : undefined
+                  }
+                  pathOf={parent =>
+                    folderPathLabel(parent, attachmentFolders.folders, t('teamExplorerRootLabel'))
+                  }
+                  trailTo={attachmentFolders.trailTo}
+                  onAdd={addAttachments}
+                />
+              )}
+            </div>
+            {/* The tile is gone and the toast says so. These steps are for a screen reader:
+                drawn, each one made the dialog a line taller and shorter again. A kept file
+                is the ordinary end and needs no words. */}
+            {pendingDetaches > 0 && (
+              <p role="status" className="visually-hidden">
+                {t('teamTaskDetachPending')}
+              </p>
+            )}
+            {(cleanupReceipts.length > 0 || cleanupReadFailed) && (
+              <div role="status" aria-live="polite">
+                {cleanupReadFailed && <p>{t('teamBulkTrashUnknown')}</p>}
+                {cleanupReceipts
+                  .filter(item => item.state !== 'cancelled' && item.state !== 'retained')
+                  .map(item => (
+                    <p
+                      key={item.id}
+                      className={item.state === 'trashed' ? undefined : 'visually-hidden'}
+                    >
+                      {t(
+                        item.state === 'trashed'
+                          ? 'teamTaskCleanupTrashed'
+                          : 'teamTaskCleanupWaiting'
+                      )}
+                    </p>
+                  ))}
+              </div>
+            )}
+            {!holdAttachments && persistedAttachments.length < task.attachmentCount && (
+              <Button
+                color="neutral"
+                variant="outline"
+                loading={loadingMore}
+                onClick={() => void loadMore()}
+              >
+                {t('teamTaskLoadMoreAttachments')}
+              </Button>
+            )}
+          </section>
+          {/* What «Quick launch» on these files has made: the catalogs and their addresses
+              (089). A client without the list — a test's, an older server's — shows none. */}
+          {client.listTaskWork && (
+            <TaskWork
+              teamId={teamId}
+              taskId={task.id}
+              client={{ listTaskWork: client.listTaskWork }}
+            />
+          )}
         </div>
-      </Modal>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {import.meta.env.VITE_SIDE_PANEL ? (
+        frame
+      ) : (
+        <Modal
+          labelledBy="team-task-editor-title"
+          onClose={requestClose}
+          closeLabel={t('teamCancel')}
+          /* A task that exists is opened to be read (089): the person who does the work used to
+           land in its name and could retype it by accident. A new one still opens in its name. */
+          initialFocus={opensInTitle.current ? '#team-task-title' : '#team-task-editor-title'}
+          size="xl"
+        >
+          {frame}
+        </Modal>
+      )}
       {/* The one thing still worth a dialog: somebody else changed this task
           while you were changing it. Not a snap-back — the words you typed are
-          still here, and you choose which version stands. */}
+          still here, and you choose which version stands. It opens under somebody's typing, so
+          no stray key answers it: the focus is on its name, and Escape leaves the task with the
+          words kept. */}
       {autosave.state === 'conflict' && (
         <Modal
           nested
           labelledBy="team-task-conflict-title"
-          onClose={takeServerVersion}
-          closeLabel={t('teamCancel')}
+          onClose={requestClose}
+          closeLabel={t('teamClose')}
+          closeOnBackdrop={false}
+          initialFocus="#team-task-conflict-title"
           size="sm"
         >
           <div className="team-task-conflict">
-            <h2 id="team-task-conflict-title">{t('teamTaskConflictTitle')}</h2>
+            <h2 id="team-task-conflict-title" tabIndex={-1}>
+              {t('teamTaskConflictTitle')}
+            </h2>
             <p>{t('teamTaskConflictDescription')}</p>
-            {!autosave.conflict && <p role="alert">{t('teamTaskReadFailed')}</p>}
+            {autosave.unread && (
+              <ErrorState
+                message={t('teamTaskReadFailed')}
+                onRetry={() => void autosave.review()}
+                retryLabel={t('teamTaskRetrySave')}
+              />
+            )}
             {autosave.conflict && (
               <p className="team-task-conflict-newer">
                 <strong>{autosave.conflict.title}</strong>

@@ -351,6 +351,7 @@ export function fitCatalogToCreatives<
       catalog: {
         ...catalog,
         restitchEnabled: false,
+        restitchTail: undefined,
         ...(catalog.catalogVideoProtocolVersion === 1 ? { videoVariationCount: 1 } : {})
       }
     };

@@ -15,6 +15,7 @@ import {
 } from '../../apps/agent/src/server/diagnostics-log.js';
 import { ChannelHub, EventChannel } from '../../apps/agent/src/server/sse.js';
 import type { ToolModule } from '../../apps/agent/src/server/tools.js';
+import type { SpaceFolderService } from '../../apps/agent/src/space-folder/service.js';
 import { optimalSettings } from '../helpers.js';
 import { removeTemporaryDirectory } from './temp-dir.js';
 
@@ -59,6 +60,8 @@ export interface MinimalAgentOptions {
   recoveryInstallationId?: string;
   /** Tool modules to register; none by default. */
   modules?: ToolModule[];
+  /** A space as a folder; without it its routes are not there. */
+  spaceFolder?: SpaceFolderService;
   /** Fastify's logger option; off by default. */
   logger?: Parameters<typeof buildServer>[0]['logger'];
 }
@@ -130,6 +133,7 @@ export async function startMinimalAgent(options: MinimalAgentOptions = {}): Prom
     queue,
     modules: options.modules ?? [],
     channelHub: hub,
+    ...(options.spaceFolder ? { spaceFolder: options.spaceFolder } : {}),
     power: new PowerGovernor({ pauseSupported: false }),
     webRoot,
     diagnostics

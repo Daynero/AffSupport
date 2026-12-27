@@ -9,7 +9,8 @@
  *   claim asks for a Drive connection, which a feed has not);
  * - the context (`service_space_catalog_publication_context`) names the feed and the public R2
  *   copy of the video — or of each re-stitched variation bound to the catalog, with the creation's
- *   plan — and waits while a copy is not ready yet;
+ *   plan, or with `keepLinked` when a round made them (rows keep their links) — and waits while a
+ *   copy is not ready yet;
  * - the write is `applyFeedPublicationCells` under the job's fence: the feed is rewritten with each
  *   row's address in the video column and nothing else changed; `verifyFeedPublicationCells` reads
  *   it back. There is no sheet to prove, no Drive sharing and no baseline check: the feed is Soty's
@@ -76,6 +77,8 @@ export interface SpacePublicationSegment {
   /** A re-stitched video: its segment's seed and rows, over which its variations are assigned. */
   assignmentSeed?: string;
   recipeRowIds?: readonly string[];
+  /** A round re-stitched it and wrote its rows itself: see `linkedOrInTurn`. */
+  keepLinked?: boolean;
 }
 
 const CREATIVE_IMAGE_URL = /^https:\/\/[^?#\s]+\/c1\/[0-9a-f-]{36}$/u;
@@ -103,10 +106,19 @@ function assignedLinks(
   });
 }
 
+/** A row that links one of these addresses keeps it; every other row takes them in turn. */
+function linkedOrInTurn(urls: readonly string[], held: readonly string[], count: number): string[] {
+  return Array.from({ length: count }, (_, index) => {
+    const now = held[index];
+    return now !== undefined && urls.includes(now) ? now : urls[index % urls.length]!;
+  });
+}
+
 /** T117: the rows of a catalog of several creatives, block by block in segment order. */
 function segmentRowLinks(
   productCount: number,
-  segments: readonly SpacePublicationSegment[]
+  segments: readonly SpacePublicationSegment[],
+  held: readonly string[]
 ): string[] {
   const links: string[] = [];
   const kind = segments[0]?.kind;
@@ -124,6 +136,11 @@ function segmentRowLinks(
       )
     )
       throw uncertain();
+    if (segment.keepLinked) {
+      const rows = held.slice(segment.rowStart, segment.rowStart + segment.rowCount);
+      links.push(...linkedOrInTurn(urls, rows, segment.rowCount));
+      continue;
+    }
     if (segment.assignmentSeed === undefined) {
       if (urls.length !== 1) throw uncertain();
       links.push(...Array.from({ length: segment.rowCount }, () => urls[0]!));
@@ -143,17 +160,23 @@ function segmentRowLinks(
  * Each row's address: one source for every row, or — for a catalog of variations — the
  * creation's seeded assignment over its recipe rows; a row added since takes them in turn.
  * T117: a catalog of several creatives gives each block its own creative's addresses.
+ * `held` is the video column as the feed has it, which variations of a round keep.
  */
-export function spacePublicationRowLinks(context: {
-  productCount: number;
-  sources: readonly SpacePublicationSource[];
-  recipeRowIds?: readonly string[];
-  assignmentSeed?: string;
-  segments?: readonly SpacePublicationSegment[];
-}): string[] {
-  if (context.segments) return segmentRowLinks(context.productCount, context.segments);
+export function spacePublicationRowLinks(
+  context: {
+    productCount: number;
+    sources: readonly SpacePublicationSource[];
+    recipeRowIds?: readonly string[];
+    assignmentSeed?: string;
+    segments?: readonly SpacePublicationSegment[];
+    keepLinked?: boolean;
+  },
+  held: readonly string[] = []
+): string[] {
+  if (context.segments) return segmentRowLinks(context.productCount, context.segments, held);
   const urls = context.sources.map(source => source.url);
   if (urls.length < 1 || urls.some(url => !isCatalogVideoR2PublicUrl(url))) throw uncertain();
+  if (context.keepLinked) return linkedOrInTurn(urls, held, context.productCount);
   if (!context.recipeRowIds || !context.assignmentSeed) {
     if (urls.length !== 1) throw uncertain();
     return Array.from({ length: context.productCount }, () => urls[0]!);
@@ -168,6 +191,7 @@ interface SpaceContext {
   sources: Array<SpacePublicationSource & { ready: boolean }>;
   recipeRowIds?: string[];
   assignmentSeed?: string;
+  keepLinked?: boolean;
   /** T117: a 'creatives' target's blocks, and what they are (a picture catalog writes H). */
   creativeKind?: 'video' | 'image';
   segments?: SpacePublicationSegment[];
@@ -209,6 +233,7 @@ function parseSegments(value: unknown): SpacePublicationSegment[] {
       rowStart: segment.rowStart as number,
       rowCount: segment.rowCount as number,
       sources: segment.sources.map(parseSource),
+      ...(segment.keepLinked === true ? { keepLinked: true } : {}),
       ...(typeof segment.assignmentSeed === 'string'
         ? {
             assignmentSeed: segment.assignmentSeed,
@@ -256,6 +281,7 @@ function parseContext(value: unknown): SpaceContext {
     feedId: value.feedId,
     productCount: value.productCount as number,
     sources,
+    ...(value.keepLinked === true ? { keepLinked: true } : {}),
     ...(Array.isArray(recipe)
       ? { recipeRowIds: recipe as string[], assignmentSeed: value.assignmentSeed as string }
       : {}),
@@ -288,7 +314,6 @@ export function createSpaceCatalogPublicationIo(input: {
   ): Promise<{ frozen: FeedPublicationCells; marker: string | null }> {
     const c = await context(jobId);
     if (c.state !== 'ready') throw uncertain();
-    const links = spacePublicationRowLinks(c);
     const held = await store.readFeed(catalogFeedKey(c.feedId), signal);
     if (!held) throw new TeamFunctionError('SOURCE_CHANGED');
     const rows = parseCatalogFeedCsv(new TextDecoder('utf-8', { fatal: true }).decode(held.bytes));
@@ -297,6 +322,10 @@ export function createSpaceCatalogPublicationIo(input: {
       c.creativeKind === 'image' ? CATALOG_IMAGE_COLUMN : catalogVideoColumnIndices()[0]!;
     if (rows.length !== c.productCount + 2 || rows.some(row => row.length <= videoColumn))
       throw new TeamFunctionError('SOURCE_CHANGED');
+    const links = spacePublicationRowLinks(
+      c,
+      rows.slice(2).map(row => row[videoColumn]!)
+    );
     return {
       marker: held.marker,
       frozen: {

@@ -95,9 +95,10 @@ function applyPatches(fd: number, patches: readonly MediaMetadataPatch[]): void 
   }
 }
 
-function sibling(file: string, tag: string): string {
+/** Where the clean copy of `file` is written before it takes the file's place. */
+export function cleaningName(file: string): string {
   const parsed = path.parse(file);
-  return path.join(parsed.dir, `.${parsed.name}.${tag}${parsed.ext}`);
+  return path.join(parsed.dir, `.${parsed.name}.soty-clean${parsed.ext}`);
 }
 
 /**
@@ -133,7 +134,7 @@ export async function stripMetadataInPlace(
     const result = stripMediaMetadata(new Uint8Array(await readFile(file)));
     if (!result.supported) throw new MetadataStripError(`${format}-unreadable`);
     if (!result.changed) return 'already-clean';
-    const temporary = sibling(file, 'soty-clean');
+    const temporary = cleaningName(file);
     try {
       await writeFile(temporary, result.bytes);
       await rename(temporary, file);
@@ -177,7 +178,7 @@ export function metadataRemuxArgs(input: string, output: string): string[] {
 }
 
 async function remux(file: string, signal?: AbortSignal): Promise<MetadataStripOutcome> {
-  const temporary = sibling(file, 'soty-clean');
+  const temporary = cleaningName(file);
   await unlink(temporary).catch(() => {});
   const result = await runTool(ffmpegPath, metadataRemuxArgs(file, temporary), { signal });
   if (result.code !== 0) {

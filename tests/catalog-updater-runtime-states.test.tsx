@@ -3,7 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CatalogUpdateProgress } from '../apps/web/src/team/catalog-updater/CatalogUpdateProgress';
-import { UpdaterCountdown } from '../apps/web/src/team/catalog-updater/UpdaterCountdown';
+import { useRemaining } from '../apps/web/src/team/catalog-updater/useRemaining';
 
 const NOW = Date.parse('2026-10-21T10:00:00.000Z');
 beforeEach(() => {
@@ -69,36 +69,36 @@ it('starts at the first step while the worker has not said where it is', () => {
   expect(status.textContent).toContain('Step 1 of 6');
 });
 
+function Remaining({ targetIso, offsetMs }: { targetIso: string | null; offsetMs: number }) {
+  return <output>{String(useRemaining(targetIso, offsetMs))}</output>;
+}
+
 it('re-reads the server-adjusted deadline on focus and visibility, then stops its timer on unmount', () => {
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   const view = render(
-    <UpdaterCountdown
-      targetIso={new Date(NOW + 90_000).toISOString()}
-      offsetMs={30_000}
-      dueLabel="Due"
-    />
+    <Remaining targetIso={new Date(NOW + 90_000).toISOString()} offsetMs={30_000} />
   );
-  expect(view.container.textContent).toBe('0:01:00');
+  expect(view.container.textContent).toBe('60000');
   act(() => {
     vi.setSystemTime(NOW + 30_000);
     fireEvent.focus(window);
   });
-  expect(view.container.textContent).toBe('0:00:30');
+  expect(view.container.textContent).toBe('30000');
   hidden.mockReturnValue(true);
   act(() => {
     vi.setSystemTime(NOW + 60_000);
     fireEvent(document, new Event('visibilitychange'));
   });
-  expect(view.container.textContent).toBe('0:00:30');
+  expect(view.container.textContent).toBe('30000');
   hidden.mockReturnValue(false);
   act(() => fireEvent(document, new Event('visibilitychange')));
-  expect(view.container.textContent).toBe('Due');
+  expect(view.container.textContent).toBe('0');
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
 
 it('does not fabricate a countdown without a scheduled deadline', () => {
-  const view = render(<UpdaterCountdown targetIso={null} offsetMs={0} dueLabel="Due" />);
-  expect(view.container.textContent).toBe('');
+  const view = render(<Remaining targetIso={null} offsetMs={0} />);
+  expect(view.container.textContent).toBe('null');
   expect(vi.getTimerCount()).toBe(0);
 });

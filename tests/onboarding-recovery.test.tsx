@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 describe('the panel shown when the page cannot reach the Agent', () => {
-  it('shows four normal Mac installation steps without Gatekeeper bypass instructions', () => {
+  it('shows three normal Mac installation steps without Gatekeeper bypass instructions', () => {
     render(
       <AgentContextOverride value={agentValue()}>
         <Onboarding
@@ -67,7 +67,7 @@ describe('the panel shown when the page cannot reach the Agent', () => {
         />
       </AgentContextOverride>
     );
-    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
     expect(screen.getByText(/Відкрийте Soty з «Програм»/)).toBeTruthy();
     expect(screen.queryByText(/Усе одно відкрити|Приватність і безпека|перевстанов/u)).toBeNull();
   });

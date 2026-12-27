@@ -14,7 +14,9 @@ vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return { ...actual, rename: vi.fn(actual.rename) };
 });
-vi.mock('../apps/agent/src/stitcher/run.js', () => ({
+vi.mock('../apps/agent/src/stitcher/run.js', async importOriginal => ({
+  toolFailureCode: (await importOriginal<typeof import('../apps/agent/src/stitcher/run.js')>())
+    .toolFailureCode,
   runTool,
   toolSucceeded: (result: { code: number; cancelled: boolean }) =>
     result.code === 0 && !result.cancelled

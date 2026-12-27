@@ -110,6 +110,47 @@ describe('the create wizard', () => {
     expect(client.createR2Space).not.toHaveBeenCalled();
   });
 
+  it('without a tariff, a pilot seat or an admin says why before the name is typed', async () => {
+    const r2SpaceAllowance = vi.fn(async () => ({
+      maxSpaces: 1,
+      ownedSpaces: 0,
+      canCreate: false
+    }));
+    const createR2Space = vi.fn();
+    wizard(makeClient({ r2SpaceAllowance, createR2Space }));
+    expect(await screen.findByText(/A space needs a plan/u)).toBeTruthy();
+    expect(screen.queryByText(/at most/u)).toBeNull();
+    const proceed = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    expect(proceed.disabled).toBe(true);
+    fireEvent.submit(proceed.closest('form')!);
+    expect(createR2Space).not.toHaveBeenCalled();
+  });
+
+  it('a database that does not say who may create leaves creation to its own refusal', async () => {
+    const r2SpaceAllowance = vi.fn(async () => ({ maxSpaces: 1, ownedSpaces: 0 }));
+    const createR2Space = vi.fn(async () => R2_SPACE);
+    const onCreated = vi.fn();
+    wizard(makeClient({ r2SpaceAllowance, createR2Space }), onCreated);
+    await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalled());
+    expect(screen.queryByText(/comes with a plan/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(R2_SPACE.id));
+  });
+
+  it('a creation refused for the permit asks again, so the step says why', async () => {
+    let canCreate = true;
+    const r2SpaceAllowance = vi.fn(async () => ({ maxSpaces: 1, ownedSpaces: 0, canCreate }));
+    const createR2Space = vi.fn(async () => {
+      canCreate = false;
+      throw new TeamApiError('PERMISSION_DENIED', false);
+    });
+    wizard(makeClient({ r2SpaceAllowance, createR2Space }));
+    await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/A space needs a plan/u)).toBeTruthy();
+    expect(r2SpaceAllowance).toHaveBeenCalledTimes(2);
+  });
+
   it('below the limit says nothing and creates', async () => {
     const r2SpaceAllowance = vi.fn(async () => ({ maxSpaces: 5, ownedSpaces: 4 }));
     const createR2Space = vi.fn(async () => R2_SPACE);

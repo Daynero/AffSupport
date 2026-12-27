@@ -12,7 +12,7 @@ import { AccountPickerLabel } from '../accounts/AccountPickerLabel';
 import { analytics } from '../../analytics/service';
 import { Modal } from '../../components/Modal';
 import { Button, EmptyState, Input, SegmentedControl } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 
 /** Account-first browsing shares the task picker's visual and occupancy vocabulary. */
@@ -71,11 +71,11 @@ export function LaunchAccountBrowser({
   return (
     <Modal
       layout="search"
+      initialFocus="input"
       nested
       labelledBy={titleId}
       onClose={onClose}
       closeLabel={t('teamCancel')}
-      size="md"
     >
       <div className="team-task-picker-dialog team-task-account-picker launch-account-browser">
         <div className="team-task-account-picker-heading">
@@ -111,7 +111,7 @@ export function LaunchAccountBrowser({
               size="sm"
               variant="ghost"
               className="team-task-account-picker-back"
-              leading={<ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+              leading={<ArrowLeft {...ICON} />}
               onClick={() => setSocialId(null)}
             >
               {t('teamAccountsTitle')}
@@ -144,7 +144,7 @@ export function LaunchAccountBrowser({
                       onClick={() => setSocialId(account.id)}
                     >
                       <span className="team-task-picker-item-type" aria-hidden="true">
-                        <UserRound size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                        <UserRound {...ICON} />
                       </span>
                       <span className="team-task-picker-item-copy">
                         <strong>{account.name}</strong>
@@ -164,7 +164,7 @@ export function LaunchAccountBrowser({
                           )}
                         </small>
                       </span>
-                      <ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                      <ChevronRight {...ICON} />
                     </Button>
                   </li>
                 ) : (
@@ -209,9 +209,7 @@ export function LaunchAccountBrowser({
                               </small>
                             )}
                           </span>
-                          {agent.id === value && (
-                            <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                          )}
+                          {agent.id === value && <Check {...ICON} />}
                         </Button>
                       </li>
                     );

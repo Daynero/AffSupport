@@ -64,6 +64,41 @@ describe('team invitation delivery', () => {
     ).resolves.toEqual({ state: 'failed', errorCode: 'DELIVERY_UNAVAILABLE' });
   });
 
+  it('invites a helper of the buyer who is named', async () => {
+    const calls: [string, Record<string, unknown>][] = [];
+    await executeInvitationCommand(
+      {
+        action: 'create',
+        teamId: '20000000-0000-4000-8000-000000000001',
+        email: 'helper@example.test',
+        initialRole: 'editor',
+        idempotencyKey: 'invite-attempt-02',
+        helperOf: '40000000-0000-4000-8000-000000000001'
+      },
+      {
+        createToken: () => 'opaque-invitation-token-00000002',
+        rpc: async (name, parameters) => {
+          calls.push([name, parameters]);
+          return {
+            ok: true,
+            value: {
+              id: '30000000-0000-4000-8000-000000000002',
+              teamName: 'Media buyers',
+              inviterName: 'Owner',
+              targetEmail: 'helper@example.test'
+            }
+          };
+        },
+        deliver: async () => ({ state: 'sent', errorCode: null }),
+        siteUrl: 'https://soty.pp.ua'
+      }
+    );
+    expect(calls[0]).toEqual([
+      'create_helper_invitation',
+      expect.objectContaining({ p_buyer: '40000000-0000-4000-8000-000000000001' })
+    ]);
+  });
+
   it('commits create before delivery and records delivery failure without losing the invite', async () => {
     const calls: string[] = [];
     const result = await executeInvitationCommand(

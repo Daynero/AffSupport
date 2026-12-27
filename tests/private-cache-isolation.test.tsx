@@ -12,7 +12,10 @@ import {
   saveMaterialNote,
   useMaterialNote
 } from '../apps/web/src/team/materials/materialNotes';
-import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
+import {
+  privateCacheSpaceEpoch,
+  setPrivateCacheScope
+} from '../apps/web/src/team/private-cache-scope';
 import { deferred } from './fixtures/catalog-sync';
 afterEach(() => {
   cleanup();
@@ -287,4 +290,22 @@ it('evicts old confirmed notes and reads their current server value when revisit
   });
   expect(view.result.current).toEqual({ state: 'ready', note: 'server-current' });
   expect(client.getMaterialNote).toHaveBeenCalledTimes(1);
+});
+
+it('moves the epoch of a space only with the account or its own access in that space', () => {
+  setPrivateCacheScope('space-epoch', 'one', { a: 'edit', b: 'view' });
+  const epochs = () => [privateCacheSpaceEpoch('a'), privateCacheSpaceEpoch('b')];
+  const [a, b] = epochs();
+  // A signal about members: the lists are read again, nobody's access here changed.
+  setPrivateCacheScope('space-epoch', 'two', { a: 'edit', b: 'view' });
+  expect(epochs()).toEqual([a, b]);
+  setPrivateCacheScope('space-epoch', 'three', { a: 'edit', b: 'edit' });
+  expect(privateCacheSpaceEpoch('a')).toBe(a);
+  expect(privateCacheSpaceEpoch('b')).not.toBe(b);
+  // Taken out of the space.
+  setPrivateCacheScope('space-epoch', 'four', { b: 'edit' });
+  expect(privateCacheSpaceEpoch('a')).not.toBe(a);
+  const left = privateCacheSpaceEpoch('b');
+  setPrivateCacheScope('space-epoch-other', 'four', { b: 'edit' });
+  expect(privateCacheSpaceEpoch('b')).not.toBe(left);
 });

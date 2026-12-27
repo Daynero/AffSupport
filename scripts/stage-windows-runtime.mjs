@@ -88,6 +88,13 @@ const inputs = [
     mustBeExe: false,
     optional: true,
     intoSources: true
+  },
+  {
+    env: 'DAV1D_SOURCE_ARCHIVE_WIN',
+    target: 'licenses/sources/(dav1d source archive)',
+    mustBeExe: false,
+    optional: true,
+    intoSources: true
   }
 ];
 

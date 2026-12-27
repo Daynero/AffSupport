@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { Check, Pencil, Settings2, Trash2, X } from 'lucide-react';
 import { launchApi, type LaunchDictionaryItem } from '../../api/launches';
 import { Button, IconButton, Input, Modal, Select } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { launchMutation } from './analytics';
@@ -45,6 +45,7 @@ export function LaunchDictionaryManager({
     key: string;
     replacement: string;
   } | null>(null);
+  const locked = busy || !!pending.current;
   const run = async (row: LaunchDictionaryItem, operation: Operation, value = '') => {
     if (busy || disabled) return;
     const request = pending.current ?? {
@@ -102,17 +103,16 @@ export function LaunchDictionaryManager({
       onBusyChange?.(false);
     }
   };
-  const icon = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true as const };
   return (
     <>
       <IconButton label={title} disabled={disabled} onClick={() => setOpen(true)}>
-        <Settings2 {...icon} />
+        <Settings2 {...ICON} />
       </IconButton>
       {open && (
         <Modal
           layout="search"
           nested
-          size="md"
+          initialFocus="input"
           labelledBy={heading}
           busy={busy}
           onClose={() => {
@@ -125,10 +125,10 @@ export function LaunchDictionaryManager({
               <IconButton
                 label={t('teamCancel')}
                 title=""
-                disabled={busy || !!pending.current}
+                disabled={locked}
                 onClick={() => setOpen(false)}
               >
-                <X {...icon} />
+                <X {...ICON} />
               </IconButton>
             </div>
             <Input
@@ -160,24 +160,24 @@ export function LaunchDictionaryManager({
                           <Input
                             aria-label={t('teamRenameTitle')}
                             value={edit.value}
-                            disabled={busy || !!pending.current}
+                            disabled={locked}
                             onChange={e => setEdit({ ...edit, value: e.target.value })}
                           />
                           <IconButton
                             label={t('teamRenameSave')}
                             title=""
-                            disabled={busy || !!pending.current || !edit.value.trim()}
+                            disabled={locked || !edit.value.trim()}
                             onClick={() => void run(edit.row, 'rename', edit.value)}
                           >
-                            <Check {...icon} />
+                            <Check {...ICON} />
                           </IconButton>
                           <IconButton
                             label={t('teamCancel')}
                             title=""
-                            disabled={busy || !!pending.current}
+                            disabled={locked}
                             onClick={() => setEdit(null)}
                           >
-                            <X {...icon} />
+                            <X {...ICON} />
                           </IconButton>
                         </>
                       ) : (
@@ -186,25 +186,25 @@ export function LaunchDictionaryManager({
                           <IconButton
                             label={t('teamFileRename')}
                             title=""
-                            disabled={busy || !!pending.current}
+                            disabled={locked}
                             onClick={() => {
                               setEdit({ row, value: row.value });
                               setRemoving(null);
                             }}
                           >
-                            <Pencil {...icon} />
+                            <Pencil {...ICON} />
                           </IconButton>
                           <IconButton
                             label={t('launchesArchiveShort')}
                             title=""
-                            disabled={busy || !!pending.current}
+                            disabled={locked}
                             onClick={() => {
                               setRemoving(row);
                               setReplacement('');
                               setEdit(null);
                             }}
                           >
-                            <Trash2 {...icon} />
+                            <Trash2 {...ICON} />
                           </IconButton>
                         </>
                       )}
@@ -228,16 +228,14 @@ export function LaunchDictionaryManager({
                         <div className="flex gap-2">
                           <Button
                             variant="danger"
-                            disabled={
-                              busy || !!pending.current || (selected === row.id && !replacement)
-                            }
+                            disabled={locked || (selected === row.id && !replacement)}
                             onClick={() => void run(removing, 'archive')}
                           >
                             {t('launchesArchiveShort')}
                           </Button>
                           <Button
                             variant="ghost"
-                            disabled={busy || !!pending.current}
+                            disabled={locked}
                             onClick={() => setRemoving(null)}
                           >
                             {t('teamCancel')}
@@ -251,11 +249,7 @@ export function LaunchDictionaryManager({
             {deleted.map(row => (
               <div key={row.id} className="flex items-center justify-between gap-2">
                 <span>{row.value}</span>
-                <Button
-                  variant="ghost"
-                  disabled={busy || !!pending.current}
-                  onClick={() => void run(row, 'restore')}
-                >
+                <Button variant="ghost" disabled={locked} onClick={() => void run(row, 'restore')}>
                   {t('teamUndo')}
                 </Button>
               </div>

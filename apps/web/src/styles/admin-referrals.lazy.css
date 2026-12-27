@@ -1,0 +1,2 @@
+/* The referral program in the admin, in the soty layer; loaded with the admin's lazy chunk. */
+@import './admin-referrals.css' layer(soty);

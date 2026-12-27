@@ -12,13 +12,59 @@ import { makeClient, makeTeam } from './team-space-fixtures';
 import '../apps/web/src/team/workspace/WorkspaceShell';
 import '../apps/web/src/team/explorer/ExplorerShell';
 
+// The tasks chunk, held until the test lets it go: a press on its tab must show the mark for
+// as long as the code is on its way (092, W4).
+const taskChunk = vi.hoisted(() => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  return { gate, release: () => release(), held: { on: false } };
+});
+vi.mock('../apps/web/src/team/tasks/TaskSpace', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/team/tasks/TaskSpace')>();
+  if (taskChunk.held.on) await taskChunk.gate;
+  return actual;
+});
+
+// The assistant is off in the product (no videos yet).
+const assistantUi = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/assistant-flag', () => ({
+  get ASSISTANT_UI_ENABLED() {
+    return assistantUi.on;
+  }
+}));
+
+// Counts the widget's chunk being asked for: a hidden assistant must not load at all.
+const widgetChunk = vi.hoisted(() => ({ asked: 0 }));
+vi.mock('../apps/web/src/team/assistant/AssistantWidget', () => {
+  widgetChunk.asked += 1;
+  return { AssistantWidget: () => <div data-testid="assistant-widget" /> };
+});
+
+// The landing editor's page (097), stood in for: what is held here is its tab.
+// The home asks Soty for the last landings; this file renders the shell without the agent.
+vi.mock('../apps/web/src/studio/landings', () => ({ useRecentLandings: () => [] }));
+vi.mock('../apps/web/src/landing-editor/LandingEditorPage', () => ({
+  default: ({ teamId, onOpen }: { teamId: string; onOpen: (id: string) => void }) => (
+    <>
+      <input aria-label="open landing" defaultValue={teamId} />
+      <button type="button" onClick={() => onOpen('l1')}>
+        pick a landing
+      </button>
+    </>
+  )
+}));
+
 const STORAGE_KEY = 'wishly.active-team.v1';
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
   window.history.replaceState(null, '', '/');
+  assistantUi.on = false;
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 function renderEnteredSpace(client: ReturnType<typeof makeClient>, teamId: string) {
@@ -31,6 +77,24 @@ function renderEnteredSpace(client: ReturnType<typeof makeClient>, teamId: strin
 }
 
 describe('content-first workspace shell', () => {
+  // First in the file: the widget's module is asked for once per file, so «never» is read here.
+  it('neither draws nor loads the assistant while it is hidden, and draws it when on', async () => {
+    const team = makeTeam();
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([team]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    renderEnteredSpace(client, team.id);
+    expect(await screen.findByText('This folder is empty.')).toBeTruthy();
+    expect(screen.queryByTestId('assistant-widget')).toBeNull();
+    expect(widgetChunk.asked).toBe(0);
+    cleanup();
+
+    assistantUi.on = true;
+    renderEnteredSpace(client, team.id);
+    expect(await screen.findByTestId('assistant-widget')).toBeTruthy();
+  }, 15_000);
+
   // Functional navigation includes cold lazy-module startup; product latency is measured separately.
   it('opens an empty space with no filters and no side panels, management behind settings', async () => {
     const team = makeTeam();
@@ -148,4 +212,64 @@ describe('content-first workspace shell', () => {
     // The writes are the only thing that goes away.
     expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
   });
+
+  it('keeps the wait mark on the pressed tab while its code is still arriving (092, W4)', async () => {
+    const team = makeTeam();
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([team]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    taskChunk.held.on = true;
+    renderEnteredSpace(client, team.id);
+    await screen.findByText('This folder is empty.');
+    const frame = () => document.querySelector('.team-space-tabs-frame');
+
+    fireEvent.click(screen.getByRole('link', { name: /^Tasks/ }));
+    await waitFor(() => expect(frame()?.hasAttribute('data-pending')).toBe(true));
+    // Past the 1.2 s a section gets to fill, the code is still not here: the mark stays.
+    await new Promise(resolve => setTimeout(resolve, 1_500));
+    expect(frame()?.hasAttribute('data-pending')).toBe(true);
+
+    taskChunk.release();
+    await waitFor(() => expect(frame()?.hasAttribute('data-pending')).toBe(false), {
+      timeout: 5_000
+    });
+  }, 20_000);
+
+  // Last in the file: it asks for the tasks chunk, which the test above has to be first to do.
+  it('keeps the landing editor in the Studio, only in a build with it, and keeps it open (097)', async () => {
+    // A space without montages: the Studio has the editor and nothing else.
+    const team = makeTeam();
+    const client = makeClient({
+      listTeams: vi.fn().mockResolvedValue([team]),
+      listMaterials: vi.fn().mockResolvedValue([])
+    });
+    const user = userEvent.setup();
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    renderEnteredSpace(client, team.id);
+    expect(await screen.findByRole('link', { name: /^Tasks/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Landing editor' })).toBeNull();
+    // No «still being built» question before it.
+    await user.click(screen.getByRole('link', { name: 'Studio' }));
+    await user.click(await screen.findByRole('button', { name: 'Create' }));
+    const open = await screen.findByRole('textbox', { name: 'open landing' });
+    expect(window.location.pathname).toBe(`/team/${team.id}/studio/landing`);
+    expect((open as HTMLInputElement).value).toBe(team.id);
+
+    await user.click(screen.getByRole('link', { name: /^Tasks/ }));
+    await waitFor(() =>
+      expect(open.closest<HTMLElement>('[data-section-panel]')!.hidden).toBe(true)
+    );
+    await user.click(screen.getByRole('link', { name: 'Studio' }));
+    // The same field, not a new one: what was open in it is still open.
+    expect(screen.getByRole('textbox', { name: 'open landing' })).toBe(open);
+
+    // Named by `G D` from another tab, the editor comes back with the landing that was open.
+    await user.click(screen.getByRole('button', { name: 'pick a landing' }));
+    await user.click(screen.getByRole('link', { name: /^Tasks/ }));
+    await user.keyboard('gd');
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/team/${team.id}/studio/landing/l1`)
+    );
+  }, 15_000);
 });

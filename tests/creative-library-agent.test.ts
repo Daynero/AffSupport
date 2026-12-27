@@ -59,7 +59,8 @@ describe('Creative Library local-agent facade', () => {
         operationId: request().operationId,
         toolId: 'transcription',
         options: { language: 'auto' }
-      })
+      }),
+      { page: true }
     );
     finish({
       operationId: request().operationId,
@@ -81,7 +82,9 @@ describe('Creative Library local-agent facade', () => {
 
 it('refuses a retired library kind before invoking the process delegate', async () => {
   const process = vi.fn();
-  const bridge = new CreativeLibraryProcessBridge({ process: { process, cancel: vi.fn() } });
+  const bridge = new CreativeLibraryProcessBridge({
+    process: { process, cancel: vi.fn(), interrupt: vi.fn() }
+  });
   await expect(
     bridge.process({ ...request(), kind: 'translation' } as unknown as Parameters<
       typeof bridge.process

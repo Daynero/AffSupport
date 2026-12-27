@@ -81,6 +81,8 @@ export async function loadTranscriptionState(
      * knows which models are installed; this module does not look.
      */
     fallbackQuality?: TranscriptionQualityMode;
+    /** Jobs that go on after a crash; kept while the drive with their source is not back yet. */
+    awaited?: readonly string[];
   } = {}
 ): Promise<PersistedTranscriptionState> {
   try {
@@ -113,7 +115,7 @@ export async function loadTranscriptionState(
               job.errorDetails = 'DOCUMENT_UNAVAILABLE';
               return job;
             }
-            return null;
+            return options.awaited?.includes(job.id) ? job : null;
           }
         })
       )
@@ -246,6 +248,12 @@ function migrateJob(value: unknown, settings: TranscriptionSettings): Transcript
       : status === 'failed'
         ? knownErrorCode(TRANSCRIPTION_ERROR_CODES, raw.errorCode)
         : null,
+    ...(!interrupted &&
+    status === 'failed' &&
+    typeof raw.errorCause === 'string' &&
+    /^[a-z][a-z0-9_]{0,39}$/u.test(raw.errorCause)
+      ? { errorCause: raw.errorCause }
+      : {}),
     errorDetails: interrupted
       ? TRANSCRIPTION_INTERRUPTED_CODE
       : typeof raw.errorDetails === 'string'

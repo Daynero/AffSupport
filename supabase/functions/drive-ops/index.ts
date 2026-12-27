@@ -45,6 +45,7 @@ import { acceptManualRestitchRoot, readManualRestitchRoot } from './restitch-roo
 import { betaNativeCatalogSheets } from '../_shared/catalog-native-sheet.ts';
 import { catalogDriveScope } from '../_shared/catalog-drive-scope.ts';
 import { finalizeProcessOutput } from './process-finalize.ts';
+import { startProcessTakingOverOwnRun } from './process-reservation-takeover.ts';
 import { acceptMutationPreflight } from './mutation-preflight.ts';
 import { parseMaterialHistoricalReceipt } from './material-historical-receipt.ts';
 import { drawCatalogImagePool, assertCatalogImageContract } from '../_shared/catalog-image-draw.ts';
@@ -95,6 +96,7 @@ import {
   recoverCatalogRenames,
   type CatalogRenameDeps
 } from './catalog-rename.ts';
+import { handleCatalogContent } from './catalog-content.ts';
 import { handleCatalogSheet } from './catalog-sheet.ts';
 import { executeLaunchCatalog } from './launch-catalog.ts';
 import {
@@ -145,6 +147,7 @@ import { corsHeadersForRequest, corsPreflight } from '../_shared/cors.ts';
 import { cappedCatalogRequest, spaceStorageBackendOf } from '../_shared/space-storage-backend.ts';
 import { catalogFeedStoreFromEnv } from '../_shared/catalog-feed-store.ts';
 import { SpaceR2, readSpaceR2Config } from '../_shared/r2-space.ts';
+import { restitchChoiceBuildNote } from '../_shared/restitch-choice-build.ts';
 import { spaceCreativeImageSource } from './catalog-space-creative-images.ts';
 import {
   proveSpaceLaunch,
@@ -155,6 +158,7 @@ import {
   assertSpaceCatalogRequest,
   spaceCatalogCreatives,
   spaceCatalogDeps,
+  spaceCatalogRpc,
   spaceCatalogRequest,
   spaceCatalogScheduled,
   spaceCatalogVariations
@@ -181,6 +185,7 @@ import {
 import {
   errorResponse,
   mapUnknownError,
+  quotaRefusalDetails,
   successResponse,
   TeamFunctionError
 } from '../_shared/errors.ts';
@@ -242,6 +247,7 @@ import {
 interface RpcFailure {
   code?: string;
   message?: string;
+  details?: unknown;
 }
 
 type RpcClient = ServiceRpcClient;
@@ -324,7 +330,8 @@ function mappedRpcError(error: RpcFailure): TeamFunctionError {
     (TEAM_ERROR_CODES as readonly string[]).includes(candidate)
   ) as TeamErrorCode | undefined;
   return new TeamFunctionError(code ?? 'INVALID_RESPONSE', {
-    retryable: code === 'DRIVE_UNAVAILABLE' || code === 'RATE_LIMITED'
+    retryable: code === 'DRIVE_UNAVAILABLE' || code === 'RATE_LIMITED',
+    details: quotaRefusalDetails(code, error.details)
   });
 }
 
@@ -2276,18 +2283,32 @@ async function handleProcessStart(
     },
     names
   );
-  const authority = await startOperation({
-    service,
-    teamId,
-    actorId,
-    kind: 'process',
+  const authority = await startProcessTakingOverOwnRun({
+    start: () =>
+      startOperation({
+        service,
+        teamId,
+        actorId,
+        kind: 'process',
+        idempotencyKey,
+        requestNonce: requestNonce(idempotencyKey),
+        sourceMaterialId: materialId,
+        destinationFolderId,
+        reservedNameKey: plan.reservationKey,
+        reservationExpiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        bytesTotal: source.sizeBytes
+      }),
+    release: () =>
+      rpcValue(service, 'service_release_own_process_reservation', {
+        p_team: teamId,
+        p_actor: actorId,
+        p_source: materialId,
+        p_destination: destinationFolderId,
+        p_name_key: plan.reservationKey
+      }),
     idempotencyKey,
-    requestNonce: requestNonce(idempotencyKey),
-    sourceMaterialId: materialId,
-    destinationFolderId,
-    reservedNameKey: plan.reservationKey,
-    reservationExpiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-    bytesTotal: source.sizeBytes
+    reservedNameKey: plan.reservationKey ?? null,
+    trusted: trustedVariant !== undefined
   });
   await bindIntent({
     service,
@@ -2998,8 +3019,7 @@ async function createSpaceProductCatalog(
     throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED');
   const feeds = catalogFeedStoreFromEnv(key => Deno.env.get(key));
   if (!feeds) throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
-  const rpc = (name: string, parameters: Record<string, unknown>) =>
-    rpcValue(configured.service, name, parameters);
+  const rpc = spaceCatalogRpc(configured.service, mappedRpcError);
   const binding: SpaceVariantBinding = { setId: null };
   const space = spaceCatalogDeps({
     rpc,
@@ -3233,8 +3253,7 @@ function spaceLaunchCatalogExecution(
 ): Parameters<typeof executeLaunchCatalog>[0] {
   const feeds = catalogFeedStoreFromEnv(key => Deno.env.get(key));
   if (!feeds) throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
-  const rpc = (name: string, parameters: Record<string, unknown>) =>
-    rpcValue(configured.service, name, parameters);
+  const rpc = spaceCatalogRpc(configured.service, mappedRpcError);
   const binding: SpaceVariantBinding = { setId: null };
   const space = spaceCatalogDeps({
     rpc,
@@ -3805,6 +3824,8 @@ function routePath(url: URL) {
   return index < 0 ? '/' : url.pathname.slice(index + marker.length) || '/';
 }
 
+const noteBuild = restitchChoiceBuildNote('drive-ops');
+
 Deno.serve(async request => {
   const preflight = corsPreflight(request);
   if (preflight) return preflight;
@@ -3820,6 +3841,7 @@ Deno.serve(async request => {
     if (request.method !== 'POST') {
       throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
     }
+    void noteBuild((name, parameters) => rpcValue(configured.service, name, parameters));
 
     const foregroundRoute = /^\/catalog-video\/foreground\/([a-z_]+)$/u.exec(path);
     if (foregroundRoute) {
@@ -4726,6 +4748,22 @@ Deno.serve(async request => {
           service,
           feeds: catalogFeedStoreFromEnv(key => Deno.env.get(key)),
           driveFor: credentialId => driveClient(service, credentialId, request)
+        }
+      );
+    } else if (
+      path === '/catalogs/content/preview' ||
+      path === '/catalogs/content/apply' ||
+      path === '/catalogs/content/undo' ||
+      path === '/catalogs/content/status'
+    ) {
+      // 091 wave 5: «Change a catalog's content» (catalog-content.ts), R2 spaces.
+      value = await handleCatalogContent(
+        path.slice('/catalogs/content/'.length) as 'preview' | 'apply' | 'undo' | 'status',
+        body,
+        userId,
+        {
+          service: configured.service,
+          feeds: catalogFeedStoreFromEnv(key => Deno.env.get(key))
         }
       );
     } else if (

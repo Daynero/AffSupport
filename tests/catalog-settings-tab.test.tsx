@@ -162,7 +162,7 @@ describe('space settings Catalog tab', () => {
     const images = await screen.findByRole('button', { name: /^Images/ });
     await waitFor(() => expect(api.catalogImages.capabilities).toHaveBeenCalledWith(TEAM));
     fireEvent.click(images);
-    expect(await screen.findByRole('button', { name: 'Add images' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Drop pictures here$/ })).toBeTruthy();
     expect(screen.queryByText(POOL_NOTE)).toBeNull();
     const defaults = await screen.findByRole('button', { name: /Updates for new catalogs/ });
     fireEvent.click(defaults);

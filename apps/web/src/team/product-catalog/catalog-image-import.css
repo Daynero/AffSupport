@@ -1,7 +1,6 @@
 .catalog-image-toolbar,
 .catalog-image-actions,
-.catalog-image-status,
-.catalog-image-caption {
+.catalog-image-status {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -11,17 +10,20 @@
   flex-wrap: wrap;
 }
 .catalog-image-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
   margin-left: auto;
 }
 .catalog-image-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(45%, 172px), 1fr));
   gap: var(--space-3);
   padding: 0;
   margin: 0;
   list-style: none;
 }
 .catalog-image-tile {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--color-neutral-border);
@@ -33,23 +35,36 @@
   aspect-ratio: 1;
   background: var(--color-neutral-surface-muted);
 }
-.catalog-image-preview img {
+:is(.catalog-image-preview, .catalog-image-library-thumb, .catalog-image-picked-preview) > img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
+/* A picture with a name of its own says it on itself; one without says nothing. */
 .catalog-image-caption {
-  padding: var(--space-2);
-  justify-content: space-between;
-}
-.catalog-image-caption > span:first-child {
+  position: absolute;
+  bottom: var(--space-2);
+  left: var(--space-2);
+  max-width: calc(100% - var(--space-2) * 2);
+  padding: var(--space-1) var(--space-2);
   overflow: hidden;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--grey-950) 78%, transparent);
+  font-size: var(--text-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-caption);
+  pointer-events: none;
 }
-.catalog-image-caption > span:last-child {
-  flex-shrink: 0;
+.catalog-image-tile-menu,
+.catalog-image-picked .ui-icon-button {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
+.catalog-image-tile-menu > .ui-icon-button,
+.catalog-image-picked .ui-icon-button {
+  background: color-mix(in srgb, var(--grey-950) 78%, transparent);
 }
 .catalog-image-status {
   flex-wrap: wrap;
@@ -62,31 +77,20 @@
   flex: 1;
   min-width: min(100%, 160px);
 }
-.catalog-image-empty {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  padding: var(--space-6);
-  gap: var(--space-3);
+.catalog-image-status > .catalog-image-status-progress {
+  flex-basis: 100%;
 }
-.catalog-image-dialog {
+.catalog-image-dialog,
+.catalog-image-content {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
 }
-.catalog-image-dialog p {
+.catalog-image-dialog p,
+.catalog-image-content > p {
   margin: 0;
 }
-.catalog-image-dialog .product-catalog-sources {
-  margin: 0;
-}
-
-.catalog-image-dialog-close {
-  display: flex;
-  justify-content: flex-end;
-}
-
 .catalog-image-progress-summary {
   display: flex;
   flex-direction: column;
@@ -111,7 +115,7 @@
 }
 .catalog-image-library-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
   padding-block: var(--space-3);
   border-bottom: 1px solid var(--color-neutral-border);
@@ -124,17 +128,20 @@
   border-radius: var(--radius-md);
   background: var(--color-neutral-surface-muted);
 }
-.catalog-image-library-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
 .catalog-image-library-info {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.catalog-image-library-info > * {
+  grid-column: 1;
+}
+.catalog-image-library-info > .catalog-image-library-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 .catalog-image-library-name,
 .catalog-image-job-name {
@@ -160,7 +167,8 @@
   border-radius: var(--radius-md);
   color: var(--color-text-muted);
 }
-.catalog-image-open:focus-visible {
+.catalog-image-open:focus-visible,
+.catalog-image-storage-line:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: var(--space-1);
 }
@@ -175,45 +183,15 @@
 .catalog-image-job-list small {
   color: var(--color-text-muted);
 }
-
-@media (width > 640px) {
-  .catalog-image-library-info {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-  }
-  .catalog-image-library-info > * {
-    grid-column: 1;
-  }
-  .catalog-image-library-info > .catalog-image-library-actions {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
+/* The file's own line of a list: the reason in words, not a slab for each. */
+.catalog-image-job-list .team-inline-error {
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
-.catalog-image-storage-summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  background: var(--color-neutral-surface-subtle);
-  border-radius: var(--radius-md);
-}
-.catalog-image-storage-summary p {
-  margin: 0;
-}
-.catalog-image-storage-numbers {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.catalog-image-aside {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-.catalog-image-search {
+.catalog-image-search,
+.catalog-image-manager-summary {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -238,10 +216,6 @@
   border-radius: var(--radius-md);
 }
 
-.catalog-image-actions {
-  flex-wrap: wrap;
-  max-width: 100%;
-}
 .catalog-image-selection-actions > button {
   max-width: 100%;
 }
@@ -250,15 +224,6 @@
 }
 .catalog-image-pagination .ui-pagination-content {
   flex-wrap: wrap;
-}
-
-.catalog-image-manager-summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.catalog-image-manager-capacity {
-  font-size: var(--text-body);
 }
 
 .catalog-image-confirm-summary {
@@ -278,15 +243,6 @@
   font-weight: 600;
 }
 
-.catalog-image-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.catalog-image-content > p {
-  margin: 0;
-}
 .catalog-image-dialog > section:not(.catalog-image-manager-summary) {
   display: flex;
   flex-direction: column;
@@ -296,4 +252,286 @@
 .catalog-image-dialog .settings-section-actions {
   margin: 0;
   gap: var(--space-3);
+}
+
+/* --- The screen --------------------------------------------------------------------------- */
+
+/* The space's pictures stand on the page's own calm surface, not on the settings' violet slab. */
+.settings-section.product-catalog-pool:has(> .catalog-image-content) {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+.settings-section.product-catalog-pool:has(> .catalog-image-content) .ui-card-heading {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.settings-section.product-catalog-pool:has(> .catalog-image-content) .ui-card-title {
+  font-size: var(--text-title);
+}
+.settings-section.product-catalog-pool:has(> .catalog-image-content) .ui-card-aside {
+  font-size: var(--text-label);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.catalog-image-storage {
+  display: grid;
+  flex: 1 1 200px;
+  align-content: center;
+  gap: var(--space-1);
+  max-width: 280px;
+  min-height: var(--control-height-md);
+}
+.catalog-image-storage p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+.catalog-image-storage-line {
+  justify-self: start;
+  align-self: start;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+/* A line of text with a hint, not a button: the touch floor would push its bar away. */
+:is(.catalog-image-storage, .catalog-image-manager-summary) > .catalog-image-storage-line {
+  min-height: 0;
+}
+.drop-host > .add-files-section {
+  position: static;
+  padding: 0;
+}
+.catalog-image-invitation .drop-zone.is-spacious,
+.catalog-image-window .add-files-section > .drop-zone.is-spacious {
+  min-height: 260px;
+}
+.catalog-image-tile {
+  transition:
+    opacity var(--motion-slow) var(--ease-fade),
+    border-color var(--dur-control) var(--ease-standard);
+}
+.catalog-image-tile:hover {
+  border-color: var(--color-border-strong);
+}
+
+/* On a phone the menu stands beside the storage, and the two actions share the line below. */
+@media (width <= 640px) {
+  .catalog-image-toolbar .catalog-image-actions {
+    display: contents;
+  }
+  .catalog-image-toolbar .catalog-image-storage {
+    order: -2;
+    max-width: none;
+  }
+  .catalog-image-menu {
+    order: -1;
+    margin-left: auto;
+  }
+  .catalog-image-toolbar .catalog-image-actions > .ui-button {
+    flex: 1 0 auto;
+  }
+}
+
+/* --- The window --------------------------------------------------------------------------- */
+
+/* As tall as what it shows, up to one size. The upper edge stands still and the lower one travels
+   (`lib/window-edge.tsx`), so the window's ground is drawn apart from its box. */
+.catalog-image-window {
+  --window-tallest: 600px;
+  position: relative;
+  isolation: isolate;
+  align-self: start;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(var(--window-tallest), 100dvh - var(--space-6) * 2);
+  margin-top: max(0px, (100dvh - var(--window-tallest)) / 2 - var(--space-4));
+  overflow: visible;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.catalog-image-window::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -1px;
+  border: 1px solid var(--color-neutral-border);
+  border-radius: inherit;
+  background: var(--color-neutral-surface-raised);
+  box-shadow: var(--shadow-lg);
+  transform-origin: top;
+}
+.catalog-image-window > .ui-modal-body {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.catalog-image-window-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+.catalog-image-window .catalog-image-dialog {
+  position: relative;
+  flex: 1 0 auto;
+}
+.catalog-image-window .catalog-image-dialog:focus {
+  outline: none;
+}
+/* What the window turns to arrives softly; the pictures, common to both, stay and move. */
+.catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked),
+.catalog-image-send,
+.catalog-image-picked-preview img {
+  transition: opacity var(--motion-slow) var(--ease-fade);
+}
+@starting-style {
+  .catalog-image-tile,
+  .catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked),
+  .catalog-image-send {
+    opacity: 0;
+  }
+}
+.catalog-image-window .ui-modal-footer {
+  align-items: center;
+  min-height: var(--control-height-md);
+}
+.catalog-image-footer-aside {
+  margin-right: auto;
+}
+/* On a phone the two do not fit one line: the step takes its own, the hint stands under it. */
+@media (width <= 640px) {
+  .catalog-image-window .ui-modal-footer:has(> .catalog-image-send) {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .ui-modal-footer:has(> .catalog-image-send) > .ui-button {
+    align-self: stretch;
+    width: 100%;
+    margin-right: 0;
+  }
+}
+.catalog-image-skipped {
+  overflow-wrap: anywhere;
+  color: var(--color-warning-text);
+  font-size: var(--text-label);
+}
+.catalog-image-folder,
+.catalog-image-migrate {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.catalog-image-help {
+  display: grid;
+  gap: var(--space-3);
+}
+.catalog-image-history {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+/* --- The chosen pictures ------------------------------------------------------------------- */
+
+.catalog-image-picked {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.catalog-image-picked > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+  transition:
+    opacity var(--motion-slow) var(--ease-fade),
+    translate var(--motion-slow) var(--ease-out-curve);
+}
+@starting-style {
+  .catalog-image-picked > li {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--space-3));
+  }
+}
+.catalog-image-picked.is-leaving,
+.catalog-image-picked > li.is-leaving {
+  transition: none;
+  animation: tool-part-leave var(--motion-fast) var(--ease-fade) both;
+}
+.catalog-image-picked-preview {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+}
+.catalog-image-picked-name {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* On its way: the picture waits half-lit, and lights up when it is there. */
+.catalog-image-picked
+  > :is([data-mark='waiting'], [data-mark='sending'], [data-mark='checking'])
+  .catalog-image-picked-preview
+  img {
+  opacity: 0.45;
+}
+.catalog-image-picked-preview,
+.catalog-image-picked-progress {
+  grid-area: 1 / 1;
+}
+.catalog-image-picked-progress {
+  align-self: end;
+  justify-self: center;
+  width: calc(100% - var(--space-2) * 2);
+  margin-bottom: var(--space-2);
+}
+.catalog-image-picked-mark {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: grid;
+  place-items: center;
+  width: calc(var(--space-3) * 2);
+  height: calc(var(--space-3) * 2);
+  border-radius: var(--radius-full);
+  color: var(--color-success-on-solid);
+  background: var(--color-success-solid);
+  transition:
+    opacity var(--motion-slow) var(--ease-fade),
+    scale var(--motion-slow) var(--ease-out-curve);
+}
+@starting-style {
+  .catalog-image-picked-mark {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+.catalog-image-picked > [data-mark='failed'] .catalog-image-picked-preview {
+  border-color: var(--color-error-solid);
+}
+.catalog-image-picked > [data-mark='failed'] .catalog-image-picked-mark {
+  color: var(--color-error-on-solid);
+  background: var(--color-error-solid);
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalog-image-picked > li,
+  .catalog-image-picked-preview img,
+  .catalog-image-picked-mark,
+  .catalog-image-window .catalog-image-dialog > :not(.is-leaving, .catalog-image-picked),
+  .catalog-image-tile,
+  .catalog-image-send {
+    transition: none;
+  }
 }

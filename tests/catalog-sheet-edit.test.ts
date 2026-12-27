@@ -279,6 +279,8 @@ describe('one save', () => {
       'service_settle_catalog_sheet_edit',
       { p_edit: EDIT, p_owner: 'owner', p_outcome: 'saved', p_code: null }
     ]);
+    // Only over the feed it read: links published in between are never written back.
+    expect(vi.mocked(store.putFeed).mock.calls[0]![4]).toBe('e');
   });
 
   it('a refusal before the write settles failed; a failure after it is left to the background', async () => {

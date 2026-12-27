@@ -26,7 +26,7 @@ const OFFSCREEN_MARGIN = 160;
 /** A stale memory — the change never came — is not played against a later one. */
 const MEMORY_MS = 1_000;
 /** Less than this is not a move. */
-const MIN_SHIFT = 0.5;
+export const MIN_SHIFT = 0.5;
 
 interface Places {
   at: number;
@@ -36,7 +36,7 @@ interface Places {
 const remembered = new WeakMap<HTMLElement, Places>();
 const moving = new WeakMap<HTMLElement, Animation>();
 
-function still(): boolean {
+export function still(): boolean {
   if (typeof document === 'undefined' || document.visibilityState === 'hidden') return true;
   if (typeof Element.prototype.animate !== 'function') return true;
   if (
@@ -57,11 +57,11 @@ function near(rect: DOMRect): boolean {
   return rect.bottom > -OFFSCREEN_MARGIN && rect.top < window.innerHeight + OFFSCREEN_MARGIN;
 }
 
-function token(name: string): string {
+export function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-function milliseconds(raw: string, fallback: number): number {
+export function milliseconds(raw: string, fallback: number): number {
   const value = Number.parseFloat(raw);
   if (!Number.isFinite(value)) return fallback;
   return raw.endsWith('ms') ? value : value * 1000;
@@ -89,9 +89,10 @@ export function rememberPlaces(scope: HTMLElement | null | undefined, selector: 
 /**
  * Starts everything remembered in `scope` from where it stood, on its way to
  * where it stands now. Call it once the change is in the page and before the
- * frame is painted (a layout effect). Returns how many things moved.
+ * frame is painted (a layout effect). Returns how many things moved. `delay` holds
+ * them where they stood for so long: what fades in their way goes first.
  */
-export function moveFromPlaces(scope: HTMLElement | null | undefined): number {
+export function moveFromPlaces(scope: HTMLElement | null | undefined, delay = 0): number {
   if (!scope) return 0;
   const places = remembered.get(scope);
   remembered.delete(scope);
@@ -128,7 +129,9 @@ export function moveFromPlaces(scope: HTMLElement | null | undefined): number {
     // `translate`, not `transform`: a tile's own press and hover are written in `transform`.
     const animation = node.animate([{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }], {
       duration,
-      easing
+      easing,
+      delay,
+      fill: 'backwards'
     });
     moving.set(node, animation);
     const done = () => {

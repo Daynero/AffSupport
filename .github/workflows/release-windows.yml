@@ -360,7 +360,7 @@ jobs:
           key=$(node -e "
             const m = require('./packaging/windows/inputs.json');
             const by = id => m.inputs.find(i => i.id === id);
-            process.stdout.write(by('ffmpeg-source').sha256.slice(0, 16) + '-' + by('x264-source').gitRevision.slice(0, 16));
+            process.stdout.write(by('ffmpeg-source').sha256.slice(0, 16) + '-' + by('x264-source').gitRevision.slice(0, 16) + '-dav1d-' + by('dav1d-source').sha256.slice(0, 16));
           ")
           x264_revision=$(node -e "
             const m = require('./packaging/windows/inputs.json');
@@ -383,14 +383,15 @@ jobs:
           msystem: MINGW64
           update: true
           install: >-
-            base-devel git make diffutils nasm yasm pkgconf
-            mingw-w64-x86_64-toolchain
+            base-devel git make diffutils nasm pkgconf
+            mingw-w64-x86_64-toolchain mingw-w64-x86_64-meson mingw-w64-x86_64-ninja
 
-      - name: Build x264 and FFmpeg 7.1.1 (static, GPL)
+      - name: Build x264, dav1d and FFmpeg 7.1.1 (static, GPL)
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         env:
           FFMPEG_SOURCE_ARCHIVE_WIN: ${{ env.FFMPEG_SOURCE_ARCHIVE_WIN }}
+          DAV1D_SOURCE_ARCHIVE_WIN: ${{ env.DAV1D_SOURCE_ARCHIVE_WIN }}
           X264_REVISION: ${{ env.X264_REVISION }}
         run: |
           set -euo pipefail
@@ -411,6 +412,16 @@ jobs:
           (cd x264 && ./configure --prefix="$prefix" --enable-static --disable-cli \
             --disable-opencl --host=x86_64-w64-mingw32 && make -j"$(nproc)" && make install)
 
+          # dav1d, the AV1 decoder (BSD-2-Clause), static. FFmpeg's own av1
+          # decoder works only with hardware acceleration, which Soty does not
+          # enable, so without this an AV1 file cannot be read at all.
+          dav1d_source_archive=$(cygpath -u "$DAV1D_SOURCE_ARCHIVE_WIN")
+          tar -xf "$dav1d_source_archive"
+          (cd dav1d-1.5.5 && meson setup build --prefix="$prefix" --libdir=lib \
+            --buildtype=release --default-library=static \
+            -Denable_tools=false -Denable_tests=false -Denable_examples=false \
+            -Dbitdepths=8,16 && ninja -C build && ninja -C build install)
+
           ffmpeg_source_archive=$(cygpath -u "$FFMPEG_SOURCE_ARCHIVE_WIN")
           tar -xf "$ffmpeg_source_archive"
           cd ffmpeg-7.1.1
@@ -421,6 +432,7 @@ jobs:
             --target-os=mingw32 \
             --enable-gpl \
             --enable-libx264 \
+            --enable-libdav1d \
             --disable-shared \
             --enable-static \
             --disable-doc \
@@ -433,6 +445,7 @@ jobs:
           make -j"$(nproc)"
           cp ffmpeg.exe ffprobe.exe "$out/"
           "$out/ffmpeg.exe" -version | head -1
+          "$out/ffmpeg.exe" -hide_banner -decoders | grep libdav1d
 
       - name: Save the compiled FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'

@@ -73,6 +73,30 @@ describe('Launch other server orchestration', () => {
       })
     );
   });
+  it('hands the result edits the person kept to the admission, and refuses another shape', async () => {
+    const d = deps();
+    const carryOverrides = { campaigns: { 1: { name: 'Mine' } } };
+    await generateLaunch(d, { ...input, carryOverrides }, ACTOR);
+    const sent = (from: typeof d) =>
+      (
+        from.serviceSpy.mock.calls as unknown as [
+          string,
+          { p_preview: Record<string, unknown>; p_digest: string }
+        ][]
+      ).find(([name]) => name === 'service_accept_launch_generation')![1];
+    expect(sent(d).p_preview).toMatchObject({ carryOverrides });
+    const plain = deps();
+    await generateLaunch(plain, input, ACTOR);
+    expect(sent(plain).p_preview).not.toHaveProperty('carryOverrides');
+    expect(sent(plain).p_digest).not.toBe(sent(d).p_digest);
+    await expect(
+      generateLaunch(deps(), { ...input, carryOverrides: 'all' }, ACTOR)
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    for (const advertisingUrl of ['https://user:pass@a.test/', 'https://a.test:99999/', 'a.test'])
+      await expect(
+        generateLaunch(deps(), { ...input, carryOverrides: { advertisingUrl } }, ACTOR)
+      ).rejects.toMatchObject({ code: 'LAUNCH_URL_INVALID' });
+  });
   it('replays success before live source reads and rejects payload mismatch', async () => {
     const service = vi.fn();
     const replay: LaunchGenerationDeps = {

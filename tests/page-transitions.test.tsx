@@ -218,3 +218,44 @@ describe('route view transitions', () => {
     expect(screen.getByTestId('entrance').textContent).toBe('silent');
   });
 });
+
+describe('the studio, while still locked', () => {
+  it('asks first on its address, as a locked tool does, and goes home on a no', async () => {
+    const route = '/team/20000000-0000-4000-8000-000000000001/studio/inserts';
+    history.replaceState(null, '', route);
+    render(
+      <ProtectedSoty
+        path="/team/20000000-0000-4000-8000-000000000001/studio/inserts"
+        route={route}
+      />
+    );
+    expect(await screen.findByRole('heading', { name: 'Still under construction' })).toBeTruthy();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Not now' }).click();
+    });
+    expect(location.pathname).toBe('/');
+  });
+});
+
+describe('the address of the landing editor, which is a tab of a space', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('leads into a space in a build that has the editor', () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', 'on');
+    history.replaceState(null, '', '/landing-editor');
+    render(<ProtectedSoty path="/landing-editor" />);
+    // The team entry picks the space, as it does for `/team`, and remembers where to open it.
+    expect(location.pathname + location.search).toBe('/team?to=landing-editor');
+  });
+
+  it('leads home everywhere else, and asks nobody whether to open it', () => {
+    // What a browser that unlocked it before would still hold.
+    localStorage.setItem('wishly.feature-unlock.landingEditor', 'true');
+    history.replaceState(null, '', '/landing-editor');
+    render(<ProtectedSoty path="/landing-editor" />);
+    expect(location.pathname).toBe('/');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

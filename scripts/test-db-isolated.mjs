@@ -107,7 +107,11 @@ try {
     '-c',
     'config_file=/etc/postgresql/postgresql.conf',
     '-c',
-    'cron.launch_active_jobs=off'
+    'cron.launch_active_jobs=off',
+    // The reset below drops both schemas in one transaction, a lock for each of 2 100 objects and
+    // more: PostgreSQL's own 64 a connection ran out on 2026-12-25.
+    '-c',
+    'max_locks_per_transaction=256'
   ]);
   const deadline = Date.now() + 120_000;
   for (;;) {
@@ -229,10 +233,14 @@ try {
         'tests/material-share-postgres.test.ts',
         'tests/recovery-retention-postgres.test.ts',
         'tests/assistant-open-postgres.test.ts',
+        'tests/knowledge-reward-postgres.test.ts',
         'tests/recovery-retirement-postgres.test.ts',
         'tests/acceptance-clock-postgres.test.ts',
         'tests/acceptance-mail-capture-postgres.test.ts',
         'tests/vady-concurrent-postgres.test.ts',
+        'tests/quick-catalog-delete-race-postgres.test.ts',
+        'tests/support-bot-concurrent-postgres.test.ts',
+        'tests/cron-history-parallel-postgres.test.ts',
         '--maxWorkers=1',
         '--no-file-parallelism'
       ],

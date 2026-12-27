@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ImageIcon, Play, Video } from 'lucide-react';
 import type { CatalogMaterialItem, LaunchCreativeKind } from '@video-compressor/shared';
 import { teamApi } from '../../api/team.js';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
+import { ICON } from '../../components/icons.js';
 import { useThumbnailSession } from '../explorer/useThumbnailSession.js';
 import { r2ResultPicture, r2ResultSprite, useR2ResultFacts } from '../explorer/r2ResultPictures.js';
 import { TileHoverFrames } from '../explorer/TileHoverFrames.js';
@@ -101,15 +101,15 @@ export function CreativePicture({
           onError={() => setBroken(picture)}
         />
       ) : kind === 'image' ? (
-        <ImageIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <ImageIcon {...ICON} />
       ) : (
         // No poster yet: one mark that says «video», not a picture icon with a play badge on it.
-        <Video size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <Video {...ICON} />
       )}
       {shown && kind !== 'image' && sprite ? <TileHoverFrames url={sprite} /> : null}
       {shown && kind !== 'image' && (
         <span className="launch-creative-play">
-          <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <Play {...ICON} />
         </span>
       )}
     </>

@@ -3,8 +3,9 @@
  *
  * Pure: every dependency arrives through `TranslateDeps`, so vitest drives it with a fake model
  * and a fake database. The rules:
- *   - a space's text is read by the server, with the caller's own rights, never taken from the
- *     browser; a transcriber's text arrives with the request because it lives on the person's disk;
+ *   - only a space's text is translated: it is read by the server, with the caller's own rights
+ *     (which a space nobody pays for does not give), never taken from the browser. The free
+ *     transcriber makes no translations; a client that still asks is refused before any charge;
  *   - the same text in the same language is never paid for twice;
  *   - the allowance is reserved before the model is called and given back on any failure.
  */
@@ -165,10 +166,8 @@ function failFromRpc(error: { message?: string; code?: string } | null): never {
 }
 
 interface ResolvedSource {
-  scope: 'team_video' | 'personal';
-  teamId: string | null;
-  videoId: string | null;
-  documentKey: string | null;
+  teamId: string;
+  videoId: string;
   sourceLanguage: string | null;
   segments: string[];
 }
@@ -178,14 +177,9 @@ async function resolveSource(
   deps: TranslateDeps
 ): Promise<ResolvedSource> {
   if (source.scope === 'personal') {
-    return {
-      scope: 'personal',
-      teamId: null,
-      videoId: null,
-      documentKey: source.documentKey,
-      sourceLanguage: source.sourceLanguage,
-      segments: source.segments
-    };
+    // The free tools have no AI (owner, 2026-12-23). An older client says «unavailable right now»
+    // for this code; 409 rather than its usual 503, because nothing here is broken.
+    throw new TeamFunctionError('TRANSLATION_UNAVAILABLE', { status: 409, retryable: false });
   }
   const { data, error } = await deps.callerRpc('list_video_text_variants', {
     p_team: source.teamId,
@@ -210,10 +204,8 @@ async function resolveSource(
       ? original.language
       : null;
   return {
-    scope: 'team_video',
     teamId: source.teamId,
     videoId: source.videoId,
-    documentKey: null,
     sourceLanguage: language,
     segments
   };
@@ -253,11 +245,11 @@ export async function startTranslation(
     });
   }
   const credited = await deps.serviceRpc('service_transcript_translation_begin_credits', {
-    p_scope: source.scope,
+    p_scope: 'team_video',
     p_team: source.teamId,
     p_video: source.videoId,
-    p_owner: source.scope === 'personal' ? deps.userId : null,
-    p_document_key: source.documentKey,
+    p_owner: null,
+    p_document_key: null,
     p_fingerprint: fingerprint,
     p_source_language: source.sourceLanguage,
     p_target_language: command.targetLanguage,

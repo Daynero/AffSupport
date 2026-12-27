@@ -1,0 +1,568 @@
+/*
+ * The referral program in the admin (093, 27.03): the lists of requests and partners, one partner
+ * (mockup, screen 6) and one request for money (screen 7). The cards themselves are the admin's.
+ */
+
+.admin-referrals,
+.admin-referral-beside:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+/* ---- What the screens are made of ----------------------------------------- */
+
+.admin-referral-quiet {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-label);
+}
+
+.admin-referral-mono,
+.admin-referral-mono-field input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.admin-referral-mono {
+  overflow-wrap: anywhere;
+}
+
+.admin-referral-mono-field.is-upper input {
+  text-transform: uppercase;
+}
+
+.admin-referral-big {
+  font-size: var(--text-showcase-title);
+  font-weight: var(--weight-heading);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.admin-referral-mid {
+  font-size: var(--text-display);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-heading);
+  white-space: nowrap;
+}
+
+.admin-referral-mid.is-ok {
+  color: var(--color-success-text);
+}
+
+.admin-referral-sum {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.admin-referral-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.admin-referral-field {
+  display: grid;
+  gap: var(--space-1-5);
+}
+
+.admin-referral-why {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  color: var(--color-error-text);
+  font-size: var(--text-label);
+}
+
+.admin-referral-why > svg {
+  flex: none;
+}
+
+.admin-referral-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-height-lg);
+}
+
+.admin-referral-line > h4 {
+  margin: 0;
+  color: inherit;
+  font-size: var(--text-section);
+  font-weight: var(--weight-heading);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.admin-referral-faces {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.admin-referral-faces > span {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: var(--space-2);
+  transition:
+    opacity var(--motion-base) var(--ease-fade),
+    transform var(--motion-slow) var(--ease-tab);
+}
+
+.admin-referral-faces > :last-child {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.admin-referral-faces.is-turned > :first-child {
+  opacity: 0;
+  transform: translateY(-5px);
+}
+
+.admin-referral-faces.is-turned > :last-child {
+  opacity: 1;
+  transform: none;
+}
+
+.admin-referral-person .ui-user-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-full);
+  background: var(--color-secondary-soft);
+  color: var(--color-secondary-text);
+  font-weight: var(--weight-heading);
+}
+
+/* An address is read whole: it takes a second line rather than an ellipsis. */
+.admin-referral-person .ui-user-name,
+.admin-referral-person .ui-user-meta {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.admin-referral-person .ui-user-meta {
+  font-size: var(--text-label);
+}
+
+/* ---- One partner, one request --------------------------------------------- */
+
+.admin-referral-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.admin-referral-head h3 {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-heading);
+  outline: none;
+}
+
+.admin-referral-head > .ui-badge {
+  margin-inline-start: auto;
+}
+
+.admin-referral-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: var(--space-4);
+}
+
+.admin-referral-pair.is-new {
+  grid-template-columns: minmax(0, 520px);
+}
+
+.admin-page .admin-referral-pair > .admin-card.ui-card {
+  align-content: start;
+  gap: var(--space-5);
+  padding: var(--space-6);
+}
+
+.admin-referral-lines {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.admin-referral-lines > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.admin-referral-lines dt {
+  color: var(--color-neutral-text-muted);
+}
+
+.admin-referral-lines dd {
+  margin: 0;
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-referral-foot {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.admin-referral-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-referral-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-neutral-surface-subtle);
+}
+
+.admin-referral-box > .admin-referral-mono {
+  padding: var(--space-2) 0;
+  font-size: var(--text-label);
+}
+
+.admin-referral-box-acts {
+  display: flex;
+  flex: none;
+}
+
+.admin-referral-fee-field {
+  max-width: 150px;
+}
+
+.admin-referral-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.admin-referral-reject {
+  color: var(--color-neutral-text-muted);
+}
+
+.admin-referral-reject:hover:not(:disabled) {
+  background: var(--color-error-soft);
+  color: var(--color-error-text);
+}
+
+.admin-referral-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.admin-referral-step output {
+  min-width: 64px;
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* The track is 38 by 22; the finger gets the whole of the row's end. */
+.admin-referral-line .ui-switch-label,
+.admin-referral-codes .ui-switch-label {
+  justify-content: flex-end;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.admin-referral-codes {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-referral-codes > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.admin-referral-code {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-referral-code strong {
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+.admin-referral-codes > .is-off strong {
+  opacity: 0.5;
+}
+
+/* ---- What a partner brought ----------------------------------------------- */
+
+.admin-referral-split {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-subtle);
+}
+
+.admin-referral-split .is-confirmed,
+.admin-referral-legend .is-confirmed {
+  --admin-referral-part: var(--task-tag-green);
+}
+
+.admin-referral-split .is-pending,
+.admin-referral-legend .is-pending {
+  --admin-referral-part: var(--task-tag-honey);
+}
+
+.admin-referral-split > i {
+  flex: 0 1 0;
+  min-width: 0;
+  background: var(--admin-referral-part);
+}
+
+.admin-referral-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.admin-referral-legend dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-label);
+}
+
+.admin-referral-legend dt::before {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--admin-referral-part);
+  content: '';
+}
+
+.admin-referral-legend dd,
+.admin-referral-flow strong {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-heading);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-heading);
+}
+
+.admin-referral-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-5) 0 0;
+  border-top: 1px solid var(--color-neutral-border);
+  list-style: none;
+}
+
+.admin-referral-flow > li {
+  display: contents;
+}
+
+.admin-referral-flow > li > svg {
+  flex: none;
+  color: var(--color-neutral-text-muted);
+}
+
+.admin-referral-flow > li > div {
+  display: grid;
+  align-self: stretch;
+  grid-template-rows: 1fr auto;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.admin-referral-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: start;
+  column-gap: var(--space-2);
+}
+
+.admin-referral-meter {
+  --admin-referral-fill: var(--color-primary-solid);
+
+  display: block;
+  height: 10px;
+  margin-top: var(--space-1);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--admin-referral-fill) 18%, transparent);
+}
+
+.admin-referral-flow > .is-paying .admin-referral-meter {
+  --admin-referral-fill: var(--color-success-solid);
+}
+
+.admin-referral-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--admin-referral-fill);
+  transform-origin: 0 50%;
+  transition: transform var(--motion-progress) var(--ease-tab);
+}
+
+/* ---- The lists ------------------------------------------------------------ */
+
+.admin-page .admin-referral-heading {
+  flex-wrap: wrap;
+}
+
+.admin-referral-fee {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.admin-referral-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-referral-rows > li + li {
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.admin-referral-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 160px) minmax(0, 120px) minmax(0, 220px);
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  transition: background-color var(--motion-fast) var(--ease-fade);
+}
+
+button.admin-referral-row {
+  cursor: pointer;
+}
+
+.admin-referral-row.is-payment {
+  border-radius: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 180px) minmax(0, 120px);
+}
+
+button.admin-referral-row:hover {
+  background: var(--color-neutral-surface-subtle);
+}
+
+.admin-referral-row > strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-referral-row > .ui-badge,
+.admin-referral-row > .ui-button {
+  justify-self: start;
+}
+
+.admin-referral-box > .ui-icon-button {
+  flex: none;
+}
+
+@media (max-width: 768px) {
+  .admin-referral-pair,
+  .admin-referral-pair.is-new {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The person, then their sum; under them what it is and how it stands. */
+  .admin-referral-row,
+  .admin-referral-row.is-payment {
+    display: flex;
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-1);
+  }
+
+  .admin-referral-row > .admin-referral-person {
+    flex: 1 1 65%;
+    min-width: 0;
+  }
+
+  .admin-referral-row > .admin-referral-quiet {
+    flex: 1 1 30%;
+    order: 1;
+    min-width: 0;
+  }
+
+  .admin-referral-row > .ui-badge,
+  .admin-referral-row > .ui-button {
+    flex: none;
+    order: 2;
+  }
+
+  /* Two sums are too wide to stand beside the person. */
+  .admin-referral-row.is-payment > .admin-referral-quiet {
+    flex-basis: 100%;
+    order: 0;
+  }
+
+  .admin-referral-row.is-payment > strong {
+    flex: 1;
+    order: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-page .admin-referral-pair > .admin-card.ui-card {
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .admin-referral-box > .admin-referral-mono,
+  .admin-referral-mono-field input {
+    font-size: var(--text-caption);
+  }
+
+  .admin-referral-actions > .ui-button {
+    flex: 1 1 auto;
+  }
+
+  .admin-referral-flow {
+    gap: var(--space-2);
+  }
+
+  .admin-referral-count {
+    flex-direction: column;
+  }
+
+  .admin-referral-head > .ui-badge {
+    margin-inline-start: 0;
+  }
+
+  .admin-referral-flow > li > svg {
+    width: 16px;
+  }
+}

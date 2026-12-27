@@ -2,6 +2,8 @@
 -- part they came from on a refund, taken back only up to what is unspent. Synthetic users only.
 begin;
 select plan(12);
+-- 093 W7: these tests check the base grant: every account counts as a current one.
+update private.ai_settings set legacy_accounts_before = 'infinity' where id;
 
 insert into auth.users (id, aud, role, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data) values
   ('64200000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'bonus-a@test.invalid', now(), '{}', '{}'),
@@ -26,7 +28,7 @@ select throws_ok($$select public.admin_ai_grant_bonus('bonus-a@test.invalid', 10
 select set_config('request.jwt.claim.sub', '64200000-0000-4000-8000-000000000003', true);
 select lives_ok($$select public.admin_ai_grant_bonus('bonus-a@test.invalid', 10, 'тест')$$, 'admin gives 10');
 select is(private.ai_credits_snapshot('64200000-0000-4000-8000-000000000001') - 'day' - 'resetsAt' - 'paidOpen',
-  '{"grant": 100, "daily": 1, "bonus": 10, "available": 11, "recent": []}'::jsonb,
+  '{"grant": 100, "daily": 1, "bonus": 10, "available": 11, "recent": [], "bonusExpires": []}'::jsonb,
   'the status shows daily and bonus apart, and no list of charges');
 
 -- A charge of 3: 1 from today, 2 from the bonus.

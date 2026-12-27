@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { SettingsPanelHeader } from './SettingsPanelHeader';
+import { useSettingsOpen } from './useSettingsOpen';
+import { SettingsBody, SettingsPanelHeader } from './SettingsPanelHeader';
 import {
   Files,
   Film,
@@ -30,7 +31,12 @@ import { compactPath } from '../format';
 import { isValidIntegerInput } from '../queue-ui';
 import type { Translate } from '../i18n';
 import { Collapse, HelpTip, Input, RadioGroup, Slider, Switch } from './ui/index';
-import { ImageEmbeddingSection } from './ImageEmbeddingSection';
+import {
+  compressorDuration,
+  finalDurationSummary,
+  ImageEmbeddingSection,
+  PictoWord
+} from './ImageEmbeddingSection';
 
 // The presets are exactly the pictos on the row. A value outside them (25 fps,
 // 1440p) opens the custom field with that value in it; a preset list wider
@@ -40,8 +46,6 @@ const RESOLUTION_OPTIONS = [720, 1080];
 
 type UpdateSettings = (patch: AgentSettingsPatch, debounce?: boolean) => void;
 
-const SETTINGS_OPEN_KEY = 'wishly.compressor.settings-open.v1';
-
 export function SettingsPanel({
   settings,
   disabled,
@@ -49,8 +53,12 @@ export function SettingsPanel({
   chooseOutputFolder,
   uploadImages = async () => {},
   removeImage = async () => {},
+  uploadEndVideos,
+  removeEndVideo,
   onEmbeddingValidityChange = () => {},
   explicitImageChoice = false,
+  durationRange = false,
+  empty = true,
   t
 }: {
   settings: AgentSettings;
@@ -59,29 +67,18 @@ export function SettingsPanel({
   chooseOutputFolder: () => void;
   uploadImages?: (slot: 'start' | 'end', files: File[]) => Promise<void>;
   removeImage?: (slot: 'start' | 'end', id: string) => Promise<void>;
+  /** 086: both given means the final frame may be a video. */
+  uploadEndVideos?: (files: File[]) => Promise<void>;
+  removeEndVideo?: (id: string) => Promise<void>;
   imageUrl?: (id: string) => string;
   onEmbeddingValidityChange?: (valid: boolean) => void;
   explicitImageChoice?: boolean;
+  durationRange?: boolean;
+  /** Nothing in the queue yet: the settings are what the page has to show. */
+  empty?: boolean;
   t: Translate;
 }) {
-  // The whole panel folds down to its title line so the file list can own
-  // the screen once the settings are set — and the choice survives a reload,
-  // because re-collapsing it after every refresh is the kind of small chore
-  // that makes a tool feel forgetful.
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(SETTINGS_OPEN_KEY) !== 'closed';
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(SETTINGS_OPEN_KEY, open ? 'open' : 'closed');
-    } catch {
-      // Private windows and blocked site data: the panel simply opens by default.
-    }
-  }, [open]);
+  const [open, toggleOpen] = useSettingsOpen('compressor', empty);
   // The optimal preset overrides the custom fields, so the summary reads the
   // encoding that will actually run rather than the untouched form values.
   const summary = encodingFromSettings(settings);
@@ -89,6 +86,7 @@ export function SettingsPanel({
     <section
       className={`settings-panel ${open ? '' : 'is-collapsed'}`.trim()}
       aria-labelledby="settings-title"
+      data-knowledge-place="compressor"
     >
       {/* The whole header is the toggle: gear and title on the left, the
           current choices in the middle (only while collapsed, so they never
@@ -98,7 +96,7 @@ export function SettingsPanel({
         titleId="settings-title"
         bodyId="settings-body"
         open={open}
-        onToggle={() => setOpen(current => !current)}
+        onToggle={toggleOpen}
         summary={
           <>
             <span>
@@ -119,10 +117,21 @@ export function SettingsPanel({
             </span>
             {/* Embedding is only worth a word when it is on. */}
             {settings.imageEmbedding.enabled && <span>{t('settingsSummaryEmbedding')}</span>}
+            {settings.imageEmbedding.enabled && settings.imageEmbedding.endEnabled !== false && (
+              <span>
+                <span className="settings-summary-key">{t('endKindLabel')}</span>
+                {finalDurationSummary(
+                  t,
+                  Boolean(uploadEndVideos && removeEndVideo) &&
+                    settings.imageEmbedding.endKind === 'video',
+                  compressorDuration(settings.imageEmbedding, durationRange, () => {}).value
+                )}
+              </span>
+            )}
           </>
         }
       />
-      <div id="settings-body" className="settings-body" hidden={!open}>
+      <SettingsBody id="settings-body" open={open}>
         <div className="settings-primary-row">
           <div className="field-group">
             <FieldLabel label={t('compressionMode')} />
@@ -137,31 +146,18 @@ export function SettingsPanel({
                 {
                   value: 'optimal',
                   label: t('optimal'),
-                  icon: <Sparkles size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  title: t('optimalSummary'),
+                  word: t('optimal'),
+                  short: <PictoWord icon={Sparkles} word={t('optimal')} />
                 },
                 {
                   value: 'custom',
                   label: t('custom'),
-                  icon: (
-                    <SlidersHorizontal
-                      size={ICON_SIZE}
-                      strokeWidth={ICON_STROKE}
-                      aria-hidden="true"
-                    />
-                  )
+                  word: t('customWord'),
+                  short: <PictoWord icon={SlidersHorizontal} word={t('customWord')} />
                 }
               ]}
             />
-            {/* The picto pair says nothing on its own, so the chosen mode is
-              spelled out under it — the preset's numbers live in its tip. */}
-            <span
-              className="optimal-summary"
-              title={settings.mode === 'optimal' ? t('optimalSummary') : undefined}
-            >
-              {settings.mode === 'optimal'
-                ? `${t('optimal')} · ${t('optimalSummary')}`
-                : t('custom')}
-            </span>
           </div>
           <OutputSettings
             settings={settings}
@@ -179,9 +175,9 @@ export function SettingsPanel({
                 checked={settings.stripMetadata}
                 disabled={disabled}
                 onChange={next => updateSettings({ stripMetadata: next })}
-                label={<strong>{t('stripMetadata')}</strong>}
+                hint={t('stripMetadataTooltip')}
+                label={<strong title={t('stripMetadataTooltip')}>{t('stripMetadata')}</strong>}
               />
-              <HelpTip label={t('stripMetadataTooltip')}>{t('stripMetadataTooltip')}</HelpTip>
             </div>
             <div className="metadata-settings image-embedding-toggle">
               <Switch
@@ -189,9 +185,9 @@ export function SettingsPanel({
                 checked={settings.imageEmbedding.enabled}
                 disabled={disabled}
                 onChange={next => updateSettings({ imageEmbedding: { enabled: next } })}
-                label={<strong>{t('embedImages')}</strong>}
+                hint={t('embedImagesTooltip')}
+                label={<strong title={t('embedImagesTooltip')}>{t('embedImages')}</strong>}
               />
-              <HelpTip label={t('embedImagesTooltip')}>{t('embedImagesTooltip')}</HelpTip>
             </div>
           </div>
         </div>
@@ -213,10 +209,14 @@ export function SettingsPanel({
           update={(patch, debounce) => updateSettings({ imageEmbedding: patch }, debounce)}
           uploadImages={uploadImages}
           removeImage={removeImage}
+          videoTail={Boolean(uploadEndVideos && removeEndVideo)}
+          uploadEndVideos={uploadEndVideos}
+          removeEndVideo={removeEndVideo}
+          durationRange={durationRange}
           onValidityChange={onEmbeddingValidityChange}
           t={t}
         />
-      </div>
+      </SettingsBody>
     </section>
   );
 }
@@ -668,7 +668,7 @@ function OutputSettings({
   return (
     <div className="output-settings">
       <div className="field-group">
-        <FieldLabel label={t('saveResults')} tooltip={t('saveTooltip')} />
+        <FieldLabel label={t('saveResults')} />
         <div className="output-control-row">
           <RadioGroup
             className="fit-mode-pictos"
@@ -687,12 +687,14 @@ function OutputSettings({
               {
                 value: 'next-to-originals',
                 label: t('nextToOriginals'),
-                icon: <Files size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                word: t('nextToOriginalsWord'),
+                short: <PictoWord icon={Files} word={t('nextToOriginalsWord')} />
               },
               {
                 value: 'chosen-folder',
                 label: t('chooseFolder'),
-                icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                word: t('chooseFolderWord'),
+                short: <PictoWord icon={FolderOpen} word={t('chooseFolderWord')} />
               }
             ]}
           />
@@ -710,11 +712,6 @@ function OutputSettings({
             onChange={event => updateSettings({ outputSuffix: event.target.value }, true)}
           />
         </div>
-        {/* The chosen destination sits under its icons, like every other picto
-            group, and the folder path goes one line lower still. */}
-        <span className="optimal-summary output-mode-summary">
-          {settings.outputMode === 'next-to-originals' ? t('nextToOriginals') : t('chooseFolder')}
-        </span>
         {settings.outputMode === 'chosen-folder' && (
           <span className="selected-folder" title={settings.outputFolder ?? t('noFolderSelected')}>
             {settings.outputFolder ? compactPath(settings.outputFolder) : t('noFolderSelected')}

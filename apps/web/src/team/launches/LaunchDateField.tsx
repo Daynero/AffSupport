@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { isLaunchTimezone, launchTomorrow } from '@video-compressor/shared';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import {
   Button,
   Calendar,
@@ -50,7 +50,6 @@ export function LaunchDateField({
     <FormField label={`${t('launchesDate')}: ${displayed}`} error={error}>
       <div className="launch-date-actions">
         <Button
-          size="md"
           variant="outline"
           color={value === launchShortcutDate(0, zone) ? 'secondary' : 'neutral'}
           disabled={disabled}
@@ -59,7 +58,6 @@ export function LaunchDateField({
           {t('launchesToday')}
         </Button>
         <Button
-          size="md"
           variant="outline"
           color={value === launchShortcutDate(1, zone) ? 'secondary' : 'neutral'}
           disabled={disabled}
@@ -78,7 +76,7 @@ export function LaunchDateField({
           aria-expanded={open && !disabled}
           onClick={() => setOpen(previous => !previous)}
         >
-          <CalendarDays size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <CalendarDays {...ICON} />
         </IconButton>
         <Popover
           initialFocus='[role="grid"] [tabindex="0"]'
@@ -98,7 +96,7 @@ export function LaunchDateField({
             value={selected}
             onChange={date => {
               choose(date.toString());
-              window.requestAnimationFrame(() => trigger.current?.focus());
+              requestAnimationFrame(() => trigger.current?.focus());
             }}
           />
         </Popover>

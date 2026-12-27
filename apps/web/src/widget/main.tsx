@@ -1,7 +1,7 @@
 import ReactDOM from 'react-dom/client';
 import { createActivityClient } from './activity-client';
 import { WidgetApp } from './WidgetApp';
-import { widgetLanguage, widgetTranslator } from './widget-i18n';
+import { widgetLanguage } from './widget-i18n';
 import { openWidgetSession } from './widget-session';
 import type { WidgetMode } from './model';
 // The widget's own cascade: the token layer, the reset and its two sheets — not the
@@ -20,19 +20,9 @@ const session = openWidgetSession();
 const params = new URLSearchParams(location.search);
 const root = document.documentElement;
 
-/*
- * The theme follows the system, as the menu bar beside it does; `?theme=` pins it (the shell
- * may pass the appearance it draws the icon in). Set before the first render, so nothing flashes.
- */
-const dark = window.matchMedia('(prefers-color-scheme: dark)');
-const pinned = params.get('theme');
-function applyTheme() {
-  const theme = pinned === 'light' || pinned === 'dark' ? pinned : dark.matches ? 'dark' : 'light';
-  root.dataset.theme = theme;
-  root.style.colorScheme = theme;
-}
-applyTheme();
-dark.addEventListener('change', applyTheme);
+/* Dark only, like the app: the system appearance and a `?theme=` pin no longer matter. */
+root.dataset.theme = 'dark';
+root.style.colorScheme = 'dark';
 
 let saved: string | null = null;
 try {
@@ -55,11 +45,6 @@ const client = createActivityClient(session.token, undefined, session.renew);
 const container = document.getElementById('root');
 if (container) {
   ReactDOM.createRoot(container).render(
-    <WidgetApp
-      client={client}
-      t={widgetTranslator(language)}
-      platform={platform}
-      initialMode={mode}
-    />
+    <WidgetApp client={client} language={language} platform={platform} initialMode={mode} />
   );
 }

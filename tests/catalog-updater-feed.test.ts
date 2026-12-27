@@ -814,6 +814,36 @@ describe('a video publication into a feed', () => {
     });
   });
 
+  it('an edit saved between the read and the write is not written over', async () => {
+    const store = bucket();
+    seed(store);
+    // «Змінити вміст» keeps the marker, so only the etag tells its feed from the one just read.
+    const conditional: Array<string | undefined> = [];
+    const put = store.r2.putFeed.bind(store.r2);
+    store.r2.putFeed = async (key, bytes, marker, abort, ifMatch, disposition) => {
+      conditional.push(ifMatch);
+      const held = store.objects.get(KEY)!;
+      store.objects.set(KEY, { ...held, etag: '"edited"' });
+      if (ifMatch !== '"edited"')
+        throw new TeamFunctionError('DELIVERY_UNAVAILABLE', { retryable: true });
+      return put(key, bytes, marker, abort, ifMatch, disposition);
+    };
+    await expect(applyFeedPublicationCells(store.r2, frozen(), signal)).rejects.toMatchObject({
+      code: 'DELIVERY_UNAVAILABLE'
+    });
+    // The write never landed: absent, and the job goes back in the queue.
+    expect(await verifyFeedPublicationCells(store.r2, frozen(), signal)).toEqual({
+      outcome: 'absent'
+    });
+    await applyFeedPublicationCells(store.r2, frozen(), signal);
+    expect(conditional).toHaveLength(2);
+    expect(conditional[0]).toBeTruthy();
+    expect(conditional[1]).toBe('"edited"');
+    expect(await verifyFeedPublicationCells(store.r2, frozen(), signal)).toMatchObject({
+      outcome: 'verified'
+    });
+  });
+
   it('a product set that changed is SOURCE_CHANGED', async () => {
     const store = bucket();
     seed(store);

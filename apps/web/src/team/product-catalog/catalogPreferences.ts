@@ -1,4 +1,3 @@
-import { fromAbsolute } from '@internationalized/date';
 import {
   CATALOG_NAME_FIELDS,
   isLaunchNameTemplate,
@@ -9,6 +8,11 @@ import {
 } from '@video-compressor/shared';
 import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
 import { PRODUCT_COUNT_DEFAULT } from './limits';
+import {
+  publicationDayFor,
+  publicationStart,
+  type PublicationTimePreference
+} from './publicationTime';
 
 /*
  * A member's own catalog settings in a space (1.8.2 feedback: in a team the catalog settings
@@ -182,24 +186,31 @@ export function saveRememberedPublication(key: string | null, value: RememberedP
 
 /** Today in the zone, or tomorrow when that time of day has already come there. */
 export function rememberedPublicationDay(time: string, zone: string, now = Date.now()): string {
-  let current = fromAbsolute(now, zone);
-  const clock = `${String(current.hour).padStart(2, '0')}:${String(current.minute).padStart(2, '0')}`;
-  if (time <= clock) current = current.add({ days: 1 });
-  return `${current.year}-${String(current.month).padStart(2, '0')}-${String(current.day).padStart(2, '0')}`;
+  return publicationDayFor(time, zone, now);
 }
 
-/** The schedule a new form starts with; null when nothing usable is remembered. */
+/**
+ * The schedule a new form starts with; null when nothing usable is remembered. «Later» and the
+ * zone come from this space's memory; the day and time from the person's «Запам'ятати час»
+ * (publicationTime.ts): the remembered time today or tomorrow, else an hour from now. Without
+ * that preference the time this space remembered stands in for it.
+ */
 export function rememberedPublicationDraft(
   remembered: RememberedPublication | null,
-  now = Date.now()
+  now = Date.now(),
+  time: PublicationTimePreference | null = null
 ): { delayed: boolean; date: string; time: string; zone: string } | null {
   if (!remembered) return null;
   try {
+    const start = publicationStart(
+      time ?? { remember: true, time: remembered.time },
+      remembered.zone,
+      now
+    );
     return {
       delayed: remembered.delayed,
-      // Also when «later» is off: switching it on then keeps the remembered time.
-      date: rememberedPublicationDay(remembered.time, remembered.zone, now),
-      time: remembered.time,
+      date: start.date,
+      time: start.time,
       zone: remembered.zone
     };
   } catch {
@@ -212,6 +223,8 @@ export function rememberedPublicationDraft(
 export interface RememberedCatalog {
   count: number | null;
   publication: RememberedPublication | null;
+  /** The person's «Запам'ятати час»; absent, the space's remembered time stands in. */
+  time?: PublicationTimePreference | null;
 }
 
 /**
@@ -227,7 +240,7 @@ export function withRememberedCatalog<T extends LaunchDraft>(
   if (!draft.catalog || (!remembered.count && !remembered.publication)) return draft;
   const catalog = { ...draft.catalog };
   if (remembered.count) catalog.productCount = remembered.count;
-  const schedule = rememberedPublicationDraft(remembered.publication, now);
+  const schedule = rememberedPublicationDraft(remembered.publication, now, remembered.time ?? null);
   if (schedule) {
     let publication: NonNullable<LaunchDraft['catalog']>['videoPublication'] | null = null;
     if (!schedule.delayed) publication = { mode: 'immediate' };

@@ -24,10 +24,13 @@ import { useI18n } from '../../i18n';
 export function MorePages({
   hasMore,
   loading,
+  loaded,
   onLoadMore
 }: {
   hasMore: boolean;
   loading: boolean;
+  /** Rows read so far. A page that drew nothing leaves the end in view and fires no new event. */
+  loaded?: number;
   onLoadMore: () => void;
 }) {
   const { t } = useI18n();
@@ -51,7 +54,8 @@ export function MorePages({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore]);
+    // Watched anew after each page that arrived, never after one that failed.
+  }, [hasMore, loaded]);
 
   if (!hasMore) return null;
   return (

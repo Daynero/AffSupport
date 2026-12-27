@@ -73,12 +73,12 @@ private enum FinderAction: String, CaseIterable {
   /// submenu of formats, each with its own filtered path list.
   static let mediaActions: [FinderAction] = [.compress, .compressTrim, .transcription]
 
-  var titleKey: String {
+  var title: Phrase {
     switch self {
-    case .compress: "compress"
-    case .compressTrim: "compress_trim"
-    case .imageConversion: "convert"
-    case .transcription: "transcribe"
+    case .compress: .menuCompress
+    case .compressTrim: .menuCompressTrim
+    case .imageConversion: .menuConvert
+    case .transcription: .menuTranscribe
     }
   }
 
@@ -104,7 +104,7 @@ private enum FinderAction: String, CaseIterable {
   // the title is the fallback in case the tag is ever lost on the way.
   static func from(_ menuItem: NSMenuItem) -> FinderAction? {
     mediaActions.first {
-      $0.menuTag == menuItem.tag || localized($0.titleKey) == menuItem.title
+      $0.menuTag == menuItem.tag || [$0.title.both.en, $0.title.both.uk].contains(menuItem.title)
     }
   }
 }
@@ -139,9 +139,27 @@ final class SotyFinderSync: FIFinderSync {
 
   override init() {
     super.init()
-    FIFinderSyncController.default().directoryURLs = [
-      URL(fileURLWithPath: "/", isDirectory: true)
-    ]
+    watchVolumes()
+    // Finder keeps this process for days: a disk plugged in later must get the menu too.
+    for name in [
+      NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+      NSWorkspace.didRenameVolumeNotification,
+    ] {
+      NSWorkspace.shared.notificationCenter.addObserver(
+        self, selector: #selector(volumesChanged(_:)), name: name, object: nil)
+    }
+  }
+
+  @objc private func volumesChanged(_ notification: Notification) { watchVolumes() }
+
+  /// «/» and every mounted volume the person can see: «/» alone gave no menu on an external
+  /// disk. Read anew each time, so a volume that is gone leaves the set.
+  private func watchVolumes() {
+    let volumes =
+      FileManager.default.mountedVolumeURLs(
+        includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
+    FIFinderSyncController.default().directoryURLs =
+      Set(volumes).union([URL(fileURLWithPath: "/", isDirectory: true)])
   }
 
   override func menu(for menuKind: FIMenuKind) -> NSMenu? {
@@ -182,7 +200,7 @@ final class SotyFinderSync: FIFinderSync {
 
   private func mediaActionItem(_ action: FinderAction) -> NSMenuItem {
     let item = NSMenuItem(
-      title: localized(action.titleKey),
+      title: said(action.title),
       action: #selector(performSelectedAction(_:)),
       keyEquivalent: ""
     )
@@ -194,7 +212,7 @@ final class SotyFinderSync: FIFinderSync {
   }
 
   private func conversionItem(for urls: [URL]) -> NSMenuItem {
-    let targetMenu = NSMenu(title: localized(FinderAction.imageConversion.titleKey))
+    let targetMenu = NSMenu(title: said(FinderAction.imageConversion.title))
     targetMenu.autoenablesItems = false
     var pathsByFormat: [TargetFormat: [String]] = [:]
     for format in TargetFormat.allCases {
@@ -213,7 +231,7 @@ final class SotyFinderSync: FIFinderSync {
     menuPathsByFormat = pathsByFormat
 
     let convertItem = NSMenuItem(
-      title: localized(FinderAction.imageConversion.titleKey),
+      title: said(FinderAction.imageConversion.title),
       action: nil,
       keyEquivalent: ""
     )
@@ -292,6 +310,7 @@ final class SotyFinderSync: FIFinderSync {
       urls.count <= maximumSelectionCount
     else { return nil }
     let selected = urls.map { $0.standardizedFileURL }
+    if selected.contains(where: OurPlace.holds) { return nil }
     var actions = Set(FinderAction.allCases)
     for url in selected {
       guard let kind = selectedFileKind(url) else { return nil }
@@ -375,6 +394,9 @@ private func symbolImage(_ name: String) -> NSImage? {
     .map(menuIcon)
 }
 
-private func localized(_ key: String) -> String {
-  NSLocalizedString(key, bundle: .main, comment: "")
+/// This extension is `<the app>.finder-extension`, and the app speaks to it under its own name.
+private func said(_ phrase: Phrase) -> String {
+  let own = Bundle.main.bundleIdentifier ?? ""
+  let app = own.split(separator: ".").dropLast().joined(separator: ".")
+  return phrase.said(in: FinderMenuLanguage.heard(app: app))
 }

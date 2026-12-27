@@ -36,6 +36,20 @@ enum NativeUpdateRecovery {
     return .unknown
   }
 
+  /// What an attempt becomes when the agent working on it died and this host starts another.
+  /// The host used to end with its agent, and its next start settled this (`decide`); now it
+  /// lives on, and the new agent takes up neither a download nor a consent.
+  enum AfterAgentStop { case unchanged, prepareAgain, deferUnstarted, endHandoff }
+  static func afterAgentStop(state: NativeUpdateState) -> AfterAgentStop {
+    if state.stage == "preparing" { return .prepareAgain }
+    guard !state.nativeSuccess, !state.targetStarted, state.acceptedAt != nil else { return .unchanged }
+    if ["consented", "draining", "drained"].contains(state.stage) { return .deferUnstarted }
+    // Sparkle replaces this bundle only after the host says so, and the host says so only to
+    // an agent that left on purpose (`replacementRequested`).
+    if ["install_committed", "recovering"].contains(state.stage) && !state.replacementRequested { return .endHandoff }
+    return .unchanged
+  }
+
   /// A candidate the running copy already is, or has passed — Soty was installed by hand over a
   /// cancelled or failed offer. While nothing of that offer has started, it is forgotten, so the
   /// app stops calling an old version cancelled and a check can answer that it is current

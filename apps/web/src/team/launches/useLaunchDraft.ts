@@ -62,7 +62,11 @@ export function useLaunchDraft(
         setConfig(next);
         setSources(detail?.expectedSourceSnapshot ?? null);
       }
-    } else if (detail && !dirty) {
+    } else if (!detail || (baseVersion && newer(baseVersion, detail.version))) {
+      // The page has not read again what a save here already merged with: taking its older copy
+      // would write everything saved since back over it.
+      return;
+    } else if (!dirty) {
       setBaseVersion(detail.version);
       // A Launch that was never generated (and every fresh copy of one) has no saved
       // source snapshot: the editor resolves it live. A re-read of the same, unchanged
@@ -77,7 +81,7 @@ export function useLaunchDraft(
       saved.current = { config: detail.draft, sources };
       setConfig(detail.draft);
       setSources(sources);
-    } else if (detail && detail.version !== baseVersion && newer(detail.version, baseVersion)) {
+    } else if (newer(detail.version, baseVersion)) {
       // The launch moved on under local edits: an RK assignment, a status, this person's own
       // save seen before its reply, or another tab or person. Local edits are rebased onto it
       // field by field and saved over it — never parked behind a «changed elsewhere» banner
@@ -165,9 +169,8 @@ export function useLaunchDraft(
 
 /** Launch versions are decimal integers; a missing base is older than any saved version. */
 function newer(next: string, base: string | null) {
-  if (base === null) return true;
   try {
-    return BigInt(next) > BigInt(base);
+    return BigInt(next) > BigInt(base ?? -1);
   } catch {
     return next !== base;
   }

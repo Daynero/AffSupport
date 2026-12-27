@@ -64,7 +64,8 @@ export function evidenceFiles(directory) {
       const full = path.join(current, entry);
       const info = statSync(full);
       if (info.isDirectory()) walk(full);
-      else if (info.isFile()) files.push(path.relative(directory, full));
+      // A record names its files the same way on every system.
+      else if (info.isFile()) files.push(path.relative(directory, full).replaceAll(path.sep, '/'));
     }
   };
   walk(directory);

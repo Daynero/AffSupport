@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Clapperboard, Link2, LockKeyhole } from 'lucide-react';
 import { SyncStatusPanel } from '../team/explorer/SyncStatusPanel';
 import type { FolderSyncStatus } from '../team/syncStatus';
@@ -41,6 +41,9 @@ import {
   Skeleton,
   Slider,
   Spinner,
+  pillDot,
+  pillSpinner,
+  StatusPill,
   Splitter,
   Switch,
   Table,
@@ -63,10 +66,13 @@ import {
   type UiSize,
   type UiVariant
 } from '../components/ui/index';
+import { ShareSlider, type ShareLimit } from '../components/ui/ShareSlider';
+import { SidePanel } from '../components/ui/SidePanel';
+import { useInnerWidth, useSidePanelWidth } from '../components/ui/useSidePanelWidth';
 import { useI18n } from '../i18n';
 import { ActivityWidget } from '../widget/ActivityWidget';
 import { widgetTranslator } from '../widget/widget-i18n';
-import { WIDGET_DONE, WIDGET_FINISHING, WIDGET_LIST } from '../widget/fixtures';
+import { WIDGET_DONE, WIDGET_FINISHING, WIDGET_LIST, WIDGET_PREVIEWS } from '../widget/fixtures';
 /* The widget's sheets are loaded by its own page (widget/widget-entry.css), not by the
    application's cascade, which every reader downloads; this dev-only page brings them along. */
 import '../styles/hex-glyph.css';
@@ -133,6 +139,27 @@ function syncStatusSample(state: (typeof SYNC_STATES)[number]): FolderSyncStatus
     cancelable: !terminal && state !== 'blocked',
     sharedWith: state === 'running' ? 1 : 0
   };
+}
+
+const PILL_STEPS = ['Soty 1.8.5', 'Оновити до 1.8.6', 'Завантажується 45%', 'Soty 1.8.6'];
+function PillMorphSample() {
+  const [step, setStep] = useState(0);
+  const text = PILL_STEPS[step % PILL_STEPS.length]!;
+  return (
+    <span className="topbar-actions" data-pill-row="">
+      <StatusPill mark={pillDot('off')} label="Neighbour" onClick={() => {}}>
+        {String(99 + step)}
+      </StatusPill>
+      <StatusPill
+        tone={step % PILL_STEPS.length === 1 ? 'action' : 'calm'}
+        mark={step % PILL_STEPS.length === 2 ? pillSpinner : pillDot('on')}
+        label={text}
+        onClick={() => setStep(value => value + 1)}
+      >
+        {text}
+      </StatusPill>
+    </span>
+  );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -325,6 +352,32 @@ export default function DesignSystemPage() {
             </Row>
           </Section>
 
+          <Section title="StatusPill — the header's one control">
+            <Row title="tones">
+              <StatusPill mark={pillDot('on')} label="Calm" onClick={() => {}}>
+                Soty 1.8.5
+              </StatusPill>
+              {(['attention', 'action', 'error'] as const).map(tone => (
+                <StatusPill
+                  key={tone}
+                  tone={tone}
+                  mark={{ id: 'link', node: <Link2 size={16} aria-hidden="true" /> }}
+                  label={tone}
+                  onClick={() => {}}
+                >
+                  {tone}
+                </StatusPill>
+              ))}
+              <StatusPill mark={pillSpinner} label="A fact, not a button">
+                Soty оновлюється
+              </StatusPill>
+              <StatusPill mark={pillDot('off')} label="Mark only" onClick={() => {}} />
+            </Row>
+            <Row title="press it: the words and the row flow">
+              <PillMorphSample />
+            </Row>
+          </Section>
+
           <Section title="Badge and Chip">
             <Row title="badges">
               {UI_COLORS.map(color => (
@@ -455,6 +508,9 @@ export default function DesignSystemPage() {
               defaultValue={25}
               aria-label="Copies"
             />
+          </Row>
+          <Row title="share slider">
+            <ShareSliderDemo />
           </Row>
           <Row title="picto toggle">
             <PictoToggle
@@ -622,6 +678,9 @@ export default function DesignSystemPage() {
               <div className="ds-split-pane">List</div>
             </div>
           </Row>
+          <Row title="side panel">
+            <SidePanelStory />
+          </Row>
           <Row title="accordion">
             <Accordion
               openIds={openPanels}
@@ -759,8 +818,25 @@ export default function DesignSystemPage() {
                 onClose={() => setMenu(false)}
                 label="Example menu"
                 items={[
-                  { id: 'open', label: 'Open', onSelect: () => {} },
-                  { id: 'rename', label: 'Rename', onSelect: () => {} },
+                  { id: 'open', label: 'Open', shortcut: '↵', onSelect: () => {} },
+                  { id: 'rename', label: 'Rename', shortcut: 'F2', onSelect: () => {} },
+                  {
+                    id: 'download',
+                    label: 'Download',
+                    submenu: [
+                      { id: 'download-file', label: 'Download', onSelect: () => {} },
+                      { id: 'download-meta', label: 'With metadata', onSelect: () => {} },
+                      'separator',
+                      {
+                        id: 'download-restitched',
+                        label: 'Restitched',
+                        disabled: true,
+                        note: 'Not ready yet',
+                        onSelect: () => {}
+                      }
+                    ]
+                  },
+                  'separator',
                   {
                     id: 'compress',
                     label: 'Compress',
@@ -776,7 +852,13 @@ export default function DesignSystemPage() {
                     onSelect: () => {}
                   },
                   'separator',
-                  { id: 'delete', label: 'Delete', destructive: true, onSelect: () => {} }
+                  {
+                    id: 'delete',
+                    label: 'Delete',
+                    shortcut: '⌫',
+                    destructive: true,
+                    onSelect: () => {}
+                  }
                 ]}
               />
             </span>
@@ -850,7 +932,8 @@ function ActivityWidgetDemo() {
     { title: 'list', snapshot: WIDGET_LIST, mode: 'list' as const },
     { title: 'finishing', snapshot: WIDGET_FINISHING, mode: 'list' as const },
     { title: 'pill', snapshot: WIDGET_LIST, mode: 'pill' as const },
-    { title: 'done', snapshot: WIDGET_DONE, mode: 'list' as const }
+    { title: 'done', snapshot: WIDGET_DONE, mode: 'list' as const },
+    { title: 'previews', snapshot: WIDGET_PREVIEWS, mode: 'list' as const }
   ];
   return (
     <div className="flex flex-wrap items-start gap-6">
@@ -860,6 +943,58 @@ function ActivityWidgetDemo() {
           <ActivityWidget snapshot={state.snapshot} mode={state.mode} t={t} onAction={() => {}} />
         </figure>
       ))}
+    </div>
+  );
+}
+
+const SHARE_PEOPLE = [
+  { name: 'Olena', taken: 41.2, goal: 65 },
+  { name: 'Roma', taken: 12.7, goal: 0 },
+  { name: 'Zheka', taken: 56.4, goal: 0 },
+  { name: 'Maksym', taken: 0, goal: 0 },
+  { name: 'Ira', taken: 8.9, goal: 0 }
+];
+
+function ShareSliderDemo() {
+  const [shares, setShares] = useState([45, 24, 60, 15, 24]);
+  const [live, setLive] = useState<{ place: number; value: number } | null>(null);
+  const [limit, setLimit] = useState<ShareLimit | null>(null);
+  const free = 192 - shares.reduce((sum, share) => sum + share, 0);
+  const moved = live ? live.value - shares[live.place]! : 0;
+  return (
+    <div className="flex w-full max-w-xl flex-col gap-6">
+      <span className={limit === 'max' ? 'text-error' : 'text-ink-muted'}>
+        {free - moved} GB left
+      </span>
+      {SHARE_PEOPLE.map((person, place) => {
+        const share = shares[place]!;
+        const seen = live?.place === place ? live.value : share;
+        return (
+          <div key={person.name} className="flex items-center gap-6">
+            <span className="w-20 flex-none">{person.name}</span>
+            <ShareSlider
+              value={share}
+              min={Math.ceil(person.taken)}
+              max={share + free}
+              scale={100}
+              taken={person.taken}
+              wants={Math.max(0, person.goal - share)}
+              place={place}
+              label={`Share: ${person.name}`}
+              valueText={value => `${value} GB`}
+              onDrag={value => setLive(value === null ? null : { place, value })}
+              onCommit={value => {
+                setLive(null);
+                setShares(list => list.map((old, index) => (index === place ? value : old)));
+              }}
+              onLimit={setLimit}
+            />
+            <span className="w-24 flex-none text-end tabular-nums">
+              {Math.floor(person.taken)} / {seen} GB
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -937,6 +1072,44 @@ function StorageMeterDemo() {
           free: 'Free'
         }}
       />
+    </div>
+  );
+}
+
+/** A list and the panel its rows open in: the edge moves, Escape puts the panel away. */
+function SidePanelStory() {
+  const [open, setOpen] = useState<string | null>('First row');
+  const host = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const size = useSidePanelWidth({
+    section: 'design',
+    owner: 'design',
+    hostWidth: useInnerWidth(host),
+    reserve: 200
+  });
+  return (
+    <div ref={host} className="ds-side-panel">
+      <div ref={list}>
+        {['First row', 'Second row'].map(name => (
+          <Button key={name} variant="ghost" onClick={() => setOpen(name)}>
+            {name}
+          </Button>
+        ))}
+      </div>
+      {open && (
+        <SidePanel
+          label="Details"
+          title={open}
+          closeLabel="Close"
+          widthLabel="Panel width"
+          size={size}
+          onClose={() => setOpen(null)}
+          returnFocus={() => list.current?.querySelector('button')}
+          footer={<Button size="sm">Action</Button>}
+        >
+          <p>{Math.round(size.width)}px</p>
+        </SidePanel>
+      )}
     </div>
   );
 }

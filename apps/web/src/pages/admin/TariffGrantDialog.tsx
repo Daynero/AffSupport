@@ -23,8 +23,10 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../../team/errors';
-import { formatTariffDay } from '../../team/tariffs/format';
+import { formatTariffDay, planLabel } from '../../team/tariffs/format';
 import { FIRST_PERIOD_BONUS_DAYS } from '../../team/tariffs/offer';
+import { useOptionalToasts } from '../../components/toast';
+import { PaymentField, recordPaymentIfAny, usePayment } from './PaymentField';
 import { TariffGrantIntentError } from './tariffGrantIntent';
 import { TariffDateField } from './TariffDateField';
 import { grantEndsOn, kyivToday } from './tariffModel';
@@ -77,6 +79,8 @@ export function TariffGrantDialog({
   const seatsId = useId();
   const bonusId = useId();
   const spaceId = useId();
+  const paymentId = useId();
+  const toasts = useOptionalToasts();
   const [email, setEmail] = useState(prefill.email ?? '');
   const [details, setDetails] = useState(false);
   const [plan, setPlan] = useState<string | null>(
@@ -138,6 +142,7 @@ export function TariffGrantDialog({
   const selected = plans.find(item => item.code === plan) ?? null;
   const endsOn =
     term === 'date' ? date : grantEndsOn(tariffToday ?? kyivToday(), Number(term), bonusDays);
+  const payment = usePayment({ tariffId: null, endsOn, changed: false });
 
   /* Suggestions as the address is typed: accounts, then requests. */
   useEffect(() => {
@@ -250,6 +255,10 @@ export function TariffGrantDialog({
         notify,
         source: 'manual'
       });
+      const unsaved = await recordPaymentIfAny(payment, row.id, tariffToday);
+      if (unsaved) {
+        toasts?.push({ tone: 'error', text: t(unsaved) });
+      }
       onGranted(row, prefill);
     } catch (cause) {
       setError(
@@ -265,7 +274,7 @@ export function TariffGrantDialog({
 
   const planOptions = plans.map(item => ({
     value: item.code,
-    label: language === 'uk' ? item.nameUk : item.nameEn,
+    label: planLabel(item, language),
     description: t('tariffPlanSeats', { count: item.baseSeats })
   }));
 
@@ -284,7 +293,7 @@ export function TariffGrantDialog({
           <Button
             color="primary"
             loading={busy}
-            disabled={!valid || !plan || !endsOn || Boolean(pendingGrant)}
+            disabled={!valid || !plan || !endsOn || !payment.ready || Boolean(pendingGrant)}
             onClick={() => void submit()}
           >
             {endsOn
@@ -438,6 +447,7 @@ export function TariffGrantDialog({
 
         {/* The note and the payment link are the admin's own bookkeeping: folded away so a
             grant fits on one screen in three actions, open when they already hold something. */}
+        <PaymentField id={paymentId} payment={payment} tariffToday={tariffToday} />
         {details ? (
           <>
             <FormField label={t('adminTariffNote')} htmlFor={noteId}>

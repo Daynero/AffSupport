@@ -67,6 +67,15 @@ export function attachInactivityWatchdog(
 /** Every run's scratch directory starts with this, so a sweep can tell them from anything else. */
 export const TEMP_DIRECTORY_PREFIX = 'wishly-transcribe-';
 
+/** The same of the tools that make videos: their sources, and the pieces of what they make. */
+export const VIDEO_TEMP_PREFIXES: readonly string[] = [
+  'soty-team-process-',
+  'soty-inserts-',
+  'soty-stitch-',
+  'soty-restitch-screen-',
+  'soty-held-'
+];
+
 /**
  * Removes scratch directories a previous process left behind.
  *
@@ -77,7 +86,8 @@ export const TEMP_DIRECTORY_PREFIX = 'wishly-transcribe-';
  */
 export async function sweepAbandonedTempDirectories(
   root = os.tmpdir(),
-  olderThanMs = 60 * 60_000
+  olderThanMs = 60 * 60_000,
+  prefixes: readonly string[] = [TEMP_DIRECTORY_PREFIX]
 ): Promise<number> {
   let removed = 0;
   let entries: string[];
@@ -88,7 +98,7 @@ export async function sweepAbandonedTempDirectories(
   }
   const cutoff = Date.now() - olderThanMs;
   for (const entry of entries) {
-    if (!entry.startsWith(TEMP_DIRECTORY_PREFIX)) continue;
+    if (!prefixes.some(prefix => entry.startsWith(prefix))) continue;
     const directory = path.join(root, entry);
     try {
       const info = await stat(directory);

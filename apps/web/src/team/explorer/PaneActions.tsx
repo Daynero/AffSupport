@@ -10,8 +10,16 @@ import {
 } from '../materials/actions';
 import { MaterialInlineActions } from '../materials/MaterialInlineActions';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
-import { useMaterialActionList } from '../materials/useMaterialActionList';
+import { useMaterialActionList, type MaterialActionList } from '../materials/useMaterialActionList';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
+
+/**
+ * The icons beside «…» are «Відкрити», «Швидкий запуск», «Скачати» (090, FR-036): the link stays
+ * in the menu, where the same list still offers it.
+ */
+export function withoutInlineLink(list: MaterialActionList): MaterialActionList {
+  return { ...list, inline: list.inline.filter(entry => entry.action.id !== 'copyLink') };
+}
 
 /**
  * The detail pane's actions, from the one registry (024).
@@ -88,7 +96,9 @@ export function PaneActions({
     material,
     permissions: context.permissions ?? ({} as never),
     browseClient,
-    onChanged
+    onChanged,
+    // «Теги» and «Примітка» open under the buttons they were chosen from (090, FR-033).
+    popoverAnchor: () => document.querySelector<HTMLElement>('.team-explorer-pane-icons')
   });
 
   const addToTask = useOptionalAddToTask();
@@ -107,7 +117,11 @@ export function PaneActions({
 
   return (
     <>
-      <MaterialInlineActions list={list} name={row.name} className="team-explorer-pane-icons" />
+      <MaterialInlineActions
+        list={withoutInlineLink(list)}
+        name={row.name}
+        className="team-explorer-pane-icons"
+      />
       {host.dialogs}
     </>
   );

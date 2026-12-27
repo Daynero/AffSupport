@@ -24,7 +24,7 @@ Google-простори (`storage_backend = drive`) жодна перевірк�
 - `supabase/migrations/20261207395000_settle_loops_isolate_rows.sql` — `service_sweep_catalog_updater_rounds` (прибирач)
 - `supabase/migrations/20261230660000_catalog_manual_round_video_deadline.sql` — `defer_catalog_round_videos` (дедлайн відео)
 - `supabase/migrations/20261204160000_catalog_calendar_schedule.sql` — `service_open_catalog_updater_rounds`
-- `apps/web/src/team/catalog-updater/CatalogBackgroundStalledNote.tsx` — що бачить користувач
+- `apps/web/src/team/catalog-updater/CatalogVideoWaitingNote.tsx` — що бачить користувач
 
 ## Відомі причини
 

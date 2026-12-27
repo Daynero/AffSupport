@@ -1,0 +1,286 @@
+/* 094 — the pin's popover and the atlas (the player is the inventory's). Arrive with the lazy chunk
+   a press on a pin or on «Атлас» fetches. Tokens only. */
+
+/* ---- The popover -------------------------------------------------------- */
+.kg-popover {
+  display: grid;
+  gap: var(--space-3);
+  width: min(calc(100vw - var(--space-6)), var(--kg-popover-width));
+  padding: var(--space-3);
+  --kg-popover-width: 440px;
+}
+.kg-popover-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.kg-popover-title {
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+.kg-popover-length {
+  flex: 1;
+  font-size: var(--text-caption);
+  color: var(--color-neutral-text-muted);
+}
+.kg-popover-summary {
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: 1.5;
+  color: var(--color-neutral-text-muted);
+}
+.kg-popover-video {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+}
+.kg-popover-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* ---- The atlas ---------------------------------------------------------- */
+.kg-atlas-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.kg-atlas-count {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-body);
+  color: var(--color-neutral-text-muted);
+}
+/* The contents and the article scroll apart: a place low in the contents opens at its top. */
+.kg-atlas {
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.kg-atlas .ui-modal-body {
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+.kg-atlas-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-height: 0;
+}
+.kg-atlas-contents,
+.kg-atlas-article {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for the focus ring the scrolling edge would cut. */
+  padding: var(--space-1);
+}
+.kg-atlas-contents {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding-right: var(--space-3);
+  border-right: 1px solid var(--color-neutral-border);
+}
+.kg-atlas-contents ul {
+  display: grid;
+  gap: var(--space-0);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kg-atlas-group {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  text-transform: uppercase;
+  color: var(--color-neutral-text-muted);
+}
+.kg-atlas-entry {
+  justify-content: flex-start;
+  font-weight: var(--weight-body);
+}
+.kg-atlas-entry .ui-button-label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  text-align: start;
+}
+.kg-atlas-entry[aria-current='page'] {
+  background: var(--color-primary-softer);
+  font-weight: var(--weight-label);
+}
+.kg-atlas-new {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--hex-honey);
+}
+.kg-atlas-watched {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-neutral-text-muted);
+}
+.kg-atlas-empty {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--color-neutral-text-muted);
+}
+.kg-atlas-article {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.kg-atlas-article-title {
+  margin: 0;
+  font-size: var(--text-section);
+  font-weight: var(--weight-heading);
+}
+.kg-atlas-path {
+  margin: 0;
+  font-size: var(--text-label);
+  color: var(--color-neutral-text-muted);
+}
+.kg-atlas-path-link {
+  color: inherit;
+}
+.kg-atlas-path-current {
+  color: var(--color-primary-text);
+}
+.kg-atlas-summary {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+.kg-atlas-video {
+  display: grid;
+  gap: var(--space-1);
+}
+.kg-atlas-video-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.kg-atlas-only {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+.kg-atlas-length {
+  font-size: var(--text-caption);
+  color: var(--color-neutral-text-muted);
+}
+/* The videos of an article: one action, one row; the rows standing in keep the same step. */
+.kg-lessons-coming {
+  gap: var(--space-0);
+}
+.kg-lessons {
+  display: grid;
+  gap: var(--space-0);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kg-lesson {
+  justify-content: flex-start;
+  height: auto;
+  min-height: var(--control-height-md);
+  font-weight: var(--weight-body);
+  white-space: normal;
+}
+.kg-lesson .ui-button-label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  text-align: start;
+}
+.kg-lesson-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kg-lesson[aria-current='true'] {
+  background: var(--color-primary-softer);
+  font-weight: var(--weight-label);
+}
+.kg-lesson-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-neutral-surface-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-neutral-text-muted);
+}
+.kg-lesson-mark.is-watched {
+  background: none;
+}
+.kg-lesson[aria-current='true'] .kg-lesson-mark {
+  background: var(--color-primary-solid);
+  color: var(--color-primary-on-solid);
+}
+.kg-atlas-nearby {
+  display: grid;
+  gap: var(--space-2);
+}
+.kg-atlas-nearby ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kg-atlas-nearby .ui-button {
+  border-radius: var(--radius-full);
+}
+@media (max-width: 768px) {
+  .kg-atlas {
+    grid-template-rows: none;
+    overflow: auto;
+  }
+  .kg-atlas .ui-modal-body {
+    grid-template-rows: none;
+  }
+  .kg-atlas-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .kg-atlas-contents,
+  .kg-atlas-article {
+    overflow: visible;
+  }
+  .kg-atlas-contents {
+    padding-right: var(--space-1);
+    border-right: 0;
+  }
+}
+.kg-lessons-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-caption);
+  color: var(--color-neutral-text-muted);
+  animation: kg-lessons-failed-in var(--motion-base) var(--ease-out-curve);
+}
+@keyframes kg-lessons-failed-in {
+  from {
+    opacity: 0;
+  }
+}

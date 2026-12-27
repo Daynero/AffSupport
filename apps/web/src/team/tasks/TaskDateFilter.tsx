@@ -207,6 +207,7 @@ export function TaskDateFilterControl({
           aria-label={calendarLabel ?? t('teamTasksCalendarOpen')}
           title={selectedLabel || t('teamTasksCalendar')}
           disabled={disabled}
+          aria-haspopup="dialog"
           aria-expanded={open}
           leading={<CalendarIcon />}
           onClick={() => setOpen(current => !current)}

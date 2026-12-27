@@ -106,6 +106,13 @@ describe('the pools over the wire', () => {
     const drawn = await teamApi.drawRestitchScreens(TEAM, { exclude: ['m9'] });
     expect(rpc).toHaveBeenCalledWith('draw_restitch_screens', { p_team: TEAM, p_exclude: ['m9'] });
     expect(drawn.screens[0]?.materialId).toBe('m1');
+    // For a job frozen with an end of its own.
+    await teamApi.drawRestitchScreens(TEAM, { end: 'video' });
+    expect(rpc).toHaveBeenLastCalledWith('draw_restitch_screens_for_end', {
+      p_team: TEAM,
+      p_exclude: [],
+      p_end: 'video'
+    });
     rpc.mockResolvedValue({ data: { screens: [{ slot: 'start' }] }, error: null });
     await expect(teamApi.drawRestitchScreens(TEAM)).rejects.toMatchObject({
       code: 'INVALID_RESPONSE'

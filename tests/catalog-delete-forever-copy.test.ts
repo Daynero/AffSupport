@@ -1,43 +1,85 @@
 import { describe, expect, it } from 'vitest';
 import { catalogDeleteConfirmKey, translate, type Language } from '../apps/web/src/i18n';
+import {
+  keptInTrash,
+  keptMessage,
+  reportOf,
+  leavingSentence,
+  standingSentence,
+  toldBy
+} from '../apps/web/src/team/deletionEffect';
 
 /**
- * Owner, 2026-12-05: «з якою логікою ми відправляємо каталог в корзину а відос видаляємо? …
- * Тому видаляємо все одразу, попередження відповідно змінити». In a space on Soty storage a
- * catalog is deleted at once and for good (20261227220000), and every question about it says so:
- * no trash, no thirty days, no megabytes of «shared».
+ * 20270221110000: a catalog waits in the trash for seven days. What is asked says the trash,
+ * names what goes along, and nothing claims a kept file was erased.
  */
 
-const ask = (language: Language, count: number, forever: boolean) =>
-  translate(language, catalogDeleteConfirmKey(language, count, forever), { count });
+const t =
+  (language: Language) =>
+  (key: Parameters<typeof translate>[1], params = {}) =>
+    translate(language, key, params);
+const catalog = (id: string, name: string) => ({ id, name });
 
-describe('what deleting a catalog asks', () => {
-  it('a Drive space still moves its catalogs to the trash', () => {
-    expect(ask('uk', 1, false)).toBe('Перемістити 1 вибраний каталог у кошик?');
-    expect(ask('en', 3, false)).toBe('Move 3 selected catalogs to the trash?');
+describe('what deleting says', () => {
+  it('the manager asks about the trash', () => {
+    expect(translate('uk', catalogDeleteConfirmKey('uk', 1), { count: 1 })).toBe(
+      'Перемістити 1 вибраний каталог у кошик?'
+    );
+    expect(translate('en', catalogDeleteConfirmKey('en', 3), { count: 3 })).toBe(
+      'Move 3 selected catalogs to the trash?'
+    );
   });
 
-  it('a space on Soty storage says it is for good, in every plural', () => {
-    expect(ask('uk', 1, true)).toContain('Видалити 1 вибраний каталог назавжди?');
-    expect(ask('uk', 3, true)).toContain('Видалити 3 вибрані каталоги назавжди?');
-    expect(ask('uk', 7, true)).toContain('Видалити 7 вибраних каталогів назавжди?');
-    expect(ask('en', 1, true)).toContain('Delete 1 selected catalog forever?');
-    expect(ask('en', 7, true)).toContain('Delete 7 selected catalogs forever?');
-    for (const language of ['uk', 'en'] as const)
-      for (const count of [1, 3, 7])
-        expect(ask(language, count, true)).not.toMatch(/кошик|trash|30/iu);
+  it('names what goes along and what stays, without what was chosen', () => {
+    const effect = { leaving: [catalog('a', 'TR 1'), catalog('b', 'TR 2')], standing: [] };
+    expect(leavingSentence(t('uk'), effect, ['a'])).toBe('Разом піде каталог «TR 2».');
+    expect(leavingSentence(t('uk'), effect, ['a', 'b'])).toBe('');
+    expect(standingSentence(t('uk'), [catalog('c', 'В')])).toBe(
+      'Файл лишиться в кошику: його використовує каталог «В».'
+    );
   });
 
-  it('the storage list and the video’s own catalogs ask the same, and name what stays', () => {
-    for (const language of ['uk', 'en'] as const) {
-      const body = translate(language, 'spaceStorageDeleteCatalogBody', { size: '26,4 MB' });
-      expect(body).toContain('26,4 MB');
-      expect(body).not.toMatch(/кошик|trash|30|\{shared\}/iu);
-      expect(translate(language, 'spaceStorageDeleteCatalogSharedNote')).not.toMatch(/MB|\{/u);
-      expect(translate(language, 'catalogSpaceDeleteBody', { name: 'TR 1' })).toContain('TR 1');
-    }
-    expect(translate('uk', 'spaceStorageDeleteCatalogBody', { size: '26,4 MB' })).toBe(
-      'Каталог і його відео для реклами буде видалено назавжди. Оригінал відео лишиться у просторі. Звільниться 26,4 MB.'
+  it('for good names what already lies in the trash too, within one limit for both', () => {
+    const effect = {
+      leaving: [catalog('a', 'TR 1')],
+      standing: [],
+      waiting: [catalog('b', 'TR 2')]
+    };
+    expect(leavingSentence(t('uk'), effect, [])).toBe('Разом піде каталог «TR 1».');
+    expect(leavingSentence(t('uk'), effect, [], true)).toBe(
+      'Разом підуть каталоги «TR 1», «TR 2».'
+    );
+    expect(toldBy(effect, []).withCatalogs).toEqual(['a', 'b']);
+    // A catalog chosen itself has to be named too, and an unread effect still names it.
+    expect(toldBy(effect, ['v']).withCatalogs).toEqual(['a', 'b', 'v']);
+    expect(toldBy(null, ['v']).withCatalogs).toEqual(['v']);
+    const many = Array.from({ length: 1000 }, (_, at) => catalog(`w${at}`, 'x'));
+    expect(toldBy({ ...effect, waiting: many }, []).withCatalogs).toBeUndefined();
+  });
+
+  it('counts what stayed as not erased', () => {
+    expect(keptInTrash({ deleted: 0, untoldCatalogs: 1 })).toBe(true);
+    expect(keptInTrash({ deleted: 1, held: 1 })).toBe(true);
+    expect(keptInTrash({ deleted: 1, remaining: 2 })).toBe(true);
+    expect(keptInTrash({ deleted: 1, held: 0, remaining: 0 })).toBe(false);
+    expect(keptMessage(t('uk'), { deleted: 0, held: 1 }, [catalog('c', 'В')])).toBe(
+      'Файл лишився в кошику: його використовує каталог «В».'
+    );
+  });
+
+  it('tells several deletes for good as one, and never says «nothing» after a part was erased', () => {
+    expect(reportOf(t('uk'), [{ deleted: 1 }, undefined])).toEqual({ gone: 2, kept: null });
+    expect(reportOf(t('uk'), ['trashed', { deleted: 2 }])).toEqual({
+      gone: 1,
+      kept: t('uk')('deleteKeptInTrash')
+    });
+    expect(reportOf(t('uk'), [{ deleted: 0, untoldCatalogs: 1 }])).toEqual({
+      gone: 0,
+      kept: t('uk')('deleteKeptUntold')
+    });
+    // A folder half erased before the server refused the rest.
+    expect(reportOf(t('uk'), [{ deleted: 3, untoldCatalogs: 1 }]).kept).toBe(
+      t('uk')('deleteEraseRefused')
     );
   });
 });

@@ -12,7 +12,7 @@
  */
 
 import { useState } from 'react';
-import { Folder, Image, X } from 'lucide-react';
+import { Folder, Image, Video, X } from 'lucide-react';
 import type {
   RestitchPoolSummary,
   RestitchSlot,
@@ -20,7 +20,7 @@ import type {
   RestitchSourceInput,
   StorageBackend
 } from '@video-compressor/shared';
-import type { TeamMaterialSummary } from '../../api/team';
+import type { RestitchPoolVideos, TeamMaterialSummary } from '../../api/team';
 import { Alert, Badge, Button, FadeImage, IconButton } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
@@ -77,7 +77,9 @@ export function RestitchSourcePool({
   folderCoverFor,
   builtin,
   storage,
-  allRefused = false
+  allRefused = false,
+  videos = null,
+  videoMode = false
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -99,7 +101,7 @@ export function RestitchSourcePool({
    * Soty's standard picture, when it stands in for this slot (071): shown as the slot's one
    * tile, so "nothing chosen" reads as "this is what will be used" rather than as a gap.
    */
-  builtin?: { picture: string; label: string } | null;
+  builtin?: { picture: string | null; label: string; alongside?: boolean } | null;
   /** Where the space keeps its files (see the head of this file). */
   storage?: StorageBackend;
   /**
@@ -107,14 +109,30 @@ export function RestitchSourcePool({
    * video can be made from it, so the pool says what to do.
    */
   allRefused?: boolean;
+  /** Videos in this pool, in all and per source; null when there is no count to draw. */
+  videos?: RestitchPoolVideos | null;
+  /** The end is a video (086): the pool is counted in videos, not pictures. */
+  videoMode?: boolean;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
   const [pickingFolder, setPickingFolder] = useState(false);
   const current = pool.sources.map(inputOf);
-  const unavailable = pool.sources.filter(source => source.availability !== 'available').length;
+  const videosHere = (source: RestitchSource) =>
+    (source.materialId ? videos?.sources[source.materialId] : 0) ?? 0;
+  // The server counts a video as a picture it could not use (format); on the end's slot those
+  // are the pool's videos, so they are neither a warning nor a skipped file (086).
+  const formatSkipped = (source: RestitchSource) =>
+    Math.max(0, source.skipped.format - (slot === 'end' ? videosHere(source) : 0));
+  const asVideo = (source: RestitchSource) =>
+    slot === 'end' && source.kind === 'file' && videosHere(source) > 0;
+  const unavailable = pool.sources.filter(
+    source =>
+      source.availability !== 'available' &&
+      !(source.availability === 'unsupported' && asVideo(source))
+  ).length;
   const skipped = pool.sources.reduce(
-    (sum, source) => sum + source.skipped.format + source.skipped.size + source.skipped.animated,
+    (sum, source) => sum + formatSkipped(source) + source.skipped.size + source.skipped.animated,
     0
   );
   // Two sources that give the same picture: a file inside a chosen folder, or the same bytes
@@ -125,12 +143,16 @@ export function RestitchSourcePool({
   return (
     <div className={`team-restitch-pool team-restitch-pool-${slot}`} data-state={pool.state}>
       <p className="team-inline-note" role="status">
-        {pool.state === 'empty'
-          ? pool.sources.length === 0
-            ? t('teamRestitchPoolNone')
-            : t('teamRestitchPoolEmpty')
-          : t('teamRestitchPoolEligible', { count: pool.eligibleCount })}
-        {pool.state === 'partial' && ` ${t('teamRestitchPoolPartial', { count: unavailable })}`}
+        {videoMode
+          ? t('teamRestitchPoolVideos', { count: videos?.count ?? 0 })
+          : pool.state === 'empty'
+            ? pool.sources.length === 0
+              ? t('teamRestitchPoolNone')
+              : t('teamRestitchPoolEmpty')
+            : t('teamRestitchPoolEligible', { count: pool.eligibleCount })}
+        {pool.state === 'partial' &&
+          unavailable > 0 &&
+          ` ${t('teamRestitchPoolPartial', { count: unavailable })}`}
         {skipped > 0 && ` ${t('teamRestitchPoolSkipped', { count: skipped })}`}
         {overlap && ` ${t('teamRestitchPoolOverlap')}`}
         {pool.overLimit && ` ${t('teamRestitchPoolOverLimit')}`}
@@ -138,20 +160,29 @@ export function RestitchSourcePool({
       {allRefused && <Alert color="warning">{t('teamRestitchPoolAllRefused')}</Alert>}
       {(pool.sources.length > 0 || builtin) && (
         <ul className="team-restitch-tiles">
-          {builtin && pool.sources.length === 0 && (
+          {builtin && (pool.sources.length === 0 || builtin.alongside) && (
             <li className="team-restitch-tile is-builtin">
               <span className="team-restitch-tile-picture">
-                <FadeImage src={builtin.picture} alt="" />
+                {builtin.picture ? (
+                  <FadeImage src={builtin.picture} alt="" />
+                ) : (
+                  <Video size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                )}
               </span>
               <span className="team-restitch-tile-name">{builtin.label}</span>
             </li>
           )}
           {pool.sources.map(source => {
             const key = source.materialId ?? source.driveFileId ?? source.name;
-            const reason = availabilityKey(source.availability, storage);
+            const reason =
+              source.availability === 'unsupported' && asVideo(source)
+                ? null
+                : availabilityKey(source.availability, storage);
             const skippedHere =
-              source.skipped.format + source.skipped.size + source.skipped.animated;
-            const usable = Boolean(source.materialId) && source.availability === 'available';
+              formatSkipped(source) + source.skipped.size + source.skipped.animated;
+            const usable =
+              Boolean(source.materialId) &&
+              (source.availability === 'available' || asVideo(source));
             const cover =
               source.kind === 'folder' && usable && folderCoverFor
                 ? folderCoverFor(source.materialId as string)
@@ -167,6 +198,8 @@ export function RestitchSourcePool({
                     <FadeImage src={thumbnail} alt="" />
                   ) : cover === undefined ? null : source.kind === 'folder' ? (
                     <Folder size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  ) : asVideo(source) ? (
+                    <Video size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   ) : (
                     <Image size={20} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   )}
@@ -187,12 +220,15 @@ export function RestitchSourcePool({
                     {t(reason)}
                   </Badge>
                 ) : (
-                  source.kind === 'folder' && (
+                  (source.kind === 'folder' || videosHere(source) > 0) && (
                     <small>
-                      {t('productCatalogImagesInFolder', { count: source.imageCount })}
+                      {source.kind === 'folder' &&
+                        t('productCatalogImagesInFolder', { count: source.imageCount })}
+                      {videosHere(source) > 0 &&
+                        `${source.kind === 'folder' ? ' · ' : ''}${t('teamRestitchSourceVideos', { count: videosHere(source) })}`}
                       {skippedHere > 0 &&
                         ` · ${t('teamRestitchSourceSkipped', {
-                          format: source.skipped.format,
+                          format: formatSkipped(source),
                           size: source.skipped.size,
                           animated: source.skipped.animated
                         })}`}
@@ -233,13 +269,15 @@ export function RestitchSourcePool({
                   .map(source => source.materialId as string)
               )
             }
-            accept={(material: TeamMaterialSummary) => material.category === 'image'}
-            title={t('teamRestitchPickTitle')}
+            accept={(material: TeamMaterialSummary) =>
+              material.category === 'image' || (slot === 'end' && material.category === 'video')
+            }
+            title={t(slot === 'end' ? 'teamRestitchPickMediaTitle' : 'teamRestitchPickTitle')}
             confirmLabel={count => t('productCatalogImagesPickConfirm', { count })}
             trigger={open => (
               <Button type="button" variant="secondary" onClick={open}>
                 <Image size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                {t('teamRestitchAddFiles')}
+                {t(slot === 'end' ? 'teamRestitchAddMedia' : 'teamRestitchAddFiles')}
               </Button>
             )}
             onAdd={picked =>

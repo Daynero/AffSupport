@@ -76,7 +76,7 @@ function overview(archived = false): Awaited<ReturnType<typeof accountsWorkspace
         id: 'social',
         teamId: 'team',
         name: 'Social',
-        twoFactorSeed: null,
+        hasTwoFactor: false,
         createdAt: '2026-01-01T00:00:00Z',
         updatedAt: timestamp,
         archivedAt: archived ? timestamp : null,

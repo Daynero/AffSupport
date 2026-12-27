@@ -765,7 +765,10 @@ describe('admin RPCs (FR-005)', () => {
     const plans = await asAdmin<
       Array<{ code: string; baseSeats: number; invitesAllowed: boolean }>
     >('public.admin_list_tariff_plans()');
+    // The four plans of the owner's grid (093): two for one person without invitations below Solo.
     expect(plans.map(plan => [plan.code, plan.baseSeats, plan.invitesAllowed])).toEqual([
+      ['student', 1, false],
+      ['start', 1, false],
       ['solo', 1, false],
       ['lead', 2, true]
     ]);
@@ -1537,6 +1540,40 @@ describe('background work (R6–R8)', () => {
         )
       )[0]
     ).toEqual({ state: 'leased', stage: 'queued' });
+  });
+
+  it('in an R2 space asks nobody for a Drive, and frees what stood waiting for one', async () => {
+    const owner = await person('r2-recovery');
+    const { team, tariff } = await tariffSpace(owner);
+    const connection = await connect(team);
+    await catalog(team, connection, owner.id);
+    await harness.root(
+      "update public.team_materials set provider_thumbnail_state='pending' where team_id=$1",
+      [team]
+    );
+    await asAdmin('public.admin_end_space_tariff($1,true)', [tariff]);
+    await harness.root(
+      "update public.team_drive_connections set state='detached',detached_at=now() where id=$1",
+      [connection]
+    );
+    await asAdmin('public.admin_extend_space_tariff($1,1,false)', [tariff]);
+    const previews = () =>
+      harness.root<{ state: string; reason_code: string | null }>(
+        "select distinct state,reason_code from public.analytics_workspace_recovery where team_id=$1 and kind='preview'",
+        [team]
+      );
+    expect(await previews()).toEqual([
+      { state: 'waiting_dependency', reason_code: 'waiting_drive' }
+    ]);
+    await harness.root('set session_replication_role = replica');
+    await harness.root("update public.teams set storage_backend='r2' where id=$1", [team]);
+    await harness.root('set session_replication_role = origin');
+    await harness.root(
+      'update private.workspace_recovery_items set next_attempt_at=now() where team_id=$1',
+      [team]
+    );
+    await harness.root('select private.sweep_workspace_recovery()');
+    expect(await previews()).toEqual([{ state: 'completed', reason_code: null }]);
   });
 
   it('never restores the old permissions of a removed one-off author', async () => {

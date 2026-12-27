@@ -1,136 +1,98 @@
-import { useRef, useState } from 'react';
-import { CircleHelp, History, MoreHorizontal, SlidersHorizontal, X } from 'lucide-react';
-import type { CatalogRegistryRow } from '../../api/team';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { MoreHorizontal, Settings, X } from 'lucide-react';
 import {
   Button,
   Checkbox,
+  Chip,
   DropdownMenu,
   IconButton,
   SearchField,
-  SelectMenu,
-  type MenuItem
+  Select
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { catalogSelectedCountKey, useI18n, type TranslationKey } from '../../i18n';
+import { BeforeChange } from '../../lib/before-change';
+import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import { CatalogCreatedFilter } from './CatalogCreatedFilter';
-import { needsAttention } from './catalogRowState';
+import { CATALOG_STATUS_FILTERS, asCatalogSort, type CatalogStatusFilter } from './catalogRowState';
+import { leavingStrip } from './leavingStrip';
+import './catalog-strips.css';
 
 /**
- * The catalog manager's head, its toolbar, its filters and its selection bar — out of the
- * dialog (070, T056; from 024 T131) and onto the inventory: `SearchField` instead of a hand-drawn
- * box and ×, a `Checkbox` whose `indeterminate` is a prop rather than a DOM write, and the
- * notes about the icons behind one "?".
+ * The catalog manager's head and its bottom strip (070, T056; 091): one row — the window's name,
+ * the chips with their counts, the search, the order, the date range, the settings and ×.
  */
+
+const CHIP_WORD: Record<CatalogStatusFilter, TranslationKey> = {
+  all: 'catalogChipAll',
+  failed: 'catalogChipAttention',
+  scheduled: 'catalogChipScheduled',
+  updating: 'catalogChipRunning'
+};
 
 export function CatalogUpdaterHeader({
   titleId,
-  rows,
+  searchId,
   loading,
-  unavailable,
-  menuItems,
-  onAttention,
+  query,
+  onQuery,
+  status,
+  onStatus,
+  counts,
+  sortBy,
+  onSortBy,
+  createdRange,
+  onCreatedRange,
+  onSettings,
   onClose
 }: {
   titleId: string;
-  rows: readonly CatalogRegistryRow[];
+  searchId: string;
   loading: boolean;
-  unavailable: boolean;
-  menuItems: MenuItem[];
-  onAttention: () => void;
+  query: string;
+  onQuery: (query: string) => void;
+  status: CatalogStatusFilter;
+  onStatus: (status: CatalogStatusFilter) => void;
+  counts: Record<CatalogStatusFilter, number>;
+  sortBy: string;
+  onSortBy: (sortBy: string) => void;
+  createdRange: { from: string; to: string };
+  onCreatedRange: (range: { from: string; to: string }) => void;
+  onSettings: () => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuAnchor = useRef<HTMLButtonElement>(null);
-  const attention = rows.filter(needsAttention).length;
+  // A chip with nothing behind it is not shown, except «all» and the one that is on.
+  const shownChips = CATALOG_STATUS_FILTERS.filter(
+    value => value === 'all' || value === status || counts[value] > 0
+  );
   return (
     <header className="team-updater-header">
-      <div>
-        <h2 id={titleId}>{t('catalogUpdaterTitle')}</h2>
-        {/* Two facts and, when there is one, the thing to look at — pressable, because it is
-            a filter (024 US14: the line used to say "needs attention" twice, once as a fact
-            and once as a button). */}
-        <p className="team-updater-status">
-          <span>
-            {loading
-              ? t(unavailable ? 'catalogUpdaterUnavailable' : 'catalogUpdaterLoading')
-              : t('catalogUpdaterListFacts', {
-                  count: rows.length,
-                  scheduled: rows.filter(row => row.updateInterval !== null).length
-                })}
+      <h2 id={titleId}>{t('catalogUpdaterTitle')}</h2>
+      {!loading &&
+        (shownChips.length > 1 ? (
+          <div className="team-updater-chips" role="group" aria-label={t('catalogUpdaterFilters')}>
+            {shownChips.map(value => (
+              <Chip
+                key={value}
+                size="sm"
+                variant="outline"
+                color={value === 'failed' && counts.failed > 0 ? 'warning' : 'neutral'}
+                selected={status === value}
+                onSelect={() => onStatus(value)}
+              >
+                {t(CHIP_WORD[value])}{' '}
+                <span className="team-updater-chip-count">{counts[value]}</span>
+              </Chip>
+            ))}
+          </div>
+        ) : (
+          // Nothing to tell apart: the number alone, quietly, not a pill that filters nothing.
+          <span className="team-updater-total" aria-label={`${t('catalogChipAll')}: ${counts.all}`}>
+            {counts.all}
           </span>
-          {attention > 0 && (
-            <Button
-              className="catalog-attention-filter"
-              size="xs"
-              color="warning"
-              variant="soft"
-              onClick={onAttention}
-            >
-              {t('catalogUpdaterFilterFailed')} ({attention})
-            </Button>
-          )}
-        </p>
-      </div>
-      {/* The space's catalog settings — its own pictures and how new catalogs update —
-          open over the manager, so closing them comes back to this list as it was. */}
-      <IconButton
-        ref={menuAnchor}
-        variant="ghost"
-        label={t('catalogUpdaterMore')}
-        onClick={() => setMenuOpen(true)}
-      >
-        <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      </IconButton>
-      <DropdownMenu
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        anchor={menuAnchor}
-        label={t('catalogUpdaterMore')}
-        items={menuItems}
-      />
-      <IconButton variant="ghost" title="" label={t('catalogUpdaterClose')} onClick={onClose}>
-        <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      </IconButton>
-    </header>
-  );
-}
-
-export function CatalogUpdaterToolbar({
-  searchId,
-  query,
-  onQuery,
-  filtersOpen,
-  onToggleFilters,
-  activeFilters,
-  createdRange,
-  onCreatedRange,
-  onLegend,
-  legendOpen,
-  recentCount,
-  onRecent,
-  selectAll
-}: {
-  searchId: string;
-  query: string;
-  onQuery: (query: string) => void;
-  filtersOpen: boolean;
-  onToggleFilters: () => void;
-  activeFilters: number;
-  createdRange: { from: string; to: string };
-  onCreatedRange: (range: { from: string; to: string }) => void;
-  onLegend: () => void;
-  legendOpen: boolean;
-  recentCount: number;
-  onRecent: () => void;
-  /** Absent for a reader who cannot run updates: there is nothing to select for. */
-  selectAll?: { checked: boolean; indeterminate: boolean; disabled: boolean; onToggle: () => void };
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="team-updater-toolbar">
-      {/* Escape empties a field with words in it and lets an empty one close the manager —
-          the library's own behaviour, which `searchFieldEscape` used to write by hand. */}
+        ))}
+      {/* Escape empties a field with words in it and lets an empty one close the manager. */}
       <SearchField
         id={searchId}
         className="team-updater-search"
@@ -140,148 +102,61 @@ export function CatalogUpdaterToolbar({
         clearLabel={t('catalogUpdaterClearSearch')}
         onChange={onQuery}
       />
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-expanded={filtersOpen}
-        leading={<SlidersHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-        onClick={onToggleFilters}
-      >
-        {t('catalogUpdaterFilters')}
-        {activeFilters > 0 && ` (${activeFilters})`}
-      </Button>
+      <Select
+        size="md"
+        className="team-updater-sort"
+        aria-label={t('catalogUpdaterSort')}
+        value={asCatalogSort(sortBy)}
+        options={[
+          { value: 'created', label: t('catalogUpdaterSortCreated') },
+          { value: 'createdAsc', label: t('catalogCreatedOldest') },
+          { value: 'last', label: t('catalogUpdaterSortLast') },
+          { value: 'next', label: t('catalogUpdaterSortNext') }
+        ]}
+        onChange={onSortBy}
+      />
       <CatalogCreatedFilter value={createdRange} onChange={onCreatedRange} />
-      <Button
-        className="catalog-recent-trigger"
-        size="sm"
-        variant="ghost"
-        disabled={recentCount === 0}
-        leading={<History size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-        onClick={onRecent}
-      >
-        {t('catalogIconsRecent')} <span className="catalog-recent-count">({recentCount})</span>
-      </Button>
-      {/* What the icons mean, behind one "?" rather than a worded button beside the others. */}
-      <IconButton
-        variant="ghost"
-        size="sm"
-        label={t('catalogIconsHelp')}
-        aria-expanded={legendOpen}
-        onClick={onLegend}
-      >
-        <CircleHelp size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      {/* The space's catalog settings open over the manager, so closing them comes back here. */}
+      <IconButton variant="ghost" label={t('catalogUpdaterSpaceSettings')} onClick={onSettings}>
+        <Settings size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
       </IconButton>
-      {selectAll && (
-        <Checkbox
-          className="team-updater-select-all"
-          checked={selectAll.checked}
-          indeterminate={selectAll.indeterminate}
-          disabled={selectAll.disabled}
-          onChange={selectAll.onToggle}
-          label={t('catalogUpdaterSelectAll')}
-        />
-      )}
-    </div>
+      <IconButton variant="ghost" title="" label={t('catalogUpdaterClose')} onClick={onClose}>
+        <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      </IconButton>
+    </header>
   );
 }
 
-const STATUS_WORD: Record<string, TranslationKey> = {
-  scheduled: 'catalogUpdaterFilterScheduled',
-  off: 'catalogUpdaterOff',
-  updating: 'catalogUpdaterUpdatingNow',
-  failed: 'catalogUpdaterFilterFailed',
-  never: 'catalogUpdaterNeverUpdated'
-};
-const RECENCY_WORD: Record<string, TranslationKey> = {
-  day: 'catalogUpdaterFilterDay',
-  week: 'catalogUpdaterFilterWeek',
-  older: 'catalogUpdaterFilterOlder',
-  never: 'catalogUpdaterNeverUpdated'
-};
-const SORT_WORD: Record<string, TranslationKey> = {
-  last: 'catalogUpdaterSortLast',
-  createdAsc: 'catalogCreatedOldest',
-  next: 'catalogUpdaterSortNext'
-};
-
-export function CatalogUpdaterFilters({
-  open,
-  status,
-  recency,
-  sortBy,
-  onRecency,
-  onSortBy,
-  onClear
+/** The header cell of the selection column: «all shown», and «some» when a part is ticked. */
+export function CatalogSelectAll({
+  checked,
+  indeterminate,
+  disabled,
+  onToggle
 }: {
-  open: boolean;
-  status: string;
-  recency: string;
-  sortBy: string;
-  onRecency: (value: string) => void;
-  onSortBy: (value: string) => void;
-  onClear: () => void;
+  checked: boolean;
+  indeterminate: boolean;
+  disabled: boolean;
+  onToggle: () => void;
 }) {
   const { t } = useI18n();
-  const active = [
-    status !== 'all' && `${t('catalogUpdaterFilterStatus')}: ${t(STATUS_WORD[status]!)}`,
-    recency !== 'all' && `${t('catalogUpdaterFilterRecency')}: ${t(RECENCY_WORD[recency]!)}`,
-    sortBy !== 'created' && t(SORT_WORD[sortBy]!)
-  ].filter(Boolean);
   return (
-    <>
-      {open && (
-        <div className="team-updater-filters" role="group" aria-label={t('catalogUpdaterFilters')}>
-          <div className="team-updater-filter-field">
-            <span id="catalog-recency-filter-label">{t('catalogUpdaterFilterRecency')}</span>
-            <SelectMenu
-              id="catalog-recency-filter"
-              label={t('catalogUpdaterFilterRecency')}
-              placeholder={t('catalogUpdaterFilterAll')}
-              errorLabel={t('catalogUpdaterFilterRecency')}
-              value={recency}
-              options={[
-                { value: 'all', label: t('catalogUpdaterFilterAll') },
-                { value: 'day', label: t('catalogUpdaterFilterDay') },
-                { value: 'week', label: t('catalogUpdaterFilterWeek') },
-                { value: 'older', label: t('catalogUpdaterFilterOlder') },
-                { value: 'never', label: t('catalogUpdaterNeverUpdated') }
-              ]}
-              onChange={onRecency}
-            />
-          </div>
-          <div className="team-updater-filter-field">
-            <span id="catalog-sort-label">{t('catalogUpdaterSort')}</span>
-            <SelectMenu
-              id="catalog-sort"
-              label={t('catalogUpdaterSort')}
-              placeholder={t('catalogUpdaterSort')}
-              errorLabel={t('catalogUpdaterSort')}
-              value={sortBy}
-              options={[
-                { value: 'created', label: t('catalogUpdaterSortCreated') },
-                { value: 'createdAsc', label: t('catalogCreatedOldest') },
-                { value: 'last', label: t('catalogUpdaterSortLast') },
-                { value: 'next', label: t('catalogUpdaterSortNext') }
-              ]}
-              onChange={onSortBy}
-            />
-          </div>
-        </div>
-      )}
-      {active.length > 0 && (
-        <div className="team-updater-active-filters">
-          <span>{active.join(' · ')}</span>
-          <Button size="sm" variant="ghost" onClick={onClear}>
-            {t('catalogUpdaterClearFilters')}
-          </Button>
-        </div>
-      )}
-    </>
+    <Checkbox
+      className="catalog-selection-check"
+      checked={checked}
+      indeterminate={indeterminate}
+      disabled={disabled}
+      aria-label={t('catalogUpdaterSelectAll')}
+      onChange={onToggle}
+    />
   );
 }
 
-/** What can be done to the ticked catalogs, at the bottom of the manager. */
-export function CatalogUpdaterBulkBar({
+/**
+ * The one strip at the foot of the list, always the same height: what was just changed, with the
+ * way back — or, once rows are ticked, what can be done to them. The list above never moves.
+ */
+export function CatalogUpdaterFooter({
   selected,
   hidden,
   mayRun,
@@ -289,48 +164,200 @@ export function CatalogUpdaterBulkBar({
   pending,
   onConfigure,
   onRunNow,
+  onContent,
+  onReinsert,
   onDelete,
-  onClear
+  onClear,
+  content,
+  bulkUndo,
+  undo
 }: {
   selected: number;
-  /** Ticked, and hidden by the filters now. */
+  /** Ticked, and hidden by the filters now: they stay ticked, and no action here takes them. */
   hidden: number;
   mayRun: boolean;
   canConfigure: boolean;
   pending: boolean;
-  onConfigure: (mode: 'all' | 'restitch' | 'schedule') => void;
+  onConfigure: (mode: 'all' | 'schedule') => void;
   onRunNow: () => void;
-  /**
-   * Deleting the ticked catalogs, for someone who may. It was only in the «…» menu at the top of
-   * the window, away from the selection it acts on (click test, 2026-12-05).
-   */
+  /** 091, wave 5: change what the ticked catalogs hold, when this person may. */
+  onContent?: () => void;
+  /** 088: new versions of the ticked catalogs' videos, when any of them offers it. */
+  onReinsert?: () => void;
   onDelete?: () => void;
   onClear: () => void;
+  /** What the last change of content did, until it is put away: it speaks before the selection does. */
+  content?: {
+    line: string;
+    working: boolean;
+    /** The batch stopped with its page: go on with what is left. */
+    onResume?: () => void;
+    onRevert?: () => void;
+    onRetry?: () => void;
+    onDismiss: () => void;
+  } | null;
+  /** The way back of the last settings saved for many, a row of its own like the content's. */
+  bulkUndo?: ReactNode;
+  undo?: {
+    name: string;
+    /** What was switched, when the server switched more than was asked. */
+    detail?: string;
+    disabled: boolean;
+    saving: boolean;
+    more: number;
+    onUndo: () => void;
+    onMore: () => void;
+    /** The pointer or the focus is on the strip: its ten seconds wait. */
+    onHold?: (held: boolean) => void;
+  } | null;
 }) {
   const { t, language } = useI18n();
-  if (selected === 0) return null;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const waitingId = useId();
+  // The strips stand one on another: when one comes or goes, those above it glide to their place.
+  const live = useRef<HTMLSpanElement>(null);
+  const standing = [content, bulkUndo, selected > 0, undo].map(Boolean).join();
+  useLayoutEffect(() => {
+    moveFromPlaces(live.current?.parentElement);
+  }, [standing]);
+  // The result of a content change is a row of its own: the selection's actions stay beside it.
+  const contentStrip = content ? (
+    <footer
+      ref={leavingStrip}
+      className="team-updater-footer catalog-undo-notice catalog-content-strip"
+      role="group"
+    >
+      <span>{content.line}</span>
+      {content.onResume && (
+        <Button size="sm" variant="ghost" onClick={content.onResume}>
+          {t('catalogContentResume')}
+        </Button>
+      )}
+      {content.onRevert && (
+        <Button size="sm" variant="ghost" disabled={content.working} onClick={content.onRevert}>
+          {t('catalogContentRevert')}
+        </Button>
+      )}
+      {content.onRetry && (
+        <Button
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          disabled={content.working}
+          onClick={content.onRetry}
+        >
+          {t('catalogContentRetrySkipped')}
+        </Button>
+      )}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        label={t('catalogContentDismiss')}
+        disabled={content.working}
+        onClick={content.onDismiss}
+      >
+        <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      </IconButton>
+    </footer>
+  ) : null;
+  const strip = (
+    <>
+      <BeforeChange
+        of={standing}
+        run={() =>
+          rememberPlaces(live.current?.parentElement, '.catalog-undo-notice:not(.is-leaving)')
+        }
+      />
+      {contentStrip}
+      {bulkUndo}
+    </>
+  );
+  const undoLine = undo
+    ? [undo.name, t('catalogIconsSaved'), undo.detail].filter(Boolean).join(' · ')
+    : '';
+  // The live region is always in the tree, empty until there is something to say: a region that
+  // appears together with its text is often not read at all.
+  const liveLine = (
+    <span ref={live} className="sr-only" role="status">
+      {content ? content.line : undoLine}
+    </span>
+  );
+  if (selected === 0) {
+    if (!undo)
+      return (
+        <>
+          {strip}
+          {liveLine}
+        </>
+      );
+    return (
+      <>
+        {strip}
+        {liveLine}
+        <footer
+          key="undo"
+          ref={leavingStrip}
+          className="team-updater-footer catalog-undo-notice"
+          onMouseEnter={() => undo.onHold?.(true)}
+          onMouseLeave={() => undo.onHold?.(false)}
+          onFocus={() => undo.onHold?.(true)}
+          onBlur={() => undo.onHold?.(false)}
+        >
+          <span>{undoLine}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={undo.disabled}
+            data-setting-save={undo.saving ? 'true' : undefined}
+            onClick={undo.onUndo}
+          >
+            {t('catalogIconsUndo')}
+          </Button>
+          {undo.more > 0 && (
+            <Button size="sm" variant="ghost" color="neutral" onClick={undo.onMore}>
+              {t('catalogIconsMore', { count: undo.more })}
+            </Button>
+          )}
+        </footer>
+      </>
+    );
+  }
+  const waiting = pending ? t('catalogIconsPendingRun') : undefined;
+  // The reason is a tooltip for a mouse and a description for everyone else.
+  const reason = waiting ? { title: waiting, 'aria-describedby': waitingId } : {};
   return (
-    <footer className="team-updater-footer" role="group" aria-label={t('catalogUpdaterBulkLabel')}>
-      <span aria-live="polite">
-        {t(catalogSelectedCountKey(language, selected), { count: selected })}
-        {hidden > 0 && ` · ${t('catalogUpdaterHiddenSelected', { count: hidden })}`}
-      </span>
-      {(mayRun || onDelete) && (
+    <>
+      {strip}
+      {liveLine}
+      <footer
+        key="selection"
+        className="team-updater-footer"
+        role="group"
+        aria-label={t('catalogUpdaterBulkLabel')}
+      >
+        <span aria-live="polite">
+          {t(catalogSelectedCountKey(language, selected), { count: selected })}
+          {hidden > 0 && ` · ${t('catalogUpdaterHiddenSelected', { count: hidden })}`}
+        </span>
+        {waiting && (
+          <span id={waitingId} className="sr-only">
+            {waiting}
+          </span>
+        )}
         <div className="team-updater-bulk">
+          {mayRun && (
+            <Button size="sm" variant="secondary" onClick={onRunNow}>
+              {t('catalogUpdaterNow')}
+            </Button>
+          )}
           {mayRun && canConfigure && (
             <>
               <Button
                 size="sm"
                 variant="secondary"
                 disabled={pending}
-                onClick={() => onConfigure('restitch')}
-              >
-                {t('catalogUpdaterRestitch')}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={pending}
+                {...reason}
                 onClick={() => onConfigure('schedule')}
               >
                 {t('catalogIconsSchedule')}
@@ -339,28 +366,63 @@ export function CatalogUpdaterBulkBar({
                 size="sm"
                 variant="secondary"
                 disabled={pending}
+                {...reason}
                 onClick={() => onConfigure('all')}
               >
                 {t('catalogUpdaterConfigure')}
               </Button>
             </>
           )}
-          {mayRun && (
-            <Button size="sm" color="success" variant="soft" onClick={onRunNow}>
-              {t('catalogUpdaterNow')}
+          {onContent && (
+            <Button size="sm" variant="secondary" onClick={onContent}>
+              {t('catalogContentAction')}
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={onClear}>
-            {t('catalogUpdaterClearSelection')}
-          </Button>
-          {/* Last, at the right edge: the one step that cannot be undone, apart from the rest. */}
+          {onReinsert && (
+            <Button size="sm" variant="secondary" onClick={onReinsert}>
+              {t('catalogReinsertAction')}
+            </Button>
+          )}
           {onDelete && (
-            <Button size="sm" color="error" variant="soft" onClick={onDelete}>
-              {t('catalogUpdaterDeleteSelected')}
-            </Button>
+            <>
+              <IconButton
+                ref={anchor}
+                size="sm"
+                variant="ghost"
+                label={t('catalogUpdaterBulkMore')}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(true)}
+              >
+                <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+              <DropdownMenu
+                open={menuOpen}
+                anchor={anchor}
+                onClose={() => setMenuOpen(false)}
+                label={t('catalogUpdaterBulkMore')}
+                placement="top-end"
+                items={[
+                  {
+                    id: 'delete',
+                    label: t('catalogMenuDelete'),
+                    destructive: true,
+                    onSelect: onDelete
+                  }
+                ]}
+              />
+            </>
           )}
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={t('catalogUpdaterClearSelection')}
+            onClick={onClear}
+          >
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
         </div>
-      )}
-    </footer>
+      </footer>
+    </>
   );
 }

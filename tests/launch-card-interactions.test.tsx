@@ -1,14 +1,26 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LaunchCard } from '../apps/web/src/team/launches/LaunchCard';
 import type { LaunchSummary } from '@video-compressor/shared';
+import type { Translate } from '../apps/web/src/i18n';
 const locale = vi.hoisted(() => ({ language: 'en' }));
 vi.mock('../apps/web/src/i18n', async () => {
   const actual =
     await vi.importActual<typeof import('../apps/web/src/i18n')>('../apps/web/src/i18n');
-  return { ...actual, useI18n: () => ({ ...actual.useI18n(), language: locale.language }) };
+  await actual.loadLanguage('uk');
+  const english: Translate = (key, values) => actual.translate('en', key, values);
+  const ukrainian: Translate = (key, values) => actual.translate('uk', key, values);
+  return {
+    ...actual,
+    useI18n: () => ({
+      ...actual.useI18n(),
+      language: locale.language,
+      t: locale.language === 'uk' ? ukrainian : english
+    })
+  };
 });
 afterEach(() => {
   cleanup();
@@ -62,6 +74,31 @@ it.each([
     '1926'
   );
   expect(document.querySelector('time')?.dateTime).toBe('2026-10-13');
+});
+it('gives the account chip its whole width and lets the offer name give way', () => {
+  const css = readFileSync('apps/web/src/styles/components.css', 'utf8');
+  const rule = /\.launch-card \.team-task-agent-chip \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(rule).toContain('flex: none;');
+  expect(rule).not.toContain('min-width: 0');
+  render(
+    <LaunchCard
+      value={summary({ offer: 'Prostate support PH', social: 'g22', agentSuffix: '675' })}
+      onOpen={vi.fn()}
+    />
+  );
+  expect(screen.getByText('g22-675')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Prostate support PH' }).title).toBe(
+    'Prostate support PH'
+  );
+});
+it('shortens a very long social name, never the ad account digits', () => {
+  render(
+    <LaunchCard
+      value={summary({ social: 'very-long-social-name', agentSuffix: '675' })}
+      onOpen={vi.fn()}
+    />
+  );
+  expect(screen.getByText('very-long…-675')).toBeTruthy();
 });
 it('keeps selection, copy and delete separate from opening the launch', () => {
   const open = vi.fn(),

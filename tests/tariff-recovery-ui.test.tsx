@@ -53,7 +53,7 @@ describe('recovery notice', () => {
     state.tariff.recovery = recovery('running');
     const resume = vi.fn();
     render(<UpdaterResumeNotice teamId={TEAM} resume={resume} />);
-    expect(screen.getByText('Restoring background work…')).toBeTruthy();
+    expect(screen.getByText('Restoring the space’s work…')).toBeTruthy();
     expect(screen.queryByText('Turn on')).toBeNull();
     expect(resume).not.toHaveBeenCalled();
   });
@@ -86,7 +86,7 @@ describe('recovery notice', () => {
     render(<UpdaterResumeNotice teamId={TEAM} />);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(retry).toHaveBeenCalledWith(TEAM));
-    expect(screen.queryByText('Background work restored.')).toBeNull();
+    expect(screen.queryByText('The space’s work has resumed.')).toBeNull();
   });
   it('does not describe manually skipped work as resumed', () => {
     const value = recovery('completed');
@@ -97,7 +97,7 @@ describe('recovery notice', () => {
     };
     render(<UpdaterResumeNotice teamId={TEAM} />);
     expect(screen.getByText('Recovery finished. Manually stopped work stayed off.')).toBeTruthy();
-    expect(screen.queryByText('Background work has resumed.')).toBeNull();
+    expect(screen.queryByText('The space’s work has resumed.')).toBeNull();
   });
   it('validates closed states, bounded counts and malformed recovery projections', () => {
     expect(parseWorkspaceRecovery(recovery('running'))).toEqual(recovery('running'));

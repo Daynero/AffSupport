@@ -8,6 +8,13 @@ final class SotyWidgetPanel: NSPanel {
   override var canBecomeMain: Bool { false }
 }
 
+/// After a Finder action the panel shows without taking the keyboard, and AppKit spends the
+/// first click on a window that is not key on making it key: the page never saw it, so the
+/// close button worked only from the second click. Every click on the card is meant for it.
+final class SotyWidgetWebView: WKWebView {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// The floating progress widget under the menu-bar icon.
 ///
 /// The page is the Agent's own `/local/widget`, reached through `/local?to=` like the
@@ -65,6 +72,7 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
   private var outsidePointerMonitor: Any?
   private var localPointerMonitor: Any?
   private(set) var mode: Mode = .list
+  private var language: InterfaceLanguage?
 
   /// Called when the page could not be loaded, so the next click can try again.
   var onLoadFailure: (() -> Void)?
@@ -158,7 +166,8 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
     let proxy = SotyWidgetMessageProxy()
     proxy.owner = self
     configuration.userContentController.add(proxy, name: "soty")
-    let webView = WKWebView(frame: NSRect(origin: .zero, size: contentSize), configuration: configuration)
+    let webView = SotyWidgetWebView(
+      frame: NSRect(origin: .zero, size: contentSize), configuration: configuration)
     webView.navigationDelegate = self
     webView.uiDelegate = self
     webView.allowsMagnification = false
@@ -195,6 +204,15 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
     installMonitors()
     updatePassThrough()
     setPageMode(mode)
+  }
+
+  /// The page is opened in the agent's language; one that is open already is told of a change.
+  func setLanguage(_ language: InterfaceLanguage) {
+    self.language = language
+    guard pageReady, let webView else { return }
+    // `language` is one of two literals, never text from outside.
+    webView.evaluateJavaScript(
+      "window.sotyWidget?.setLanguage?.(\"\(language.rawValue)\")", completionHandler: nil)
   }
 
   private func setPageMode(_ mode: Mode) {
@@ -427,6 +445,7 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard webView === self.webView else { return }
     pageReady = true
+    if let language { setLanguage(language) }
     if isVisible { setPageMode(mode) }
     guard presentWhenReady != nil else { return }
     // The page reports its size right after its first layout; give it that moment so the

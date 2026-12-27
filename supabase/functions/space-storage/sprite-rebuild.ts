@@ -178,6 +178,15 @@ export async function finishSpriteRebuild(
           : refuse('INVALID_INPUT');
     let derivative: SpaceDerivativeDeclaration | null = null;
     let code = errorCode;
+    // What the new frames cover; an old page sends nothing and the file keeps «the whole length».
+    const spanValue = record.spriteSpanMs;
+    const spriteSpanMs =
+      typeof spanValue === 'number' &&
+      Number.isSafeInteger(spanValue) &&
+      spanValue >= 0 &&
+      spanValue <= 604_800_000
+        ? spanValue
+        : null;
     if (outcome === 'ready') {
       const declared = sprite(record.derivative);
       const [checked] = await settleStagedDerivatives(
@@ -223,6 +232,7 @@ export async function finishSpriteRebuild(
               }
             }
           : {}),
+        ...(spriteSpanMs !== null ? { spriteSpanMs } : {}),
         errorCode: outcome === 'failed' ? (code ?? 'PROCESS_FAILED') : null
       }
     });

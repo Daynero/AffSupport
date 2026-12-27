@@ -4,6 +4,7 @@ import { requireNamedWorkerSecret } from '../_shared/auth.ts';
 import { knownTeamErrorCode, TeamFunctionError } from '../_shared/errors.ts';
 import { CatalogVideoR2, readCatalogVideoR2Config } from '../_shared/r2-catalog-video.ts';
 import { readSpaceR2Config, SpaceR2 } from '../_shared/r2-space.ts';
+import { runShareCopies } from './share.ts';
 import { handleSpaceStorageSweeperRequest, runSpaceStorageSweeper } from './sweeper.ts';
 
 /**
@@ -37,23 +38,31 @@ function service() {
   };
 }
 
+function spaceBucket(): SpaceR2 | null {
+  const config = readSpaceR2Config(env);
+  return config
+    ? new SpaceR2(
+        config,
+        new AwsClient({
+          accessKeyId: config.accessKeyId,
+          secretAccessKey: config.secretAccessKey,
+          service: 's3',
+          region: 'auto'
+        }),
+        (input, init) => fetch(input, init)
+      )
+    : null;
+}
+
 Deno.serve(request =>
   handleSpaceStorageSweeperRequest(request, {
     authorize: req => requireNamedWorkerSecret(req),
+    share: async () => {
+      const space = spaceBucket();
+      if (!space) throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
+      return runShareCopies({ rpc: service(), space }, AbortSignal.timeout(62_000));
+    },
     run: async route => {
-      const spaceConfig = readSpaceR2Config(env);
-      const space = spaceConfig
-        ? new SpaceR2(
-            spaceConfig,
-            new AwsClient({
-              accessKeyId: spaceConfig.accessKeyId,
-              secretAccessKey: spaceConfig.secretAccessKey,
-              service: 's3',
-              region: 'auto'
-            }),
-            (input, init) => fetch(input, init)
-          )
-        : null;
       const catalogConfig = readCatalogVideoR2Config(env);
       const accessKeyId = env('R2_CATALOG_VIDEO_ACCESS_KEY_ID');
       const secretAccessKey = env('R2_CATALOG_VIDEO_SECRET_ACCESS_KEY');
@@ -67,7 +76,7 @@ Deno.serve(request =>
       return runSpaceStorageSweeper(
         {
           rpc: service(),
-          space,
+          space: spaceBucket(),
           catalog,
           route,
           worker: `space-storage-sweeper:${crypto.randomUUID()}`

@@ -44,3 +44,33 @@ export function observeBackgroundSetup(event: RecoverySetupObservation) {
     /* Optional telemetry cannot change credential ownership. */
   }
 }
+
+/** Acceptance of the native retry and its status read; actual media delivery is a separate journey. */
+export function observeBackgroundRetry(
+  flowId: string,
+  outcome: 'started' | 'succeeded' | 'failed',
+  errorCode?: string
+) {
+  try {
+    analytics.track(
+      outcome === 'started'
+        ? 'operation_started'
+        : outcome === 'succeeded'
+          ? 'operation_completed'
+          : 'operation_failed',
+      {
+        flow_id: flowId,
+        flow_step: 'background_retry',
+        ...(outcome === 'succeeded' ? { outcome: 'success' } : {}),
+        ...(outcome === 'failed'
+          ? {
+              outcome: 'failure',
+              error_code: errorCode && SETUP_CODES.has(errorCode) ? errorCode : 'UNKNOWN'
+            }
+          : {})
+      }
+    );
+  } catch {
+    // Diagnostics cannot change availability of the retry.
+  }
+}

@@ -293,7 +293,7 @@ try {
       { cwd }
     );
 
-  if (changed.some(file => file.startsWith('packaging/NativeUpdates/')))
+  if (changed.some(file => file.startsWith('packaging/NativeUpdates/'))) {
     step(
       'native update checks (Swift)',
       process.execPath,
@@ -302,6 +302,19 @@ try {
         cwd
       }
     );
+    step(
+      'native update bridge memory (Swift)',
+      'npx',
+      [
+        'vitest',
+        'run',
+        'tests/native-update-bridge-memory.test.ts',
+        '--pool=forks',
+        '--poolOptions.forks.singleFork=true'
+      ],
+      { cwd }
+    );
+  }
 
   // 4. macOS arm64 only.
   step(

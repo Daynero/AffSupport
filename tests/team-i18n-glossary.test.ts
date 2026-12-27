@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { translate, type TranslationKey } from '../apps/web/src/i18n';
+import { translate } from '../apps/web/src/i18n';
+import { folderCopy } from '../apps/web/src/team/space-folder/folder-copy';
 import { translationKeys } from './support/translation-keys';
 
 /**
@@ -12,11 +13,19 @@ import { translationKeys } from './support/translation-keys';
 
 const LOCALES = ['en', 'uk'] as const;
 
-/** Every user-visible string in team mode, per locale. */
-function teamStrings(locale: (typeof LOCALES)[number]): { key: TranslationKey; value: string }[] {
-  return translationKeys
-    .filter(key => key.startsWith('team') || key.startsWith('creativeLibrary'))
-    .map(key => ({ key, value: translate(locale, key) }));
+/** Every user-visible string, per locale. The window of a space's folder keeps its words in its own chunk. */
+function everyString(locale: (typeof LOCALES)[number]) {
+  return [
+    ...translationKeys.map(key => ({ key: key as string, value: translate(locale, key) })),
+    ...Object.entries(folderCopy(locale)).map(([key, value]) => ({ key, value: value as string }))
+  ];
+}
+
+/** Those of team mode. */
+function teamStrings(locale: (typeof LOCALES)[number]) {
+  return everyString(locale).filter(
+    ({ key }) => key.startsWith('team') || key.startsWith('creativeLibrary')
+  );
 }
 
 describe('forbidden vocabulary', () => {
@@ -59,12 +68,17 @@ describe('the object noun', () => {
    * separately names a commercial plan "Team" and describes a group of people. Only its three
    * reviewed keys have that meaning; product objects and all other strings retain this rule.
    */
-  const everyString = (locale: (typeof LOCALES)[number]) =>
-    translationKeys.map(key => ({ key, value: translate(locale, key) }));
   const commercialContexts: ReadonlySet<string> = new Set([
     'tariffShowcaseLead',
     'tariffShowcaseTeam',
-    'tariffShowcaseTeamDescription'
+    'tariffShowcaseTeamDescription',
+    'tariffPlanNameLead',
+    'tariffInviteSolo',
+    'tariffHomeCaption',
+    // The pricing page names the same plan where add-ons are offered (093).
+    'publicMoreScope',
+    // …and says which plan alone sells a seat.
+    'publicMoreSeatOnly'
   ]);
   const objectNounOffenders = (entries: { key: string; value: string }[], pattern: RegExp) =>
     entries.filter(
@@ -119,8 +133,8 @@ describe('canonical section labels', () => {
     ['teamSectionAccounts', 'Accounts', 'Акаунти'],
     ['teamSectionMembers', 'Members', 'Учасники'],
     ['teamSpaceSettings', 'Space settings', 'Налаштування простору'],
-    ['catalogUpdaterEntry', 'Catalog Manager', 'Менеджер каталогів'],
-    ['catalogUpdaterTitle', 'Catalog Manager', 'Менеджер каталогів']
+    ['catalogUpdaterEntry', 'Catalogs', 'Каталоги'],
+    ['catalogUpdaterTitle', 'Catalogs', 'Каталоги']
   ] as const)('%s is the agreed label in both locales', (key, en, uk) => {
     expect(translate('en', key)).toBe(en);
     expect(translate('uk', key)).toBe(uk);
@@ -165,9 +179,11 @@ describe('loading strings', () => {
 
 describe('both bundles stay in step', () => {
   it('translates every team key in Ukrainian', () => {
+    const english = new Map(teamStrings('en').map(({ key, value }) => [key, value]));
     const untranslated = teamStrings('uk').filter(
-      ({ key, value }) => value === translate('en', key) && !/^(Soty|GEO|Drive|BETA)/u.test(value)
+      ({ key, value }) => value === english.get(key) && !/^(Soty|GEO|Drive|BETA)/u.test(value)
     );
+    expect(english.size).toBe(teamStrings('uk').length);
     // A handful of proper nouns are identical in both; anything else is a
     // string someone forgot to translate.
     expect(untranslated.map(entry => entry.key).length).toBeLessThan(20);

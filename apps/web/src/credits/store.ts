@@ -11,14 +11,34 @@ import { registerPrivateCache } from '../team/private-cache-scope';
 
 type State = { status: AiCreditsStatus | null; error: boolean };
 
+/** What the server says. */
 let state: State = { status: null, error: false };
+/** Given already, still on their way to the counter (`reward-scene`): it shows them as they land. */
+let coming = 0;
+/** What the page shows: the same, without those. */
+let shown: State = state;
 const listeners = new Set<() => void>();
 let inflight: Promise<void> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let watchers = 0;
 
-function emit(next: State) {
+function show(next: State) {
   state = next;
+  shown =
+    coming > 0 && next.status
+      ? {
+          ...next,
+          status: {
+            ...next.status,
+            bonus: Math.max(0, next.status.bonus - coming),
+            available: Math.max(0, next.status.available - coming)
+          }
+        }
+      : next;
+}
+
+function emit(next: State) {
+  show(next);
   for (const listener of listeners) listener();
 }
 
@@ -32,10 +52,17 @@ function schedule() {
   timer = setTimeout(() => void refreshCredits(), delay);
 }
 
-export function setCredits(status: AiCreditsStatus | null) {
+/** `onTheWay`: how many of these чарунки the person has yet to see arrive (`landCredits`). */
+export function setCredits(status: AiCreditsStatus | null, onTheWay = 0) {
   if (!status) return;
+  coming += onTheWay;
   emit({ status, error: false });
   schedule();
+}
+
+export function landCredits(count: number) {
+  coming = Math.max(0, coming - count);
+  emit(state);
 }
 
 export function refreshCredits(): Promise<void> {
@@ -55,7 +82,8 @@ registerPrivateCache(() => {
   timer = null;
   // The scope turns over while TeamProvider renders: drop the balance now, but tell the chip
   // after that render (like setPrivateCacheScope itself), or React updates it mid-render.
-  state = { status: null, error: false };
+  coming = 0;
+  show({ status: null, error: false });
   queueMicrotask(() => {
     for (const listener of listeners) listener();
   });
@@ -74,8 +102,8 @@ function subscribe(listener: () => void) {
 export function useCredits(enabled = true): State {
   const snapshot = useSyncExternalStore(
     subscribe,
-    () => state,
-    () => state
+    () => shown,
+    () => shown
   );
   useEffect(() => {
     if (!enabled) return;

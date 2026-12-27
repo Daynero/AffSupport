@@ -32,7 +32,15 @@ export interface ZipInspection {
  * UTF-8 flag rather than relying on the Windows console code page as bsdtar
  * does, so Ukrainian and other non-ASCII names round-trip predictably.
  */
-export async function writeZipDirectory(directory: string, zipPath: string): Promise<void> {
+/**
+ * Everything of the folder, inside a folder of its own name; `inside` gives that folder another
+ * name, and `''` puts the files at the top of the archive.
+ */
+export async function writeZipDirectory(
+  directory: string,
+  zipPath: string,
+  inside = path.basename(path.resolve(directory))
+): Promise<void> {
   const root = path.resolve(directory);
   if (!(await stat(root)).isDirectory()) throw new Error('The ZIP source must be a directory.');
 
@@ -46,9 +54,8 @@ export async function writeZipDirectory(directory: string, zipPath: string): Pro
   });
 
   try {
-    const rootName = path.basename(root);
-    zip.addEmptyDirectory(`${rootName}/`);
-    await addDirectory(zip, root, rootName);
+    if (inside) zip.addEmptyDirectory(`${inside}/`);
+    await addDirectory(zip, root, inside);
     zip.end();
     await completed;
   } catch (error) {

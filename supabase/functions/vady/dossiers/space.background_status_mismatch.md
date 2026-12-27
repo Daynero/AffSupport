@@ -22,7 +22,7 @@ Google-простори (`storage_backend = drive`) жодна перевірк�
 - `supabase/functions/team-recovery/handler.ts` — `localState` у пробі
 - `apps/web/src/team/workspace/useSpaceHealth.ts` — з чого складено «Усе працює»
 - `apps/web/src/team/workspace/SpaceHealth.tsx` — індикатор «Усе працює»
-- `apps/web/src/team/catalog-updater/BackgroundRecoveryNotice.tsx` — примітка про налаштування фону
+- `apps/web/src/team/catalog-updater/SotyUpdateNotice.tsx` — єдина підказка людині: оновити Soty
 
 ## Відомі причини
 

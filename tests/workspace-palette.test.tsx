@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -28,6 +28,14 @@ import { isCatalogSheet, rankByName } from '../apps/web/src/team/palette/usePale
  * shortcut something you either already knew or never found. The sheet reads
  * the table the bindings read, so the two cannot drift apart; these hold that.
  */
+
+// The atlas and the guides are off in the product (no videos yet).
+const guides = vi.hoisted(() => ({ on: false }));
+vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
+  get KNOWLEDGE_UI_ENABLED() {
+    return guides.on;
+  }
+}));
 
 const TEAM_ID = '26000000-0000-4000-8000-000000000010';
 
@@ -59,6 +67,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  guides.on = false;
   localStorage.clear();
   vi.restoreAllMocks();
 });
@@ -77,7 +86,7 @@ describe('the workspace palette', () => {
     ['folder', /^Creatives/, `/team/${TEAM_ID}?folder=drive-f1`],
     ['task', /Creative for TR/, `/team/${TEAM_ID}/tasks?task=t1`],
     ['account', /Creative Team/, `/team/${TEAM_ID}/accounts`]
-  ])('opens the selected %s after closing the palette', async (_kind, name, destination) => {
+  ])('opens the selected %s in the palette’s own place', async (_kind, name, destination) => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?palette=1`);
     const onClose = vi.fn(() => window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks`));
@@ -85,8 +94,27 @@ describe('the workspace palette', () => {
     await user.type(screen.getByRole('combobox'), 'creative');
     await user.click(await screen.findByRole('option', { name }));
 
-    expect(onClose).toHaveBeenCalledOnce();
+    // The row replaces the palette's address (092, FR-005); closing first stepped Back, and the
+    // step landed after the move and undid it — a pushed ⌘K led nowhere.
+    expect(onClose).not.toHaveBeenCalled();
     expect(window.location.pathname + window.location.search).toBe(destination);
+  });
+
+  it('offers the atlas only when the guides are on', async () => {
+    const user = userEvent.setup();
+    // Surfaces are listed on asking.
+    palette();
+    await user.type(screen.getByRole('combobox'), 'keyboard');
+    expect(await screen.findByRole('option', { name: /Keyboard shortcuts/ })).toBeTruthy();
+    await user.clear(screen.getByRole('combobox'));
+    await user.type(screen.getByRole('combobox'), 'atlas');
+    expect(screen.queryByRole('option', { name: /Atlas/ })).toBeNull();
+    cleanup();
+
+    guides.on = true;
+    palette();
+    await user.type(screen.getByRole('combobox'), 'atlas');
+    expect(await screen.findByRole('option', { name: /Atlas/ })).toBeTruthy();
   });
 
   it('opens the shortcut sheet from the palette footer', async () => {
@@ -143,6 +171,37 @@ describe('the workspace palette', () => {
     expect(screen.getByRole('option', { name: /^Creatives/ })).toBeTruthy();
   });
 
+  it('shows the wait, not an empty list, while the only answer is the server’s — and ends it by the clock (W3.2)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // The file search never answers.
+      vi.spyOn(teamApi, 'searchCatalog').mockReturnValue(new Promise(() => undefined));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      palette();
+      await user.type(screen.getByRole('combobox'), 'zzzz');
+      await waitFor(() => expect(document.querySelector('.ui-skeleton')).not.toBeNull());
+      expect(screen.queryByText('Nothing found')).toBeNull();
+
+      // Past the wait the server did not answer — which is not «nothing found» (W4): the wait
+      // ends, the failure is said, and Retry asks the same words again.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_500);
+      });
+      expect(document.querySelector('.ui-skeleton')).toBeNull();
+      expect(document.querySelector('.workspace-palette-wait')).toBeNull();
+      expect(screen.queryByText('Nothing found')).toBeNull();
+      expect(screen.getByText('Search did not respond')).toBeTruthy();
+      const asked = vi.mocked(teamApi.searchCatalog).mock.calls.length;
+      await user.click(screen.getByRole('button', { name: 'Repeat' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(vi.mocked(teamApi.searchCatalog).mock.calls.length).toBeGreaterThan(asked);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('walks the whole list with the arrows, across the group boundaries', async () => {
     const user = userEvent.setup();
     palette();
@@ -188,17 +247,22 @@ describe('the workspace palette', () => {
     expect(translate('uk', 'paletteTitle')).toBe('Перейти до…');
   });
 
-  it('says what to do before anything is typed', () => {
+  it('offers the way to every section before anything is typed (092)', () => {
     palette();
-    expect(screen.getByText('Type to search the space')).toBeTruthy();
+    expect(screen.getByText('Sections')).toBeTruthy();
+    expect(screen.getAllByRole('option')).toHaveLength(6);
   });
 });
 
 describe('the shortcut sheet', () => {
+  // The sheet of a build that carries the landing editor (097), which is every key there is.
+  beforeEach(() => void vi.stubEnv('VITE_LANDING_EDITOR', 'on'));
+  afterEach(() => void vi.unstubAllEnvs());
+
   it('lists every binding the registry holds, and nothing else', () => {
     render(
       <ToastProvider>
-        <ShortcutSheet onClose={vi.fn()} />
+        <ShortcutSheet onClose={vi.fn()} uploads />
       </ToastProvider>
     );
     const terms = screen.getAllByRole('term').map(node => node.textContent);
@@ -215,11 +279,40 @@ describe('the shortcut sheet', () => {
     }
   });
 
+  it('leaves out the key to Uploads where its tab is not there (087)', () => {
+    render(
+      <ToastProvider>
+        <ShortcutSheet onClose={vi.fn()} />
+      </ToastProvider>
+    );
+    const terms = screen.getAllByRole('term').map(node => node.textContent);
+    expect(terms).toHaveLength(WORKSPACE_SHORTCUTS.length - 1);
+    expect(terms).not.toContain('Uploads');
+  });
+
+  it('leaves out the key to the landing editor in a build without one (097)', () => {
+    vi.stubEnv('VITE_LANDING_EDITOR', '');
+    render(
+      <ToastProvider>
+        <ShortcutSheet onClose={vi.fn()} uploads />
+      </ToastProvider>
+    );
+    const terms = screen.getAllByRole('term').map(node => node.textContent);
+    expect(terms).toHaveLength(WORKSPACE_SHORTCUTS.length - 1);
+    expect(terms).not.toContain('Landing editor');
+  });
+
   it('draws a chord as one cap per key', () => {
     expect(shortcutKeys('mod+k', true)).toEqual(['⌘', 'K']);
     expect(shortcutKeys('mod+k', false)).toEqual(['Ctrl', 'K']);
     expect(shortcutKeys('escape', true)).toEqual(['Esc']);
     expect(shortcutKeys('arrows', true)).toEqual(['↑', '↓', '←', '→']);
+    // 090's Explorer chords: a modifier and the arrows, a modifier and the click.
+    expect(shortcutKeys('shift+arrows', true)).toEqual(['⇧', '↑', '↓', '←', '→']);
+    expect(shortcutKeys('shift+arrows', false)).toEqual(['⇧', '↑', '↓', '←', '→']);
+    expect(shortcutKeys('mod+click', true)).toEqual(['⌘', '↖']);
+    expect(shortcutKeys('mod+click', false)).toEqual(['Ctrl', '↖']);
+    expect(shortcutKeys('shift+click', true)).toEqual(['⇧', '↖']);
   });
 
   it('has a sentence for every shortcut, in both languages', () => {

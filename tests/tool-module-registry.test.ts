@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { createToolModules } from '../apps/agent/src/server/tools.js';
 import { AGENT_TOOL_CONTRACTS } from '../packages/shared/src/release.js';
@@ -114,5 +115,71 @@ describe('tool module registry', () => {
     // /health derives its busy flag from exactly this, so one working tool is
     // enough to hold off an update.
     expect(busyPreview.some(module => module.busy())).toBe(true);
+  });
+
+  it('counts, cancels, stops and serves the studio inserts with the team workspace', async () => {
+    const calls: string[] = [];
+    let working = true;
+    const local = {
+      busy: () => working,
+      cancel: (id?: string) => {
+        calls.push(`cancel:${id ?? 'all'}`);
+        return id !== 'someone-else';
+      },
+      stop: async () => {
+        calls.push('stop');
+      },
+      start: () => null,
+      status: (id: string) => (id === 'run' ? { state: 'rendering' } : null)
+    };
+    const deps = stubDeps();
+    const nativeRestitch = {
+      cancelOperation: (id: string) => {
+        calls.push(`restitch:${id}`);
+        return false;
+      },
+      cancelAll: async () => 2,
+      busy: () => false,
+      shutdown: async () => {}
+    };
+    const team = createToolModules({
+      ...deps,
+      teamWorkspace: {
+        ...deps.teamWorkspace,
+        nativeRestitch,
+        events: { handler: async () => ({}) },
+        inserts: { local, analyzer: {}, captions: {} }
+      }
+    } as unknown as Parameters<typeof createToolModules>[0]).find(
+      module => module.id === 'team-workspace'
+    );
+    if (!team) throw new Error('team workspace module missing');
+
+    // A render on this computer holds off an update like any other team work.
+    expect(team.busy()).toBe(true);
+    working = false;
+    expect(team.busy()).toBe(false);
+
+    // The inserts render answers for its own run; anything else goes on to the restitch.
+    await expect(team.cancel?.('run')).resolves.toBe(true);
+    await expect(team.cancel?.('someone-else')).resolves.toBe(false);
+    await expect(team.cancelAll?.()).resolves.toBe(3);
+    await team.shutdown();
+    expect(calls).toEqual([
+      'cancel:run',
+      'cancel:someone-else',
+      'restitch:someone-else',
+      'cancel:all',
+      'stop'
+    ]);
+
+    const app = Fastify();
+    team.register(app, {
+      allowedOrigins: new Set(),
+      acceptingNewTasks: () => true
+    } as unknown as Parameters<typeof team.register>[1]);
+    const status = await app.inject({ method: 'GET', url: '/api/inserts/local/run' });
+    expect(status.json()).toEqual({ state: 'rendering' });
+    await app.close();
   });
 });

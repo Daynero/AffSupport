@@ -133,6 +133,7 @@ function TariffSection({
             size="sm"
             icon={false}
             label={t('tariffSettingsContact')}
+            buy={tariff.isOwner ? { screen: 'home', space: teamId } : null}
             subject={t('tariffMessageSubject')}
             message={t('tariffMessageRenewOrSeats', { plan, space: spaceName, email })}
           />

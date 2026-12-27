@@ -108,8 +108,24 @@ export function renderMaterialActions(input: MaterialSurfaceInput) {
  * for a reason nobody cares about.
  */
 export async function clickMaterialAction(name: string | RegExp) {
-  const item = screen.queryByRole('menuitem', { name }) ?? screen.getByRole('button', { name });
-  await userEvent.click(item);
+  const leaf = () =>
+    screen
+      .queryAllByRole('menuitem', { name })
+      .find(row => row.getAttribute('aria-haspopup') !== 'menu') ??
+    screen.queryByRole('button', { name });
+  let item = leaf();
+  // The downloads and the ways to a task are folded into one row each (090): open the folded
+  // rows until the one asked for is on screen. A folded row may carry the very name asked for
+  // («Download»), so it is the row that does the act that is wanted, not the one that opens.
+  if (!item) {
+    for (const folded of screen.queryAllByRole('menuitem')) {
+      if (folded.getAttribute('aria-haspopup') !== 'menu') continue;
+      await userEvent.click(folded);
+      item = leaf();
+      if (item) break;
+    }
+  }
+  await userEvent.click(item ?? screen.getByRole('button', { name }));
 }
 
 /** Is this action on offer at all? Inline or in the menu, both count. */

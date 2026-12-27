@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -126,7 +126,9 @@ describe("a task's attachment", () => {
       kind: 'video',
       materials: [{ id: video.materialId, name: 'hook.mp4' }],
       // Closing the quick launch unsent comes back to this task (1.8.2).
-      returnTo: TASK_ROUTE
+      returnTo: TASK_ROUTE,
+      // What it makes is written against the task (089).
+      taskId: TASK_ID
     });
   });
 
@@ -201,6 +203,20 @@ describe("a task's heading", () => {
       updateTask: vi.fn(async () => current),
       getTask: vi.fn(async () => ({ task: current, attachments })),
       detachTaskMaterial: vi.fn().mockResolvedValue(true),
+      detachTaskMaterialSafely: vi.fn(async (_team: string, _task: string, materialId: string) => ({
+        id: id(300),
+        materialId,
+        undoUntil: new Date(Date.now() + 60_000).toISOString(),
+        state: 'waiting',
+        reason: null
+      })),
+      undoTaskMaterialDetach: vi.fn(async () => ({
+        id: id(300),
+        materialId: id(201),
+        undoUntil: STAMP,
+        state: 'cancelled',
+        reason: null
+      })),
       attachTaskMaterials: vi
         .fn()
         .mockResolvedValue({ attached: [], alreadyAttached: [], rejected: [] }),
@@ -231,8 +247,8 @@ describe("a task's heading", () => {
     const second = attachment(2, 'body.mp4', 'video');
     openTask([first, second, attachment(3, 'banner.png', 'image')]);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Create launch (2)' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Quick' }));
+    await user.click(await screen.findByRole('button', { name: 'Launch' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Quick launch' }));
     const { route, seed } = landed();
     expect(route).toMatchObject({ section: 'launches' });
     expect(seed).toEqual({
@@ -242,7 +258,8 @@ describe("a task's heading", () => {
         { id: first.materialId, name: 'hook.mp4' },
         { id: second.materialId, name: 'body.mp4' }
       ],
-      returnTo: TASK_ROUTE
+      returnTo: TASK_ROUTE,
+      taskId: TASK_ID
     });
   });
 
@@ -253,8 +270,65 @@ describe("a task's heading", () => {
       attachment(3, 'notes.txt', 'other')
     ]);
     await screen.findAllByRole('button', { name: 'Quick launch' });
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /^Create launch/ })).toBeNull()
-    );
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Launch' })).toBeNull());
+  });
+
+  it('lets a file leave and come back while the rest travel to their cells', async () => {
+    const moves: { node: Element; from: string }[] = [];
+    const cells = (grid: Element) =>
+      [...grid.children].filter(cell => !cell.hasAttribute('data-auto-ghost'));
+    // jsdom lays nothing out: a cell stands where its order in the grid puts it.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      const grid = this.parentElement;
+      const at = grid?.matches('.team-task-attachment-grid') ? cells(grid).indexOf(this) : 0;
+      return new DOMRect(at * 200, 0, 180, 180);
+    });
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      value(this: Element, frames: { translate?: string }[]) {
+        const from = frames?.[0]?.translate;
+        if (from && this.parentElement?.matches('.team-task-attachment-grid'))
+          moves.push({ node: this, from });
+        return { finished: new Promise<void>(() => {}), cancel: () => {} };
+      }
+    });
+    try {
+      openTask([attachment(1, 'one.png', 'image'), attachment(2, 'two.png', 'image')]);
+      const [off] = await screen.findAllByRole('button', { name: 'Take off the task' });
+      const grid = document.querySelector('.team-task-attachment-grid')!;
+      const [first, second, add] = cells(grid);
+      // Opening the task is not files joining it.
+      expect(grid.querySelector('[data-arrived]')).toBeNull();
+      expect(moves).toEqual([]);
+
+      const user = userEvent.setup();
+      await user.click(off!);
+      expect(cells(grid)).toEqual([second, add]);
+      const copy = grid.querySelector('.is-leaving')!;
+      expect(copy.textContent).toContain('one.png');
+      expect(copy.getAttribute('aria-hidden')).toBe('true');
+      expect(moves).toEqual([
+        { node: second, from: '200px 0px' },
+        { node: add, from: '200px 0px' }
+      ]);
+
+      moves.length = 0;
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(cells(grid)).toHaveLength(3));
+      const [back] = cells(grid);
+      expect(back).not.toBe(first);
+      expect(back!.hasAttribute('data-arrived')).toBe(true);
+      expect(second!.hasAttribute('data-arrived')).toBe(false);
+      expect(moves).toContainEqual({ node: add, from: '-200px 0px' });
+      // A motion inside the tile is not the tile's own; its own is over once.
+      fireEvent.animationEnd(back!.firstElementChild!);
+      expect(back!.hasAttribute('data-arrived')).toBe(true);
+      fireEvent.animationEnd(back!);
+      expect(back!.hasAttribute('data-arrived')).toBe(false);
+    } finally {
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
   });
 });

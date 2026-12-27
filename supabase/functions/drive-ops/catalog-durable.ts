@@ -34,7 +34,7 @@ import { buildXlsx, type XlsxCell } from '../_shared/xlsx.ts';
 import { PRODUCT_CATALOG_SHEET_NAME } from '../_shared/product-catalog.ts';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { isRecord } from '../_shared/validation.ts';
-import { TeamFunctionError } from '../_shared/errors.ts';
+import { quotaRefusalDetails, TeamFunctionError } from '../_shared/errors.ts';
 import type { GoogleDriveClient, DriveFileMetadata } from '../_shared/drive.ts';
 import {
   createProductCatalog,
@@ -179,7 +179,10 @@ export function catalogIntentRpcFailure(
   if (INTENT_STEP_ANSWERS.has(message) || message === 'GROUP_RECONCILING')
     return new TeamFunctionError(message as TeamErrorCode, { retryable: true });
   const known = TEAM_ERROR_CODES.find(code => code === message);
-  if (known) return new TeamFunctionError(known);
+  if (known)
+    return new TeamFunctionError(known, {
+      details: quotaRefusalDetails(known, (error as { details?: unknown }).details)
+    });
   console.warn(
     '[catalog] intent step answered outside its codes',
     JSON.stringify({
@@ -1002,7 +1005,15 @@ export async function createDurableProductCatalog(
             if (!parsed) throw new TeamFunctionError('INVALID_RESPONSE');
             values.push(parsed);
           }
-          return values;
+          // Nothing was drawn when the space had no picture yet. That is no choice to keep: with
+          // it every later try ends the same, though the space has pictures by now.
+          const settings = intent.checkpoint.settings;
+          if (
+            values.length > 0 ||
+            request.idempotencyKey.startsWith('launch:') ||
+            (isRecord(settings) && settings.imageLink)
+          )
+            return values;
         }
         await check();
         const images = await deps.drawImages(team, count, {

@@ -1,18 +1,25 @@
 import { useOptionalAgent } from '../../AgentContext';
 import { cleanDeliverySupported } from '@video-compressor/shared';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import type { TeamMaterialRow, TeamPermissions } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import { downloadTeamFileWithAgent } from '../../api/client';
-import { useI18n } from '../../i18n';
+import { deletedManyKey, useI18n } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
+import { isR2Space, spaceStorageApi } from '../../api/space-storage';
+import { trashAppliedDespite } from './trashTruth';
+import { eraseReport, type DeletionTold, type Erased } from '../deletionAnswer';
 import { downloadMaterial } from '../materials/download-material';
 import { createRestoreBatch } from '../materials/restore-batch';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
 import { trashMaterialWithTail, type TailClient } from '../materials/tail';
 import type { MaterialActionsClient } from '../catalog/material-actions-client';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
 import { moveWorkspaceMaterials } from './moveCoordinator';
+import { ROOT_DROP, TRASH_DROP } from './materialDrag';
+import { useExplorerTrashAsk } from './useExplorerTrashAsk';
+import { markRowsWorking, pruneRowsWorking, releaseRowsWorking } from './workingRows';
 import type { useOptionalWorkspaceOperations } from './WorkspaceOperationsProvider';
 import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
@@ -25,7 +32,10 @@ export type TrashableMaterial = Pick<TeamMaterialRow, 'id' | 'name' | 'category'
   kind: string;
   parentFolderId?: string | null;
   driveFileId?: string;
+  companionKind?: string | null;
 };
+
+type TrashOptions = { permanent?: boolean } & Partial<DeletionTold>;
 
 /**
  * What the explorer does to files it already has, out of `ExplorerShell` (070, FR-001): the
@@ -43,7 +53,8 @@ export function useExplorerFileOps({
   clearSelection,
   select,
   nodeOf,
-  pathTo
+  pathTo,
+  inTrash
 }: {
   teamId: string;
   actionsClient: MaterialActionsClient;
@@ -56,9 +67,10 @@ export function useExplorerFileOps({
   select: ReturnType<typeof useExplorer>['select'];
   nodeOf: ReturnType<typeof useExplorer>['nodeOf'];
   pathTo: ReturnType<typeof useExplorer>['pathTo'];
+  inTrash: boolean | undefined;
 }) {
   const agent = useOptionalAgent();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { push, update, dismiss } = useToasts();
   /*
    * Every file operation in this screen goes through the tail module, and it
@@ -91,7 +103,7 @@ export function useExplorerFileOps({
 
   /** A drag onto a folder in the tree: move, and offer the way back (FR-026). */
   const moveTo = useCallback(
-    async (folderDriveId: string, materialIds: string[]) => {
+    async (folderDriveId: string | null, materialIds: string[]) => {
       if (!permissions?.edit) return;
       const previous = currentFolderId ?? null;
       const progressToast = push({
@@ -120,18 +132,15 @@ export function useExplorerFileOps({
       }
       changed();
       clearSelection();
-      const target = nodeOf(folderDriveId)?.name ?? t('teamExplorerRootLabel');
+      const target =
+        (folderDriveId ? nodeOf(folderDriveId)?.name : null) ?? t('teamExplorerRootLabel');
       push({
         tone: 'success',
         text: `${t('teamToastMoved')} → ${target}`,
-        ...(previous !== null
-          ? {
-              action: {
-                label: t('teamExplorerMovedUndo'),
-                run: () => void moveTo(previous, materialIds)
-              }
-            }
-          : {})
+        action: {
+          label: t('teamExplorerMovedUndo'),
+          run: () => void moveTo(previous, materialIds)
+        }
       });
     },
     [
@@ -148,13 +157,6 @@ export function useExplorerFileOps({
       teamId,
       update
     ]
-  );
-
-  /** Where a drop can land; nothing is draggable for a reader who may not move files. */
-  const dropMaterials = useMemo(
-    () =>
-      permissions?.edit ? (folder: string, ids: string[]) => void moveTo(folder, ids) : undefined,
-    [moveTo, permissions?.edit]
   );
 
   /**
@@ -198,29 +200,123 @@ export function useExplorerFileOps({
    * asked for. Both files are recoverable from the trash.
    */
   /** Rows going to the trash from the keyboard or the selection bar, with the way back. */
-  const trashRows = useCallback(
-    async (rows: readonly TrashableMaterial[], options?: { permanent?: boolean }) => {
-      if (!permissions?.delete) return;
+  /** «Видалено» for one, «Видалено N елементів» for several; «назавжди» for a delete for good. */
+  const deletedText = useCallback(
+    (count: number, forever: boolean) =>
+      forever
+        ? count === 1
+          ? t('teamToastDeletedForever')
+          : t('deleteForeverDone', { count })
+        : count === 1
+          ? t('teamToastDeleted')
+          : t(deletedManyKey(language, count), { count }),
+    [language, t]
+  );
+  /**
+   * How a delete of several ends: the same words and the same way back as a delete of one
+   * (090, FR-023). The group's panel shows the work; when it is over the state is read, and what
+   * is in the trash is told once, with «Скасувати». What did not go stays in the panel.
+   */
+  const tellDeleted = useCallback(
+    async (ids: readonly string[]) => {
+      if (!isR2Space(teamId) || ids.length === 0) return;
+      const owner = captureCatalogMutationOwner(() => true);
+      let gone: string[];
+      try {
+        const found = await spaceStorageApi.readMaterials(teamId, ids);
+        gone = found.filter(item => item.lifecycle === 'trashed').map(item => item.id);
+      } catch {
+        return;
+      }
+      if (gone.length === 0 || !owner.current()) return;
+      const restore = createRestoreBatch({
+        materialIds: gone,
+        current: owner.current,
+        restore: (materialId, idempotencyKey) =>
+          actionsClient.restoreMaterial({ teamId, materialId, idempotencyKey, ...owner.options() }),
+        failed: cause => {
+          changed();
+          push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+        },
+        completed: () => {
+          changed();
+          push({ tone: 'success', text: t('teamToastRestored') });
+        }
+      });
+      push({
+        tone: 'success',
+        text: deletedText(gone.length, false),
+        action: { label: t('teamUndo'), run: () => void restore.run() }
+      });
+    },
+    [actionsClient, changed, deletedText, push, t, teamId]
+  );
+  const trashNow = useCallback(
+    async (
+      rows: readonly TrashableMaterial[],
+      options: TrashOptions | undefined,
+      applied: (ids: readonly string[]) => void
+    ) => {
       const permanent = options?.permanent === true;
       // Deleted for good is one atomic call per row, with nothing to undo: the durable trash
       // group (receipts, retry) is for the trash.
       if (workspaceOperations?.bulkTrash && !permanent) {
+        const ids = rows.map(row => row.id);
         await workspaceOperations.bulkTrash
           .start(rows, tailClient, () => {
             select(null);
             clearSelection();
             changed();
+            void tellDeleted(ids);
           })
-          .catch(cause => push({ tone: 'error', text: teamErrorMessageFor(cause, t) }));
+          // Taken by the server: the work goes on in its panel, and the rows keep their mark until
+          // the folder stops listing them.
+          .then(() => applied(ids))
+          .catch(async cause => {
+            // The start may have been applied although its answer was an error: say what is true.
+            if (
+              await trashAppliedDespite(
+                teamId,
+                rows.map(row => row.id),
+                cause
+              )
+            ) {
+              applied(ids);
+              select(null);
+              clearSelection();
+              changed();
+              push({ tone: 'success', text: deletedText(rows.length, false) });
+              return;
+            }
+            push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+          });
         return;
       }
       const owner = captureCatalogMutationOwner(() => true);
       if (!owner.current()) return;
       const trashed: string[] = [];
+      const failures: unknown[] = [];
+      // Deleted for good is only what the server says is gone (20270221110000).
+      const erased: Erased[] = [];
+      const progressToast = push({
+        tone: 'info',
+        sticky: true,
+        text: t('teamToastDeleting'),
+        progress: 'indeterminate'
+      });
       const selectedFolders = new Set(
         rows.flatMap(row => (row.kind === 'folder' && row.driveFileId ? [row.driveFileId] : []))
       );
-      for (const row of rows) {
+      // For good, catalogs go first: a video deleted before its chosen catalog would take it
+      // along, and the catalog's own call would then find nothing.
+      const ordered = permanent
+        ? [...rows].sort(
+            (a, b) =>
+              Number(b.companionKind === 'product_catalog') -
+              Number(a.companionKind === 'product_catalog')
+          )
+        : rows;
+      for (const row of ordered) {
         if (
           row.parentFolderId &&
           pathTo(row.parentFolderId).some(folder => selectedFolders.has(folder.driveFileId))
@@ -228,28 +324,51 @@ export function useExplorerFileOps({
           continue;
         try {
           // The transcript goes with its video, here as everywhere else.
-          if (!owner.current()) return;
-          await trashMaterialWithTail({
-            owner,
-            teamId,
-            material: { id: row.id, name: row.name, category: row.category },
-            client: tailClient,
-            ...(permanent ? { permanent: true } : {})
-          });
-          if (!owner.current()) return;
+          if (!owner.current()) {
+            dismiss(progressToast);
+            return;
+          }
+          try {
+            const counts = await trashMaterialWithTail({
+              owner,
+              teamId,
+              material: { id: row.id, name: row.name, category: row.category },
+              client: tailClient,
+              ...(permanent ? { permanent: true, withCatalogs: options?.withCatalogs } : {})
+            });
+            erased.push(counts);
+          } catch (cause) {
+            // A timeout whose write went through is a delete (FR-023).
+            const applied = await trashAppliedDespite(teamId, [row.id], cause, { permanent });
+            if (!applied) throw cause;
+            erased.push(applied === 'trashed' ? applied : undefined);
+          }
+          if (!owner.current()) {
+            dismiss(progressToast);
+            return;
+          }
           trashed.push(row.id);
         } catch (cause) {
-          if (!owner.current()) return;
-          push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+          if (!owner.current()) {
+            dismiss(progressToast);
+            return;
+          }
+          failures.push(cause);
           continue;
         }
       }
+      dismiss(progressToast);
+      // One error, once, after the last attempt: never one per row, never before the end.
+      if (failures.length > 0) push({ tone: 'error', text: teamErrorMessageFor(failures[0], t) });
       if (trashed.length === 0) return;
+      applied(trashed);
       select(null);
       clearSelection();
       changed();
       if (permanent) {
-        push({ tone: 'success', text: t('deleteForeverDone', { count: trashed.length }) });
+        const { gone, kept } = await eraseReport(t, erased, options?.standing);
+        if (gone > 0) push({ tone: 'success', text: deletedText(gone, true) });
+        if (kept) push({ tone: 'info', text: kept });
         return;
       }
       const restore = createRestoreBatch({
@@ -268,27 +387,115 @@ export function useExplorerFileOps({
       });
       push({
         tone: 'success',
-        text:
-          trashed.length === 1
-            ? t('teamToastTrashed')
-            : t('teamExplorerTrashedCount', { count: trashed.length }),
+        text: deletedText(trashed.length, false),
         action: { label: t('teamUndo'), run: () => void restore.run() }
       });
     },
     [
       actionsClient,
       workspaceOperations,
+      deletedText,
+      dismiss,
       changed,
       clearSelection,
-      permissions?.delete,
       pathTo,
       push,
       select,
       t,
       tailClient,
-      teamId
+      teamId,
+      tellDeleted
     ]
   );
+  /**
+   * The press of «Delete», answered at once (090, FR-023): the chosen rows wear the «Working»
+   * mark and the selection goes, before the server has said a word. When the work did not go
+   * through the rows are given back; when it did, they leave with the next read of the folder.
+   */
+  const trashRows = useCallback(
+    async (rows: readonly TrashableMaterial[], options?: TrashOptions) => {
+      if (!permissions?.delete) return;
+      const ids = rows.map(row => row.id);
+      markRowsWorking(ids);
+      select(null);
+      clearSelection();
+      const gone = new Set<string>();
+      try {
+        await trashNow(rows, options, done => done.forEach(id => gone.add(id)));
+      } finally {
+        releaseRowsWorking(ids.filter(id => !gone.has(id)));
+        // Rows that went are dropped as the page stops listing them; a read that never comes
+        // must not leave a mark on a file that is back (an Undo), so it ends on its own.
+        if (gone.size > 0) setTimeout(() => releaseRowsWorking([...gone]), 60_000);
+      }
+    },
+    [clearSelection, permissions?.delete, select, trashNow]
+  );
+  useEffect(() => {
+    // While the folder is being read its rows are not the answer yet.
+    if (!page.loading) pruneRowsWorking(new Set(page.rows.map(row => row.id)));
+  }, [page.loading, page.rows]);
 
-  return { tailClient, dropMaterials, downloadOriginal, trashRows };
+  /** In an R2 space every way to the trash, the drag included, asks first. */
+  const { askTrash, dialog: trashDialog } = useExplorerTrashAsk({
+    teamId,
+    permissions,
+    inTrash,
+    trashRows
+  });
+
+  /**
+   * Where a drop can land (FR-029): a folder of the tree or the list, «Усі файли» (the root), and the
+   * trash. The last two are named by the words from `materialDrag`, so every place that takes a drop
+   * speaks to this one door. Nothing is draggable for a reader who may not move files.
+   */
+  const dropMaterials = useMemo(
+    () =>
+      permissions?.edit || permissions?.delete
+        ? (target: string, ids: string[]) => {
+            const rowOf = (id: string) => page.rows.find(candidate => candidate.id === id);
+            if (target === TRASH_DROP) {
+              if (!permissions?.delete) return;
+              trackMaterialAction({ action: 'trash', surface: 'drag', count: ids.length, teamId });
+              askTrash(
+                ids.map(id => {
+                  const row = rowOf(id);
+                  return {
+                    id,
+                    name: row?.name ?? '',
+                    category: row?.category ?? null,
+                    kind: row?.kind ?? 'file',
+                    parentFolderId: row?.parentFolderId ?? null,
+                    ...(row?.driveFileId ? { driveFileId: row.driveFileId } : {}),
+                    ...(row?.companionKind ? { companionKind: row.companionKind } : {})
+                  };
+                })
+              );
+              return;
+            }
+            if (!permissions?.edit) return;
+            const destination = target === ROOT_DROP ? null : target;
+            // A folder cannot go into itself or into what it holds.
+            const forbidden = new Set<string>(
+              destination ? [destination, ...pathTo(destination).map(node => node.driveFileId)] : []
+            );
+            const movable = ids.filter(id => {
+              const row = rowOf(id);
+              return !(row?.kind === 'folder' && row.driveFileId && forbidden.has(row.driveFileId));
+            });
+            if (movable.length === 0) return;
+            // The drag is the person's choice; the undo toast calls `moveTo` itself and is not one.
+            trackMaterialAction({
+              action: 'move_drag',
+              surface: 'drag',
+              count: movable.length,
+              teamId
+            });
+            void moveTo(destination, movable);
+          }
+        : undefined,
+    [askTrash, moveTo, page.rows, pathTo, permissions?.delete, permissions?.edit, teamId]
+  );
+
+  return { tailClient, dropMaterials, downloadOriginal, trashRows, askTrash, trashDialog };
 }

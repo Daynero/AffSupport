@@ -11,6 +11,7 @@ import { creditsCountKey, useI18n } from '../i18n';
 import { LanguageCombobox } from '../transcription/LanguageCombobox';
 import { languageDisplayName } from '../transcription/language';
 import { kyivTime, refreshCredits, useCredits } from '../credits/store';
+import { useCellsVisible } from '../credits/useCellsVisible';
 import { failureText } from './TranslationProgress';
 import { readRecentTargets, type TextVariantsState } from './useTextVariants';
 
@@ -80,6 +81,7 @@ export function TranslateLauncher({
   const ready = existing?.status === 'ready' && !existing.stale;
   // 064: the price in credits, known before pressing and charged exactly.
   const credits = useCredits();
+  const cells = useCellsVisible();
   const price = translationPrice(state.units, target);
   const balance = credits.status;
   const short = balance ? Math.max(0, price - balance.available) : 0;
@@ -142,7 +144,9 @@ export function TranslateLauncher({
       <Alert color="warning" variant="soft" live="status">
         {!balance.paidOpen
           ? t('aiMonthExhausted')
-          : t('assistantShort', { missing: short, time: kyivTime(balance.resetsAt, language) })}
+          : cells
+            ? t('assistantShort', { missing: short, time: kyivTime(balance.resetsAt, language) })
+            : t('aiLimitToday')}
       </Alert>
     );
   } else {
@@ -154,10 +158,12 @@ export function TranslateLauncher({
           </Alert>
         )}
         <div className="translate-launcher-row">
-          <span className="translate-launcher-cost">
-            <CreditIcon size={14} />
-            {t(creditsCountKey(language, balance.available), { count: balance.available })}
-          </span>
+          {cells && (
+            <span className="translate-launcher-cost">
+              <CreditIcon size={14} />
+              {t(creditsCountKey(language, balance.available), { count: balance.available })}
+            </span>
+          )}
           <Button
             color="primary"
             variant="solid"
@@ -165,7 +171,7 @@ export function TranslateLauncher({
             loading={busy}
             onClick={() => void confirm()}
           >
-            {t('textTranslatePrice', { price })}
+            {cells ? t('textTranslatePrice', { price }) : t('textTranslationAction')}
           </Button>
         </div>
       </>
@@ -179,6 +185,7 @@ export function TranslateLauncher({
         label={t('textTranslationAnother')}
         size="sm"
         variant="ghost"
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(value => !value)}
       >
@@ -191,11 +198,12 @@ export function TranslateLauncher({
         color="neutral"
         variant="outline"
         size="sm"
+        aria-haspopup="dialog"
         aria-expanded={open}
         leading={<Languages size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         onClick={() => setOpen(value => !value)}
       >
-        {state.units > 0 ? t('textTranslatePrice', { price }) : t('textTranslationAction')}
+        {cells && state.units > 0 ? t('textTranslatePrice', { price }) : t('textTranslationAction')}
       </Button>
     );
 

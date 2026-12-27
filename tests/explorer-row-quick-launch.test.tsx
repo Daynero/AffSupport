@@ -26,6 +26,10 @@ vi.mock('../apps/web/src/team/explorer/useSelectionDownload', () => ({
   useSelectionDownload: () => ({ download: vi.fn() })
 }));
 vi.mock('../apps/web/src/team/tasks/AddToTask', () => ({ useOptionalAddToTask: () => null }));
+// The catalog address is the manager's business; these rows are not catalogs (091).
+vi.mock('../apps/web/src/team/product-catalog/useCatalogAddress', () => ({
+  useCatalogAddress: () => null
+}));
 vi.mock('../apps/web/src/team/materials/MaterialActionHost', () => ({
   useMaterialActionHost: () => ({
     handlers: { launchQuick: launches.quick, launchFull: launches.full },

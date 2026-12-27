@@ -90,6 +90,9 @@ export class LandingPageRenderer {
   private executable: string | null = null;
   private availabilityError: string | null = null;
 
+  /** `sandbox`: Chromium's own, for pages drawn without the person asking for it. */
+  constructor(private readonly options: { sandbox?: boolean } = {}) {}
+
   async init() {
     try {
       this.executable = await resolveChromiumExecutable();
@@ -259,6 +262,7 @@ export class LandingPageRenderer {
       this.browser = await chromium.launch({
         headless: true,
         executablePath: this.executable ?? undefined,
+        chromiumSandbox: this.options.sandbox ?? false,
         args: [
           '--disable-background-networking',
           '--disable-breakpad',

@@ -1,9 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type {
-  LaunchAssignmentReceipt,
-  LaunchAssignmentState,
-  TeamAccountSummary
-} from '@video-compressor/shared';
+import type { LaunchAssignmentReceipt, LaunchAssignmentState } from '@video-compressor/shared';
 import {
   LAUNCH_ASSIGNMENTS_CHANGED_EVENT,
   isDefinitiveAssignmentError,
@@ -20,16 +16,12 @@ export function LaunchAssignmentControls({
   launchId,
   sourceAgentRowId,
   editable,
-  onAssignmentChange,
   onConfirmed
 }: {
   teamId: string;
   launchId: string;
   sourceAgentRowId: string | null;
-  accounts: TeamAccountSummary[];
   editable: boolean;
-  hasResults: boolean;
-  onAssignmentChange?: (state: LaunchAssignmentState | null) => void;
   onConfirmed?: () => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -38,9 +30,6 @@ export function LaunchAssignmentControls({
   const [error, setError] = useState<'read' | 'unknown' | 'write' | null>(null);
   const [retryRead, setRetryRead] = useState(0);
   const inFlight = useRef(false);
-  useEffect(() => {
-    onAssignmentChange?.(state);
-  }, [state, onAssignmentChange]);
   const pending = useRef<SetLaunchAssignment | null>(null);
   const scope = useRef({ teamId, launchId, editable, mounted: true });
   scope.current = { teamId, launchId, editable, mounted: true };

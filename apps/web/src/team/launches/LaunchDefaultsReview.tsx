@@ -1,6 +1,7 @@
 import type { LaunchDraft, LaunchSubConfig } from '@video-compressor/shared';
 import { Button, Card } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { LAUNCH_SUB_LABELS } from './SubBuilder';
 
 /** Review a concurrent workspace change without replacing the Launch draft. */
 export function LaunchDefaultsReview({
@@ -18,13 +19,6 @@ export function LaunchDefaultsReview({
 }) {
   const { t } = useI18n();
   const config = current?.config;
-  const variable = {
-    buyer: t('launchesBuyer'),
-    social: t('launchesSocial'),
-    adAccountSuffix: t('launchesSuffix'),
-    creative: t('launchesCreative'),
-    catalogName: t('launchesSubCatalogName')
-  };
   const duration = config?.catalog?.finalDurationMode;
   const minutes =
     duration === 'custom'
@@ -88,7 +82,21 @@ export function LaunchDefaultsReview({
               <dd>{config.catalog?.productCount}</dd>
               <dt>{t('launchesRestitch')}</dt>
               <dd>
-                {config.catalog?.restitchEnabled ? t('launchesDuration') + ': ' + minutes : '—'}
+                {config.catalog?.restitchEnabled
+                  ? [
+                      // No end named: a new launch takes the person's own, so none is claimed.
+                      ...(config.catalog.restitchTail
+                        ? [
+                            t(
+                              config.catalog.restitchTail === 'video'
+                                ? 'launchesTailVideo'
+                                : 'launchesTailImage'
+                            )
+                          ]
+                        : []),
+                      `${t('launchesDuration')}: ${minutes}`
+                    ].join(' · ')
+                  : '—'}
               </dd>
               {config.catalog?.copyVideoToR2 && (
                 <>
@@ -115,7 +123,7 @@ export function LaunchDefaultsReview({
               <div key={slot}>
                 <dt>SUB {index + 1}</dt>
                 <dd>
-                  {current.subConfig[slot].map(key => variable[key]).join(' → ') ||
+                  {current.subConfig[slot].map(key => t(LAUNCH_SUB_LABELS[key])).join(' → ') ||
                     t('launchesPreserve')}
                 </dd>
               </div>

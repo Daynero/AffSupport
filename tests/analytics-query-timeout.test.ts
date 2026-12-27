@@ -30,7 +30,7 @@ it('bounds the client wait as well as server execution for a read-only analytics
   await query('select 1');
   expect(fixture.configs[0]).toMatchObject({
     query_timeout: 30000,
-    connectionTimeoutMillis: 15000,
+    connectionTimeoutMillis: 60000,
     options: '-c default_transaction_read_only=on -c statement_timeout=30000'
   });
 });

@@ -7,6 +7,7 @@ import type {
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { ProcessPanel } from './ProcessPanel';
+import { useBulkTrashPanelShown } from './bulkTrashPanelShown';
 
 /** Delivery is acknowledged only by the mounted, visible result surface. */
 export function BulkTrashPanel({
@@ -16,7 +17,7 @@ export function BulkTrashPanel({
   historicalReceipts,
   names,
   executing = false,
-  forever = false,
+  quietWhenShort = false,
   onRetry,
   onVisible,
   onDismiss
@@ -30,10 +31,11 @@ export function BulkTrashPanel({
   /** This tab is working through the group now; queued items are progress, not a stall. */
   executing?: boolean;
   /**
-   * These are catalogs of a space on Soty storage: they are deleted at once and for good
-   * (20261227220000), so the panel does not speak of a trash they never wait in.
+   * Show the panel only when the delete runs long or something did not go through
+   * (`bulkTrashPanelShown`); a short, clean one ends with the toast alone. Off by default, which
+   * is how the catalog manager still draws it.
    */
-  forever?: boolean;
+  quietWhenShort?: boolean;
   onRetry?: () => void;
   onVisible: (id: string, outcome?: 'unknown') => void;
   onDismiss?: (id: string) => void;
@@ -56,6 +58,7 @@ export function BulkTrashPanel({
     );
   };
   const hasNotes = group.items.some(noted);
+  const shown = useBulkTrashPanelShown(group, quietWhenShort, { hasNotes });
   const reportedHistorical = useRef<string | null>(null);
   const historicalFingerprint = historicalReceipts?.size
     ? JSON.stringify(
@@ -102,7 +105,15 @@ export function BulkTrashPanel({
       observer?.disconnect();
       document.removeEventListener('visibilitychange', foreground);
     };
-  }, [complete, hasNotes, historicalFingerprint, group.id, onVisible, onDismiss]);
+  }, [complete, hasNotes, historicalFingerprint, group.id, onVisible, onDismiss, shown]);
+  // A quiet delete that finished without ever being shown is acknowledged and closed here: the
+  // toast already told the person, and the group must not wait for a panel that never mounts.
+  useEffect(() => {
+    if (shown || !complete) return;
+    onVisible(group.id);
+    onDismiss?.(group.id);
+  }, [shown, complete, group.id, onVisible, onDismiss]);
+  if (!shown) return null;
   const confirmed = group.items.filter(item => item.state === 'confirmed').length;
   const unresolved =
     !executing && group.items.some(item => ['failed', 'unknown', 'queued'].includes(item.state));
@@ -115,15 +126,14 @@ export function BulkTrashPanel({
   return (
     <div ref={root}>
       <ProcessPanel
-        title={t(forever ? 'teamBulkDeleteCatalogsTitle' : 'teamBulkTrashTitle')}
+        title={t('teamBulkTrashTitle')}
         onDismiss={onDismiss ? () => onDismiss(group.id) : undefined}
         dismissLabel={t('teamBulkTrashHide')}
         detail={
-          // Catalogs deleted for good take their lines with them: «0 з 0» said nothing, the
-          // outcome does (click test, 2026-12-05).
-          forever && group.items.length === 0
-            ? t('teamBulkDeleteCatalogsConfirmed')
-            : t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length })
+          // Deleted catalogs can take their lines with them: «0 з 0» said nothing.
+          group.items.length
+            ? t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length })
+            : t('teamBulkTrashConfirmed')
         }
         phase={uncertain ? t('teamBulkTrashUnknown') : null}
         progress={group.items.length ? (confirmed / group.items.length) * 100 : 100}
@@ -153,9 +163,7 @@ export function BulkTrashPanel({
               <span className="block break-words text-caption text-muted">
                 {t(
                   item.state === 'confirmed'
-                    ? forever
-                      ? 'teamBulkDeleteCatalogsConfirmed'
-                      : 'teamBulkTrashConfirmed'
+                    ? 'teamBulkTrashConfirmed'
                     : item.state === 'running'
                       ? 'teamBulkTrashRunning'
                       : item.state === 'queued'

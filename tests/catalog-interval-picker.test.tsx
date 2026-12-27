@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { Modal } from '../apps/web/src/components/ui/index';
 import { UpdaterIntervalPicker } from '../apps/web/src/team/catalog-updater/UpdaterIntervalPicker';
 
 vi.mock('../apps/web/src/i18n', () => ({
@@ -13,6 +14,8 @@ vi.mock('../apps/web/src/i18n', () => ({
         catalogUpdaterEveryHour: 'Hourly',
         catalogUpdaterEveryDay: 'Daily',
         catalogUpdaterEveryWeek: 'Weekly',
+        catalogUpdaterEvery3Hours: 'Every 3 hours',
+        catalogUpdaterEvery6Hours: 'Every 6 hours',
         catalogUpdaterOff: 'Off',
         catalogScheduleCustom: 'Custom',
         catalogScheduleSave: 'Save',
@@ -228,7 +231,7 @@ it('previews the next run for hourly and custom intervals and retains a saved du
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-19T09:00:00Z'));
   render(
     <UpdaterIntervalPicker
-      value="6h"
+      value="12h"
       label="Schedule"
       nextRunAt="2026-10-20T14:00:00Z"
       schedule={null}
@@ -294,8 +297,83 @@ it('previews a new interval from the observed server clock when the computer clo
       onChange={vi.fn()}
     />
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Schedule: catalogUpdaterEveryHours' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Schedule: Every 6 hours' }));
   expect(document.querySelector('.catalog-schedule-feedback strong')?.textContent).toBe(
     'January 2, 03:00'
   );
+});
+
+it.each([
+  ['3h', 'Every 3 hours'],
+  ['6h', 'Every 6 hours']
+] as const)(
+  'shows a saved %s as a ready choice, not as a custom interval',
+  async (value, label) => {
+    const onChange = vi.fn();
+    render(<UpdaterIntervalPicker value={value} label="Schedule" onChange={onChange} />);
+    await userEvent.click(screen.getByRole('button', { name: `Schedule: ${label}` }));
+    expect(screen.getByRole('button', { name: label }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Custom' }).getAttribute('aria-pressed')).toBe(
+      'false'
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Hourly' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('1h');
+  }
+);
+
+it('offers every ready interval, and a ready one is saved as it is', async () => {
+  const onChange = vi.fn();
+  render(<UpdaterIntervalPicker value={null} label="Schedule" onChange={onChange} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Schedule: Off' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Every 6 hours' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('6h');
+});
+
+it.each([
+  // button, dialog, where the 363 px panel stands
+  ['from its button where there is room', [150, 250], [100, 900], 150, 784],
+  ['back from the right side', [780, 880], [100, 900], 529, 784],
+  ['narrowed by a dialog narrower than it', [250, 340], [200, 500], 208, 284]
+] as const)(
+  'keeps the panel inside the dialog: %s',
+  async (_, [left, right], [from, to], stands, widest) => {
+    const box = (x: number, end: number) => new DOMRect(x, 100, end - x, 30);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(363);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      return this.classList.contains('ui-modal') ? box(from, to) : box(left, right);
+    });
+    render(
+      <Modal title="Quick launch" onClose={vi.fn()}>
+        <UpdaterIntervalPicker
+          value="1d"
+          label="Schedule"
+          placement="bottom-start"
+          onChange={vi.fn()}
+        />
+      </Modal>
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Schedule: Daily' }));
+    const panel = screen.getByRole('dialog', { name: 'Schedule' });
+    expect(panel.style.left).toBe(`${stands}px`);
+    expect(panel.style.maxWidth).toBe(`${widest}px`);
+    // The arrow stays under the middle of the button, however far the panel slid.
+    expect(panel.style.getPropertyValue('--anchored-x')).toBe(`${(left + right) / 2 - stands}px`);
+    expect(panel.style.getPropertyValue('--anchored-arrow')).toBe('1');
+  }
+);
+
+it('draws no arrow on a panel that opened over its button', async () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(360);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(150, window.innerHeight - 60, 100, 30)
+  );
+  render(<UpdaterIntervalPicker value="1d" label="Schedule" onChange={vi.fn()} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Schedule: Daily' }));
+  const panel = screen.getByRole('dialog', { name: 'Schedule' });
+  expect(panel.style.top).toBe(`${window.innerHeight - 60 - 4 - 360}px`);
+  expect(panel.style.getPropertyValue('--anchored-arrow')).toBe('0');
 });

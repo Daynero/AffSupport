@@ -192,9 +192,14 @@ const CASES: Record<string, () => void> = {
     });
   },
   'catalog.restitchEnabled': () => {
-    expect(assistant(base(), 'catalog.restitchEnabled', 'set', true).catalog?.restitchEnabled).toBe(
-      true
+    const on = assistant(base(), 'catalog.restitchEnabled', 'set', true);
+    expect(on.catalog?.restitchEnabled).toBe(true);
+    // The parser reads no end without a re-stitch; one left in the draft refused every start.
+    const ended = { ...on, catalog: { ...on.catalog!, restitchTail: 'image' as const } };
+    expect(assistant(ended, 'catalog.restitchEnabled', 'set', false).catalog).not.toHaveProperty(
+      'restitchTail'
     );
+    expect(assistant(ended, 'catalog.productCount', 'set', 70).catalog?.restitchTail).toBe('image');
   }
 };
 

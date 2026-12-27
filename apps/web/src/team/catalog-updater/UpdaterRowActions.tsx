@@ -1,59 +1,29 @@
 import { useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import { ConfirmDialog, DropdownMenu, IconButton } from '../../components/ui/index';
-import { useToasts } from '../../components/toast';
-import { teamErrorMessageFor } from '../errors';
+import { DropdownMenu, IconButton, type MenuEntry, type MenuItem } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { useAgentLock } from '../../agent-lock/AgentLockProvider';
-import { materialMenuEntries } from '../materials/MaterialActionMenu';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import type { CatalogRegistryRow } from '../../api/team';
-import { isR2Space } from '../../api/space-storage';
-import { teamApi } from '../../api/team';
-import { useOptionalAgent } from '../../AgentContext';
-import { useTeam } from '../TeamContext';
-import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
-import { useMaterialActionHost } from '../materials/MaterialActionHost';
-import {
-  useMaterialActionList,
-  withActionLabel,
-  withoutAction
-} from '../materials/useMaterialActionList';
-import { MaterialDetailDialog } from '../materials/MaterialDetailDialog';
-import { MaterialInlineActions } from '../materials/MaterialInlineActions';
-import { CatalogFeedAddress, useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
-import { CatalogSheetEditor } from './CatalogSheetEditor';
-
-/** 081: video publication states that write the catalog's sheet now. */
-const PUBLICATION_WRITING = new Set([
-  'preparing',
-  'applying',
-  'verifying',
-  'unknown',
-  'cancel_requested'
-]);
+import { useCatalogFileActions } from './useCatalogFileActions';
+import { noteCatalogUi } from './analytics';
 
 /**
- * A catalog in the updater's list is a file like any other (024).
- *
- * The row carried exactly two affordances — an anchor to the sheet and a copy
- * button — hand-written here, so the catalog you are looking at in the updater
- * could not be renamed, moved, put on a task or found in its folder, while the
- * same sheet one screen away could be. `catalog_material_id` says what it
- * always was: a material. It gets the material's vocabulary.
- *
- * Two things differ from a row in the explorer, and both are about being
- * inside a dialog that owns the address:
- *
- * - **Open** goes to the Google sheet in a new tab, not to a preview. That is
- *   what somebody in the updater means by opening a catalog, and it is what
- *   the anchor did before.
- * - **Details** does not apply: `showInFolder` would already answer "where
- *   does this live", and offering two ways out of a full-screen dialog is the
- *   chaos this feature exists to remove.
- *
- * `showInFolder` closes the updater and opens the sheet's folder with the sheet selected (024).
+ * Whether the catalog's video link is still to be added (owner, 2026-12-05): one that is already
+ * in it has nothing left to schedule, so «When to add the video» is not offered for it (091).
+ */
+export function catalogVideoLinkPending(row: CatalogRegistryRow): boolean {
+  return !(
+    !row.videoPublication ||
+    row.videoPublication.jobState === 'published' ||
+    row.videoPublication.blockedReason === 'legacy_adoption_required'
+  );
+}
+
+/**
+ * A catalog in the updater's list is a file like any other (024): its menu is the file's actions
+ * (`useCatalogFileActions`) with the catalog's own, in four groups the same for every row (091).
+ * «Catalog card» opens the catalog's one card; the card holds what the old details card held.
  */
 export function UpdaterRowActions({
   row,
@@ -67,6 +37,9 @@ export function UpdaterRowActions({
   onConfigure,
   onRename,
   onVideoCatalogs,
+  onContent,
+  onReinsert,
+  reinsertNote,
   lockedReason
 }: {
   row: CatalogRegistryRow;
@@ -78,123 +51,108 @@ export function UpdaterRowActions({
   onReveal?: (row: CatalogRegistryRow) => void;
   onHistory?: () => void;
   onPublication?: () => void;
-  onConfigure?: () => void;
+  /** Opens the catalog's card. */
+  onConfigure: () => void;
   onRename?: () => void;
   /** The catalog's video and its other catalogs (070, T057): the way from the manager to them. */
   onVideoCatalogs?: () => void;
+  /** 091, wave 5: the window that changes what the catalog holds — its link, its video. */
+  onContent?: () => void;
+  /** 088: a new version of the catalog's video with other inserts, in its own window. */
+  onReinsert?: () => void;
+  /** What holds the catalog now, in a word («Оновлюється»): the item waits and says it. */
+  reinsertNote?: string;
   /** The catalog is updating: its settings wait, and the menu says why (072, П5). */
   lockedReason?: string;
 }) {
   const { t } = useI18n();
-  const agentLock = useAgentLock();
   const [open, setOpen] = useState(false);
-  /* The sheet's details card (070, T025), the one the explorer's pane shows, over the updater. */
-  const [detailOpen, setDetailOpen] = useState(false);
-  /* 081: the catalog sheet editor, over the updater like the details card. */
-  const [sheetOpen, setSheetOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const { teams, activeTeam } = useTeam();
-  const space = spaceOf(teams, activeTeam, teamId);
-  const agent = useOptionalAgent();
-  const { push } = useToasts();
-  /*
-   * A catalog in the space's previous Drive folder cannot be trashed on Drive — Soty has no access
-   * to that folder any more, and the person read «У вас немає дозволу на цю дію» (production
-   * 2026-11-27). Delete takes it out of Soty instead; the sheet stays on Drive.
-   */
-  const detached = row.driveConnection?.state === 'detached';
-  const [confirmForget, setConfirmForget] = useState(false);
-  const [forgetting, setForgetting] = useState(false);
-  const forget = async () => {
-    setForgetting(true);
-    try {
-      await teamApi.forgetDetachedCatalog(teamId, row.catalogId);
-      setConfirmForget(false);
-      onChanged();
-    } catch (error) {
-      push({ tone: 'error', text: teamErrorMessageFor(error, t) });
-    } finally {
-      setForgetting(false);
-    }
-  };
-
-  /*
-   * In a space on Soty storage a catalog does not wait in the trash: it is deleted at once and
-   * for good (owner, 2026-12-05). The menu said «До кошика» and the toast offered an Undo that
-   * could only fail; the item now says what it does, and asks first.
-   */
-  const foreverDelete = isR2Space(teamId) && !detached;
-  const feed = useCatalogFeedSpace(teamId);
-
-  const ref: MaterialRef = {
-    id: row.catalogId,
+  const { entries, feed, dialogs } = useCatalogFileActions({
+    row,
     teamId,
-    name: row.name,
-    kind: 'file',
-    category: 'other',
-    availability: 'ready'
-  };
-
-  const context: ActionContext = {
-    host: 'updater-row',
     permissions,
-    isOwner: space?.role === 'owner',
-    agentAvailability: agent?.teamWorkspaceAvailability ?? 'disconnected',
-    // 057: an R2 space has no Drive connection; Soty storage is always there.
-    storageConnected: space?.connectionState === 'connected' || space?.storageBackend === 'r2',
-    restitchConfigured: true,
-    catalogSettingsReady: true
-  };
-
-  const host = useMaterialActionHost({
-    teamId,
-    material: ref,
-    permissions,
-    browseClient: teamApi,
     storageKind,
-    surface: 'catalog_manager',
-    replaceMaterialId: row.catalogId,
     onChanged,
-    spaceCatalog: foreverDelete,
-    // «Copy link» on a catalog is the catalog's address, not the file's own link.
-    catalogAddress: { url: row.sheetUrl, feed }
+    onReveal,
+    onRename
   });
 
-  const plainList = useMaterialActionList(
-    ref,
-    context,
-    {
-      ...host.handlers,
-      ...(detached ? { trash: () => setConfirmForget(true) } : {}),
-      ...(onRename ? { rename: onRename } : {}),
-      open: () => window.open(row.sheetUrl, '_blank', 'noopener,noreferrer'),
-      detail: () => setDetailOpen(true),
-      showInFolder: onReveal ? () => onReveal(row) : undefined
-      // One inline — open the sheet — and the rest named in "…" (024, T131):
-      // four unlabelled icons on every row of a list of catalogs was a toolbar
-      // repeated forty times.
-    },
-    { maxInline: 0 }
-  );
-  const list = withActionLabel(plainList, 'copyLink', 'productCatalogCopyLink');
-
-  /**
-   * A catalog whose video link is already in it has nothing left to schedule (owner,
-   * 2026-12-05): the window offered a delay, a «verify existing links» and an error nobody could
-   * read. The item stays in the menu, greyed, so the option is known; it opens for a new catalog.
+  /*
+   * The menu holds what the row does not (091): four groups, the same for every row. An item of
+   * the file's own registry is taken from the resolved list, so its availability and its lock
+   * stay the registry's; the rest are the catalog's.
    */
-  const linksLive =
-    !row.videoPublication ||
-    row.videoPublication.jobState === 'published' ||
-    row.videoPublication.blockedReason === 'legacy_adoption_required';
+  const pick = (id: string, label?: string): MenuItem[] => {
+    const entry = entries.get(id);
+    return entry ? [{ ...entry, icon: undefined, ...(label ? { label } : {}) }] : [];
+  };
+  const canAddVideo = Boolean(onPublication) && !lockedReason && catalogVideoLinkPending(row);
+  const menuItems: MenuEntry[] = [
+    ...pick('copyLink', t('productCatalogCopyLink')),
+    ...(feed
+      ? pick('download', t('catalogIconsDownloadSheet'))
+      : [
+          {
+            id: 'open_sheet',
+            label: t('catalogIconsOpenSheet'),
+            onSelect: () => window.open(row.sheetUrl, '_blank', 'noopener,noreferrer')
+          }
+        ]),
+    ...(onHistory
+      ? [{ id: 'update-history', label: t('catalogUpdaterHistory'), onSelect: onHistory }]
+      : []),
+    'separator',
+    {
+      id: 'configure',
+      label: t('catalogMenuCard'),
+      onSelect: onConfigure
+    },
+    ...(onContent
+      ? [{ id: 'content', label: t('catalogContentAction'), onSelect: onContent }]
+      : []),
+    ...(canAddVideo && onPublication
+      ? [{ id: 'publication', label: t('catalogPublicationTitle'), onSelect: onPublication }]
+      : []),
+    ...(onReinsert
+      ? [
+          {
+            id: 'reinsert',
+            label: t('catalogReinsertAction'),
+            disabled: Boolean(reinsertNote),
+            note: reinsertNote,
+            onSelect: onReinsert
+          }
+        ]
+      : []),
+    ...(onVideoCatalogs
+      ? [
+          {
+            id: 'video-catalogs',
+            label: t('catalogUpdaterVideoCatalogs'),
+            onSelect: onVideoCatalogs
+          }
+        ]
+      : []),
+    'separator',
+    ...pick('rename', t('catalogMenuRename')),
+    ...pick('showInFolder', t('catalogMenuShowInFolder')),
+    'separator',
+    ...pick('trash', t('catalogMenuDelete'))
+  ];
 
-  const sheetNote =
-    lockedReason ??
-    (detached
-      ? t('catalogSheetDetached')
-      : row.videoPublication?.jobState && PUBLICATION_WRITING.has(row.videoPublication.jobState)
-        ? t('catalogSheetPublishing')
-        : undefined);
+  // Which item was chosen, counted in one place for all of them.
+  const counted = menuItems.map((entry): MenuEntry => {
+    if (entry === 'separator' || !('onSelect' in entry) || !entry.onSelect) return entry;
+    const select = entry.onSelect;
+    return {
+      ...entry,
+      onSelect: () => {
+        noteCatalogUi('menu', { detail: entry.id });
+        select();
+      }
+    };
+  });
 
   return (
     <div className="team-updater-row-actions">
@@ -212,101 +170,10 @@ export function UpdaterRowActions({
         anchor={anchor}
         onClose={() => setOpen(false)}
         label={t('materialActionsFor', { name: row.name })}
-        items={[
-          ...(onPublication
-            ? [
-                {
-                  id: 'publication',
-                  label: t('catalogPublicationTitle'),
-                  disabled: Boolean(lockedReason) || linksLive,
-                  note: lockedReason ?? (linksLive ? t('catalogPublicationLinksLive') : undefined),
-                  onSelect: onPublication
-                }
-              ]
-            : []),
-          ...(permissions.edit
-            ? [
-                {
-                  id: 'edit_sheet',
-                  label: t('catalogSheetEdit'),
-                  disabled: Boolean(sheetNote),
-                  note: sheetNote,
-                  onSelect: () => setSheetOpen(true)
-                }
-              ]
-            : []),
-          ...(onConfigure
-            ? [
-                {
-                  id: 'configure',
-                  label: t('catalogUpdaterConfigure'),
-                  disabled: Boolean(lockedReason),
-                  note: lockedReason,
-                  onSelect: onConfigure
-                }
-              ]
-            : []),
-          ...(onHistory
-            ? [{ id: 'update-history', label: t('catalogUpdaterHistory'), onSelect: onHistory }]
-            : []),
-          ...(onVideoCatalogs
-            ? [
-                {
-                  id: 'video-catalogs',
-                  label: t('catalogUpdaterVideoCatalogs', { name: row.videoName }),
-                  onSelect: onVideoCatalogs
-                }
-              ]
-            : []),
-          ...materialMenuEntries(list, t, subject => agentLock.explain({ subject })).map(entry =>
-            foreverDelete && typeof entry === 'object' && 'id' in entry && entry.id === 'trash'
-              ? { ...entry, label: t('catalogVideoR2DeleteConfirm') }
-              : entry
-          )
-        ]}
+        placement="bottom-end"
+        items={counted}
       />
-      {host.dialogs}
-      {confirmForget && (
-        <ConfirmDialog
-          nested
-          title={t('catalogUpdaterDeleteSelected')}
-          body={t('catalogDeleteDetachedNote')}
-          confirmLabel={t('catalogUpdaterDeleteSelected')}
-          cancelLabel={t('teamCancel')}
-          busy={forgetting}
-          onCancel={() => setConfirmForget(false)}
-          onConfirm={() => void forget()}
-        />
-      )}
-      {sheetOpen && (
-        <CatalogSheetEditor
-          teamId={teamId}
-          row={row}
-          onClose={() => setSheetOpen(false)}
-          onChanged={onChanged}
-        />
-      )}
-      {detailOpen && (
-        <MaterialDetailDialog
-          nested
-          material={{
-            id: row.catalogId,
-            teamId,
-            name: row.name,
-            // A catalog is a Google Sheet: a document, as the folder list calls it. In a space
-            // on Soty storage it is a file of the space, and the card said «Google-документ».
-            kind: isR2Space(teamId) ? 'other' : 'document',
-            category: 'other',
-            modifiedAt: row.lastUpdatedAt
-          }}
-          folderName={row.folderName}
-          notes={feed ? <CatalogFeedAddress url={row.sheetUrl} /> : undefined}
-          onClose={() => setDetailOpen(false)}
-          actions={() => (
-            <MaterialInlineActions list={withoutAction(list, 'detail')} name={row.name} />
-          )}
-        />
-      )}
+      {dialogs}
     </div>
   );
 }

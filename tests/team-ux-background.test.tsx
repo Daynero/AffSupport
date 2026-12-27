@@ -195,13 +195,11 @@ describe('the batch outlives its window', () => {
     );
 
     render(<Harness client={client} agent={agent} showDialog={false} />);
-    const chip = () => screen.queryByRole('button', { name: /Background processing/u });
+    const chip = () => screen.queryByRole('button', { name: /In progress/u });
     expect(chip()).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: 'start-batch' }));
-    expect(
-      await screen.findByRole('button', { name: 'Background processing — 0 of 1 done' })
-    ).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'In progress — 0 of 1 done' })).toBeTruthy();
 
     release();
     await waitFor(() => expect(chip()).toBeNull());
@@ -287,16 +285,16 @@ describe('what the header says without a batch', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('offers to set background work up when the space is blocked, and opens that, not the batch', async () => {
+  it('asks to update a Soty too old for the space, and opens that, not the batch', async () => {
     const onOpen = vi.fn();
-    const onBlocked = vi.fn();
-    render(<BackgroundWorkChip onOpen={onOpen} blocked onBlocked={onBlocked} />);
+    const onNeedsUpdate = vi.fn();
+    render(<BackgroundWorkChip onOpen={onOpen} needsUpdate onNeedsUpdate={onNeedsUpdate} />);
 
-    const chip = screen.getByRole('button', { name: 'Background work needs setup' });
+    const chip = screen.getByRole('button', { name: 'Update Soty' });
     expect(chip.getAttribute('aria-haspopup')).toBe('dialog');
     await userEvent.click(chip);
 
-    expect(onBlocked).toHaveBeenCalledTimes(1);
+    expect(onNeedsUpdate).toHaveBeenCalledTimes(1);
     expect(onOpen).not.toHaveBeenCalled();
   });
 

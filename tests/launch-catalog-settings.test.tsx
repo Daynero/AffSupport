@@ -169,7 +169,7 @@ const editorProps = (change: ReturnType<typeof vi.fn>) => ({
 it('starts restitch at one variation per video when a launch has several', () => {
   const change = vi.fn();
   render(<LaunchEditor {...editorProps(change)} config={threeVideos()} />);
-  fireEvent.click(screen.getByRole('switch', { name: 'Restitch video' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   expect(change).toHaveBeenLastCalledWith(
     expect.objectContaining({
       catalog: expect.objectContaining({ restitchEnabled: true, videoVariationCount: 3 })
@@ -186,7 +186,7 @@ it('keeps a variation count that already covers every video when restitch is tur
   const draft = threeVideos();
   draft.catalog = { ...draft.catalog!, videoVariationCount: 12 };
   render(<LaunchEditor {...editorProps(change)} config={draft} />);
-  fireEvent.click(screen.getByRole('switch', { name: 'Restitch video' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Re-stitch with a picture' }));
   expect(change.mock.lastCall![0].catalog.videoVariationCount).toBe(12);
 });
 
@@ -203,7 +203,7 @@ it('offers to schedule the images, not a video link, in a launch of images', asy
   render(<LaunchEditor {...editorProps(vi.fn())} config={images} />);
   expect(await screen.findByRole('switch', { name: 'Schedule the images' })).toBeTruthy();
   expect(screen.queryByRole('switch', { name: 'Schedule the video link' })).toBeNull();
-  expect(screen.queryByRole('switch', { name: 'Restitch video' })).toBeNull();
+  expect(screen.queryByRole('radiogroup', { name: 'Restitch video' })).toBeNull();
 });
 
 /** Found on next 2026-11-21: the split ran on into the field's name inside its label. */
@@ -227,7 +227,7 @@ it('keeps the re-stitch switch in place: its variations join its row, its durati
   // dropped the switch a line down, out from under the pointer.
   const draft = threeVideos();
   const view = render(<LaunchEditor {...editorProps(vi.fn())} config={draft} />);
-  const restitch = screen.getByRole('switch', { name: 'Restitch video' });
+  const restitch = screen.getByRole('radiogroup', { name: 'Restitch video' });
   const row = restitch.closest('.launch-editor-catalog-row');
   expect(row).toBeTruthy();
   const fold = document.querySelector('.launch-editor-catalog-fold');
@@ -249,7 +249,7 @@ it('keeps the re-stitch switch in place: its variations join its row, its durati
   const variations = await screen.findByRole('textbox', { name: /^Video variations/ });
   expect(variations.closest('.launch-editor-catalog-row')).toBe(row);
   expect(
-    screen.getByRole('switch', { name: 'Restitch video' }).closest('.launch-editor-catalog-row')
+    screen.getByRole('radiogroup', { name: 'Restitch video' }).closest('.launch-editor-catalog-row')
   ).toBe(row);
   expect(document.querySelector('.launch-editor-catalog-fold')).toBe(fold);
   expect(fold?.classList.contains('is-open')).toBe(true);
@@ -328,13 +328,13 @@ it('offers an R2 space only what its Launch catalog can make there (057 T104/T11
   const view = render(<LaunchEditor {...props} teamId="r2-team" config={draft} />);
   // Re-stitching makes the space's own variations (T115); the copy is no option: a space's
   // catalog is always R2.
-  expect(screen.getByRole('switch', { name: 'Restitch video' })).toBeTruthy();
+  expect(screen.getByRole('radiogroup', { name: 'Restitch video' })).toBeTruthy();
   expect(screen.queryByRole('switch', { name: 'Copy the video to R2' })).toBeNull();
   expect(view.container.querySelector('.launch-editor-catalog-publication')).not.toBeNull();
   view.rerender(<LaunchEditor {...props} teamId="r2-team" config={several} />);
   // T117: a later link for several videos is a publication target per video: offered.
   expect(view.container.querySelector('.launch-editor-catalog-publication')).not.toBeNull();
-  expect(screen.getByRole('switch', { name: 'Restitch video' })).toBeTruthy();
+  expect(screen.getByRole('radiogroup', { name: 'Restitch video' })).toBeTruthy();
   view.rerender(
     <LaunchEditor {...props} teamId="r2-team" config={{ ...several, creativeKind: 'image' }} />
   );
@@ -347,9 +347,11 @@ it('offers an R2 space only what its Launch catalog can make there (057 T104/T11
       config={{ ...draft, catalog: { ...draft.catalog!, restitchEnabled: true } }}
     />
   );
-  expect(screen.getByRole('switch', { name: 'Restitch video' })).toHaveProperty('checked', true);
+  expect(
+    screen.getByRole('radio', { name: 'Re-stitch with a picture' }).getAttribute('aria-checked')
+  ).toBe('true');
   view.rerender(<LaunchEditor {...props} teamId="drive-team" config={several} />);
-  expect(screen.getByRole('switch', { name: 'Restitch video' })).toBeTruthy();
+  expect(screen.getByRole('radiogroup', { name: 'Restitch video' })).toBeTruthy();
   expect(view.container.querySelector('.launch-editor-catalog-publication')).not.toBeNull();
 });
 

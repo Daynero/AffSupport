@@ -38,7 +38,7 @@ export const NAV_SHIFT_ANOMALY_MILLI = 50;
 export interface AttemptStart {
   from: ScreenKind;
   to: ScreenKind;
-  motion: Exclude<MotionKind, 'none'>;
+  motion: Exclude<MotionKind, 'none' | 'swipe'>;
   history: NavHistory;
 }
 

@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n';
 import { displayedSize } from '../../format';
 import { useTeam } from '../TeamContext';
 import { KindIcon } from '../explorer/KindIcon';
+import { OpenLinkMark } from './OpenLinkMark';
 import { MaterialTags } from '../labels/MaterialTags';
 import { KIND_LABEL } from '../explorer/rowKinds';
 import { MaterialRank } from '../ranks/MaterialRank';
@@ -101,6 +102,7 @@ export function MaterialDetailCard({
         modifiedAt: material.modifiedAt ?? null,
         folderName: folderName ?? null
       }}
+      openLink={!isFolder && <OpenLinkMark teamId={material.teamId} id={material.id} worded />}
       companions={companions}
       tags={
         <MaterialTags

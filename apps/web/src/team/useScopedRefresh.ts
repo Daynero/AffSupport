@@ -7,11 +7,13 @@ export function useScopedRefresh<T>(input: {
   scope: string;
   load: (signal: AbortSignal) => Promise<T>;
   revision: number;
+  /** A change here reads again and keeps the value on screen; a change of `scope` drops it. */
+  refreshKey?: string;
   source?: unknown;
   enabled?: boolean;
   intervalMs?: number;
 }) {
-  const { revision, enabled = true, intervalMs = 60_000 } = input;
+  const { revision, refreshKey, enabled = true, intervalMs = 60_000 } = input;
   const actor = useOptionalAuth()?.user?.id ?? null;
   const scope = JSON.stringify([actor, input.scope]);
   const retryAfter = useRef(0);
@@ -19,6 +21,7 @@ export function useScopedRefresh<T>(input: {
   const revisionRef = useRef(revision);
   revisionRef.current = revision;
   const observedRevision = useRef(revision);
+  const observedKey = useRef(refreshKey);
   const loadRef = useRef(input.load);
   loadRef.current = input.load;
   const [snapshot, setSnapshot] = useState<{
@@ -92,6 +95,12 @@ export function useScopedRefresh<T>(input: {
     observedRevision.current = revision;
     void request();
   }, [enabled, revision, request]);
+
+  useEffect(() => {
+    if (!enabled || refreshKey === observedKey.current) return;
+    observedKey.current = refreshKey;
+    void request(true);
+  }, [enabled, refreshKey, request]);
 
   const reload = useCallback(() => request(true), [request]);
   const reloadFresh = useCallback(() => {

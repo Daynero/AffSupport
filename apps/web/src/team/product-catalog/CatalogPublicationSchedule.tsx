@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { now } from '@internationalized/date';
-import { Switch } from '../../components/ui/index';
+import { Checkbox, Switch } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { publicationStart } from './publicationTime';
+import { usePublicationTime } from './publicationTimeStore';
 /** Kill switch for deferred video-link publication. 1.4.2 shipped it as false after
  * production lost deferred links; 1.4.3 fixed the causes and turned it back on.
  * While false, no surface offers the switch and launches publish immediately. */
@@ -10,7 +11,6 @@ export const CATALOG_DEFERRED_PUBLICATION_AVAILABLE = true;
 export function CatalogPublicationSchedule({
   enabled,
   disabled,
-  date,
   time,
   zone,
   onChange,
@@ -28,6 +28,7 @@ export function CatalogPublicationSchedule({
   children: ReactNode;
 }) {
   const { t } = useI18n();
+  const { preference, setRemember } = usePublicationTime();
   if (!CATALOG_DEFERRED_PUBLICATION_AVAILABLE) return null;
   return (
     <>
@@ -38,14 +39,10 @@ export function CatalogPublicationSchedule({
         checked={enabled}
         disabled={disabled}
         onChange={enabled => {
-          let nextDate = date,
-            nextTime = time;
-          if (enabled && !date) {
-            const next = now(zone || 'Europe/Kyiv').add({ hours: 1 });
-            nextDate = `${next.year}-${String(next.month).padStart(2, '0')}-${String(next.day).padStart(2, '0')}`;
-            nextTime = `${String(next.hour).padStart(2, '0')}:${String(next.minute).padStart(2, '0')}`;
-          }
-          onChange(enabled, nextDate, nextTime);
+          // Switched on, the day is never one that has passed: the remembered time today or
+          // tomorrow, else an hour from now (owner, 2026-12-20).
+          const start = publicationStart(preference, zone || 'Europe/Kyiv');
+          onChange(enabled, enabled ? start.date : '', enabled ? start.time : time);
         }}
       />
       {enabled && (
@@ -55,6 +52,13 @@ export function CatalogPublicationSchedule({
           aria-label={t('catalogPublicationDate')}
         >
           {children}
+          <Checkbox
+            className="catalog-publication-remember"
+            label={t('catalogPublicationRememberTime')}
+            checked={preference.remember}
+            disabled={disabled}
+            onChange={remember => setRemember(remember, time)}
+          />
         </div>
       )}
     </>

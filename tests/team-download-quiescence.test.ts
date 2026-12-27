@@ -121,8 +121,8 @@ it('joins an outstanding destination choice and closes admission before awaiting
   const [error, refused] = await Promise.all([run, newRun, shutdown]);
   expect(observedSignal?.aborted).toBe(true);
   expect(early).toBe(false);
-  expect(error).toMatchObject({ message: 'DOWNLOAD_CANCELED' });
-  expect(refused).toMatchObject({ message: 'WRONG_STATE' });
+  expect(error).toMatchObject({ message: 'PROCESS_INTERRUPTED' });
+  expect(refused).toMatchObject({ message: 'UPDATE_PENDING' });
   expect(transfer.downloadSource).not.toHaveBeenCalled();
 });
 

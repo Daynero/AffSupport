@@ -226,6 +226,7 @@ it('offers only restore/delete for archived rows and proves deletion after canon
     <AccountArchiveDrawer
       teamId="team"
       canEdit
+      canDelete
       onClose={vi.fn()}
       onRestore={vi.fn().mockResolvedValue(undefined)}
       onDelete={onDelete}
@@ -263,4 +264,22 @@ it('offers only restore/delete for archived rows and proves deletion after canon
         )
     ).toBe(true)
   );
+});
+
+it('offers an editor the way back and no deletion', async () => {
+  vi.mocked(accountsWorkspaceApi.listArchive).mockResolvedValue({ items: [archived], next: null });
+  render(
+    <AccountArchiveDrawer
+      onDelete={vi.fn()}
+      teamId="team"
+      canEdit
+      onClose={vi.fn()}
+      onRestore={vi.fn().mockResolvedValue(undefined)}
+    />
+  );
+  await screen.findByText(archived.name);
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(archived.name) }));
+  expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual([
+    'Restore'
+  ]);
 });

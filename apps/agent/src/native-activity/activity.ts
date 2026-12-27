@@ -11,7 +11,8 @@ import {
   type NativeActivityItem,
   type NativeActivitySnapshot,
   type NativeActivityState,
-  type NativeActivityStatus
+  type NativeActivityStatus,
+  type NativePreviewProgress
 } from '@video-compressor/shared';
 import type { FinderCompressionResult } from '../queue/queue.js';
 import type { FinderTranscriptions } from './finder-transcriptions.js';
@@ -51,6 +52,8 @@ export interface NativeActivitySources {
   mediaActions: NativeMediaActionSource;
   compressor: NativeCompressorSource;
   transcriptions: FinderTranscriptions;
+  /** The background picture work, when there is any to show. */
+  previews?: () => NativePreviewProgress | null;
 }
 
 /** `refused`: a path no tool took on. Its one view is fixed when it is entered. */
@@ -340,7 +343,9 @@ export class NativeActivity {
     }
     const total = items.length;
     const state: NativeActivityState = !total ? 'idle' : finished === total ? 'done' : 'running';
+    const previews = this.sources.previews?.() ?? null;
     return {
+      ...(previews ? { previews } : {}),
       items,
       summary: {
         total,

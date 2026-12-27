@@ -1,0 +1,50 @@
+{
+  "about": "How many files of a space may vanish in one go before the person is asked: more than 50, or a third of the space and at least 10. `all` is the number before the first of them vanished.",
+  "asks": [
+    {
+      "files": 50,
+      "all": 1000,
+      "asks": false
+    },
+    {
+      "files": 51,
+      "all": 1000,
+      "asks": true
+    },
+    {
+      "files": 9,
+      "all": 9,
+      "asks": false
+    },
+    {
+      "files": 10,
+      "all": 10,
+      "asks": true
+    },
+    {
+      "files": 10,
+      "all": 30,
+      "asks": true
+    },
+    {
+      "files": 10,
+      "all": 31,
+      "asks": false
+    },
+    {
+      "files": 17,
+      "all": 50,
+      "asks": true
+    },
+    {
+      "files": 16,
+      "all": 50,
+      "asks": false
+    },
+    {
+      "files": 0,
+      "all": 0,
+      "asks": false
+    }
+  ]
+}

@@ -251,7 +251,9 @@ through the existing membership helpers, an audit row per mutation, `grant execu
   a space cannot be left without one. Returns the standing
   `EXTERNAL_DRIVE_ACCESS_REMAINS` warning, because leaving does not touch Google Drive's own
   sharing ACL — if that access must go, remove it in Drive. Audit: `membership.left`.
-- `delete_draft_team(p_team)` — an owner discards a space that never completed setup.
+- `delete_draft_team(p_team)` — closed since 20270309120000: nobody may call it, a draft goes
+  through `delete_space` and its week like any other space. What it did: an owner discards a space
+  that never completed setup.
   "Draft" is a server fact, stricter than the lobby's presentation: a team that has **ever**
   had a drive connection row, including a detached one, is refused with `TEAM_NOT_DRAFT`.
   Audit: `team.draft_deleted` — see the retention note below.

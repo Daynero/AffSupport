@@ -11,7 +11,9 @@ import { recordRetiredCommand } from '../transcription/diagnostics.js';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
+  INSERTS_RUN_MAX_BODY_BYTES,
   LIBRARY_JOB_KINDS,
+  PROCESS_INTERRUPTED,
   STITCH_ERROR_CODES,
   TEAM_ERROR_CODES,
   parseTeamTransferGrant,
@@ -348,25 +350,35 @@ export function registerTeamBridgeRoutes(
     }
   );
 
-  app.post<{ Body?: unknown }>('/api/team/process', async (request, reply) => {
-    if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
-    if (record(request.body) && request.body.toolId === 'translation') return retiredCommand(reply);
-    const input = processRequest(request.body);
-    if (!input) return reply.code(400).send({ error: 'INVALID_INPUT' });
-    /*
-     * The run outlives its page on purpose — the agent uploads the result
-     * itself, so a reload costs nobody their work. A *pause* must not outlive
-     * it: the page that pressed it is the only thing that would ever lift it,
-     * and a stopped child with nothing left to resume it would sit on the
-     * machine's memory until the app is quit.
-     */
-    request.raw.once('close', () => process.resume(input.operationId));
-    try {
-      return await process.process(input);
-    } catch (error) {
-      return routeFailure(reply, error, 'PROCESS_FAILED');
+  /*
+   * Larger than the server's default: an inserts export names every clip its timeline plays,
+   * each with its own download ticket (`InsertsRunOptions`). Every other tool sends a few
+   * hundred bytes and is unchanged by the larger ceiling.
+   */
+  app.post<{ Body?: unknown }>(
+    '/api/team/process',
+    { bodyLimit: INSERTS_RUN_MAX_BODY_BYTES },
+    async (request, reply) => {
+      if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
+      if (record(request.body) && request.body.toolId === 'translation')
+        return retiredCommand(reply);
+      const input = processRequest(request.body);
+      if (!input) return reply.code(400).send({ error: 'INVALID_INPUT' });
+      /*
+       * The run outlives its page on purpose — the agent uploads the result
+       * itself, so a reload costs nobody their work. A *pause* must not outlive
+       * it: the page that pressed it is the only thing that would ever lift it,
+       * and a stopped child with nothing left to resume it would sit on the
+       * machine's memory until the app is quit.
+       */
+      request.raw.once('close', () => process.resume(input.operationId));
+      try {
+        return await process.process(input, { page: true });
+      } catch (error) {
+        return routeFailure(reply, error, 'PROCESS_FAILED');
+      }
     }
-  });
+  );
 
   app.post<{ Body?: unknown }>('/api/team/poster', async (request, reply) => {
     if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
@@ -633,8 +645,16 @@ function processRequest(value: unknown): TeamProcessRequest | null {
     transferUrl: value.transferUrl,
     cloudBaseUrl: value.cloudBaseUrl,
     sourceGrant,
-    finalizeGrant
+    finalizeGrant,
+    ...retryOf(value)
   };
+}
+
+/** Absent, null (a first run) or the run this one repeats; anything else reads as absent. */
+function retryOf(value: Record<string, unknown>): { retryOf?: string | null } {
+  return value.retryOf === null || typeof value.retryOf === 'string'
+    ? { retryOf: value.retryOf }
+    : {};
 }
 
 function libraryProcessRequest(value: unknown): CreativeLibraryProcessRequest | null {
@@ -741,7 +761,8 @@ function downloadRequest(value: unknown): TeamAgentDownloadRequest | null {
     compress,
     // 073: a download is clean unless the caller asks for the original by name.
     metadata: value.metadata === 'keep' ? 'keep' : 'strip',
-    ...(value.reveal === false ? { reveal: false } : {})
+    ...(value.reveal === false ? { reveal: false } : {}),
+    ...retryOf(value)
   };
 }
 
@@ -854,6 +875,7 @@ function routeFailure(
         : code === 'FEATURE_RETIRED' ||
             code === 'WRONG_STATE' ||
             code === 'UPDATE_PENDING' ||
+            code === PROCESS_INTERRUPTED ||
             code === 'AGENT_UPDATE_REQUIRED' ||
             code === 'RENDER_FAILED' ||
             code === 'SOURCE_CHANGED'
@@ -886,6 +908,9 @@ function safeErrorCode(
     (TEAM_ERROR_CODES as readonly string[]).includes(value) ||
     [
       'FEATURE_RETIRED',
+      // Soty is quitting: the next one takes the work, and the page waits for it.
+      'UPDATE_PENDING',
+      PROCESS_INTERRUPTED,
       'INVALID_INPUT',
       'PERMISSION_DENIED',
       'TOO_LARGE',

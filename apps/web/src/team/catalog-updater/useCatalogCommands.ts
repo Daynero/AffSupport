@@ -8,7 +8,11 @@ import { teamErrorCodeOf } from '../errors';
 import { useEffect, useRef, useState } from 'react';
 import type { CatalogCommandReceipt, CatalogCommandRequest } from '@video-compressor/shared';
 import { TeamApiError } from '../../api/team';
-import { privateCacheActor, privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope';
+import {
+  privateCacheActor,
+  privateCacheSpaceEpoch,
+  usePrivateCacheSpaceEpoch
+} from '../private-cache-scope';
 import { CatalogCommandJournal } from './catalogCommandJournal';
 import {
   CatalogCommandCoordinator,
@@ -60,7 +64,7 @@ export function useCatalogCommands(input: {
   reloadFresh: () => Promise<boolean>;
   onConfirmed: (receipt: CatalogCommandReceipt, mode: 'request' | 'read' | 'cancel') => void;
 }) {
-  const epoch = usePrivateCacheEpoch();
+  const epoch = usePrivateCacheSpaceEpoch(input.teamId);
   const owner = useRef<CatalogCommandCoordinator | null>(null);
   const callbacks = useRef(input);
   callbacks.current = input;
@@ -80,7 +84,7 @@ export function useCatalogCommands(input: {
     setDeliveries([]);
   }, [deliveries]);
   const current = () =>
-    privateCacheEpoch() === epoch &&
+    privateCacheSpaceEpoch(input.teamId) === epoch &&
     callbacks.current.teamId === input.teamId &&
     callbacks.current.client === input.client;
   const observe = async (

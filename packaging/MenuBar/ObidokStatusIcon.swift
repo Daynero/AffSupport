@@ -19,6 +19,7 @@ final class ObidokStatusIcon: NSObject {
   private weak var button: NSStatusBarButton?
   private let overlay = ObidokColourLayerView()
   private let name: String
+  private let say: (Phrase) -> String
   private var state = ObidokState()
   private var timer: Timer?
   private var timerFPS = 0
@@ -27,9 +28,10 @@ final class ObidokStatusIcon: NSObject {
   private var frameObserver: NSObjectProtocol?
   private var motionObserver: NSObjectProtocol?
 
-  init(button: NSStatusBarButton, name: String) {
+  init(button: NSStatusBarButton, name: String, say: @escaping (Phrase) -> String) {
     self.button = button
     self.name = name
+    self.say = say
     super.init()
     button.imagePosition = .imageOnly
     overlay.imageScaling = .scaleNone
@@ -66,6 +68,12 @@ final class ObidokStatusIcon: NSObject {
     next.frame = next.period == state.period ? state.frame % max(next.period, 1) : 0
     state = next
     scheduleAnimation()
+    draw()
+  }
+
+  /// The pictures carry their description, so they are made anew.
+  func languageChanged() {
+    cache.removeAll(keepingCapacity: true)
     draw()
   }
 
@@ -122,14 +130,14 @@ final class ObidokStatusIcon: NSObject {
   }
 
   private func accessibilityText() -> String {
-    if state.offline { return "\(name) — not responding" }
+    if state.offline { return say(.iconOffline(name)) }
     var text = name
     switch state.kind {
     case .idle: break
-    case .load: text += " — working"
-    case .task: text += " — \(state.progress) %"
+    case .load: text = say(.iconWorking(name))
+    case .task: text = say(.iconProgress(name, state.progress))
     }
-    if state.error { text += " — needs attention" }
+    if state.error { text = say(.iconNeedsAttention(text)) }
     return text
   }
 }

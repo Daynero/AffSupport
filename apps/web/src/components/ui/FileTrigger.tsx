@@ -21,11 +21,13 @@ import { FileTrigger as AriaFileTrigger } from 'react-aria-components/FileTrigge
  * `acceptDirectory` asks for a folder instead of files; each file then arrives
  * with its `webkitRelativePath`, which is how a folder's shape is kept. The
  * picker is reset before it opens, so choosing the same file twice in a row is
- * two choices, not one. A cancelled picker calls nothing.
+ * two choices, not one. A cancelled picker calls `onCancel` alone.
  */
 export type FileTriggerProps = {
   /** The files chosen, as an array; never called for an empty choice. */
   onSelect: (files: File[]) => void;
+  /** The picker opened through the ref was closed with nothing chosen. */
+  onCancel?: () => void;
   /** A folder instead of files (`webkitdirectory`). */
   acceptDirectory?: boolean;
   /** More than one file at a time. On by default: one file is the exception. */
@@ -47,7 +49,15 @@ export type FileTriggerHandle = {
 };
 
 export const FileTrigger = forwardRef<FileTriggerHandle, FileTriggerProps>(function FileTrigger(
-  { onSelect, acceptDirectory = false, allowsMultiple = true, acceptedFileTypes, children, label },
+  {
+    onSelect,
+    onCancel,
+    acceptDirectory = false,
+    allowsMultiple = true,
+    acceptedFileTypes,
+    children,
+    label
+  },
   ref
 ) {
   const input = useRef<HTMLInputElement>(null);
@@ -60,10 +70,12 @@ export const FileTrigger = forwardRef<FileTriggerHandle, FileTriggerProps>(funct
         // The same reset React Aria makes on a press: without it a second pick
         // of the same file fires no change and looks like a dead button.
         if (node.value) node.value = '';
+        // React hears this event from a dialog only.
+        node.oncancel = onCancel ?? null;
         node.click();
       }
     }),
-    []
+    [onCancel]
   );
   const choose = (list: FileList | null) => {
     const files = list ? Array.from(list) : [];

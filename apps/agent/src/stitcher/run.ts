@@ -8,6 +8,7 @@
  */
 
 import type { ChildProcess } from 'node:child_process';
+import type { Writable } from 'node:stream';
 import { activeGovernorOrNull, spawnTracked } from '../power/spawn.js';
 import { processCpuSeconds, processMetricsSupported } from '../platform/platform.js';
 
@@ -43,6 +44,8 @@ export interface ToolResult {
   cancelled: boolean;
   /** 072: stopped because it wrote nothing and used no CPU for `TOOL_STALL_MS`. */
   stalled?: boolean;
+  /** The signal it died of when nobody here asked it to end: a crash has no exit code. */
+  signal?: NodeJS.Signals;
 }
 
 export interface RunOptions {
@@ -63,6 +66,15 @@ export interface RunOptions {
    * unaffected by anyone watching it live.
    */
   onLine?: (line: string) => void;
+  /**
+   * Fed the child's stdin once it is spawned: the caller writes into it and ends it, for a tool
+   * whose input arrives as a stream (088: the caption layer). Without it stdin is left alone, as
+   * always. A broken pipe is not an error of the process: the child's own exit says what failed.
+   * If the function throws or rejects, the child is stopped; the caller keeps the reason.
+   */
+  stdin?: (stream: Writable) => void | Promise<void>;
+  /** Diagnostics label for the shared budget; the stitcher's own runs leave it unset. */
+  toolId?: string;
   /** 072: already-scaled stall budget; `null` turns the check off. Test seam. */
   stallMs?: number | null;
   /** Test seams for the stall check: how often it looks, and how it reads CPU time. */
@@ -87,7 +99,7 @@ export function runTool(
     let lastActivity = Date.now();
 
     const child = spawnTracked(command, args, {
-      toolId: 'stitcher',
+      toolId: options.toolId ?? 'stitcher',
       ...(options.cwd ? { cwd: options.cwd } : {})
     });
 
@@ -194,9 +206,17 @@ export function runTool(
         terminate();
       }
     });
-    child.once('close', code => {
-      finish({ code, stdout, stderr, spawnErrorCode, cancelled });
+    child.once('close', (code, signal) => {
+      const died = signal && !terminationRequested ? { signal } : {};
+      finish({ code, stdout, stderr, spawnErrorCode, cancelled, ...died });
     });
+    if (options.stdin && child.stdin) {
+      // A child that dies leaves the pipe broken; writers learn of it from their own 'error'.
+      child.stdin.on('error', () => undefined);
+      void Promise.resolve()
+        .then(() => options.stdin!(child.stdin!))
+        .catch(() => terminate());
+    }
     // Install ownership/exit listeners before calling any external observer.
     try {
       options.onChild?.(child);
@@ -212,4 +232,26 @@ export function runTool(
 
 export function toolSucceeded(result: ToolResult): boolean {
   return result.code === 0 && !result.spawnErrorCode && !result.cancelled;
+}
+
+/** How FFmpeg and the OS say the disk filled while a tool was writing. */
+const DISK_FULL_OUTPUT = /No space left on device|\bENOSPC\b/u;
+
+/**
+ * The code a failed tool step ends its run with.
+ *
+ * A full disk is told apart from a media failure: FFmpeg that cannot write exits non-zero
+ * like FFmpeg that cannot decode, and `<STAGE>_FAILED` made the person look for a broken
+ * file when the cure was free space (production, 2026-12-16: three variations of one launch
+ * failed with SCREEN_MUX_FAILED at the very millisecond the kernel logged ENOSPC).
+ */
+export function toolFailureCode(
+  result: Pick<ToolResult, 'spawnErrorCode' | 'cancelled' | 'stderr'>,
+  stage: string
+): string {
+  if (result.cancelled) return 'STITCH_CANCELLED';
+  if (result.spawnErrorCode === 'ENOSPC') return 'DISK_FULL';
+  if (result.spawnErrorCode) return 'MEDIA_TOOL_UNAVAILABLE';
+  if (DISK_FULL_OUTPUT.test(result.stderr)) return 'DISK_FULL';
+  return `${stage}_FAILED`;
 }

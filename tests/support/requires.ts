@@ -113,6 +113,26 @@ export function requireTranscriptionModel(): Requirement {
   });
 }
 
+/**
+ * True when Chromium can start inside its own sandbox.
+ *
+ * Some Linux runners forbid the user namespaces it is built from. Only that refusal
+ * counts as missing: a browser that fails to start for another reason leaves the test
+ * to run and to fail, so a real breakage does not turn into a skip.
+ */
+export async function requireChromiumSandbox(): Promise<Requirement> {
+  const { chromium } = await import('playwright-core');
+  let missing = !existsSync(chromium.executablePath());
+  if (!missing && process.platform === 'linux') {
+    try {
+      await (await chromium.launch({ chromiumSandbox: true })).close();
+    } catch (error) {
+      missing = /sandbox/iu.test(String(error));
+    }
+  }
+  return enforce({ names: ['chromium-sandbox'], missing });
+}
+
 /** Combines requirements so one suite can state everything it needs. */
 export function allOf(...requirements: Requirement[]): Requirement {
   return {

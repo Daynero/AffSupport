@@ -29,8 +29,9 @@ import { agreeOnSound } from './audio-normalize.js';
 import { PreparedBodyCache } from './body-cache.js';
 import { writeBodyFirst, writeSharedRepeats, type BodyFirstResult } from './body-first.js';
 import { buildScreenSegment } from './segments.js';
+import type { StitchScreenSegmentPlan } from '@video-compressor/shared';
 import { ensureSilenceBank } from './silence.js';
-import { runTool, toolSucceeded } from './run.js';
+import { runTool, toolFailureCode, toolSucceeded } from './run.js';
 import { stripMetadataInPlace } from '../files/strip-metadata.js';
 import { measureSegment, toleranceSeconds, verifyOutput } from './verify.js';
 import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
@@ -49,7 +50,27 @@ export interface StitchPipelineRequest {
   outputSuffix: string;
 }
 
+/** Everything a tail made from a video needs to match the body (086). */
+export interface TailVideoRequest {
+  profile: SourceProfile;
+  screen: StitchScreenSegmentPlan;
+  fitMode: StitchScreens['fitMode'];
+  workDir: string;
+  name: string;
+  silenceBankPath: string | null;
+  threads: number | null;
+  signal: AbortSignal;
+  onChild: (child: ChildProcess) => void;
+}
+
+/** Makes the outro from a video when it can; otherwise the picture screen is made as usual. */
+export type TailVideoProvider = (
+  request: TailVideoRequest
+) => Promise<{ ok: true; path: string } | { ok: false; cancelled: boolean }>;
+
 export interface PipelineContext {
+  /** 086: a tail from a video, tried before the end picture. Absent: the picture, as ever. */
+  tailVideo?: TailVideoProvider;
   /** Queue job id, shared with the web run_id and local recovery journal. */
   runId?: string;
   request: StitchPipelineRequest;
@@ -275,7 +296,26 @@ export const runStitchPipeline: StitchPipeline = async context => {
     imageId: string | null,
     name: 'intro' | 'outro'
   ) => {
-    if (!plannedScreen || !imageId) return { ok: true as const, path: null };
+    const wantsVideo = name === 'outro' && screens.endKind === 'video';
+    if (!plannedScreen || (!imageId && !wantsVideo)) return { ok: true as const, path: null };
+    if (name === 'outro' && context.tailVideo) {
+      const tail = await context.tailVideo({
+        profile,
+        screen: plannedScreen,
+        fitMode: screens.fitMode,
+        workDir,
+        name,
+        silenceBankPath,
+        threads,
+        signal: context.signal,
+        onChild: context.onChild
+      });
+      if (tail.ok) return { ok: true as const, path: tail.path };
+      if (tail.cancelled) return { ok: false as const, error: 'STITCH_CANCELLED' };
+    }
+    // The plan promised a final part. Without a picture to hold instead, a file that simply
+    // stops at the body would be a different file from the one the person was shown.
+    if (!imageId) return { ok: false as const, error: 'STITCH_VIDEO_UNAVAILABLE' };
     const imagePath = await context.imagePathFor(imageId);
     if (!imagePath) return { ok: false as const, error: 'STITCH_IMAGE_UNAVAILABLE' };
     return buildScreenSegment({
@@ -426,7 +466,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
       }),
       joinRun
     );
-    if (!toolSucceeded(copy)) return { ok: false, error: failureOf(copy, 'STITCH_JOIN') };
+    if (!toolSucceeded(copy)) return { ok: false, error: toolFailureCode(copy, 'STITCH_JOIN') };
   } else {
     const listPath = path.join(workDir, 'segments.txt');
     await writeFile(
@@ -442,7 +482,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
       buildConcatArgs({ listPath, output: staged, progress: true, groupSamples }),
       joinRun
     );
-    if (!toolSucceeded(joined)) return { ok: false, error: failureOf(joined, 'STITCH_JOIN') };
+    if (!toolSucceeded(joined)) return { ok: false, error: toolFailureCode(joined, 'STITCH_JOIN') };
   }
 
   nextPhase('verification');
@@ -531,8 +571,3 @@ export const runStitchPipeline: StitchPipeline = async context => {
   completedPhase();
   return { ok: true, stagedPath: staged, verification };
 };
-
-function failureOf(result: { spawnErrorCode: string | null; cancelled: boolean }, stage: string) {
-  if (result.cancelled) return 'STITCH_CANCELLED';
-  return result.spawnErrorCode ? 'MEDIA_TOOL_UNAVAILABLE' : `${stage}_FAILED`;
-}

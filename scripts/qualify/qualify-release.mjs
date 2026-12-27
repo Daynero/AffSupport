@@ -269,7 +269,10 @@ export async function takeWalk(
         };
       } catch (error) {
         const code = /** @type {NodeJS.ErrnoException} */ (error).code ?? '';
-        if (!['ENOTEMPTY', 'EEXIST'].includes(code)) throw error;
+        // Windows says EPERM where macOS says that a directory already has this name.
+        const taken =
+          ['ENOTEMPTY', 'EEXIST'].includes(code) || (code === 'EPERM' && existsSync(lock));
+        if (!taken) throw error;
         const holder = walkHolder(root);
         if (holder !== null && holder !== process.pid && alive(holder)) {
           if (!local || existsSync(path.join(lock, 'local')))

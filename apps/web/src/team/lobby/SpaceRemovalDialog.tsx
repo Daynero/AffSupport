@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { TeamBaseRole } from '@video-compressor/shared';
-import type { SpaceRemovalPreview, TeamContextSnapshot, TeamMemberSummary } from '../../api/team';
+import type {
+  RemovedSpace,
+  SpaceRemovalPreview,
+  TeamContextSnapshot,
+  TeamMemberSummary
+} from '../../api/team';
 import { Button, ConfirmDialog, ErrorState, LoadingState, Modal } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
+import { dayAndMonth } from './day-and-month';
 import { OwnershipTransferDialog } from '../members/OwnershipTransferDialog';
 
 export interface SpaceRemovalClient {
@@ -13,6 +19,7 @@ export interface SpaceRemovalClient {
     options?: { signal?: AbortSignal }
   ) => Promise<SpaceRemovalPreview>;
   deleteSpace: (teamId: string) => Promise<true>;
+  listRemovedSpaces: (options?: { signal?: AbortSignal }) => Promise<RemovedSpace[]>;
   leaveTeam: (teamId: string) => Promise<{ ok: true; warningCode: string }>;
   listMembers: (teamId: string, options?: { signal?: AbortSignal }) => Promise<TeamMemberSummary[]>;
   transferOwnership: (input: {
@@ -59,7 +66,7 @@ export function SpaceRemovalDialog({
   /** Someone else owns the space now; the person stays in it. */
   onTransferred: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { push } = useToasts();
   const isOwner = space.role === 'owner';
   const [preview, setPreview] = useState<SpaceRemovalPreview | null>(null);
@@ -175,11 +182,16 @@ export function SpaceRemovalDialog({
     );
   }
 
+  const date = dayAndMonth(preview.purgeAfter ?? '', language);
   const remove = async () => {
     setBusy(true);
     try {
-      await client.deleteSpace(space.id);
-      push({ tone: 'success', text: t('spaceRemovalDeletedToast', { name: space.name }) });
+      await client.deleteSpace(space.id).catch(async (cause: unknown) => {
+        // It may be deleted though the answer got lost: a card left here would hide its week.
+        const removed = await client.listRemovedSpaces().catch(() => []);
+        if (!removed.some(item => item.id === space.id)) throw cause;
+      });
+      push({ tone: 'success', text: t('spaceRemovalDeletedToast', { name: space.name, date }) });
       onRemoved();
     } catch (cause) {
       fail(cause);
@@ -193,7 +205,7 @@ export function SpaceRemovalDialog({
       title={t('spaceRemovalDeleteTitle', { name: space.name })}
       body={
         <div className="space-removal-body">
-          <p>{t('spaceRemovalDeleteLead')}</p>
+          <p>{t('spaceRemovalDeleteLead', { date })}</p>
           <ul className="space-removal-list">
             {goes.map(([key, label]) => (
               <li key={key}>
@@ -205,13 +217,21 @@ export function SpaceRemovalDialog({
               <span>{t('spaceRemovalGoesHistory')}</span>
             </li>
           </ul>
-          <p className="space-removal-stays">
-            {space.storageBackend === 'r2'
-              ? t('spaceRemovalGoesR2Files')
-              : preview.driveFolder
+          {(preview.storedVideos > 0 ||
+            (preview.catalogs > 0 &&
+              (space.storageBackend === 'r2' || preview.storedPictures > 0))) && (
+            <p className="space-removal-stays">{t('spaceRemovalFacebookUntil', { date })}</p>
+          )}
+          {preview.sharedLinks > 0 && (
+            <p className="space-removal-stays">{t('spaceRemovalLinksClose')}</p>
+          )}
+          {space.storageBackend !== 'r2' && (
+            <p className="space-removal-stays">
+              {preview.driveFolder
                 ? t('spaceRemovalStaysDrive', { folder: preview.driveFolder })
                 : t('spaceRemovalStaysDriveNoFolder')}
-          </p>
+            </p>
+          )}
           {preview.tariff && <p className="space-removal-stays">{t('spaceRemovalTariffMoves')}</p>}
         </div>
       }

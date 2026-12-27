@@ -103,6 +103,9 @@ export function Tabs<T extends string>({
         node.classList.remove('has-indicator');
         return;
       }
+      // The indicator is as wide as the strip's content was last time; left at that width it
+      // is the content, and a strip made narrower then wider again would keep scrolling.
+      node.style.removeProperty('--tabs-width');
       const width = node.scrollWidth;
       node.style.setProperty('--tabs-width', `${width}px`);
       node.style.setProperty('--tab-left', `${tab.offsetLeft}px`);

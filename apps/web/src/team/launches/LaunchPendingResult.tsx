@@ -140,7 +140,6 @@ export function LaunchPendingResult({
                 baseline={catalogName}
                 value={catalogName}
                 onCopyOutcome={outcome => onCopyOutcome?.('catalog_name', outcome)}
-                compact
               />
             ) : (
               <div className="rounded-md border border-neutral-border p-3">
@@ -167,7 +166,6 @@ export function LaunchPendingResult({
                 baseline={c.name}
                 value={c.name}
                 onCopyOutcome={outcome => onCopyOutcome?.('campaign_name', outcome)}
-                compact
                 campaignOrdinal={String(c.ordinal).padStart(2, '0')}
                 campaignBudget={`$${c.budget}`}
               />

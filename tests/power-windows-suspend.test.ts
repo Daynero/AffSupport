@@ -32,7 +32,7 @@ function fakeHelperProcess() {
   const written: string[] = [];
   const emitter = new EventEmitter() as EventEmitter & Partial<ChildProcess>;
   const child = Object.assign(emitter, {
-    stdin: {
+    stdin: Object.assign(new EventEmitter(), {
       writable: true,
       write: vi.fn((chunk: string) => {
         written.push(chunk);
@@ -41,7 +41,7 @@ function fakeHelperProcess() {
       end: vi.fn(() => {
         queueMicrotask(() => emitter.emit('close', 0));
       })
-    },
+    }),
     kill: vi.fn(() => true)
   }) as unknown as ChildProcess;
   return { child, written, emitter };
@@ -54,6 +54,16 @@ afterEach(async () => {
 });
 
 describe('helper protocol', () => {
+  it('reports a pipe broken under a write instead of ending the agent', () => {
+    const { child } = fakeHelperProcess();
+    const onError = vi.fn();
+    const helper = new WindowsSuspendHelper({ spawnHelper: () => child, onError });
+    helper.suspend(41);
+    const broken = new Error('write EPIPE');
+    child.stdin!.emit('error', broken);
+    expect(onError).toHaveBeenCalledWith(broken, 'Could not reach the Windows suspend helper');
+  });
+
   it('frames suspend and resume commands', () => {
     const { child, written } = fakeHelperProcess();
     const helper = new WindowsSuspendHelper({ spawnHelper: () => child });

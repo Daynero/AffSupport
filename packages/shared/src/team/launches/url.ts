@@ -18,6 +18,10 @@ export function isLaunchUrl(value: unknown): value is string {
     return false;
   }
 }
+/** Text a SUB can carry once percent-encoded: anything but control characters and broken pairs. */
+export function isLaunchSubText(value: string): boolean {
+  return !/[\p{Cc}\p{Cs}]/u.test(value);
+}
 /** Literal aliases share a logical slot while keeping the caller's spelling. */
 function subSlot(key: string): LaunchSubSlot | undefined {
   switch (key) {
@@ -53,20 +57,16 @@ export function missingLaunchSubSlots(original: string): LaunchSubSlot[] {
 /** Patch raw query values. Never round-trip untouched bytes through a serializer. */
 export function patchLaunchUrl(
   original: string,
-  values: Record<LaunchSubSlot, string | null>,
-  catalogSlots: ReadonlySet<LaunchSubSlot> = new Set()
+  values: Record<LaunchSubSlot, string | null>
 ): string {
   if (!isLaunchUrl(original)) throw new Error('LAUNCH_URL_INVALID');
-  for (const [slot, value] of Object.entries(values))
+  // Each part was checked where it came from; here only what no encoding can carry is refused.
+  // Everything outside `A–Z a–z 0–9 _ -` is written percent-encoded below — «&» and «=» cannot
+  // open a parameter, and «+» («<first>+N», 062) is %2B, never a space.
+  for (const value of Object.values(values))
     if (
       value !== null &&
-      (!value ||
-        (catalogSlots.has(slot as LaunchSubSlot) && value.length > LAUNCH_SUB_VALUE_MAX) ||
-        (catalogSlots.has(slot as LaunchSubSlot)
-          ? /[\p{Cc}\p{Cs}]/u.test(value)
-          : // «+» only from a creatives name — «<first>+N» (062) or one typed for several
-            // creatives; written as %2B below, so a tracker never reads it as a space.
-            !/^[A-Za-z0-9_+-]+$/u.test(value)))
+      (!value || value.length > LAUNCH_SUB_VALUE_MAX || !isLaunchSubText(value))
     )
       throw new Error('LAUNCH_SUB_INVALID');
   const hash = original.indexOf('#');

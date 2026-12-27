@@ -5,7 +5,7 @@ import {
   launchCreativeLabelInput,
   type LaunchCreativeKind
 } from '@video-compressor/shared';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
+import { ICON } from '../../components/icons.js';
 import {
   Button,
   FormField,
@@ -163,7 +163,7 @@ export function LaunchCreativeShareRow({
         disabled={disabled}
         onClick={onRemove}
       >
-        <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <X {...ICON} />
       </IconButton>
     </li>
   );
@@ -296,7 +296,7 @@ export function LaunchCreativeLabelField({
               onChange(undefined);
             }}
           >
-            <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <RotateCcw {...ICON} />
             <span>{t('launchCreativeLabelReset')}</span>
           </Button>
         )}

@@ -1,3 +1,4 @@
+import type { Language } from '../i18n';
 import type { WidgetMode } from './model';
 
 /**
@@ -21,6 +22,8 @@ export type ShellMessage =
 
 export interface SotyWidgetApi {
   setMode(mode: WidgetMode): void;
+  /** The person chose another language in Soty while the page was open. */
+  setLanguage(language: Language): void;
 }
 
 interface ShellHost {
@@ -78,16 +81,20 @@ export function observeWidgetSize(element: Element, host: object = window): () =
 
 /**
  * Gives the shell its handle: `window.sotyWidget.setMode("list" | "pill")`, called after the
- * window is shown from the icon. Anything else is ignored — it arrives from another program.
+ * window is shown from the icon, and `setLanguage("en" | "uk")`. Anything else is ignored — it arrives from another program.
  */
 export function exposeWidgetApi(
   setMode: (mode: WidgetMode) => void,
+  setLanguage: (language: Language) => void,
   host: object = window
 ): () => void {
   const shell = host as ShellHost;
   const api: SotyWidgetApi = {
     setMode(mode) {
       if (mode === 'list' || mode === 'pill') setMode(mode);
+    },
+    setLanguage(language) {
+      if (language === 'en' || language === 'uk') setLanguage(language);
     }
   };
   shell.sotyWidget = api;

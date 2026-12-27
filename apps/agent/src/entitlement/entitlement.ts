@@ -65,6 +65,10 @@ export class EntitlementGate {
   private publicationRevision = randomUUID();
   /** The last decision written to the journal, so a status read only speaks when it changes. */
   private lastDecision: string | null = null;
+  private reread: ReturnType<typeof setTimeout> | null = null;
+  private rereadMs = 1_000;
+  /** Somebody signed out here: a file read late must not sign them in again. */
+  private signedOut = false;
 
   constructor(options: { publicKeyBase64?: string | null; stateFile: string; now?: () => number }) {
     this.stateFile = options.stateFile;
@@ -79,6 +83,19 @@ export class EntitlementGate {
   /** The actor is available only from verified signed state inside the entitlement grace. */
   currentActorId(): string | null {
     if (!this.publicKey || !this.current?.token || !this.evaluate().entitled) return null;
+    if (this.current.iat * 1000 > this.now() + MAX_CLOCK_SKEW_MS) return null;
+    return this.current.sub;
+  }
+
+  /**
+   * The person signed in on this computer: the subject of the last token the server signed for
+   * it, until they sign out. The token's own term is about using the app offline; whether this
+   * person may still work in a space is asked of the server with every background request, so an
+   * expired token must not stop work the server allows (nobody had opened a Soty page for a
+   * week, and every space's work stood still until somebody did).
+   */
+  signedInActorId(): string | null {
+    if (!this.publicKey || !this.current?.token) return null;
     if (this.current.iat * 1000 > this.now() + MAX_CLOCK_SKEW_MS) return null;
     return this.current.sub;
   }
@@ -108,6 +125,7 @@ export class EntitlementGate {
           exp: payload.exp,
           token: raw.token
         };
+        this.stopRereading();
         return;
       }
       if (
@@ -118,9 +136,32 @@ export class EntitlementGate {
       ) {
         this.current = { sub: raw.sub, plan: raw.plan, iat: raw.iat, exp: raw.exp };
       }
-    } catch {
-      // Missing or unreadable state simply means no entitlement is recorded.
+      this.stopRereading();
+    } catch (error) {
+      // Missing or damaged state simply means no entitlement is recorded. A file the disk would
+      // not give right now (an antivirus, a busy volume) still says who is signed in: read it
+      // again, or every space's work stands still until somebody opens a Soty page.
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+      if (typeof code === 'string' && code !== 'ENOENT') this.rereadLater();
     }
+  }
+
+  private rereadLater(): void {
+    if (this.reread) return;
+    this.reread = setTimeout(() => {
+      this.reread = null;
+      this.updates = this.updates.then(async () => {
+        if (!this.current && !this.signedOut) await this.load();
+      });
+    }, this.rereadMs);
+    this.reread.unref();
+    this.rereadMs = Math.min(60_000, this.rereadMs * 2);
+  }
+
+  private stopRereading(): void {
+    if (this.reread) clearTimeout(this.reread);
+    this.reread = null;
+    this.rereadMs = 1_000;
   }
 
   /**
@@ -153,6 +194,13 @@ export class EntitlementGate {
       // Even a nonmatching logout fences an outstanding publication for that actor.
       this.publicationRevision = randomUUID();
       // Compare the verified stored subject even after grace expires: cleanup grants no work.
+      if (!this.current && this.reread) {
+        // Who it was could not be read; whoever it was has signed out.
+        for (const prepare of this.actorTransitions) await prepare(null);
+        await this.persist(null);
+        this.stopRereading();
+        this.signedOut = true;
+      }
       if (!this.publicKey || !this.current?.token || this.current.sub !== expectedActorId) {
         return false;
       }
@@ -195,11 +243,14 @@ export class EntitlementGate {
         exp: payload.exp,
         token
       };
-      const changesActor = this.currentActorId() !== payload.sub;
+      // The same person after an expired token is the same person: nothing of theirs is stopped.
+      const changesActor = this.signedInActorId() !== payload.sub;
       if (changesActor) {
         for (const prepare of this.actorTransitions) await prepare(payload.sub);
       }
       await this.persist(next);
+      this.stopRereading();
+      this.signedOut = false;
       this.current = next;
       if (changesActor) this.publicationRevision = randomUUID();
     }

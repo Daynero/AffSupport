@@ -55,6 +55,11 @@ export interface ManagedSpawnGovernor {
 export interface ManagedSpawnOptions extends SpawnOptions {
   /** Which tool is spawning. Diagnostics only; the budget is shared regardless. */
   toolId: string;
+  /**
+   * Work nobody is waiting on (the previews of a space): it takes the lowest scheduling
+   * priority whatever the limit, so it only gets what the person is not using.
+   */
+  background?: boolean;
 }
 
 /**
@@ -83,7 +88,7 @@ export function spawnManaged(
   args: readonly string[],
   options: ManagedSpawnOptions
 ): ChildProcess {
-  const { toolId, ...spawnOptions } = options;
+  const { toolId, background, ...spawnOptions } = options;
   // `shell: false` is not negotiable: a filename interpolated into a shell
   // string is a command-injection hole.
   const child = spawn(command, args as string[], { ...spawnOptions, shell: false });
@@ -96,10 +101,14 @@ export function spawnManaged(
   // and nothing ever killed it. That is the exact leak the guard was written to prevent,
   // reachable through the one branch that skipped it.
   guardTermination(governor, child);
-  if (!governor) return child;
+  if (!governor) {
+    if (background) lowerPriority(child, os.constants.priority.PRIORITY_LOW);
+    return child;
+  }
 
   governor.register(child, { toolId });
-  applyPriority(governor, child);
+  if (background) lowerPriority(child, os.constants.priority.PRIORITY_LOW);
+  else applyPriority(governor, child);
 
   let released = false;
   const release = () => {
@@ -161,7 +170,11 @@ function journalLifecycle(toolId: string, child: ChildProcess): void {
  */
 function applyPriority(governor: ManagedSpawnGovernor, child: ChildProcess): void {
   const { priority } = governor.budget();
-  if (priority === null || typeof child.pid !== 'number') return;
+  if (priority !== null) lowerPriority(child, priority);
+}
+
+function lowerPriority(child: ChildProcess, priority: number): void {
+  if (typeof child.pid !== 'number') return;
   try {
     os.setPriority(child.pid, priority);
   } catch {

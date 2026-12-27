@@ -13,7 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const transport = vi.hoisted(() => ({
-  calls: [] as { name: string; body: Record<string, unknown> }[]
+  calls: [] as { name: string; body: Record<string, unknown> }[],
+  /** Folder names nobody has yet: `ensure` makes these and finds the rest. */
+  free: [] as string[]
 }));
 
 vi.mock('../apps/web/src/lib/config', async importOriginal => ({
@@ -46,7 +48,7 @@ vi.mock('../apps/web/src/lib/supabase', async importOriginal => {
                   }
                 ],
                 contentRevision: '3',
-                created: false
+                created: transport.free.includes(String(body.name))
               }
             },
             error: null
@@ -163,6 +165,7 @@ function tileClient(): TaskAttachmentPreviewClient {
 beforeEach(() => {
   localStorage.setItem('language', 'en');
   transport.calls.length = 0;
+  transport.free = [];
   clearSpaceStorageCaches();
 });
 afterEach(() => {
@@ -226,6 +229,39 @@ describe('the task drop folder', () => {
         }
       }
     ]);
+  });
+
+  it('gives a second dropped folder of the same name a number, never the first one', async () => {
+    transport.free = ['landing 3'];
+    await teamApi.listTeams();
+    const made = await teamApi.ensureTaskDropFolder(R2_TEAM, {
+      name: 'landing',
+      parentMaterialId: DROPS,
+      fresh: true
+    });
+    expect(made).toMatchObject({ name: 'landing 3', created: true });
+    expect(transport.calls.map(call => call.body.name)).toEqual([
+      'landing',
+      'landing 2',
+      'landing 3'
+    ]);
+    expect(transport.calls.every(call => call.body.parentMaterialId === DROPS)).toBe(true);
+  });
+
+  it('with every number taken makes one more folder rather than open a taken one', async () => {
+    await teamApi.listTeams();
+    await teamApi.ensureTaskDropFolder(R2_TEAM, {
+      name: 'landing',
+      parentMaterialId: DROPS,
+      fresh: true
+    });
+    expect(transport.calls.slice(0, -1).every(call => call.body.ensure === true)).toBe(true);
+    expect(transport.calls.at(-1)!.body).toEqual({
+      teamId: R2_TEAM,
+      action: 'create_folder',
+      parentMaterialId: DROPS,
+      name: 'landing 51'
+    });
   });
 
   it('in a Drive space still goes through drive-ops', async () => {

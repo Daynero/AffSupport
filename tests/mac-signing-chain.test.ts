@@ -9,6 +9,7 @@ import {
   open,
   readdir,
   readFile,
+  realpath,
   writeFile
 } from 'node:fs/promises';
 import os from 'node:os';
@@ -97,6 +98,24 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map(directory => removeTemporaryDirectory(directory)));
 });
 
+const infoPlist = (executable: string, identifier: string, more = '') =>
+  `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>${executable}</string>
+<key>CFBundleIdentifier</key><string>${identifier}</string>
+<key>CFBundlePackageType</key><string>${executable === 'Fixture' ? 'APPL' : 'XPC!'}</string>${more}
+</dict></plist>
+`;
+
+async function addExtension(app: string, name: string, identifier: string) {
+  const contents = path.join(app, 'Contents', 'PlugIns', `${name}.appex`, 'Contents');
+  await mkdir(path.join(contents, 'MacOS'), { recursive: true });
+  await copyFile('/usr/bin/true', path.join(contents, 'MacOS', name));
+  await chmod(path.join(contents, 'MacOS', name), 0o755);
+  await writeFile(path.join(contents, 'Info.plist'), infoPlist(name, identifier));
+}
+
 /** A bundle shaped like Soty's: a launcher, a bundled runtime, and a helper binary. */
 async function fixtureBundle(): Promise<{ app: string; nested: string[] }> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'soty-signing-'));
@@ -116,14 +135,7 @@ async function fixtureBundle(): Promise<{ app: string; nested: string[] }> {
   for (const file of [launcher, runtime, helper]) await chmod(file, 0o755);
   await writeFile(
     path.join(contents, 'Info.plist'),
-    `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Fixture</string>
-<key>CFBundleIdentifier</key><string>test.soty.signing-fixture</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-</dict></plist>
-`
+    infoPlist('Fixture', 'test.soty.signing-fixture')
   );
   return { app, nested: [runtime, helper] };
 }
@@ -532,4 +544,114 @@ describeRequiring(macHost, 'the signing chain (scripts/sign-mac-app.sh)', () => 
     },
     900_000
   );
+});
+
+/**
+ * The folder of a space (packaging/FolderProvider) is in a package only when the packager was given a team. The group
+ * in these fixtures is of a team that does not exist, so they are signed ad-hoc and never start.
+ */
+describeRequiring(macHost, 'the folder of a space in the signing chain', () => {
+  const group = 'ABCDEFGHIJ.test.soty.signing-fixture';
+  const named = `\n<key>SotyFolderGroup</key><string>${group}</string>`;
+  const profiles = path.resolve('packaging/macos/entitlements');
+  const adhoc = { ...process.env, SOTY_SIGNING_IDENTITY: '-', SOTY_SKIP_NOTARIZATION: '1' };
+
+  async function bundle(options: { extension: boolean; group: string }) {
+    const { app } = await fixtureBundle();
+    const id = 'test.soty.signing-fixture';
+    await addExtension(app, 'SotyFinderExtension', `${id}.finder-extension`);
+    if (options.extension) await addExtension(app, 'SotyFolderProvider', `${id}.folder-provider`);
+    await writeFile(
+      path.join(app, 'Contents', 'Info.plist'),
+      infoPlist('Fixture', id, options.group)
+    );
+    return app;
+  }
+
+  /** The chain with every call that signs written down. The real codesign does the work. */
+  async function signed(app: string) {
+    const directory = path.join(path.dirname(app), 'bin');
+    const log = path.join(path.dirname(app), 'codesign.log');
+    await mkdir(directory);
+    await writeFile(
+      path.join(directory, 'codesign'),
+      `#!/bin/zsh\n[[ " $* " == *" --sign "* ]] && print -r -- "$*" >> "$CODESIGN_LOG"\nexec /usr/bin/codesign "$@"\n`,
+      { mode: 0o755 }
+    );
+    const { stdout } = await run('zsh', [CHAIN, app], {
+      env: { ...adhoc, CODESIGN_LOG: log, PATH: `${directory}:${process.env.PATH ?? ''}` }
+    });
+    return {
+      calls: (await readFile(log, 'utf8')).trim().split('\n'),
+      summary: JSON.parse(stdout.trim().split('\n').at(-1)!) as Record<string, unknown>
+    };
+  }
+  const entitlementsOf = async (file: string) =>
+    (await run('codesign', ['-d', '--entitlements', '-', '--xml', file])).stdout;
+
+  it('makes the calls it made before there were folders for a package without one', async () => {
+    const app = await realpath(await bundle({ extension: false, group: '' }));
+    const { calls, summary } = await signed(app);
+    const plain = '--force --options runtime --timestamp=none';
+    const inside = (file: string) => path.join(app, 'Contents', file);
+    // The loose binaries come first, in the order in which the disk names them.
+    expect(calls.slice(0, 2).sort()).toEqual([
+      `${plain} --entitlements ${profiles}/node.plist --sign - ${inside('Resources/runtime/node')}`,
+      `${plain} --sign - ${inside('Resources/bin/ffmpeg')}`
+    ]);
+    expect(calls.slice(2)).toEqual([
+      `${plain} --entitlements ${path.resolve('packaging/FinderExtension/FinderExtension.entitlements')} --sign - ${inside('PlugIns/SotyFinderExtension.appex')}`,
+      `${plain} --entitlements ${profiles}/launcher.plist --sign - ${app}`
+    ]);
+    expect(entitlementKeys(await entitlementsOf(app))).toEqual([]);
+    expect(Object.keys(summary)).toEqual([
+      'app',
+      'identity',
+      'teamId',
+      'machO',
+      'nestedBundles',
+      'profiles',
+      'files',
+      'notarized',
+      'stapled',
+      'submissionId'
+    ]);
+    expect(summary).toMatchObject({ machO: 3, nestedBundles: 1 });
+  });
+
+  it('signs the app and the extension for the group they share', async () => {
+    const app = await bundle({ extension: true, group: named });
+    const { summary } = await signed(app);
+    const extension = path.join(app, 'Contents', 'PlugIns', 'SotyFolderProvider.appex');
+    const both = [await entitlementsOf(app), await entitlementsOf(extension)];
+    expect(both.map(entitlementKeys)).toEqual([
+      ['com.apple.security.application-groups'],
+      [
+        'com.apple.security.app-sandbox',
+        'com.apple.security.application-groups',
+        'com.apple.security.network.client'
+      ]
+    ]);
+    for (const xml of both) {
+      expect(xml).toContain(`<string>${group}</string>`);
+      expect(xml).not.toContain('local.video');
+    }
+    expect(await signingProblems(app, { requireTrustedIdentity: false })).toEqual([]);
+    expect(summary).toMatchObject({ machO: 3, nestedBundles: 2 });
+    expect((summary.files as { profile: string }[])[0]!.profile).toBe('launcher');
+  });
+
+  it('stops before the first signature when only a part of the folder is there', async () => {
+    for (const part of [
+      { extension: false, group: named },
+      { extension: true, group: '' },
+      { extension: true, group: named.replace('ABCDEFGHIJ.', '') }
+    ]) {
+      const app = await bundle(part);
+      await expect(run('zsh', [CHAIN, app], { env: adhoc })).rejects.toMatchObject({
+        stderr: expect.stringContaining('SIGN_INPUT_INVALID: SotyFolderGroup')
+      });
+      expect((await codesign(['-dvv', app])).output).not.toMatch(/runtime/u);
+    }
+  });
 });

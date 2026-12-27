@@ -19,7 +19,7 @@ import {
   type LaunchCatalogConfig
 } from '../launches.js';
 import { isLaunchDate, isLaunchTimezone } from './naming.js';
-import { isLaunchUrl } from './url.js';
+import { isLaunchSubText, isLaunchUrl } from './url.js';
 import { launchBudgets } from './budgets.js';
 export function normalizeLaunchSub(value: unknown, max = 160): string | null {
   if (typeof value !== 'string') return null;
@@ -28,6 +28,19 @@ export function normalizeLaunchSub(value: unknown, max = 160): string | null {
     .replace(/^\p{Zs}+|\p{Zs}+$/gu, '')
     .replace(/\p{Zs}+/gu, '_');
   return text.length <= max && /^[A-Za-z0-9_-]+$/u.test(text) ? text : null;
+}
+/**
+ * A buyer's or a social account's name inside a SUB value. Any alphabet: these names are the
+ * person's own words, and `patchLaunchUrl` percent-encodes the value, as it always did for a
+ * catalog's name, so a tracker decodes exactly this text. Spaces become `_`, as in every SUB.
+ */
+export function normalizeLaunchSubName(value: unknown, max = 160): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value
+    .normalize('NFC')
+    .replace(/^\p{Zs}+|\p{Zs}+$/gu, '')
+    .replace(/\p{Zs}+/gu, '_');
+  return text && text.length <= max && isLaunchSubText(text) ? text : null;
 }
 const CYRILLIC_LATIN: Record<string, string> = {
   а: 'a',
@@ -201,6 +214,10 @@ function catalogConfig(value: unknown, required: boolean): LaunchCatalogConfig |
     ...(typeof value.copyVideoToR2 === 'boolean' ? { copyVideoToR2: value.copyVideoToR2 } : {}),
     productCount: value.productCount,
     restitchEnabled: value.restitchEnabled,
+    // 086: the end chosen; anything else is dropped and reads as the picture.
+    ...(value.restitchEnabled && (value.restitchTail === 'image' || value.restitchTail === 'video')
+      ? { restitchTail: value.restitchTail }
+      : {}),
     finalDurationMode: mode,
     customFinalDurationSeconds: seconds,
     ...(Array.isArray(range) ? { finalDurationRangeSeconds: [range[0], range[1]] as const } : {})

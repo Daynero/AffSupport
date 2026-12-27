@@ -95,7 +95,6 @@ export function TeamPreferencesSection({
         icon={FileText}
         titleId={transcriptTitleId}
         title={t('teamTranscriptPreferencesTitle')}
-        description={t('teamTranscriptPreferencesDescription')}
         aside={<SaveStateWord state={transcriptSave.state} />}
       >
         {transcript !== null && (
@@ -124,7 +123,6 @@ export function TeamPreferencesSection({
         icon={ListChecks}
         titleId={tasksTitleId}
         title={t('teamTaskPreferencesTitle')}
-        description={t('teamTaskPreferencesDescription')}
         aside={<SaveStateWord state={progressSave.state} />}
       >
         {progressMax !== null && (

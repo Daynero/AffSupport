@@ -40,7 +40,7 @@
   box-shadow: var(--shadow-xl);
 }
 /* The test-build badge sits in the same corner on next; the assistant stands above it. */
-body:has(.next-channel-badge) .assistant-dock:not([data-placed]) {
+.assistant-dock[data-above-badge]:not([data-placed]) {
   bottom: calc(var(--space-5) + var(--space-6) + var(--space-3));
 }
 .assistant-fab {
@@ -403,9 +403,6 @@ body:has(.next-channel-badge) .assistant-dock:not([data-placed]) {
 }
 .credits-panel-line.is-warning {
   color: var(--color-warning-text);
-}
-.credits-chip {
-  font-variant-numeric: tabular-nums;
 }
 .assistant-card.is-undone .assistant-rows {
   opacity: 0.55;

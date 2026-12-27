@@ -19,23 +19,15 @@
   gap: var(--space-4) var(--space-5);
   align-items: start;
 }
-/* The choice, said under the marks that made it — the compressor's caption, one line. */
+/* What the chosen mode is for, under the words that name it. */
+.transcription-quality-note::first-letter {
+  text-transform: uppercase;
+}
 .transcription-quality-note {
   margin: 6px 0 0;
   color: var(--color-text-muted);
   font-size: var(--text-caption);
   line-height: 1.45;
-}
-/* A field label's hint is a footnote beside a word, not a control in its own right: the
-   app's touch-sized circle dwarfed the label it belonged to. */
-.transcription-settings-panel .field-label .tooltip-button {
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  min-height: 24px;
-  flex: 0 0 24px;
-  font-size: var(--text-caption);
-  font-weight: 700;
 }
 @media (max-width: 768px) {
   .transcription-settings-grid {
@@ -72,78 +64,12 @@
   flex-wrap: wrap;
 }
 
-/* The batch bar under the toolbar row. */
-.transcription-batch-progress {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 4px 2px;
-}
-.transcription-batch-progress > span {
-  min-width: 40px;
-  color: var(--color-text-muted);
-  font-size: var(--text-lg);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-/* The card: what the file is on the left, what can be done with it on the right. The
-   compressor's grid is written for the compressor's children; this card names its own. */
-.job-row.transcription-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-3) var(--space-4);
-  cursor: pointer;
-}
-/* Placed by hand: the actions come first in the source for the keyboard, and sit on the
-   right for the eye. */
-.job-row.transcription-row > .transcription-row-main {
-  grid-column: 1;
-  grid-row: 1;
-}
-.job-row.transcription-row > .transcription-row-actions {
-  grid-column: 2;
-  grid-row: 1;
-}
-.transcription-row-main {
-  display: grid;
-  /* Named, not implied: an auto column sizes to its widest child's max-content,
-     so one long file name (or one long snippet) made the card wider than the
-     screen and took the whole list with it. `min-width: 0` on the container
-     does not constrain the track — only the track can. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-  min-width: 0;
-}
-.transcription-row .job-row-header {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  flex-wrap: nowrap;
-}
-.transcription-row-title {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.transcription-row .job-row-name {
-  margin: 0;
-  font-size: var(--text-body);
-  font-weight: 600;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.transcription-row .transcription-row-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  margin: 3px 0 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-}
-.transcription-row .transcription-row-meta > span {
-  white-space: nowrap;
+/* A transcription's row has more verbs than the other tools': its actions column is wider,
+   and the same width on every row so the excerpts line up. */
+@media (width > 1024px) {
+  .transcription-list .file-row {
+    grid-template-columns: 18px minmax(0, 1.1fr) minmax(0, 1fr) 352px;
+  }
 }
 
 /* The spoken language: what was heard, and the control that corrects it, in one chip.
@@ -316,10 +242,6 @@
   border-top: 1px solid var(--color-border);
   padding-top: 9px;
 }
-.transcription-row .status-badge {
-  flex: none;
-  margin-top: 2px;
-}
 /* The opening of the transcript, readable in place and a way into the viewer. */
 /* The inventory's ghost button (070 T035) in the excerpt's quiet frame: a block of two lines of
    text, not a control's single line, hence the doubled class over the button's height, padding
@@ -356,137 +278,7 @@
   border-color: var(--color-border-strong);
   background: var(--color-surface-muted);
 }
-.transcription-row-progress {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.transcription-row-progress-value {
-  min-width: 64px;
-  color: var(--color-text-muted);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-/* The inline language picker: a quiet control sized to its word. */
-/* Actions: two deliberate rows rather than one that happened to wrap.
-   What is done with the transcript sits on top and keeps the compressor's button scale;
-   what is done with the file sits under it, named and quieter. Both are flush right, so
-   the block has one edge instead of a ragged one. */
-.transcription-row-actions {
-  display: grid;
-  justify-items: end;
-  gap: var(--space-2);
-  max-width: 460px;
-}
-.transcription-row-actions-main,
-.transcription-row-quiet-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--space-2);
-}
-.transcription-row-actions .soty-button,
-.transcription-row-actions .ui-button {
-  gap: 6px;
-  min-height: 40px;
-  padding: 6px 14px;
-  font-size: var(--text-caption);
-  white-space: nowrap;
-}
-/* The file's own actions are the second voice on the card: same targets, less weight. */
-.transcription-row-quiet-actions .soty-button,
-.transcription-row-quiet-actions .ui-button {
-  min-height: 34px;
-  padding: 4px 10px;
-  font-size: var(--text-caption);
-  color: var(--color-text-muted);
-}
-.transcription-row-quiet-actions .soty-button:hover:not(:disabled),
-.transcription-row-quiet-actions .ui-button:hover:not(:disabled) {
-  color: var(--color-text);
-  border-color: var(--color-border-strong);
-  background: color-mix(in srgb, var(--color-border) 30%, transparent);
-}
-.transcription-row-quiet-actions .soty-button.is-destructive,
-.transcription-row-quiet-actions .ui-button.is-destructive {
-  color: color-mix(in srgb, var(--color-error) 80%, var(--color-text-muted));
-}
-.transcription-row-quiet-actions .soty-button.is-destructive:hover:not(:disabled),
-.transcription-row-quiet-actions .ui-button.is-destructive:hover:not(:disabled) {
-  color: var(--color-error);
-  border-color: color-mix(in srgb, var(--color-error) 45%, transparent);
-  background: color-mix(in srgb, var(--color-error) 10%, transparent);
-}
-/* A card too narrow for three named actions keeps the icons and drops the words — in CSS,
-   so the measurement that decides it cannot oscillate. */
-@media (max-width: 1280px) {
-  .transcription-row-quiet-actions .action-label {
-    display: none;
-  }
-  .transcription-row-quiet-actions .soty-button,
-  .transcription-row-quiet-actions .ui-button {
-    width: 34px;
-    min-width: 34px;
-    padding: 0;
-    justify-content: center;
-  }
-}
-@media (max-width: 1024px) {
-  .job-row.transcription-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* The badge takes its width first and the rest of the header shares what is
-     left — on a phone that left the detected language a third of a word. It
-     drops to its own line instead, and the name and the language get the card. */
-  .transcription-row .job-row-header {
-    flex-wrap: wrap;
-  }
-  /* Basis zero, or the title asks for the width of its own file name and is
-     the thing that wraps — leaving a line holding nothing but a checkbox. */
-  .transcription-row .transcription-row-title {
-    flex: 1 1 0;
-  }
-  /* The badge takes the next line, so the name and the detected language have
-     the card's width rather than whatever a status word leaves them — a
-     zero-height full-basis break before it, so the pill keeps its own width
-     instead of stretching across the card. */
-  .transcription-row .job-row-header::after {
-    content: '';
-    flex-basis: 100%;
-    height: 0;
-  }
-  .transcription-row .job-row-header > .status-badge {
-    order: 1;
-    margin-top: 0;
-  }
-  .job-row.transcription-row > .transcription-row-actions {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .transcription-row-actions {
-    justify-items: start;
-    max-width: none;
-  }
-  .transcription-row-actions-main,
-  .transcription-row-quiet-actions {
-    justify-content: flex-start;
-  }
-  /* Room again once the column is the whole card's width. */
-  .transcription-row-quiet-actions .action-label {
-    display: inline;
-  }
-  .transcription-row-quiet-actions .soty-button,
-  .transcription-row-quiet-actions .ui-button {
-    width: auto;
-    min-width: 0;
-    padding: 4px 10px;
-  }
-}
-
-/* Download and copy: split controls — the inventory's outline button and, joined to its
+/* Download: a split control — the inventory's outline button and, joined to its
    right edge, a narrow one holding the caret (070 T035). */
 .transcription-export-menu {
   position: relative;
@@ -497,20 +289,11 @@
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
-.transcription-export-toggle.ui-button,
-.transcription-copy-toggle.ui-button {
+.transcription-export-toggle.ui-button {
   padding-inline: var(--space-1);
   border-left-width: 0;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
-}
-/* In the toolbar the copy button folds to its icon like its neighbours; in the modal footer
-   the download control keeps its words. */
-.batch-toolbar-row.is-compact .primary-actions .transcription-copy-menu .transcription-copy-action {
-  width: 44px;
-  min-width: 44px;
-  padding: 0;
-  justify-content: center;
 }
 .transcript-modal-heading {
   min-width: 0;
@@ -548,7 +331,7 @@
 }
 
 /* A held run says so where the status is read, not only beside the bar. */
-.transcription-row .status-badge.is-paused {
+.transcription-list .status-badge.is-paused {
   gap: 5px;
   color: var(--color-text-muted);
 }
@@ -564,11 +347,6 @@
   border-radius: var(--radius-md);
   background: var(--color-warning-soft);
   color: var(--color-text);
-  font-size: var(--text-caption);
-}
-.transcription-row-hint .soty-button,
-.transcription-row-hint .ui-button {
-  padding: 3px 10px;
   font-size: var(--text-caption);
 }
 
@@ -638,16 +416,6 @@
   }
 }
 
-/* The counters read as words for everyone: a visually hidden word beside each number. */
-.transcription-workspace .batch-chip .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 /* The picker looks like one: a chevron, and a mark on the current choice. */
 
 /* The viewer's rows: header, player and footer keep their size; only the columns give.
@@ -696,41 +464,10 @@
    Transcription tool — pinned bars, folding settings, chips, meter, popover
    ========================================================================== */
 
-/* No slit between the two pinned bars: the toolbar starts exactly where the intake ends,
-   and the gap lives inside the intake's own measured height, on its own background. */
-.transcription-workspace .batch-toolbar {
-  top: calc(var(--topbar-h, 62px) + var(--intake-h, 108px));
-}
-.transcription-workspace .add-files-section {
-  padding-bottom: 12px;
-  background: var(--color-bg);
-}
 /* A control reached by Tab (or a field the page scrolls to) stops below the pinned intake,
    not under it (070 phase 9г: the settings language field landed behind the zone on a phone). */
 .transcription-workspace :is(input, textarea, button, [tabindex]) {
   scroll-margin-top: calc(var(--topbar-h, 62px) + var(--intake-h, 108px) + var(--space-2));
-}
-
-/* Row meta: a gap between items, no glyph to dangle at a wrap. */
-.transcription-row .transcription-row-meta {
-  gap: 2px var(--space-3);
-}
-/* Direct children only: the language chip is a span with spans of its own, and a dot
-   between them would read as another metadata field. */
-.transcription-row .transcription-row-meta > span + span {
-  position: relative;
-}
-.transcription-row .transcription-row-meta > span + span::before {
-  content: '';
-  position: absolute;
-  left: calc(var(--space-3) / -2);
-  top: 50%;
-  width: 3px;
-  height: 3px;
-  border-radius: var(--radius-full);
-  background: currentColor;
-  opacity: 0.45;
-  transform: translate(-50%, -50%);
 }
 
 /* The language picker's field is the inventory's `Input` (070 T035). Its own rules went with

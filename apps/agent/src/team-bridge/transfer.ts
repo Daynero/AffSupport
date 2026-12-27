@@ -39,6 +39,8 @@ export interface TeamSourceDownloadRequest {
    * honest measure of it, and the range loop already counts them.
    */
   onProgress?: (bytesWritten: number, totalBytes: number | null) => void;
+  /** Told of the scratch folder before anything is put in it; the transfer waits for the answer. */
+  onWorkspace?: (workspace: string) => Promise<void>;
 }
 
 /** 071: the preparation a re-stitch found, keyed to the Drive version of the bytes it read. */
@@ -213,6 +215,7 @@ export class TeamTransferClient {
     const endpoint = transferUrl(request.transferUrl);
     await mkdir(this.#temporaryRoot, { recursive: true });
     const workspace = await mkdtemp(path.join(this.#temporaryRoot, 'soty-team-process-'));
+    await request.onWorkspace?.(workspace);
     const file = path.join(workspace, 'source.bin');
     const handle = await open(file, 'wx', 0o600);
     let offset = 0;

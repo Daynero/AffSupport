@@ -37,7 +37,9 @@ export default tseslint.config(
       'scripts/**/*.{js,mjs}',
       'apps/soty-review/scripts/**/*.{js,mjs}',
       'apps/web/scripts/**/*.{js,mjs}',
-      'apps/web/_shot_tmp.mjs'
+      'apps/web/_shot_tmp.mjs',
+      // The proofs of the space folder: plain node scripts, run by their own workflow.
+      'tests/space-folder-db/**/*.mjs'
     ],
     languageOptions: {
       globals: {

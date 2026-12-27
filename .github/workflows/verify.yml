@@ -36,11 +36,65 @@ jobs:
       - run: npm ci
       - run: node scripts/verify-all.mjs --form=fast --gates=static
 
+  # The whole suite on Linux: the first answer. Linux runners are plentiful, so
+  # every shard has its own, and a broken test is named while the Macs are still in
+  # their queue. macOS and Windows below run the whole suite
+  # too: this job adds an early answer, it does not stand in for them.
+  test-linux:
+    name: test-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shards: ['1', '2', '3', '4', '5', '6', '7', '8']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install media test dependencies
+        # Homebrew's ffmpeg is the one the Mac jobs use. Ubuntu's own is 6.1, older than the
+        # 7.1.1 Soty ships, and it never finishes a body whose sound starts late.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libarchive-tools
+          /home/linuxbrew/.linuxbrew/bin/brew install --quiet ffmpeg
+          sudo ln -sf /home/linuxbrew/.linuxbrew/bin/ffmpeg /home/linuxbrew/.linuxbrew/bin/ffprobe /usr/local/bin/
+          ffmpeg -version | head -1
+      - run: node scripts/verify-all.mjs --form=fast --gates=suite
+        env:
+          SOTY_SUITE_SHARDS: ${{ matrix.shards }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: verification-result-linux-${{ strategy.job-index }}
+          path: |
+            verification-result.json
+            verification-suite.json
+            verification-progress.log
+          if-no-files-found: ignore
+
+  # The whole suite, in two jobs of four shards each, and three shards overlap.
+  #
+  # Two jobs, not four: a Mac is what GitHub is short of. On 21 and 23 December 2026 it gave
+  # about one every five minutes, and it cancels a job that waited fifteen. Two test jobs and
+  # the build get their Macs in that time; five did not, in two runs out of two. One shard
+  # process uses one core of the runner's three, so three overlap.
+  #
+  # Overlapping shards also do not stop at the first failure: one run names them all.
+  #
+  # `SOTY_SUITE_SHARDS` is read by scripts/run-unit-suite.mjs, as it is in
+  # release-windows.yml; a test checks that the jobs own every shard once.
   test-macos:
     name: test-macos
     runs-on: macos-latest
-    # The serial suite owns 60 minutes; reserve setup and evidence upload too.
-    timeout-minutes: 75
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shards: ['1,2,3,4', '5,6,7,8']
     env:
       NODE_OPTIONS: --max-old-space-size=2048
     steps:
@@ -53,14 +107,18 @@ jobs:
       - name: Install media test dependencies
         run: brew install ffmpeg
       - name: Verify native Mac input contracts
+        if: strategy.job-index == 0
         run: |
           npm run build -w @video-compressor/shared
           npx vitest run tests/macos-runtime-inputs.test.ts --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json --outputFile.json=macos-runtime-targeted.json
       - run: node scripts/verify-all.mjs --form=fast --gates=suite
+        env:
+          SOTY_SUITE_SHARDS: ${{ matrix.shards }}
+          SOTY_SUITE_CONCURRENCY: 3
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: verification-result-macos
+          name: verification-result-macos-${{ strategy.job-index }}
           path: |
             verification-result.json
             verification-suite.json
@@ -70,8 +128,13 @@ jobs:
 
   coverage-macos:
     name: coverage-macos
+    # After the jobs that decide a merge, not beside them: they need the Macs first.
+    # Whatever those said, coverage is still measured.
+    needs: [build, test-macos]
+    if: ${{ !cancelled() }}
     runs-on: macos-latest
-    timeout-minutes: 75
+    # Coverage needs the whole suite in one job: the suite's own 90 minutes, and setup.
+    timeout-minutes: 105
     continue-on-error: true
     env:
       NODE_OPTIONS: --max-old-space-size=2048
@@ -84,21 +147,32 @@ jobs:
       - run: npm ci
       - run: brew install ffmpeg
       - run: node scripts/verify-all.mjs --form=release --gates=suite
+        env:
+          SOTY_SUITE_CONCURRENCY: 2
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: verification-coverage-macos
           path: |
+            coverage/coverage-summary.json
             verification-result.json
             verification-suite.json
             verification-progress.log
           if-no-files-found: ignore
 
+  # The whole suite, in four jobs of two shards each, the way the release splits it;
+  # here the two overlap: shards share a runner, and one run names every failure.
+  #
+  # A shard takes twelve minutes on a slow hosted Windows, so eight in turn are
+  # longer than the 90 minutes the suite may take, with nothing failing.
   test-windows:
     name: test-windows
     runs-on: windows-latest
-    # The serial suite owns 90 minutes; allow native probes, setup and evidence upload.
-    timeout-minutes: 105
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shards: ['1,2', '3,4', '5,6', '7,8']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -106,20 +180,27 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: Verify how the tray host brings its agent back
+        if: strategy.job-index == 0
+        run: dotnet run --project tests/windows-agent-restart
       - name: Verify native Windows contracts
+        if: strategy.job-index == 0
         run: |
           npm run build -w @video-compressor/shared
-          npx vitest run tests/directory-intake.test.ts tests/directory-intake-canonical-path.test.ts tests/path-grants.test.ts tests/windows-picker.test.ts tests/analytics-coverage-registry.test.ts tests/release-runner-cli.test.ts tests/agent-diagnostics-log.test.ts tests/auth-session-mutation-contract.test.ts tests/team-explorer-grid.test.tsx tests/acceptance-fault-worker.test.ts tests/web-rollback-safety.test.ts tests/landing-workspace-output.test.ts tests/team-workspace-gate.test.tsx --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json --outputFile.json=directory-targeted.json
+          npx vitest run tests/directory-intake.test.ts tests/directory-intake-canonical-path.test.ts tests/path-grants.test.ts tests/windows-picker.test.ts tests/analytics-coverage-registry.test.ts tests/release-runner-cli.test.ts tests/agent-diagnostics-log.test.ts tests/auth-session-mutation-contract.test.ts tests/team-explorer-grid.test.tsx tests/acceptance-fault-worker.test.ts tests/web-rollback-safety.test.ts tests/landing-workspace-output.test.ts tests/team-workspace-gate.test.tsx tests/inserts-run.test.ts tests/transcription-housekeeping.test.ts --maxWorkers=1 --no-file-parallelism --reporter=verbose --reporter=json --outputFile.json=directory-targeted.json
       - name: Install media test dependencies
         run: choco install ffmpeg --yes --no-progress
       # The whole suite, not a hand-maintained list of files. Tests that cannot
       # run here are named skips, and an unexplained skip fails the run.
       - run: node scripts/verify-all.mjs --form=fast --gates=suite
+        env:
+          SOTY_SUITE_SHARDS: ${{ matrix.shards }}
+          SOTY_SUITE_CONCURRENCY: 2
 
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: verification-result-windows
+          name: verification-result-windows-${{ strategy.job-index }}
           path: |
             verification-result.json
             verification-suite.json

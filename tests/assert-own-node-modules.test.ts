@@ -14,6 +14,7 @@ import {
   assertOwnNodeModules,
   findNodeModulesProblems
 } from '../scripts/lib/assert-own-node-modules.mjs';
+import { describeRequiring, requirePlatform } from './support/requires.js';
 
 const made: string[] = [];
 const tree = () => {
@@ -105,7 +106,7 @@ describe('nested node_modules presence', () => {
     const root = tree();
     lockWith(root, 'apps/web/node_modules/x');
     expect(findNodeModulesProblems(root).join('\n')).toMatch(
-      /NODE_MODULES_MISSING: .*apps\/web\/node_modules/
+      /NODE_MODULES_MISSING: .*apps[\\/]web[\\/]node_modules/
     );
     expect(() => assertOwnNodeModules(root, {})).toThrow(
       /^Fix: node scripts\/worktree-new\.mjs --repair/
@@ -120,7 +121,10 @@ describe('nested node_modules presence', () => {
   });
 });
 
-describe('provisionWorktree clones nested node_modules', () => {
+// It prepares the release's checkout, which is made on a Mac; npm's stand-in is a shell script.
+const describePosix = describeRequiring.bind(null, requirePlatform('darwin', 'linux'));
+
+describePosix('provisionWorktree clones nested node_modules', () => {
   it('clones every nested node_modules the lockfile lists, not only the fixed set', async () => {
     const { provisionWorktree } = await import('../scripts/lib/release/adapters/git-worktree.mjs');
     const donor = tree();

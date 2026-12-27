@@ -47,3 +47,7 @@ specs/031-platform-autoanalytics/analysis/*.json
 
 # Generated, secret-free local acceptance login driver (never a product entrypoint).
 /apps/web/acceptance-login.html
+
+# dotnet run --project tests/windows-agent-restart
+tests/windows-agent-restart/bin/
+tests/windows-agent-restart/obj/

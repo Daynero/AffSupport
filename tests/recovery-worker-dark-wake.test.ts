@@ -152,6 +152,34 @@ describe('background work in a dark wake', () => {
   });
 });
 
+describe('a refused handle met in a dark wake', () => {
+  it('is not rotated until the full wake', async () => {
+    let dark = false;
+    const f = await fixture(async () => dark);
+    const asked: string[] = [];
+    const answer = (code: string) =>
+      new Response(JSON.stringify({ ok: false, error: { code } }), { status: 403 });
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const { action } = JSON.parse(String(init?.body)) as { action: string };
+      asked.push(action);
+      return answer(asked.length === 1 ? 'SPACE_BLOCKED' : 'AUTH_REQUIRED');
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(asked).toHaveLength(1);
+    dark = true;
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    await f.worker.idle();
+    expect(asked).toContain('probe');
+    expect(asked).not.toContain('rotate');
+    dark = false;
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await f.worker.idle();
+    expect(asked).toContain('rotate');
+  });
+});
+
 describe('the dark-wake reading', () => {
   const listing = (capabilities: number) =>
     `+-o Root  <class IORegistryEntry>\n  {\n    "System Capabilities" = ${capabilities}\n  }\n`;

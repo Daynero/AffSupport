@@ -18,6 +18,7 @@ import {
 } from '../materials/tail';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import type { FinanceMetric, MaterialMetadataPatch } from '@video-compressor/shared';
+import { trackTaskCreated } from '../tasks/taskAnalytics';
 
 export interface ToolOutcome {
   done: number;
@@ -414,6 +415,7 @@ export async function runToolCard(
           title: String(row.title),
           assigneeId: typeof row.assigneeId === 'string' ? row.assigneeId : null
         });
+        trackTaskCreated('assistant');
         try {
           if (typeof row.date === 'string')
             await teamApi.updateTask(teamId, task.id, { dateOn: row.date });

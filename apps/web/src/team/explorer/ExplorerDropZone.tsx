@@ -2,6 +2,8 @@ import { useState, type ReactNode, type Ref } from 'react';
 import { Upload } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
+import { trackMaterialAction } from '../materials/materialActionAnalytics';
+import { useExplorerOptional } from './ExplorerProvider';
 import type { LocalDropEntry, LocalManifestSource } from './localManifest';
 
 /** A file going up, with the path inside the folder it was dropped in. */
@@ -41,6 +43,8 @@ export function ExplorerDropZone({
 }) {
   const { t } = useI18n();
   const [dropping, setDropping] = useState(false);
+  // The space tells R2 from Drive in the event; the zone reads it from the explorer, not a prop.
+  const teamId = useExplorerOptional()?.teamId;
   return (
     <div
       ref={zoneRef}
@@ -69,6 +73,7 @@ export function ExplorerDropZone({
         event.preventDefault();
         setDropping(false);
         if (!canUpload) return;
+        trackMaterialAction({ action: 'upload_drop', surface: 'drag', teamId });
         if (onDropSources) onDropSources(sourcesFromDrop(event.dataTransfer));
         else void filesFromDrop(event.dataTransfer).then(onDropFiles);
       }}

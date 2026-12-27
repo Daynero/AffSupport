@@ -36,6 +36,11 @@ const defaultDeps: RestitchScreensDeps = {
   grant: (teamId, materialId, consumer) => teamApi.requestDownload(teamId, materialId, consumer),
   capable: agentCanRestitchFromSpace
 };
+/** For a job frozen with an end of its own, whatever the person's settings end on today. */
+export const restitchScreensFor = (end: 'image' | 'video'): RestitchScreensDeps => ({
+  ...defaultDeps,
+  draw: (teamId, options) => teamApi.drawRestitchScreens(teamId, { ...options, end })
+});
 
 const RETRY_CODES = new Set(['PERMISSION_DENIED', 'TOO_LARGE', 'NOT_FOUND', 'UNSUPPORTED_MEDIA']);
 

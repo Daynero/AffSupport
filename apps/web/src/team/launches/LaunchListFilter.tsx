@@ -30,7 +30,7 @@ export function LaunchListFilter({
   const choose = (next: string) => {
     onChange(next);
     setOpen(false);
-    window.requestAnimationFrame(() => trigger.current?.focus());
+    requestAnimationFrame(() => trigger.current?.focus());
   };
 
   return (

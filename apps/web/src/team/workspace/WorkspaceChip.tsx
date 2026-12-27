@@ -31,6 +31,7 @@ export function WorkspaceChip({
   label,
   href,
   onPress,
+  onPrefetch,
   className,
   opensDialog = false,
   children
@@ -45,6 +46,8 @@ export function WorkspaceChip({
   /* Method syntax on purpose: a link's own `MouseEvent<HTMLAnchorElement>`
      handler is accepted as it is, without a cast at the call site. */
   onPress?(event: MouseEvent<HTMLElement>): void;
+  /** Hover or focus: a hint that a press is coming, for code that can be fetched ahead. */
+  onPrefetch?(): void;
   className?: string;
   /** Pressing it opens a dialog rather than doing the thing. */
   opensDialog?: boolean;
@@ -60,7 +63,14 @@ export function WorkspaceChip({
 
   if (href) {
     return (
-      <a className={classes} href={href} aria-label={label} onClick={onPress}>
+      <a
+        className={classes}
+        href={href}
+        aria-label={label}
+        onClick={onPress}
+        onPointerEnter={onPrefetch}
+        onFocus={onPrefetch}
+      >
         {body}
       </a>
     );

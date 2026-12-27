@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync, sign as signBytes } from 'node:crypto';
-import { mkdtemp, readFile, writeFile, stat, mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -375,6 +375,84 @@ describe('entitlement gate', () => {
     expect(await gate.clearActor('user-1')).toBe(true);
     expect(prepared).toEqual([null]);
     expect(gate.status().reason).toBe('missing');
+  });
+
+  it('keeps the person signed in for the server-checked work after the offline token ran out', async () => {
+    let now = Date.parse('2026-07-29T12:00:00Z');
+    const gate = await makeGate(() => now);
+    await gate.acceptToken(issueToken(validPayload(now)), gate.identityRevision());
+    now += 13 * 3600 * 1000 + ENTITLEMENT_OFFLINE_GRACE_MS;
+    expect(gate.status()).toMatchObject({ entitled: false, reason: 'expired' });
+    expect(gate.currentActorId()).toBeNull();
+    expect(gate.signedInActorId()).toBe('user-1');
+
+    const restarted = await makeGate(() => now);
+    await restarted.load();
+    expect(restarted.signedInActorId()).toBe('user-1');
+    const revision = restarted.identityRevision();
+    // The same person with a fresh token: nothing of theirs is torn down and set up again.
+    await restarted.acceptToken(issueToken(validPayload(now)), revision);
+    expect(restarted.identityRevision()).toBe(revision);
+  });
+
+  it('is signed in by nobody after an explicit sign-out, restart included', async () => {
+    const now = Date.parse('2026-07-29T12:00:00Z');
+    const gate = await makeGate(() => now);
+    await gate.acceptToken(issueToken(validPayload(now)), gate.identityRevision());
+    await gate.clearActor('user-1');
+    expect(gate.signedInActorId()).toBeNull();
+    const restarted = await makeGate(() => now);
+    await restarted.load();
+    expect(restarted.signedInActorId()).toBeNull();
+  });
+
+  describe('a state file the disk would not give', () => {
+    /** The file is there and signed, but reading it fails with a code other than ENOENT. */
+    async function busyFile(now: number) {
+      const signed = await makeGate(() => now);
+      await signed.acceptToken(issueToken(validPayload(now)), signed.identityRevision());
+      const file = path.join(directory, 'entitlement.json');
+      const content = await readFile(file, 'utf8');
+      await rm(file);
+      await mkdir(file); // EISDIR stands in for EBUSY/EPERM: a refusal, not an absence
+      return {
+        file,
+        free: async () => {
+          await rmdir(file);
+          await writeFile(file, content);
+        }
+      };
+    }
+
+    it('is read again until it says who is signed in', async () => {
+      const now = Date.parse('2026-07-29T12:00:00Z');
+      const busy = await busyFile(now);
+      const gate = await makeGate(() => now);
+      await gate.load();
+      expect(gate.signedInActorId()).toBeNull();
+      await busy.free();
+      await vi.waitFor(() => expect(gate.signedInActorId()).toBe('user-1'), { timeout: 5_000 });
+    });
+
+    it('never signs back in somebody who signed out before it could be read', async () => {
+      const now = Date.parse('2026-07-29T12:00:00Z');
+      const busy = await busyFile(now);
+      const gate = await makeGate(() => now);
+      await gate.load();
+      const prepared: (string | null)[] = [];
+      gate.onBeforeActorChange(async actor => {
+        prepared.push(actor);
+      });
+      await busy.free();
+      await gate.clearActor('user-1');
+      // The permissions of whoever it was are withdrawn on the server too.
+      expect(prepared).toEqual([null]);
+      await new Promise(resolve => setTimeout(resolve, 1_300)); // past the first re-read
+      expect(gate.signedInActorId()).toBeNull();
+      const restarted = await makeGate(() => now);
+      await restarted.load();
+      expect(restarted.signedInActorId()).toBeNull();
+    });
   });
 
   it('does not create a verified actor in an unenforced development gate', async () => {

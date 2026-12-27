@@ -1,23 +1,12 @@
 import { Check } from 'lucide-react';
-import { Button, IconButton } from '../../components/ui/index';
+import { IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
+import { preloadDeleteWindow } from '../LazyDeleteItemsDialog';
 import { MaterialActionMenu } from './MaterialActionMenu';
 import type { MaterialActionId } from './actions';
 import type { MaterialActionList } from './useMaterialActionList';
-
-/**
- * "Catalog", or "Catalogs: 2": the product catalog named in words wherever it is inline (024).
- * As a clipboard glyph between an eye and "…" nobody read it as the catalog.
- */
-export function catalogActionWords(
-  count: number | undefined,
-  t: ReturnType<typeof useI18n>['t']
-): string {
-  return (count ?? 0) > 1
-    ? t('materialActionProductCatalogs', { count: count ?? 0 })
-    : t('productCatalogMenuEntry');
-}
+import { surfaceOfHost, trackMaterialAction } from './materialActionAnalytics';
 
 /**
  * The two or three things this surface is for, and one door to the rest.
@@ -33,7 +22,6 @@ export function MaterialInlineActions({
   busy,
   done,
   size = 'sm',
-  worded,
   className,
   contextTarget
 }: {
@@ -51,12 +39,6 @@ export function MaterialInlineActions({
    */
   done?: MaterialActionId | null;
   size?: 'xs' | 'sm' | 'md';
-  /**
-   * Inline actions this surface names in words beside the icon. A task's video
-   * showed the catalog as a clipboard glyph between an eye and "…", and the
-   * owner went to Files to make a catalog the tile already offered (024, US15).
-   */
-  worded?: Partial<Record<MaterialActionId, string>>;
   className?: string;
   /** An ancestor whose right-click opens the overflow (024, FR-021). */
   contextTarget?: string;
@@ -67,30 +49,17 @@ export function MaterialInlineActions({
   // Everything inline is also in the menu. A shortcut that removes its own
   // long way round is a shortcut that has to be found before it can be used.
   const hasMore = list.count > list.inline.length;
+  const surface = surfaceOfHost(list.host, 'inline');
 
   return (
-    <div className={['ui-material-actions', className].filter(Boolean).join(' ')}>
+    <div
+      className={['ui-material-actions', className].filter(Boolean).join(' ')}
+      onPointerEnter={preloadDeleteWindow}
+      onFocus={preloadDeleteWindow}
+    >
       {list.inline.map(({ action, run }) => {
         const succeeded = done === action.id;
         const Icon = succeeded ? Check : action.icon;
-        const words = worded?.[action.id];
-        if (words) {
-          return (
-            <Button
-              key={action.id}
-              size={size}
-              variant="ghost"
-              color={succeeded ? 'success' : 'neutral'}
-              loading={busy === action.id}
-              aria-label={t(action.labelKey)}
-              className="ui-material-actions-worded"
-              onClick={run}
-            >
-              <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              {words}
-            </Button>
-          );
-        }
         return (
           <IconButton
             key={action.id}
@@ -99,7 +68,16 @@ export function MaterialInlineActions({
             variant="ghost"
             color={succeeded ? 'success' : action.destructive ? 'error' : 'neutral'}
             loading={busy === action.id}
-            onClick={run}
+            onClick={() => {
+              if (surface)
+                trackMaterialAction({
+                  action: action.id,
+                  surface,
+                  teamId: list.teamId,
+                  storage: list.storage
+                });
+              run();
+            }}
           >
             <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           </IconButton>

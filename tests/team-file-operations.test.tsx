@@ -10,7 +10,11 @@ import type {
   TeamPermissions,
   TeamDownloadGrantResult
 } from '@video-compressor/shared';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage.js';
+import { teamPoolApi } from '../apps/web/src/api/team-pool.js';
 import { ToastProvider } from '../apps/web/src/components/toast.js';
+import { clearTeamPoolReads } from '../apps/web/src/team/pool/useTeamPool.js';
+import { calmShare, shareView } from './fixtures/team-share.js';
 import {
   MaterialSurface,
   clickMaterialAction,
@@ -191,8 +195,8 @@ describe('team file operations', () => {
     );
     expect(materialActionState('Download')).toBe('ready');
     expect(materialActionState('Rename')).toBe('blocked');
-    expect(materialActionState('Move')).toBe('blocked');
-    expect(materialActionState('Move to trash')).toBe('blocked');
+    expect(materialActionState('Move to…')).toBe('blocked');
+    expect(materialActionState('Delete')).toBe('blocked');
     expect(materialActionState('Process')).toBe('blocked');
     // And it says why, rather than leaving a dead control to puzzle over.
     expect(screen.getAllByText('Your role cannot do this').length).toBeGreaterThan(0);
@@ -211,8 +215,8 @@ describe('team file operations', () => {
       </ToastProvider>
     );
     expect(materialActionState('Rename')).toBe('ready');
-    expect(materialActionState('Move')).toBe('ready');
-    expect(materialActionState('Move to trash')).toBe('ready');
+    expect(materialActionState('Move to…')).toBe('ready');
+    expect(materialActionState('Delete')).toBe('ready');
     expect(materialActionState('Process')).toBe('ready');
   });
 
@@ -282,7 +286,7 @@ describe('team file operations', () => {
         onChanged={vi.fn()}
       />
     );
-    await clickMaterialAction('Download with metadata');
+    await clickMaterialAction('With metadata');
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(fetchMock).toHaveBeenCalledWith(
       'https://project.supabase.co/download',
@@ -318,7 +322,7 @@ describe('team file operations', () => {
         onChanged={vi.fn()}
       />
     );
-    await clickMaterialAction('Download with metadata');
+    await clickMaterialAction('With metadata');
     await waitFor(() => expect(client.downloadWithAgent).toHaveBeenCalledOnce());
     expect(client.downloadWithAgent).toHaveBeenCalledWith(
       expect.objectContaining({ fileName: 'creative.mp4', metadata: 'original' })
@@ -529,6 +533,53 @@ describe('team file operations', () => {
       expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('20');
       expect(screen.queryByText(state)).toBeNull();
       expect(screen.queryByRole('button', { name: 'Скасувати операцію' })).toBeNull();
+    }
+  );
+
+  it.each(['share', 'none'] as const)(
+    'an operation that ran out of room is told by the pool of its space (%s)',
+    async scope => {
+      rememberSpaceBackend(TEAM_ID, 'r2');
+      clearTeamPoolReads();
+      const read = vi
+        .spyOn(teamPoolApi, 'read')
+        .mockResolvedValue(scope === 'share' ? shareView(calmShare()) : { pool: false });
+      render(
+        <OperationStatus
+          operation={{
+            id: 'operation-1',
+            teamId: TEAM_ID,
+            kind: 'process',
+            state: 'failed',
+            stage: 'uploading',
+            progress: 72,
+            sourceMaterialId: 'material-1',
+            resultMaterialId: null,
+            errorCode: 'STORAGE_QUOTA_EXCEEDED',
+            retryable: false,
+            createdAt: '2026-08-01T12:00:00.000Z',
+            updatedAt: '2026-08-01T12:00:02.000Z'
+          }}
+          localProgress={null}
+          onCancel={vi.fn()}
+          onRetry={vi.fn()}
+        />
+      );
+      const alert = screen.getByRole('alert');
+      const before = alert.textContent;
+      expect(before).not.toMatch(/share/iu);
+      await waitFor(() => expect(read).toHaveBeenCalled());
+      if (scope === 'share') {
+        // The numbers are not known here: how much is chosen.
+        await userEvent.click(await screen.findByRole('button', { name: 'Ask for more' }));
+        expect(screen.getByRole('button', { name: '+20 GB' })).toBeTruthy();
+        expect(alert.textContent).toContain('Not enough room in your share.');
+      } else {
+        await act(async () => undefined);
+        expect(alert.textContent).toBe(before);
+      }
+      read.mockRestore();
+      rememberSpaceBackend(TEAM_ID, 'drive');
     }
   );
 

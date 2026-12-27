@@ -9,7 +9,7 @@ import {
   storageTone,
   summarizeSpaceHealth,
   updaterTone,
-  backgroundIssue,
+  sotyNeedsUpdate,
   workTone,
   type SpaceHealthInput
 } from '../apps/web/src/team/workspace/useSpaceHealth';
@@ -116,13 +116,13 @@ describe('each source on its own', () => {
     ).toBe('attention');
   });
 
-  it('work: blocked background setup is attention, never "all fine"', () => {
-    expect(workTone({ batchRunning: false, sessionOnly: false, backgroundBlocked: true })).toBe(
+  it('work: only a Soty to update needs the person; every other trouble mends itself', () => {
+    expect(workTone({ batchRunning: false, sessionOnly: false, updateNeeded: true })).toBe(
       'attention'
     );
-    expect(backgroundIssue(null, null)).toBeNull();
-    expect(backgroundIssue(null, 'WRONG_STATE')).toBe('setup');
-    expect(backgroundIssue(null, 'AGENT_UPDATE_REQUIRED')).toBe('update');
+    expect(sotyNeedsUpdate(null)).toBe(false);
+    expect(sotyNeedsUpdate('WRONG_STATE')).toBe(false);
+    expect(sotyNeedsUpdate('AGENT_UPDATE_REQUIRED')).toBe(true);
   });
 
   it('work: a running batch is work, a session-only journal needs a person', () => {

@@ -141,7 +141,7 @@ describe.skipIf(!container && !connection)(
       const empty = await admin.query('select count(*)::int n from auth.users');
       if (empty.rows[0].n !== 0) throw Error('AUTH_FIXTURE_MUST_BE_EMPTY');
       await admin.query(
-        `alter role supabase_auth_admin password '${url.password}'; alter role supabase_auth_admin set search_path=auth; alter role postgres password '${url.password}'; grant usage,create on schema private to postgres; alter function private.tariff_now() owner to postgres;`
+        `alter role supabase_auth_admin password '${url.password}'; alter role supabase_auth_admin set search_path=auth; alter role postgres password '${url.password}'; grant usage,create on schema private to postgres; alter function private.tariff_now() owner to postgres; alter function private.guard_task_cleanup_reference() owner to postgres;`
       );
       await admin.query(
         'insert into auth.schema_migrations(version) select unnest($1::varchar[]) on conflict do nothing',

@@ -82,9 +82,12 @@ describe('required stage layout', () => {
     expect(healthClient).toContain('[JsonPropertyName("tools")]');
     expect(healthClient).toContain('[JsonPropertyName("ffmpeg")]');
     expect(healthClient).toContain('[JsonPropertyName("ffprobe")]');
-    expect(trayApplication).toContain("Windows blocked Soty's media engine.");
-    expect(trayApplication).toContain('Windows Security → Protection history');
-    expect(trayApplication).toContain('allow the Soty installation folder');
+    expect(trayApplication).toContain('Words.MediaEngineBlocked');
+    expect(trayApplication).toContain('Words.AllowBlocked(');
+    const words = readFileSync('packaging/windows/SotyAgentHost/Words.cs', 'utf8');
+    expect(words).toContain("Windows blocked Soty's media engine.");
+    expect(words).toContain('Windows Security → Protection history');
+    expect(words).toContain('allow the Soty installation folder');
   });
 
   it('installs the media tools used by the Ubuntu validation suite', () => {

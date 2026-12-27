@@ -1,0 +1,397 @@
+/*
+ * «Replace inserts» in the catalog manager (088). The smallest screen it has to fit is a MacBook
+ * Air at 1440×800: the two players side by side, their control and the three actions, with no
+ * scrolling. The players' height is what gives: a frame is never taller than half the screen,
+ * and its width follows the video's own shape, so a vertical or a square video stands centred
+ * in its column instead of in a wide black box.
+ */
+
+.catalog-reinsert-window {
+  align-content: start;
+}
+
+.catalog-reinsert-body {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: var(--space-5);
+  min-height: 0;
+}
+
+/* «Swap video» of one catalog: there is no queue to show beside it. */
+.catalog-reinsert-body[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.catalog-reinsert-side {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-width: 0;
+  max-height: 64vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.catalog-reinsert-folders,
+.catalog-reinsert-queue {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.catalog-reinsert-folders h3 {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-heading);
+}
+
+.catalog-reinsert-folders ul,
+.catalog-reinsert-queue ul,
+.catalog-reinsert-catalogs {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.catalog-reinsert-folders li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Nothing to say about the catalogs: no gap is left for them either. */
+.catalog-reinsert-catalogs:empty {
+  display: none;
+}
+
+.catalog-reinsert-folders > .ui-button {
+  justify-self: start;
+}
+
+.catalog-reinsert-queue-item {
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.catalog-reinsert-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A name cut in the middle, as the manager's row cuts a catalog's (CatalogNameText). */
+.catalog-reinsert-cut-name {
+  display: flex;
+  min-width: 0;
+  /* Whatever does not fit is cut at the edge, never drawn over the neighbour. */
+  overflow: hidden;
+}
+
+/* In the queue the name takes the room the badge leaves. */
+.catalog-reinsert-queue-item .catalog-reinsert-cut-name {
+  flex: 1;
+}
+
+.catalog-reinsert-folders li .catalog-reinsert-name {
+  flex: 1;
+}
+
+.catalog-reinsert-muted {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.catalog-reinsert-error {
+  margin: 0;
+  color: var(--color-error-text);
+  font-size: var(--text-caption);
+}
+
+.catalog-reinsert-main {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.catalog-reinsert-head {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.catalog-reinsert-head h3 {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-heading);
+}
+
+.catalog-reinsert-catalogs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.catalog-reinsert-catalogs li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  /* As tall as with a word in it: the word comes and goes, the players below do not move. */
+  min-height: var(--control-height-xs);
+}
+
+.catalog-reinsert-catalogs .ui-badge {
+  margin-block: calc(-1 * var(--space-1));
+}
+
+.catalog-reinsert-compare {
+  /* The shape of a clip until the new version says its own. */
+  --reinsert-aspect: 1.7778;
+  /* Half the screen: on 800 px the control and the actions still fit under it. In a narrow
+     column, no taller than a vertical clip can be there. */
+  --reinsert-frame-height: min(50vh, calc(100cqi * 16 / 9));
+  display: grid;
+  gap: var(--space-3);
+}
+
+.catalog-reinsert-players {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+/* One video and nothing to compare it with: it takes the whole width, centred as a pair would be. */
+.catalog-reinsert-players[data-alone] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.catalog-reinsert-player {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  container-type: inline-size;
+}
+
+.catalog-reinsert-player figcaption {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+/* Two different videos: each side says which file it is, in the colour of a name — cut in the
+   middle, because two takes of one video differ at the end of the name. */
+.catalog-reinsert-player figcaption .file-name {
+  flex: 1;
+  color: var(--color-neutral-text);
+}
+
+/* The place of the picture, one height whatever its shape: the control under it never moves. */
+.catalog-reinsert-stage {
+  display: grid;
+  place-items: center;
+  height: var(--reinsert-frame-height);
+}
+
+.catalog-reinsert-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100cqi, calc(var(--reinsert-frame-height) * var(--reinsert-aspect)));
+  aspect-ratio: var(--reinsert-aspect);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+
+/* The dark ground comes once the shape is known, the picture over it with its first frame. */
+.catalog-reinsert-frame::before {
+  position: absolute;
+  inset: 0;
+  background: var(--grey-900);
+  content: '';
+}
+
+.catalog-reinsert-frame > video {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.catalog-reinsert-frame::before,
+.catalog-reinsert-frame > video,
+.catalog-reinsert-sound {
+  opacity: 0;
+  transition: opacity var(--motion-base) var(--ease-fade);
+}
+
+.catalog-reinsert-frame[data-shaped]::before,
+.catalog-reinsert-frame > video[data-shown],
+.catalog-reinsert-frame[data-shaped] > .catalog-reinsert-sound {
+  opacity: 1;
+}
+
+/* Not seen, not pressed. */
+.catalog-reinsert-frame:not([data-shaped]) > .catalog-reinsert-sound {
+  visibility: hidden;
+}
+
+.catalog-reinsert-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.catalog-reinsert-timeline {
+  flex: 1;
+  min-width: 0;
+}
+
+.catalog-reinsert-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* On the picture the sound comes from; pressed on the other one, it moves there. */
+.catalog-reinsert-sound {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+}
+
+/* Over the picture, not beside the time: there it pushed the timeline each time it came. The window's
+   own placeholder has this name too and is taller than the picture: here it is the picture's size. */
+.catalog-reinsert-frame > .catalog-reinsert-loading {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+/* On the dark ground, once there is one. */
+.catalog-reinsert-frame[data-shaped] > .catalog-reinsert-loading {
+  color: var(--color-white);
+}
+
+.catalog-reinsert-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  /* As tall as the tallest of them, the steps with their names: the players above do not move. */
+  min-height: calc(2 * var(--space-6) + var(--space-3));
+  /* Another state of the video is another foot: it comes in where the old one stood. */
+  animation: catalog-reinsert-foot-in var(--motion-base) var(--ease-out-curve);
+}
+
+@keyframes catalog-reinsert-foot-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+}
+
+/* The old foot, left as a copy where it stood. */
+.catalog-reinsert-foot.is-leaving {
+  animation: catalog-reinsert-foot-out var(--motion-fast) var(--ease-fade) forwards;
+}
+
+@keyframes catalog-reinsert-foot-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Why the press was refused: it comes in beside the buttons, which stay where they are. */
+.catalog-reinsert-word,
+.catalog-reinsert-foot > .catalog-reinsert-error {
+  animation: catalog-reinsert-word-in var(--motion-base) var(--ease-fade);
+}
+
+@keyframes catalog-reinsert-word-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-reinsert-foot,
+  .catalog-reinsert-word,
+  .catalog-reinsert-foot > .catalog-reinsert-error {
+    animation: none;
+  }
+}
+
+.catalog-reinsert-progress {
+  flex: 1;
+  min-width: 0;
+}
+
+.catalog-reinsert-foot .catalog-reinsert-error {
+  flex: 1;
+}
+
+.catalog-reinsert-foot > .ui-alert {
+  flex: 1;
+}
+
+/* Why «Back as it was» waits, and until when. On a phone it does not fit beside the button, and
+   takes the row above. */
+.catalog-reinsert-foot > .is-why {
+  flex: 1 1 calc(10 * var(--space-6));
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  text-align: end;
+}
+
+@media (max-width: 1024px) {
+  .catalog-reinsert-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .catalog-reinsert-side {
+    max-height: none;
+  }
+}
+
+/* A phone: two rows of buttons, and of the steps only the name of the one under way. */
+@media (max-width: 640px) {
+  .catalog-reinsert-foot {
+    align-content: center;
+    min-height: calc(3 * var(--space-6) + var(--space-4));
+  }
+  /* A catalog a row: the word of one, coming and going, does not move the other. */
+  .catalog-reinsert-catalogs li {
+    flex: 1 0 100%;
+  }
+  /* The way back stays at the bottom, and why it waits comes in over it. */
+  .catalog-reinsert-foot.has-back {
+    align-content: flex-end;
+  }
+  .catalog-reinsert-progress li:not([data-state='active']) .ui-stage-progress-label {
+    visibility: hidden;
+  }
+  .catalog-reinsert-progress li[data-state='active'] .ui-stage-progress-label {
+    overflow: visible;
+  }
+}

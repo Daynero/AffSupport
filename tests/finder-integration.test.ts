@@ -42,6 +42,21 @@ describe('Soty Finder image conversion integration', () => {
     expect(launcher).toContain('payload.kind == "image-conversion"');
   });
 
+  it('watches «/» and every mounted volume, also one mounted or gone later', () => {
+    const watch = extension.slice(
+      extension.indexOf('override init()'),
+      extension.indexOf('override func menu(for menuKind')
+    );
+    expect(watch).toContain('mountedVolumeURLs(');
+    expect(watch).toContain('.union([URL(fileURLWithPath: "/", isDirectory: true)])');
+    for (const change of ['didMount', 'didUnmount', 'didRenameVolume']) {
+      expect(watch).toContain(`NSWorkspace.${change}Notification`);
+    }
+    // Volume notifications come from the workspace's own centre, never the default one.
+    expect(watch).toContain('NSWorkspace.shared.notificationCenter.addObserver(');
+    expect(watch.match(/watchVolumes\(\)/gu)).toHaveLength(3);
+  });
+
   it('puts every action under one Soty root, showing only what the whole selection allows', () => {
     expect(extension).toContain('rootItem.submenu = actionMenu');
     expect(extension).toContain('return variant.isEmpty ? "Soty" : variant');
@@ -71,21 +86,15 @@ describe('Soty Finder image conversion integration', () => {
     expect([...steps].sort((a, b) => a - b)).toEqual(steps);
     expect(extension).not.toContain('.separator()');
 
-    for (const [file, titles] of [
-      [
-        'packaging/FinderExtension/uk.lproj/Localizable.strings',
-        ['"Стиснути"', '"Стиснути й обрізати"', '"Конвертувати"', '"Транскрибувати"']
-      ],
-      [
-        'packaging/FinderExtension/en.lproj/Localizable.strings',
-        ['"Compress"', '"Compress and trim"', '"Convert"', '"Transcribe"']
-      ]
-    ] as const) {
-      const strings = readFileSync(file, 'utf8');
-      for (const key of ['compress', 'compress_trim', 'convert', 'transcribe']) {
-        expect(strings).toContain(`"${key}" = `);
-      }
-      for (const title of titles) expect(strings).toContain(title);
+    const words = readFileSync('packaging/MenuBar/Words.swift', 'utf8');
+    for (const [phrase, en, uk] of [
+      ['menuCompress', 'Compress', 'Стиснути'],
+      ['menuCompressTrim', 'Compress and trim', 'Стиснути й обрізати'],
+      ['menuConvert', 'Convert', 'Конвертувати'],
+      ['menuTranscribe', 'Transcribe', 'Транскрибувати']
+    ]) {
+      expect(extension).toContain(`.${phrase}\n`);
+      expect(words).toContain(`case .${phrase}: return ("${en}", "${uk}")`);
     }
   });
 
@@ -119,7 +128,7 @@ describe('Soty Finder image conversion integration', () => {
     expect(bridge).toContain('showFinderActionFailure(');
     // Long work is not a timeout: only silence counts against the limit.
     expect(bridge).toContain('finderPollStalls = moved ? 0 : finderPollStalls + 1');
-    expect(launcher).toContain('"Enable Finder Actions…"');
+    expect(launcher).toContain('.finderSettings : .finderEnable');
     expect(launcher).not.toContain('Finder Conversion');
   });
 
@@ -177,6 +186,17 @@ describe('Soty Finder image conversion integration', () => {
     expect(development).toContain('Soty Dev Finder Action');
     expect(development).toContain('— Soty Dev');
     expect(development).toContain('Contents/MacOS/SotyDevAgent');
+  });
+
+  it('offers nothing in the folder of a space, where the result would go to everybody', () => {
+    const selected = extension.slice(extension.indexOf('private func selectedFiles'));
+    expect(selected).toContain('if selected.contains(where: OurPlace.holds) { return nil }');
+    expect(selected.indexOf('OurPlace.holds')).toBeLessThan(
+      selected.indexOf('selectedFileKind(url)')
+    );
+    expect(readFileSync('scripts/build-finder-extension.sh', 'utf8')).toContain(
+      '"$generated_source" packaging/FolderProvider/Core/OurPlace.swift'
+    );
   });
 
   it('marks the Soty root with the «Обідок» template from the extension bundle', () => {

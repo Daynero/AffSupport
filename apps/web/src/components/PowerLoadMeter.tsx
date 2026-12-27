@@ -1,23 +1,27 @@
 import { useState } from 'react';
+import type { SotyLoad } from '@video-compressor/shared';
 
 /**
- * The header power button's load meter: a few bars that rise and fall with how much of the
- * computer Soty is using, the figure itself, and the bolt shrunk above it.
+ * The header power button's load meter: a few bars that rise and fall with how hard Soty is
+ * working the computer, behind the gauge and the chosen limit.
  *
  * Honest first, lively second. The bars' heights average to the reading exactly — only
  * their order changes from one reading to the next, the way an equaliser's bands trade
  * places — and the breathing between readings is a small dip below that height, never a
  * rise above it. Under reduced motion the breathing stops and the level just steps.
  *
- * Below a few percent Soty is idle for any purpose a person has, and the button is the
- * plain bolt it always was. The two thresholds differ so a reading hovering at the edge
- * does not make the meter blink on and off every second.
+ * The figure is Soty's own — its processes, not the machine's — so there is no background
+ * to filter out: whatever it shows is Soty working. Below a percent or two Soty is doing
+ * nothing a person would call work (the agent answering the page), and the pill is
+ * the plain gauge. The two thresholds differ so a reading idling at the edge does not make the
+ * meter blink on and off every second. The panel's line takes `showing` from here rather
+ * than deciding again, so the button and the sentence beneath it always agree.
  */
 
 /** At or above this the meter appears. */
-export const LOAD_METER_SHOW_AT = 5;
+export const LOAD_METER_SHOW_AT = 2;
 /** Below this it goes away again. */
-export const LOAD_METER_HIDE_BELOW = 3;
+export const LOAD_METER_HIDE_BELOW = 1;
 
 /** Relative band heights; one row per reading, taken in turn. */
 const PROFILES = [
@@ -54,7 +58,8 @@ interface Tracked {
   percent: number;
 }
 
-export function useLoadMeter(reading: LoadReading | null): LoadMeter {
+export function useLoadMeter(load: SotyLoad | null): LoadMeter {
+  const reading = load?.availability === 'ok' ? load : null;
   const [tracked, setTracked] = useState<Tracked>({
     sampledAt: null,
     beat: 0,
@@ -112,25 +117,20 @@ function round(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
+/** The bands alone: the figure is in the tooltip and in the panel, the pill's own number is the limit. */
 export function PowerLoadMeter({ meter }: { meter: LoadMeter }) {
   return (
-    <>
-      <span className="power-meter" aria-hidden="true">
-        {meter.bands.map((band, index) => (
-          <span
-            // The bands are positions, not items: the fourth is always the fourth.
-            key={index}
-            className="power-meter__band"
-            style={{ '--band-level': String(band) } as Record<string, string>}
-          >
-            <span className="power-meter__fill" />
-          </span>
-        ))}
-      </span>
-      <span className="power-toggle__load" aria-hidden="true">
-        {meter.percent}
-        <span className="power-toggle__unit">%</span>
-      </span>
-    </>
+    <span className="power-meter" aria-hidden="true">
+      {meter.bands.map((band, index) => (
+        <span
+          // The bands are positions, not items: the fourth is always the fourth.
+          key={index}
+          className="power-meter__band"
+          style={{ '--band-level': String(band) } as Record<string, string>}
+        >
+          <span className="power-meter__fill" />
+        </span>
+      ))}
+    </span>
   );
 }

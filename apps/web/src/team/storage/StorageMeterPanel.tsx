@@ -1,19 +1,28 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import type { SpaceStorageCategory } from '@video-compressor/shared';
 import { ErrorState, LoadingState, StorageMeter } from '../../components/ui/index';
 import {
   STORAGE_CATEGORY_LABEL,
-  STORAGE_LEVEL_LABEL,
   storageLevelOf,
+  storageScopeLabels,
   useSpaceStorage,
   useStorageWords,
   type SpaceStorageClient
 } from './useSpaceStorage';
-import {
-  StorageItemsList,
-  type StorageItemsClient,
-  type StorageItemTarget
-} from './StorageItemsList';
+import { quietImport } from '../../lib/quiet-import';
+import { recoverableLazy } from '../../lib/recoverable-lazy';
+import { MoreShare } from '../pool/LazyPool';
+import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
+
+/*
+ * The list deletes and erases, so it brings the delete window's chunk: neither belongs to a
+ * space's first screen. It is fetched as soon as a scale is shown, before a category is pressed.
+ */
+const itemsList = recoverableLazy(
+  () => quietImport(() => import('./StorageItemsList')),
+  module => module.StorageItemsList
+);
+const StorageItemsList = itemsList.Component;
 
 /** The phone's width, where the scale takes its compact form (breakpoint `sm`). */
 const COMPACT_QUERY = '(max-width: 640px)';
@@ -62,6 +71,9 @@ export function StorageMeterPanel({
   const { summary, failed, reload } = useSpaceStorage(teamId, client ? { client } : {});
   const [category, setCategory] = useState<SpaceStorageCategory | null>(initialCategory);
   const narrow = useCompact(compact);
+  useEffect(() => {
+    void itemsList.preload();
+  }, []);
 
   if (!summary)
     return failed ? (
@@ -75,6 +87,7 @@ export function StorageMeterPanel({
     );
 
   const level = storageLevelOf(summary);
+  const labels = storageScopeLabels(summary);
   return (
     <div className="space-storage-panel" data-testid="space-storage-panel">
       <StorageMeter
@@ -92,32 +105,39 @@ export function StorageMeterPanel({
         selected={category}
         onSelect={next => setCategory(current => (current === next ? null : next))}
         labels={{
-          name: t('spaceStorageTitle'),
+          name: t(labels.title),
           summary: words.summaryLine(summary),
           reserved: t('spaceStorageReserved'),
           free: t('spaceStorageFree'),
-          ...(level === 'ok' ? {} : { level: t(STORAGE_LEVEL_LABEL[level]) })
+          ...(level === 'ok' ? {} : { level: t(labels.level[level]) })
         }}
       />
+      {summary.scope === 'share' && <MoreShare teamId={teamId} primary={level === 'full'} />}
       {summary.poolBytes > 0n && (
         <p className="space-storage-panel-note">
           {t('spaceStoragePool', { size: words.bytes(summary.poolBytes) })}
         </p>
       )}
       {category && (
-        <StorageItemsList
-          key={category}
-          teamId={teamId}
-          category={category}
-          revision={summary.revision}
-          {...(itemsClient ? { client: itemsClient } : {})}
-          {...(onOpenItem ? { onOpen: onOpenItem } : {})}
-          canDelete={canDelete}
-          categoryBytes={
-            summary.segments.find(segment => segment.category === category)?.bytes ?? 0n
+        <Suspense
+          fallback={
+            <LoadingState shape="row" count={3} label={t(STORAGE_CATEGORY_LABEL[category])} />
           }
-          onChanged={reload}
-        />
+        >
+          <StorageItemsList
+            key={category}
+            teamId={teamId}
+            category={category}
+            revision={summary.revision}
+            {...(itemsClient ? { client: itemsClient } : {})}
+            {...(onOpenItem ? { onOpen: onOpenItem } : {})}
+            canDelete={canDelete}
+            categoryBytes={
+              summary.segments.find(segment => segment.category === category)?.bytes ?? 0n
+            }
+            onChanged={reload}
+          />
+        </Suspense>
       )}
     </div>
   );

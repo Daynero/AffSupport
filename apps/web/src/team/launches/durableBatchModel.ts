@@ -6,6 +6,22 @@ import {
 } from '@video-compressor/shared';
 import { launchCardState, type LaunchCardState } from './launchPresentation.js';
 
+/**
+ * Codes with which the server's recovery pass picks an interrupted catalog launch up again by
+ * itself, thirty seconds later (service_list_launch_catalog_recovery). Such an interruption is a pause in
+ * the run, not its end: 1.4.3 said "Generation stopped" while the server went on to finish it.
+ */
+export const RECOVERED_INTERRUPTIONS: readonly string[] = [
+  'DRIVE_UNAVAILABLE',
+  'RATE_LIMITED',
+  'LAUNCH_INTERNAL_ERROR',
+  'LAUNCH_RESULT_UNCERTAIN',
+  'GROUP_RECONCILING',
+  'LEASE_MISMATCH',
+  'UNKNOWN',
+  'PROCESS_RESULT_UNCERTAIN'
+];
+
 export function durableItemState(item: DurableLaunchBatchItem): LaunchCardState {
   if (item.admission === 'pending') return 'queued';
   if (item.admission === 'refused') return 'failed';
@@ -24,14 +40,7 @@ export function durableItemPending(item: DurableLaunchBatchItem): boolean {
   if (['failed', 'partial', 'canceled'].includes(g.state)) return false;
   if (g.state === 'interrupted')
     return [
-      'DRIVE_UNAVAILABLE',
-      'RATE_LIMITED',
-      'LAUNCH_INTERNAL_ERROR',
-      'LAUNCH_RESULT_UNCERTAIN',
-      'GROUP_RECONCILING',
-      'LEASE_MISMATCH',
-      'UNKNOWN',
-      'PROCESS_RESULT_UNCERTAIN',
+      ...RECOVERED_INTERRUPTIONS,
       // Waits for the picture pool and is taken up again by the server (20261231949100).
       ...LAUNCH_POOL_WAIT_CODES
     ].includes(g.errorCode ?? 'UNKNOWN');
@@ -42,18 +51,22 @@ export function durableItemPending(item: DurableLaunchBatchItem): boolean {
 export const durableBatchPending = (batch: DurableLaunchBatch) =>
   batch.items.some(durableItemPending);
 
+/** The card has moved past what the batch knows of it: another run, or a later state or edit. */
+export function durableItemBehind(value: LaunchSummary, item: DurableLaunchBatchItem): boolean {
+  return Boolean(
+    (value.generation && value.generation.id !== item.generationId) ||
+    (!value.generation && value.version !== item.expectedVersion) ||
+    (value.generation &&
+      item.generation &&
+      BigInt(value.generation.stateVersion) > BigInt(item.generation.stateVersion))
+  );
+}
+
 export function durableCardValue<Summary extends LaunchSummary>(
   value: Summary,
   item?: DurableLaunchBatchItem
 ): Summary {
-  if (
-    !item?.generation ||
-    (value.generation && value.generation.id !== item.generationId) ||
-    (!value.generation && value.version !== item.expectedVersion) ||
-    (value.generation &&
-      BigInt(value.generation.stateVersion) > BigInt(item.generation.stateVersion))
-  )
-    return value;
+  if (!item?.generation || durableItemBehind(value, item)) return value;
   return { ...value, generation: item.generation, generationState: item.generation.state };
 }
 

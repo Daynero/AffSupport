@@ -27,7 +27,8 @@ describe('Windows attribution stays in step with what is bundled', () => {
       'whisper-vad-model': /Silero VAD/u,
       ffmpeg: /FFmpeg/u,
       'ffmpeg-source': /7\.1\.1/u,
-      'x264-source': /x264/u
+      'x264-source': /x264/u,
+      'dav1d-source': /dav1d/u
     };
     for (const entry of manifest().inputs) {
       const pattern = expectations[entry.id];

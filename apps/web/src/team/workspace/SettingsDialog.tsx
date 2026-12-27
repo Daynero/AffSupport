@@ -1,4 +1,5 @@
-import { useCallback, useId, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
+import { analytics } from '../../analytics/service';
 import { useI18n } from '../../i18n';
 import { Modal } from '../../components/Modal';
 import { SpaceSettings, type SpaceSettingsClient } from './SpaceSettings';
@@ -17,6 +18,7 @@ export function SettingsDialog({
   initialTab,
   nested = false,
   onTabChange,
+  onOpenAccount,
   onClose
 }: {
   teamId: string;
@@ -25,6 +27,7 @@ export function SettingsDialog({
   initialTab?: TeamSettingsTab | null;
   nested?: boolean;
   onTabChange?: (tab: TeamSettingsTab) => void;
+  onOpenAccount?: () => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -32,6 +35,15 @@ export function SettingsDialog({
   const closeGuard = useRef<() => boolean>(() => true);
   const registerGuard = useCallback((guard: () => boolean) => {
     closeGuard.current = guard;
+  }, []);
+  // 092: one per opening of the space's settings, whichever way it came (the «Простір» menu,
+  // ⌘K, an address); a tab change is not an opening. «My settings» (/account) is `me`.
+  useEffect(() => {
+    try {
+      analytics.track('settings_section_opened', { screen_identifier: 'space' });
+    } catch {
+      /* Telemetry never stops the dialog. */
+    }
   }, []);
   return (
     <Modal
@@ -42,6 +54,7 @@ export function SettingsDialog({
         if (closeGuard.current()) onClose();
       }}
       className="team-settings-dialog"
+      knowledgePlace="settings"
     >
       <span id={titleId} className="visually-hidden">
         {t('teamSpaceSettings')}
@@ -54,6 +67,7 @@ export function SettingsDialog({
         onTabChange={onTabChange}
         onBeforeCloseChange={registerGuard}
         onBack={onClose}
+        onOpenAccount={onOpenAccount}
       />
     </Modal>
   );

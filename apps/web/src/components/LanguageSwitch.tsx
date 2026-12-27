@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isLanguageLoaded, loadLanguage } from '../dictionaries';
-import { useI18n, type Language } from '../i18n';
+import { sayLanguageFailed, useI18n, type Language } from '../i18n';
+import { LanguageFailure } from './LanguageFailure';
 import { SegmentedControl } from './ui/index';
 
 /**
@@ -16,7 +17,7 @@ import { SegmentedControl } from './ui/index';
  * dead (070, T069). Now the choice moves at once and breathes until the words
  * are here; pointing at the switch starts the download before the click, so on
  * an ordinary line there is nothing to wait for. A failed download puts the
- * switch back.
+ * switch back and says so.
  */
 export function LanguageSwitch({ compact = false }: { compact?: boolean }) {
   const { language, setLanguage, t } = useI18n();
@@ -37,7 +38,10 @@ export function LanguageSwitch({ compact = false }: { compact?: boolean }) {
         setPending(current => (current === next ? null : current));
         setLanguage(next);
       },
-      () => setPending(current => (current === next ? null : current))
+      () => {
+        setPending(current => (current === next ? null : current));
+        sayLanguageFailed();
+      }
     );
   };
   return (
@@ -64,6 +68,7 @@ export function LanguageSwitch({ compact = false }: { compact?: boolean }) {
           {t('loading')}
         </span>
       )}
+      <LanguageFailure />
     </span>
   );
 }

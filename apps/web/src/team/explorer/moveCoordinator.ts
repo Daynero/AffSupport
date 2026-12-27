@@ -1,4 +1,5 @@
 import { moveMaterialWithTail, type MoveTailClient, type TailMaterial } from '../materials/tail';
+import { moveAppliedDespite } from './trashTruth';
 
 export interface MoveItem extends TailMaterial {
   sourceFolderId?: string | null;
@@ -61,6 +62,15 @@ export async function moveWorkspaceMaterials(input: {
       affected.add(input.destinationFolderId);
       input.onInvalidated?.([...affected]);
     } catch (cause) {
+      // An answer that may be a timeout over a finished write is read again before it is told.
+      if (await moveAppliedDespite(input.teamId, item, input.destinationFolderId, cause)) {
+        completed += 1;
+        affected.add(item.sourceFolderId ?? null);
+        affected.add(input.destinationFolderId);
+        input.onInvalidated?.([...affected]);
+        input.onProgress?.(progress());
+        continue;
+      }
       failed += 1;
       error = cause;
       input.onProgress?.(progress());

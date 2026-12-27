@@ -21,6 +21,7 @@ import {
 import { ICON_STROKE } from '../../components/icons';
 import { ExternalLink, FolderOpen, Paperclip } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { OpenLinkMark } from '../materials/OpenLinkMark';
 import { QueueMark } from './QueueMark';
 import { RankEmblem } from '../ranks/RankEmblem';
 import { RankFacts } from '../ranks/RankFacts';
@@ -39,7 +40,7 @@ import { forgetSpaceMediaUrl } from '../storage/spaceMediaUrls';
 import { retryTileOnce } from './tileRetry';
 import { TileHoverFrames } from './TileHoverFrames';
 import { useSpriteRecipesVersion } from '../storage/spriteRecipes';
-import { KIND_LABEL, KIND_REASON, previewSummary } from './rowKinds';
+import { KIND_REASON, kindLabelKey, previewSummary } from './rowKinds';
 import { knownBroken, markBroken } from './brokenPictures';
 import { KindIcon } from './KindIcon';
 import { KindNote } from './KindNote';
@@ -47,6 +48,8 @@ import { useMaterialDrag } from './materialDrag';
 import { suppressShiftTextSelection, useRowPress } from './useSelectionGestures';
 import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
+import { RowName } from './RowName';
+import { useReturnToViewedFile } from './useReturnToViewedFile';
 import { useExplorer } from './ExplorerProvider';
 import { MorePages } from './MorePages';
 import { MaterialTags } from '../labels/MaterialTags';
@@ -90,6 +93,7 @@ export function ContentGrid({
   expectedCount,
   onDropMaterials,
   companionRows,
+  partialId,
   ranks
 }: {
   client: ContentGridClient;
@@ -126,6 +130,8 @@ export function ContentGrid({
   /** An unconfirmed catalog is not an empty folder. */
   /** Each video's own files — its text, its catalogs — listed on its tile (024, US25). */
   companionRows?: ReadonlyMap<string, readonly TeamMaterialRow[]>;
+  /** The video whose files are not all read yet: its count is shown as a lower bound. */
+  partialId?: string | null;
   /** Files dropped on a folder here move into it; absent for a reader who may not move them. */
   onDropMaterials?: (folderDriveId: string, materialIds: string[]) => void;
   /** 059 — the videos' honey leagues; nothing is drawn until the first answer. */
@@ -133,6 +139,7 @@ export function ContentGrid({
 }) {
   const { t } = useI18n();
   const { teamId, openFolder, selectedId, select, selectedIds, toggleSelected } = useExplorer();
+  useReturnToViewedFile();
   const drag = useMaterialDrag({ selectedIds, rows, onDropMaterials });
   const press = useRowPress(rows);
   /*
@@ -219,7 +226,10 @@ export function ContentGrid({
       )}
       {/* Tiles stand in for tiles (058): rows here made the grid change shape twice. */}
       <Reveal
-        busy={page.loading && page.rows.length === 0}
+        busy={
+          (page.loading && page.rows.length === 0) ||
+          (rows.length === 0 && page.hasMore && !page.error)
+        }
         placeholder={
           placeholderCount(expectedCount, 8) > 0 && (
             <LoadingState
@@ -231,42 +241,71 @@ export function ContentGrid({
           )
         }
       >
-        <ul className="team-explorer-grid" role="list">
-          {rows.map(row => (
-            <Tile
-              key={row.id}
-              row={row}
-              onR2={onR2}
-              session={session}
-              client={client}
-              render={renders.get(row.id) ?? null}
-              selected={selectedId === row.id}
-              checked={selectedIds.has(row.id)}
-              drag={drag.dragProps(row)}
-              dropTarget={drag.dropTarget === row.id}
-              onOpenFolder={openFolder}
-              onSelect={select}
-              onPress={press}
-              onToggle={toggleSelected}
-              onPreview={onPreview}
-              actions={actions}
-              canTag={canTag}
-              companions={companionRows?.get(row.id) ?? NO_COMPANIONS}
-              rank={
-                ranks?.known && carriesRank(row)
-                  ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
-                  : null
-              }
-              rankNow={ranks?.now ?? 0}
-              companionSelected={Boolean(
-                companionRows?.get(row.id)?.some(companion => companion.id === selectedId)
+        {(() => {
+          const tiles = (list: readonly TeamMaterialRow[]) =>
+            list.map(row => (
+              <Tile
+                key={row.id}
+                row={row}
+                onR2={onR2}
+                session={session}
+                client={client}
+                render={renders.get(row.id) ?? null}
+                selected={selectedId === row.id}
+                checked={selectedIds.has(row.id)}
+                drag={drag.dragProps(row)}
+                dropTarget={drag.dropTarget === row.id}
+                onOpenFolder={openFolder}
+                onSelect={select}
+                onPress={press}
+                onToggle={toggleSelected}
+                onPreview={onPreview}
+                actions={actions}
+                canTag={canTag}
+                companions={companionRows?.get(row.id) ?? NO_COMPANIONS}
+                moreCompanions={row.id === partialId}
+                rank={
+                  ranks?.known && carriesRank(row)
+                    ? (ranks.ranks.get(row.id) ?? emptyRank(row.id))
+                    : null
+                }
+                rankNow={ranks?.now ?? 0}
+                rankLine={Boolean(ranks) && carriesRank(row)}
+                companionSelected={Boolean(
+                  companionRows?.get(row.id)?.some(companion => companion.id === selectedId)
+                )}
+              />
+            ));
+          // Folders stand in their own strip above the files (090, FR-030) — but only when the
+          // order already puts them first. With "folders first" turned off the arrow keys walk
+          // the rows as sorted, and a strip that reordered them would send Down somewhere else.
+          const folderCount = rows.findIndex(row => row.kind !== 'folder');
+          const lead = folderCount === -1 ? rows.length : folderCount;
+          const separate = lead > 0 && rows.slice(lead).every(row => row.kind !== 'folder');
+          if (!separate) {
+            return (
+              <ul className="team-explorer-grid" role="list">
+                {tiles(rows)}
+              </ul>
+            );
+          }
+          return (
+            <>
+              <ul className="team-explorer-folders" role="list">
+                {tiles(rows.slice(0, lead))}
+              </ul>
+              {lead < rows.length && (
+                <ul className="team-explorer-grid" role="list">
+                  {tiles(rows.slice(lead))}
+                </ul>
               )}
-            />
-          ))}
-        </ul>
+            </>
+          );
+        })()}
       </Reveal>
       <MorePages
         hasMore={page.hasMore}
+        loaded={page.rows.length}
         loading={page.loading}
         onLoadMore={() => void page.loadMore()}
       />
@@ -292,9 +331,11 @@ function Tile({
   drag,
   dropTarget,
   companions = NO_COMPANIONS,
+  moreCompanions = false,
   companionSelected = false,
   rank = null,
-  rankNow = 0
+  rankNow = 0,
+  rankLine = false
 }: {
   row: TeamMaterialRow;
   /** The space keeps its files on R2 (057): its pictures are its own, and kept by address. */
@@ -316,15 +357,22 @@ function Tile({
   canTag?: boolean;
   /** Its own files, listed from a badge on the picture (024, US25). */
   companions?: readonly TeamMaterialRow[];
+  moreCompanions?: boolean;
   /** 059 — a video's league, or null where none is drawn. */
   rank?: CreativeRank | null;
   rankNow?: number;
+  /** The tile keeps a line for the rank's facts, whether they are known yet or not. */
+  rankLine?: boolean;
   /** The file open in the pane is one of them: the tile says whose it is. */
   companionSelected?: boolean;
 }) {
   // A sprite made again (recipe 2) has an address of its own: build it again when told.
   useSpriteRecipesVersion();
   const { t, language } = useI18n();
+  const { nodeOf } = useExplorer();
+  /* Everything inside a folder, as the tree counts it; nothing is shown when it is empty. */
+  const folderNode = row.kind === 'folder' ? nodeOf(row.driveFileId) : null;
+  const folderCount = folderNode ? folderNode.childFolderCount + folderNode.childFileCount : 0;
   const pictureKey = `${row.id}:${row.driveVersion}${onR2 ? `:${session?.expiresAt ?? ''}` : ''}`;
   const tileRetried = useRef<string | null>(null);
   const [broken, setBroken] = useState(() => knownBroken(pictureKey));
@@ -401,6 +449,8 @@ function Tile({
       <Button
         variant="ghost"
         className="team-explorer-tile-visual"
+        /* The list's own keys walk the files; a tab stop on each name would take Space and Enter. */
+        tabIndex={-1}
         aria-label={t('teamExplorerOpenNamed', { name: row.name })}
         /*
          * One press chooses, two open — a folder as much as a file (the owner,
@@ -474,7 +524,13 @@ function Tile({
         )}
       </Button>
       {companions.length > 0 && (
-        <TileCompanions owner={row} rows={companions} onSelect={onSelect} onPreview={onPreview} />
+        <TileCompanions
+          owner={row}
+          rows={companions}
+          more={moreCompanions}
+          onSelect={onSelect}
+          onPreview={onPreview}
+        />
       )}
       {rankLeague && rank && (
         // Bottom right of the picture, always (070, phase 9е): top left it shared a corner with
@@ -509,7 +565,11 @@ function Tile({
         </div>
       )}
       <div className="team-explorer-tile-caption">
-        <span className="team-explorer-tile-name">{row.name}</span>
+        <span className="team-explorer-tile-name" title={row.name}>
+          <RowName row={row} actions={actions}>
+            {row.name}
+          </RowName>
+        </span>
         {/* One quiet line under the name, as Drive and Frame.io draw it (024):
             the picture already says "image" or "video", so the kind is named
             only where there is no picture; then size and date. Tags, when there
@@ -519,20 +579,28 @@ function Tile({
           {row.kind !== 'folder' && <QueueMark id={row.id} />}
           <span className="team-explorer-tile-facts">
             {[
-              image || row.kind === 'folder' ? null : t(KIND_LABEL[row.kind]),
-              row.kind === 'folder' ? null : displayedSize(row.sizeBytes, row.mimeType),
+              row.kind === 'folder' && folderCount > 0 ? String(folderCount) : null,
+              image || row.kind === 'folder' ? null : t(kindLabelKey(row)),
+              row.kind === 'folder' ? null : displayedSize(row.sizeBytes, row.mimeType, language),
               row.modifiedAt ? formatDate(row.modifiedAt, language) : null
             ]
               .filter(Boolean)
               .join(' · ')}
           </span>
+          {row.kind !== 'folder' && <OpenLinkMark teamId={row.teamId} id={row.id} />}
         </span>
         {row.kind === 'landing' && row.landingRender && (
           <span className={`team-explorer-tile-render is-${row.landingRender.state}`}>
             {t(RENDER_LABEL[row.landingRender.state])}
           </span>
         )}
-        {rank && <RankFacts rank={rank} now={rankNow} quietWhenNever />}
+        {/* The ranks answer after the rows: their line is held from the start, or every row of
+            tiles below moved down by it when they came. */}
+        {rankLine && (
+          <span className="team-explorer-tile-rank">
+            {rank && <RankFacts rank={rank} now={rankNow} quietWhenNever />}
+          </span>
+        )}
         {reason && <KindNote text={t(reason)} />}
       </div>
     </li>
@@ -544,7 +612,7 @@ const NO_COMPANIONS: readonly TeamMaterialRow[] = [];
 /** What a companion is, in a word: the name says "catalog", the kind says "transcript". */
 function companionLabel(row: TeamMaterialRow): TranslationKey {
   if (/_catalog$/iu.test(row.name.trim())) return 'teamExplorerCompanionCatalog';
-  return KIND_LABEL[row.kind];
+  return kindLabelKey(row);
 }
 
 /**
@@ -563,18 +631,21 @@ function companionLabel(row: TeamMaterialRow): TranslationKey {
 function TileCompanions({
   owner,
   rows,
+  more,
   onSelect,
   onPreview
 }: {
   owner: TeamMaterialRow;
   rows: readonly TeamMaterialRow[];
+  more: boolean;
   onSelect: (id: string) => void;
   onPreview?: (material: TeamMaterialSummary) => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const badge = useRef<HTMLButtonElement>(null);
-  const label = t('teamExplorerCompanions', { count: rows.length });
+  const count = more ? `${rows.length}+` : rows.length;
+  const label = t('teamExplorerCompanions', { count });
 
   return (
     <>
@@ -600,7 +671,7 @@ function TileCompanions({
             setOpen(value => !value);
           }}
         >
-          {rows.length}
+          {count}
         </Button>
       </span>
       <Popover

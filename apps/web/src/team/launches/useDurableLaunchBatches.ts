@@ -15,6 +15,11 @@ import { personalCatalogTemplateOf } from '../product-catalog/catalogPreferences
 type Cursor = { createdAt: string; id: string };
 type Outbox = { command: LaunchBatchCommand | null; cancellations: Record<string, string> };
 const emptyOutbox = (): Outbox => ({ command: null, cancellations: {} });
+/** The next try after one that failed: ten seconds on, then twice as long up to five minutes. */
+const laterThan = (tried?: { count: number }) => {
+  const count = (tried?.count ?? 0) + 1;
+  return { count, next: Date.now() + Math.min(300_000, 10_000 * 2 ** Math.min(count - 1, 5)) };
+};
 function readOutbox(key: string, teamId: string, actorId: string): Outbox {
   try {
     const raw = localStorage.getItem(key);
@@ -220,9 +225,7 @@ export function useDurableLaunchBatches({
               callbacks.current.onSubmitted(pending.requestKey);
               setError(cause);
             } else {
-              retry.current.count++;
-              retry.current.next =
-                Date.now() + Math.min(300_000, 10_000 * 2 ** Math.min(retry.current.count - 1, 5));
+              retry.current = laterThan(retry.current);
             }
           }
         }
@@ -252,11 +255,7 @@ export function useDurableLaunchBatches({
               persist();
               setError(cause);
             } else {
-              const count = (cancelRetry.current.get(key)?.count ?? 0) + 1;
-              cancelRetry.current.set(key, {
-                count,
-                next: Date.now() + Math.min(300_000, 10_000 * 2 ** Math.min(count - 1, 5))
-              });
+              cancelRetry.current.set(key, laterThan(cancelRetry.current.get(key)));
             }
           }
         }

@@ -133,7 +133,7 @@ function fixture(): Awaited<ReturnType<typeof accountsWorkspaceApi.overview>> {
     accounts: ['one', 'two', 'three'].map((id, sortRank) => ({
       id,
       teamId: 'team',
-      twoFactorSeed: null,
+      hasTwoFactor: false,
       name: id,
       sortRank,
       archivedAt: null,

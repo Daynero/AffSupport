@@ -4,9 +4,9 @@ import { teamApi } from '../../api/team';
 import { useI18n } from '../../i18n';
 import {
   privateCacheActor,
-  privateCacheEpoch,
+  privateCacheSpaceEpoch,
   registerPrivateCache,
-  usePrivateCacheEpoch
+  usePrivateCacheSpaceEpoch
 } from '../private-cache-scope';
 import { useOptionalTeam } from '../TeamContext';
 import { withReadDeadline } from '../readCoordinator';
@@ -82,7 +82,7 @@ export function CatalogCreatedPublicationStatus({
   onTargetReady?: () => void;
 }) {
   const { t, language } = useI18n(),
-    epoch = usePrivateCacheEpoch(),
+    epoch = usePrivateCacheSpaceEpoch(teamId),
     actor = privateCacheActor(),
     workspace = useOptionalTeam();
   const scope = `${actor}:${epoch}:${teamId}:${catalogId}`;
@@ -115,7 +115,7 @@ export function CatalogCreatedPublicationStatus({
         if (
           controller.signal.aborted ||
           privateCacheActor() !== actor ||
-          privateCacheEpoch() !== epoch
+          privateCacheSpaceEpoch(teamId) !== epoch
         )
           return;
         rememberPublication(scope, value);
@@ -130,7 +130,7 @@ export function CatalogCreatedPublicationStatus({
         if (
           controller.signal.aborted ||
           privateCacheActor() !== actor ||
-          privateCacheEpoch() !== epoch
+          privateCacheSpaceEpoch(teamId) !== epoch
         )
           return;
         // A failed re-read says nothing new: keep the line already shown.

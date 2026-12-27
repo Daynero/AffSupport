@@ -23,6 +23,8 @@
  * quality, and dropping the tag would turn every portrait phone photo on its side.
  */
 
+export { isMetadataBearingFileName } from './media-file-names.js';
+
 export type MediaMetadataFormat = 'jpeg' | 'png' | 'webp' | 'gif' | 'isobmff' | 'heif' | 'unknown';
 
 /** One write into the original bytes. `data` absent means "fill `length` bytes with zeros". */
@@ -51,46 +53,6 @@ export interface MediaMetadataPatchPlan {
   format: MediaMetadataFormat;
   supported: boolean;
   patches: MediaMetadataPatch[];
-}
-
-/**
- * File names whose contents can carry identifying metadata and are cleaned on the way out:
- * pictures and video. Everything else (documents, archives, text) leaves as it is.
- */
-const METADATA_BEARING_EXTENSIONS = new Set([
-  'jpg',
-  'jpeg',
-  'jfif',
-  'png',
-  'apng',
-  'webp',
-  'gif',
-  'heic',
-  'heif',
-  'avif',
-  'mp4',
-  'm4v',
-  'mov',
-  'qt',
-  '3gp',
-  '3g2',
-  'mkv',
-  'webm',
-  'avi',
-  'flv',
-  'wmv',
-  'asf',
-  'mpg',
-  'mpeg',
-  'ts',
-  'm2ts',
-  'mts',
-  'ogv'
-]);
-
-export function isMetadataBearingFileName(fileName: string): boolean {
-  const dot = fileName.lastIndexOf('.');
-  return dot >= 0 && METADATA_BEARING_EXTENSIONS.has(fileName.slice(dot + 1).toLowerCase());
 }
 
 /** The largest `moov` (or HEIF `meta`) read into memory; real ones are a few MB at most. */
@@ -176,13 +138,12 @@ export function stripMediaMetadata(input: Uint8Array): MediaMetadataStripResult 
   try {
     switch (format) {
       case 'jpeg':
-        return rebuilt(format, input, stripJpeg(input));
       case 'png':
-        return rebuilt(format, input, stripPng(input));
       case 'webp':
-        return rebuilt(format, input, stripWebp(input));
-      case 'gif':
-        return rebuilt(format, input, stripGif(input));
+      case 'gif': {
+        const parts = stripImage(format, input);
+        return rebuilt(format, input, parts && joinParts(parts));
+      }
       case 'isobmff':
       case 'heif': {
         const plan = planIsoBmffMetadataPatches(memorySource(input));
@@ -237,21 +198,31 @@ export function applyMediaMetadataPatches(
   return out;
 }
 
-class ByteWriter {
-  private chunks: Uint8Array[] = [];
-  private total = 0;
-  push(chunk: Uint8Array): void {
-    this.chunks.push(chunk);
-    this.total += chunk.length;
+/** A cleaned picture in order: views into the input wherever nothing changed, new bytes elsewhere. */
+type ImageParts = Uint8Array[];
+
+function joinParts(parts: ImageParts): Uint8Array {
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
   }
-  finish(): Uint8Array {
-    const out = new Uint8Array(this.total);
-    let at = 0;
-    for (const chunk of this.chunks) {
-      out.set(chunk, at);
-      at += chunk.length;
-    }
-    return out;
+  return out;
+}
+
+function stripImage(format: MediaMetadataFormat, input: Uint8Array): ImageParts | null {
+  switch (format) {
+    case 'jpeg':
+      return stripJpeg(input);
+    case 'png':
+      return stripPng(input);
+    case 'webp':
+      return stripWebp(input);
+    case 'gif':
+      return stripGif(input);
+    default:
+      return null;
   }
 }
 
@@ -323,7 +294,7 @@ function minimalOrientationTiff(orientation: number): Uint8Array {
 
 const EXIF_HEADER = Uint8Array.from([0x45, 0x78, 0x69, 0x66, 0x00, 0x00]);
 
-function stripJpeg(input: Uint8Array): Uint8Array | null {
+function stripJpeg(input: Uint8Array): ImageParts | null {
   let at = 2;
   let orientation = 1;
   const kept: { marker: number; bytes: Uint8Array }[] = [];
@@ -339,7 +310,7 @@ function stripJpeg(input: Uint8Array): Uint8Array | null {
       // secondary image, a gain map, a vendor trailer — is another file with its own metadata.
       const end = findJpegEnd(input, at);
       if (end < 0) return null;
-      const out = new ByteWriter();
+      const out: ImageParts = [];
       out.push(input.subarray(0, 2));
       // JFIF must follow SOI directly, wherever the source had it.
       const jfif = kept.findIndex(segment => segment.marker === 0xe0);
@@ -353,7 +324,7 @@ function stripJpeg(input: Uint8Array): Uint8Array | null {
       }
       for (const segment of kept) out.push(segment.bytes);
       out.push(input.subarray(at, end));
-      return out.finish();
+      return out;
     }
     if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
       at += 2;
@@ -384,7 +355,25 @@ function keepJpegSegment(marker: number, payload: Uint8Array): boolean {
 
 /** Offset just past the first EOI after a scan begins, or -1. */
 function findJpegEnd(input: Uint8Array, scanStart: number): number {
+  // Four bytes at a time: a photo is megabytes of scan, and a Worker has 10 ms of CPU for it.
+  const lead = (4 - (input.byteOffset & 3)) & 3;
+  const words = new Uint32Array(
+    input.buffer,
+    input.byteOffset + lead,
+    Math.max(0, input.length - lead) >> 2
+  );
   for (let i = scanStart + 2; i + 1 < input.length; i += 1) {
+    if (((i - lead) & 3) === 0 && i >= lead) {
+      let word = (i - lead) >> 2;
+      // No byte of the word is 0xFF: the usual "has a zero byte" test, on its complement.
+      while (
+        word < words.length &&
+        ((~words[word]! - 0x01010101) & words[word]! & 0x80808080) === 0
+      )
+        word += 1;
+      i = lead + word * 4;
+      if (i + 1 >= input.length) break;
+    }
     if (input[i] !== 0xff) continue;
     const next = input[i + 1]!;
     if (next === 0xd9) return i + 2;
@@ -459,8 +448,8 @@ function pngChunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-function stripPng(input: Uint8Array): Uint8Array | null {
-  const out = new ByteWriter();
+function stripPng(input: Uint8Array): ImageParts | null {
+  const out: ImageParts = [];
   out.push(input.subarray(0, 8));
   let at = 8;
   let orientation = 1;
@@ -492,7 +481,7 @@ function stripPng(input: Uint8Array): Uint8Array | null {
     if (chunk.type === 'IHDR' && orientation !== 1)
       out.push(pngChunk('eXIf', minimalOrientationTiff(orientation)));
   }
-  return out.finish();
+  return out;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -501,11 +490,11 @@ function stripPng(input: Uint8Array): Uint8Array | null {
 
 const WEBP_KEPT = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
 
-function stripWebp(input: Uint8Array): Uint8Array | null {
+function stripWebp(input: Uint8Array): ImageParts | null {
   let at = 12;
   const riffEnd = Math.min(input.length, 8 + u32le(input, 4));
   let orientation = 1;
-  const chunks: Uint8Array[] = [];
+  const chunks: ImageParts = [];
   let vp8xIndex = -1;
   while (at + 8 <= riffEnd) {
     const type = ascii(input, at, 4);
@@ -518,12 +507,13 @@ function stripWebp(input: Uint8Array): Uint8Array | null {
       if (orientation === 1) orientation = readTiffOrientation(tiff);
     } else if (WEBP_KEPT.has(type)) {
       if (type === 'VP8X') vp8xIndex = chunks.length;
-      chunks.push(new Uint8Array(input.subarray(at, Math.min(end, riffEnd))));
+      chunks.push(input.subarray(at, Math.min(end, riffEnd)));
     }
     at = end;
   }
   if (vp8xIndex >= 0) {
-    const vp8x = chunks[vp8xIndex]!;
+    const vp8x = new Uint8Array(chunks[vp8xIndex]!);
+    chunks[vp8xIndex] = vp8x;
     vp8x[8] = vp8x[8]! & ~0x0c; // EXIF and XMP flags
     if (orientation !== 1) vp8x[8] = vp8x[8]! | 0x08;
   }
@@ -536,15 +526,9 @@ function stripWebp(input: Uint8Array): Uint8Array | null {
     chunks.push(chunk); // EXIF goes after the image data
   }
   const body = chunks.reduce((sum, c) => sum + c.length, 0);
-  const out = new Uint8Array(12 + body);
-  out.set(input.subarray(0, 12));
-  new DataView(out.buffer).setUint32(4, 4 + body, true);
-  let w = 12;
-  for (const chunk of chunks) {
-    out.set(chunk, w);
-    w += chunk.length;
-  }
-  return out;
+  const riff = new Uint8Array(input.subarray(0, 12));
+  new DataView(riff.buffer).setUint32(4, 4 + body, true);
+  return [riff, ...chunks];
 }
 
 const u32le = (b: Uint8Array, o: number): number =>
@@ -556,9 +540,9 @@ const u32le = (b: Uint8Array, o: number): number =>
 
 const GIF_KEPT_APPLICATIONS = new Set(['NETSCAPE2.0', 'ANIMEXTS1.0', 'ICCRGBG1012']);
 
-function stripGif(input: Uint8Array): Uint8Array | null {
+function stripGif(input: Uint8Array): ImageParts | null {
   if (input.length < 13) return null;
-  const out = new ByteWriter();
+  const out: ImageParts = [];
   const flags = input[10]!;
   let at = 13 + (flags & 0x80 ? 3 * (1 << ((flags & 0x07) + 1)) : 0);
   if (at > input.length) return null;
@@ -576,7 +560,7 @@ function stripGif(input: Uint8Array): Uint8Array | null {
     const introducer = input[at]!;
     if (introducer === 0x3b) {
       out.push(input.subarray(at, at + 1));
-      return out.finish();
+      return out;
     }
     if (introducer === 0x21) {
       const label = input[at + 1]!;
@@ -637,10 +621,16 @@ const FREE = Uint8Array.from([0x66, 0x72, 0x65, 0x65]);
  *  `mebx`, GoPro GPS), timecode (time of day on most cameras), text tracks (DJI telemetry),
  *  chapters, hint tracks — is erased. */
 const KEPT_HANDLERS = new Set(['vide', 'soun']);
+/** The same of an animated AVIF or HEIF: its frames and their transparency. */
+const KEPT_PICTURE_HANDLERS = new Set([...KEPT_HANDLERS, 'pict', 'auxv']);
 const CONTAINERS_IN_TRACK = new Set(['mdia', 'minf', 'stbl', 'edts', 'dinf']);
 
 class PatchSet {
+  /** `pictures`: the file is a HEIF picture, still or moving, not a movie. */
+  constructor(readonly pictures: boolean) {}
   readonly patches: MediaMetadataPatch[] = [];
+  /** Where the pictures and the sound lie by the file's own tables; asked only when needed. */
+  readonly media: ((visit: RangeVisitor) => void)[] = [];
   zero(offset: number, length: number): void {
     if (length > 0) this.patches.push({ offset, length });
   }
@@ -652,7 +642,85 @@ class PatchSet {
     this.write(box.start + 4, FREE);
     this.zero(box.start + box.headerSize, box.end - box.start - box.headerSize);
   }
+  /**
+   * Blanks top-level stretches, all but the media in them. A header can lie: an `mdat` whose size
+   * wrapped at 4 GB or was never filled in plays, because players go by the sample tables, and
+   * everything after its stated end looks like a trailer. What the tables point at stays.
+   */
+  erase(stretches: readonly TopLevelStretch[]): void {
+    // An empty box says nothing, and its eight bytes may be media under a header that lies.
+    const filled = stretches
+      .map(stretch => ({
+        ...stretch,
+        body: stretch.box ? stretch.start + stretch.box.headerSize : stretch.start,
+        from: stretch.end,
+        to: stretch.start
+      }))
+      .filter(stretch => stretch.body < stretch.end);
+    const guarded = filled.filter(stretch => !stretch.certain);
+    // The stretches are in file order; a table names up to a chunk per picture, so each range goes
+    // straight to the stretches it touches.
+    const guard: RangeVisitor = (offset, length) => {
+      let low = 0;
+      let high = guarded.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (guarded[middle]!.end <= offset) low = middle + 1;
+        else high = middle;
+      }
+      for (let n = low; n < guarded.length && guarded[n]!.start < offset + length; n += 1) {
+        const stretch = guarded[n]!;
+        stretch.from = Math.min(stretch.from, Math.max(stretch.start, offset));
+        stretch.to = Math.max(stretch.to, Math.min(stretch.end, offset + length));
+      }
+    };
+    if (guarded.length > 0) for (const ranges of this.media) ranges(guard);
+    for (const { start, end, box, body, from, to } of filled) {
+      if (from < to) {
+        this.zero(body, from - body);
+        this.zero(Math.max(body, to), end - Math.max(body, to));
+      } else if (!box) this.freeTail(start, end - start);
+      else if (FREE_SPACE.has(box.type)) this.zero(body, end - body);
+      else this.free(box);
+    }
+  }
+  /** Blanks what follows the last box: one `free` box of that size, so the file stays all boxes. */
+  private freeTail(offset: number, length: number): void {
+    if (length < 8) return this.zero(offset, length);
+    const header = new Uint8Array(8);
+    // Size 0 means «to the end of the file», for a tail that does not fit in 32 bits.
+    new DataView(header.buffer).setUint32(0, length > 0xffffffff ? 0 : length);
+    header.set(FREE, 4);
+    this.write(offset, header);
+    this.zero(offset + 8, length - 8);
+  }
 }
+
+/** A top-level box to blank, or what follows the last box. */
+interface TopLevelStretch {
+  start: number;
+  end: number;
+  box?: BoxHeader;
+  /** The headers before the first `mdat` are true, so no table can say that its media is here. */
+  certain?: boolean;
+}
+
+/** Free space is where editors leave what they replaced; it may hold yesterday's tags. */
+const FREE_SPACE = new Set(['free', 'skip', 'wide']);
+
+/** Boxes of a file that hold or index its pictures and sound. Phones and cameras put everything
+ *  else beside them: a motion photo's whole clip (`mpvd`), Samsung's `sefd`, previews, telemetry. */
+const KEPT_TOP_LEVEL = new Set([
+  'ftyp',
+  'styp',
+  'pdin',
+  'moof',
+  'mfra',
+  'mdat',
+  'imda',
+  'sidx',
+  'ssix'
+]);
 
 /**
  * Plans the in-place scrub of an ISO-BMFF file: which bytes to overwrite so that no metadata is
@@ -662,12 +730,21 @@ export function planIsoBmffMetadataPatches(source: MediaByteSource): MediaMetada
   const head = source.read(0, Math.min(source.size, 64));
   const format = detectMediaMetadataFormat(head);
   if (format !== 'isobmff' && format !== 'heif') return { format, supported: false, patches: [] };
-  const patches = new PatchSet();
+  const patches = new PatchSet(format === 'heif' || HEIF_SEQUENCE_BRANDS.has(ascii(head, 8, 4)));
+  const erased: TopLevelStretch[] = [];
   let at = 0;
   let sawMoov = false;
+  let firstMedia = -1;
   while (at + 8 <= source.size) {
-    const box = readTopLevelHeader(source.read(at, 16), at, source.size);
-    if (!box) break;
+    const header = source.read(at, 16);
+    const box = readTopLevelHeader(header, at, source.size);
+    if (!box) {
+      // Media cut short by an unfinished download still plays as far as it goes; the rest of what
+      // is not a box is a trailer (Samsung, Insta360) and holds the place and the camera.
+      if (KEPT_TOP_LEVEL.has(ascii(header, 4, 4))) at = source.size;
+      break;
+    }
+    if (box.type === 'mdat' && firstMedia < 0) firstMedia = box.start;
     switch (box.type) {
       case 'moov': {
         sawMoov = true;
@@ -678,30 +755,36 @@ export function planIsoBmffMetadataPatches(source: MediaByteSource): MediaMetada
         break;
       }
       case 'meta':
-        if (format === 'heif') {
+        // An animated AVIF or HEIF holds its still picture here, and does not open without it.
+        if (patches.pictures) {
           if (box.end - box.start > MEDIA_METADATA_MAX_HEADER_BYTES)
             return { format, supported: false, patches: [] };
-          scrubHeifMeta(source.read(box.start, box.end - box.start), box.start, patches, source);
+          scrubHeifMeta(
+            source.read(box.start, box.end - box.start),
+            box.start,
+            patches,
+            source,
+            format === 'isobmff'
+          );
         } else {
-          patches.free(box);
+          erased.push({ start: box.start, end: box.end, box });
         }
         break;
-      case 'udta':
-      case 'uuid':
-        patches.free(box);
-        break;
-      case 'free':
-      case 'skip':
-      case 'wide':
-        // Free space is where editors leave what they replaced; it may hold yesterday's tags.
-        patches.zero(box.start + box.headerSize, box.end - box.start - box.headerSize);
-        break;
       default:
+        if (!KEPT_TOP_LEVEL.has(box.type)) erased.push({ start: box.start, end: box.end, box });
         break;
     }
     at = box.end;
   }
+  if (at < source.size) erased.push({ start: at, end: source.size });
   if (format === 'isobmff' && !sawMoov) return { format, supported: false, patches: [] };
+  patches.erase(
+    erased.map(stretch => ({
+      ...stretch,
+      // An editor may leave media under a `free` header, and the tables then say so.
+      certain: stretch.end <= firstMedia && !FREE_SPACE.has(stretch.box?.type ?? '')
+    }))
+  );
   return { format, supported: true, patches: patches.patches };
 }
 
@@ -793,12 +876,13 @@ function scrubTrack(
   source: MediaByteSource
 ): void {
   const handler = trackHandler(moov, trak, base);
-  if (!KEPT_HANDLERS.has(handler)) {
+  if (!(patches.pictures ? KEPT_PICTURE_HANDLERS : KEPT_HANDLERS).has(handler)) {
     for (const range of trackSampleRanges(moov, trak, base, source.size))
       patches.zero(range.offset, range.length);
     patches.free(trak);
     return;
   }
+  patches.media.push(visit => visitTrackChunks(moov, trak, base, source.size, visit));
   const visit = (parent: BoxHeader): void => {
     for (const box of children(
       moov,
@@ -828,7 +912,7 @@ function scrubTrack(
           patches.zero(box.start + box.headerSize, box.end - box.start - box.headerSize);
           break;
         case 'stsd':
-          blankSampleEntryNames(moov, box, base, patches, handler === 'vide');
+          blankSampleEntryNames(moov, box, base, patches, handler !== 'soun');
           break;
         default:
           if (CONTAINERS_IN_TRACK.has(box.type)) visit(box);
@@ -837,7 +921,7 @@ function scrubTrack(
     }
   };
   visit(trak);
-  if (handler === 'vide') blankEncoderSei(moov, trak, base, patches, source);
+  if (handler !== 'soun') blankEncoderSei(moov, trak, base, patches, source);
 }
 
 /**
@@ -864,6 +948,7 @@ interface ByteRange {
   offset: number;
   length: number;
 }
+type RangeVisitor = (offset: number, length: number) => void;
 
 function findChild(
   moov: Uint8Array,
@@ -881,55 +966,119 @@ function findChild(
   ).find(b => b.type === type);
 }
 
-/** Each sample of a track as a file range, in decode order; stops after `limit` samples. */
-function trackSamples(
-  moov: Uint8Array,
-  trak: BoxHeader,
-  base: number,
-  limit = Infinity
-): ByteRange[] {
+/** A track's sample tables, read where they lie: an hour of sound is millions of samples. */
+interface SampleTables {
+  chunkCount: number;
+  sampleCount: number;
+  /** The size every sample has, or 0 when each has its own. */
+  uniformSize: number;
+  chunkOffset(chunk: number): number;
+  sampleSize(sample: number): number;
+  /** Bytes of the samples from `first` on, as many of `samples` as end within `room`. */
+  length(first: number, samples: number, room: number): number;
+  runCount: number;
+  runFirst(run: number): number;
+  runSamples(run: number): number;
+}
+
+function sampleTables(moov: Uint8Array, trak: BoxHeader, base: number): SampleTables | null {
   const stbl = findChild(
     moov,
     findChild(moov, findChild(moov, trak, base, 'mdia'), base, 'minf'),
     base,
     'stbl'
   );
-  if (!stbl) return [];
+  if (!stbl) return null;
   const boxes = children(moov, stbl.start - base + stbl.headerSize, stbl.end - base, base);
   const body = (b: BoxHeader) => b.start - base + b.headerSize;
   const stco = boxes.find(b => b.type === 'stco' || b.type === 'co64');
   const stsc = boxes.find(b => b.type === 'stsc');
   const stsz = boxes.find(b => b.type === 'stsz');
-  if (!stco || !stsc || !stsz) return [];
-  const chunkCount = u32be(moov, body(stco) + 4);
-  const runs: { first: number; perChunk: number }[] = [];
-  const stscCount = u32be(moov, body(stsc) + 4);
-  for (let i = 0; i < stscCount; i += 1) {
-    runs.push({
-      first: u32be(moov, body(stsc) + 8 + i * 12),
-      perChunk: u32be(moov, body(stsc) + 12 + i * 12)
-    });
-  }
+  if (!stco || !stsc || !stsz) return null;
+  // A damaged count is no more than what its box has room for.
+  const count = (box: BoxHeader, at: number, width: number): number => {
+    const room = box.end - base - body(box) - at - 4;
+    return room < 0 ? 0 : Math.min(u32be(moov, body(box) + at), Math.floor(room / width));
+  };
+  const wide = stco.type === 'co64';
+  const offsets = body(stco) + 8;
+  const runs = body(stsc) + 8;
+  const sizes = body(stsz) + 12;
+  if (sizes > stsz.end - base) return null;
   const uniformSize = u32be(moov, body(stsz) + 4);
-  const sampleCount = Math.min(u32be(moov, body(stsz) + 8), limit);
-  const sampleSize = (n: number) =>
-    uniformSize !== 0 ? uniformSize : u32be(moov, body(stsz) + 12 + n * 4);
-  const samples: ByteRange[] = [];
+  const view = new DataView(moov.buffer, moov.byteOffset, moov.length);
+  return {
+    chunkCount: count(stco, 4, wide ? 8 : 4),
+    sampleCount: uniformSize === 0 ? count(stsz, 8, 4) : u32be(moov, body(stsz) + 8),
+    uniformSize,
+    chunkOffset: chunk =>
+      wide ? u64be(moov, offsets + chunk * 8) : u32be(moov, offsets + chunk * 4),
+    sampleSize: sample => uniformSize || u32be(moov, sizes + sample * 4),
+    length: (first, samples, room) => {
+      if (uniformSize) return Math.min(samples, Math.floor(room / uniformSize)) * uniformSize;
+      let length = 0;
+      for (let at = sizes + first * 4; samples > 0; samples -= 1, at += 4) {
+        const size = view.getUint32(at);
+        if (length + size > room) break;
+        length += size;
+      }
+      return length;
+    },
+    runCount: count(stsc, 4, 12),
+    runFirst: run => u32be(moov, runs + run * 12),
+    runSamples: run => u32be(moov, runs + run * 12 + 4)
+  };
+}
+
+/** Each chunk of a track with its first sample and how many it holds; `false` stops the walk. */
+function eachChunk(
+  tables: SampleTables,
+  visit: (offset: number, firstSample: number, samples: number) => boolean | void
+): void {
   let run = 0;
-  for (let chunk = 0; chunk < chunkCount && samples.length < sampleCount; chunk += 1) {
-    while (run + 1 < runs.length && runs[run + 1]!.first <= chunk + 1) run += 1;
-    const perChunk = runs[run]?.perChunk ?? 0;
-    let offset =
-      stco.type === 'co64'
-        ? u64be(moov, body(stco) + 8 + chunk * 8)
-        : u32be(moov, body(stco) + 8 + chunk * 4);
-    for (let s = 0; s < perChunk && samples.length < sampleCount; s += 1) {
-      const length = sampleSize(samples.length);
-      samples.push({ offset, length });
-      offset += length;
-    }
+  let sample = 0;
+  for (let chunk = 0; chunk < tables.chunkCount && sample < tables.sampleCount; chunk += 1) {
+    while (run + 1 < tables.runCount && tables.runFirst(run + 1) <= chunk + 1) run += 1;
+    const samples = Math.min(
+      run < tables.runCount ? tables.runSamples(run) : 0,
+      tables.sampleCount - sample
+    );
+    if (visit(tables.chunkOffset(chunk), sample, samples) === false) return;
+    sample += samples;
   }
-  return samples;
+}
+
+/** The first `limit` samples of a track as file ranges, in decode order. */
+function firstSamples(moov: Uint8Array, trak: BoxHeader, base: number, limit: number): ByteRange[] {
+  const tables = sampleTables(moov, trak, base);
+  const out: ByteRange[] = [];
+  if (tables)
+    eachChunk(tables, (offset, firstSample, samples) => {
+      let at = offset;
+      for (let n = 0; n < samples && out.length < limit; n += 1) {
+        const length = tables.sampleSize(firstSample + n);
+        out.push({ offset: at, length });
+        at += length;
+      }
+      return out.length < limit;
+    });
+  return out;
+}
+
+/** Where a track's chunks lie, one call for each: the samples that end inside the file. */
+function visitTrackChunks(
+  moov: Uint8Array,
+  trak: BoxHeader,
+  base: number,
+  fileSize: number,
+  visit: RangeVisitor
+): void {
+  const tables = sampleTables(moov, trak, base);
+  if (!tables) return;
+  eachChunk(tables, (offset, firstSample, samples) => {
+    const length = offset < fileSize ? tables.length(firstSample, samples, fileSize - offset) : 0;
+    if (length > 0) visit(offset, length);
+  });
 }
 
 /** File ranges holding the samples of one track, merged; empty when the tables are absent. */
@@ -940,12 +1089,11 @@ function trackSampleRanges(
   fileSize: number
 ): ByteRange[] {
   const ranges: ByteRange[] = [];
-  for (const sample of trackSamples(moov, trak, base)) {
-    if (sample.length === 0 || sample.offset + sample.length > fileSize) continue;
+  visitTrackChunks(moov, trak, base, fileSize, (offset, length) => {
     const last = ranges[ranges.length - 1];
-    if (last && last.offset + last.length === sample.offset) last.length += sample.length;
-    else ranges.push({ ...sample });
-  }
+    if (last && last.offset + last.length === offset) last.length += length;
+    else ranges.push({ offset, length });
+  });
   return ranges;
 }
 
@@ -999,7 +1147,7 @@ function blankEncoderSei(
       }
     }
   }
-  for (const sample of trackSamples(moov, trak, base, SEI_SEARCH_SAMPLES)) {
+  for (const sample of firstSamples(moov, trak, base, SEI_SEARCH_SAMPLES)) {
     if (
       sample.length === 0 ||
       sample.offset + sample.length > source.size ||
@@ -1068,7 +1216,8 @@ function scrubHeifMeta(
   meta: Uint8Array,
   base: number,
   patches: PatchSet,
-  source: MediaByteSource
+  source: MediaByteSource,
+  movie: boolean
 ): void {
   const top: BoxHeader = { type: 'meta', start: base, headerSize: 8, end: base + meta.length };
   const boxes = children(meta, top.headerSize + 4, meta.length, base);
@@ -1076,7 +1225,11 @@ function scrubHeifMeta(
   const iloc = boxes.find(b => b.type === 'iloc');
   const idat = boxes.find(b => b.type === 'idat');
   for (const box of boxes) if (box.type === 'udta' || box.type === 'uuid') patches.free(box);
-  if (!iinf || !iloc) return;
+  if (!iinf || !iloc) {
+    // No picture is described here: tags of a movie under the brand of a moving picture.
+    if (movie) patches.free(top);
+    return;
+  }
   const kinds = new Map<number, 'exif' | 'xmp'>();
   const iinfBody = iinf.start - base + iinf.headerSize;
   const iinfVersion = meta[iinfBody]!;
@@ -1098,7 +1251,6 @@ function scrubHeifMeta(
       if (contentType.includes('rdf+xml')) kinds.set(id, 'xmp');
     }
   }
-  if (kinds.size === 0) return;
   const body = iloc.start - base + iloc.headerSize;
   const version = meta[body]!;
   const offsetSize = meta[body + 4]! >> 4;
@@ -1113,24 +1265,32 @@ function scrubHeifMeta(
     return value;
   };
   const itemCount = read(version < 2 ? 2 : 4);
-  for (let i = 0; i < itemCount; i += 1) {
+  const pictures: ByteRange[] = [];
+  patches.media.push(visit => {
+    for (const { offset, length } of pictures) visit(offset, length);
+  });
+  for (let i = 0; i < itemCount && p < meta.length; i += 1) {
     const id = read(version < 2 ? 2 : 4);
     const construction = version >= 1 ? read(2) & 0x0f : 0;
     read(2); // data_reference_index
     const baseOffset = read(baseOffsetSize);
     const extents = read(2);
-    for (let e = 0; e < extents; e += 1) {
+    for (let e = 0; e < extents && p < meta.length; e += 1) {
       if (indexSize > 0) read(indexSize);
       const offset = read(offsetSize);
       const length = read(lengthSize);
       const kind = kinds.get(id);
-      if (!kind || length === 0) continue;
+      if (length === 0) continue;
       let absolute: number;
       if (construction === 0) absolute = baseOffset + offset;
       else if (construction === 1 && idat)
         absolute = idat.start + idat.headerSize + baseOffset + offset;
       else continue;
-      if (absolute + length > source.size) continue;
+      if (!(absolute + length <= source.size)) continue;
+      if (!kind) {
+        if (construction === 0) pictures.push({ offset: absolute, length });
+        continue;
+      }
       if (kind === 'exif' && e === 0 && length >= 18) {
         // exif_tiff_header_offset = 0, then a TIFF with an empty IFD0: a valid "no EXIF". Written
         // as one patch beside one zero fill — patches never overlap, so a reader can check each.
@@ -1178,8 +1338,10 @@ const PLANNING_MAX_READS = 64;
  */
 export async function planIsoBmffMetadataPatchesRemote(
   size: number,
-  read: (offset: number, length: number) => Promise<Uint8Array>
+  read: (offset: number, length: number) => Promise<Uint8Array>,
+  maxReads = PLANNING_MAX_READS
 ): Promise<MediaMetadataPatchPlan> {
+  const unsupported: MediaMetadataPatchPlan = { format: 'unknown', supported: false, patches: [] };
   const cache: { offset: number; bytes: Uint8Array }[] = [];
   const source: MediaByteSource = {
     size,
@@ -1193,19 +1355,33 @@ export async function planIsoBmffMetadataPatchesRemote(
       throw new MissingRange(offset, end - offset);
     }
   };
-  for (let reads = 0; reads <= PLANNING_MAX_READS; reads += 1) {
-    try {
-      return planIsoBmffMetadataPatches(source);
-    } catch (error) {
-      if (!(error instanceof MissingRange)) {
-        return { format: 'unknown', supported: false, patches: [] };
+  let reads = 0;
+  /** Runs `step`, fetching what it misses; null when the file takes more reads than allowed. */
+  const withReads = async <T>(step: () => T, minBytes: number): Promise<T | null> => {
+    for (;;) {
+      try {
+        return step();
+      } catch (error) {
+        if (!(error instanceof MissingRange)) return null;
+        const length = Math.min(size - error.offset, Math.max(error.length, minBytes));
+        if (length <= 0 || reads > maxReads) return null;
+        reads += 1;
+        cache.push({ offset: error.offset, bytes: await read(error.offset, length) });
       }
-      const length = Math.min(size - error.offset, Math.max(error.length, PLANNING_READ_BYTES));
-      if (length <= 0) return { format: 'unknown', supported: false, patches: [] };
-      cache.push({ offset: error.offset, bytes: await read(error.offset, length) });
     }
+  };
+  // The headers of the top level first, one after another: a fragmented file has hundreds, and
+  // planning anew after each of them would cost their square.
+  for (let at = 0; at + 8 <= size;) {
+    const header = await withReads(() => source.read(at, 16), PLANNING_READ_BYTES);
+    if (!header) return unsupported;
+    const box = readTopLevelHeader(header, at, size);
+    if (!box) break;
+    at = box.end;
   }
-  return { format: 'unknown', supported: false, patches: [] };
+  return (
+    (await withReads(() => planIsoBmffMetadataPatches(source), PLANNING_READ_BYTES)) ?? unsupported
+  );
 }
 
 /**

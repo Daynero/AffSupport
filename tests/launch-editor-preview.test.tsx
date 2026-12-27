@@ -15,7 +15,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('reveals the failing SUB setting when generation rejects a non-Latin social value', () => {
+function renderWithSocial(social: string) {
   const config = launchConfig();
   render(
     <LaunchEditor
@@ -23,7 +23,7 @@ it('reveals the failing SUB setting when generation rejects a non-Latin social v
       config={config}
       sources={{
         ...launchSources,
-        social: 'Тест',
+        social,
         schemaVersion: 1,
         agentRowId: config.agentRowId,
         offerId: config.offerId,
@@ -31,24 +31,36 @@ it('reveals the failing SUB setting when generation rejects a non-Latin social v
         materialId: config.materialId,
         catalogSettingsVersion: null
       }}
-      accounts={launchFixtureAccounts()}
+      accounts={launchFixtureAccounts().map(account => ({ ...account, name: social }))}
       offers={[]}
-      buyers={[]}
+      buyers={[{ id: config.buyerId, value: 'Роман', updatedAt: '2026-10-12T00:00:00Z' }]}
       disabled={false}
       submitted
       onChange={vi.fn()}
       onRefreshSources={vi.fn()}
     />
   );
+}
+const subProblem = 'Use Latin letters, digits, underscores or hyphens for SUB values.';
+
+it('reveals the failing SUB setting when generation rejects a social value', () => {
+  renderWithSocial('g\u00071');
   expect(
     screen.getByRole('button', { name: /Fill values in the URL/u }).getAttribute('aria-expanded')
   ).toBe('true');
   expect(screen.getByRole('button', { name: 'SUB2' })).toBeTruthy();
-  expect(
-    screen.getByText('Use Latin letters, digits, underscores or hyphens for SUB values.')
-  ).toBeTruthy();
+  expect(screen.getByText(subProblem)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /Fill values in the URL/u }));
   expect(screen.getByRole('button', { name: 'SUB2' })).toBeTruthy();
+});
+
+it('accepts a social named in Cyrillic: nothing to correct', () => {
+  renderWithSocial('Тест Соц');
+  expect(
+    screen.getByRole('button', { name: /Fill values in the URL/u }).getAttribute('aria-expanded')
+  ).toBe('false');
+  expect(screen.queryByText(subProblem)).toBeNull();
+  expect(screen.getAllByText(/^Тест_Соц-/u).length).toBeGreaterThan(0);
 });
 
 it('distinguishes equal account suffixes and updates campaign names without IO', () => {
@@ -303,16 +315,16 @@ it('switches restitch time between a point and an independently editable interva
   render(<Host />);
   // The duration is open in the launch editor: no disclosure to press first.
   expect(screen.getAllByRole('slider')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Random range' }));
   expect(screen.getAllByRole('slider')).toHaveLength(2);
   expect(screen.getByText('Stitch duration · 25–35 min')).toBeTruthy();
   fireEvent.keyDown(screen.getAllByRole('slider')[1], { key: 'ArrowRight' });
   fireEvent.keyUp(screen.getAllByRole('slider')[1], { key: 'ArrowRight' });
   expect(screen.getByText('Stitch duration · 25–36 min')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Exact' }));
   expect(screen.getAllByRole('slider')).toHaveLength(1);
   expect(screen.getByText('Stitch duration · 31 min')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Random range' }));
   expect(screen.getAllByRole('slider')).toHaveLength(2);
   expect(screen.getByText('Stitch duration · 26–36 min')).toBeTruthy();
 });
@@ -349,9 +361,9 @@ it('keeps a centered random interval inside the 1–60 minute scale at the upper
   fireEvent.keyDown(screen.getAllByRole('slider')[1], { key: 'ArrowLeft' });
   fireEvent.keyUp(screen.getAllByRole('slider')[1], { key: 'ArrowLeft' });
   expect(screen.getByText('Stitch duration · 55–59 min')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Exact' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Exact' }));
   expect(screen.getByText('Stitch duration · 57 min')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Random range' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Random range' }));
   expect(screen.getByText('Stitch duration · 52–60 min')).toBeTruthy();
 });
 

@@ -73,7 +73,7 @@ select is((pg_temp.v('emptied')->>'deleted')::integer, 1, 'the output leaves the
 select ok(not exists(select 1 from public.team_materials where id = pg_temp.id('output')), 'its row is gone');
 select ok(not exists(select 1 from public.team_material_links where derivative_material_id = pg_temp.id('output')),
  'its provenance went with it');
-select ok(pg_temp.due(pg_temp.id('output')), 'its object is due for purge at once');
+select ok(pg_temp.due(pg_temp.id('output')), 'its object is queued for purge');
 select is((select lifecycle from public.team_materials where id = pg_temp.id('source')), 'active', 'the source keeps working');
 select ok(not pg_temp.due(pg_temp.id('source')), 'and keeps its object');
 

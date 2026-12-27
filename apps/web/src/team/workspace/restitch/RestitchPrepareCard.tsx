@@ -21,7 +21,7 @@ import { CircleCheck, Clock, Zap } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { Alert, Button, Progress, Skeleton } from '../../../components/ui/index';
 import type { TeamRestitchPreparationPhase } from '../../../api/client';
-import { formatSize } from '../../../format';
+import { formatStorage } from '../../../format';
 import { useI18n } from '../../../i18n';
 import { teamErrorMessageFor } from '../../errors';
 import type { RestitchPreparationState } from '../../restitch/useRestitchPreparation';
@@ -107,10 +107,10 @@ export function RestitchPrepareCard({
       const locale = language === 'uk' ? 'uk-UA' : 'en-GB';
       const amount = bytesTotal
         ? t('teamRestitchBoostBytes', {
-            done: formatSize(bytes, locale),
-            total: formatSize(bytesTotal, locale)
+            done: formatStorage(bytes, locale),
+            total: formatStorage(bytesTotal, locale)
           })
-        : formatSize(bytes, locale);
+        : formatStorage(bytes, locale);
       return `${head} · ${amount}`;
     }
     return t('teamRestitchBoostReading', { name });
@@ -202,7 +202,6 @@ export function RestitchPrepareCard({
         </span>
         <div className="team-restitch-boost-copy">
           <h3 id="team-restitch-boost-title">{t('teamRestitchBoostTitle')}</h3>
-          <p>{t('teamRestitchBoostLead')}</p>
         </div>
         {/* Before and after, in the two words the whole feature is about. */}
         <span className="team-restitch-boost-compare" aria-label={t('teamRestitchBoostCompare')}>
@@ -240,7 +239,6 @@ export function RestitchPrepareCard({
             ) : (
               <strong>{t('teamRestitchBoostReady', { ready, total })}</strong>
             )}
-            {!complete && <span>{t('teamRestitchBoostIncludesManual')}</span>}
             {state.failed > 0 && (
               <span>{t('teamRestitchBoostFailed', { count: state.failed })}</span>
             )}

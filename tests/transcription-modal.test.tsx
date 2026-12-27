@@ -8,8 +8,7 @@ import {
   translationFingerprint,
   type TranscriptionDocument,
   type TranscriptionJob,
-  type TranscriptTranslation,
-  type TranslationStreamEvent
+  type TranscriptTranslation
 } from '@video-compressor/shared';
 import type { Translate } from '../apps/web/src/i18n.js';
 
@@ -130,7 +129,6 @@ const labels: Record<string, string> = {
   transcriptionCopySelection: 'Copy selection',
   transcriptionCopiedAll: 'Copied all text',
   transcriptionCopiedSelection: 'Copied selection',
-  transcriptionLanguageSearch: 'Search languages',
   transcriptionTranslating: 'Translating into {language}…',
   transcriptionTranslationEmpty: 'Translation is empty',
   transcriptionPreview: 'Preview',
@@ -523,7 +521,7 @@ describe('original transcript modal integration', () => {
       api.transcriptionDocument.mockResolvedValue(twoSentences);
     });
 
-    it('reads, copies, exports and deletes a translation in place of the original', async () => {
+    it('reads, copies and exports a saved translation in place of the original', async () => {
       const blobs: Blob[] = [];
       const names: string[] = [];
       Object.defineProperty(URL, 'createObjectURL', {
@@ -590,18 +588,12 @@ describe('original transcript modal integration', () => {
         expect(srt).toContain('00:00:00,000 --> 00:00:01,200\nПривіт, світе.');
         expect(srt).toContain('Знову.');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Delete translation' }));
-        const confirm = await screen.findByRole('dialog', {
-          name: /Delete the Ukrainian translation/u
-        });
-        fireEvent.click(within(confirm).getByRole('button', { name: 'Delete translation' }));
-        await waitFor(() =>
-          expect(translations.remove).toHaveBeenCalledWith('06300000-0000-4000-8000-000000000101')
-        );
-        await waitFor(() => expect(onToast).toHaveBeenCalledWith('Deleted: Ukrainian', 'success'));
+        // Read and copied, never made or removed: this tool has no AI.
+        expect(screen.queryByRole('button', { name: /Translat|Delete/u })).toBeNull();
+        expect(translations.allowance).not.toHaveBeenCalled();
         // Back on the original, which exports through the page again.
+        fireEvent.click(screen.getByRole('tab', { name: /^Original/u }));
         await waitFor(() => expect(sourceColumn().textContent).toContain('Hello world.'));
-        expect(screen.queryByRole('tab', { name: 'Ukrainian' })).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Export' }));
         expect(onExport).toHaveBeenCalledWith('txt', 'transcript');
       } finally {
@@ -704,68 +696,29 @@ describe('original transcript modal integration', () => {
       }
     });
 
-    it('shows a running translation, then its failure with a retry that starts it again', async () => {
-      let emit: ((event: TranslationStreamEvent) => void) | null = null;
+    it('offers no translation, whatever is running or failed', async () => {
       translations.listPersonal.mockResolvedValue([
+        await ukrainian({ status: 'processing', segments: null, completedSegments: 1 }),
         await ukrainian({
-          status: 'processing',
-          segments: null,
-          completedSegments: 1,
-          model: null,
-          completedAt: null
+          id: '06300000-0000-4000-8000-000000000102',
+          targetLanguage: 'pl',
+          status: 'failed',
+          failureCode: 'TRANSLATION_FAILED',
+          segments: null
         })
       ]);
-      translations.watch.mockImplementation(
-        (_id: string, onEvent: (event: TranslationStreamEvent) => void) =>
-          new Promise<void>(() => {
-            emit = onEvent;
-          })
-      );
-      translations.start.mockResolvedValue({
-        translationId: '06300000-0000-4000-8000-000000000102',
-        status: 'processing',
-        reused: false,
-        units: 18,
-        allowance: null
-      });
       const view = render(
-        <TranscriptTextModal
-          job={job}
-          language="en"
-          returnFocus={null}
-          onExport={vi.fn()}
-          onClose={vi.fn()}
-          t={t}
-        />
+        <TranscriptTextModal job={job} language="en" returnFocus={null} onClose={vi.fn()} t={t} />
       );
       try {
-        fireEvent.click(await screen.findByRole('tab', { name: /Ukrainian/u }));
-        await waitFor(() => expect(sourceColumn().textContent).toMatch(/Translating: Ukrainian/u));
-        // Nothing to copy, export or delete until it is there.
-        expect(
-          within(sourceColumn()).getByRole('button', { name: 'Copy all' }).hasAttribute('disabled')
-        ).toBe(true);
-        expect(screen.getByRole('button', { name: 'Export' }).hasAttribute('disabled')).toBe(true);
-        expect(screen.queryByRole('button', { name: 'Delete translation' })).toBeNull();
-
-        await waitFor(() => expect(emit).not.toBeNull());
-        act(() => emit!({ type: 'failed', code: 'TRANSLATION_FAILED' }));
-        expect(
-          await within(sourceColumn()).findByText(/Could not translate\. Minutes returned\./u)
-        ).toBeTruthy();
-        fireEvent.click(within(sourceColumn()).getByRole('button', { name: 'Try again' }));
-        await waitFor(() =>
-          expect(translations.start).toHaveBeenCalledWith(
-            'uk',
-            {
-              scope: 'personal',
-              documentKey: job.id,
-              sourceLanguage: 'en',
-              segments: ['Hello world.', 'Again.']
-            },
-            expect.any(Number)
-          )
-        );
+        await waitFor(() => expect(translations.listPersonal).toHaveBeenCalled());
+        await act(async () => {});
+        expect(sourceColumn().textContent).toContain('Hello world.');
+        expect(screen.queryByRole('tab')).toBeNull();
+        expect(screen.getByRole('dialog').textContent).not.toMatch(/translat|credit|minutes/iu);
+        expect(screen.queryByRole('button', { name: /translat/iu })).toBeNull();
+        expect(translations.watch).not.toHaveBeenCalled();
+        expect(translations.start).not.toHaveBeenCalled();
       } finally {
         view.unmount();
       }

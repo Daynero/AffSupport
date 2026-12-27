@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { LandingPreviewRenderSettings, LandingPreviewState } from '@video-compressor/shared';
 import type { AnalyticsTool } from '../analytics/events';
-import { safeErrorCode, trackToolError } from '../analytics/errors';
-import { trackToolReady } from '../analytics/readiness';
+import { trackToolError } from '../analytics/errors';
+import { useToolReadiness } from '../lib/use-tool-readiness';
 import { useI18n } from '../i18n';
 import { emptyState, type LandingViewerSource } from './types';
 import { readViewerPreferences } from './viewerPreferences';
@@ -43,26 +43,7 @@ export interface UseLandingViewerInput {
  */
 export function useLandingViewer({ source, enabled = true, readinessTool }: UseLandingViewerInput) {
   const { t } = useI18n();
-  // One readiness verdict per period of `enabled`: when it began, and whether it was given.
-  const readiness = useRef<{ since: number; reported: boolean } | null>(null);
-  if (!enabled) readiness.current = null;
-  else if (readiness.current === null) readiness.current = { since: Date.now(), reported: false };
-  const toolRef = useRef(readinessTool);
-  toolRef.current = readinessTool;
-  const reportReady = useRef((outcome: 'success' | 'failure', error?: unknown) => {
-    const current = readiness.current;
-    const tool = toolRef.current;
-    if (!tool || !current || current.reported) return;
-    current.reported = true;
-    trackToolReady({
-      tool,
-      outcome,
-      durationMs: Date.now() - current.since,
-      ...(outcome === 'failure'
-        ? { stage: 'initial_read' as const, errorCode: safeErrorCode(error) }
-        : {})
-    });
-  }).current;
+  const reportReady = useToolReadiness(readinessTool, enabled);
   const [state, setState] = useState<LandingPreviewState>(emptyState);
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -160,7 +141,7 @@ export function useLandingViewer({ source, enabled = true, readinessTool }: UseL
       } catch (error) {
         setMessage(t('landingGalleryActionFailed'));
         // 031 FR-052: an action on the gallery (scan, refresh, open, settings) that failed.
-        if (toolRef.current === 'landing-preview') {
+        if (readinessTool === 'landing-preview') {
           trackToolError({
             tool: 'landing-preview',
             stage: 'refresh',
@@ -170,7 +151,7 @@ export function useLandingViewer({ source, enabled = true, readinessTool }: UseL
         }
       }
     },
-    [t]
+    [readinessTool, t]
   );
 
   /**

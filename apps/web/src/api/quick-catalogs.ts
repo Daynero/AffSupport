@@ -1,6 +1,7 @@
 import { isLaunchUuid, isRecord } from '@video-compressor/shared';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { invokeTeamFunction, throwRpc, TeamApiError } from './team';
+import { cachedRpc } from './space-reads';
 
 type RowState = 'pending' | 'running' | 'ready' | 'failed' | 'canceled';
 interface QuickCatalogRowReceipt {
@@ -148,7 +149,9 @@ export const quickCatalogApi = {
     attemptKey: string,
     rows: readonly Record<string, unknown>[],
     /** The member's own catalog name template (1.8.2); the space's when absent. */
-    catalogNameTemplate?: readonly unknown[] | null
+    catalogNameTemplate?: readonly unknown[] | null,
+    /** The person's own day, for a name that carries the date; the server's when absent. */
+    nameDate?: string
   ) {
     const value = await invokeTeamFunction(
       'drive-ops/quick-catalogs/admit',
@@ -157,7 +160,8 @@ export const quickCatalogApi = {
         expectedActorId,
         attemptKey,
         rows,
-        ...(catalogNameTemplate ? { catalogNameTemplate } : {})
+        ...(catalogNameTemplate ? { catalogNameTemplate } : {}),
+        ...(nameDate ? { nameDate } : {})
       },
       isReceipt
     );
@@ -175,6 +179,24 @@ export const quickCatalogApi = {
     throwRpc(error);
     if (!isReceipt(data) || data.attemptKey !== attemptKey || !data.canceled)
       throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
+  },
+  /**
+   * «Скасувати»: what is not ready stops, ready catalogs stay in the batch. With nothing ready the
+   * whole attempt is canceled, one that is not admitted yet too.
+   */
+  async cancelUnfinished(teamId: string, actorId: string, attemptKey: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('cancel_quick_catalog_unfinished', {
+        p_team: teamId,
+        p_expected_actor: actorId,
+        p_attempt_key: attemptKey
+      })
+    );
+    throwRpc(error);
+    if (!isReceipt(data) || data.attemptKey !== attemptKey)
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
   },
   /** One row out of an attempt (US2.6): it is canceled, and whatever it made is cleaned up. */
   async cancelRow(teamId: string, actorId: string, attemptKey: string, ordinal: number) {
@@ -208,15 +230,20 @@ export const quickCatalogApi = {
   },
   /** The current user's quick catalog attempts, newest first (US1.9). */
   async list(teamId: string, before: QuickCatalogCursor | null = null, limit = 10) {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('list_quick_catalog_attempts', {
-        p_team: teamId,
-        p_limit: limit,
-        p_before: before?.createdAt ?? null,
-        p_before_id: before?.id ?? null
-      })
+    const args = {
+      p_team: teamId,
+      p_limit: limit,
+      p_before: before?.createdAt ?? null,
+      p_before_id: before?.id ?? null
+    };
+    // Polled while a batch is created: only callers asking together share an answer.
+    const data = await cachedRpc(
+      teamId,
+      'list_quick_catalog_attempts',
+      args,
+      ['catalogs', 'launches'],
+      0
     );
-    throwRpc(error);
     if (!isAttemptPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     return {
       items: data.items.map(item => ({ ...item, names: item.names ?? [] })),

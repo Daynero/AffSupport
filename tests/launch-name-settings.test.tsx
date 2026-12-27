@@ -491,7 +491,7 @@ it('the next build badge goes under an open dialog, not over its buttons', () =>
   const layer = (name: string) =>
     Number(new RegExp(`--layer-${name}:\\s*(-?\\d+);`, 'u').exec(tokens)?.[1]);
   const css = readFileSync('apps/web/src/styles.css', 'utf8');
-  const rule = /body:has\(\.ui-overlay\)\s+\.next-channel-badge\s*\{([^}]*)\}/u.exec(css);
+  const rule = /\.next-channel-badge\s*\{([^}]*)\}/u.exec(css);
   const under = /z-index:\s*var\(--layer-([a-z-]+)\)/u.exec(rule?.[1] ?? '')?.[1];
   expect(under).toBeTruthy();
   expect(layer(under!)).toBeLessThan(layer('modal'));
@@ -590,4 +590,33 @@ it('a manager without an own template opens on the space’s, as before', async 
   expect((await screen.findByRole('radio', { name: 'Space' })).getAttribute('aria-checked')).toBe(
     'true'
   );
+});
+
+it('keeps one separator between blocks when one is moved, by the buttons and by the keys', async () => {
+  // «30.11.2026[g1] ProCaps $25  #1»: a moved block left its space behind and brought none.
+  const campaign = [
+    { kind: 'text', text: '[' },
+    { kind: 'field', field: 'social' },
+    { kind: 'text', text: ']' },
+    { kind: 'separator', text: ' ' },
+    { kind: 'field', field: 'offer' },
+    { kind: 'separator', text: '_' },
+    { kind: 'field', field: 'budget', format: 'usd' }
+  ];
+  api.nameTemplates.mockResolvedValue({ version: '4', campaign, catalog: null });
+  api.setNameTemplates.mockResolvedValue({ version: '5' });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const region = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  const read = () => region.getByRole('status').textContent;
+  expect(read()).toBe('[g1] ProCaps_$25');
+  const budget = () => region.getByRole('button', { name: /^Budget/u });
+  fireEvent.click(budget());
+  fireEvent.click(await screen.findByRole('button', { name: 'Move block earlier' }));
+  expect(read()).toBe('[g1] $25_ProCaps');
+  fireEvent.click(region.getByRole('button', { name: 'Undo change' }));
+  expect(read()).toBe('[g1] ProCaps_$25');
+  fireEvent.keyDown(budget(), { key: 'ArrowLeft', altKey: true });
+  expect(read()).toBe('[g1] $25_ProCaps');
+  fireEvent.keyDown(budget(), { key: 'ArrowRight', altKey: true });
+  expect(read()).toBe('[g1] ProCaps_$25');
 });

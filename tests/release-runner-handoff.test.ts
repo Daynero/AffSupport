@@ -168,3 +168,11 @@ it('runs the registered executable by fixed argv and never a string from an inte
     'AGENT_BRIDGE_REPLY_INVALID'
   );
 });
+
+it('a bridge gone before it read the request is an invalid reply, not a broken pipe', async () => {
+  // Node refuses the flag and exits at once; the request is far larger than a pipe holds.
+  const transport = createProcessTransport({ executable: process.execPath });
+  await expect(
+    transport.call({ version: 1, operation: 'query', padding: 'x'.repeat(4 * 1024 * 1024) })
+  ).rejects.toThrow('AGENT_BRIDGE_REPLY_INVALID');
+});

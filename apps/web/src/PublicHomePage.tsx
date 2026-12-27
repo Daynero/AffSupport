@@ -1,76 +1,107 @@
-import { useEffect } from 'react';
-import { LanguageSwitch } from './components/LanguageSwitch';
-import { PublicAmbientLabels } from './components/PublicAmbientLabels';
-import { SotyLogo } from './components/SotyLogo';
-import { ThemeToggle } from './components/ThemeToggle';
+import { useEffect, useRef } from 'react';
+import { uiClasses } from './components/ui/index';
+import { HiveScene } from './hive/HiveScene';
+import { useVisibleCaps } from './hive/gates';
+import { homeWords } from './hive/home-words';
 import { useI18n } from './i18n';
+import { useBillingOpen } from './lib/billing-open';
 import { internalLink } from './lib/navigation';
+import { pluralRules } from './lib/plural-rules';
+import { CopyLinkButton } from './public/CopyLinkButton';
+import { PublicFaq, useSharedFaq } from './public/PublicFaq';
+import { PublicShell } from './public/PublicShell';
+import { sectionLink } from './public/section-link';
+import './styles/hive-home.lazy.css';
 
+/**
+ * The open home page: the endless wall of what Soty does, the tools and the space at work, the
+ * questions and the way in. It needs no session and imports nothing from the team space; the wall
+ * and the shows are chunks of their own and never hold back the first screen.
+ */
 export default function PublicHomePage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const words = homeWords[language];
+  const { gates, caps, counts } = useVisibleCaps();
+  const paying = useBillingOpen();
+  const planFaq = useSharedFaq(['plan', paying ? 'getPaid' : 'get']);
+  const mini = useRef<HTMLAnchorElement>(null);
 
+  // An in-app move to "/#tools" arrives without the browser's own jump to the fragment.
   useEffect(() => {
-    document.title = t('pageTitleHome');
-    document
-      .querySelector('meta[name="description"]')
-      ?.setAttribute('content', t('publicHomeDescription'));
-  }, [t]);
+    try {
+      const id = decodeURIComponent(location.hash.slice(1));
+      if (id) document.getElementById(id)?.scrollIntoView();
+    } catch {
+      // A mangled fragment (`/#%`) names no place: the page stays at its top.
+    }
+  }, []);
+
+  const many = pluralRules(language).select(counts.open);
+  const openWord = many === 'one' ? words.openOne : many === 'few' ? words.openFew : words.openMany;
+
+  /** A phone cannot run Soty: there the same place offers the link to open on a computer. */
+  const begin = (
+    <div className="hive-cta">
+      <a
+        className={uiClasses('button', {
+          color: 'primary',
+          variant: 'solid',
+          size: 'xl',
+          className: 'hive-wide'
+        })}
+        href="/login"
+        onClick={event => internalLink(event, '/login')}
+      >
+        {t('publicHomeSignIn')}
+      </a>
+      <small className="hive-wide">{words.appFor}</small>
+      <span className="hive-narrow">
+        <CopyLinkButton />
+      </span>
+      <small className="hive-narrow">{words.onComputer}</small>
+    </div>
+  );
 
   return (
-    <div className="public-home">
-      <div className="login-accent accent-one" aria-hidden="true" />
-      <div className="login-accent accent-two" aria-hidden="true" />
-      <PublicAmbientLabels />
-      <header className="login-topbar public-topbar">
-        <div className="topbar-cluster">
-          <ThemeToggle />
-          <LanguageSwitch />
+    <PublicShell page="home" mini={mini}>
+      <HiveScene caps={caps} gates={gates} mini={mini}>
+        <h1 id="public-home-title">{words.title}</h1>
+        <p>{words.lead}</p>
+        {begin}
+        <div className="hive-counts">
+          <a href="/#tools" data-caps="open" onClick={event => sectionLink(event, 'tools')}>
+            <span>
+              <b>{counts.open}</b> {openWord}
+            </span>
+          </a>
+          <a href="/#space" data-caps="space" onClick={event => sectionLink(event, 'space')}>
+            <span>
+              <b>{counts.space}</b> {words.inSpace}
+            </span>
+          </a>
         </div>
-      </header>
+      </HiveScene>
 
-      <main className="public-home-content">
-        <section className="public-hero" aria-labelledby="public-home-title">
-          <div className="public-hero-brand">
-            <div className="public-hero-logo" aria-hidden="true">
-              <SotyLogo name="Soty" />
-            </div>
-            <p className="public-eyebrow">{t('publicHomeEyebrow')}</p>
-          </div>
-          <h1 id="public-home-title">{t('publicHomeTitle')}</h1>
-          <p className="public-hero-copy prose">{t('publicHomeDescription')}</p>
-          <div className="public-home-actions">
-            <a
-              className="soty-button button-primary"
-              href="/login"
-              onClick={event => internalLink(event, '/login')}
-            >
-              {t('publicHomeSignIn')}
-            </a>
-          </div>
-          {/* Google's verification reads the homepage for why Soty asks for Drive. */}
-          <p className="public-drive-note">
-            {t('publicHomeDriveNote')}{' '}
-            <a
-              href="/privacy#google-drive"
-              onClick={event => internalLink(event, '/privacy#google-drive')}
-            >
-              {t('googleDataUseLink')}
-            </a>
-          </p>
-        </section>
-      </main>
+      <PublicFaq
+        entries={[
+          { id: 'pay', question: words.faqPayQ, answer: words.faqPayA },
+          { id: 'why-app', question: words.faqWhyAppQ, answer: words.faqWhyAppA },
+          { id: 'windows', question: words.faqWindowsQ, answer: words.faqWindowsA },
+          ...planFaq
+        ]}
+      />
 
-      <footer className="public-footer">
-        <span>{t('publicHomeFooter')}</span>
-        <nav aria-label="Legal">
-          <a href="/privacy" onClick={event => internalLink(event, '/privacy')}>
-            {t('privacyLink')}
-          </a>
-          <a href="/terms" onClick={event => internalLink(event, '/terms')}>
-            {t('termsLink')}
-          </a>
-        </nav>
-      </footer>
-    </div>
+      <div className="hive-end">
+        <svg className="hive-net" aria-hidden="true">
+          <defs>
+            <pattern id="hive-net" width="121.24" height="210" patternUnits="userSpaceOnUse">
+              <path d="M60.62 0v35L0 70v70l60.62 35v35M60.62 35l60.62 35v70l-60.62 35" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#hive-net)" />
+        </svg>
+        {begin}
+      </div>
+    </PublicShell>
   );
 }

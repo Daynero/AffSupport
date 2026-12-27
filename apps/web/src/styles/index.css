@@ -145,11 +145,11 @@
    header and its account menu, the tools home, the account page. Loaded last
    so they refine everything above. */
 @import './shell.css' layer(soty);
+@import './status-pill.css' layer(soty);
 @import './home.css' layer(soty);
 @import './account.css' layer(soty);
 /* The sign-in screen, refined over the legacy sheet the same way (070, 9k). */
 @import './auth.css' layer(soty);
-@import './landing-viewer.css' layer(soty);
 @import './tariffs.css' layer(soty);
 /* After tariffs.css, whose admin ledger it refines (070, 9k). */
 @import './admin.css' layer(soty);
@@ -157,6 +157,9 @@
 @import './launch-settings.css' layer(soty);
 /* The re-stitch timeline of the space settings (071). */
 @import './restitch-timeline.css' layer(soty);
+/* The studio and its auto inserts: preview, settings and timeline. */
+@import './studio.css' layer(soty);
+@import './montage.css' layer(soty);
 /* The storage scale of an R2 space and its memory panel (057, US9). */
 @import './storage-meter.css' layer(soty);
 /* The task editor, refined over the legacy sheet and the board's (070, 9и). */

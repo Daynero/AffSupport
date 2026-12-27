@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CATALOG_FEED_CONTENT_TYPE,
   catalogFeedCsv,
+  catalogFeedDisposition,
   catalogFeedKey,
   catalogFeedText,
   newCatalogFeedId,
@@ -111,6 +112,26 @@ describe('catalog feed CSV', () => {
   });
 });
 
+describe('catalog feed file name', () => {
+  it('names an ASCII catalog as it is', () => {
+    expect(catalogFeedDisposition('Polo DE 5')).toBe('inline; filename="Polo DE 5.csv"');
+    expect(catalogFeedDisposition('Polo.csv')).toBe('inline; filename="Polo.csv"');
+  });
+
+  it('carries a Cyrillic name per RFC 5987 beside an ASCII fallback', () => {
+    expect(catalogFeedDisposition('Київ 2')).toBe(
+      `inline; filename="____ 2.csv"; filename*=UTF-8''${encodeURIComponent('Київ 2.csv')}`
+    );
+  });
+
+  it('lets no quote, control character or slash break out of the header', () => {
+    expect(catalogFeedDisposition('a "b" (c)\r\nd/e\\f\ud800')).toBe(
+      `inline; filename="a _b_ (c) d e f.csv"; filename*=UTF-8''a%20%22b%22%20%28c%29%20d%20e%20f.csv`
+    );
+    expect(catalogFeedDisposition(' ')).toBe('inline; filename="catalog.csv"');
+  });
+});
+
 // The public bucket and the CDN, faked through the real adapter.
 const config: CatalogVideoR2Config = {
   accountId: 'a'.repeat(32),
@@ -166,6 +187,14 @@ function bucket(options: { failPut?: boolean; purgeOk?: boolean } = {}) {
         }
       });
     }
+    if (request.method === 'HEAD') {
+      const held = objects.get(key);
+      if (!held) return new Response(null, { status: 404 });
+      return new Response(null, {
+        status: 200,
+        headers: { 'content-disposition': held.headers.get('content-disposition') ?? '' }
+      });
+    }
     if (request.method === 'DELETE') {
       objects.delete(key);
       return new Response(null, { status: 204 });
@@ -198,6 +227,21 @@ describe('writeCatalogFeed', () => {
       purged: true
     });
     expect(store.purged).toEqual([[`https://catalog-videos-dev.test/feeds/${FEED}.csv`]]);
+  });
+
+  it('keeps the file name the feed has when a writer knows none, and takes a new one', async () => {
+    const store = bucket();
+    const disposition = () =>
+      store.objects.get(`feeds/${FEED}.csv`)!.headers.get('content-disposition');
+    const write = (marker: string, name?: string) =>
+      writeCatalogFeed(store.r2, { feedId: FEED, rows: rows(), marker, name }, signal);
+    await write('a');
+    expect(disposition()).toBe('inline');
+    await write('b', 'Polo');
+    await write('c');
+    expect(disposition()).toBe('inline; filename="Polo.csv"');
+    await write('d', 'Renamed');
+    expect(disposition()).toBe('inline; filename="Renamed.csv"');
   });
 
   it('rewrites the same key on every update, so the address Meta reads stays the same', async () => {

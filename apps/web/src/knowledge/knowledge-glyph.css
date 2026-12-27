@@ -1,0 +1,68 @@
+/* ============================================================
+   094 — the mark's paint and its «new» gesture (KnowledgeGlyph.tsx),
+   «Загнута чарунка». The class vocabulary is the glyph's contract:
+   another mark that keeps it needs no change here. Colours: tokens only.
+   Motion: transform only, two beats, none under reduced motion.
+   ============================================================ */
+
+.kg-glyph {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.kg-glyph .kg-cell {
+  fill: var(--color-primary-solid);
+}
+.kg-glyph .kg-line {
+  fill: none;
+  stroke: var(--color-primary-on-solid);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Drawn in lucide's 24-unit box, scaled ×1.25: the icons' 1.75 is the cell's 2.2. */
+.kg-glyph .kg-line--question {
+  stroke-width: 1.75;
+}
+.kg-glyph .kg-fold-shadow {
+  fill: var(--honey-700);
+  opacity: 0.45;
+}
+.kg-glyph .kg-fold-flap {
+  fill: var(--honey-100);
+}
+/* The fold's origin is the glyph's own (inline, in view-box units). */
+.kg-glyph .kg-fold {
+  transform-box: view-box;
+}
+
+/* Opened before: the same cell, quieter. */
+.kg-glyph.is-seen {
+  opacity: 0.88;
+}
+.kg-trigger:is(:hover, :focus-visible) .kg-glyph.is-seen {
+  opacity: 1;
+}
+
+/* New: the folded corner turns over to its fold and back, twice, after a
+   short pause; the cell stays still. Under reduced motion it is not
+   declared at all. */
+@media (prefers-reduced-motion: no-preference) {
+  .kg-glyph.is-new .kg-fold {
+    animation: kg-fold-turn var(--motion-spring) var(--ease-spring) var(--motion-slow) 2;
+  }
+  /* Under the hand the gesture does not argue with the answer. */
+  .kg-trigger:is(:hover, :focus-visible) .kg-glyph * {
+    animation: none;
+  }
+}
+
+@keyframes kg-fold-turn {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.55);
+  }
+}

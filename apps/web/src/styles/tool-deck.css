@@ -1,0 +1,107 @@
+/* The free tools behind one strip of tabs (tools/ToolDeck.tsx).
+   The strip and the panes share the workspace's width and side space, so the strip, the drop
+   zone, the settings and the rows have the same two edges in every tool. */
+.tool-tabs-row {
+  width: min(100%, var(--shell-width));
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-4) 0;
+}
+.tool-tabs {
+  position: relative;
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  scrollbar-width: none;
+}
+.tool-tabs > a {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  /* The names change colour at the marker's pace. */
+  transition: color var(--motion-tab) var(--ease-tab);
+}
+.tool-tabs > a:hover,
+.tool-tabs > a[aria-current='page'] {
+  color: var(--color-text);
+}
+.tool-tabs > a svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+.tool-tabs-marker {
+  position: absolute;
+  top: var(--space-1);
+  bottom: var(--space-1);
+  left: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--color-secondary-border);
+  pointer-events: none;
+}
+.tool-tabs-marker.is-travelling {
+  visibility: hidden;
+}
+/* The marker on its way (tools/tab-marker-motion.ts): the same fill and ring, cut to its outline. */
+.tool-tabs-trail {
+  position: absolute;
+  top: var(--space-1);
+  bottom: var(--space-1);
+  pointer-events: none;
+}
+.tool-tabs-trail > i {
+  position: absolute;
+  inset: 0;
+  background: var(--color-accent-soft);
+}
+.tool-tabs-trail > i + i {
+  background: var(--color-secondary-border);
+}
+.tool-deck {
+  /* A pane sliding 48px must not give the page a horizontal scrollbar. */
+  overflow-x: clip;
+}
+.tool-pane.is-leaving {
+  position: fixed;
+  z-index: 1;
+  pointer-events: none;
+}
+/* The viewer is a card under the strip: the same two edges and corners, the same space above it
+   as above the strip, and down to the same space from the bottom of the window. */
+.tool-pane .lv-viewer:not(:fullscreen) {
+  --tool-gap: var(--space-4);
+  position: relative;
+  z-index: auto;
+  inset: auto;
+  width: calc(min(100%, var(--shell-width)) - var(--tool-gap) * 2);
+  /* The strip: its control, its padding and its border. */
+  height: calc(
+    100dvh - var(--topbar-h, 62px) - var(--control-height-md) - var(--space-1) * 2 - 2px -
+      var(--tool-gap) * 3
+  );
+  margin: var(--tool-gap) auto 0;
+  overflow: clip;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+@media (max-width: 640px) {
+  .tool-pane .lv-viewer:not(:fullscreen) {
+    --tool-gap: var(--space-3);
+  }
+  .tool-tabs-row {
+    padding: var(--space-3) var(--space-3) 0;
+  }
+}

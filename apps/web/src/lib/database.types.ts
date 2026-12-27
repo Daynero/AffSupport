@@ -245,6 +245,31 @@ export type GeneratedDatabase = {
         };
         Relationships: [];
       };
+      app_update_settings: {
+        Row: {
+          id: boolean;
+          remind_after_days: number;
+          remind_below: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: boolean;
+          remind_after_days?: number;
+          remind_below?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          id?: boolean;
+          remind_after_days?: number;
+          remind_below?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       geo_options: {
         Row: {
           code: string;
@@ -255,6 +280,106 @@ export type GeneratedDatabase = {
         };
         Update: {
           code?: string;
+        };
+        Relationships: [];
+      };
+      knowledge_guide_progress: {
+        Row: {
+          completed_at: string | null;
+          dismissed_at: string | null;
+          dismissed_by_person: boolean;
+          opened_at: string | null;
+          place: string;
+          user_id: string;
+          video_version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          completed_at?: string | null;
+          dismissed_at?: string | null;
+          dismissed_by_person?: boolean;
+          opened_at?: string | null;
+          place: string;
+          user_id: string;
+          video_version: number;
+        };
+        Update: {
+          completed_at?: string | null;
+          dismissed_at?: string | null;
+          dismissed_by_person?: boolean;
+          opened_at?: string | null;
+          place?: string;
+          user_id?: string;
+          video_version?: number;
+        };
+        Relationships: [];
+      };
+      knowledge_places: {
+        Row: { place: string; version: number };
+        ComputedFields: never;
+        Insert: { place: string; version?: number };
+        Update: { place?: string; version?: number };
+        Relationships: [];
+      };
+      knowledge_video_progress: {
+        Row: {
+          completed_at: string;
+          user_id: string;
+          video_id: number;
+          video_version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          completed_at?: string;
+          user_id: string;
+          video_id: number;
+          video_version: number;
+        };
+        Update: {
+          completed_at?: string;
+          user_id?: string;
+          video_id?: number;
+          video_version?: number;
+        };
+        Relationships: [];
+      };
+      knowledge_videos: {
+        Row: {
+          duration_seconds: number | null;
+          id: number;
+          place: string;
+          position: number;
+          title_en: string | null;
+          title_uk: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          version: number;
+          youtube_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          duration_seconds?: number | null;
+          id?: never;
+          place: string;
+          position?: number;
+          title_en?: string | null;
+          title_uk?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+          youtube_id?: string | null;
+        };
+        Update: {
+          duration_seconds?: number | null;
+          id?: never;
+          place?: string;
+          position?: number;
+          title_en?: string | null;
+          title_uk?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+          youtube_id?: string | null;
         };
         Relationships: [];
       };
@@ -279,6 +404,7 @@ export type GeneratedDatabase = {
           display_name: string | null;
           email: string | null;
           id: string;
+          knowledge_guides_enabled: boolean;
           language: string;
           last_seen_at: string | null;
           marketing_consent: boolean;
@@ -297,6 +423,7 @@ export type GeneratedDatabase = {
           display_name?: string | null;
           email?: string | null;
           id: string;
+          knowledge_guides_enabled?: boolean;
           language?: string;
           last_seen_at?: string | null;
           marketing_consent?: boolean;
@@ -314,6 +441,7 @@ export type GeneratedDatabase = {
           display_name?: string | null;
           email?: string | null;
           id?: string;
+          knowledge_guides_enabled?: boolean;
           language?: string;
           last_seen_at?: string | null;
           marketing_consent?: boolean;
@@ -4312,6 +4440,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms: number;
           end_enabled: boolean;
           end_image_ids: string[];
+          end_kind: string;
           final_duration_mode: string;
           fit_mode: string;
           operation: string;
@@ -4331,6 +4460,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms?: number;
           end_enabled?: boolean;
           end_image_ids?: string[];
+          end_kind?: string;
           final_duration_mode?: string;
           fit_mode?: string;
           operation?: string;
@@ -4349,6 +4479,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms?: number;
           end_enabled?: boolean;
           end_image_ids?: string[];
+          end_kind?: string;
           final_duration_mode?: string;
           fit_mode?: string;
           operation?: string;
@@ -4839,6 +4970,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms: number;
           end_enabled: boolean;
           end_image_ids: string[];
+          end_kind: string;
           final_duration_mode: string;
           fit_mode: string;
           operation: string;
@@ -4858,6 +4990,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms?: number;
           end_enabled?: boolean;
           end_image_ids?: string[];
+          end_kind?: string;
           final_duration_mode?: string;
           fit_mode?: string;
           operation?: string;
@@ -4876,6 +5009,7 @@ export type GeneratedDatabase = {
           custom_start_duration_ms?: number;
           end_enabled?: boolean;
           end_image_ids?: string[];
+          end_kind?: string;
           final_duration_mode?: string;
           fit_mode?: string;
           operation?: string;
@@ -8265,6 +8399,10 @@ export type GeneratedDatabase = {
           role: string;
         }[];
       };
+      admin_set_app_update_policy: {
+        Args: { p_remind_after_days: number; p_remind_below: string };
+        Returns: Json;
+      };
       ai_allowance_status: { Args: { p_feature: string }; Returns: Json };
       ai_credits_status: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_ai_budget_overview: { Args: Record<PropertyKey, never>; Returns: Json };
@@ -8274,6 +8412,11 @@ export type GeneratedDatabase = {
       admin_ai_set_assistant_enabled: { Args: { p_enabled: boolean }; Returns: Json };
       admin_ai_assistant_spaces: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_ai_set_assistant_space: { Args: { p_team: string; p_enabled: boolean }; Returns: Json };
+      app_update_policy: { Args: Record<PropertyKey, never>; Returns: Json };
+      ask_team_pool: {
+        Args: { p_amount: number; p_kind: string; p_team: string };
+        Returns: Json;
+      };
       assistant_open: { Args: { p_team: string }; Returns: Json };
       assistant_open_dialog: { Args: { p_team: string; p_dialog: string | null }; Returns: Json };
       assistant_new_dialog: { Args: { p_team: string }; Returns: Json };
@@ -8290,6 +8433,45 @@ export type GeneratedDatabase = {
       };
       assistant_launch_marks: { Args: { p_team: string; p_ids: string[] }; Returns: string[] };
       assistant_review_launched: { Args: { p_card: string; p_batch_key: string }; Returns: Json };
+      erase_removed_team_label: {
+        Args: { p_label: string; p_team: string };
+        Returns: {
+          ok: boolean;
+        }[];
+      };
+      get_catalog_publication_time: { Args: Record<PropertyKey, never>; Returns: Json };
+      list_removed_spaces: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          id: string;
+          name: string;
+          purge_after: string;
+          removed_at: string;
+        }[];
+      };
+      list_removed_team_labels: {
+        Args: { p_scope?: string; p_team: string };
+        Returns: {
+          color: string;
+          id: string;
+          name: string;
+          removed_at: string;
+          usage_count: number;
+        }[];
+      };
+      restore_space: {
+        Args: { p_team: string };
+        Returns: {
+          ok: boolean;
+          workspace_open: boolean;
+        }[];
+      };
+      restore_team_label: {
+        Args: { p_label: string; p_team: string };
+        Returns: {
+          ok: boolean;
+        }[];
+      };
       save_launch_offer_defaults_masked: {
         Args: {
           p_team: string;
@@ -8315,6 +8497,10 @@ export type GeneratedDatabase = {
       };
       add_team_agent_run: {
         Args: { p_agent: string; p_note: string; p_team: string };
+        Returns: Json;
+      };
+      add_team_agent_run_once: {
+        Args: { p_agent: string; p_note: string; p_request: string; p_team: string };
         Returns: Json;
       };
       add_team_drive_selection: {
@@ -8361,6 +8547,10 @@ export type GeneratedDatabase = {
         Returns: string;
       };
       admin_catalog_global_pool: {
+        Args: { p_action: string; p_payload?: Json };
+        Returns: Json;
+      };
+      admin_tail_pool: {
         Args: { p_action: string; p_payload?: Json };
         Returns: Json;
       };
@@ -8425,6 +8615,61 @@ export type GeneratedDatabase = {
       admin_list_space_requests: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_list_space_tariff_events: { Args: { p_id: string }; Returns: Json };
       admin_list_space_tariffs: { Args: Record<PropertyKey, never>; Returns: Json };
+      admin_list_knowledge_videos: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          duration_seconds: number | null;
+          place: string;
+          updated_at: string | null;
+          updated_by_email: string | null;
+          version: number;
+          youtube_id: string | null;
+        }[];
+      };
+      admin_list_knowledge_place_videos: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          duration_seconds: number | null;
+          id: number;
+          place: string;
+          title_en: string | null;
+          title_uk: string | null;
+          youtube_id: string | null;
+        }[];
+      };
+      admin_order_knowledge_place_videos: {
+        Args: { p_ids: number[]; p_place: string };
+        Returns: undefined;
+      };
+      admin_remove_knowledge_place_video: { Args: { p_id: number }; Returns: boolean };
+      admin_save_knowledge_place_video: {
+        Args: {
+          p_duration_seconds: number | null;
+          p_id: number | null;
+          p_place: string;
+          p_title_en: string | null;
+          p_title_uk: string | null;
+          p_youtube_id: string | null;
+        };
+        Returns: number;
+      };
+      admin_set_knowledge_video: {
+        Args: { p_duration_seconds: number | null; p_place: string; p_youtube_id: string | null };
+        Returns: Json;
+      };
+      knowledge_guide_mark: {
+        Args: { p_event: string; p_place: string; p_version: number };
+        Returns: Json;
+      };
+      knowledge_atlas_open: { Args: Record<PropertyKey, never>; Returns: Json };
+      knowledge_guide_list: { Args: Record<PropertyKey, never>; Returns: Json };
+      knowledge_guide_state: { Args: Record<PropertyKey, never>; Returns: Json };
+      knowledge_video_played: {
+        Args: { p_ended: boolean; p_spans: number[]; p_version: number; p_video: number };
+        Returns: Json;
+      };
+      knowledge_video_watched: { Args: { p_version: number; p_video: number }; Returns: Json };
+      set_knowledge_guides_enabled: { Args: { p_enabled: boolean }; Returns: boolean };
       admin_list_storage_r2_pilots: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -8670,6 +8915,10 @@ export type GeneratedDatabase = {
         Args: { p_team: string; p_attempt_key: string; p_expected_actor: string };
         Returns: Json;
       };
+      cancel_quick_catalog_unfinished: {
+        Args: { p_team: string; p_attempt_key: string; p_expected_actor: string };
+        Returns: Json;
+      };
       cancel_launch_batch: {
         Args: { p_cancel_key: string; p_expected_actor: string; p_key: string; p_team: string };
         Returns: Json;
@@ -8823,6 +9072,27 @@ export type GeneratedDatabase = {
         Args: { p_request: string; p_tasks: string[]; p_team: string };
         Returns: string[];
       };
+      create_helper_invitation: {
+        Args: {
+          p_buyer: string;
+          p_email: string;
+          p_initial_role: string;
+          p_team: string;
+          p_token_hash: string;
+        };
+        Returns: {
+          delivery_error_code: string;
+          delivery_state: string;
+          expires_at: string;
+          id: string;
+          initial_role: string;
+          inviter_name: string;
+          state: string;
+          target_email: string;
+          target_user_id: string;
+          team_name: string;
+        }[];
+      };
       create_invitation: {
         Args: { p_email: string; p_initial_role: string; p_team: string; p_token_hash: string };
         Returns: {
@@ -8924,6 +9194,39 @@ export type GeneratedDatabase = {
           isSetofReturn: false;
         };
       };
+      create_team_task_once: {
+        Args: {
+          p_assignee?: string;
+          p_initial_material?: string;
+          p_note?: string;
+          p_request: string;
+          p_team: string;
+          p_title: string;
+        };
+        Returns: {
+          assignee_id: string | null;
+          assignee_label_snapshot: string | null;
+          completed_at: string | null;
+          created_at: string;
+          created_by: string;
+          id: string;
+          note: string | null;
+          progress_manually_set: boolean;
+          progress_max: number;
+          progress_value: number;
+          status: string;
+          task_date: string | null;
+          team_id: string;
+          title: string;
+          updated_at: string;
+        };
+        SetofOptions: {
+          from: '*';
+          to: 'team_tasks';
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
       create_two_factor_entry: {
         Args: { p_name: string; p_secret: string };
         Returns: {
@@ -8950,6 +9253,10 @@ export type GeneratedDatabase = {
       decline_invitation: {
         Args: { p_invitation: string; p_plain_token?: string };
         Returns: boolean;
+      };
+      decline_pool_ask: {
+        Args: { p_kind: string; p_person: string; p_team: string };
+        Returns: Json;
       };
       delete_draft_team: {
         Args: { p_team: string };
@@ -9022,6 +9329,10 @@ export type GeneratedDatabase = {
       };
       dismiss_team_bulk_trash: { Args: { p_group: string; p_team: string }; Returns: undefined };
       draw_restitch_screens: { Args: { p_exclude?: string[]; p_team: string }; Returns: Json };
+      draw_restitch_screens_for_end: {
+        Args: { p_end: string; p_exclude?: string[]; p_team: string };
+        Returns: Json;
+      };
       edit_launch_dictionary: {
         Args: {
           p_expected_updated_at: string;
@@ -9087,6 +9398,14 @@ export type GeneratedDatabase = {
       get_launch_archive_warning: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment_mutation: { Args: { p_key: string; p_team: string }; Returns: Json };
+      keep_launch_draft: {
+        Args: { p_team: string; p_launch: string };
+        Returns: Json;
+      };
+      list_launch_draft_snapshots: {
+        Args: { p_team: string; p_launch: string };
+        Returns: Json;
+      };
       get_launch_draft_other_writers: {
         Args: { p_after_version: string; p_launch: string; p_team: string };
         Returns: Json;
@@ -9294,6 +9613,17 @@ export type GeneratedDatabase = {
         Returns: Json;
       };
       get_team_account_mutation: { Args: { p_request_id: string; p_team: string }; Returns: Json };
+      get_team_account_two_factor_code: {
+        Args: { p_account: string; p_team: string };
+        Returns: {
+          code: string;
+          expires_in_ms: number;
+        }[];
+      };
+      get_team_account_two_factor_seed: {
+        Args: { p_account: string; p_team: string };
+        Returns: string;
+      };
       get_team_accounts_overview: {
         Args: { p_from: string; p_team: string; p_timezone: string; p_to: string };
         Returns: Json;
@@ -9340,6 +9670,7 @@ export type GeneratedDatabase = {
         }[];
       };
       get_team_material_note: { Args: { p_material: string; p_team: string }; Returns: string };
+      get_team_pool: { Args: { p_team: string }; Returns: Json };
       get_team_product_catalog_settings: {
         Args: { p_team: string };
         Returns: {
@@ -9396,6 +9727,16 @@ export type GeneratedDatabase = {
         Returns: Json;
       };
       get_team_task_progress_max_default: { Args: { p_team: string }; Returns: number };
+      my_open_team_tasks: { Args: { p_team: string }; Returns: Json };
+      link_team_task_work: {
+        Args: { p_team: string; p_task: string; p_attempt_key?: string; p_launch?: string };
+        Returns: Json;
+      };
+      list_team_task_work: { Args: { p_team: string; p_task: string }; Returns: Json };
+      list_team_work_tasks: {
+        Args: { p_team: string; p_attempts?: string[]; p_launches?: string[] };
+        Returns: Json;
+      };
       get_team_vocab_and_facets: { Args: { p_team: string }; Returns: Json };
       get_transcript_delete_pref: { Args: Record<PropertyKey, never>; Returns: string };
       get_transcript_translation: { Args: { p_id: string }; Returns: Json };
@@ -9441,6 +9782,10 @@ export type GeneratedDatabase = {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_release_tester: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_storage_r2_pilot: { Args: Record<PropertyKey, never>; Returns: boolean };
+      set_catalog_publication_time: {
+        Args: { p_remember: boolean; p_time: string | null };
+        Returns: Json;
+      };
       storage_r2_space_allowance: { Args: Record<PropertyKey, never>; Returns: Json };
       issue_landing_preview_grant: {
         Args: {
@@ -9633,6 +9978,12 @@ export type GeneratedDatabase = {
       list_team_account_archive: {
         Args: { p_cursor?: string; p_limit?: number; p_query?: string; p_team: string };
         Returns: Json;
+      };
+      list_team_account_two_factor_accounts: {
+        Args: { p_team: string };
+        Returns: {
+          account_id: string;
+        }[];
       };
       list_team_account_two_factor_seeds: {
         Args: { p_team: string };
@@ -9977,6 +10328,17 @@ export type GeneratedDatabase = {
         Args: { p_error?: string; p_group: string; p_material: string; p_team: string };
         Returns: undefined;
       };
+      move_pool_share: {
+        Args: {
+          p_buyer: string;
+          p_from: number;
+          p_kind: string;
+          p_team: string;
+          p_undo?: boolean;
+          p_value: number;
+        };
+        Returns: Json;
+      };
       move_team_account_agent: {
         Args: {
           p_agent: string;
@@ -10046,6 +10408,14 @@ export type GeneratedDatabase = {
           p_token: string;
         };
         Returns: string;
+      };
+      read_linked_invitation: {
+        Args: { p_invitation: string };
+        Returns: {
+          state: string;
+          team_id: string;
+          team_name: string;
+        }[];
       };
       read_google_drive_credential: {
         Args: { p_credential: string };
@@ -10196,6 +10566,7 @@ export type GeneratedDatabase = {
         Args: { p_refused: Json; p_scope: string; p_slot: string; p_team: string };
         Returns: Json;
       };
+      restitch_pool_videos: { Args: { p_scope: string; p_team: string }; Returns: Json };
       resume_team_catalog_updater: { Args: { p_team: string }; Returns: boolean };
       retire_team_recovery_installation: { Args: { p_installation: string }; Returns: number };
       retire_team_recovery_installation_observed: {
@@ -11828,6 +12199,10 @@ export type GeneratedDatabase = {
           resource_key: string;
         }[];
       };
+      service_draw_catalog_restitch_screens: {
+        Args: { p_catalog: string; p_exclude?: string[]; p_team: string };
+        Returns: Json;
+      };
       service_draw_product_catalog_images_v2: {
         Args: { p_attempt?: string; p_count: number; p_scope?: string; p_team: string };
         Returns: Json;
@@ -11852,6 +12227,10 @@ export type GeneratedDatabase = {
       };
       service_draw_restitch_screens: {
         Args: { p_actor: string; p_exclude?: string[]; p_team: string };
+        Returns: Json;
+      };
+      service_draw_restitch_screens_for_settings: {
+        Args: { p_actor: string; p_exclude?: string[]; p_settings: Json; p_team: string };
         Returns: Json;
       };
       service_due_catalog_renames: { Args: { p_limit?: number }; Returns: Json };
@@ -12685,6 +13064,7 @@ export type GeneratedDatabase = {
         Args: { p_actor: string; p_attempt: string; p_code: string; p_team: string };
         Returns: undefined;
       };
+      service_note_restitch_choice_build: { Args: { p_function: string }; Returns: undefined };
       service_note_catalog_video_foreground_intent: {
         Args: {
           p_actor: string;
@@ -13369,6 +13749,10 @@ export type GeneratedDatabase = {
           size_bytes: number;
         }[];
       };
+      service_restitch_settings_for_end: {
+        Args: { p_actor: string; p_end: string; p_team: string };
+        Returns: Json;
+      };
       service_restore_registered_launch_catalog: {
         Args: {
           p_actor: string;
@@ -13790,6 +14174,11 @@ export type GeneratedDatabase = {
         Args: { p_team: string; p_use_owner: boolean };
         Returns: Json;
       };
+      set_pool_helper: {
+        Args: { p_buyer: string; p_invitation?: string; p_team: string; p_user?: string };
+        Returns: Json;
+      };
+      set_pool_manager: { Args: { p_team: string; p_user?: string }; Returns: Json };
       set_restitch_defaults: {
         Args: { p_defaults: Json; p_team: string };
         Returns: {

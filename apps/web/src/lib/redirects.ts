@@ -14,9 +14,15 @@ import { webTools } from './tool-registry';
  */
 export const protectedPaths = [
   '/',
+  // An open page that a sign-in comes back to: the pricing page, where "Get started" leaves from.
+  '/pricing',
   '/account',
+  '/billing',
+  '/referral',
   '/admin',
   '/auth/handoff',
+  // The landing editor's old address (097): it leads into a space, after a sign-in too.
+  '/landing-editor',
   ...webTools.map(tool => tool.path)
 ] as const;
 export type ProtectedPath = (typeof protectedPaths)[number];
@@ -29,7 +35,9 @@ export function safeReturnPath(candidate: string | null | undefined): ProtectedP
     const base = new URL('https://wishly.invalid');
     const parsed = new URL(candidate, base);
     if (parsed.origin !== base.origin) return '/';
-    if (!protectedPaths.includes(parsed.pathname as ProtectedPath)) return '/';
+    // A link into a space, one that the folder on this computer opens among them, is an address of its own.
+    const isInSpace = /^\/team(\/|$)/.test(parsed.pathname);
+    if (!isInSpace && !protectedPaths.includes(parsed.pathname as ProtectedPath)) return '/';
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return '/';

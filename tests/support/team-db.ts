@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
+import { setImmediate as setImmediateNow } from 'node:timers';
 import { PGlite, type Extensions } from '@electric-sql/pglite';
 
 /**
@@ -30,6 +31,8 @@ const SUPABASE_STUBS = `
     email text,
     email_confirmed_at timestamptz,
     last_sign_in_at timestamptz,
+    -- Supabase's own column: private.ai_daily_grant (093) reads it to tell a current account.
+    created_at timestamptz default now(),
     raw_user_meta_data jsonb not null default '{}'::jsonb
   );
   -- Supabase-owned Auth session shape only. Real JWT/Auth behavior remains in
@@ -142,6 +145,29 @@ const KEEP_OUT_OF_PICTURE_POOL = `do $$ begin
   end if;
 end $$;`;
 
+/** Bound once: a suite with fake timers must not stop the turn below. */
+const afterThisTurn = setImmediateNow;
+
+/**
+ * PGlite computes on this very thread and resolves in microtasks, so a suite that only awaits the
+ * database never returns to the event loop. After 60 s of that, vitest gives up on its own message
+ * («Timeout calling "onTaskUpdate"») and fails a run whose every test passed. One turn after each
+ * call lets its answers in. A single call cannot be interrupted: keep each one well under a minute.
+ */
+function letTheLoopTurn(db: PGlite): void {
+  const turning =
+    <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      try {
+        return await call(...args);
+      } finally {
+        await new Promise<void>(resolve => afterThisTurn(() => resolve()));
+      }
+    };
+  db.query = turning(db.query.bind(db)) as PGlite['query'];
+  db.exec = turning(db.exec.bind(db)) as PGlite['exec'];
+}
+
 export async function createTeamTestDb(
   options: {
     throughMigration?: string;
@@ -161,9 +187,14 @@ export async function createTeamTestDb(
      * the suite of the stop itself passes false.
      */
     driveCatalogSync?: boolean;
+    /** An empty server to build it in, instead of PGlite (`./local-postgres`). */
+    connection?: PGlite;
   } = {}
 ): Promise<TeamTestDb> {
-  const db = await PGlite.create(options.extensions ? { extensions: options.extensions } : {});
+  const db =
+    options.connection ??
+    (await PGlite.create(options.extensions ? { extensions: options.extensions } : {}));
+  if (!options.connection) letTheLoopTurn(db);
   await db.exec(SUPABASE_STUBS);
   if (options.supabaseServiceDefaultPrivileges)
     await db.exec('alter default privileges in schema public grant all on tables to service_role;');
@@ -187,6 +218,14 @@ export async function createTeamTestDb(
   if (options.driveCatalogSync !== false)
     await db.exec("select set_config('soty.drive_catalog_sync', 'on', false)");
 
+  return {
+    ...teamSession(db),
+    joinPicturePoolOnCreate: options.joinPicturePoolOnCreate === true
+  };
+}
+
+/** The calls of a suite on one connection to a database that is already built. */
+export function teamSession(db: PGlite): TeamTestDb {
   const root = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => {
     const result = await db.query<T>(sql, params);
     return result.rows;
@@ -208,13 +247,7 @@ export async function createTeamTestDb(
     }
   };
 
-  return {
-    db,
-    root,
-    asUser,
-    close: () => db.close(),
-    joinPicturePoolOnCreate: options.joinPicturePoolOnCreate === true
-  };
+  return { db, root, asUser, close: () => db.close() };
 }
 
 /**
@@ -227,14 +260,17 @@ export async function applyMigrationsAfter(
   harness: TeamTestDb,
   afterMigration: string,
   /** Exclusive upper bound, to replay one feature's range without the ones after it. */
-  beforeMigration?: string
+  beforeMigration?: string,
+  /** Only these, when two features may land in either order. */
+  only: (file: string) => boolean = () => true
 ): Promise<{ file: string; ms: number }[]> {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter(
       name =>
         name.endsWith('.sql') &&
         name > afterMigration &&
-        (beforeMigration === undefined || name < beforeMigration)
+        (beforeMigration === undefined || name < beforeMigration) &&
+        only(name)
     )
     .sort();
   const applied: { file: string; ms: number }[] = [];

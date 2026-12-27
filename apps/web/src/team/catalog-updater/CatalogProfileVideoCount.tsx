@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { CATALOG_VARIANT_COUNT_MAX } from '@video-compressor/shared';
-import { Button, FormField, Input } from '../../components/ui/index';
+import { FormField, Input } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
-export function CatalogProfileVideoCount({
+/**
+ * The variation count's draft and its save, apart from where they are drawn: the catalog's card
+ * keeps the one «Save» at the foot of the window, the standalone field keeps its own.
+ */
+export function useVideoCountDraft({
   value,
   productCount,
   videoCount = 1,
@@ -67,50 +71,49 @@ export function CatalogProfileVideoCount({
       if (mounted.current) setPending(false);
     }
   };
+  const message = conflict
+    ? t('catalogUpdaterProfileConflict')
+    : tooFew
+      ? t('launchVariationsRange')
+      : invalid
+        ? t('catalogVideoVariationLimit', { count: limit })
+        : (error ?? undefined);
+  return {
+    draft,
+    dirty,
+    pending,
+    message,
+    canSave: !(disabled || pending || conflict || invalid || draft === ''),
+    disabled: disabled || pending,
+    save,
+    reset,
+    change: (text: string) => {
+      if (!dirty) base.current = value;
+      setDraft(text.replace(/[^\d]/gu, '').slice(0, 3));
+      setError(null);
+    }
+  };
+}
+
+export type VideoCountDraft = ReturnType<typeof useVideoCountDraft>;
+
+/** The field alone, for a window that holds the save itself. */
+export function CatalogVideoCountField({ draft }: { draft: VideoCountDraft }) {
+  const { t } = useI18n();
   return (
-    <div className="team-updater-filter-field">
-      <FormField
-        label={t('catalogVideoVariationCount')}
-        help={t('catalogVideoCountFuture')}
-        error={
-          conflict
-            ? t('catalogUpdaterProfileConflict')
-            : tooFew
-              ? t('launchVariationsRange')
-              : invalid
-                ? t('catalogVideoVariationLimit', { count: limit })
-                : (error ?? undefined)
-        }
-      >
+    <FormField error={draft.message}>
+      <div className="catalog-card-line">
+        <span>{t('catalogVideoVariationCount')}</span>
         <Input
           aria-label={t('catalogVideoVariationCount')}
           width="narrow"
           inputMode="numeric"
-          value={draft}
-          disabled={disabled || pending}
-          onChange={event => {
-            if (!dirty) base.current = value;
-            setDraft(event.target.value.replace(/[^\d]/gu, '').slice(0, 3));
-            setError(null);
-          }}
+          value={draft.draft}
+          disabled={draft.disabled}
+          title={t('catalogVideoCountFuture')}
+          onChange={event => draft.change(event.target.value)}
         />
-      </FormField>
-      {dirty && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            color="primary"
-            size="sm"
-            disabled={disabled || pending || conflict || invalid || draft === ''}
-            loading={pending}
-            onClick={() => void save()}
-          >
-            {t('catalogUpdaterSaveProfile')}
-          </Button>
-          <Button color="neutral" size="sm" variant="ghost" disabled={pending} onClick={reset}>
-            {t('cancel')}
-          </Button>
-        </div>
-      )}
-    </div>
+      </div>
+    </FormField>
   );
 }

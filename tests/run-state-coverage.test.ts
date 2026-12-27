@@ -98,6 +98,15 @@ describe('the critical-module set is derived, not typed', () => {
     for (const entry of RUN_STATE_ENTRY_POINTS) expect(reachable.has(entry)).toBe(true);
   });
 
+  it('lists each module once', () => {
+    // JSON keeps the last of two equal keys, so a second line can lower a floor unseen.
+    const names = [...readFileSync(CRITICAL_FILE, 'utf8').matchAll(/^\s*"([^"]+\.tsx?)":/gmu)].map(
+      match => match[1]
+    );
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
+  });
+
   it('gives every listed module a floor between 0 and 100', () => {
     const critical = JSON.parse(readFileSync(CRITICAL_FILE, 'utf8')) as {
       modules: Record<string, number>;

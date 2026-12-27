@@ -8,7 +8,7 @@ import type { CatalogUpdaterState } from '../apps/web/src/api/team';
 
 const { CatalogUpdaterChip } =
   await import('../apps/web/src/team/catalog-updater/CatalogUpdaterChip');
-const { formatRemaining } = await import('../apps/web/src/team/catalog-updater/UpdaterCountdown');
+const { useRemaining } = await import('../apps/web/src/team/catalog-updater/useRemaining');
 
 const NOW = Date.parse('2026-09-15T12:00:00.000Z');
 
@@ -79,7 +79,7 @@ describe('the updater chip', () => {
     'keeps the manager accessible without scheduled or active work (%j)',
     state => {
       const { onNavigate } = renderChip(state);
-      const link = screen.getByRole('link', { name: 'Catalog Manager' });
+      const link = screen.getByRole('link', { name: 'Catalogs' });
       expect(link.getAttribute('href')).toBe('/team/s?updater=1');
       expect(link.textContent).not.toContain('Updating');
       expect(link.querySelector('.ui-chip-spinner')).toBeNull();
@@ -91,7 +91,7 @@ describe('the updater chip', () => {
   it('shows the countdown and the number of catalogs while running', () => {
     renderChip(running);
     const link = screen.getByRole('link', {
-      name: /Open the catalog manager: Scheduled catalogs: 3/
+      name: /Catalogs: Scheduled catalogs: 3/
     });
     expect(link.className).not.toContain('ui-chip-busy');
     expect(link.querySelector('.ui-chip-spinner')).toBeNull();
@@ -100,6 +100,38 @@ describe('the updater chip', () => {
       vi.advanceTimersByTime(5_000);
     });
     expect(link.textContent).toContain('Next update in 1 min');
+  });
+
+  // 092's profile: the header chip committed four times a second for a text that moves once a
+  // minute. A reader of minutes re-renders when the minute changes, and «due» still comes on time.
+  it('re-renders by the minute when its reader prints minutes', () => {
+    const seen: (number | null)[] = [];
+    function Probe() {
+      seen.push(useRemaining(new Date(NOW + 125_000).toISOString(), 0, 60_000));
+      return null;
+    }
+    render(<Probe />);
+    const mounted = seen.length;
+    expect(seen.at(-1)).toBe(180_000);
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    expect(seen.length).toBe(mounted);
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(seen.at(-1)).toBe(120_000);
+    expect(seen.length).toBe(mounted + 1);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(seen.at(-1)).toBe(60_000);
+    expect(seen.length).toBe(mounted + 2);
+    act(() => {
+      vi.advanceTimersByTime(59_000);
+    });
+    expect(seen.at(-1)).toBe(0);
+    expect(seen.length).toBe(mounted + 3);
   });
 
   it('counts down on the server clock, not the local one', () => {
@@ -126,18 +158,6 @@ describe('the chip while re-stitching', () => {
     renderChip({ ...running, restitch: true, spareReadyCount: 2 });
     expect(screen.getByRole('link').textContent).not.toContain('copies 2/3');
     expect(screen.getByRole('link').textContent).toContain('Next update in');
-  });
-});
-
-describe('formatRemaining', () => {
-  it.each([
-    [0, '0:00:00'],
-    [999, '0:00:01'],
-    [3_600_000, '1:00:00'],
-    [86_399_000, '23:59:59'],
-    [86_400_000 * 6 + 3_660_000, '6d 01:01']
-  ])('formats %i ms as %s', (ms, text) => {
-    expect(formatRemaining(ms)).toBe(text);
   });
 });
 

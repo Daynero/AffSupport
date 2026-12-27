@@ -41,6 +41,8 @@ export function MaterialTasks({
   const [tasks, setTasks] = useState<Array<{ id: string; title: string; status: TeamTaskStatus }>>(
     []
   );
+  /** Not answered yet: the card before this one stands until it is, or the list jumps in late. */
+  const [reading, setReading] = useState(Boolean(client.listMaterialTasks));
 
   // Added to a task from right here, the card said nothing until the file was opened again.
   const [heard, setHeard] = useState(0);
@@ -56,16 +58,19 @@ export function MaterialTasks({
       })
       .catch(() => {
         if (active) setTasks([]);
+      })
+      .finally(() => {
+        if (active) setReading(false);
       });
     return () => {
       active = false;
     };
   }, [client, heard, material.id, revision, teamId]);
 
-  if (tasks.length === 0 && !addToTask) return null;
+  if (tasks.length === 0 && !addToTask && !reading) return null;
 
   return (
-    <div className="material-tasks">
+    <div className="material-tasks" data-reading={reading || undefined}>
       {tasks.length > 0 && (
         <>
           <span className="material-tasks-caption">{t('materialInTasks')}</span>

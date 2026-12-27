@@ -6,7 +6,9 @@ import { promisify } from 'node:util';
 import { deflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  applyMediaMetadataPatchesToWindow,
   detectMediaMetadataFormat,
+  planIsoBmffMetadataPatchesRemote,
   readTiffOrientation,
   stripMediaMetadata
 } from '../packages/shared/src/media-metadata.js';
@@ -318,6 +320,54 @@ describe('a GIF', () => {
   });
 });
 
+describe('an MP4, MOV or HEIC', () => {
+  const box = (type: string, ...body: Uint8Array[]) => {
+    const inside = concat(...body);
+    const size = new Uint8Array(4);
+    new DataView(size.buffer).setUint32(0, inside.length + 8);
+    return concat(size, text(type), inside);
+  };
+  const place = text('iPhone +50.4501+030.5234/ 2026-12-20');
+  const movie = concat(
+    box('ftyp', text('isom\0\0\0\0isom')),
+    box('moov', box('mvhd', new Uint8Array(100))),
+    box('mdat', text('pictures and sound'))
+  );
+  const photo = concat(
+    box('ftyp', text('heic\0\0\0\0mif1heic')),
+    box('meta', new Uint8Array(4)),
+    box('mdat', text('the picture'))
+  );
+  const clean = (bytes: Uint8Array) => {
+    const result = stripMediaMetadata(bytes);
+    expect(result.supported).toBe(true);
+    expect(result.bytes.length).toBe(bytes.length);
+    expect(contains(result.bytes, '+50.4501')).toBe(false);
+    expect(Buffer.from(stripMediaMetadata(result.bytes).bytes)).toEqual(Buffer.from(result.bytes));
+    return result.bytes;
+  };
+
+  it.each([
+    ['the clip of a motion photo', photo, box('mpvd', movie, place)],
+    ['Samsung’s own box', photo, box('sefd', place)],
+    ['Samsung’s own box in a video', movie, box('sefd', place)],
+    ['a trailer that is no box', movie, place],
+    ['a trailer after a photo', photo, place],
+    ['a box cut short', movie, box('udta', place, place).subarray(0, 60)],
+    ['a trailer shorter than a box', concat(movie, box('free', place)), text('+50.450')]
+  ])('loses %s and keeps the rest byte for byte', (_name, file, extra) => {
+    const out = clean(concat(file, extra));
+    if (!contains(file, '+50.4501'))
+      expect(Buffer.from(out.subarray(0, file.length))).toEqual(Buffer.from(file));
+    expect(Buffer.from(out.subarray(file.length)).includes('+50')).toBe(false);
+  });
+
+  it('keeps the media of an unfinished download', () => {
+    const cut = concat(movie, box('mdat', text('half of the last fragment'))).subarray(0, -10);
+    expect(Buffer.from(stripMediaMetadata(cut).bytes)).toEqual(Buffer.from(cut));
+  });
+});
+
 describeRequiring(ffmpegBinaries, 'real files through the real decoder', () => {
   let dir = '';
   afterAll(async () => {
@@ -351,6 +401,56 @@ describeRequiring(ffmpegBinaries, 'real files through the real decoder', () => {
     await writeFile(output, result.bytes);
     return result;
   };
+
+  it('an MP4 whose media box lies about its size keeps every picture', async () => {
+    const root = await work();
+    const source = path.join(root, 'lying.mp4');
+    await ffmpeg(
+      ...['-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=25:duration=2'],
+      ...['-f', 'lavfi', '-i', 'sine=duration=2', '-c:v', 'libx264', '-c:a', 'aac'],
+      ...['-metadata', 'location=+50.4501+030.5234/', '-movflags', '+faststart', source]
+    );
+    const good = await readFile(source);
+    const mdat = good.indexOf('mdat') - 4;
+    const free = good.indexOf('free') - 4;
+    const size = good.readUInt32BE(mdat);
+    const place = Buffer.from('SEFT +50.4501+030.5234/');
+    const damaged: [string, (bytes: Buffer) => void][] = [
+      ['wrapped at 4 GB', bytes => bytes.writeUInt32BE(Math.floor(size / 3), mdat)],
+      ['never filled in', bytes => bytes.writeUInt32BE(8, mdat)],
+      ['zeros where free space was', bytes => bytes.fill(0, free, free + 8)]
+    ];
+    expect(free).toBeGreaterThan(0);
+    for (const [name, damage] of damaged) {
+      const bytes = Buffer.concat([good, place]);
+      damage(bytes);
+      const input = path.join(root, `lying-${name}.mp4`);
+      const output = path.join(root, `lying-${name}-clean.mp4`);
+      await writeFile(input, bytes);
+      expect((await strip(input, output)).supported, name).toBe(true);
+      expect(await decodedMd5(output), name).toBe(await decodedMd5(input));
+      expect((await readFile(output)).includes('+50.4501'), name).toBe(false);
+    }
+  });
+
+  it('a video in small fragments is planned within the reads the catalog copy may make', async () => {
+    const root = await work();
+    const source = path.join(root, 'fragments.mp4');
+    await ffmpeg(
+      ...['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=60', '-c:v', 'libx264'],
+      ...['-g', '12', '-b:v', '350k', '-preset', 'ultrafast', '-frag_duration', '480000'],
+      ...['-metadata', 'location=+50.4501+030.5234/', '-movflags', '+empty_moov', source]
+    );
+    const bytes = new Uint8Array(await readFile(source));
+    expect(Buffer.from(bytes).toString('latin1').split('moof').length).toBeGreaterThan(100);
+    const plan = await planIsoBmffMetadataPatchesRemote(bytes.length, async (offset, length) =>
+      bytes.slice(offset, offset + length)
+    );
+    expect(plan.supported).toBe(true);
+    expect(contains(applyMediaMetadataPatchesToWindow(bytes, 0, plan.patches), '+50.4501')).toBe(
+      false
+    );
+  });
 
   it('an MP4 with dates, a place, a title, a handler name and a rotation', async () => {
     const root = await work();

@@ -33,7 +33,7 @@ Google-простори (`storage_backend = drive`) жодна перевірк�
 - `supabase/migrations/20261207124000_catalog_claim_eligibility.sql` — `catalog_restitch_actor_blockers`, хто може взяти
 - `apps/agent/src/team-bridge/recovery-worker.ts` — агент бере роботу (claim)
 - `supabase/functions/team-recovery/handler.ts` — сервер видає роботу агенту
-- `apps/web/src/team/catalog-updater/BackgroundRecoveryNotice.tsx` — що бачить користувач
+- `apps/web/src/team/catalog-updater/SotyUpdateNotice.tsx` — що бачить користувач
 
 ## Відомі причини
 

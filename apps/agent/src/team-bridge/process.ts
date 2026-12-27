@@ -9,7 +9,9 @@ import {
   STITCH_ERROR_CODES,
   LANDING_ERROR_CODES,
   TEAM_ERROR_CODES,
+  INSERTS_RUN_ERROR_CODES,
   LANDING_JOB_LIFECYCLE,
+  PROCESS_INTERRUPTED,
   TRANSCRIPTION_LIFECYCLE,
   isSettled,
   type AgentSettings,
@@ -27,6 +29,7 @@ import type { TranscriptionQueue } from '../queue/transcription-queue.js';
 import { stripMetadataInPlace } from '../files/strip-metadata.js';
 import { audioFingerprint } from './audio-fingerprint.js';
 import type { TeamOperationEvents } from './events.js';
+import type { RunJournal } from './run-journal.js';
 import { TeamSourceIntegrityError, restitchPrepReport } from './transfer.js';
 import { discoveryDescribesSource } from './source-integrity.js';
 import type {
@@ -91,6 +94,8 @@ export interface TeamProcessDelegateResult {
    * carries it — it does not look inside, and it does not write it anywhere.
    */
   discovered?: unknown;
+  /** 086: what the tail of a re-stitched video turned out to be (kind, source, failures). */
+  tail?: unknown;
   /**
    * The language the run worked in, when the run is one that knows. The bridge
    * passes it to the caller with the result; it writes nothing itself.
@@ -128,6 +133,15 @@ export interface TeamProcessBridgeOptions {
   delegates: Readonly<Record<string, TeamProcessDelegate>>;
   events: TeamOperationEvents;
   watchdogMs?: number;
+  /** Soty has begun to quit. The tools are ended one after another, before this bridge. */
+  ending?: () => boolean;
+  /** Remembers, across a kill, the runs whose caller repeats interrupted work. */
+  journal?: RunJournal;
+}
+
+/** Whether a page is waiting for the answer, and so has to be told why the run ended. */
+export interface TeamProcessCaller {
+  page?: boolean;
 }
 
 /** In-process authority supplied by the protected native controller, never an HTTP body. */
@@ -159,6 +173,9 @@ interface ActiveProcess {
   controller: AbortController;
   /** Assigned the moment `#run` is called; nothing reads it before that. */
   promise: Promise<TeamFileOperationResult> | null;
+  page: boolean;
+  /** Somebody asked for the end, as opposed to Soty ending. */
+  stopped: boolean;
   paused: boolean;
   /** Lets a hold go if the page that took it stops saying it still wants it. */
   lapse: ReturnType<typeof setTimeout> | null;
@@ -175,16 +192,26 @@ export class TeamProcessBridge {
   readonly #events: TeamOperationEvents;
   readonly #watchdogMs: number;
   readonly #active = new Map<string, ActiveProcess>();
+  readonly #isEnding: () => boolean;
+  readonly #journal: RunJournal | null;
+  #closing = false;
 
   constructor(options: TeamProcessBridgeOptions) {
+    this.#isEnding = options.ending ?? (() => false);
+    this.#journal = options.journal ?? null;
     this.#transfer = options.transfer;
     this.#delegates = Object.freeze({ ...options.delegates });
     this.#events = options.events;
     this.#watchdogMs = positiveWatchdog(options.watchdogMs ?? DEFAULT_WATCHDOG_MS);
   }
 
-  process(request: TeamProcessRequest): Promise<TeamFileOperationResult> {
-    return this.#start(request);
+  process(
+    request: TeamProcessRequest,
+    caller: TeamProcessCaller = {}
+  ): Promise<TeamFileOperationResult> {
+    // Said before the work is taken: the page waits for the next Soty and hands it over there.
+    if (caller.page && this.#ending()) return Promise.reject(new Error('UPDATE_PENDING'));
+    return this.#start(request, undefined, caller.page === true);
   }
 
   processProtected(
@@ -197,7 +224,8 @@ export class TeamProcessBridge {
 
   #start(
     request: TeamProcessRequest,
-    execution?: ProtectedTeamProcessExecution
+    execution?: ProtectedTeamProcessExecution,
+    page = false
   ): Promise<TeamFileOperationResult> {
     validateRequest(request);
     if (request.toolId === 'translation') return Promise.reject(new Error('FEATURE_RETIRED'));
@@ -211,6 +239,8 @@ export class TeamProcessBridge {
     const active: ActiveProcess = {
       controller,
       promise: null,
+      page,
+      stopped: false,
       paused: false,
       lapse: null,
       pause: null,
@@ -243,8 +273,18 @@ export class TeamProcessBridge {
     // again, so a cancel during a pause would otherwise wait for a resume that
     // is never coming.
     this.#resume(active);
+    active.stopped = true;
     active.controller.abort(new Error('PROCESS_CANCELED'));
     return true;
+  }
+
+  /** Ends a run because Soty is ending, for a facade that is shut down before this bridge. */
+  interrupt(operationId: string): void {
+    this.#closing = true;
+    const active = this.#active.get(operationId);
+    if (!active) return;
+    this.#resume(active);
+    active.controller.abort(new Error('PROCESS_CANCELED'));
   }
 
   /**
@@ -314,7 +354,13 @@ export class TeamProcessBridge {
     return Object.keys(this.#delegates).sort();
   }
 
+  /** Soty is ending: a page's run that ends now was cut off, not stopped by anybody. */
+  #ending(): boolean {
+    return this.#closing || this.#isEnding();
+  }
+
   async shutdown(): Promise<void> {
+    this.#closing = true;
     for (const active of this.#active.values()) {
       // Resume first, for the same reason a cancel does: a stopped child never
       // sees the signal, and the agent would wait out its grace period.
@@ -353,9 +399,12 @@ export class TeamProcessBridge {
     // fail work the person only meant to set aside.
     active.watchdog = watchdog;
 
+    const journal = request.retryOf === undefined ? null : this.#journal;
+
     try {
       throwIfAborted(controller.signal);
       await execution?.authorize();
+      await journal?.begin(request.operationId, request.retryOf ?? null);
       throwIfAborted(controller.signal);
       this.#events.update(request.operationId, {
         state: 'running',
@@ -367,7 +416,10 @@ export class TeamProcessBridge {
         {
           operationId: request.operationId,
           transferUrl: request.transferUrl,
-          grant: request.sourceGrant
+          grant: request.sourceGrant,
+          ...(journal
+            ? { onWorkspace: workspace => journal.note(request.operationId, { workspace }) }
+            : {})
         },
         controller.signal
       );
@@ -491,6 +543,7 @@ export class TeamProcessBridge {
         stage: 'finalizing',
         progress: 96
       });
+      await journal?.end(request.operationId, result.state === 'succeeded' ? 'done' : 'over');
       if (result.state === 'succeeded') {
         this.#events.update(request.operationId, {
           state: 'succeeded',
@@ -507,9 +560,22 @@ export class TeamProcessBridge {
       }
       return sourceLanguage ? { ...result, sourceLanguage } : result;
     } catch (error) {
-      const code = controller.signal.aborted ? abortCode(controller.signal) : safeErrorCode(error);
+      const reason = controller.signal.aborted
+        ? abortCode(controller.signal)
+        : request.toolId === 'inserts' && (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC'
+          ? 'INSERTS_DISK_FULL'
+          : safeErrorCode(error);
+      // The tools end before this bridge does, so the run may see its encoder die first; whatever
+      // it saw, the cause is Soty's own end.
+      const interrupted = active.page && !active.stopped && this.#ending();
+      const code = interrupted ? PROCESS_INTERRUPTED : reason;
+      await journal?.end(
+        request.operationId,
+        code === PROCESS_INTERRUPTED ? 'interrupted' : 'over'
+      );
       const canceled =
         controller.signal.aborted &&
+        code !== PROCESS_INTERRUPTED &&
         code !== 'PROCESS_RESULT_UNCERTAIN' &&
         code !== 'PERMISSION_DENIED';
       // Never log provider bodies, credentials, source paths or raw error stacks.
@@ -611,6 +677,9 @@ function compressionDelegate(queue: JobQueue, embedding: boolean): TeamProcessDe
         progress: value => input.onProgress(value.progress ?? 0)
       });
       if (input.signal.aborted || job.status === 'cancelled') throw new Error('PROCESS_CANCELED');
+      // A codec the bundled FFmpeg cannot decode is the file's type, not a failure of this
+      // computer: said as such, it does not invite a retry that would fail the same way.
+      if (job.errorCode === 'UNSUPPORTED_CODEC') throw new Error('UNSUPPORTED_MEDIA');
       if (job.status !== 'completed' || !job.outputPath) throw new Error('PROCESS_FAILED');
       const output = await stat(job.outputPath);
       if (!output.isFile() || output.size < 1) throw new Error('INVALID_RESPONSE');
@@ -633,15 +702,20 @@ function compressionDelegate(queue: JobQueue, embedding: boolean): TeamProcessDe
 function compressionSettings(queue: JobQueue, value: unknown, embedding: boolean): AgentSettings {
   if (!record(value)) throw new Error('INVALID_INPUT');
   const current = queue.state().settings;
-  const parsed = parseSettingsPatch(value as AgentSettingsPatch, current.imageEmbedding);
+  // The range is the member's own choice in the compressor; a team task brings its own or has none.
+  const own = { ...current.imageEmbedding };
+  delete own.finalDurationRangeSeconds;
+  const parsed = parseSettingsPatch(value as AgentSettingsPatch, own);
   if (!parsed.ok) throw new Error('INVALID_INPUT');
   const imageEmbedding = {
-    ...current.imageEmbedding,
+    ...own,
     ...(parsed.patch.imageEmbedding ?? {}),
     enabled: embedding
   };
+  // 086: a video end needs no picture: it draws from the member's videos or Soty's shared ones.
   if (
     embedding &&
+    !(imageEmbedding.endEnabled && imageEmbedding.endKind === 'video') &&
     imageEmbedding.startImages.length === 0 &&
     imageEmbedding.endImages.length === 0
   ) {
@@ -953,7 +1027,9 @@ const PROCESS_FAILURE_CODES = new Set<string>([
   ...COMPRESSION_ERROR_CODES,
   ...TRANSCRIPTION_ERROR_CODES,
   ...STITCH_ERROR_CODES,
-  ...LANDING_ERROR_CODES
+  ...LANDING_ERROR_CODES,
+  ...INSERTS_RUN_ERROR_CODES,
+  PROCESS_INTERRUPTED
 ]);
 function safeErrorCode(error: unknown) {
   const message = error instanceof Error ? error.message : '';

@@ -214,6 +214,19 @@
   margin: 0;
 }
 
+/* The referral program's rules, in the window the banner opens on the pricing page and in the app. */
+.referral-rules {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+  list-style: disc;
+}
+
+.referral-rules li::marker {
+  color: var(--color-accent-text);
+}
+
 .account-version dt {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
@@ -271,10 +284,23 @@
   white-space: nowrap;
 }
 
+.account-space-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .account-space-open {
   flex: none;
   font-size: var(--text-label);
   font-weight: var(--weight-label);
+}
+
+/* Alone in its card: a finger's height, taken from the card's own padding. */
+.account-referral-open {
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  padding: var(--space-3) var(--space-2);
 }
 
 /* ---- Invitations ---------------------------------------------------------- */
@@ -287,6 +313,12 @@
   min-width: 0;
 }
 
+.account-invitations .team-invitation-rows:not([hidden]) {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 .account-invitations .team-invitation-inbox > h3 {
   margin: 0;
   font-size: var(--text-title);
@@ -294,13 +326,13 @@
   line-height: var(--leading-heading);
 }
 
-.account-invitations .team-invitation-inbox > p {
+.account-invitations .team-invitation-rows > p {
   margin: 0;
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
 }
 
-.account-invitations .team-invitation-inbox > ul {
+.account-invitations .team-invitation-rows > ul {
   display: grid;
   gap: var(--space-3);
   margin: 0;
@@ -308,7 +340,7 @@
   list-style: none;
 }
 
-.account-invitations .team-invitation-inbox > ul:empty {
+.account-invitations .team-invitation-rows > ul:empty {
   display: none;
 }
 
@@ -319,6 +351,11 @@
   justify-content: space-between;
   gap: var(--space-3);
   min-width: 0;
+}
+@media (max-width: 640px) {
+  .account-invitations .team-invitation-inbox li {
+    align-items: flex-start;
+  }
 }
 
 /* ---- Session -------------------------------------------------------------- */

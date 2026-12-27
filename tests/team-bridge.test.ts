@@ -1242,6 +1242,23 @@ describe('team processing orchestration and SSE state', () => {
     expect(events.snapshot().operations[0]).toMatchObject({ state: 'failed', errorCode: code });
   });
 
+  it('says a full disk by its name for an export of inserts, wherever it filled up', async () => {
+    const events = new TeamOperationEvents();
+    const bridge = new TeamProcessBridge({
+      events,
+      transfer: {
+        downloadSource: async () => {
+          throw Object.assign(new Error('ENOSPC: /private/path'), { code: 'ENOSPC' });
+        },
+        uploadResult: vi.fn()
+      },
+      delegates: { inserts: vi.fn() }
+    });
+    const request = { ...processRequest(), toolId: 'inserts' as const };
+    await expect(bridge.process(request)).rejects.toThrow('INSERTS_DISK_FULL');
+    expect(events.snapshot().operations[0]).toMatchObject({ errorCode: 'INSERTS_DISK_FULL' });
+  });
+
   it.each(['provider token=secret https://example.invalid/ /private/path', 'PRIVATE_CAPI_SECRET'])(
     'logs only a closed failure code, excluding provider content (%s)',
     async message => {
