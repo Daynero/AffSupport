@@ -114,6 +114,12 @@ export function InsertsEditor({
     ? foundOf(data, spaceFacts?.contentId ?? null)
     : null;
 
+  /**
+   * The clips stand on places of a search that is not good any more (made by an older version, or
+   * of a file replaced since). A video made of them would lose its captions: search again first.
+   */
+  const outdated = replacing && data.composed !== null && !found;
+
   // What the project knows of its files stands until the space was asked about them.
   useState(() => space.remember(data.facts));
 
@@ -353,7 +359,9 @@ export function InsertsEditor({
     made,
     agent: <AgentNote />,
     mode,
-    ...(replacing ? { finding: aside ? { ...finding, needsAgent: false } : finding } : {})
+    ...(replacing
+      ? { finding: { ...finding, outdated, needsAgent: finding.needsAgent && !aside } }
+      : {})
   };
   // Where the captions may not carry over whole, in the video's own time.
   const doubts = useMemo(
@@ -465,7 +473,7 @@ export function InsertsEditor({
             doing={doing}
             shown={shown}
             // A finished video has its captions in the picture: its words are not in the file.
-            disabled={!(replacing || analysis) || !montage.made}
+            disabled={!(replacing || analysis) || !montage.made || (outdated && !aside)}
             quiet={!begun}
             agent={agentReady && blurReady ? null : <AgentNote />}
             onPickFolder={() => setPicking('destination')}

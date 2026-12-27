@@ -140,10 +140,11 @@ export interface PlanModel {
  */
 export interface FindModel {
   /**
-   * `idle`: nothing to look in yet; `ready`: the button with its price; `running`; `done`: this
-   * very video was searched, and `count` places were found.
+   * `idle`: nothing to look in yet; `ready`: the button with its price; `running`; `confirm`: the
+   * captions of the video will not carry over whole, nothing is paid yet, and `confirm` or
+   * `cancel` says what then; `done`: this very video was searched, and `count` places were found.
    */
-  state: 'idle' | 'ready' | 'running' | 'done';
+  state: 'idle' | 'ready' | 'running' | 'confirm' | 'done';
   /** What the search is doing now; null outside a run. */
   stage: 'downloading' | 'looking' | 'asking' | 'measuring' | null;
   /** How far that stage is, 0 to 1; null when it cannot be told. */
@@ -152,11 +153,17 @@ export interface FindModel {
   price: number | null;
   /** How many чарунки are missing; 0 when there are enough. */
   missing: number;
+  /** The search is done, and the captions of the video do not carry over whole. */
+  captionsUnsure: boolean;
+  /** The clips stand on places of an old search: there is no export until a new one. */
+  outdated?: boolean;
   /** Places found; 0 outside `done`. */
   count: number;
   /** Looking needs the Soty app, and it is not there or is too old. */
   needsAgent: boolean;
   error: string | null;
   run(): void;
+  /** «Go on all the same», at the price shown; does nothing outside `confirm`. */
+  confirm(): void;
   cancel(): void;
 }

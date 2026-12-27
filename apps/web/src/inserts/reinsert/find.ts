@@ -13,8 +13,7 @@
 import {
   REINSERT_PROMPT_VERSION,
   reinsertFindPrice,
-  type FoundInserts,
-  type ReinsertLabel
+  type FoundInserts
 } from '@video-compressor/shared';
 import { spaceMaterialUrl } from '../../api/space-storage';
 import {
@@ -71,7 +70,7 @@ export interface FindInput {
   /** What the app says it is doing; `asking` while the shots are asked about. */
   onProgress: ReinsertScanHandlers['onProgress'];
   /** Answers the shots: the paid step, the caller's own. */
-  ask(asking: ReinsertAsking): Promise<ReinsertLabel[]>;
+  ask: ReinsertScanHandlers['ask'];
   signal: AbortSignal;
 }
 
@@ -102,8 +101,8 @@ export async function findInserts(
     { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
     {
       onProgress: input.onProgress,
-      ask: async asking => {
-        const labels = await input.ask(asking);
+      ask: async (asking, stillAsked) => {
+        const labels = await input.ask(asking, stillAsked);
         // Paid for from here on, whatever becomes of the search.
         rememberPaid(teamId, videoId, contentKey);
         return labels;

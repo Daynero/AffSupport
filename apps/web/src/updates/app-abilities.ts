@@ -38,7 +38,7 @@ export const APP_ABILITIES: readonly AppAbility[] = [
   {
     id: 'reinsert',
     since: '1.8.7',
-    needs: { contract: 'reinsert', min: 1 },
+    needs: { contract: 'reinsert', min: 2 },
     uk: 'заміна вставок у готовому відео',
     en: 'replacing inserts in a finished video'
   },

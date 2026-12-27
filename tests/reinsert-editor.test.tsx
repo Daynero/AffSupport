@@ -95,13 +95,14 @@ const RECIPE: InsertsSetup = {
   ]
 };
 const FOUND: FoundInserts = {
-  version: 1,
+  version: 2,
   grid: { fps: 30, frames: 1200, width: 1080, height: 1920 },
   slots: [
     { start: 30, end: 120 },
     { start: 300, end: 420 }
   ],
   captions: null,
+  carry: 'none',
   doubtful: []
 };
 const analysis = {
@@ -259,6 +260,34 @@ describe('the editor in replace-inserts mode', () => {
     expect((screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled).toBe(
       true
     );
+  }, 30_000);
+
+  it('exports nothing laid on places of a search that is out of date', async () => {
+    const store = await open(project());
+    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+    const exporting = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
+    await waitFor(() => expect(exporting().disabled).toBe(false));
+    let laid: InsertsProjectData | undefined;
+    await waitFor(
+      async () => {
+        laid = (await store.open(PROJECT))?.data as InsertsProjectData | undefined;
+        expect(laid?.composed).toBeTruthy();
+      },
+      { timeout: 5_000 }
+    );
+    cleanup();
+    restore();
+    restore = replaceStudioDatabase(new MemoryStudioDatabase());
+    // What an older version found is dropped when the project is read; its clips stay.
+    await open({ ...laid!, found: null });
+    await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
+    expect(exporting().disabled).toBe(true);
+    expect(screen.getByText(/^Find the inserts again/u)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Find inserts/u })).toBeTruthy();
+    // With no bought space there is no search to send them to: they are told what is lost.
+    act(() => primeCellsVisible(false));
+    expect(await screen.findByText(/^The old search is out of date/u)).toBeTruthy();
+    expect(exporting().disabled).toBe(false);
   }, 30_000);
 
   it('lets a person without a bought space lay the clips by hand and export', async () => {

@@ -117,6 +117,40 @@ describe('a job the restarted Soty does not know', () => {
     expect(asked).not.toContain('POST /api/reinsert/scan/s1/labels');
   });
 
+  it.each([
+    ['asking', undefined],
+    ['failed', 'CONNECTION_FAILED']
+  ])('says after a wait whether the answer is wanted yet: %s', async (state, error) => {
+    const asking = () => json({ state: 'asking', grid: {}, durationMs: 1, frames: [] });
+    app({
+      'POST /api/reinsert/scan': [() => json({ id: 's1' })],
+      'GET /api/reinsert/scan/s1': [
+        asking,
+        state === 'asking'
+          ? asking
+          : () => json({ state: 'failed', errorCode: 'REINSERT_ASK_TIMEOUT' }),
+        () => json({ state: 'done', found: { slots: [] } })
+      ],
+      'POST /api/reinsert/scan/s1/labels': [() => json({})]
+    });
+    let paid = 0;
+    const handlers: ReinsertScanHandlers = {
+      onProgress: () => undefined,
+      ask: async (_, stillAsked) => {
+        await stillAsked();
+        paid++;
+        return [];
+      }
+    };
+    const signal = new AbortController().signal;
+    const result = scanReinsert({ contentKey: 'c', transfer }, handlers, signal);
+    result.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(5_000);
+    if (error) await expect(result).rejects.toThrow(error);
+    else await expect(result).resolves.toEqual({ slots: [] });
+    expect(paid).toBe(error ? 0 : 1);
+  });
+
   it('does not take another refusal for a restart', async () => {
     const asked = app({
       'POST /api/inserts/analyze': [() => json({ id: 'a1' })],

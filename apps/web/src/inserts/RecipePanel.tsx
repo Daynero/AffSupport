@@ -324,7 +324,11 @@ export function RecipePanel({
   const search =
     replacing &&
     finding &&
-    (!withheld || finding.state === 'done' || finding.price === 0 || finding.error !== null);
+    (!withheld ||
+      finding.outdated ||
+      finding.state === 'done' ||
+      finding.price === 0 ||
+      finding.error !== null);
   const { setup } = recipe;
   return (
     <>
@@ -394,6 +398,7 @@ export function RecipePanel({
  */
 function Finding({ finding }: { finding: FindModel }) {
   const { t, language } = useI18n();
+  const withheld = useAiWithheld();
   const { state, price, error } = finding;
   return (
     <>
@@ -401,6 +406,31 @@ function Finding({ finding }: { finding: FindModel }) {
         <p className="montage-muted">
           {t(reinsertFoundKey(language, finding.count), { count: finding.count })}
         </p>
+      )}
+      {finding.outdated && (state === 'idle' || state === 'ready') && (
+        <p className="montage-muted" role="status">
+          {t(withheld && finding.price !== 0 ? 'reinsertOutdatedBare' : 'reinsertOutdated')}
+        </p>
+      )}
+      {state === 'done' && finding.captionsUnsure && finding.count > 0 && (
+        <p className="montage-muted">{t('reinsertCaptionsUnsure')}</p>
+      )}
+      {state === 'confirm' && (
+        <>
+          <p className="montage-muted" role="status">
+            {t('reinsertCaptionsUnsure')}
+          </p>
+          <PaidButton
+            label="reinsertGoOn"
+            free="reinsertGoOnFree"
+            price={price}
+            missing={finding.missing}
+            onPress={finding.confirm}
+          />
+          <Button block variant="ghost" color="neutral" onClick={finding.cancel}>
+            {t('cancel')}
+          </Button>
+        </>
       )}
       {state === 'ready' && price !== null && (
         <PaidButton

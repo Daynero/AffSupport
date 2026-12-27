@@ -6469,6 +6469,13 @@ export const en = {
   reinsertFind: 'Find inserts · {price}',
   reinsertFindFree: 'Find inserts',
   reinsertFinding: 'Finding inserts',
+  reinsertCaptionsUnsure: 'Tricky captions: some or all of the words may vanish on new inserts.',
+  reinsertOutdated: 'The old search is out of date. Find the inserts again to export.',
+  reinsertOutdatedBare: 'The old search is out of date: new inserts will have no captions.',
+  reinsertCaptionsUnsureStudio:
+    'Tricky captions: replace the inserts in the Studio and check the result.',
+  reinsertGoOn: 'Search anyway · {price}',
+  reinsertGoOnFree: 'Search anyway',
   reinsertFoundOne: '{count} insert',
   reinsertFoundFew: '{count} inserts',
   reinsertFoundMany: '{count} inserts',

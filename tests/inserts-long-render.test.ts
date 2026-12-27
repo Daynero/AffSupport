@@ -173,7 +173,7 @@ describe('the pieces of a long video', () => {
     expect(args[args.indexOf('-ss') + 1]).toBe('8');
     expect(args[args.indexOf('-vf') + 1]).toBe(
       `setpts=round(PTS+8/TB),scale=1080:1920,fps=${fps}:start_time=10.010000,` +
-        'trim=end_frame=300,crop=1080:300:0:700'
+        'trim=end_frame=300,crop=1080:300:0:700:exact=1'
     );
   });
 });

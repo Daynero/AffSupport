@@ -82,6 +82,19 @@ export const DOUBTFUL_UNSURE_SHARE = 0.15;
 export const MIN_STYLE_FRAMES = 5;
 /** A pixel this close (sum of channel differences) to a box colour belongs to the box of the active word. */
 export const BOX_DISTANCE = 70;
+/** ...and this close it is the box beyond doubt: what is lighter or darker may be the picture. */
+export const BOX_SURE_DISTANCE = 32;
+/** A picture of the box's colour that runs into it is cut off where a row is this much of the widest... */
+export const BOX_LEAK_SHARE = 0.5;
+/** ...if the box itself starts at once: this share of the widest within `BOX_LEAK_ROWS` rows. */
+export const BOX_START_SHARE = 0.85;
+export const BOX_LEAK_ROWS = 3;
+/** A picture runs into its side where this many columns (in box heights) are not as tall as it. */
+export const BOX_SIDE_LEAK = 0.5;
+/** One line of a box of two or three is at least this share of its height. */
+export const BOX_ONE_LINE = 0.3;
+/** Columns begin or end where the box does: within this share of its height. */
+export const BOX_SAME_HEIGHT = 0.12;
 /** A box is at least this large (reference width, squared)... */
 export const BOX_MIN_AREA = 2500;
 /** ...fills at least this share of its bounding box... */
@@ -137,6 +150,9 @@ export function createInkMasker(
   const mask = new Uint8Array(n);
   const rowLo = new Int32Array(height);
   const rowHi = new Int32Array(height);
+  const colLo = new Int32Array(boxes.length ? width : 0);
+  const colHi = new Int32Array(boxes.length ? width : 0);
+  const tallness = new Int32Array(height + 1);
   const ringOffsets = RING_OFFSETS.map(o => Math.max(2, Math.round(o * k)));
   const inkCount = inks.length;
   const inkR = Int32Array.from(inks, c => c[0]);
@@ -169,20 +185,92 @@ export function createInkMasker(
     for (let i = 0, q = 0; i < n; i++, q += channels) {
       if (weak[i]) continue;
       for (let c = 0; c < boxes.length; c++) {
-        if (
+        const away =
           Math.abs(band[q] - boxR[c]) +
-            Math.abs(band[q + 1] - boxG[c]) +
-            Math.abs(band[q + 2] - boxB[c]) <=
-          BOX_DISTANCE
-        ) {
-          isBox[i] = 1;
+          Math.abs(band[q + 1] - boxG[c]) +
+          Math.abs(band[q + 2] - boxB[c]);
+        if (away <= BOX_SURE_DISTANCE) {
+          isBox[i] = 2;
           break;
         }
+        if (away <= BOX_DISTANCE) isBox[i] = 1;
       }
     }
+    // First what is a box by its own colour alone: the picture may have the colour of the ink. A
+    // small box that its word cuts into pieces is then looked for together with the word.
+    const alone = gatherBoxes(true);
+    for (let i = 0; i < n; i++) seenBox[i] = mask[i] === PLATE ? 1 : 0;
+    return alone + gatherBoxes(false);
+  }
+
+  /**
+   * The sides of a box in the shape of the first `used` pixels of `order`, that takes columns
+   * [x0, x1]: a picture of the same colour beside the box joins it. The box begins or ends at the
+   * same height all along (one of two lines may be the longer), the picture does not; and where the box ends under the picture cannot be seen, so that side
+   * gets as much room beside the letters as the other one has.
+   */
+  function boxSides(used: number, x0: number, x1: number): [number, number] {
+    colLo.fill(height, x0, x1 + 1);
+    colHi.fill(-1, x0, x1 + 1);
+    for (let p = 0; p < used; p++) {
+      const x = order[p] % width;
+      const y = (order[p] - x) / width;
+      if (y < colLo[x]) colLo[x] = y;
+      if (y > colHi[x]) colHi[x] = y;
+    }
+    // The top, the bottom and the height most columns have, of those that end inside the band.
+    const inside = (x: number) => colLo[x] > 0 && colHi[x] < height - 1;
+    const most = (of: (x: number) => number) => {
+      tallness.fill(0);
+      let best = 0;
+      for (let x = x0; x <= x1; x++)
+        if (inside(x) && ++tallness[of(x)] > tallness[best]) best = of(x);
+      return best;
+    };
+    const tall = most(x => colHi[x] - colLo[x] + 1);
+    if (!tall) return [x0, x1];
+    const up = most(x => colLo[x]);
+    const down = most(x => colHi[x]);
+    const slack = Math.max(2, tall * BOX_SAME_HEIGHT);
+    const fits = (x: number) =>
+      inside(x) &&
+      colHi[x] - colLo[x] + 1 >= tall * BOX_ONE_LINE &&
+      (Math.abs(colLo[x] - up) <= slack || Math.abs(colHi[x] - down) <= slack);
+    let left = x0;
+    let right = x1;
+    while (left < right && !fits(left)) left++;
+    while (right > left && !fits(right)) right--;
+    const least = tall * BOX_SIDE_LEAK;
+    const leftLeaks = left - x0 > least;
+    const rightLeaks = x1 - right > least;
+    if (!leftLeaks && !rightLeaks) return [x0, x1];
+    let first = width;
+    let last = -1;
+    let top = height;
+    let bottom = -1;
+    for (let y = 0; y < height; y++)
+      for (let x = x0, i = y * width + x0; x <= x1; x++, i++) {
+        if (mask[i] !== LETTER) continue;
+        if (x < first) first = x;
+        if (x > last) last = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    if (last < 0) return [leftLeaks ? left : x0, rightLeaks ? right : x1];
+    const room = Math.max(0, (tall - (bottom - top + 1)) >> 1);
+    const leftRoom = leftLeaks ? (rightLeaks ? room : x1 - last) : first - x0;
+    const rightRoom = rightLeaks ? (leftLeaks ? room : first - x0) : x1 - last;
+    return [
+      leftLeaks ? Math.max(x0, Math.min(left, first - leftRoom)) : x0,
+      rightLeaks ? Math.min(x1, Math.max(right, last + rightRoom)) : x1
+    ];
+  }
+
+  function gatherBoxes(alone: boolean): number {
+    const least = alone ? 2 : 1;
     let found = 0;
     for (let s0 = 0; s0 < n; s0++) {
-      if (!isBox[s0] || seenBox[s0]) continue;
+      if (isBox[s0] < least || seenBox[s0]) continue;
       let x0 = width;
       let x1 = 0;
       let y0 = height;
@@ -205,36 +293,60 @@ export function createInkMasker(
           const j = side === 0 ? i - 1 : side === 1 ? i + 1 : side === 2 ? i - width : i + width;
           if (j < 0 || j >= n || seenBox[j]) continue;
           if (Math.abs((j % width) - x) > 1) continue;
-          if (isBox[j] || weak[j]) {
+          if (isBox[j] >= least || (!alone && weak[j])) {
             seenBox[j] = 1;
             stack[top++] = j;
           }
         }
       }
-      const w = x1 - x0 + 1;
-      const h = y1 - y0 + 1;
-      if (
-        used < BOX_MIN_AREA * k * k ||
-        used / (w * h) < BOX_MIN_FILL ||
-        y0 === 0 ||
-        y1 === height - 1
-      )
-        continue;
-      rowLo.fill(width, 0, h);
-      rowHi.fill(-1, 0, h);
+      if (used < BOX_MIN_AREA * k * k) continue;
+      rowLo.fill(width, y0, y1 + 1);
+      rowHi.fill(-1, y0, y1 + 1);
       for (let p = 0; p < used; p++) {
-        const i = order[p];
-        const x = i % width;
-        const y = (i - x) / width - y0;
+        const x = order[p] % width;
+        const y = (order[p] - x) / width;
         if (x < rowLo[y]) rowLo[y] = x;
         if (x > rowHi[y]) rowHi[y] = x;
       }
+      const [left, right] = boxSides(used, x0, x1);
+      const cut = left > x0 || right < x1;
+      if (cut)
+        for (let y = y0; y <= y1; y++) {
+          rowLo[y] = Math.max(rowLo[y], left);
+          rowHi[y] = Math.min(rowHi[y], right);
+        }
+      const trim = alone && (y0 === 0 || y1 === height - 1);
+      if (trim) {
+        let widest = 0;
+        for (let y = y0; y <= y1; y++) widest = Math.max(widest, rowHi[y] - rowLo[y] + 1);
+        const wide = (y: number, share: number) => rowHi[y] - rowLo[y] + 1 >= share * widest;
+        if (y0 === 0) {
+          while (!wide(y0, BOX_LEAK_SHARE)) y0++;
+          if (!wide(Math.min(y1, y0 + BOX_LEAK_ROWS), BOX_START_SHARE)) continue;
+        }
+        if (y1 === height - 1) {
+          while (!wide(y1, BOX_LEAK_SHARE)) y1--;
+          if (!wide(Math.max(y0, y1 - BOX_LEAK_ROWS), BOX_START_SHARE)) continue;
+        }
+      }
+      if (trim || cut) {
+        x0 = width;
+        x1 = used = 0;
+        for (let y = y0; y <= y1; y++) {
+          if (rowLo[y] < x0) x0 = rowLo[y];
+          if (rowHi[y] > x1) x1 = rowHi[y];
+          for (let x = rowLo[y]; x <= rowHi[y]; x++) if (isBox[y * width + x] >= least) used++;
+        }
+      }
+      const w = x1 - x0 + 1;
+      const h = y1 - y0 + 1;
+      if (used / (w * h) < BOX_MIN_FILL || y0 === 0 || y1 === height - 1) continue;
       // The letters and their outlines are holes in it; its outline is a box all the same.
       let span = 0;
       let ink = 0;
-      for (let y = 0; y < h; y++) {
+      for (let y = y0; y <= y1; y++) {
         span += rowHi[y] - rowLo[y] + 1;
-        for (let x = rowLo[y]; x <= rowHi[y]; x++) if (weak[(y + y0) * width + x]) ink++;
+        for (let x = rowLo[y]; x <= rowHi[y]; x++) if (weak[y * width + x]) ink++;
       }
       if (
         span / (w * h) < BOX_MIN_SPAN ||
@@ -242,8 +354,8 @@ export function createInkMasker(
         ink / span > BOX_MAX_INK_SHARE
       )
         continue;
-      for (let y = 0; y < h; y++)
-        mask.fill(PLATE, (y + y0) * width + rowLo[y], (y + y0) * width + rowHi[y] + 1);
+      for (let y = y0; y <= y1; y++)
+        mask.fill(PLATE, y * width + rowLo[y], y * width + rowHi[y] + 1);
       found++;
     }
     return found;
@@ -483,7 +595,45 @@ export interface CaptionLayerer {
   ): { kept: number; dropped: number; unsure: number };
 }
 
+/**
+ * Dark letters with a light outline are, in a picture turned to its negative, light letters with
+ * a dark one: everything about them is learned and drawn there, and turned back.
+ */
+export const negative = (rgb: readonly number[]): [number, number, number] => [
+  255 - rgb[0],
+  255 - rgb[1],
+  255 - rgb[2]
+];
+
+function createNegativeLayerer(width: number, captions: BurnedCaptions): CaptionLayerer {
+  const inner = createCaptionLayerer(width, {
+    ...captions,
+    rim: undefined,
+    inks: captions.inks.map(negative),
+    boxes: captions.boxes.map(negative)
+  });
+  const n = width * inner.height;
+  const turned = new Uint8Array(n * 4);
+  return {
+    height: inner.height,
+    layer(band, channels, out) {
+      const bytes = n * channels;
+      if (band.length < bytes) throw new Error('caption band is smaller than the strip');
+      for (let i = 0; i < bytes; i++) turned[i] = 255 - band[i];
+      const found = inner.layer(turned, channels, out);
+      for (let o = 0; o < n * 4; o += 4) {
+        if (!out[o + 3]) continue;
+        out[o] = 255 - out[o];
+        out[o + 1] = 255 - out[o + 1];
+        out[o + 2] = 255 - out[o + 2];
+      }
+      return found;
+    }
+  };
+}
+
 export function createCaptionLayerer(width: number, captions: BurnedCaptions): CaptionLayerer {
+  if (captions.rim === 'light') return createNegativeLayerer(width, captions);
   const height = captions.bottom - captions.top;
   const n = width * height;
   const reach = Math.min(captions.shadow.length, MAX_BURNED_SHADOW);
@@ -638,6 +788,40 @@ export function createCaptionLayerer(width: number, captions: BurnedCaptions): C
       return found;
     }
   };
+}
+
+/** A letter is carried when this share of its own pixels is opaque in the layer. */
+export const LETTER_CARRIED_SHARE = 0.6;
+/** On a plate, all of its box is: the letter and the plate around it. */
+export const PLATE_CARRIED_SHARE = 0.95;
+
+/**
+ * How many of the letters seen in a frame (boxes in pixels of the full frame) the layer of that
+ * frame does not carry. `top` is the first row of the strip; `onPlate`: the letters stand on a
+ * plate, and one without its plate is not carried.
+ */
+export function lettersMissed(
+  layer: Uint8ClampedArray,
+  width: number,
+  height: number,
+  top: number,
+  letters: readonly { x0: number; x1: number; y0: number; y1: number; area: number }[],
+  onPlate = false
+): number {
+  let missed = 0;
+  for (const letter of letters) {
+    let opaque = 0;
+    const y1 = Math.min(height, letter.y1 - top);
+    const x1 = Math.min(width, letter.x1);
+    for (let y = Math.max(0, letter.y0 - top); y < y1; y++)
+      for (let x = letter.x0, o = (y * width + x) * 4 + 3; x < x1; x++, o += 4)
+        if (layer[o] > 200) opaque++;
+    const wanted = onPlate
+      ? (letter.x1 - letter.x0) * (letter.y1 - letter.y0) * PLATE_CARRIED_SHARE
+      : letter.area * LETTER_CARRIED_SHARE;
+    if (opaque < wanted) missed++;
+  }
+  return missed;
 }
 
 export interface SlotLetterStats {

@@ -690,10 +690,11 @@ describe('the window after «Replace»', () => {
 
   const keep = () =>
     rememberFound(TEAM, VIDEO, 'c1', {
-      version: 1,
+      version: 2,
       grid: { fps: 30, frames: 1800, width: 1080, height: 1920 },
       slots: [{ start: 30, end: 120 }],
       captions: null,
+      carry: 'none',
       doubtful: []
     });
 

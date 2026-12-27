@@ -97,7 +97,7 @@ const SCOPE = JSON.stringify([privateCacheActor(), SPACE]);
 const NOW = 1_766_000_000_000;
 
 const FOUND: FoundInserts = {
-  version: 1,
+  version: 2,
   grid: { fps: 30, frames: 1800, width: 1080, height: 1920 },
   slots: [
     { start: 30, end: 120 },
@@ -105,6 +105,7 @@ const FOUND: FoundInserts = {
     { start: 900, end: 1020 }
   ],
   captions: null,
+  carry: 'none',
   doubtful: [1]
 };
 const ASKING: ReinsertAsking = {
@@ -113,7 +114,8 @@ const ASKING: ReinsertAsking = {
   frames: [
     { n: 0, jpeg: 'AAAA' },
     { n: 1, jpeg: 'BBBB' }
-  ]
+  ],
+  captions: 'none'
 };
 const LABELS = [
   { n: 0, kind: 'main' },
@@ -166,7 +168,7 @@ function program(found: FoundInserts = FOUND) {
   mocks.scan.mockImplementation(
     async (_input: unknown, handlers: ReinsertScanHandlers, signal: AbortSignal) => {
       handlers.onProgress('looking', 40);
-      await handlers.ask(ASKING);
+      await handlers.ask(ASKING, () => Promise.resolve());
       signal.throwIfAborted();
       return found;
     }
@@ -467,7 +469,7 @@ describe('the search kept on this device', () => {
   it('a search that was paid for and did not end is made again at price 0', async () => {
     // The answer came, and then the disk was full.
     mocks.scan.mockImplementationOnce(async (_input: unknown, handlers: ReinsertScanHandlers) => {
-      await handlers.ask(ASKING);
+      await handlers.ask(ASKING, () => Promise.resolve());
       throw new Error('INSERTS_DISK_FULL');
     });
     await failureOf(makeReinsertVersion(input({ expectedPrice: TRUE_PRICE })));
@@ -480,7 +482,7 @@ describe('the search kept on this device', () => {
   it('an answer that comes after a stop was paid for all the same: the next press is free', async () => {
     let answer!: (labels: never) => void;
     mocks.scan.mockImplementationOnce((_input: unknown, handlers: ReinsertScanHandlers) => {
-      void handlers.ask(ASKING);
+      void handlers.ask(ASKING, () => Promise.resolve());
       return Promise.reject(new DOMException('stopped', 'AbortError'));
     });
     const search = findInserts({
@@ -549,6 +551,25 @@ describe('a version that cannot be made says why', () => {
     expect(error.price).toBe(reinsertFindPrice(ASKING.durationMs));
     expect(reinsertVersionFailure(error, t)).toBe('«aiPriceChanged»');
     expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it('captions_unsure: the captions would not carry over; nothing is paid or rendered', async () => {
+    mocks.scan.mockImplementation(async (_input: unknown, handlers: ReinsertScanHandlers) => {
+      await handlers.ask({ ...ASKING, captions: 'unsure' }, () => Promise.resolve());
+      return FOUND;
+    });
+    const error = await failureOf(makeReinsertVersion(input()));
+    expect(error.failure).toBe('captions_unsure');
+    expect(reinsertVersionFailure(error, t)).toBe('«reinsertCaptionsUnsureStudio»');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it('captions_unsure: a search kept from the Studio is not made into a file either', async () => {
+    mocks.scan.mockResolvedValue({ ...FOUND, carry: 'unsure' });
+    const error = await failureOf(makeReinsertVersion(input()));
+    expect(error.failure).toBe('captions_unsure');
     expect(mocks.start).not.toHaveBeenCalled();
   });
 

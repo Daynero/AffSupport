@@ -5,7 +5,8 @@
  *
  * The press is an event: it takes the video as it is at that moment, and the result is kept only
  * while the project still looks at that video. Pressing stands for the person's wish to pay, so
- * the paid step asks nobody else; a stop (the cross) ends the app's work and leaves the paid
+ * the paid step asks nobody else, but for one thing: captions the app cannot carry over whole are
+ * told about first, and nothing is paid until the person says to go on. A stop (the cross) ends the app's work and leaves the paid
  * answer, when there was one, with the server under its key: the next press gets it for nothing.
  */
 
@@ -39,7 +40,12 @@ export interface FindingOptions {
   flow?: string;
 }
 
-type Running = { stage: NonNullable<FindModel['stage']>; fraction: number | null };
+type Running = {
+  stage: NonNullable<FindModel['stage']>;
+  fraction: number | null;
+  /** The search waits for the person's word; this gives it. */
+  goOn?: () => void;
+};
 
 export function useFinding(options: FindingOptions): FindModel {
   const { video, durationMs, found, agentReady } = options;
@@ -59,7 +65,9 @@ export function useFinding(options: FindingOptions): FindModel {
   const price = kept ? 0 : priced === null ? null : reinsertFindPrice(priced);
   const missing = useMissingCredits(price);
   const state: FindModel['state'] = running
-    ? 'running'
+    ? running.goOn
+      ? 'confirm'
+      : 'running'
     : found
       ? 'done'
       : video && price !== null && agentReady
@@ -90,16 +98,45 @@ export function useFinding(options: FindingOptions): FindModel {
     const trace = studioAttempt('find', flow);
     const stands = () => !signal.aborted && live.current.video?.id === file.id;
 
-    const ask = (asking: ReinsertAsking) =>
+    // Told once a press, though a break in the link may bring the question again.
+    let told = false;
+    /** Waits for the person's word on captions that will not carry over whole. */
+    const toldOfCaptions = (asking: ReinsertAsking) =>
+      new Promise<void>((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new FindingStopped()), { once: true });
+        // The button they go on with shows the price of the length the app measured.
+        setMeasured({ videoId: file.id, durationMs: asking.durationMs });
+        setRunning({
+          stage: 'asking',
+          fraction: null,
+          goOn: () => {
+            told = true;
+            setRunning({ stage: 'asking', fraction: null });
+            resolve();
+          }
+        });
+      });
+
+    const ask = async (asking: ReinsertAsking, stillAsked: () => Promise<void>) => {
+      if (asking.captions !== 'unsure') return askPaid(asking, press.price);
+      if (!told) {
+        await toldOfCaptions(asking);
+        // They may have thought longer than the app waits: nothing is paid for an answer that
+        // nobody takes. The search starts again, and this question is not asked twice.
+        await stillAsked();
+      }
+      return askPaid(asking, live.current.price);
+    };
+    const askPaid = (asking: ReinsertAsking, shown: number | null) =>
       new Promise<ReturnType<typeof reinsertLabelsOf>>((resolve, reject) => {
         const asked = asking.frames.map(frame => frame.n);
         const job = reinsertFindJob(press.teamId, file.id, asking);
         // The person agreed to the price on the button. If the app measured another length and
         // the price moved with it, nothing is charged: the button shows the true price and the
         // next press agrees to it.
-        // The price of the press, not of the screen now: a button that showed no price (a kept
+        // The price of the button pressed, not of the screen now: a button that showed no price (a kept
         // search that turned out to be of another content) must not pay the one drawn since.
-        const agreed = agreedJob(job, press.price);
+        const agreed = agreedJob(job, shown);
         const measure = () => setMeasured({ videoId: file.id, durationMs: asking.durationMs });
         if (!agreed) {
           measure();
@@ -165,16 +202,21 @@ export function useFinding(options: FindingOptions): FindModel {
 
   const cancel = useCallback(() => control.current?.abort(), []);
 
+  const goOn = running?.goOn;
+  const confirm = useCallback(() => goOn?.(), [goOn]);
+
   return {
     state,
     stage: running?.stage ?? null,
     fraction: running?.fraction ?? null,
     price,
     missing,
+    captionsUnsure: !running && found?.carry === 'unsure',
     count: found?.slots.length ?? 0,
     needsAgent: !agentReady && !found,
     error: pay.error ?? error,
     run,
+    confirm,
     cancel
   };
 }

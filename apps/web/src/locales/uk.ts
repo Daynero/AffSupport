@@ -6438,6 +6438,14 @@ export const uk: Record<keyof typeof en, string> = {
   reinsertFind: 'Знайти вставки · {price}',
   reinsertFindFree: 'Знайти вставки',
   reinsertFinding: 'Шукаю вставки',
+  reinsertCaptionsUnsure:
+    'Складні субтитри: на нових вставках слова можуть зникнути, частина або всі.',
+  reinsertOutdated: 'Старий пошук застарів. Знайдіть вставки ще раз, щоб експортувати.',
+  reinsertOutdatedBare: 'Старий пошук застарів: на нових вставках не буде субтитрів.',
+  reinsertCaptionsUnsureStudio:
+    'Складні субтитри: замініть вставки в Студії й перевірте результат.',
+  reinsertGoOn: 'Усе одно шукати · {price}',
+  reinsertGoOnFree: 'Усе одно шукати',
   reinsertFoundOne: '{count} вставка',
   reinsertFoundFew: '{count} вставки',
   reinsertFoundMany: '{count} вставок',

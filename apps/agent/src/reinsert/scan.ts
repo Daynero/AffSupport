@@ -7,10 +7,12 @@
  * only the middle one is somebody else's:
  *
  * 1. read every frame as a 64×64 picture, find the cuts and the shots between them;
- * 2. cut one picture out of each shot worth showing and stop in `asking`: the web sends them to
- *    the paid step and brings back a label for every shot (main footage, insert, card);
- * 3. with the labels, refine the places frame by frame, find the caption band over the hard
- *    cuts, learn the style of the captions and mark the places where they may not carry over.
+ * 2. cut one picture out of each shot worth showing, find the captions, learn their style and
+ *    check it on frames of the video; then stop in `asking`, which says whether the captions
+ *    carry over: the web sends the pictures to the paid step and brings back a label for every
+ *    shot (main footage, insert, card);
+ * 3. with the labels, refine the places frame by frame and mark those where the captions may
+ *    not carry over.
  *
  * Everything the core decides lives in `@video-compressor/shared`; this file only reads frames
  * and hands them over, and keeps the answer by the video's content id.
@@ -22,32 +24,43 @@ import { mkdtemp, readFile, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  BAND_MIN_ROWS,
   CUT_FRAME_BYTES,
+  DOUBTFUL_UNSURE_SHARE,
+  FOUND_VERSION,
   MAX_KEY_FRAMES,
   MAX_REINSERT_HOURS,
   SHADOW_CUT_BELOW,
   captionCutFrames,
   createBandFinder,
   createCaptionLayerer,
+  createCaptionLooker,
   createCutFinder,
   createStyleLearner,
-  doubtfulSlots,
+  cutawayShots,
   joinZoomJumpsSteps,
   keepPresenterLead,
   inkSampleFrames,
+  isBarRows,
+  lettersMissed,
+  lookFrames,
   parseFoundInserts,
   persistenceCuts,
   pickKeyFrames,
   refineSlotsSteps,
   shadowSampleFrames,
   type BandResult,
+  type BandRows,
   type BurnedCaptions,
+  type CaptionLook,
+  type CaptionsCarry,
   type CutResult,
+  type CutSegment,
   type FoundInserts,
   type FoundSlot,
   type ReinsertGrid,
+  type SeenLetter,
   type SegmentLabel,
-  type SlotLetterStats,
   type TeamTransferGrant
 } from '@video-compressor/shared';
 import { ffmpegPath, gridFrameRate, probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
@@ -58,6 +71,7 @@ import { parseInsertsAnalyzeRequest } from '../inserts/analyze.js';
 import { InsertsRunError, isDiskFull } from '../inserts/delegate.js';
 import { removeWorkDirectory } from '../inserts/work-dir.js';
 import { runPaced } from './paced.js';
+import { cropRows } from './strip.js';
 
 /** Finished answers kept by content key, and the jobs that can be asked about. */
 export const REINSERT_SCAN_CACHE = 20;
@@ -76,6 +90,21 @@ const STILL_QUALITY = 5;
 const SELECT_GROUP = 40;
 /** A frame is taken for a doubtful-place check at most this many times per place. */
 const DOUBT_FRAMES_PER_SLOT = 6;
+/**
+ * Strips kept from the one reading of the captions, for the check of the style learned from
+ * them: this many bytes at most, and this many frames.
+ */
+const CHECK_BYTES = 96 * 1024 * 1024;
+const CHECK_FRAMES = 240;
+/** Hard cuts read whole to find what stays put across them, at most. */
+const BAND_CUTS = 80;
+/** The letters the style misses, of all that were seen: more than this and it is not trusted. */
+export const LETTERS_MISSED_SHARE = 0.1;
+/** What keeps this many pieces, give or take, in at least this many frames is a logo, not words. */
+export const STILL_PIECES = 1;
+export const STILL_MIN_FRAMES = 5;
+/** Letters may reach this much of their line past a strip that stayed put and still stand on it. */
+const BAR_LETTERS_OUT = 0.25;
 /** Left free beside the small frames: the pictures of the shots, and room for the other work. */
 export const REINSERT_DISK_RESERVE_BYTES = 64 * 1024 * 1024;
 /** A job that waits for labels this long is given up, and its video is let go. */
@@ -103,7 +132,14 @@ export type ReinsertScanState =
       stage: 'downloading' | 'looking' | 'measuring';
       progress: number;
     }
-  | { state: 'asking'; grid: ReinsertGrid; durationMs: number; frames: AskedFrame[] }
+  | {
+      state: 'asking';
+      grid: ReinsertGrid;
+      durationMs: number;
+      frames: AskedFrame[];
+      /** Whether the captions burned into the video carry over: said before anything is paid. */
+      captions: CaptionsCarry;
+    }
   | { state: 'done'; found: FoundInserts }
   | { state: 'failed'; errorCode: string };
 
@@ -203,6 +239,110 @@ export function doubtFrames(slots: readonly FoundSlot[]): number[][] {
       out.push(n);
     return out;
   });
+}
+
+/** At most `most` of the list, evenly taken. */
+export function spread<T>(list: readonly T[], most: number): T[] {
+  if (list.length <= most) return [...list];
+  return Array.from({ length: most }, (_, k) => list[Math.floor((k * list.length) / most)]);
+}
+
+/** What the layer of one frame carried: pieces kept and unsure, letters seen there and missed. */
+export interface LetterCheck {
+  frame: number;
+  kept: number;
+  unsure: number;
+  seen: number;
+  missed: number;
+}
+
+interface LearnedCaptions {
+  captions: BurnedCaptions | null;
+  carry: CaptionsCarry;
+  checks: LetterCheck[];
+}
+
+/**
+ * The rows of the captions, from the two ways they are looked for. Letters seen in the same rows
+ * in shot after shot are the captions; what stayed put across the cuts widens them a little, or
+ * stands alone where the letters could not be told apart.
+ */
+export function captionRows(
+  stayed: BandRows | null,
+  look: Pick<CaptionLook, 'rows'>,
+  height: number
+): BandRows | null {
+  const { rows } = look;
+  if (!rows) return stayed;
+  if (stayed && isBarRows(stayed, height) && stayed.top <= rows.top && stayed.bottom >= rows.bottom)
+    return stayed;
+  // Rows that stayed put and reach further than a line beyond the letters are a picture that
+  // stayed, not the captions.
+  const line = rows.bottom - rows.top;
+  if (
+    !stayed ||
+    stayed.bottom <= rows.top ||
+    stayed.top >= rows.bottom ||
+    stayed.top < rows.top - line ||
+    stayed.bottom > rows.bottom + line
+  )
+    return line > BAND_MIN_ROWS ? { ...rows, persistence: 0 } : stayed;
+  return {
+    top: Math.max(0, Math.min(rows.top, stayed.top)),
+    bottom: Math.min(height, Math.max(rows.bottom, stayed.bottom)),
+    // A strip that stayed put is a bar only if the letters stand on it, not half on the picture.
+    persistence:
+      Math.max(stayed.top - rows.top, rows.bottom - stayed.bottom) > line * BAR_LETTERS_OUT
+        ? 0
+        : stayed.persistence
+  };
+}
+
+const unsureShare = (checks: readonly LetterCheck[]) => {
+  let kept = 0;
+  let unsure = 0;
+  for (const check of checks) {
+    kept += check.kept;
+    unsure += check.unsure + check.missed;
+  }
+  return kept + unsure ? unsure / (kept + unsure) : 0;
+};
+
+/** The style takes the letters that were seen, on the whole video. */
+export function lettersCarry(checks: readonly LetterCheck[]): boolean {
+  let seen = 0;
+  let missed = 0;
+  for (const check of checks) {
+    seen += check.seen;
+    missed += check.missed;
+  }
+  // Letters nobody saw may be the very ones it loses: such a style is not trusted, unless it is
+  // the same in every frame. Words change; a logo does not.
+  const kept = checks.map(check => check.kept);
+  const still =
+    kept.length >= STILL_MIN_FRAMES && Math.max(...kept) - Math.min(...kept) <= STILL_PIECES;
+  return (
+    (seen > 0 || still) &&
+    missed <= seen * LETTERS_MISSED_SHARE &&
+    checks.some(check => check.kept > 0) &&
+    unsureShare(checks) <= DOUBTFUL_UNSURE_SHARE
+  );
+}
+
+/** Indexes of the places where the captions may not carry over whole. */
+export function doubtfulPlaces(
+  slots: readonly FoundSlot[],
+  checks: readonly LetterCheck[],
+  carry: CaptionsCarry
+): number[] {
+  if (carry === 'none') return [];
+  return slots.flatMap((slot, i) =>
+    carry === 'unsure' ||
+    unsureShare(checks.filter(c => c.frame >= slot.start && c.frame < slot.end)) >
+      DOUBTFUL_UNSURE_SHARE
+      ? [i]
+      : []
+  );
 }
 
 const RAW_ARGS = ['-fps_mode', 'passthrough', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'] as const;
@@ -567,6 +707,16 @@ export class ReinsertScanner {
         })
       );
       job.state = { state: 'running', stage: 'looking', progress: 55 };
+      // The captions too, before anything is paid for: whoever pays is told first if they
+      // would not carry over.
+      const learned = await this.#learnCaptions(
+        downloaded.file,
+        lead,
+        grid,
+        cut,
+        n => small.at(n),
+        signal
+      );
       let labels = new Map<number, ReinsertLabel>();
       if (key.length) {
         const frames = key.map((k, at) => ({
@@ -586,16 +736,22 @@ export class ReinsertScanner {
           state: 'asking',
           grid,
           durationMs: Math.round(media.duration * 1000),
-          frames
+          frames,
+          captions: learned.carry
         };
-        record({ stage: 'asking', frames: frames.length, shots: cut.segments.length });
+        record({
+          stage: 'asking',
+          frames: frames.length,
+          shots: cut.segments.length,
+          carry: learned.carry
+        });
         labels = await labelled;
         clearTimeout(ttl);
         ttl = null;
       }
       signal.throwIfAborted();
 
-      // 3. Places, caption band, style, doubtful places.
+      // 3. The places, and which of them the captions may not carry over in.
       job.state = { state: 'running', stage: 'measuring', progress: 60 };
       // Every frame against every reference: minutes of this thread's time on a long video,
       // so it is done in turns with the program's other work, and a stop is heard between them.
@@ -624,30 +780,14 @@ export class ReinsertScanner {
           signal
         );
       });
-      const band = await this.#stage('band', () =>
-        this.#findBand(downloaded.file, lead, grid, slots, cut, signal)
-      );
-      job.state = { state: 'running', stage: 'measuring', progress: 75 };
-      const style = await this.#stage('style', () =>
-        this.#learnStyle(downloaded.file, lead, grid, slots, cut, band, signal)
-      );
-      job.state = { state: 'running', stage: 'measuring', progress: 90 };
-      const doubtful = await this.#stage('doubtful', () =>
-        this.#findDoubtful(
-          downloaded.file,
-          lead,
-          grid,
-          slots,
-          style.captions,
-          style.learned,
-          signal
-        )
-      );
+      const { captions, carry, checks } = learned;
+      const doubtful = doubtfulPlaces(slots, checks, carry);
       const found = parseFoundInserts({
-        version: 1,
+        version: FOUND_VERSION,
         grid,
         slots,
-        captions: style.captions,
+        captions,
+        carry,
         doubtful
       });
       if (!found) throw new Error('REINSERT_RESULT_INVALID');
@@ -658,6 +798,7 @@ export class ReinsertScanner {
         slots: found.slots.length,
         doubtful: found.doubtful.length,
         captions: found.captions ? found.captions.kind : 'none',
+        carry,
         duration: durationBucket(Date.now() - started)
       });
     } catch (error) {
@@ -685,57 +826,108 @@ export class ReinsertScanner {
     }
   }
 
-  /** The caption band: where the picture stays the same across the hard cuts at place edges. */
+  /**
+   * The captions burned into the video: where they stand, what they are made of and whether they
+   * carry over to another picture. All of it is known before the page is asked for anything that
+   * costs money, so it is learned from the shots between the cuts, not from the places.
+   */
+  async #learnCaptions(
+    file: string,
+    lead: string,
+    grid: ReinsertGrid,
+    cut: CutResult,
+    frameAt: (n: number) => Uint8Array,
+    signal: AbortSignal
+  ): Promise<LearnedCaptions> {
+    const shots = cutawayShots(cut.segments, frameAt);
+    const { band, look } = await this.#stage('band', () =>
+      this.#findBand(file, lead, grid, shots, cut, signal)
+    );
+    const main = captionRows(band?.main ?? null, look, grid.height);
+    const lost = look.rows || look.hint ? 'unsure' : 'none';
+    if (!main) return { captions: null, carry: lost, checks: [] };
+    const style = await this.#stage('style', () =>
+      this.#learnStyle(file, lead, grid, shots, cut, main, band?.palette ?? [], look, signal)
+    );
+    // Rows that stay put and hold no writing are a logo or a frame of the picture. Rows of
+    // letters with no style learned from them are captions that would be lost.
+    if (!style.captions) return { captions: null, carry: lost, checks: [] };
+    const { checks } = style;
+    // A bar is carried whole, with whatever is written on it: there are no letters to miss.
+    const whole = style.captions.kind === 'bar' || lettersCarry(checks);
+    const sure = style.sure && !look.elsewhere && !look.hint && whole;
+    return { captions: style.captions, carry: sure ? 'sure' : 'unsure', checks };
+  }
+
+  /**
+   * Full frames, read once for two looks at them: what stays the same across the hard cuts, and
+   * what is written in the same rows in shot after shot.
+   */
   async #findBand(
     file: string,
     lead: string,
     grid: ReinsertGrid,
-    slots: readonly FoundSlot[],
+    shots: readonly CutSegment[],
     cut: CutResult,
     signal: AbortSignal
-  ): Promise<BandResult | null> {
-    const cuts = persistenceCuts(slots, cut.segments, cut.frames);
-    if (!cuts.length) return null;
-    const wanted = new Set(cuts);
-    const want = [...new Set(cuts.flatMap(n => [n - 1, n]))].sort((a, b) => a - b);
+  ): Promise<{ band: BandResult | null; look: CaptionLook }> {
+    const cuts = new Set(spread(persistenceCuts(shots, cut.segments, cut.frames), BAND_CUTS));
+    const views = new Map(lookFrames(cut.segments).map(view => [view.frame, view.shot]));
+    const want = [...new Set([...[...cuts].flatMap(n => [n - 1, n]), ...views.keys()])].sort(
+      (a, b) => a - b
+    );
     const finder = createBandFinder(grid.width, grid.height);
-    let previous: Uint8Array | null = null;
+    const looker = createCaptionLooker(grid.width, grid.height);
+    const previous = new Uint8Array(grid.width * grid.height * 3);
     let previousN = -9;
-    await this.#tools.readFrames({
-      file,
-      filter: `${lead}${selectFrames(want)}`,
-      frameBytes: grid.width * grid.height * 3,
-      stopAfter: want.length,
-      signal,
-      each: (frame, index) => {
-        const n = want[index];
-        if (previous && n === previousN + 1 && wanted.has(n)) finder.push(previous, frame);
-        previous = Uint8Array.from(frame);
-        previousN = n;
-      }
-    });
-    return finder.finish();
+    if (want.length)
+      await this.#tools.readFrames({
+        file,
+        filter: `${lead}${selectFrames(want)}`,
+        frameBytes: previous.length,
+        stopAfter: want.length,
+        signal,
+        each: (frame, index) => {
+          const n = want[index];
+          const shot = views.get(n);
+          if (shot !== undefined) looker.push(frame, shot, n);
+          if (n === previousN + 1 && cuts.has(n)) finder.push(previous, frame);
+          if (!cuts.has(n + 1)) return;
+          previous.set(frame);
+          previousN = n;
+        }
+      });
+    return { band: cuts.size ? finder.finish() : null, look: looker.finish() };
   }
 
-  /** The colours, the shadow and the box of the captions, learned from the old inserts. */
+  /**
+   * The colours, the shadow and the box of the captions, and the check of them: the real layer
+   * over frames of every shot, which says what it keeps, what it is not sure of, and which of the
+   * letters seen there (`look`) it does not carry. The video is decoded once for all of it when
+   * the letters were seen, since their colours are then known beforehand.
+   */
   async #learnStyle(
     file: string,
     lead: string,
     grid: ReinsertGrid,
-    slots: readonly FoundSlot[],
+    shots: readonly FoundSlot[],
     cut: CutResult,
-    band: BandResult | null,
+    main: BandRows,
+    palette: BandResult['palette'],
+    look: CaptionLook,
     signal: AbortSignal
-  ): Promise<{ captions: BurnedCaptions | null; learned: boolean }> {
-    if (!band?.main) return { captions: null, learned: false };
+  ): Promise<{ captions: BurnedCaptions | null; sure: boolean; checks: LetterCheck[] }> {
     const learner = createStyleLearner({
       width: grid.width,
       height: grid.height,
-      main: band.main,
-      palette: band.palette
+      main,
+      palette,
+      look
     });
+    if (learner.kind === 'bar')
+      return { captions: learner.finish(), sure: learner.sure, checks: [] };
     const rows = learner.bandBottom - learner.bandTop;
-    const crop = `crop=${grid.width}:${rows}:0:${learner.bandTop}`;
+    const crop = cropRows(grid.width, rows, learner.bandTop);
     const bandBytes = grid.width * rows * 3;
     const strips = async (
       frames: readonly number[],
@@ -751,58 +943,60 @@ export class ReinsertScanner {
           each
         });
     };
-    if (learner.kind === 'over') {
-      await strips(inkSampleFrames(slots), strip => learner.pushInkSample(strip));
-      learner.finishInks();
-      await strips(shadowSampleFrames(slots), strip => learner.pushShadowSample(strip));
-      // Too few frames to see the shadow in: the surest way left is a caption across a hard cut.
-      if (learner.shadowFrames < SHADOW_CUT_BELOW) {
-        const starts = new Set(captionCutFrames(cut.segments, cut.frames));
-        const want = [...new Set([...starts].flatMap(n => [n - 1, n]))].sort((a, b) => a - b);
-        let before: Uint8Array | null = null;
-        let beforeN = -9;
-        await strips(want, (strip, index) => {
-          const n = want[index];
-          if (before && n === beforeN + 1 && starts.has(n)) learner.pushCutPair(before, strip);
-          before = Uint8Array.from(strip);
-          beforeN = n;
-        });
-      }
-    }
-    return { captions: learner.finish(), learned: learner.learned };
-  }
+    if (!look.inks.length)
+      await strips(inkSampleFrames(shots), strip => learner.pushInkSample(strip));
+    if (!learner.finishInks().length) return { captions: null, sure: false, checks: [] };
 
-  /** Places where the captions may not carry over whole, by running the real layer over a few frames. */
-  async #findDoubtful(
-    file: string,
-    lead: string,
-    grid: ReinsertGrid,
-    slots: readonly FoundSlot[],
-    captions: BurnedCaptions | null,
-    learned: boolean,
-    signal: AbortSignal
-  ): Promise<number[]> {
-    if (!captions || captions.kind !== 'over' || !slots.length) return [];
-    const picks = doubtFrames(slots);
-    const flat = picks.flat();
-    if (!flat.length) return [];
-    const owner = picks.flatMap((frames, slot) => frames.map(() => slot));
+    const letters = new Map<number, SeenLetter[]>();
+    for (const letter of look.letters)
+      letters.set(letter.frame, [...(letters.get(letter.frame) ?? []), letter]);
+    const most = Math.min(CHECK_FRAMES, Math.max(1, Math.floor(CHECK_BYTES / bandBytes)));
+    const views = spread([...letters.keys()], most);
+    const others = doubtFrames(cut.segments.filter(shot => !shot.tail)).flat();
+    const checked = new Set([...views, ...spread(others, most - views.length)]);
+    const shadow = new Set(shadowSampleFrames(shots));
+    const want = [...new Set([...checked, ...shadow])].sort((a, b) => a - b);
+    const kept: { frame: number; strip: Uint8Array }[] = [];
+    await strips(want, (strip, index) => {
+      const frame = want[index];
+      if (shadow.has(frame)) learner.pushShadowSample(strip);
+      if (checked.has(frame)) kept.push({ frame, strip: Uint8Array.from(strip) });
+    });
+    // Too few frames to see the shadow in: the surest way left is a caption across a hard cut.
+    if (learner.shadowFrames < SHADOW_CUT_BELOW) {
+      const starts = new Set(captionCutFrames(cut.segments, cut.frames));
+      const pairs = [...new Set([...starts].flatMap(n => [n - 1, n]))].sort((a, b) => a - b);
+      let before: Uint8Array | null = null;
+      let beforeN = -9;
+      await strips(pairs, (strip, index) => {
+        const n = pairs[index];
+        if (before && n === beforeN + 1 && starts.has(n)) learner.pushCutPair(before, strip);
+        before = Uint8Array.from(strip);
+        beforeN = n;
+      });
+    }
+    const captions = learner.finish();
+    if (!captions) return { captions: null, sure: false, checks: [] };
     const layerer = createCaptionLayerer(grid.width, captions);
     const out = new Uint8ClampedArray(grid.width * layerer.height * 4);
-    const stats: SlotLetterStats[] = slots.map(() => ({ kept: 0, unsure: 0 }));
-    await this.#tools.readFrames({
-      file,
-      filter: `${lead}${selectFrames(flat)},crop=${grid.width}:${layerer.height}:0:${captions.top}`,
-      frameBytes: grid.width * layerer.height * 3,
-      stopAfter: flat.length,
-      signal,
-      each: (strip, index) => {
-        const found = layerer.layer(strip, 3, out);
-        stats[owner[index]].kept += found.kept;
-        stats[owner[index]].unsure += found.unsure;
+    const check = function* (): Generator<void, LetterCheck[], void> {
+      const checks: LetterCheck[] = [];
+      for (const { frame, strip } of kept) {
+        const { kept: whole, unsure } = layerer.layer(strip, 3, out);
+        const seen = letters.get(frame) ?? [];
+        checks.push({
+          frame,
+          kept: whole,
+          unsure,
+          seen: seen.length,
+          missed: lettersMissed(out, grid.width, layerer.height, captions.top, seen, learner.plate)
+        });
+        yield;
       }
-    });
-    return doubtfulSlots(stats, learned);
+      return checks;
+    };
+    const checks = await runPaced(check(), signal);
+    return { captions, sure: learner.sure, checks };
   }
 
   #keep(key: string, found: FoundInserts) {

@@ -177,6 +177,8 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
     const paid = { price: 0, reused: true };
     const salted = `${teamId}\u0000${video.id}`;
     const ask = async (asking: ReinsertAsking): Promise<ReinsertLabel[]> => {
+      // Said before anything is paid for: the file would come out with broken captions.
+      if (asking.captions === 'unsure') throw failure('captions_unsure');
       const job = reinsertFindJob(teamId, video.id, asking);
       // The person agreed to the price on the button. If the app measured another length and the
       // price moved with it, nothing is charged, as in the editor (`useFinding`).
@@ -233,6 +235,8 @@ export async function makeVersion(input: ReinsertVersionInput): Promise<Reinsert
       throw caught;
     }
     if (!found.slots.length) throw failure('no_inserts');
+    // A search kept from the Studio, where the person went on all the same.
+    if (found.carry === 'unsure') throw failure('captions_unsure');
 
     // ---------------------------------------------------------------- the clips on the places
     step = 'making';
