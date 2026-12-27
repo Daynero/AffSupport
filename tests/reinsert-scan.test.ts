@@ -139,8 +139,10 @@ const answer = (frames: { n: number }[], insertAt = 1) => ({
 
 describe('reinsert scan contract', () => {
   it('is an agent capability', () => {
-    expect(AGENT_TOOL_CONTRACTS.reinsert).toBe(1);
+    expect(AGENT_TOOL_CONTRACTS.reinsert).toBe(2);
     expect(reinsertSupported(AGENT_TOOL_CONTRACTS)).toBe(true);
+    // Revision 1 lost white words without a sign: the page asks to update.
+    expect(reinsertSupported({ reinsert: 1 })).toBe(false);
     expect(reinsertSupported({ inserts: 1 })).toBe(false);
     expect(reinsertSupported(null)).toBe(false);
   });
@@ -268,20 +270,15 @@ describe('ReinsertScanner', () => {
       await vi.waitFor(() => expect(instance.status(id)?.state).toBe('done'));
       const done = instance.status(id)!;
       if (done.state !== 'done') throw new Error('not done');
-      expect(done.found.version).toBe(1);
+      expect(done.found.version).toBe(2);
+      expect(done.found.carry).toBe('none');
       expect(done.found.grid).toEqual(state.grid);
       expect(done.found.slots).toEqual([{ start: 40, end: 80 }]);
       expect(stages).toEqual(
-        expect.arrayContaining([
-          'download',
-          'look',
-          'stills',
-          'refine',
-          'band',
-          'style',
-          'doubtful'
-        ])
+        expect.arrayContaining(['download', 'look', 'stills', 'band', 'refine'])
       );
+      // The captions are looked at before the question, which is what costs money.
+      expect(stages.indexOf('band')).toBeLessThan(stages.indexOf('refine'));
 
       // Nothing is left behind, and the video is let go — a moment after the answer is there:
       // the scan says «done» and then clears up.

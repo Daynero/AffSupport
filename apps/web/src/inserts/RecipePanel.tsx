@@ -402,6 +402,26 @@ function Finding({ finding }: { finding: FindModel }) {
           {t(reinsertFoundKey(language, finding.count), { count: finding.count })}
         </p>
       )}
+      {state === 'done' && finding.captionsUnsure && finding.count > 0 && (
+        <p className="montage-muted">{t('reinsertCaptionsUnsure')}</p>
+      )}
+      {state === 'confirm' && (
+        <>
+          <p className="montage-muted" role="status">
+            {t('reinsertCaptionsUnsure')}
+          </p>
+          <PaidButton
+            label="reinsertGoOn"
+            free="reinsertGoOnFree"
+            price={price}
+            missing={finding.missing}
+            onPress={finding.confirm}
+          />
+          <Button block variant="ghost" color="neutral" onClick={finding.cancel}>
+            {t('cancel')}
+          </Button>
+        </>
+      )}
       {state === 'ready' && price !== null && (
         <PaidButton
           label="reinsertFind"

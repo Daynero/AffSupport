@@ -27,13 +27,14 @@ const ME = '88000000-0000-4000-8000-0000000000a1';
 const OTHER = '88000000-0000-4000-8000-0000000000b2';
 
 const FOUND: FoundInserts = {
-  version: 1,
+  version: 2,
   grid: { fps: 30, frames: 1800, width: 1080, height: 1920 },
   slots: [
     { start: 30, end: 120 },
     { start: 300, end: 420 }
   ],
   captions: null,
+  carry: 'none',
   doubtful: [1]
 };
 
@@ -171,7 +172,7 @@ describe('the memory of a search', () => {
           content: 'c1',
           prompt: REINSERT_PROMPT_VERSION,
           at: 1,
-          found: { version: 1, slots: 'none' }
+          found: { version: 2, slots: 'none' }
         }
       ])
     );

@@ -72,6 +72,7 @@ export type ReinsertVersionFailure =
   | 'app_old'
   | 'app_offline'
   | 'no_inserts'
+  | 'captions_unsure'
   | 'no_clips'
   | 'no_credits'
   | 'price_changed'
@@ -97,6 +98,8 @@ const FAILURE_KEYS: Record<ReinsertVersionFailure, TranslationKey> = {
   app_old: 'insertsAgentUpdate',
   app_offline: 'insertsAgentNeeded',
   no_inserts: 'reinsertNoInserts',
+  // Nobody looks at the places here before the file is made: the Studio is where one can.
+  captions_unsure: 'reinsertCaptionsUnsureStudio',
   no_clips: 'insertsNoClips',
   no_credits: 'aiInsufficientCredits',
   // Not the editor's `reinsertPriceMoved`: the length is only one of the reasons.

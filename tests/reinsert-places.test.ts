@@ -14,10 +14,11 @@ import {
 import { fixedPlaces, type FoundInserts } from '../packages/shared/src/reinsert/index.js';
 
 const found = (slots: [number, number][], fps = 30): FoundInserts => ({
-  version: 1,
+  version: 2,
   grid: { fps, frames: 3000, width: 1080, height: 1920 },
   slots: slots.map(([start, end]) => ({ start, end })),
   captions: null,
+  carry: 'none',
   doubtful: []
 });
 

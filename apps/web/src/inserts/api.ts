@@ -7,6 +7,7 @@
 import {
   INSERTS_CAPTIONS_MAX_BYTES,
   INSERTS_CAPTIONS_MAX_PICTURES,
+  type CaptionsCarry,
   type FoundInserts,
   type InsertWord,
   type ReinsertGrid,
@@ -130,6 +131,8 @@ export interface ReinsertAsking {
   grid: ReinsertGrid;
   durationMs: number;
   frames: ReinsertFrame[];
+  /** Whether the captions in the picture carry over: known before anything is paid for. */
+  captions: CaptionsCarry;
 }
 
 export type ReinsertScanState =

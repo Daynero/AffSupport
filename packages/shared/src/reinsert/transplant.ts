@@ -483,7 +483,45 @@ export interface CaptionLayerer {
   ): { kept: number; dropped: number; unsure: number };
 }
 
+/**
+ * Dark letters with a light outline are, in a picture turned to its negative, light letters with
+ * a dark one: everything about them is learned and drawn there, and turned back.
+ */
+export const negative = (rgb: readonly number[]): [number, number, number] => [
+  255 - rgb[0],
+  255 - rgb[1],
+  255 - rgb[2]
+];
+
+function createNegativeLayerer(width: number, captions: BurnedCaptions): CaptionLayerer {
+  const inner = createCaptionLayerer(width, {
+    ...captions,
+    rim: undefined,
+    inks: captions.inks.map(negative),
+    boxes: captions.boxes.map(negative)
+  });
+  const n = width * inner.height;
+  const turned = new Uint8Array(n * 4);
+  return {
+    height: inner.height,
+    layer(band, channels, out) {
+      const bytes = n * channels;
+      if (band.length < bytes) throw new Error('caption band is smaller than the strip');
+      for (let i = 0; i < bytes; i++) turned[i] = 255 - band[i];
+      const found = inner.layer(turned, channels, out);
+      for (let o = 0; o < n * 4; o += 4) {
+        if (!out[o + 3]) continue;
+        out[o] = 255 - out[o];
+        out[o + 1] = 255 - out[o + 1];
+        out[o + 2] = 255 - out[o + 2];
+      }
+      return found;
+    }
+  };
+}
+
 export function createCaptionLayerer(width: number, captions: BurnedCaptions): CaptionLayerer {
+  if (captions.rim === 'light') return createNegativeLayerer(width, captions);
   const height = captions.bottom - captions.top;
   const n = width * height;
   const reach = Math.min(captions.shadow.length, MAX_BURNED_SHADOW);
@@ -638,6 +676,33 @@ export function createCaptionLayerer(width: number, captions: BurnedCaptions): C
       return found;
     }
   };
+}
+
+/** A letter is carried when this share of its own pixels is opaque in the layer. */
+export const LETTER_CARRIED_SHARE = 0.6;
+
+/**
+ * How many of the letters seen in a frame (boxes in pixels of the full frame) the layer of that
+ * frame does not carry. `top` is the first row of the strip.
+ */
+export function lettersMissed(
+  layer: Uint8ClampedArray,
+  width: number,
+  height: number,
+  top: number,
+  letters: readonly { x0: number; x1: number; y0: number; y1: number; area: number }[]
+): number {
+  let missed = 0;
+  for (const letter of letters) {
+    let opaque = 0;
+    const y1 = Math.min(height, letter.y1 - top);
+    const x1 = Math.min(width, letter.x1);
+    for (let y = Math.max(0, letter.y0 - top); y < y1; y++)
+      for (let x = letter.x0, o = (y * width + x) * 4 + 3; x < x1; x++, o += 4)
+        if (layer[o] > 200) opaque++;
+    if (opaque < letter.area * LETTER_CARRIED_SHARE) missed++;
+  }
+  return missed;
 }
 
 export interface SlotLetterStats {

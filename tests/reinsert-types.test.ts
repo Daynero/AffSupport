@@ -10,7 +10,7 @@ import {
 } from '../packages/shared/src/reinsert/index.js';
 
 const good = (): FoundInserts => ({
-  version: 1,
+  version: 2,
   grid: { fps: 29.97, frames: 3000, width: 1080, height: 1920 },
   slots: [
     { start: 30, end: 120 },
@@ -30,6 +30,7 @@ const good = (): FoundInserts => ({
     shadow: [0.6, 0.9, 0.5, 0],
     ringLuma: 110
   },
+  carry: 'sure',
   doubtful: [1]
 });
 
@@ -49,6 +50,26 @@ describe('frameMs', () => {
 });
 
 describe('parseFoundInserts', () => {
+  it('refuses a record of version 1, which lost white words without a sign', () => {
+    const { carry, ...old } = good();
+    expect(carry).toBe('sure');
+    expect(parseFoundInserts({ ...old, version: 1 })).toBeNull();
+    expect(parseFoundInserts({ ...good(), version: 1 })).toBeNull();
+  });
+
+  it('knows whether the captions carry over, and never calls missing ones sure', () => {
+    expect(parseFoundInserts({ ...good(), carry: undefined })).toBeNull();
+    expect(parseFoundInserts({ ...good(), carry: 'maybe' })).toBeNull();
+    expect(parseFoundInserts({ ...good(), captions: null, carry: 'sure' })).toBeNull();
+    expect(parseFoundInserts({ ...good(), captions: null, carry: 'unsure' })?.carry).toBe('unsure');
+  });
+
+  it('keeps the light outline of dark letters, and refuses another word for it', () => {
+    const light = { ...good().captions!, rim: 'light' as const };
+    expect(parseFoundInserts({ ...good(), captions: light })?.captions).toEqual(light);
+    expect(parseFoundInserts({ ...good(), captions: { ...light, rim: 'dark' } })).toBeNull();
+  });
+
   it('reads a good record and returns a copy', () => {
     const input = good();
     const parsed = parseFoundInserts(JSON.parse(JSON.stringify(input)));
@@ -57,7 +78,7 @@ describe('parseFoundInserts', () => {
   });
 
   it('accepts captions of null and a bar without shadow', () => {
-    expect(parseFoundInserts({ ...good(), captions: null })?.captions).toBeNull();
+    expect(parseFoundInserts({ ...good(), captions: null, carry: 'none' })?.captions).toBeNull();
     const bar = {
       ...good(),
       captions: {
@@ -97,7 +118,7 @@ describe('parseFoundInserts', () => {
 
   it('refuses a record with a field out of range', () => {
     const cases: ((r: any) => void)[] = [
-      r => (r.version = 2),
+      r => (r.version = 3),
       r => (r.grid.fps = 0),
       r => (r.grid.fps = 'x'),
       r => (r.grid.fps = Infinity),

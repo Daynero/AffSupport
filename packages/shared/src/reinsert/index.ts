@@ -2,6 +2,8 @@ export * from './types.js';
 export * from './cuts.js';
 export * from './refine.js';
 export * from './band.js';
+export * from './look.js';
+export * from './cutaways.js';
 export * from './style.js';
 export * from './transplant.js';
 export * from './places.js';

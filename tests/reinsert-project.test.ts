@@ -17,13 +17,14 @@ import {
 } from '../apps/web/src/inserts/project';
 
 const FOUND: FoundInserts = {
-  version: 1,
+  version: 2,
   grid: { fps: 30, frames: 3000, width: 1080, height: 1920 },
   slots: [
     { start: 30, end: 120 },
     { start: 300, end: 420 }
   ],
   captions: null,
+  carry: 'none',
   doubtful: [1]
 };
 const found = (videoId = 'video', contentId: string | null = 'c1'): ProjectFound => ({

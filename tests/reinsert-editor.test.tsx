@@ -95,13 +95,14 @@ const RECIPE: InsertsSetup = {
   ]
 };
 const FOUND: FoundInserts = {
-  version: 1,
+  version: 2,
   grid: { fps: 30, frames: 1200, width: 1080, height: 1920 },
   slots: [
     { start: 30, end: 120 },
     { start: 300, end: 420 }
   ],
   captions: null,
+  carry: 'none',
   doubtful: []
 };
 const analysis = {

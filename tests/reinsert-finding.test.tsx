@@ -59,7 +59,7 @@ vi.mock('../apps/web/src/inserts/api', () => ({
 }));
 
 const FOUND: FoundInserts = {
-  version: 1,
+  version: 2,
   grid: { fps: 30, frames: 3000, width: 1080, height: 1920 },
   slots: [
     { start: 30, end: 120 },
@@ -67,6 +67,7 @@ const FOUND: FoundInserts = {
     { start: 600, end: 700 }
   ],
   captions: null,
+  carry: 'none',
   doubtful: []
 };
 const ASKING: ReinsertAsking = {
@@ -75,7 +76,8 @@ const ASKING: ReinsertAsking = {
   frames: [
     { n: 0, jpeg: 'AAAA' },
     { n: 1, jpeg: 'BBBB' }
-  ]
+  ],
+  captions: 'none'
 };
 const LABELS = [
   { n: 0, kind: 'main' },
@@ -285,6 +287,60 @@ describe('finding the old inserts', () => {
     await waitFor(() => expect(onFound).toHaveBeenCalled());
     const body = mocks.invoke.mock.calls[0][1];
     expect(body).toMatchObject({ durationMs: 160_000 });
+  });
+
+  describe('captions that will not carry over whole', () => {
+    const unsure = (durationMs = ASKING.durationMs) =>
+      mocks.scan.mockImplementation(async (_input: unknown, handlers: ReinsertScanHandlers) => {
+        await handlers.ask({ ...ASKING, durationMs, captions: 'unsure' });
+        return { ...FOUND, carry: 'unsure' };
+      });
+
+    it('are told about before anything is paid, and paid for after the person goes on', async () => {
+      unsure();
+      const onFound = vi.fn();
+      const { result } = renderHook(() => useFinding(options({ onFound })));
+      act(() => result.current.run());
+      await waitFor(() => expect(result.current.state).toBe('confirm'));
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      act(() => result.current.confirm());
+      expect(result.current.state).toBe('running');
+      await waitFor(() => expect(onFound).toHaveBeenCalled());
+      expect(mocks.invoke).toHaveBeenCalledTimes(1);
+    });
+
+    it('cost nothing when the person stops there', async () => {
+      unsure();
+      const onFound = vi.fn();
+      const { result } = renderHook(() => useFinding(options({ onFound })));
+      act(() => result.current.run());
+      await waitFor(() => expect(result.current.state).toBe('confirm'));
+      act(() => result.current.cancel());
+      await waitFor(() => expect(result.current.state).toBe('ready'));
+      expect(result.current.error).toBeNull();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      expect(onFound).not.toHaveBeenCalled();
+    });
+
+    it('are gone on with at the price of the length the program measured', async () => {
+      unsure(160_000);
+      const { result } = renderHook(() => useFinding(options()));
+      act(() => result.current.run());
+      await waitFor(() => expect(result.current.state).toBe('confirm'));
+      expect(result.current.price).toBe(reinsertFindPrice(160_000));
+      act(() => result.current.confirm());
+      await waitFor(() => expect(mocks.invoke).toHaveBeenCalled());
+      expect(mocks.invoke.mock.calls[0][1]).toMatchObject({
+        expectedPrice: reinsertFindPrice(160_000)
+      });
+    });
+
+    it('stay said once the places are there', () => {
+      const { result } = renderHook(() =>
+        useFinding(options({ found: { ...FOUND, carry: 'unsure' } }))
+      );
+      expect(result.current).toMatchObject({ state: 'done', captionsUnsure: true });
+    });
   });
 
   it('cannot be pressed twice', async () => {

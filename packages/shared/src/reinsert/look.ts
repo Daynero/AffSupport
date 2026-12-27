@@ -64,6 +64,18 @@ export interface LookInk {
   rim: Rim;
   /** The share of the shots with captions it was seen in. */
   share: number;
+  /** The colour of what stands right around its letters: an outline, a plate. */
+  around: [number, number, number];
+}
+
+/** A letter as it was seen, in pixels of the full frame: `area` of them inside the box. */
+export interface SeenLetter {
+  frame: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  area: number;
 }
 
 export interface CaptionLook {
@@ -75,11 +87,15 @@ export interface CaptionLook {
   share: number;
   /** Most seen first. */
   inks: LookInk[];
+  /** Lines of letters stand in other rows too, in as many shots as captions do: a headline. */
+  elsewhere: boolean;
+  /** The letters of the captions, for a check that a learned style takes them. */
+  letters: SeenLetter[];
 }
 
 export interface CaptionLooker {
-  /** One full RGB frame of shot `shot`. */
-  push(frame: Uint8Array | Uint8ClampedArray, shot: number): void;
+  /** One full RGB frame of shot `shot`; `n` is its number, given back with its letters. */
+  push(frame: Uint8Array | Uint8ClampedArray, shot: number, n?: number): void;
   finish(): CaptionLook;
 }
 
@@ -143,6 +159,10 @@ interface Piece {
   r: number;
   g: number;
   b: number;
+  /** The mean colour of the ring around it. */
+  ar: number;
+  ag: number;
+  ab: number;
 }
 interface Line {
   rim: Rim;
@@ -166,7 +186,7 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
   const minH = LETTER_MIN * k;
   const maxH = LETTER_MAX * k;
   const shots = new Set<number>();
-  const lines: { shot: number; line: Line }[] = [];
+  const lines: { shot: number; frame: number; line: Line }[] = [];
 
   /** Half size: each pixel is the mean of a step × step square. */
   function shrink(frame: Uint8Array | Uint8ClampedArray) {
@@ -246,6 +266,9 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       let r = 0;
       let g = 0;
       let b = 0;
+      let ar = 0;
+      let ag = 0;
+      let ab = 0;
       for (let p = 0; p < used; p++) {
         const i = order[p];
         r += rgb[i * 3];
@@ -263,6 +286,9 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
           if (label[j] === id) continue;
           ring++;
           const q = j * 3;
+          ar += rgb[q];
+          ag += rgb[q + 1];
+          ab += rgb[q + 2];
           const luma = 0.299 * rgb[q] + 0.587 * rgb[q + 1] + 0.114 * rgb[q + 2];
           if (luma < RIM_DARK_LUMA) dark++;
           else if (luma > RIM_LIGHT_LUMA) light++;
@@ -287,7 +313,10 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
           area: used,
           r: r / used,
           g: g / used,
-          b: b / used
+          b: b / used,
+          ar: ar / ring,
+          ag: ag / ring,
+          ab: ab / ring
         });
     }
     return out;
@@ -346,13 +375,20 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
   }
 
   return {
-    push(frame, shot) {
+    push(frame, shot, n = 0) {
       shots.add(shot);
       shrink(frame);
-      for (const line of linesOf(pieces())) lines.push({ shot, line });
+      for (const line of linesOf(pieces())) lines.push({ shot, frame: n, line });
     },
     finish() {
-      const none: CaptionLook = { shots: shots.size, rows: null, share: 0, inks: [] };
+      const none: CaptionLook = {
+        shots: shots.size,
+        rows: null,
+        share: 0,
+        inks: [],
+        elsewhere: false,
+        letters: []
+      };
       if (!shots.size) return none;
       // In how many shots a line stands on each row.
       const cover = Array.from({ length: h }, () => new Set<number>());
@@ -384,15 +420,33 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
           inks.push({
             rgb: [middle(p => p.r), middle(p => p.g), middle(p => p.b)],
             rim,
-            share: +(at.size / seen.size).toFixed(3)
+            share: +(at.size / seen.size).toFixed(3),
+            around: [middle(p => p.ar), middle(p => p.ag), middle(p => p.ab)]
           });
         }
       inks.sort((a, b) => b.share - a.share);
+      let elsewhere = false;
+      for (let y = 0; y < h && !elsewhere; y++)
+        elsewhere =
+          (y < top - slack || y >= bottom + slack) &&
+          cover[y].size >= ROWS_MIN_SHOTS &&
+          cover[y].size / shots.size >= ROWS_MIN_SHOTS_SHARE;
       return {
         shots: shots.size,
         rows: { top: top * step, bottom: Math.min(height, bottom * step) },
         share: +(seen.size / shots.size).toFixed(3),
-        inks
+        inks,
+        elsewhere,
+        letters: own.flatMap(({ frame, line }) =>
+          line.pieces.map(p => ({
+            frame,
+            x0: p.x0 * step,
+            x1: (p.x1 + 1) * step,
+            y0: p.y0 * step,
+            y1: (p.y1 + 1) * step,
+            area: p.area * step * step
+          }))
+        )
       };
     }
   };

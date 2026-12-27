@@ -40,14 +40,30 @@ export interface BurnedCaptions {
   shadow: number[];
   /** Darker than this around a letter means it is the letter's outline. */
   ringLuma: number;
+  /** `light`: dark letters with a light outline; left out: any letters with a dark one. */
+  rim?: 'light';
 }
 
+/**
+ * Whether the burned-in captions carry over to a new picture: `sure`; `unsure` when they were
+ * seen and what they are made of was not learned well enough; `none` when there are none.
+ */
+export type CaptionsCarry = 'sure' | 'unsure' | 'none';
+export const CAPTIONS_CARRY: readonly CaptionsCarry[] = ['sure', 'unsure', 'none'];
+
+/**
+ * Version 1 lost the white words of a caption and said nothing: a record of it is refused, and
+ * the video is looked at again.
+ */
+export const FOUND_VERSION = 2;
+
 export interface FoundInserts {
-  version: 1;
+  version: typeof FOUND_VERSION;
   grid: ReinsertGrid;
   slots: FoundSlot[];
   /** null: no burned-in captions found. */
   captions: BurnedCaptions | null;
+  carry: CaptionsCarry;
   /** Indexes into `slots` where the captions may not carry over whole. */
   doubtful: number[];
 }
@@ -138,7 +154,19 @@ export function parseBurnedCaptions(value: unknown, height = MAX_SIDE): BurnedCa
     if (alpha === null) return null;
     shadow.push(alpha);
   }
-  return { top, bottom, lineTop, lineBottom, kind: value.kind, inks, boxes, shadow, ringLuma };
+  if (value.rim !== undefined && value.rim !== 'light') return null;
+  return {
+    top,
+    bottom,
+    lineTop,
+    lineBottom,
+    kind: value.kind,
+    inks,
+    boxes,
+    shadow,
+    ringLuma,
+    ...(value.rim ? { rim: value.rim } : {})
+  };
 }
 
 /**
@@ -146,7 +174,7 @@ export function parseBurnedCaptions(value: unknown, height = MAX_SIDE): BurnedCa
  * places would cut the wrong frames out of a video.
  */
 export function parseFoundInserts(value: unknown): FoundInserts | null {
-  if (!isObject(value) || value.version !== 1) return null;
+  if (!isObject(value) || value.version !== FOUND_VERSION) return null;
   const grid = parseGrid(value.grid);
   if (!grid) return null;
   if (!Array.isArray(value.slots) || value.slots.length > MAX_FOUND_SLOTS) return null;
@@ -164,6 +192,9 @@ export function parseFoundInserts(value: unknown): FoundInserts | null {
   const captions =
     value.captions === null ? null : parseBurnedCaptions(value.captions, grid.height);
   if (value.captions !== null && captions === null) return null;
+  const carry = CAPTIONS_CARRY.find(known => known === value.carry);
+  // Captions that are not there cannot be sure to carry over.
+  if (!carry || (carry === 'sure' && !captions)) return null;
   if (!Array.isArray(value.doubtful) || value.doubtful.length > slots.length) return null;
   const doubtful: number[] = [];
   for (const raw of value.doubtful as unknown[]) {
@@ -172,5 +203,5 @@ export function parseFoundInserts(value: unknown): FoundInserts | null {
     if (!doubtful.includes(index)) doubtful.push(index);
   }
   doubtful.sort((a, b) => a - b);
-  return { version: 1, grid, slots, captions, doubtful };
+  return { version: FOUND_VERSION, grid, slots, captions, carry, doubtful };
 }

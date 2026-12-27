@@ -6466,6 +6466,12 @@ export const en = {
   reinsertFind: 'Find inserts · {price}',
   reinsertFindFree: 'Find inserts',
   reinsertFinding: 'Finding inserts',
+  reinsertCaptionsUnsure:
+    'The captions in this video are tricky: some words may vanish on new inserts.',
+  reinsertCaptionsUnsureStudio:
+    'The captions of this video would not carry over whole. Replace the inserts in the Studio and check the result.',
+  reinsertGoOn: 'Search anyway · {price}',
+  reinsertGoOnFree: 'Search anyway',
   reinsertFoundOne: '{count} insert',
   reinsertFoundFew: '{count} inserts',
   reinsertFoundMany: '{count} inserts',

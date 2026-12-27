@@ -192,7 +192,9 @@ export const AGENT_TOOL_CONTRACTS = {
   // the video's frames, shows the page one picture per shot, and measures the places and the
   // burned-in captions with what the page brings back. A capability read from the contract (see
   // `reinsertSupported`): with an older agent that page asks to update, and nothing else changes.
-  reinsert: 1,
+  // Revision 2: captions are learned before the page is asked, and the answer says whether they
+  // carry over; revision 1 lost white words without a sign, so it is asked to update.
+  reinsert: 2,
   // Blur on inserts: an older agent reads a run without its blur and would show in the file what
   // the person hid, so a montage with a blurred insert is not handed to it (see
   // `insertBlurSupported`); one without blur renders there as before.
