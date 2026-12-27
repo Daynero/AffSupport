@@ -289,6 +289,8 @@ describe('what is said of the captions', () => {
     expect(captionRows(null, { rows }, H)).toMatchObject(rows);
     expect(captionRows(stay(10, 60), { rows }, H)).toMatchObject(rows);
     expect(captionRows(stay(590, 640), { rows }, H)).toMatchObject({ top: 590, bottom: 660 });
+    // What stayed put down to the edge of the frame is a coat, not a caption.
+    expect(captionRows(stay(610, H), { rows }, H)).toMatchObject(rows);
   });
 
   it('trusts a style only when it takes the letters that were seen', () => {

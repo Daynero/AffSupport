@@ -95,6 +95,54 @@ describe('captions told by their form', () => {
     expect(found.inks.map(i => near(i.rgb, [255, 220, 0]))).toEqual([true]);
   });
 
+  it('takes both lines of a caption when only a few have two', () => {
+    const found = look(16, (f, s) => {
+      word(f, 100, 600, 6, [255, 255, 255]);
+      if (s === 3 || s === 9) word(f, 130, 636, 5, [255, 255, 255]);
+    });
+    expect(found.rows!.top).toBeLessThanOrEqual(600);
+    expect(found.rows!.bottom).toBeGreaterThanOrEqual(658);
+    expect(found.letters.filter(l => l.y0 > 630)).toHaveLength(10);
+  });
+
+  it('is not led down a page of text that stands beside a caption in one shot', () => {
+    const found = look(16, (f, s) => {
+      word(f, 100, 600, 6, [255, 255, 255]);
+      if (s === 5) for (let i = 1; i < 8; i++) word(f, 100, 600 + i * 40, 6, [255, 255, 255]);
+    });
+    expect(found.rows!.bottom).toBeLessThan(636);
+  });
+
+  it('finds black words with smoothed edges on a plate of a bright colour', () => {
+    const found = look(6, f => {
+      rect(f, 80, 580, 300, 650, [255, 204, 17]);
+      for (let i = 0; i < 6; i++)
+        for (const [at, ink] of [
+          [2, [130, 104, 9]],
+          [1, [70, 56, 5]],
+          [0, [0, 0, 0]]
+        ] as const)
+          for (const [a, b, c, d] of [
+            [0, 0, 5, 22],
+            [13, 0, 18, 22],
+            [5, 9, 13, 14]
+          ])
+            rect(f, 100 + i * 28 + a - at, 600 + b - at, 100 + i * 28 + c + at, 600 + d + at, ink);
+    });
+    expect(found.inks.some(i => near(i.rgb, [0, 0, 0]) && i.rim === 'light')).toBe(true);
+    expect(near(found.plate!.rgb, [255, 204, 17])).toBe(true);
+    expect(found.plate).toMatchObject({ top: 580, bottom: 650 });
+  });
+
+  it('takes a dark picture under the letters for no plate', () => {
+    const found = look(8, (f, s) => {
+      rect(f, 0, 0, W, H, [20 + s * 3, 24, 30]);
+      word(f, 100, 600, 6, [255, 255, 255]);
+    });
+    expect(found.inks).toHaveLength(1);
+    expect(found.plate).toBeNull();
+  });
+
   it('looks at few long shots more than once and at many short ones once', () => {
     const shots = (n: number, long: number) =>
       Array.from({ length: n }, (_, i) => ({

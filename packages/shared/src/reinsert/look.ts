@@ -53,6 +53,25 @@ export const ROWS_MIN_SHOTS_SHARE = 0.4;
 export const ROWS_MIN_SHOTS = 3;
 /** Rows belong to the captions while their share is at least this part of the best row's. */
 export const ROWS_EDGE = 0.2;
+/** The other line of a two-line caption: letters of this much the same height... */
+export const NEXT_LINE_ALIKE = 1.6;
+/** ...no further from it than this many of its heights... */
+export const NEXT_LINE_GAP = 1.2;
+/** ...and seen in at least this many shots before the rows are widened for it. */
+export const NEXT_LINE_MIN_SHOTS = 2;
+/** A caption has at most this many lines: a page of text beside it is not a part of it. */
+export const CAPTION_MAX_LINES = 3;
+/** Letters stand on a plate when its colour still goes on this far above and below them... */
+export const PLATE_PADDING = 4;
+/** ...over this share of the line (colours this close, summed over channels, are one)... */
+export const PLATE_SIDE_SHARE = 0.8;
+export const PLATE_ALIKE = 60;
+/** ...it goes on above and below while this share of a row has it: letters are written there... */
+export const PLATE_ROW_SHARE = 0.25;
+/** ...it ends within this many heights of the line, or it is the picture... */
+export const PLATE_MAX_REACH = 3.5;
+/** ...and this share of the lines stand on one of the same colour. */
+export const PLATE_MIN_LINES_SHARE = 0.6;
 /** A colour of those lines is an ink when it is in at least this share of the shots with a line. */
 export const INK_MIN_SHOTS_SHARE = 0.12;
 
@@ -64,8 +83,6 @@ export interface LookInk {
   rim: Rim;
   /** The share of the shots with captions it was seen in. */
   share: number;
-  /** The colour of what stands right around its letters: an outline, a plate. */
-  around: [number, number, number];
 }
 
 /** A letter as it was seen, in pixels of the full frame: `area` of them inside the box. */
@@ -76,6 +93,13 @@ export interface SeenLetter {
   y0: number;
   y1: number;
   area: number;
+}
+
+/** One plain colour under the captions, and the rows [top, bottom) of the full frame it takes. */
+export interface CaptionPlate {
+  rgb: [number, number, number];
+  top: number;
+  bottom: number;
 }
 
 export interface CaptionLook {
@@ -89,6 +113,8 @@ export interface CaptionLook {
   inks: LookInk[];
   /** Lines of letters stand in other rows too, in as many shots as captions do: a headline. */
   elsewhere: boolean;
+  /** What the captions stand on; null when it is the picture. */
+  plate: CaptionPlate | null;
   /** The letters of the captions, for a check that a learned style takes them. */
   letters: SeenLetter[];
 }
@@ -159,17 +185,16 @@ interface Piece {
   r: number;
   g: number;
   b: number;
-  /** The mean colour of the ring around it. */
-  ar: number;
-  ag: number;
-  ab: number;
 }
 interface Line {
   rim: Rim;
   y0: number;
   y1: number;
   pieces: Piece[];
+  plate: { rgb: [number, number, number]; y0: number; y1: number } | null;
 }
+
+const middleOf = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 
 export function createCaptionLooker(width: number, height: number): CaptionLooker {
   const step = Math.max(1, Math.round(width / LOOK_WIDTH));
@@ -183,8 +208,11 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
   const stack = new Int32Array(n);
   const order = new Int32Array(n);
   const ringAt = Math.max(2, Math.round(2 * k));
+  // The smoothed edge of a black letter on a coloured plate is still dark that close to it.
+  const blackRingAt = ringAt + Math.max(1, Math.round(k));
   const minH = LETTER_MIN * k;
   const maxH = LETTER_MAX * k;
+  const padding = Math.max(2, Math.round(PLATE_PADDING * k));
   const shots = new Set<number>();
   const lines: { shot: number; frame: number; line: Line }[] = [];
 
@@ -209,6 +237,33 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
         rgb[o + 2] = b / area;
       }
     }
+  }
+
+  const sides = [-1, 1, -w, w];
+  interface Ring {
+    size: number;
+    dark: number;
+    light: number;
+  }
+  /**
+   * What stands up to `away` pixels off the piece `id`, whose pixels are the first `used` of
+   * `order`; with `past`, only what stands exactly that far, past the edge.
+   */
+  function ringOf(id: number, used: number, away: number, past = false): Ring {
+    const ring: Ring = { size: 0, dark: 0, light: 0 };
+    for (let p = 0; p < used; p++) {
+      const i = order[p];
+      for (const side of sides) {
+        const j = i + side * away;
+        if (label[j] === id || (past && label[i + side] === id)) continue;
+        ring.size++;
+        const q = j * 3;
+        const luma = 0.299 * rgb[q] + 0.587 * rgb[q + 1] + 0.114 * rgb[q + 2];
+        if (luma < RIM_DARK_LUMA) ring.dark++;
+        else if (luma > RIM_LIGHT_LUMA) ring.light++;
+      }
+    }
+    return ring;
   }
 
   function pieces(): Piece[] {
@@ -259,47 +314,26 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       if (ph < minH || ph > maxH || pw > ph * LETTER_MAX_ASPECT) continue;
       const fill = used / (pw * ph);
       if (fill < LETTER_MIN_FILL || fill > LETTER_MAX_FILL) continue;
-      if (x0 < ringAt || y0 < ringAt || x1 >= w - ringAt || y1 >= h - ringAt) continue;
-      let ring = 0;
-      let dark = 0;
-      let light = 0;
+      if (x0 < blackRingAt || y0 < blackRingAt) continue;
+      if (x1 >= w - blackRingAt || y1 >= h - blackRingAt) continue;
       let r = 0;
       let g = 0;
       let b = 0;
-      let ar = 0;
-      let ag = 0;
-      let ab = 0;
       for (let p = 0; p < used; p++) {
-        const i = order[p];
-        r += rgb[i * 3];
-        g += rgb[i * 3 + 1];
-        b += rgb[i * 3 + 2];
-        for (let side = 0; side < 4; side++) {
-          const j =
-            side === 0
-              ? i - ringAt
-              : side === 1
-                ? i + ringAt
-                : side === 2
-                  ? i - ringAt * w
-                  : i + ringAt * w;
-          if (label[j] === id) continue;
-          ring++;
-          const q = j * 3;
-          ar += rgb[q];
-          ag += rgb[q + 1];
-          ab += rgb[q + 2];
-          const luma = 0.299 * rgb[q] + 0.587 * rgb[q + 1] + 0.114 * rgb[q + 2];
-          if (luma < RIM_DARK_LUMA) dark++;
-          else if (luma > RIM_LIGHT_LUMA) light++;
-        }
+        const q = order[p] * 3;
+        r += rgb[q];
+        g += rgb[q + 1];
+        b += rgb[q + 2];
       }
-      if (!ring) continue;
+      let ring = ringOf(id, used, ringAt);
+      if (c === BLACK && ring.light < ring.size * RIM_SHARE)
+        ring = ringOf(id, used, blackRingAt, true);
+      if (!ring.size) continue;
       // Black letters have a light outline and white ones a dark one; a bright hue has either.
       const rim =
-        c !== BLACK && dark / ring >= RIM_SHARE
+        c !== BLACK && ring.dark >= ring.size * RIM_SHARE
           ? 'dark'
-          : c !== WHITE && light / ring >= RIM_SHARE
+          : c !== WHITE && ring.light >= ring.size * RIM_SHARE
             ? 'light'
             : null;
       if (rim)
@@ -313,10 +347,7 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
           area: used,
           r: r / used,
           g: g / used,
-          b: b / used,
-          ar: ar / ring,
-          ag: ag / ring,
-          ab: ab / ring
+          b: b / used
         });
     }
     return out;
@@ -368,11 +399,60 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
         const y0 = Math.min(...own.map(p => p.y0));
         const y1 = Math.max(...own.map(p => p.y1)) + 1;
         if (last.x1 - own[0].x0 < (y1 - y0) * LINE_MIN_ASPECT) continue;
-        out.push({ rim, y0, y1, pieces: own });
+        const plate = plateOf(own[0].x0, last.x1 + 1, y0, y1);
+        out.push({ rim, y0, y1, pieces: own, plate });
       }
     }
     return out;
   }
+
+  /** The plate under a line that fills [x0, x1) × [y0, y1), or null when there is none. */
+  function plateOf(x0: number, x1: number, y0: number, y1: number): Line['plate'] {
+    const above = y0 - padding;
+    const below = y1 - 1 + padding;
+    if (above < 0 || below >= h) return null;
+    const row = (y: number) => Array.from({ length: x1 - x0 }, (_, i) => y * w + x0 + i);
+    const sides = [row(above), row(below)];
+    const all = sides.flat();
+    const rgbAt = (c: number) => middleOf(all.map(i => rgb[i * 3 + c]));
+    const plate: [number, number, number] = [rgbAt(0), rgbAt(1), rgbAt(2)];
+    const share = (at: readonly number[]) => {
+      let same = 0;
+      for (const i of at) {
+        const q = i * 3;
+        const far =
+          Math.abs(rgb[q] - plate[0]) +
+          Math.abs(rgb[q + 1] - plate[1]) +
+          Math.abs(rgb[q + 2] - plate[2]);
+        if (far <= PLATE_ALIKE) same++;
+      }
+      return same / at.length;
+    };
+    if (sides.some(side => share(side) < PLATE_SIDE_SHARE)) return null;
+    const most = Math.ceil((y1 - y0) * PLATE_MAX_REACH);
+    let top = above;
+    while (top > 0 && share(row(top - 1)) >= PLATE_ROW_SHARE) if (y0 - --top > most) return null;
+    let bottom = below;
+    while (bottom < h - 1 && share(row(bottom + 1)) >= PLATE_ROW_SHARE)
+      if (++bottom - y1 > most) return null;
+    // What ends right there is the outline of the letters.
+    if (top === above || bottom === below) return null;
+    return { rgb: plate, y0: top, y1: bottom + 1 };
+  }
+
+  type SeenLine = (typeof lines)[number];
+  /** `line` is the line above or below `of` in one caption: the same frame, edge, colours, size. */
+  const isNextLine = (of: SeenLine, { frame, line }: SeenLine) => {
+    if (frame !== of.frame || line.rim !== of.line.rim) return false;
+    const tall = of.line.y1 - of.line.y0;
+    const own = line.y1 - line.y0;
+    if (Math.max(tall, own) > Math.min(tall, own) * NEXT_LINE_ALIKE) return false;
+    const gap = Math.max(line.y0 - of.line.y1, of.line.y0 - line.y1);
+    if (gap < 0 || gap > tall * NEXT_LINE_GAP) return false;
+    const [a, b] = [of.line.pieces, line.pieces];
+    if (a[0].x0 > b[b.length - 1].x1 || b[0].x0 > a[a.length - 1].x1) return false;
+    return b.some(p => a.some(q => q.cls === p.cls));
+  };
 
   return {
     push(frame, shot, n = 0) {
@@ -387,6 +467,7 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
         share: 0,
         inks: [],
         elsewhere: false,
+        plate: null,
         letters: []
       };
       if (!shots.size) return none;
@@ -404,8 +485,40 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
       while (top > 0 && cover[top - 1].size >= floor) top--;
       while (bottom < h && cover[bottom].size >= floor) bottom++;
       const slack = Math.max(2, Math.round(3 * k));
-      const own = lines.filter(({ line }) => line.y0 >= top - slack && line.y1 <= bottom + slack);
+      const inside = ({ line }: SeenLine) => line.y0 >= top - slack && line.y1 <= bottom + slack;
+      const own = lines.filter(inside);
+      // A caption of two lines, when most have one, has its other line in too few shots to be
+      // found by the rows alone. It is known by the line beside it.
+      let next = own;
+      for (let more = 1; more < CAPTION_MAX_LINES; more++) {
+        const beside = lines.filter(l => !own.includes(l) && next.some(of => isNextLine(of, l)));
+        own.push(...beside);
+        next = beside;
+      }
+      for (const beside of own) {
+        const { line } = beside;
+        const same = own.filter(
+          l => Math.min(l.line.y1, line.y1) - Math.max(l.line.y0, line.y0) > (line.y1 - line.y0) / 2
+        );
+        if (new Set(same.map(l => l.shot)).size < NEXT_LINE_MIN_SHOTS) continue;
+        top = Math.min(top, line.y0);
+        bottom = Math.max(bottom, line.y1);
+      }
       const seen = new Set(own.map(l => l.shot));
+      const plates = own.flatMap(l => l.line.plate ?? []);
+      const rgbOf = (c: number) => middleOf(plates.map(p => p.rgb[c]));
+      const common: [number, number, number] = [rgbOf(0), rgbOf(1), rgbOf(2)];
+      const isPlate = (rgb: readonly number[]) =>
+        rgb.reduce((sum, v, c) => sum + Math.abs(v - common[c]), 0) <= PLATE_ALIKE;
+      const alike = plates.filter(p => isPlate(p.rgb));
+      const plate =
+        alike.length && alike.length >= own.length * PLATE_MIN_LINES_SHARE
+          ? {
+              rgb: common,
+              top: Math.min(...alike.map(p => p.y0)) * step,
+              bottom: Math.min(height, Math.max(...alike.map(p => p.y1)) * step)
+            }
+          : null;
       const inks: LookInk[] = [];
       for (let c = WHITE; c < CLASSES; c++)
         for (const rim of ['dark', 'light'] as const) {
@@ -417,11 +530,13 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
             const sorted = letters.map(of).sort((a, b) => a - b);
             return Math.round(sorted[sorted.length >> 1]);
           };
+          const rgb: LookInk['rgb'] = [middle(p => p.r), middle(p => p.g), middle(p => p.b)];
+          // What shines through the letters is the plate.
+          if (plate && isPlate(rgb)) continue;
           inks.push({
-            rgb: [middle(p => p.r), middle(p => p.g), middle(p => p.b)],
+            rgb,
             rim,
-            share: +(at.size / seen.size).toFixed(3),
-            around: [middle(p => p.ar), middle(p => p.ag), middle(p => p.ab)]
+            share: +(at.size / seen.size).toFixed(3)
           });
         }
       inks.sort((a, b) => b.share - a.share);
@@ -437,6 +552,7 @@ export function createCaptionLooker(width: number, height: number): CaptionLooke
         share: +(seen.size / shots.size).toFixed(3),
         inks,
         elsewhere,
+        plate,
         letters: own.flatMap(({ frame, line }) =>
           line.pieces.map(p => ({
             frame,

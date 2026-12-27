@@ -86,6 +86,8 @@ export const SHADOW_MIN_FAR_LUMA = 110;
 export const PLATE_SHADOW = 0.85;
 /** ...and from here up to that, a plate one can see through, which cannot be drawn again. */
 export const SOFT_PLATE_SHADOW = 0.35;
+/** A plate is read with this many rows of the picture above and below it (reference width). */
+export const PLATE_ROOM = 6;
 /** Letters whose surround is nowhere this opaque have nothing to be told from the picture by. */
 export const EDGE_MIN_SHADOW = 0.3;
 /** Letters of both kinds, dark-edged and light-edged: the rarer is at least this common. */
@@ -149,7 +151,7 @@ export interface StyleLearnerOptions {
   /** The colours that stayed over cuts. */
   palette: readonly PaletteColor[];
   /** What the letters looked like (`look.ts`); left out: only what stayed over cuts is known. */
-  look?: Pick<CaptionLook, 'inks'>;
+  look?: Pick<CaptionLook, 'inks'> & Partial<Pick<CaptionLook, 'plate'>>;
 }
 
 export interface StyleLearner {
@@ -169,6 +171,8 @@ export interface StyleLearner {
   finish(): BurnedCaptions | null;
   /** The style was learned and can be drawn again on another picture. */
   readonly sure: boolean;
+  /** The letters stand on a plate of one colour, which is carried whole with them. */
+  readonly plate: boolean;
   /** Frames the shadow was learned from. */
   readonly shadowFrames: number;
   /** A bar needs no learning; captions on plates need none either (a plate is seen in `MIN_STYLE_FRAMES` frames); otherwise the shadow needs at least `MIN_STYLE_FRAMES` frames. */
@@ -191,13 +195,16 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
       ...options,
       palette: [],
       look: {
+        plate: options.look?.plate && {
+          ...options.look.plate,
+          rgb: negative(options.look.plate.rgb)
+        },
         inks: inks
           .filter(ink => ink.rim === 'light')
           .map(ink => ({
             ...ink,
             rim: 'dark' as const,
-            rgb: negative(ink.rgb),
-            around: negative(ink.around)
+            rgb: negative(ink.rgb)
           }))
       }
     },
@@ -233,6 +240,9 @@ export function createStyleLearner(options: StyleLearnerOptions): StyleLearner {
     get sure() {
       return inner.sure;
     },
+    get plate() {
+      return inner.plate;
+    },
     get shadowFrames() {
       return inner.shadowFrames;
     },
@@ -251,8 +261,15 @@ function createDarkRimLearner(options: StyleLearnerOptions, mixed: boolean): Sty
     (main.bottom >= height - BAR_EDGE_ROWS || main.top <= BAR_EDGE_ROWS);
   const margin = bandMargin(width);
   const reach = shadowReach(width);
-  const bandTop = isBar ? main.top : Math.max(0, main.top - margin);
-  const bandBottom = isBar ? main.bottom : Math.min(height, main.bottom + margin);
+  // A plate that touches the edge of the strip is not taken for one: it is read with room around.
+  const seenPlate = options.look?.plate ?? null;
+  const room = Math.ceil(PLATE_ROOM * k);
+  const bandTop = isBar
+    ? main.top
+    : Math.max(0, Math.min(main.top - margin, seenPlate ? seenPlate.top - room : height));
+  const bandBottom = isBar
+    ? main.bottom
+    : Math.min(height, Math.max(main.bottom + margin, seenPlate ? seenPlate.bottom + room : 0));
   const bandHeight = bandBottom - bandTop;
   const n = width * bandHeight;
   // Colours of the box behind the active word: stay over cuts, not bright, not black, not grey.
@@ -304,11 +321,16 @@ function createDarkRimLearner(options: StyleLearnerOptions, mixed: boolean): Sty
       alpha.push(count[d] ? +Math.max(0, Math.min(1, 1 - total[d] / count[d])).toFixed(3) : 0);
     return alpha;
   };
-  /** Letters on a plate of one colour that nothing shows through: it is carried whole. */
-  const plateBox = (alpha: readonly number[]): [number, number, number][] =>
-    seen.length && !boxes.length && alpha[reach - 1] >= PLATE_SHADOW
-      ? [[...seen[0].around] as [number, number, number]]
-      : [];
+  /**
+   * The plate the letters were seen on, when the darkness around them does not end within its
+   * reach or could not be measured at all: a plate hides the picture on all of that way.
+   */
+  const plateBox = (): [number, number, number] | null =>
+    seenPlate &&
+    !boxes.length &&
+    (cnt[1] + cutsUsed < MIN_STYLE_FRAMES || profile()[reach - 1] >= PLATE_SHADOW)
+      ? seenPlate.rgb
+      : null;
 
   const learner: StyleLearner = {
     kind: isBar ? 'bar' : 'over',
@@ -471,7 +493,7 @@ function createDarkRimLearner(options: StyleLearnerOptions, mixed: boolean): Sty
         };
       }
       if (!inks.length) return null;
-      const alpha = profile();
+      const plate = plateBox();
       return {
         top: bandTop,
         bottom: bandBottom,
@@ -479,20 +501,23 @@ function createDarkRimLearner(options: StyleLearnerOptions, mixed: boolean): Sty
         lineBottom: main.bottom,
         kind: 'over',
         inks,
-        boxes: [...boxes, ...plateBox(alpha)],
-        shadow: alpha,
+        boxes: plate ? [plate] : boxes,
+        // What is on a plate has no shadow past it.
+        shadow: plate ? new Array<number>(reach).fill(0) : profile(),
         ringLuma: RING_LUMA
       };
     },
     get sure() {
       if (isBar) return true;
-      if (!inks.length || mixed || !learner.learned) return false;
+      if (!inks.length) return false;
+      if (plateBox()) return true;
+      if (mixed || !learner.learned) return false;
       if (plateFrames >= MIN_STYLE_FRAMES) return true;
       const alpha = profile();
-      const end = alpha[reach - 1];
-      return (
-        Math.max(...alpha) >= EDGE_MIN_SHADOW && (end < SOFT_PLATE_SHADOW || end >= PLATE_SHADOW)
-      );
+      return Math.max(...alpha) >= EDGE_MIN_SHADOW && alpha[reach - 1] < SOFT_PLATE_SHADOW;
+    },
+    get plate() {
+      return !isBar && plateBox() !== null;
     },
     get shadowFrames() {
       if (isBar) return 0;

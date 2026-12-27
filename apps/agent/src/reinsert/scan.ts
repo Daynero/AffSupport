@@ -969,7 +969,7 @@ export class ReinsertScanner {
           kept: whole,
           unsure,
           seen: seen.length,
-          missed: lettersMissed(out, grid.width, layerer.height, captions.top, seen)
+          missed: lettersMissed(out, grid.width, layerer.height, captions.top, seen, learner.plate)
         });
         yield;
       }

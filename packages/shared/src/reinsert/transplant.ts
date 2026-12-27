@@ -82,6 +82,13 @@ export const DOUBTFUL_UNSURE_SHARE = 0.15;
 export const MIN_STYLE_FRAMES = 5;
 /** A pixel this close (sum of channel differences) to a box colour belongs to the box of the active word. */
 export const BOX_DISTANCE = 70;
+/** ...and this close it is the box beyond doubt: what is lighter or darker may be the picture. */
+export const BOX_SURE_DISTANCE = 32;
+/** A picture of the box's colour that runs into it is cut off where a row is this much of the widest... */
+export const BOX_LEAK_SHARE = 0.5;
+/** ...if the box itself starts at once: this share of the widest within `BOX_LEAK_ROWS` rows. */
+export const BOX_START_SHARE = 0.85;
+export const BOX_LEAK_ROWS = 3;
 /** A box is at least this large (reference width, squared)... */
 export const BOX_MIN_AREA = 2500;
 /** ...fills at least this share of its bounding box... */
@@ -169,20 +176,29 @@ export function createInkMasker(
     for (let i = 0, q = 0; i < n; i++, q += channels) {
       if (weak[i]) continue;
       for (let c = 0; c < boxes.length; c++) {
-        if (
+        const away =
           Math.abs(band[q] - boxR[c]) +
-            Math.abs(band[q + 1] - boxG[c]) +
-            Math.abs(band[q + 2] - boxB[c]) <=
-          BOX_DISTANCE
-        ) {
-          isBox[i] = 1;
+          Math.abs(band[q + 1] - boxG[c]) +
+          Math.abs(band[q + 2] - boxB[c]);
+        if (away <= BOX_SURE_DISTANCE) {
+          isBox[i] = 2;
           break;
         }
+        if (away <= BOX_DISTANCE) isBox[i] = 1;
       }
     }
+    // First what is a box by its own colour alone: the picture may have the colour of the ink. A
+    // small box that its word cuts into pieces is then looked for together with the word.
+    const alone = gatherBoxes(true);
+    for (let i = 0; i < n; i++) seenBox[i] = mask[i] === PLATE ? 1 : 0;
+    return alone + gatherBoxes(false);
+  }
+
+  function gatherBoxes(alone: boolean): number {
+    const least = alone ? 2 : 1;
     let found = 0;
     for (let s0 = 0; s0 < n; s0++) {
-      if (!isBox[s0] || seenBox[s0]) continue;
+      if (isBox[s0] < least || seenBox[s0]) continue;
       let x0 = width;
       let x1 = 0;
       let y0 = height;
@@ -205,36 +221,50 @@ export function createInkMasker(
           const j = side === 0 ? i - 1 : side === 1 ? i + 1 : side === 2 ? i - width : i + width;
           if (j < 0 || j >= n || seenBox[j]) continue;
           if (Math.abs((j % width) - x) > 1) continue;
-          if (isBox[j] || weak[j]) {
+          if (isBox[j] >= least || (!alone && weak[j])) {
             seenBox[j] = 1;
             stack[top++] = j;
           }
         }
       }
-      const w = x1 - x0 + 1;
-      const h = y1 - y0 + 1;
-      if (
-        used < BOX_MIN_AREA * k * k ||
-        used / (w * h) < BOX_MIN_FILL ||
-        y0 === 0 ||
-        y1 === height - 1
-      )
-        continue;
-      rowLo.fill(width, 0, h);
-      rowHi.fill(-1, 0, h);
+      if (used < BOX_MIN_AREA * k * k) continue;
+      rowLo.fill(width, y0, y1 + 1);
+      rowHi.fill(-1, y0, y1 + 1);
       for (let p = 0; p < used; p++) {
-        const i = order[p];
-        const x = i % width;
-        const y = (i - x) / width - y0;
+        const x = order[p] % width;
+        const y = (order[p] - x) / width;
         if (x < rowLo[y]) rowLo[y] = x;
         if (x > rowHi[y]) rowHi[y] = x;
       }
+      if (alone && (y0 === 0 || y1 === height - 1)) {
+        let widest = 0;
+        for (let y = y0; y <= y1; y++) widest = Math.max(widest, rowHi[y] - rowLo[y] + 1);
+        const wide = (y: number, share: number) => rowHi[y] - rowLo[y] + 1 >= share * widest;
+        if (y0 === 0) {
+          while (!wide(y0, BOX_LEAK_SHARE)) y0++;
+          if (!wide(Math.min(y1, y0 + BOX_LEAK_ROWS), BOX_START_SHARE)) continue;
+        }
+        if (y1 === height - 1) {
+          while (!wide(y1, BOX_LEAK_SHARE)) y1--;
+          if (!wide(Math.max(y0, y1 - BOX_LEAK_ROWS), BOX_START_SHARE)) continue;
+        }
+        x0 = width;
+        x1 = used = 0;
+        for (let y = y0; y <= y1; y++) {
+          if (rowLo[y] < x0) x0 = rowLo[y];
+          if (rowHi[y] > x1) x1 = rowHi[y];
+          for (let x = rowLo[y]; x <= rowHi[y]; x++) if (isBox[y * width + x] >= least) used++;
+        }
+      }
+      const w = x1 - x0 + 1;
+      const h = y1 - y0 + 1;
+      if (used / (w * h) < BOX_MIN_FILL || y0 === 0 || y1 === height - 1) continue;
       // The letters and their outlines are holes in it; its outline is a box all the same.
       let span = 0;
       let ink = 0;
-      for (let y = 0; y < h; y++) {
+      for (let y = y0; y <= y1; y++) {
         span += rowHi[y] - rowLo[y] + 1;
-        for (let x = rowLo[y]; x <= rowHi[y]; x++) if (weak[(y + y0) * width + x]) ink++;
+        for (let x = rowLo[y]; x <= rowHi[y]; x++) if (weak[y * width + x]) ink++;
       }
       if (
         span / (w * h) < BOX_MIN_SPAN ||
@@ -242,8 +272,8 @@ export function createInkMasker(
         ink / span > BOX_MAX_INK_SHARE
       )
         continue;
-      for (let y = 0; y < h; y++)
-        mask.fill(PLATE, (y + y0) * width + rowLo[y], (y + y0) * width + rowHi[y] + 1);
+      for (let y = y0; y <= y1; y++)
+        mask.fill(PLATE, y * width + rowLo[y], y * width + rowHi[y] + 1);
       found++;
     }
     return found;
@@ -680,17 +710,21 @@ export function createCaptionLayerer(width: number, captions: BurnedCaptions): C
 
 /** A letter is carried when this share of its own pixels is opaque in the layer. */
 export const LETTER_CARRIED_SHARE = 0.6;
+/** On a plate, all of its box is: the letter and the plate around it. */
+export const PLATE_CARRIED_SHARE = 0.95;
 
 /**
  * How many of the letters seen in a frame (boxes in pixels of the full frame) the layer of that
- * frame does not carry. `top` is the first row of the strip.
+ * frame does not carry. `top` is the first row of the strip; `onPlate`: the letters stand on a
+ * plate, and one without its plate is not carried.
  */
 export function lettersMissed(
   layer: Uint8ClampedArray,
   width: number,
   height: number,
   top: number,
-  letters: readonly { x0: number; x1: number; y0: number; y1: number; area: number }[]
+  letters: readonly { x0: number; x1: number; y0: number; y1: number; area: number }[],
+  onPlate = false
 ): number {
   let missed = 0;
   for (const letter of letters) {
@@ -700,7 +734,10 @@ export function lettersMissed(
     for (let y = Math.max(0, letter.y0 - top); y < y1; y++)
       for (let x = letter.x0, o = (y * width + x) * 4 + 3; x < x1; x++, o += 4)
         if (layer[o] > 200) opaque++;
-    if (opaque < letter.area * LETTER_CARRIED_SHARE) missed++;
+    const wanted = onPlate
+      ? (letter.x1 - letter.x0) * (letter.y1 - letter.y0) * PLATE_CARRIED_SHARE
+      : letter.area * LETTER_CARRIED_SHARE;
+    if (opaque < wanted) missed++;
   }
   return missed;
 }
