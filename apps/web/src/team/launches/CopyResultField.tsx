@@ -156,7 +156,9 @@ export function CopyResultField({
         focused.current = event.target;
       }}
       onBlur={event => {
-        if (!event.target.matches(':disabled')) focused.current = null;
+        // Another window in front blurs it too, and the document still holds it as its own.
+        if (!event.target.matches(':disabled') && document.activeElement !== event.target)
+          focused.current = null;
       }}
       className={`${alreadyCopied ? 'launch-result-already-copied ' : ''}launch-result-row${campaignOrdinal ? ' launch-result-campaign-row' : ''} ${copied ? 'launch-result-copied' : changed ? 'launch-result-changed' : ''}`}
     >

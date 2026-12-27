@@ -228,6 +228,8 @@ describe('Launch UI primitives', () => {
       for (const name of ['Copy Campaign', 'Edit Campaign']) {
         const control = screen.getByRole('button', { name });
         control.focus();
+        // Another window came in front: a blur, and the control is still the active one.
+        fireEvent.blur(control);
         view.rerender(field(true));
         expect(document.activeElement).toBe(document.body);
         view.rerender(field(false));
