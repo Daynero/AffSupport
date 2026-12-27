@@ -5,7 +5,7 @@ import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { ArrowLeft, ArrowRight, Braces, Plus, Undo2, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   CAMPAIGN_NAME_FIELDS,
   CATALOG_NAME_FIELDS,
@@ -32,6 +32,7 @@ import {
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { catalogVariantAfterMarker, catalogVariantMisplaced } from './catalogNamePreview';
+import { launchNameStep, moveLaunchNameBlock } from './launchNameMove';
 import { LaunchNameTemplateText, literalBlocks } from './LaunchNameTemplateText';
 import {
   catalogPreferenceKey,
@@ -364,16 +365,20 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
     ids.current.set(block, blockId(current));
     change(blocks.map(item => (item === current ? block : item)));
   };
-  const moved = (from: number, to: number) => {
-    const next = [...blocks];
-    next.splice(to, 0, next.splice(from, 1)[0]!);
-    return next;
-  };
+  // Kept between renders: a separator written anew in it keeps its id while the drag stays put.
+  const mirrored = useMemo(
+    () => mirror && moveLaunchNameBlock(blocks, mirror.from, mirror.to),
+    [blocks, mirror]
+  );
   const reorder = (from: number, to: number) => {
     if (from === to || to < 0 || to >= blocks.length) return;
-    change(moved(from, to));
+    const next = moveLaunchNameBlock(blocks, from, to);
+    const same = next.length === blocks.length && next.every((block, at) => block === blocks[at]);
+    if (!same) change(next);
     select(blockId(blocks[from]!));
   };
+  const step = (from: number, direction: number) =>
+    reorder(from, launchNameStep(blocks, from, direction < 0 ? -1 : 1));
   const label = (block: LaunchNameBlock<Field>) =>
     block.kind === 'field'
       ? t(`launchNameField_${block.field}`)
@@ -381,7 +386,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
         ? t('launchNameSpace')
         : block.text;
   const renderBlocks = (preview: boolean) => {
-    const list = mirror && mirror.preview !== preview ? moved(mirror.from, mirror.to) : blocks;
+    const list = mirrored && mirror?.preview !== preview ? mirrored : blocks;
     const parts = new Map<number, string>();
     if (preview)
       renderLaunchName(list, example, nameLimit, (index, value) =>
@@ -447,7 +452,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                 select(id);
                 inspect(true);
               }}
-              onMove={offset => reorder(index, index + offset)}
+              onMove={offset => step(index, offset)}
             >
               {preview ? value : display}
             </SortableNameBlock>
@@ -654,7 +659,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                 variant="ghost"
                 label={t('launchNameMoveEarlier')}
                 disabled={selectedIndex === 0}
-                onClick={() => reorder(selectedIndex, selectedIndex - 1)}
+                onClick={() => step(selectedIndex, -1)}
               >
                 <ArrowLeft size={ICON_SIZE} />
               </IconButton>
@@ -663,7 +668,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                 variant="ghost"
                 label={t('launchNameMoveLater')}
                 disabled={selectedIndex === blocks.length - 1}
-                onClick={() => reorder(selectedIndex, selectedIndex + 1)}
+                onClick={() => step(selectedIndex, 1)}
               >
                 <ArrowRight size={ICON_SIZE} />
               </IconButton>
