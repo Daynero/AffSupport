@@ -513,7 +513,7 @@ describe('the editor', () => {
     );
     expect(screen.queryByRole('button', { name: /^v31-434/ })).toBeNull();
     // Removing a tag is not saving the form: the editor stays open, untouched.
-    expect(screen.getByRole('complementary', { name: 'Task details' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Task details' })).toBeTruthy();
     expect(api.updateTask).not.toHaveBeenCalled();
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /^v31-434/ })).toBeTruthy());
@@ -527,7 +527,7 @@ describe('the editor', () => {
     await user.click(screen.getByRole('button', { name: 'Add a run' }));
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('textbox', { name: 'Run to write onto the ad account' })).toBeNull();
-    expect(screen.getByRole('complementary', { name: 'Task details' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Task details' })).toBeTruthy();
     expect(api.addAgentRun).not.toHaveBeenCalled();
     // Focus goes back to the button that opened the field.
     await waitFor(() =>

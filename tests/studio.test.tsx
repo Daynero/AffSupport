@@ -253,8 +253,8 @@ describe('the studio tab', () => {
     enter(`/team/${SPACE}/studio`);
     // While the list is read the button stands over it; on an empty home it is in the middle.
     await screen.findByText('Your projects will be here');
-    // With two tools the button opens a menu of them.
-    await user.click(screen.getByRole('button', { name: 'New project' }));
+    // With two tools and a landing the button opens a menu of them.
+    await user.click(screen.getByRole('button', { name: 'Create' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Auto inserts' }));
     await waitFor(() =>
       expect(window.location.pathname).toMatch(
@@ -319,7 +319,7 @@ describe('the studio tab, around the files', () => {
     localStorage.setItem(UNLOCK, 'true');
     enter(`/team/${SPACE}/studio`);
     await screen.findByText('Your projects will be here');
-    await user.click(screen.getByRole('button', { name: 'New project' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Replace inserts' }));
     await waitFor(() =>
       expect(window.location.pathname).toMatch(
@@ -338,7 +338,7 @@ describe('the studio tab, around the files', () => {
       within(panel)
         .getAllByRole('button')
         .map(button => button.textContent)
-    ).toEqual(['New project']);
+    ).toEqual(['Create']);
   }, 15_000);
 
   describe('work done in a project that is not on screen', () => {
