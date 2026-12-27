@@ -20,7 +20,6 @@ export default function WhatsNewDemoPage() {
   const world: NewsWorld = {
     locked: () => false,
     can: () => true,
-    paid: true,
     spaces: hasSpace
       ? [{ id: 'demo', storageBackend: 'r2', permissions: ROLE_PERMISSIONS.owner }]
       : []

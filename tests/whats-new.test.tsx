@@ -7,7 +7,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCT_VERSION, type TeamPermissions } from '@video-compressor/shared';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
-import { primeCellsVisible } from '../apps/web/src/credits/access';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { behaviourFlag } from '../apps/web/src/lib/feature-flags';
 import {
@@ -72,7 +71,7 @@ vi.mock('../apps/web/src/lib/navigation', async original => ({
 }));
 
 const SEEN = 'soty.whats-new.seen.v1';
-const all: NewsWorld = { locked: () => false, can: () => true, paid: true, spaces: [FULL] };
+const all: NewsWorld = { locked: () => false, can: () => true, spaces: [FULL] };
 const idsFor = (over: Partial<NewsWorld>) => newsFor({ ...all, ...over }).map(item => item.id);
 const app = (over: object = {}) =>
   fakeAgentValue({
@@ -104,7 +103,6 @@ beforeEach(() => {
   localStorage.setItem('language', 'uk');
   localStorage.setItem('soty.flag.whatsNew', 'on');
   h.holds = false;
-  primeCellsVisible(true);
   h.createdAt = '2020-01-01T00:00:00Z';
   h.teams = [FULL];
   h.track.mockReset();
@@ -138,13 +136,6 @@ describe('the list of news', () => {
     expect(idsFor({ locked: () => true })).not.toContain('replace-inserts');
     expect(idsFor({ can: () => false })).not.toContain('final-video');
     expect(alsoFor({ ...all, can: () => false })).toHaveLength(ALSO.length - 1);
-  });
-
-  it('tells a person without a bought space nothing about the paid AI', () => {
-    const free = idsFor({ paid: false });
-    expect(free).not.toContain('studio-inserts');
-    expect(free).not.toContain('replace-inserts');
-    expect(free).toHaveLength(NEWS.length - 2);
   });
 
   it('hides what none of the person’s spaces has, and leads to the one that does', () => {
@@ -250,14 +241,6 @@ describe('the screen by itself', () => {
     expect(localStorage.getItem(SEEN)).toBeNull();
   }, 20_000);
 
-  it('waits for the answer about the tariff: the Studio news depend on it', async () => {
-    primeCellsVisible(null);
-    boot();
-    await quiet();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(localStorage.getItem(SEEN)).toBeNull();
-  }, 20_000);
-
   it('waits for the page to be free, opens once, and stays closed after that', async () => {
     h.holds = true;
     const before = app({ capabilities: [] });
@@ -268,8 +251,6 @@ describe('the screen by itself', () => {
 
     h.holds = false;
     const opened = await dialog();
-    const studio = NEWS.find(item => item.id === 'studio-inserts')!;
-    expect(within(opened).getByRole('heading', { name: studio.title.uk })).toBeTruthy();
     expect(within(opened).getByText(`Soty ${PRODUCT_VERSION}`)).toBeTruthy();
     expect(h.track).toHaveBeenCalledWith('whats_new_shown', { source_kind: 'update' });
     await userEvent.keyboard('{Escape}');
@@ -295,12 +276,10 @@ describe('the screen by itself', () => {
 
   it('has nothing to say to an account that has just begun', async () => {
     h.createdAt = new Date().toISOString();
-    primeCellsVisible(false);
     boot();
     await waitFor(() => expect(localStorage.getItem(SEEN)).toContain('catalog-link'), {
       timeout: 10_000
     });
-    expect(localStorage.getItem(SEEN)).toContain('studio-inserts');
     expect(screen.queryByRole('dialog')).toBeNull();
   }, 20_000);
 
