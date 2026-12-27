@@ -37,6 +37,7 @@ vi.mock('../apps/web/src/knowledge/GuideMark', async importOriginal => {
 // The atlas and the guides are off in the product (no videos yet).
 const guides = vi.hoisted(() => ({ on: true }));
 vi.mock('../apps/web/src/lib/knowledge-flag', () => ({
+  KNOWLEDGE_TARIFF_ENABLED: false,
   get KNOWLEDGE_UI_ENABLED() {
     return guides.on;
   }

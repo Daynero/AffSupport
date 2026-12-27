@@ -163,6 +163,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -330,6 +331,7 @@ describe('the news of the version on offer', () => {
     expect((await openWindow('9.0.0')).queryByRole('button', { name })).toBeNull();
     cleanup();
     localStorage.removeItem('soty.flag.whatsNew');
+    vi.stubEnv('VITE_WHATS_NEW', 'off');
     expect((await openWindow(newsVersion())).queryByRole('button', { name })).toBeNull();
   });
 });
