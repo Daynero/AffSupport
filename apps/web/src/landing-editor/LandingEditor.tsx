@@ -132,14 +132,31 @@ export function LandingEditor({
   useRootMark('landingOpen');
   const toasts = useOptionalToasts();
   const push = toasts?.push;
+  const dismiss = toasts?.dismiss;
+  /** A language that failed and can be repeated stays in sight until it is, or is closed by hand. */
+  const unrepeated = useRef(new Map<string, number>());
+  const forgetFailure = useCallback(
+    (language: string) => {
+      const id = unrepeated.current.get(language);
+      if (id !== undefined) dismiss?.(id);
+      unrepeated.current.delete(language);
+    },
+    [dismiss]
+  );
+  const forgetFailures = useCallback(
+    () => [...unrepeated.current.keys()].forEach(forgetFailure),
+    [forgetFailure]
+  );
+  useEffect(() => forgetFailures, [forgetFailures]);
   const say = useCallback(
-    (text: string, again?: () => void) =>
-      void push?.({
-        tone: 'error',
-        text,
-        ...(again ? { action: { label: t('landingEditorAgain'), run: again } } : {})
-      }),
-    [push, t]
+    (text: string, again?: () => void, language = '') => {
+      if (!again) return void push?.({ tone: 'error', text });
+      forgetFailure(language);
+      const action = { label: t('landingEditorAgain'), run: again };
+      const id = push?.({ tone: 'error', text, action, sticky: true });
+      if (id !== undefined) unrepeated.current.set(language, id);
+    },
+    [forgetFailure, push, t]
   );
   const fail = useCallback(
     (error: unknown, fallback: TranslationKey) => say(t(failureKey(error, fallback))),
@@ -260,6 +277,10 @@ export function LandingEditor({
     say
   );
   const { run } = ai;
+  const translating = run?.action === 'translate' ? run.subject : null;
+  useEffect(() => {
+    if (translating) forgetFailure(translating);
+  }, [forgetFailure, translating]);
   useEffect(() => {
     if (run?.action === 'translate' && run.done === 0 && !run.stopping)
       lookedAt.current = looking.current;
@@ -267,8 +288,10 @@ export function LandingEditor({
   // Nothing more can be written after another tab saved, so nothing more is bought.
   const { stop: stopAi } = ai;
   useEffect(() => {
-    if (frozen) stopAi();
-  }, [frozen, stopAi]);
+    if (!frozen) return;
+    stopAi();
+    forgetFailures();
+  }, [forgetFailures, frozen, stopAi]);
 
   /** What is being typed goes to the disk with the rest. */
   const saveAll = useCallback(async () => {

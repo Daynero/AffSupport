@@ -93,6 +93,7 @@ import { FrameDiff, pageUrl, takeFrameMessage } from '../apps/web/src/landing-ed
 import { picturesLeft } from '../apps/web/src/landing-editor/pictures';
 import { excerpt } from '../apps/web/src/landing-editor/matches';
 import { LandingSaver, type SaverCalls } from '../apps/web/src/landing-editor/saver';
+import { teamErrorMessageFor } from '../apps/web/src/team/errors';
 import { loadLanguage } from '../apps/web/src/dictionaries';
 import { creditsCountKey, translate } from '../apps/web/src/i18n';
 import { navigateTo } from '../apps/web/src/lib/navigation';
@@ -841,6 +842,23 @@ describe('pictures', () => {
     expect(screen.getByText(word('landingEditorPicturesFit'))).toBeTruthy();
   }, 20_000);
 
+  it('sends pictures once: a second ask beside them would only slow both down', async () => {
+    mocks.picture.mockResolvedValue(new Blob(['x']));
+    mocks.jpeg.mockResolvedValue('/9j/AAAA');
+    mocks.ask.mockReturnValue(new Promise(() => {}));
+    const { load } = open(renamed());
+    await load();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(lookButton()!);
+      await waitFor(() => expect(mocks.ask).toHaveBeenCalledOnce());
+      await act(() => vi.advanceTimersByTimeAsync(58_000));
+      expect(mocks.ask).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
   it('lets Undo take back an edit while pictures are looked at, and goes on looking', async () => {
     mocks.picture.mockResolvedValue(new Blob(['x']));
     mocks.jpeg.mockResolvedValue('/9j/AAAA');
@@ -1323,11 +1341,35 @@ describe('paid steps', () => {
     expect(field).toHaveProperty('value', '');
   });
 
-  it.each([
-    ['a lost connection', new Error('TEAM_TRANSPORT_UNAVAILABLE')],
-    ['a refusal', new Error('MODEL_UNAVAILABLE')]
-  ])('keeps the name after %s, says so, and repeats the same question', async (_, failure) => {
-    mocks.ask.mockRejectedValueOnce(failure);
+  it('keeps the name when the connection stays lost, says so, and repeats the same question', async () => {
+    const editor = openCased();
+    await editor.load();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.ask.mockImplementation(async () => {
+        throw new Error('TEAM_TRANSPORT_UNAVAILABLE');
+      });
+      fireEvent.submit(typeName('Марія Казкова'));
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      // Asked again three times by itself, and only then is the person told.
+      expect(mocks.ask).toHaveBeenCalledTimes(4);
+      expect(screen.getByRole('alert').textContent).toContain(word('teamTransportUnavailable'));
+      await shows(editor, 'Порада Марія Казкова');
+      mocks.ask.mockResolvedValueOnce(forms('Марія Казкова', 'Марії Казкової'));
+      fireEvent.click(await again());
+      await shows(editor, 'Порада Марії Казкової');
+      expect(screen.queryByRole('alert')).toBeNull();
+      // The same job under the same key all five times: the server charges it once.
+      expect(mocks.ask).toHaveBeenCalledTimes(5);
+      const [first, ...others] = mocks.ask.mock.calls.map(([job, salt]) => ({ job, salt }));
+      for (const other of others) expect(other).toEqual(first);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('keeps the name after a refusal, says so, and repeats the same question', async () => {
+    mocks.ask.mockRejectedValueOnce(new Error('MODEL_UNAVAILABLE'));
     const editor = openCased();
     await editor.load();
     fireEvent.submit(typeName('Марія Казкова'));
@@ -1402,16 +1444,21 @@ describe('paid steps', () => {
       await act(() => vi.advanceTimersByTimeAsync(4_000));
       expect(mocks.ask).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole('alert')).toBeNull();
-      await act(() => vi.advanceTimersByTimeAsync(45_000));
+      // One that is silent is asked again beside itself, under the same key.
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(mocks.ask).toHaveBeenCalledTimes(3);
+      expect(mocks.ask.mock.calls[2]!.slice(0, 2)).toEqual(mocks.ask.mock.calls[1]!.slice(0, 2));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
       expect(screen.getByRole('alert').textContent).toBe(word('landingEditorAiLate'));
       expect((mocks.ask.mock.calls[1]![2] as AbortSignal).aborted).toBe(true);
+      const before = mocks.ask.mock.calls.length;
 
       fireEvent.click(await again());
-      await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(before + 1));
       fireEvent.click(screen.getByRole('button', { name: word('landingEditorStop') }));
       expect(screen.queryByText(word('landingEditorMakingForms'))).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
-      expect((mocks.ask.mock.calls[2]![2] as AbortSignal).aborted).toBe(true);
+      expect((mocks.ask.mock.calls[before]![2] as AbortSignal).aborted).toBe(true);
       // The name stays, and its forms are offered.
       expect(
         screen.getByRole('button', { name: `${word('landingEditorAddForms')} · ${cost(1)}` })
@@ -1527,6 +1574,232 @@ describe('paid steps', () => {
     fireEvent.click(again[0]!);
     await waitFor(() => expect(asked).toHaveLength(5));
     expect(asked.slice(3).flat().sort()).toEqual(['b2', 'b3']);
+  }, 20_000);
+
+  type Asked = { body: Pick<LandingTranslateAsk, 'blocks'> };
+  const translated = ({ body }: Asked) => ({
+    translation: {
+      blocks: Object.fromEntries(body.blocks.map(({ id, text }) => [id, text])),
+      forms: {}
+    }
+  });
+  /** A translation into German begun, with the clock in the test's hands. */
+  const beginGerman = async (parts: number) => {
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorTranslate') }));
+    fireEvent.click((await screen.findByText('German')).closest('[role="menuitem"]')!);
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(parts));
+  };
+  const progress = (done: number, total: number) =>
+    translate('en', 'landingEditorTranslating', { language: 'German', done, total });
+
+  const unfinished = (language: string, reason: string) =>
+    translate('en', 'landingEditorTranslateFailed', { language, reason });
+
+  // 27.12.2026 on the beta: the server could not start the function for one part and never
+  // answered the other four. The bar said «1 of 5», went away, and so did the message.
+  it('says that the translation is not finished when nothing answers, until it is repeated', async () => {
+    openLong(5, ToastProvider);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.ask.mockImplementation(({ body }: Asked) =>
+        body.blocks.some(({ id }) => id === 'b1')
+          ? Promise.reject(new Error('INVALID_RESPONSE'))
+          : new Promise(() => {})
+      );
+      await beginGerman(5);
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      // A part that failed is not a part that is translated.
+      expect(screen.getByRole('button', { name: progress(0, 5) })).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(170_000));
+      const said = unfinished('German', word('landingEditorAiLate'));
+      expect(screen.getByRole('alert').textContent).toContain(said);
+      await act(() => vi.advanceTimersByTimeAsync(600_000));
+      expect(screen.getByRole('alert').textContent).toContain(said);
+
+      const keys = new Set(mocks.ask.mock.calls.map(([job, salt]) => JSON.stringify([job, salt])));
+      expect(keys.size).toBe(5);
+      mocks.ask.mockReset();
+      mocks.ask.mockImplementation(async (job: Asked) => translated(job));
+      fireEvent.click(screen.getByRole('button', { name: word('landingEditorAgain') }));
+      await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(5));
+      // The very same questions under the very same keys: what was paid for is not paid again.
+      for (const [job, salt] of mocks.ask.mock.calls)
+        expect(keys.has(JSON.stringify([job, salt]))).toBe(true);
+      expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
+
+  it.each(['INVALID_RESPONSE', 'TEAM_TRANSPORT_UNAVAILABLE', 'DRIVE_UNAVAILABLE'])(
+    'asks again by itself, under the same key, when the server did not start: %s',
+    async code => {
+      openLong(1, ToastProvider);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mocks.ask
+          .mockRejectedValueOnce(new Error(code))
+          .mockRejectedValueOnce(new Error(code))
+          .mockImplementation(async (job: Asked) => translated(job));
+        await beginGerman(1);
+        await act(() => vi.advanceTimersByTimeAsync(8_000));
+        expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
+        const [first, second, third] = mocks.ask.mock.calls;
+        expect(second!.slice(0, 2)).toEqual(first!.slice(0, 2));
+        expect(third!.slice(0, 2)).toEqual(first!.slice(0, 2));
+        expect(screen.queryByRole('alert')).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+    20_000
+  );
+
+  it('gives up on a server that stays away, and says so without a word of storage', async () => {
+    openLong(1, ToastProvider);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.ask.mockImplementation(async () => {
+        throw new Error('DRIVE_UNAVAILABLE');
+      });
+      await beginGerman(1);
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(mocks.ask).toHaveBeenCalledTimes(4);
+      expect(screen.getByRole('alert').textContent).toContain(word('landingEditorAiLate'));
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('waits for an answer of a minute and a half, asking nothing new meanwhile', async () => {
+    openLong(1, ToastProvider);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let answer = () => {};
+      mocks.ask
+        .mockImplementationOnce(
+          (job: Asked) => new Promise(resolve => (answer = () => resolve(translated(job))))
+        )
+        .mockRejectedValue(new Error('IDEMPOTENCY_CONFLICT'));
+      await beginGerman(1);
+      await act(() => vi.advanceTimersByTimeAsync(95_000));
+      // Beside the one on its way the server only says that it is at it; nobody is hurried.
+      expect(mocks.ask).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(async () => answer());
+      expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('is not ended by a refusal of the ask beside the one being answered', async () => {
+    openLong(1, ToastProvider);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let answer = () => {};
+      mocks.ask
+        .mockImplementationOnce(
+          (job: Asked) => new Promise(resolve => (answer = () => resolve(translated(job))))
+        )
+        .mockRejectedValueOnce(new Error('MODEL_UNAVAILABLE'))
+        .mockReturnValue(new Promise(() => {}));
+      await beginGerman(1);
+      await act(() => vi.advanceTimersByTimeAsync(45_000));
+      expect(mocks.ask).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(async () => answer());
+      expect(await screen.findByRole('radio', { name: 'German' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('says in the end what the ask beside the silent one was refused with', async () => {
+    openLong(1, ToastProvider);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.ask
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockRejectedValueOnce(new Error('AUTH_REQUIRED'))
+        .mockReturnValue(new Promise(() => {}));
+      await beginGerman(1);
+      await act(() => vi.advanceTimersByTimeAsync(185_000));
+      const said = screen.getByRole('alert').textContent;
+      expect(said).not.toContain(word('landingEditorAiLate'));
+      expect(said).toContain(teamErrorMessageFor(new Error('AUTH_REQUIRED'), word));
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('does not wait on when the ask beside the silent one is refused for want of credits', async () => {
+    openLong(1, ToastProvider);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.ask
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockRejectedValueOnce(new Error('INSUFFICIENT_CREDITS'));
+      await beginGerman(1);
+      await act(() => vi.advanceTimersByTimeAsync(41_000));
+      expect(mocks.ask).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('asks nothing anew once stopped, not even what nobody has heard', async () => {
+    openLong(8, ToastProvider);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fail: (() => void)[] = [];
+      mocks.ask.mockImplementation(
+        () => new Promise((_, reject) => fail.push(() => reject(new Error('INVALID_RESPONSE'))))
+      );
+      await beginGerman(6);
+      // One failed just before the press and waits to be asked again; another fails after it.
+      await act(async () => fail[1]!());
+      fireEvent.click(screen.getByRole('button', { name: word('landingEditorStop') }));
+      await act(async () => fail[0]!());
+      // Past the waits after a failure and past the silence of the other five.
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(mocks.ask).toHaveBeenCalledTimes(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it('keeps the failure of one language while another is translated, and its button answers', async () => {
+    openLong(1, ToastProvider);
+    mocks.ask.mockRejectedValueOnce(new Error('MODEL_UNAVAILABLE'));
+    mocks.ask.mockReturnValue(new Promise(() => {}));
+    await beginGerman(1);
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorTranslate') }));
+    fireEvent.click((await screen.findByText('Polish')).closest('[role="menuitem"]')!);
+    await waitFor(() => expect(mocks.ask).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('alert').textContent).toContain('German');
+    // Pressed in the middle of other work, it says why it waits and is still there.
+    fireEvent.click(screen.getByRole('button', { name: word('landingEditorAgain') }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(
+        unfinished('German', word('landingEditorAiBusy'))
+      )
+    );
+    expect(screen.getByRole('button', { name: word('landingEditorAgain') })).toBeTruthy();
+    expect(mocks.ask).toHaveBeenCalledTimes(2);
+  }, 20_000);
+
+  it('takes the failure away when the same is asked for from the menu', async () => {
+    openLong(1, ToastProvider);
+    mocks.ask.mockRejectedValueOnce(new Error('MODEL_UNAVAILABLE'));
+    mocks.ask.mockReturnValue(new Promise(() => {}));
+    await beginGerman(1);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    await beginGerman(2);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   }, 20_000);
 
   it('stops at once when every part is already asked', async () => {
