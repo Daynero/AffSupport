@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { useAgentStatus } from '../../AgentContext';
-import { useCellsKnown } from '../../credits/access';
+import { useAiWithheld, useCellsKnown } from '../../credits/access';
 import { analytics } from '../../analytics/service';
 import { useAuth } from '../../auth/AuthContext';
 import { isLocked } from '../../lib/feature-flags';
@@ -46,6 +46,7 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const { teams, activeTeamId, loading, error } = useTeam();
   const update = useUpdateCenter();
   const paid = useCellsKnown();
+  const free = useAiWithheld();
   const [showing, setShowing] = useState<Showing | null>(null);
   const busy = useRef(false);
   /** A press made while the code was on its way: it is answered by the showing under way. */
@@ -106,7 +107,8 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
 
   // The spaces first: they decide what the list says and where its buttons lead.
   const ready = status === 'authenticated' && !loading && !error;
-  const due = ready && connected && appHasNews(agentVersion, newsVersion());
+  // The tariff too: without its answer a person who paid would be shown the list short of the Studio.
+  const due = ready && (paid || free) && connected && appHasNews(agentVersion, newsVersion());
   // Counted from the page, not from Soty: a late connection must not open over a reader.
   useEffect(() => {
     if (ready) until.current ??= Date.now() + NEWS_WINDOW_MS;
@@ -115,7 +117,8 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   useEffect(() => {
     if (!due) return;
     if (newAccount(born, Date.now())) {
-      keepSeen(newsFor(latest.current).map(item => item.id));
+      // Whatever a tariff would add is no news either, should they buy one tomorrow.
+      keepSeen(newsFor({ ...latest.current, paid: true }).map(item => item.id));
       return;
     }
     const look = () => {

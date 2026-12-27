@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCT_VERSION, type TeamPermissions } from '@video-compressor/shared';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
+import { primeCellsVisible } from '../apps/web/src/credits/access';
 import { loadLanguage } from '../apps/web/src/i18n';
 import { behaviourFlag } from '../apps/web/src/lib/feature-flags';
 import {
@@ -103,6 +104,7 @@ beforeEach(() => {
   localStorage.setItem('language', 'uk');
   localStorage.setItem('soty.flag.whatsNew', 'on');
   h.holds = false;
+  primeCellsVisible(true);
   h.createdAt = '2020-01-01T00:00:00Z';
   h.teams = [FULL];
   h.track.mockReset();
@@ -248,6 +250,14 @@ describe('the screen by itself', () => {
     expect(localStorage.getItem(SEEN)).toBeNull();
   }, 20_000);
 
+  it('waits for the answer about the tariff: the Studio news depend on it', async () => {
+    primeCellsVisible(null);
+    boot();
+    await quiet();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(localStorage.getItem(SEEN)).toBeNull();
+  }, 20_000);
+
   it('waits for the page to be free, opens once, and stays closed after that', async () => {
     h.holds = true;
     const before = app({ capabilities: [] });
@@ -258,6 +268,8 @@ describe('the screen by itself', () => {
 
     h.holds = false;
     const opened = await dialog();
+    const studio = NEWS.find(item => item.id === 'studio-inserts')!;
+    expect(within(opened).getByRole('heading', { name: studio.title.uk })).toBeTruthy();
     expect(within(opened).getByText(`Soty ${PRODUCT_VERSION}`)).toBeTruthy();
     expect(h.track).toHaveBeenCalledWith('whats_new_shown', { source_kind: 'update' });
     await userEvent.keyboard('{Escape}');
@@ -283,10 +295,12 @@ describe('the screen by itself', () => {
 
   it('has nothing to say to an account that has just begun', async () => {
     h.createdAt = new Date().toISOString();
+    primeCellsVisible(false);
     boot();
     await waitFor(() => expect(localStorage.getItem(SEEN)).toContain('catalog-link'), {
       timeout: 10_000
     });
+    expect(localStorage.getItem(SEEN)).toContain('studio-inserts');
     expect(screen.queryByRole('dialog')).toBeNull();
   }, 20_000);
 
