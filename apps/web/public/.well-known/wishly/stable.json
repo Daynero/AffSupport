@@ -1,28 +1,28 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.8.6",
-  "buildNumber": "115",
-  "buildId": "1.8.6+115",
+  "version": "1.8.7",
+  "buildNumber": "116",
+  "buildId": "1.8.7+116",
   "apiVersion": 6,
   "minimumSupportedVersion": "0.4.0",
-  "publishedAt": "2026-12-26T00:00:00.000Z",
+  "publishedAt": "2026-12-27T00:00:00.000Z",
   "summary": {
-    "uk": "Нове посилання на всі товари каталогу, заміна відео в готовому каталозі, каталог із завдання, ваше відео в кінці ролика, пошук ⌘K, запуск Soty разом із комп'ютером, підтримка AV1.",
-    "en": "One new link for every product of a catalog, a new video in a finished catalog, a catalog from a task, your video at the end of a clip, search with ⌘K, Soty starts with the computer, AV1 support."
+    "uk": "Вставки, які самі стають на місце, нові вставки в готовому ролику, правки лендінгу прямо на сторінці, панель поруч зі списком, публічні посилання на файли, нове посилання на всі товари каталогу.",
+    "en": "Inserts that find their own place, new inserts in a finished video, landing edits right on the page, a panel beside the list, public links to files, one new link for every product of a catalog."
   },
   "artifacts": {
     "macos-arm64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-macOS-arm64.dmg",
-      "sha256": "d343ae9b7e5e989f6090cb95f56eb0e428a4223a20a45968962e6999955cba55"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.7/Soty-v1.8.7-macOS-arm64.dmg",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "macos-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-macOS-x64.dmg",
-      "sha256": "27b3ef0d953f9576109dcaa5f878ec9f08f958f7a129257a89772e182089e22b"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.7/Soty-v1.8.7-macOS-x64.dmg",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-Windows-x64.exe",
-      "sha256": "4f9cb5b4b82566f054e8f4a565632e96863ebc1396fd1b2b4c705c091b9b0e66"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.7/Soty-v1.8.7-Windows-x64.exe",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
   "toolRequirements": {
@@ -48,41 +48,5 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "8ryCTbAUHJbs1CBZZ1bTK6JzbwO7vP8leOU1i8e5vQUjhYDuOAMop5cQTL9JP4ZYcuBmZsuM0F4xi6vRHiwrUw",
-  "nativeUpdates": {
-    "macos-arm64": {
-      "schemaVersion": 1,
-      "channel": "stable",
-      "target": "macos-arm64",
-      "version": "1.8.6",
-      "buildNumber": "115",
-      "buildId": "1.8.6+115",
-      "sourceRevision": "eead1f1061f0634fcfd66bc7b8e9c70773b7611f",
-      "minimumSystemVersion": "13.5",
-      "publisherTeamId": "A3V2L73L2N",
-      "archive": {
-        "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-macOS-arm64.zip",
-        "length": 186973619,
-        "sha256": "5b4ac014d0a47c032385a61c00aff42fabd122bfd0790b7c61910295bc1cc936",
-        "edSignature": "oR2c0To56X6Rc4F+MgErIfiJs65xoDU7DzWfX3fo0qwjkJI2QzzcAn/ei2tA4jq4Zl96zHzr0PdN8VKpUecfAg=="
-      }
-    },
-    "macos-x64": {
-      "schemaVersion": 1,
-      "channel": "stable",
-      "target": "macos-x64",
-      "version": "1.8.6",
-      "buildNumber": "115",
-      "buildId": "1.8.6+115",
-      "sourceRevision": "eead1f1061f0634fcfd66bc7b8e9c70773b7611f",
-      "minimumSystemVersion": "13.0",
-      "publisherTeamId": "A3V2L73L2N",
-      "archive": {
-        "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.6/Soty-v1.8.6-macOS-x64.zip",
-        "length": 206915048,
-        "sha256": "7a25d880d9873180295fd9eb4cdad3ec2ae94c4469e3b22b8ec84d157b6ec58f",
-        "edSignature": "I5iVXUQNdtxL1O7K2jD6e8bPF4sBz7T3U7GD1EgLWDOaM1j11GWvcE5xwAirTdUi0v9PKA2E1bdZ9o7NPM/NCg=="
-      }
-    }
-  }
+  "signature": "RevP86tO0vrg7Po_LpzTMPa387WxEdhDl7dcMJTnHhpRLWBB-fPz804TYOVhE-Eone7pvSBNaGPpHKFCkREI4Q"
 }
