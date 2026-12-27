@@ -325,7 +325,8 @@ describe('after the migration', () => {
     }));
 
   describe('what was made ahead by the build before', () => {
-    const setAside = () => one<Json>('select private.set_aside_other_choice_restitches() v');
+    const setAside = (before = 'clock_timestamp()') =>
+      one<Json>(`select private.set_aside_other_choice_restitches(${before}) v`);
     /** A scheduled round of a one-video catalog, that took a spare; what the next one decides. */
     const nextRound = async () => {
       const own = await basis();
@@ -358,7 +359,7 @@ describe('after the migration', () => {
         await db.db.exec('savepoint stuck');
         expect(await decides()).toBe('RESTITCH_UNCHANGED');
         await db.db.exec('rollback to savepoint stuck');
-        expect(await setAside()).toEqual({ done: 1, busy: 0 });
+        expect(await setAside()).toEqual({ done: 1, busy: 0, more: false });
         expect(await decides()).toBeNull();
       }));
 
@@ -382,23 +383,69 @@ describe('after the migration', () => {
             `select count(*)::int v from public.team_catalog_restitch_copies where catalog_material_id=$1 and role='spare'`,
             [r2.catalog]
           );
-        expect(await setAside()).toEqual({ done: 0, busy: 1 });
+        expect(await setAside()).toEqual({ done: 0, busy: 1, more: false });
         expect([await spares(), await waiting()]).toEqual([1, 3]);
         await quiet();
-        expect(await setAside()).toEqual({ done: 1, busy: 0 });
+        expect(await setAside()).toEqual({ done: 1, busy: 0, more: false });
         expect([await spares(), await waiting()]).toEqual([0, 0]);
-        await db.db.query('select private.queue_catalog_r2_round_sets($1)', [r2.catalog]);
-        const made = await waiting();
+      }));
+
+    it('a second run with the same moment touches nothing made since', () =>
+      rolledBack(async () => {
+        await launch(r2);
         await quiet();
-        await setAside();
-        expect(await waiting()).toBe(made);
+        await nextRound();
+        await db.db.query(
+          `insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link,operation_id,created_at)
+           values ($1,$2,$3,'spare','new','https://example.invalid/new',gen_random_uuid(),now()-interval '10 minutes')`,
+          [r2.source, r2.catalog, r2.team]
+        );
+        const state = () =>
+          one<Json>(
+            `select jsonb_build_object(
+               'spares',(select count(*) from public.team_catalog_restitch_copies where catalog_material_id=$1 and role='spare'),
+               'bases',(select count(*) from public.team_catalog_update_attempts
+                         where catalog_material_id=$1 and actual_changes ? '_restitchBasis')) v`,
+            [r2.catalog]
+          );
+        // The round is two hours old, the spare ten minutes: only the round is from before.
+        expect(await setAside(`now()-interval '1 hour'`)).toEqual({
+          done: 1,
+          busy: 0,
+          more: false
+        });
+        expect(await state()).toEqual({ spares: 1, bases: 0 });
+        expect(await setAside(`now()-interval '1 hour'`)).toEqual({
+          done: 0,
+          busy: 0,
+          more: false
+        });
+        expect(await state()).toEqual({ spares: 1, bases: 0 });
+      }));
+
+    it('a round after the moment that still took an old spare is seen too', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await quiet();
+        const decides = await nextRound();
+        await db.db.query(
+          `insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link,operation_id,created_at)
+           values ($1,$2,$3,'in_use','old','https://example.invalid/old',gen_random_uuid(),now()-interval '1 day')`,
+          [r2.source, r2.catalog, r2.team]
+        );
+        expect(await setAside(`now()-interval '3 hours'`)).toEqual({
+          done: 1,
+          busy: 0,
+          more: false
+        });
+        expect(await decides()).toBeNull();
       }));
 
     it('leaves a catalog without a choice alone', () =>
       rolledBack(async () => {
         await quiet();
         const decides = await nextRound();
-        expect(await setAside()).toEqual({ done: 0, busy: 0 });
+        expect(await setAside()).toEqual({ done: 0, busy: 0, more: false });
         expect(await decides()).toBe('RESTITCH_UNCHANGED');
       }));
   });

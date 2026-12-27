@@ -12,9 +12,10 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 ```
 
-Do not run `private.set_aside_other_choice_restitches()` after that. It is the one step this migration
-asks for by hand: once, when drive-ops and space-storage of this build are out, and again while it
-answers `busy` above 0. The videos it puts aside are made again; nothing needs to be put back.
+Do not run `private.set_aside_other_choice_restitches(...)` after that. It is the one step this
+migration asks for by hand: when drive-ops and space-storage of this build are out, with that moment,
+and again with the same moment until it answers `more: false, busy: 0`. The videos it puts aside are
+made again; nothing needs to be put back.
 
 Leave the other functions where they are: the bodies that read the settings call this one, and
 drive-ops and space-storage of this build call `service_draw_catalog_restitch_screens`. Sets and
