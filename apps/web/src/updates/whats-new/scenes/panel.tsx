@@ -1,4 +1,4 @@
-import { Check, Circle, Clock, Copy, X } from 'lucide-react';
+import { Check, Circle, Clock, Copy, Paperclip, X } from 'lucide-react';
 import './panel.lazy.css';
 import { Pic, newsScene, type PicName } from '../stage';
 
@@ -6,7 +6,9 @@ const uk = {
   tabs: ['Провідник', 'Завдання', 'Запуски'],
   result: 'Результат',
   settings: 'Налаштування',
-  goods: '1 креатив · 100 товарів',
+  goods: '3 креативи · по 30 товарів кожен',
+  task: 'Деталі завдання',
+  image: 'Зображення',
   todo: 'Треба зробити',
   work: 'У роботі',
   done: 'Готово',
@@ -21,7 +23,9 @@ const en: typeof uk = {
   tabs: ['Explorer', 'Tasks', 'Launches'],
   result: 'Result',
   settings: 'Settings',
-  goods: '1 creative · 100 products',
+  goods: '3 creatives · 30 products each',
+  task: 'Task details',
+  image: 'Image',
   todo: 'To do',
   work: 'In progress',
   done: 'Done',
@@ -42,6 +46,11 @@ const PICS: readonly PicName[] = [
   'box',
   'phones',
   'sunset'
+];
+/** What went into each of the two launches. */
+const CREATIVES: readonly (readonly PicName[])[] = [
+  ['serum', 'cup', 'sunset'],
+  ['lamp', 'box', 'phones']
 ];
 const FILES = ['serum_1', 'lamp_2', 'bag_1', 'cup_3', 'watch_1', 'box_2', 'phones_1', 'sunset_4'];
 
@@ -78,18 +87,43 @@ export default newsScene('panel', {
         <div key={tab} className="list" data-n={`l${list}`}>
           {PICS.map((name, index) => (
             <div key={name} className="tile" data-n={`${list}i${index}`}>
-              <div className="tp">
-                <Pic name={name} fit="cover" />
-              </div>
-              <b>{tab === 1 ? [...w.tasks, ...w.more][index] : FILES[index]}</b>
+              {tab === 1 ? (
+                <div className="tk">
+                  {index === 1 ? (
+                    <span className="on">
+                      <Clock />
+                      {w.work}
+                    </span>
+                  ) : (
+                    <span>
+                      <Circle />
+                      {w.todo}
+                    </span>
+                  )}
+                  <b>{[...w.tasks, ...w.more][index]}</b>
+                  <hr />
+                  <hr />
+                  <span>
+                    <Paperclip />
+                    {2 + ((index * 2 + 3) % 4)}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div className="tp">
+                    <Pic name={name} fit="cover" />
+                  </div>
+                  <b>{FILES[index]}</b>
+                </>
+              )}
               <i data-n={`${list}o${index}`} />
             </div>
           ))}
         </div>
       ))}
       <div className="side" data-n="side">
-        {(['serum', 'lamp'] as const).map((name, index) => (
-          <div key={name} className="in" data-n={`c${index}`}>
+        {CREATIVES.map((creatives, index) => (
+          <div key={creatives[0]} className="in" data-n={`c${index}`}>
             <div className="hd">
               <b>{FILES[index]}</b>
               <X />
@@ -98,22 +132,26 @@ export default newsScene('panel', {
               <b>{w.result}</b>
               <span>{w.settings}</span>
             </div>
-            <div className="shot">
-              <Pic name={name} fit="cover" />
-            </div>
-            <div className="ln">
-              <Check />
-              <b>{`${FILES[index]}_catalog`}</b>
-              <Copy />
-            </div>
             <span className="wn-mut">{w.goods}</span>
+            <div className="two">
+              {creatives.map(name => (
+                <Pic key={name} name={name} fit="cover" />
+              ))}
+            </div>
+            {[`${FILES[index]}_catalog`, 'shop.example/sale'].map(value => (
+              <div key={value} className="ln">
+                <b>{value}</b>
+                <Copy />
+              </div>
+            ))}
           </div>
         ))}
         <div className="in" data-n="c2">
           <div className="hd">
-            <b>{w.tasks[1]}</b>
+            <b>{w.task}</b>
             <X />
           </div>
+          <b>{w.tasks[1]}</b>
           <div className="seg">
             <span>
               <Circle />
@@ -138,12 +176,13 @@ export default newsScene('panel', {
         </div>
         <div className="in" data-n="c3">
           <div className="hd">
-            <b>serum_1</b>
+            <b>{w.image}</b>
             <X />
           </div>
-          <div className="shot big">
+          <div className="shot">
             <Pic name="serum" fit="cover" />
           </div>
+          <b>{FILES[0]}</b>
           <span className="wn-mut">{w.note}</span>
           <div className="say">{w.said}</div>
         </div>

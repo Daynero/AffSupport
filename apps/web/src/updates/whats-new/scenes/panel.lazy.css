@@ -40,6 +40,40 @@
     font-size: calc(var(--wn-u) * 18);
     white-space: nowrap;
   }
+  .wn-panel .tk {
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    padding: 18px;
+  }
+  .wn-panel .tk b {
+    padding: 0;
+  }
+  .wn-panel .tk span {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--color-text-muted);
+    font-size: calc(var(--wn-u) * 15);
+    white-space: nowrap;
+  }
+  .wn-panel .tk .on {
+    color: var(--color-action);
+  }
+  .wn-panel .tk svg {
+    width: 18px;
+    height: 18px;
+  }
+  .wn-panel hr {
+    height: 9px;
+    margin: 0;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-border);
+  }
+  .wn-panel hr + hr {
+    width: 62%;
+  }
   .wn-panel .tile > i {
     position: absolute;
     inset: -1px;
@@ -106,9 +140,6 @@
     border-radius: calc(var(--wn-u) * 12);
     background: var(--color-surface);
   }
-  .wn-panel .ln svg:first-child {
-    color: var(--color-success-text);
-  }
   .wn-panel .ln svg:last-child {
     margin-left: auto;
   }
@@ -154,6 +185,24 @@
   .is-tall .wn-panel .tabs span {
     padding: 6px 11px;
     font-size: calc(var(--wn-u) * 14);
+  }
+  .is-tall .wn-panel .tk {
+    gap: 9px;
+    padding: 10px 8px;
+  }
+  .is-tall .wn-panel .tile .tk b {
+    padding: 0;
+  }
+  .is-tall .wn-panel .tk span {
+    gap: 4px;
+    font-size: calc(var(--wn-u) * 11);
+  }
+  .is-tall .wn-panel .tk svg {
+    width: 13px;
+    height: 13px;
+  }
+  .is-tall .wn-panel hr {
+    height: 6px;
   }
   .is-tall .wn-panel .list {
     top: 58px;

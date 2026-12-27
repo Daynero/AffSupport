@@ -105,6 +105,9 @@
   .wn-landing .hl b {
     position: relative;
   }
+  .wn-landing .hl .on {
+    background: color-mix(in srgb, var(--color-accent) 38%, var(--color-white));
+  }
   .wn-landing .pr {
     position: relative;
     display: inline-grid;
@@ -244,23 +247,15 @@
     height: 38px;
     font-size: calc(var(--wn-u) * 16);
   }
-  .is-tall .wn-landing .dev span {
-    width: 38px;
-    height: 28px;
-  }
   .is-tall .wn-landing .wn-yb {
     height: 38px;
+    margin-left: auto;
     padding: 0 13px;
   }
   .is-tall .wn-landing .view {
     inset: 56px 10px auto;
     width: auto;
     height: 242px;
-  }
-  .is-tall .wn-landing .pm {
-    inset: 8px 74px 0;
-    border-width: 4px;
-    border-radius: calc(var(--wn-u) * 18) calc(var(--wn-u) * 18) 0 0;
   }
   .is-tall .wn-landing .pd .ph {
     height: 36px;
@@ -297,33 +292,6 @@
   }
   .is-tall .wn-landing .pd .pp {
     height: 172px;
-  }
-  .is-tall .wn-landing .pm .ph {
-    height: 30px;
-    padding: 0 10px;
-    font-size: calc(var(--wn-u) * 11);
-  }
-  .is-tall .wn-landing .pm .pb {
-    gap: 6px;
-    padding: 8px 10px;
-  }
-  .is-tall .wn-landing .pm .pt {
-    gap: 3px;
-    font-size: calc(var(--wn-u) * 11);
-  }
-  .is-tall .wn-landing .pm .hl {
-    height: 20px;
-    font-size: calc(var(--wn-u) * 16);
-  }
-  .is-tall .wn-landing .pm .big {
-    font-size: calc(var(--wn-u) * 20);
-  }
-  .is-tall .wn-landing .pm .buy {
-    padding: 5px;
-    font-size: calc(var(--wn-u) * 12);
-  }
-  .is-tall .wn-landing .pm .pp {
-    height: 82px;
   }
   .is-tall .wn-landing .find {
     inset: 308px 10px 10px;

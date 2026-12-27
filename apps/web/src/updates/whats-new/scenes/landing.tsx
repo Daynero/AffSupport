@@ -33,6 +33,9 @@ const OLD = '$24';
 const NEW = '$19';
 /** When the text is pressed, and the two fields, «Replace» and the phone. */
 const AT = { text: 850, find: 2950, by: 3850, go: 4900, phone: 7000 };
+/** Three presses in a row take the whole line: one alone only puts the caret. */
+const TRIPLE = [AT.text, AT.text + 170, AT.text + 340];
+const TYPE = AT.text + 850;
 
 const Price = ({ id }: { id: string }) => (
   <span className="pr">
@@ -80,11 +83,11 @@ export default newsScene('landing', {
     <>
       <div className="bar">
         <b>glow-lp.zip</b>
-        <div className="dev">
+        <div className="dev wn-wide">
           <span data-n="d0">
             <Monitor />
           </span>
-          <span className="wn-wide">
+          <span>
             <Tablet />
           </span>
           <span data-n="d1">
@@ -128,14 +131,17 @@ export default newsScene('landing', {
     const typed = (text: string, from: number, each: number) =>
       text.slice(0, Math.max(0, Math.floor((t - from) / each)));
     const writing = t >= AT.text && t < AT.find - 250;
-    const title = t < AT.text + 350 ? w.before : typed(w.after, AT.text + 350, 85);
-    const small = s.seg(t, AT.phone + 50, AT.phone + 500);
+    const title = t < TYPE ? w.before : typed(w.after, TYPE, 70);
+    const taken = t >= TRIPLE[2]! && t < TYPE;
+    // A narrow editor has no row of devices: its page is a phone's already.
+    const small = phone ? 0 : s.seg(t, AT.phone + 50, AT.phone + 500);
     s.set('pd', { s: 1 - 0.06 * small, o: 1 - small });
     s.set('pm', { s: 0.94 + 0.06 * small, o: small });
     s.on('d0', t < AT.phone);
     s.on('d1', t >= AT.phone);
     for (const id of ['pd', 'pm']) {
       s.txt(`${id}h`, title);
+      s.on(`${id}h`, taken);
       s.o(`${id}f`, writing ? 1 : 0);
       for (let index = 0; index < 3; index += 1) {
         const from = AT.go + 150 + index * 260;
@@ -145,8 +151,10 @@ export default newsScene('landing', {
         s.o(`m${id}${index}`, s.seg(t, AT.find + 500, AT.find + 700) * (1 - s.seg(t, 6500, 6800)));
       }
     }
-    const find = typed(OLD, AT.find + 100, 130);
-    const by = typed(NEW, AT.by + 100, 130);
+    // Once replaced, the new price is the one to find next, as in the editor.
+    const replaced = t >= AT.go + 750;
+    const find = replaced ? NEW : typed(OLD, AT.find + 100, 130);
+    const by = replaced ? '' : typed(NEW, AT.by + 100, 130);
     s.txt('v0', find);
     s.txt('v1', by);
     s.o('h0', find ? 0 : 1);
@@ -162,7 +170,7 @@ export default newsScene('landing', {
     const [fx, fy] = s.at('f0', 10, 8);
     const [bx, by1] = s.at('f1', 10, 8);
     const [gx, gy] = s.at('go', 10, 8);
-    const [dx, dy] = s.at('d1', 4, 6);
+    const [dx, dy] = phone ? [gx, gy] : s.at('d1', 4, 6);
     s.cursor(
       t,
       [
@@ -178,9 +186,9 @@ export default newsScene('landing', {
         [6850, dx, dy],
         [7500, dx, dy]
       ],
-      Object.values(AT),
+      [...TRIPLE, AT.find, AT.by, AT.go, ...(phone ? [] : [AT.phone])],
       0,
-      8000
+      phone ? 6300 : 8000
     );
   }
 });

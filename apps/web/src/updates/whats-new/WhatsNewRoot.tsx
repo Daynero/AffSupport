@@ -37,7 +37,13 @@ interface Showing {
   at: number;
 }
 
-const fetchScreen = () => import('./WhatsNew').then(module => module.WhatsNew);
+const fetchScreen = () =>
+  import('./WhatsNew').then(
+    // While the recovery in main.tsx reloads the page, the import answers with no module at all.
+    (module?: typeof import('./WhatsNew')) => module?.WhatsNew
+  );
+/** Up to here the panel covers the whole screen: nothing stands beside the list. */
+const NARROW = '(max-width: 768px)';
 
 /** A person who came to pay pays first. */
 const paying = () => window.location.pathname.startsWith('/billing');
@@ -70,7 +76,10 @@ export default function WhatsNewRoot({ asked, onAnswered, onFailed }: WhatsNewRo
     get paid() {
       return paidAccessState().paid === true;
     },
-    built: feature => (feature === 'sidePanel' ? SIDE_PANEL : isInBuild(feature)),
+    built: feature =>
+      feature === 'sidePanel'
+        ? SIDE_PANEL && !window.matchMedia?.(NARROW).matches
+        : isInBuild(feature),
     spaces: [...teams.filter(team => team.id === here), ...teams.filter(team => team.id !== here)]
   };
   const latest = useRef(world);
@@ -85,6 +94,10 @@ export default function WhatsNewRoot({ asked, onAnswered, onFailed }: WhatsNewRo
         const Screen = await withStyles('screen', () =>
           press ? fetchScreen() : quietImport(fetchScreen)
         );
+        if (!Screen) {
+          pressed.current = null;
+          return;
+        }
         let items = newsFor(latest.current);
         const ids = items.map(item => item.id);
         if (!pressed.current) {

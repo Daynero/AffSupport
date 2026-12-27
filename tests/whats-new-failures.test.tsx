@@ -155,6 +155,29 @@ describe('the screen whose code does not arrive', () => {
     expect(view.container.textContent).toBe('work');
   });
 
+  it('says nothing to a press while the recovery reloads the page', async () => {
+    h.empty = true;
+    const onFailed = vi.fn();
+    const onAnswered = vi.fn();
+    const value = fakeAgentValue({
+      connection: 'connected',
+      settledConnection: 'connected',
+      agentVersion: PRODUCT_VERSION
+    } as never);
+    const page = (asked: React.ComponentProps<typeof WhatsNewRoot>['asked']) => (
+      <AgentContextOverride value={value}>
+        <WhatsNewRoot asked={asked} onAnswered={onAnswered} onFailed={onFailed} />
+      </AgentContextOverride>
+    );
+    const view = render(page(null));
+    expect(h.quiet, 'the code is on its way').toBe(1);
+    view.rerender(page({ source: 'menu' }));
+    await act(async () => undefined);
+    expect(onAnswered).toHaveBeenCalled();
+    expect(onFailed).not.toHaveBeenCalled();
+    expect(view.container.textContent).toBe('');
+  });
+
   it('tells a person who has pressed, and tries again', async () => {
     render(
       <>

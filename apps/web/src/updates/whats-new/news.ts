@@ -34,7 +34,7 @@ export interface NewsWorld {
   can(capability: string): boolean;
   /** The person is known to have a bought space: a paid step is offered to nobody else. */
   paid: boolean;
-  /** Whether this build carries the feature at all. */
+  /** Whether this build carries the feature, and on a screen of this size. */
   built(feature: 'sidePanel' | 'landingEditor'): boolean;
   /** The person's spaces, the one they work in first. */
   spaces: readonly NewsSpace[];

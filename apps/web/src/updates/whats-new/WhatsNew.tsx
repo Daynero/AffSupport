@@ -115,13 +115,14 @@ export function WhatsNew({
     const step = space ? (event.shiftKey ? -1 : 1) : STEPS[event.key];
     if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
     const box = list.current;
-    // Under the last scene there may be more to read than fits: the list itself scrolls to it.
+    // Under the last scene there may be more to read than fits: the list itself scrolls to it and back.
     if (
-      step > 0 &&
       goal.current === null &&
       active === items.length - 1 &&
       box &&
-      box.scrollTop + box.clientHeight < box.scrollHeight - 2
+      (step > 0
+        ? box.scrollTop + box.clientHeight < box.scrollHeight - 2
+        : box.scrollTop > (sections()[active]?.offsetTop ?? 0) + 2)
     )
       return;
     event.preventDefault();

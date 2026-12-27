@@ -79,6 +79,8 @@ describe('a stylesheet that did not arrive', () => {
     const state = { value: 'waits' };
     const done = withStyles(name, async () => {
       for (const link of fails) link.dispatchEvent(new Event('error'));
+      // As the bundler does: a chunk whose stylesheet is lost is not given out the first time.
+      if (fails.length > 0) throw new Error('Unable to preload CSS');
       return 'code';
     }).then(
       code => (state.value = code),
@@ -97,7 +99,11 @@ describe('a stylesheet that did not arrive', () => {
   it('is fetched again before the screen opens, and again after another failure', async () => {
     await import('../apps/web/src/updates/whats-new/styles');
     const link = sheet('/assets/news.css');
-    const first = await open('screen', link);
+    const lost = await open('screen', link);
+    await lost.done;
+    expect(lost.state.value).toBe('failed');
+
+    const first = await open('screen');
     const again = await cameAgain(link);
     expect(first.state.value, 'the screen would be undressed').toBe('waits');
     again.dispatchEvent(new Event('error'));
@@ -121,5 +127,18 @@ describe('a stylesheet that did not arrive', () => {
     await scene.done;
     expect(scene.state.value).toBe('code');
     expect(inPage('/assets/page.css')).toHaveLength(1);
+  });
+
+  it('holds back its own scene and not the one that was loading beside it', async () => {
+    const { withStyles } = await import('../apps/web/src/updates/whats-new/styles');
+    const link = sheet('/assets/one.css');
+    let arrive = (_: string) => {};
+    const beside = withStyles('two', () => new Promise<string>(resolve => (arrive = resolve)));
+    const broken = await open('one', link);
+    await broken.done;
+    arrive('code');
+    await expect(beside).resolves.toBe('code');
+    await expect(withStyles('two', async () => 'code')).resolves.toBe('code');
+    expect(inPage('/assets/one.css')[0], 'nobody asked for it again').toBe(link);
   });
 });

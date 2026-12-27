@@ -9,7 +9,7 @@ document.addEventListener(
   true
 );
 
-/** What each load has missed so far: its next try asks for the same ones. */
+/** What was lost while each load was failing: its next try asks for the same ones. */
 const missed = new Map<string, Set<string>>();
 
 const fetchAgain = (link: HTMLLinkElement) =>
@@ -34,8 +34,10 @@ export async function withStyles<T>(name: string, load: () => Promise<T>): Promi
   let code: T;
   try {
     code = await load();
-  } finally {
+  } catch (error) {
+    // A load that succeeded has all of its own: what was lost meanwhile is a neighbour's.
     for (const [href, link] of lost) if (before.get(href) !== link) mine.add(href);
+    throw error;
   }
   await Promise.all([...mine].map(href => lost.has(href) && fetchAgain(lost.get(href)!)));
   return code;

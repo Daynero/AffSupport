@@ -451,7 +451,9 @@ describe('the screen', { timeout: 30_000 }, () => {
     Object.defineProperty(sectionAt(list, NEWS.length - 1), 'offsetTop', { value: 300 });
     fireEvent(list, new Event('scrollend'));
     expect(fireEvent.keyDown(list, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(list, { key: 'End' }), 'still the screen’s own key').toBe(true);
     list.scrollTop = 600;
+    expect(fireEvent.keyDown(list, { key: 'PageUp' }), 'back to the start of the scene').toBe(true);
     expect(fireEvent.keyDown(list, { key: 'ArrowDown' })).toBe(false);
   });
 
