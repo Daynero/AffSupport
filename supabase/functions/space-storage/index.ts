@@ -11,6 +11,7 @@ import {
 } from '../_shared/errors.ts';
 import { readSpaceR2Config, SpaceR2, TailPoolR2 } from '../_shared/r2-space.ts';
 import { writeSpaceStorageJournal } from '../_shared/space-storage-journal.ts';
+import { restitchChoiceBuildNote } from '../_shared/restitch-choice-build.ts';
 import { parseJsonBody } from '../_shared/validation.ts';
 import { parseCatalogVariantRunCommand, runCatalogVariant } from './catalog-variants.ts';
 import {
@@ -268,6 +269,8 @@ async function serveAgentTail(request: Request, cors: Record<string, string>): P
   );
 }
 
+const noteBuild = restitchChoiceBuildNote('space-storage');
+
 Deno.serve(async request => {
   const preflight = corsPreflight(request);
   if (preflight) return preflight;
@@ -295,6 +298,7 @@ Deno.serve(async request => {
       if (error) throw spaceRpcError(error, name);
       return data;
     };
+    void noteBuild(rpc);
     const client = spaceStorageClient(request.headers, BUILD_ID);
     const journal = (entry: unknown) => writeSpaceStorageJournal(service, entry);
     const readGrantConfig = async () => {

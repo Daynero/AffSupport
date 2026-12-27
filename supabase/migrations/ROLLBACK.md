@@ -1,5 +1,23 @@
 # Rollback notes
 
+## 20270409110000 — the old re-stitches are set aside by themselves
+
+To stop it, nothing is rolled back: `select cron.unschedule('soty-restitch-choice-set-aside');`. What it
+has put aside is made again anyway. To see it: `select * from private.restitch_choice_rollout;`.
+
+If drive-ops or space-storage goes back to an older build, it makes videos of the space's length again.
+Once the newer build is out for the second time, and a quarter of an hour has passed, start it anew:
+
+```sql
+update private.restitch_choice_rollout
+   set drive_ops_at = clock_timestamp(), space_storage_at = clock_timestamp(),
+       done = 0, busy = null, looked_at = null, finished_at = null;
+select cron.schedule('soty-restitch-choice-set-aside', '* * * * *', 'call private.run_restitch_choice_set_aside()');
+```
+
+The table and the functions may stay: nothing else reads them. Without them drive-ops and space-storage
+of this build work as before; their call fails unseen.
+
 ## 20270409100000 — an update keeps the length and the end of the Launch
 
 Nothing is stored, so one function takes it back: every update works with the space's settings again,
@@ -12,10 +30,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 ```
 
-Do not run `private.set_aside_other_choice_restitches(...)` after that. It is the one step this
-migration asks for by hand: when drive-ops and space-storage of this build are out, with the moment five minutes after,
-and again with the same moment until it answers `more: false, busy: 0`. The videos it puts aside are
-made again; nothing needs to be put back.
+The videos already put aside are made again; nothing needs to be put back. The job of 20270409110000
+finds nothing to do after this and ends by itself.
 
 Leave the other functions where they are: the bodies that read the settings call this one, and
 drive-ops and space-storage of this build call `service_draw_catalog_restitch_screens`. Sets and

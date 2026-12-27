@@ -31,10 +31,8 @@
 -- ignore it. Order: this migration first, drive-ops and space-storage after it; both read a claim
 -- without the key as before.
 --
--- AFTER both functions are out, with a moment five minutes after the second of them was (a run of
--- the old build may have been in the middle of a claim), once that moment is past:
---   select private.set_aside_other_choice_restitches('<that moment>');
--- again, with the SAME moment, until `more` is false and `busy` is 0.
+-- AFTER both functions are out, what the build before made ahead is put aside by
+-- private.set_aside_other_choice_restitches. Nobody has to call it: 20270409110000 does.
 -- A video made ahead by the build before this one has the settings' length. An R2 round of the
 -- schedule would take it and write down the catalog's own choice as what it was made from; every
 -- later round would then find nothing changed. Not called here: until the functions are out the
@@ -232,13 +230,14 @@ revoke all on function private.catalog_shows_other_choice(uuid, uuid, timestampt
 
 -- What was made before p_before by other choices than the catalog's own is put aside, to be made
 -- again. Nothing made after that moment is touched, so a second run undoes nothing of the first.
--- `done`: catalogs gone through; `busy`: passed over, their round is open or their row is held;
--- `more`: p_limit was reached. One call is one short transaction: rows of the updater stay locked
--- until it ends, and it gives up (all of it, nothing lost) rather than wait for a lock.
+-- `done`: catalogs gone through; `busy`: passed over, their round is open, something they need is
+-- held, or they could not be changed; `more`: p_limit was reached. One call is one short
+-- transaction: rows of the updater stay locked until it ends, so the limit is small. A catalog that
+-- would make it wait is given back whole, and the others go on.
 create or replace function private.set_aside_other_choice_restitches(
-  p_before timestamptz, p_limit integer default 25
+  p_before timestamptz, p_limit integer default 5
 )
-returns jsonb language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+returns jsonb language plpgsql security definer set search_path = '' set lock_timeout = '150ms' as $$
 declare
   c record;
   item public.team_catalog_updater_items;
@@ -246,8 +245,6 @@ declare
   v_done integer := 0;
   v_busy integer := 0;
   v_more boolean := false;
-  v_teams uuid[] := '{}';
-  t uuid;
 begin
   if p_before is null or p_before > clock_timestamp() or p_limit is null or p_limit < 1 then
     raise exception 'SET_ASIDE_INVALID' using errcode = '22023';
@@ -295,56 +292,65 @@ begin
       v_more := true;
       exit;
     end if;
-    select * into item from public.team_catalog_updater_items as i
-     where i.catalog_material_id = c.material_id for update skip locked;
-    if not found and exists (
-         select 1 from public.team_catalog_updater_items as i where i.catalog_material_id = c.material_id)
-       or item.round_due_at is not null or item.lease_expires_at > clock_timestamp() then
+    begin
+      select * into item from public.team_catalog_updater_items as i
+       where i.catalog_material_id = c.material_id for update skip locked;
+      if not found and exists (
+           select 1 from public.team_catalog_updater_items as i where i.catalog_material_id = c.material_id)
+         or item.round_due_at is not null or item.lease_expires_at > clock_timestamp()
+         -- Its word about what it was made from is still being written.
+         or exists (
+           select 1 from public.team_catalog_update_attempts as attempt
+           where attempt.catalog_material_id = c.material_id and attempt.result = 'running'
+             and attempt.actual_changes ? '_restitchBasis') then
+        v_busy := v_busy + 1;
+        continue;
+      end if;
+
+      -- The job first: an output being recorded holds it, and its spare is seen only after that.
+      -- Without the job a later output is recorded as nobody's and deleted.
+      delete from private.catalog_restitch_jobs
+       where catalog_material_id = c.material_id and created_at < p_before;
+      update public.team_catalog_restitch_copies
+         set role = 'retired', retired_at = clock_timestamp(),
+             next_delete_at = clock_timestamp() + interval '2 minutes'
+       where catalog_material_id = c.material_id and role = 'spare'
+         and private.restitch_copy_begun_at(operation_id, created_at) < p_before;
+
+      for stale in
+        select variant_set.id
+        from private.space_catalog_variant_sets as variant_set
+        where variant_set.round_catalog_id = c.material_id and variant_set.catalog_material_id is null
+          and variant_set.state = 'preparing' and variant_set.created_at < p_before
+          and private.restitch_choice_keys(variant_set.settings)
+              is distinct from private.restitch_choice_keys(
+                private.catalog_restitch_settings(c.team_id, variant_set.actor_id, c.material_id))
+        for update of variant_set
+      loop
+        update private.space_catalog_variant_sets set state = 'canceled', updated_at = clock_timestamp()
+         where id = stale.id;
+        perform private.space_material_ref_sync(variant.output_material_id)
+           from private.space_catalog_variants as variant
+          where variant.set_id = stale.id and variant.output_material_id is not null;
+      end loop;
+
+      -- A round that took such a video wrote down the catalog's own choice as what it was made from.
+      -- Without that word the next round of the schedule re-stitches.
+      update public.team_catalog_update_attempts as attempt
+         set actual_changes = attempt.actual_changes - '_restitchBasis'
+       where attempt.catalog_material_id = c.material_id and attempt.result <> 'running'
+         and attempt.actual_changes ? '_restitchBasis'
+         and (attempt.started_at < p_before
+              or private.catalog_shows_other_choice(c.team_id, c.material_id, p_before));
+      perform private.queue_restitch_jobs(c.team_id);
+      v_done := v_done + 1;
+    exception when others then
+      -- This one is as it was, and is asked for again; the rest are not kept waiting.
       v_busy := v_busy + 1;
-      continue;
-    end if;
-
-    -- The job first: an output being recorded holds it, and its spare is seen only after that.
-    -- Without the job a later output is recorded as nobody's and deleted.
-    delete from private.catalog_restitch_jobs
-     where catalog_material_id = c.material_id and created_at < p_before;
-    update public.team_catalog_restitch_copies
-       set role = 'retired', retired_at = clock_timestamp(),
-           next_delete_at = clock_timestamp() + interval '2 minutes'
-     where catalog_material_id = c.material_id and role = 'spare'
-       and private.restitch_copy_begun_at(operation_id, created_at) < p_before;
-
-    for stale in
-      select variant_set.id
-      from private.space_catalog_variant_sets as variant_set
-      where variant_set.round_catalog_id = c.material_id and variant_set.catalog_material_id is null
-        and variant_set.state = 'preparing' and variant_set.created_at < p_before
-        and private.restitch_choice_keys(variant_set.settings)
-            is distinct from private.restitch_choice_keys(
-              private.catalog_restitch_settings(c.team_id, variant_set.actor_id, c.material_id))
-      for update of variant_set
-    loop
-      update private.space_catalog_variant_sets set state = 'canceled', updated_at = clock_timestamp()
-       where id = stale.id;
-      perform private.space_material_ref_sync(variant.output_material_id)
-         from private.space_catalog_variants as variant
-        where variant.set_id = stale.id and variant.output_material_id is not null;
-    end loop;
-
-    -- A round that took such a video wrote down the catalog's own choice as what it was made from.
-    -- Without that word the next round of the schedule re-stitches.
-    update public.team_catalog_update_attempts as attempt
-       set actual_changes = attempt.actual_changes - '_restitchBasis'
-     where attempt.catalog_material_id = c.material_id and attempt.result <> 'running'
-       and attempt.actual_changes ? '_restitchBasis'
-       and (attempt.started_at < p_before
-            or private.catalog_shows_other_choice(c.team_id, c.material_id, p_before));
-    v_done := v_done + 1;
-    if not c.team_id = any (v_teams) then v_teams := v_teams || c.team_id; end if;
-  end loop;
-
-  foreach t in array v_teams loop
-    perform private.queue_restitch_jobs(t);
+      if sqlstate not in ('55P03', '40P01') then
+        raise warning 'catalog % keeps its old restitch for now: % %', c.material_id, sqlstate, sqlerrm;
+      end if;
+    end;
   end loop;
   return jsonb_build_object('done', v_done, 'busy', v_busy, 'more', v_more);
 end

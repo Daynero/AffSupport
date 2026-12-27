@@ -13064,6 +13064,7 @@ export type GeneratedDatabase = {
         Args: { p_actor: string; p_attempt: string; p_code: string; p_team: string };
         Returns: undefined;
       };
+      service_note_restitch_choice_build: { Args: { p_function: string }; Returns: undefined };
       service_note_catalog_video_foreground_intent: {
         Args: {
           p_actor: string;

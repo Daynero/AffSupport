@@ -17,6 +17,9 @@ import {
  */
 const BEFORE = '20270407120000_a_catalog_change_reads_its_rows_once.sql';
 const MINE = '20270409100000_an_update_keeps_the_launch_choice.sql';
+/** 20270409110000: nobody has to remember to put the old videos aside. */
+const ROLLOUT = '20270409110000_old_restitches_are_set_aside_by_themselves.sql';
+const CLEANUP = '20270408100000_task_files_are_searched_for_in_portions.sql';
 const FIXTURE = 'supabase/tests/database/catalog-r2-scheduled-round-restitches.test.sql';
 
 const D = {
@@ -254,7 +257,9 @@ describe('after the migration', () => {
   let untouched: string;
   beforeAll(async () => {
     untouched = await basis();
-    await applyMigrationsAfter(db, BEFORE, undefined, file => file === MINE);
+    await applyMigrationsAfter(db, BEFORE, undefined, file =>
+      [CLEANUP, MINE, ROLLOUT].includes(file)
+    );
   }, 120_000);
 
   describe.each([
@@ -495,6 +500,189 @@ describe('after the migration', () => {
       }));
   });
 
+  describe('the old ones go by themselves', () => {
+    const step = () => one<string>('select private.restitch_choice_set_aside_step() v');
+    const say = (name: string) =>
+      db.db.query('select public.service_note_restitch_choice_build($1)', [name]);
+    const rollout = () =>
+      one<Json>('select to_jsonb(r) v from private.restitch_choice_rollout as r');
+    const spokeAgo = (ago: string) =>
+      db.db.exec(`update private.restitch_choice_rollout
+        set drive_ops_at=now()-interval '${ago}', space_storage_at=now()-interval '${ago}'`);
+    const oldSpare = (at: Place) =>
+      db.db.query(
+        `insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link,operation_id,created_at)
+         values ($1,$2,$3,'spare','old','https://example.invalid/old',gen_random_uuid(),now()-interval '1 day')`,
+        [at.source, at.catalog, at.team]
+      );
+    const spares = () =>
+      one<number>(
+        `select count(*)::int v from public.team_catalog_restitch_copies where role='spare' and drive_file_id='old'`
+      );
+    const quiet = () =>
+      db.db.exec(
+        'update public.team_catalog_updater_items set round_due_at=null, lease_expires_at=null'
+      );
+
+    it('waits for the word of both functions, and a quarter of an hour more', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await quiet();
+        await oldSpare(r2);
+        expect(await step()).toBe('waiting');
+        await say('space-storage');
+        await db.db.exec(
+          `update private.restitch_choice_rollout set space_storage_at=now()-interval '2 days'`
+        );
+        expect(await step()).toBe('waiting');
+        await say('drive-ops');
+        expect(await step()).toBe('waiting');
+        expect(await spares()).toBe(1);
+        // A later word of the same function moves nothing.
+        const first = await rollout();
+        await say('drive-ops');
+        await say('space-storage');
+        expect(await rollout()).toEqual(first);
+        await spokeAgo('16 minutes');
+        expect(await step()).toBe('finished');
+        expect(await spares()).toBe(0);
+        expect(await rollout()).toMatchObject({ done: 1, busy: 0 });
+        expect(await step()).toBe('finished');
+      }));
+
+    it('comes back for a catalog that was busy, and not before ten minutes', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await launch(drive);
+        await oldSpare(r2);
+        await oldSpare(drive);
+        await quiet();
+        await db.db.query(
+          `insert into public.team_catalog_updater_items(catalog_material_id,team_id,round_due_at)
+           values ($1,$2,now()) on conflict (catalog_material_id) do update set round_due_at=now()`,
+          [drive.catalog, drive.team]
+        );
+        await spokeAgo('1 hour');
+        expect(await step()).toBe('busy');
+        expect(await spares()).toBe(1);
+        expect(await rollout()).toMatchObject({ done: 1, busy: 1, finished_at: null });
+        await quiet();
+        expect(await step()).toBe('waiting');
+        await db.db.exec(
+          `update private.restitch_choice_rollout set looked_at=now()-interval '11 minutes'`
+        );
+        expect(await step()).toBe('finished');
+        expect(await spares()).toBe(0);
+        expect(await rollout()).toMatchObject({ done: 2, busy: 0 });
+      }));
+
+    it('gives up after two weeks what can never be changed', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await oldSpare(r2);
+        await db.db.query(
+          `insert into public.team_catalog_updater_items(catalog_material_id,team_id,round_due_at)
+           values ($1,$2,now()) on conflict (catalog_material_id) do update set round_due_at=now()`,
+          [r2.catalog, r2.team]
+        );
+        await spokeAgo('15 days');
+        expect(await step()).toBe('finished');
+        expect(await rollout()).toMatchObject({ done: 0, busy: 1 });
+      }));
+
+    it('one that cannot be changed is left as it was, and the others go on', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await launch(drive);
+        await oldSpare(r2);
+        await oldSpare(drive);
+        await quiet();
+        await db.db.exec(`
+          create function pg_temp.refuse() returns trigger language plpgsql as
+            $f$ begin raise exception 'WRONG_STATE' using errcode='55000'; end $f$;
+          create trigger refuse before update on public.team_catalog_restitch_copies
+            for each row when (old.catalog_material_id='${drive.catalog}') execute function pg_temp.refuse();`);
+        await db.db.query(
+          `insert into private.catalog_restitch_jobs(catalog_material_id,team_id,created_at)
+           values ($1,$2,now()-interval '1 day')
+           on conflict (catalog_material_id) do update set created_at=excluded.created_at`,
+          [drive.catalog, drive.team]
+        );
+        expect(
+          await one<Json>('select private.set_aside_other_choice_restitches(clock_timestamp()) v')
+        ).toEqual({ done: 1, busy: 1, more: false });
+        expect(await spares()).toBe(1);
+        // Its job, deleted before the refusal, is back.
+        expect(
+          await one<number>(
+            'select count(*)::int v from private.catalog_restitch_jobs where catalog_material_id=$1',
+            [drive.catalog]
+          )
+        ).toBe(1);
+      }));
+
+    it('goes portion by portion', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await launch(drive);
+        await oldSpare(r2);
+        await oldSpare(drive);
+        await quiet();
+        const portion = () =>
+          one<Json>('select private.set_aside_other_choice_restitches(clock_timestamp(),1) v');
+        expect(await portion()).toEqual({ done: 1, busy: 0, more: true });
+        expect(await portion()).toEqual({ done: 1, busy: 0, more: false });
+        expect(await portion()).toEqual({ done: 0, busy: 0, more: false });
+      }));
+
+    it('a round that is still writing keeps its catalog for later', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await quiet();
+        await db.db.query(
+          `insert into public.team_catalog_update_attempts(attempt_id,catalog_material_id,team_id,trigger_kind,
+             round_due_at,started_at,result,actual_changes,profile_snapshot)
+           values (gen_random_uuid(),$1,$2,'schedule',now(),now()-interval '1 hour','running',
+             '{"_restitchBasis":"x"}','{}')`,
+          [r2.catalog, r2.team]
+        );
+        expect(
+          await one<Json>('select private.set_aside_other_choice_restitches(clock_timestamp()) v')
+        ).toEqual({ done: 0, busy: 1, more: false });
+      }));
+
+    it('commits each portion as a job of its own', async () => {
+      await db.db.exec('call private.run_restitch_choice_set_aside()');
+      expect(await rollout()).toMatchObject({ done: 0, looked_at: null, finished_at: null });
+    });
+
+    it('is not a table that stops the search for the files of tasks', async () => {
+      expect(
+        await one<string[] | null>(
+          'select array_agg(t) v from private.task_cleanup_uncovered_tables() as t'
+        )
+      ).toBeNull();
+      expect(
+        await one<number>(
+          `select count(*)::int v from private.task_cleanup_inventory() where table_name='restitch_choice_rollout'`
+        )
+      ).toBe(0);
+    });
+
+    it('takes the word of the service only, and only of these two', async () => {
+      const fn = 'public.service_note_restitch_choice_build(text)';
+      for (const [role, may] of [
+        ['service_role', true],
+        ['authenticated', false],
+        ['anon', false]
+      ] as const)
+        expect(
+          await one<boolean>('select has_function_privilege($1,$2,$3) v', [role, fn, 'execute'])
+        ).toBe(may);
+      await expect(say('catalog-sync')).rejects.toThrow('INVALID_INPUT');
+    });
+  });
+
   it('a removed re-stitch is left as the settings say it', () =>
     rolledBack(async () => {
       await launch(r2);
@@ -680,7 +868,7 @@ describe('after the migration', () => {
            from pg_proc p where strpos(p.prosrc,'catalog_restitch_settings') > 0`
       );
     const before = await bodies();
-    await applyMigrationsAfter(db, BEFORE, undefined, file => file === MINE);
+    await applyMigrationsAfter(db, BEFORE, undefined, file => [MINE, ROLLOUT].includes(file));
     expect(await bodies()).toBe(before);
   });
 

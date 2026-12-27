@@ -147,6 +147,7 @@ import { corsHeadersForRequest, corsPreflight } from '../_shared/cors.ts';
 import { cappedCatalogRequest, spaceStorageBackendOf } from '../_shared/space-storage-backend.ts';
 import { catalogFeedStoreFromEnv } from '../_shared/catalog-feed-store.ts';
 import { SpaceR2, readSpaceR2Config } from '../_shared/r2-space.ts';
+import { restitchChoiceBuildNote } from '../_shared/restitch-choice-build.ts';
 import { spaceCreativeImageSource } from './catalog-space-creative-images.ts';
 import {
   proveSpaceLaunch,
@@ -3823,6 +3824,8 @@ function routePath(url: URL) {
   return index < 0 ? '/' : url.pathname.slice(index + marker.length) || '/';
 }
 
+const noteBuild = restitchChoiceBuildNote('drive-ops');
+
 Deno.serve(async request => {
   const preflight = corsPreflight(request);
   if (preflight) return preflight;
@@ -3838,6 +3841,7 @@ Deno.serve(async request => {
     if (request.method !== 'POST') {
       throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
     }
+    void noteBuild((name, parameters) => rpcValue(configured.service, name, parameters));
 
     const foregroundRoute = /^\/catalog-video\/foreground\/([a-z_]+)$/u.exec(path);
     if (foregroundRoute) {
