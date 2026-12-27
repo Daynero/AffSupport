@@ -13,7 +13,7 @@ $$;
 ```
 
 Do not run `private.set_aside_other_choice_restitches(...)` after that. It is the one step this
-migration asks for by hand: when drive-ops and space-storage of this build are out, with that moment,
+migration asks for by hand: when drive-ops and space-storage of this build are out, with the moment five minutes after,
 and again with the same moment until it answers `more: false, busy: 0`. The videos it puts aside are
 made again; nothing needs to be put back.
 

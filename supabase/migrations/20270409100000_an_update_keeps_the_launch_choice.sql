@@ -31,7 +31,8 @@
 -- ignore it. Order: this migration first, drive-ops and space-storage after it; both read a claim
 -- without the key as before.
 --
--- AFTER both functions are out, with the moment the second of them was:
+-- AFTER both functions are out, with a moment five minutes after the second of them was (a run of
+-- the old build may have been in the middle of a claim), once that moment is past:
 --   select private.set_aside_other_choice_restitches('<that moment>');
 -- again, with the SAME moment, until `more` is false and `busy` is 0.
 -- A video made ahead by the build before this one has the settings' length. An R2 round of the
@@ -202,6 +203,33 @@ returns jsonb language sql immutable set search_path = '' as $$
 $$;
 revoke all on function private.restitch_choice_keys(jsonb) from public, anon, authenticated, service_role;
 
+-- When a re-stitched copy was begun: its settings are those of that moment, not of its upload.
+create or replace function private.restitch_copy_begun_at(p_operation uuid, p_recorded timestamptz)
+returns timestamptz language sql stable security definer set search_path = '' as $$
+  select coalesce((select begun.created_at from private.catalog_restitch_operations as begun
+                    where begun.operation_id = p_operation), p_recorded)
+$$;
+revoke all on function private.restitch_copy_begun_at(uuid, timestamptz)
+  from public, anon, authenticated, service_role;
+
+-- Whether the catalog shows a video begun before p_before by another choice than its own: the
+-- spare it took, or the sets of its last round.
+create or replace function private.catalog_shows_other_choice(p_team uuid, p_catalog uuid, p_before timestamptz)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+      select 1 from public.team_catalog_restitch_copies as used
+      where used.catalog_material_id = p_catalog and used.role = 'in_use'
+        and private.restitch_copy_begun_at(used.operation_id, used.created_at) < p_before)
+    or exists (
+      select 1 from private.space_catalog_variant_sets as taken
+      where taken.round_catalog_id = p_catalog and taken.catalog_material_id = p_catalog
+        and taken.created_at < p_before
+        and private.restitch_choice_keys(taken.settings) is distinct from private.restitch_choice_keys(
+              private.catalog_restitch_settings(p_team, taken.actor_id, p_catalog)))
+$$;
+revoke all on function private.catalog_shows_other_choice(uuid, uuid, timestamptz)
+  from public, anon, authenticated, service_role;
+
 -- What was made before p_before by other choices than the catalog's own is put aside, to be made
 -- again. Nothing made after that moment is touched, so a second run undoes nothing of the first.
 -- `done`: catalogs gone through; `busy`: passed over, their round is open or their row is held;
@@ -231,7 +259,7 @@ begin
     where (exists (
              select 1 from public.team_catalog_restitch_copies as copy
              where copy.catalog_material_id = catalog.material_id and copy.role = 'spare'
-               and copy.created_at < p_before)
+               and private.restitch_copy_begun_at(copy.operation_id, copy.created_at) < p_before)
            or exists (
              select 1 from private.catalog_restitch_jobs as job
              where job.catalog_material_id = catalog.material_id and job.state = 'leased'
@@ -239,15 +267,15 @@ begin
            or exists (
              select 1 from private.space_catalog_variant_sets as waiting
              where waiting.round_catalog_id = catalog.material_id and waiting.catalog_material_id is null
-               and waiting.state = 'preparing' and waiting.created_at < p_before)
+               and waiting.state = 'preparing' and waiting.created_at < p_before
+               and private.restitch_choice_keys(waiting.settings) is distinct from private.restitch_choice_keys(
+                     private.catalog_restitch_settings(catalog.team_id, waiting.actor_id, catalog.material_id)))
            or exists (
              select 1 from public.team_catalog_update_attempts as attempt
              where attempt.catalog_material_id = catalog.material_id
                and attempt.actual_changes ? '_restitchBasis'
-               and (attempt.started_at < p_before or exists (
-                 select 1 from public.team_catalog_restitch_copies as used
-                 where used.catalog_material_id = catalog.material_id and used.role = 'in_use'
-                   and used.created_at < p_before))))
+               and (attempt.started_at < p_before
+                    or private.catalog_shows_other_choice(catalog.team_id, catalog.material_id, p_before))))
       and private.catalog_restitch_choice(catalog.team_id, catalog.material_id) <> '{}'::jsonb
       -- By anybody whose settings its videos were, or would be, made with.
       and exists (
@@ -283,7 +311,8 @@ begin
     update public.team_catalog_restitch_copies
        set role = 'retired', retired_at = clock_timestamp(),
            next_delete_at = clock_timestamp() + interval '2 minutes'
-     where catalog_material_id = c.material_id and role = 'spare' and created_at < p_before;
+     where catalog_material_id = c.material_id and role = 'spare'
+       and private.restitch_copy_begun_at(operation_id, created_at) < p_before;
 
     for stale in
       select variant_set.id
@@ -308,10 +337,8 @@ begin
        set actual_changes = attempt.actual_changes - '_restitchBasis'
      where attempt.catalog_material_id = c.material_id and attempt.result <> 'running'
        and attempt.actual_changes ? '_restitchBasis'
-       and (attempt.started_at < p_before or exists (
-         select 1 from public.team_catalog_restitch_copies as used
-         where used.catalog_material_id = c.material_id and used.role = 'in_use'
-           and used.created_at < p_before));
+       and (attempt.started_at < p_before
+            or private.catalog_shows_other_choice(c.team_id, c.material_id, p_before));
     v_done := v_done + 1;
     if not c.team_id = any (v_teams) then v_teams := v_teams || c.team_id; end if;
   end loop;

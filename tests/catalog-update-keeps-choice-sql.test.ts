@@ -441,6 +441,51 @@ describe('after the migration', () => {
         expect(await decides()).toBeNull();
       }));
 
+    it('a spare begun before the moment and uploaded after it is an old one', () =>
+      rolledBack(async () => {
+        await launch(r2);
+        await quiet();
+        const operation = await one<string>(
+          `insert into private.catalog_restitch_operations(operation_id,catalog_material_id,team_id,created_at)
+           values (gen_random_uuid(),$1,$2,now()-interval '2 hours') returning operation_id v`,
+          [r2.catalog, r2.team]
+        );
+        await db.db.query(
+          `insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link,operation_id,created_at)
+           values ($1,$2,$3,'spare','late','https://example.invalid/late',$4,now()-interval '10 minutes')`,
+          [r2.source, r2.catalog, r2.team, operation]
+        );
+        expect(await setAside(`now()-interval '1 hour'`)).toMatchObject({ done: 1, busy: 0 });
+        expect(await setAside(`now()-interval '1 hour'`)).toMatchObject({ done: 0, busy: 0 });
+      }));
+
+    it.each([true, false])('a kept set a later round took is seen: of another choice %s', other =>
+      rolledBack(async () => {
+        if (!other) await launch(r2);
+        await R2.manual();
+        if (other) await launch(r2);
+        await db.db.query(
+          `update private.space_catalog_variant_sets
+              set catalog_material_id=$1, state='ready', created_at=now()-interval '1 day'
+            where round_catalog_id=$1 and state='preparing'`,
+          [r2.catalog]
+        );
+        await quiet();
+        await db.db.query(
+          `update public.team_catalog_update_attempts set result='cancelled', ended_at=now(),
+              actual_changes=coalesce(actual_changes,'{}')-'_restitchBasis' where catalog_material_id=$1`,
+          [r2.catalog]
+        );
+        const decides = await nextRound();
+        // The round began after the moment; only the set it took is older.
+        expect(await setAside(`now()-interval '3 hours'`)).toMatchObject({
+          done: other ? 1 : 0,
+          busy: 0
+        });
+        expect(await decides()).toBe(other ? null : 'RESTITCH_UNCHANGED');
+      })
+    );
+
     it('leaves a catalog without a choice alone', () =>
       rolledBack(async () => {
         await quiet();
