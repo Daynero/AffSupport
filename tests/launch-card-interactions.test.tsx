@@ -5,11 +5,22 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LaunchCard } from '../apps/web/src/team/launches/LaunchCard';
 import type { LaunchSummary } from '@video-compressor/shared';
+import type { Translate } from '../apps/web/src/i18n';
 const locale = vi.hoisted(() => ({ language: 'en' }));
 vi.mock('../apps/web/src/i18n', async () => {
   const actual =
     await vi.importActual<typeof import('../apps/web/src/i18n')>('../apps/web/src/i18n');
-  return { ...actual, useI18n: () => ({ ...actual.useI18n(), language: locale.language }) };
+  await actual.loadLanguage('uk');
+  const english: Translate = (key, values) => actual.translate('en', key, values);
+  const ukrainian: Translate = (key, values) => actual.translate('uk', key, values);
+  return {
+    ...actual,
+    useI18n: () => ({
+      ...actual.useI18n(),
+      language: locale.language,
+      t: locale.language === 'uk' ? ukrainian : english
+    })
+  };
 });
 afterEach(() => {
   cleanup();

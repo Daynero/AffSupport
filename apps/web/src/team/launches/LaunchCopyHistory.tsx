@@ -2,7 +2,7 @@ import { isLaunchUrl } from '@video-compressor/shared';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { Button } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { launchCopyMarksApi, type LaunchCopyScope } from '../../api/launch-copy-marks';
 import { registerPrivateCache } from '../private-cache-scope';
@@ -118,7 +118,7 @@ export function LaunchCopyHistory({
     pending: Map<string, Pending>;
     busy: boolean;
   } | null>(null);
-  if (!queueRef.current || queueRef.current.identity !== identity)
+  if (queueRef.current?.identity !== identity)
     queueRef.current = { identity, scope, pending: new Map(), busy: false };
   const queue = queueRef.current;
   const pending = { current: queue.pending };
@@ -356,7 +356,7 @@ export function LaunchCopyHistory({
                     apply(completed, false);
                   }}
                 >
-                  <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <RotateCcw {...ICON} />
                   {t('launchesCopyMarksReset')}
                 </Button>
               )

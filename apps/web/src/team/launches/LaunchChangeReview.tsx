@@ -7,7 +7,7 @@ import {
 } from '@video-compressor/shared';
 import { FileSpreadsheet, Film, Link, Megaphone, Settings2, TriangleAlert } from 'lucide-react';
 import { Alert, Button, Card, Checkbox } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 export function LaunchChangeReview({
   impact,
@@ -58,7 +58,7 @@ export function LaunchChangeReview({
       <ul className="launch-change-review-items">
         {changes.map(({ Icon, label }) => (
           <li key={label}>
-            <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <Icon {...ICON} />
             <span>{label}</span>
           </li>
         ))}
@@ -101,10 +101,7 @@ export function LaunchChangeReview({
           {(!edits.fits && edits.names.length > 0) ||
           edits.link?.fits === false ||
           edits.catalogUrl ? (
-            <Alert
-              color="warning"
-              icon={<TriangleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-            >
+            <Alert color="warning" icon={<TriangleAlert {...ICON} />}>
               {!edits.fits &&
                 edits.names.map(row => <p key={row.ordinal}>{`${row.ordinal}. ${row.value}`}</p>)}
               {!edits.fits && edits.names.length > 0 && <p>{t('launchesReviewNamesLeft')}</p>}

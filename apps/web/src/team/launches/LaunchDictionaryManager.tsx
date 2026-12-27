@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { Check, Pencil, Settings2, Trash2, X } from 'lucide-react';
 import { launchApi, type LaunchDictionaryItem } from '../../api/launches';
 import { Button, IconButton, Input, Modal, Select } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { launchMutation } from './analytics';
@@ -103,18 +103,16 @@ export function LaunchDictionaryManager({
       onBusyChange?.(false);
     }
   };
-  const icon = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true as const };
   return (
     <>
       <IconButton label={title} disabled={disabled} onClick={() => setOpen(true)}>
-        <Settings2 {...icon} />
+        <Settings2 {...ICON} />
       </IconButton>
       {open && (
         <Modal
           layout="search"
           nested
           initialFocus="input"
-          size="md"
           labelledBy={heading}
           busy={busy}
           onClose={() => {
@@ -130,7 +128,7 @@ export function LaunchDictionaryManager({
                 disabled={locked}
                 onClick={() => setOpen(false)}
               >
-                <X {...icon} />
+                <X {...ICON} />
               </IconButton>
             </div>
             <Input
@@ -171,7 +169,7 @@ export function LaunchDictionaryManager({
                             disabled={locked || !edit.value.trim()}
                             onClick={() => void run(edit.row, 'rename', edit.value)}
                           >
-                            <Check {...icon} />
+                            <Check {...ICON} />
                           </IconButton>
                           <IconButton
                             label={t('teamCancel')}
@@ -179,7 +177,7 @@ export function LaunchDictionaryManager({
                             disabled={locked}
                             onClick={() => setEdit(null)}
                           >
-                            <X {...icon} />
+                            <X {...ICON} />
                           </IconButton>
                         </>
                       ) : (
@@ -194,7 +192,7 @@ export function LaunchDictionaryManager({
                               setRemoving(null);
                             }}
                           >
-                            <Pencil {...icon} />
+                            <Pencil {...ICON} />
                           </IconButton>
                           <IconButton
                             label={t('launchesArchiveShort')}
@@ -206,7 +204,7 @@ export function LaunchDictionaryManager({
                               setEdit(null);
                             }}
                           >
-                            <Trash2 {...icon} />
+                            <Trash2 {...ICON} />
                           </IconButton>
                         </>
                       )}

@@ -69,7 +69,7 @@ export function DeferredLaunchSession({
           onRetry={retry}
         />
       ) : (
-        <LoadingState shape="row" count={6} label={t('launchesTitle')} />
+        <LoadingState count={6} label={t('launchesTitle')} />
       )}
       <Button variant="ghost" onClick={props.onClose}>
         {t('teamClose')}

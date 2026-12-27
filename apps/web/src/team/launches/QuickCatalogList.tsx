@@ -20,7 +20,7 @@ import {
 import { useOptionalToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { useOptionalTeam } from '../TeamContext';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON, ICON_SIZE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
 import { launchAction } from './analytics';
 import { cancellationAsked } from './quickCatalogCancel';
@@ -201,7 +201,7 @@ export function QuickCatalogList({
     void load();
     return () => {
       disposed = true;
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       document.removeEventListener('visibilitychange', later);
     };
   }, [teamId, epoch]);
@@ -263,12 +263,7 @@ export function QuickCatalogList({
                     </span>
                     {task && (
                       <>
-                        <ListTodo
-                          className="shrink-0"
-                          size={ICON_SIZE}
-                          strokeWidth={ICON_STROKE}
-                          aria-hidden="true"
-                        />
+                        <ListTodo className="shrink-0" {...ICON} />
                         <span className="truncate">{task.title}</span>
                       </>
                     )}
@@ -300,8 +295,6 @@ export function QuickCatalogList({
                   ref={menuFor === item.id ? menuAnchor : undefined}
                   title=""
                   size="xs"
-                  variant="ghost"
-                  color="neutral"
                   className="quick-catalog-batch-menu"
                   label={t('launchesCardActions')}
                   onClick={event => {
@@ -309,7 +302,7 @@ export function QuickCatalogList({
                     setMenuFor(current => (current === item.id ? null : item.id));
                   }}
                 >
-                  <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <MoreHorizontal {...ICON} />
                 </IconButton>
               )}
             </li>

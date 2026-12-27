@@ -172,3 +172,5 @@ export function CreditIcon({ size = 16, className }: { size?: number; className?
 
 export const ICON_SIZE = 20;
 export const ICON_STROKE = 1.75;
+/** The two above and hidden from a screen reader: a plain icon beside its words. */
+export const ICON = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;

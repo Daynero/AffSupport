@@ -170,6 +170,8 @@ describe('Launch UI primitives', () => {
     }
     render(<Harness />);
     await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy Campaign' }));
+    await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit Campaign' }));
     await user.keyboard('{Enter}');
     const editor = screen.getByRole('textbox');
@@ -244,7 +246,6 @@ describe('Launch UI primitives', () => {
       const [value, setValue] = useState('');
       return (
         <CopyResultField
-          compact
           editable
           label="URL"
           baseline="generated"
@@ -273,7 +274,6 @@ describe('Launch UI primitives', () => {
     });
     render(
       <CopyResultField
-        compact
         editable
         campaignOrdinal="01"
         campaignBudget="$10"

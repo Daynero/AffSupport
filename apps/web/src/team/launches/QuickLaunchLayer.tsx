@@ -62,7 +62,7 @@ export function QuickLaunchLayer({
   if (defaults === undefined)
     return late ? (
       <Modal title={t('quickLaunchTitle')} onClose={onClose}>
-        <LoadingState shape="row" count={3} label={t('quickLaunchTitle')} />
+        <LoadingState count={3} label={t('quickLaunchTitle')} />
       </Modal>
     ) : null;
   return (

@@ -5,7 +5,7 @@ import {
 } from '@video-compressor/shared';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, Clock3 } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { Alert, Button, Card, StageProgress } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useTeamOperation } from '../processing/useTeamOperation';
@@ -314,7 +314,6 @@ export function LaunchGenerationProgress({
     stage === requestedStage &&
     !observingRestitch &&
     measured &&
-    Number.isFinite(measured.completed) &&
     Number.isFinite(measured.total) &&
     measured.total > 0 &&
     measured.completed >= 0 &&
@@ -324,7 +323,6 @@ export function LaunchGenerationProgress({
     observingRestitch &&
     !childSucceeded &&
     typeof childPercent === 'number' &&
-    Number.isFinite(childPercent) &&
     childPercent >= 0 &&
     childPercent <= 100;
   const videoPhase = Object.keys(localLabels).indexOf(childStage ?? '');
@@ -430,7 +428,7 @@ export function LaunchGenerationProgress({
             className="inline-flex items-center gap-2 rounded-md bg-surface px-3 py-2 text-caption text-muted tabular-nums"
             aria-label={t('launchesProgressElapsed', { time: elapsedLabel })}
           >
-            <Clock3 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <Clock3 {...ICON} />
             <span>{elapsedLabel}</span>
           </span>
         )
@@ -441,7 +439,7 @@ export function LaunchGenerationProgress({
           teamId={teamId ?? ''}
           cause={{ ...(canonicalTerminalCause ? null : (requestCause as object)), code }}
           live="alert"
-          icon={<CircleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+          icon={<CircleAlert {...ICON} />}
           title={t(
             failed
               ? 'launchesProgressStopped'
@@ -499,11 +497,7 @@ export function LaunchGenerationProgress({
       {computerWait && teamId && (
         // The person has to act, so it stands out as the quick launch's does: a quiet note under
         // «0 з 2» was read as work going on (owner, prod 2026-12-21: «просто сидів чекав»).
-        <Alert
-          color="warning"
-          live="status"
-          action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}
-        >
+        <Alert color="warning" action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}>
           {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
         </Alert>
       )}

@@ -1,6 +1,6 @@
 import { LaunchNotesEditor } from './LaunchNotes';
 import { CircleHelp, Pencil, RefreshCw } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   launchBudgets,
@@ -270,7 +270,7 @@ export function LaunchEditor({
   const helpHint = (text: string) => (
     <Tooltip label={text} asChild>
       <span tabIndex={0} aria-label={text} className="inline-flex text-ink-muted">
-        <CircleHelp size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <CircleHelp {...ICON} />
       </span>
     </Tooltip>
   );
@@ -531,11 +531,10 @@ export function LaunchEditor({
               <IconButton
                 className="launch-editor-refresh"
                 label={t('launchesRefreshSources')}
-                variant="ghost"
                 disabled={disabled}
                 onClick={onRefreshSources}
               >
-                <RefreshCw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <RefreshCw {...ICON} />
               </IconButton>
             </div>
             {sourceNotice}
@@ -1168,7 +1167,7 @@ export function LaunchEditor({
         {onNameTemplate && (
           // The same entry as the quick catalog form's: a pencil says it opens an editor.
           <Button size="sm" variant="ghost" onClick={onNameTemplate}>
-            <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <Pencil {...ICON} />
             {t('launchNameEntry')}
           </Button>
         )}

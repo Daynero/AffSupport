@@ -987,7 +987,6 @@ export const en = {
   launchesEditField: 'Edit {field}',
   launchesCopyField: 'Copy {field}',
   launchesCopyValue: 'Copy',
-  launchesEdit: 'Edit',
   launchesDone: 'Done',
   launchesCopied: 'Copied',
   launchesCopyFailed: 'Could not copy. Select the text to copy it manually.',

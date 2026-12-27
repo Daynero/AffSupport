@@ -17,7 +17,7 @@ import {
   type LaunchSourceSnapshot,
   type LaunchDraft
 } from '@video-compressor/shared';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
+import { ICON } from '../../components/icons.js';
 import { MaterialPreview } from '../preview/MaterialPreview.js';
 import { TaskAttachmentPicker } from '../tasks/TaskAttachmentPicker.js';
 import { isR2Space, spaceMaterialOf } from '../../api/space-storage.js';
@@ -313,7 +313,7 @@ export function LaunchCreativePicker({
                     label={t('launchCreativeRemoveOf', { name: creative.alias })}
                     onClick={() => remove(index)}
                   >
-                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    <X {...ICON} />
                   </IconButton>
                 )}
               </li>
@@ -391,7 +391,7 @@ export function LaunchCreativePicker({
           )}
           {compactDrop && (
             <>
-              <Upload size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <Upload {...ICON} />
               <span className="launch-creative-drop-hint min-w-0 truncate">
                 {busy
                   ? t('launchCreativeUploading')
@@ -521,7 +521,7 @@ export function LaunchCreativePicker({
                   <span>
                     {compactDrop ? t('launchCreativeChoose') : t('launchCreativeReplace')}
                   </span>
-                  <ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <ChevronDown {...ICON} />
                 </Button>
                 <DropdownMenu
                   open={menuOpen && !unavailable}
@@ -533,7 +533,7 @@ export function LaunchCreativePicker({
                     {
                       id: 'computer',
                       label: t('launchCreativeComputer'),
-                      icon: <Monitor size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
+                      icon: <Monitor {...ICON} />,
                       onSelect: () => {
                         if (allowed(currentRevision) && !busy) fileInput.current?.open();
                       }
@@ -541,7 +541,7 @@ export function LaunchCreativePicker({
                     {
                       id: 'workspace',
                       label: t('launchCreativeWorkspace'),
-                      icon: <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
+                      icon: <FolderOpen {...ICON} />,
                       onSelect: () => {
                         if (allowed(currentRevision) && !busy) open();
                       }

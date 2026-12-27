@@ -3,7 +3,7 @@ import { ChevronRight, UserRound } from 'lucide-react';
 import { type TeamAccountSummary } from '@video-compressor/shared';
 import { LaunchAccountBrowser } from './LaunchAccountBrowser';
 import { Button } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 
 /** A single trigger selects existing workspace rows through the account browser. */
@@ -34,7 +34,6 @@ export function LaunchAccountSelector({
     <div className="flex min-w-0 flex-col gap-1">
       <Button
         id={id}
-        type="button"
         variant="secondary"
         block
         className="launch-account-trigger"
@@ -44,8 +43,8 @@ export function LaunchAccountSelector({
         aria-describedby={value && !selected ? `${id}-unavailable` : undefined}
         aria-haspopup="dialog"
         aria-expanded={browsing && !disabled}
-        leading={<UserRound size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-        trailing={<ChevronRight size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
+        leading={<UserRound {...ICON} />}
+        trailing={<ChevronRight {...ICON} />}
         disabled={disabled}
         onClick={() => setBrowsing(true)}
       >

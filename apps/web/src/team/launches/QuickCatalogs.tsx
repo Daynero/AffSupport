@@ -21,7 +21,7 @@ import {
   type LaunchNameBlock,
   type TeamErrorCode
 } from '@video-compressor/shared';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { isR2Space } from '../../api/space-storage';
 import { quickCatalogApi, type QuickCatalogReceipt } from '../../api/quick-catalogs';
 import {
@@ -146,7 +146,6 @@ export function splitRowsByCreative(rows: readonly Row[]): Row[] {
     return creatives.map(creative => ({
       ...row,
       id: crypto.randomUUID(),
-      sourceLink: row.sourceLink,
       config: {
         ...row.config,
         ...creativesPatch(
@@ -636,7 +635,7 @@ export function QuickCatalogs({
   const [brief, setBrief] = useState<string | null>(null);
   const keepDraft = () => {
     if (draftDue.current === null) return;
-    window.clearTimeout(draftDue.current);
+    clearTimeout(draftDue.current);
     draftDue.current = null;
     const own = latestDraft.current;
     const written = changeDraft(stored => keepWindow(stored, own, known.current));
@@ -672,7 +671,7 @@ export function QuickCatalogs({
         // The next one down, else the last one above: at the first row, the list leapt to the top.
         const stay = (id: string) => !lost.has(id);
         const next = ids.slice(typing).find(stay) ?? ids.slice(0, typing).reverse().find(stay);
-        window.requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
           (inputs.current.get(next ?? '') ?? inputs.current.values().next().value)?.focus()
         );
       }
@@ -718,7 +717,7 @@ export function QuickCatalogs({
       draftOpened.current = true;
       return;
     }
-    if (draftDue.current !== null) window.clearTimeout(draftDue.current);
+    if (draftDue.current !== null) clearTimeout(draftDue.current);
     draftDue.current = window.setTimeout(keepDraft, DRAFT_SETTLE_MS);
   }, [rows, parked, publication, rowsSentAs, attempt]);
   useEffect(() => {
@@ -773,7 +772,7 @@ export function QuickCatalogs({
     for (let line = 0; line < SETTLE_LINES; line++) void settleNext();
     return () => {
       closed = true;
-      for (const timer of timers) window.clearTimeout(timer);
+      for (const timer of timers) clearTimeout(timer);
     };
   }, []);
   const [rename, setRename] = useState<{ id: string; name: string; key: string } | null>(null);
@@ -1082,7 +1081,7 @@ export function QuickCatalogs({
     document.addEventListener('visibilitychange', seen);
     return () => {
       disposed = true;
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       document.removeEventListener('visibilitychange', seen);
     };
   }, [attempt, teamId, terminal, readNudge]);
@@ -1317,14 +1316,14 @@ export function QuickCatalogs({
     const timer = window.setTimeout(again, RESEND_MS[Math.min(undelivered, RESEND_MS.length) - 1]);
     window.addEventListener('online', again);
     return () => {
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       window.removeEventListener('online', again);
     };
   }, [undelivered, busy, receipt, attempt]);
 
   /** The form's own write is about to be overtaken by one made now. */
   function dropPendingDraft() {
-    if (draftDue.current !== null) window.clearTimeout(draftDue.current);
+    if (draftDue.current !== null) clearTimeout(draftDue.current);
     draftDue.current = null;
   }
 
@@ -1783,7 +1782,7 @@ export function QuickCatalogs({
             )}
             {marks.size > 0 && (
               <Button variant="ghost" size="sm" onClick={() => keepMarks(new Set())}>
-                <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <RotateCcw {...ICON} />
                 {t('launchesCopyMarksReset')}
               </Button>
             )}
@@ -1803,11 +1802,7 @@ export function QuickCatalogs({
           <>
             {linkCount > 0 && (
               <Button className="mr-auto" variant="ghost" onClick={() => void copyAll()}>
-                {copiedAll === 'copied' ? (
-                  <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                ) : (
-                  <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                )}
+                {copiedAll === 'copied' ? <Check {...ICON} /> : <Copy {...ICON} />}
                 {t(
                   copiedAll === 'copied'
                     ? 'launchesCopied'
@@ -1850,7 +1845,7 @@ export function QuickCatalogs({
           <>
             {onNameTemplate && (
               <Button className="mr-auto" variant="ghost" onClick={onNameTemplate}>
-                <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <Pencil {...ICON} />
                 {t('quickCatalogNameTemplate')}
               </Button>
             )}
@@ -1895,9 +1890,7 @@ export function QuickCatalogs({
           className="-mb-3"
         >
           <div className="pb-3">
-            <Alert color="warning" live="status">
-              {t('quickCatalogDraftNotKept')}
-            </Alert>
+            <Alert color="warning">{t('quickCatalogDraftNotKept')}</Alert>
           </div>
         </Collapse>
         {attempt ? (
@@ -1907,7 +1900,6 @@ export function QuickCatalogs({
                 <div className="pb-3">
                   <Alert
                     color="warning"
-                    live="status"
                     action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}
                   >
                     {t(waitShown.current === 'silent' ? 'computerSilent' : 'computerWaiting')}
@@ -2037,7 +2029,6 @@ export function QuickCatalogs({
                               {t('launchNameSave')}
                             </Button>
                             <Button
-                              type="button"
                               size="sm"
                               variant="ghost"
                               className="shrink-0"
@@ -2109,17 +2100,9 @@ export function QuickCatalogs({
                             >
                               {copiedRow?.ordinal === row.ordinal &&
                               copiedRow.outcome === 'copied' ? (
-                                <Check
-                                  size={ICON_SIZE}
-                                  strokeWidth={ICON_STROKE}
-                                  aria-hidden="true"
-                                />
+                                <Check {...ICON} />
                               ) : (
-                                <Copy
-                                  size={ICON_SIZE}
-                                  strokeWidth={ICON_STROKE}
-                                  aria-hidden="true"
-                                />
+                                <Copy {...ICON} />
                               )}
                             </IconButton>
                             <IconButton
@@ -2129,11 +2112,7 @@ export function QuickCatalogs({
                                 navigateTo(catalogManagerRoute(teamId, row.catalogId!))
                               }
                             >
-                              <ExternalLink
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
+                              <ExternalLink {...ICON} />
                             </IconButton>
                           </>
                         )}
@@ -2155,11 +2134,7 @@ export function QuickCatalogs({
                                 })
                               }
                             >
-                              <Pencil
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
+                              <Pencil {...ICON} />
                             </IconButton>
                           )}
                         {isR2Space(teamId) &&
@@ -2184,11 +2159,7 @@ export function QuickCatalogs({
                                 });
                               }}
                             >
-                              <Trash2
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
+                              <Trash2 {...ICON} />
                             </IconButton>
                           )}
                       </div>
@@ -2201,7 +2172,6 @@ export function QuickCatalogs({
               // has nothing under the key: without this the page would wait for ever.
               <Alert
                 color="warning"
-                live="status"
                 action={
                   <Button
                     size="sm"
@@ -2255,16 +2225,12 @@ export function QuickCatalogs({
           <>
             <Collapse open={sentElsewhere} className="-mb-3">
               <div className="pb-3">
-                <Alert color="info" live="status">
-                  {t('quickCatalogSentElsewhere')}
-                </Alert>
+                <Alert>{t('quickCatalogSentElsewhere')}</Alert>
               </div>
             </Collapse>
             <Collapse open={parked.length > 0} className="quick-catalog-parked -mb-3">
               <div className="pb-3">
                 <Alert
-                  color="info"
-                  live="status"
                   action={
                     <>
                       <Button variant="ghost" size="sm" onClick={removeParked}>
@@ -2350,7 +2316,7 @@ export function QuickCatalogs({
                           });
                         }}
                       >
-                        <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        <Copy {...ICON} />
                       </IconButton>
                       <IconButton
                         size="sm"
@@ -2364,7 +2330,7 @@ export function QuickCatalogs({
                           );
                         }}
                       >
-                        <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        <Trash2 {...ICON} />
                       </IconButton>
                     </div>
                     <div className="quick-catalog-row-creatives">
@@ -2419,7 +2385,7 @@ export function QuickCatalogs({
                   title={t('quickCatalogSplitHint')}
                   onClick={() => setRows(current => splitRowsByCreative(current))}
                 >
-                  <Split size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <Split {...ICON} />
                   {t('quickCatalogSplit')}
                 </Button>
               )}

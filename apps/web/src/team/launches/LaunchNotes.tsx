@@ -8,7 +8,7 @@ import {
   type LaunchNote
 } from '@video-compressor/shared';
 import { Accordion, Badge, Button, IconButton, Input, Textarea } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { analytics } from '../../analytics/service';
 
@@ -64,7 +64,7 @@ export function LaunchNotesEditor({
                         requestAnimationFrame(() => addButton.current?.focus());
                       }}
                     >
-                      <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                      <Trash2 {...ICON} />
                     </IconButton>
                   </div>
                   <Textarea
@@ -80,7 +80,6 @@ export function LaunchNotesEditor({
               ))}
               <Button
                 ref={addButton}
-                type="button"
                 className="launch-note-add"
                 variant="secondary"
                 disabled={disabled}
@@ -90,7 +89,7 @@ export function LaunchNotesEditor({
                   onChange([...notes, { id, title: '', text: '' }]);
                 }}
               >
-                <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                <Plus {...ICON} />
                 {t('launchesNoteAdd')}
               </Button>
             </div>
@@ -158,7 +157,6 @@ function NoteCopy({ note, disabled }: { note: LaunchNote; disabled: boolean }) {
   return (
     <div className="min-w-0">
       <Button
-        type="button"
         className={`launch-note-copy${alreadyCopied ? ' launch-note-already-copied' : ''}`}
         aria-describedby={alreadyCopied ? copiedDescriptionId : undefined}
         color={copied ? 'success' : 'secondary'}
@@ -167,9 +165,7 @@ function NoteCopy({ note, disabled }: { note: LaunchNote; disabled: boolean }) {
         onClick={() => void copy()}
       >
         <span className="launch-note-copy-label">{launchNoteLabel(note)}</span>
-        {(copied || alreadyCopied) && (
-          <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        )}
+        {(copied || alreadyCopied) && <Check {...ICON} />}
       </Button>
       {alreadyCopied && (
         <span id={copiedDescriptionId} className="visually-hidden">

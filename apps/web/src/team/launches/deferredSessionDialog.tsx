@@ -48,7 +48,7 @@ export function deferredSessionDialog<Props extends object>(
             onRetry={() => setAttempt(current => current + 1)}
           />
         ) : (
-          <LoadingState shape="row" count={3} label={t(title)} />
+          <LoadingState count={3} label={t(title)} />
         )}
       </Modal>
     );

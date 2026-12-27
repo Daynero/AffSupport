@@ -30,7 +30,7 @@ import {
   IconButton,
   Progress
 } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON, ICON_SIZE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { CreativePicture, useCreativePictures } from './creativePictures';
 import type { LaunchCardSummary } from '../../api/launch-card-creatives';
@@ -244,7 +244,6 @@ export function LaunchCard({
   };
   return (
     <Card
-      role="surface"
       interactive
       selected={selected}
       className="launch-card team-task-card"
@@ -287,13 +286,11 @@ export function LaunchCard({
               ref={menuAnchor}
               title=""
               size="xs"
-              variant="ghost"
-              color="neutral"
               className="team-task-card-menu"
               label={t('launchesCardActions')}
               onClick={() => setMenuOpen(current => !current)}
             >
-              <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <MoreHorizontal {...ICON} />
             </IconButton>
             <DropdownMenu
               open={menuOpen}
@@ -337,7 +334,7 @@ export function LaunchCard({
                       {
                         id: 'create-task',
                         label: t('launchesCreateTask'),
-                        icon: <ListTodo size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
+                        icon: <ListTodo {...ICON} />,
                         onSelect: onCreateTask
                       }
                     ]
@@ -363,7 +360,7 @@ export function LaunchCard({
       <div className="launch-card-body">
         <span className="launch-card-content">
           <Badge color={color} className="launch-card-state">
-            <StateIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <StateIcon {...ICON} />
             {t(stateLabel)}
           </Badge>
           <span

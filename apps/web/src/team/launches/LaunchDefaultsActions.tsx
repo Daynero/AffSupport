@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { Check, Info, Save, Settings2 } from 'lucide-react';
 import { Alert, Button, IconButton, Popover } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 
 type Scope = 'offer' | 'workspace';
@@ -59,7 +59,6 @@ export function LaunchDefaultsProposal({
       : t('launchesDefaultsApplyTitle');
   return (
     <Alert
-      color="info"
       title={title}
       aria-label={title}
       className="launch-defaults-proposal"
@@ -139,13 +138,12 @@ export function LaunchDefaultsActions({
             ref={info}
             label={t('launchesDefaultsWhatSaved')}
             title=""
-            variant="ghost"
             size="sm"
             aria-expanded={infoOpen}
             aria-haspopup="dialog"
             onClick={() => setInfoOpen(value => !value)}
           >
-            <Info size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <Info {...ICON} />
           </IconButton>
           <Popover
             open={infoOpen}
@@ -164,13 +162,7 @@ export function LaunchDefaultsActions({
             <div key={scope} className="launch-defaults-scope">
               <Button
                 variant="outline"
-                leading={
-                  scope === 'offer' ? (
-                    <Save size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  ) : (
-                    <Settings2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  )
-                }
+                leading={scope === 'offer' ? <Save {...ICON} /> : <Settings2 {...ICON} />}
                 aria-label={t(
                   scope === 'offer' ? 'launchesDefaultsOfferSave' : 'launchesDefaultsGeneralSave'
                 )}
@@ -196,7 +188,7 @@ export function LaunchDefaultsActions({
                   className="m-0 inline-flex items-center gap-1 text-caption text-success-text"
                   role="status"
                 >
-                  <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <Check {...ICON} />
                   {t(
                     scope === 'offer'
                       ? 'launchesDefaultsOfferMatches'

@@ -103,7 +103,7 @@ export function useComputerWait(input: {
     if (!input.pending) return;
     // A quiet screen is exactly when nothing else would draw it again.
     const timer = window.setInterval(() => tick(value => value + 1), 30_000);
-    return () => window.clearInterval(timer);
+    return () => clearInterval(timer);
   }, [input.pending]);
   if (!input.pending) return null;
   // This computer is the one making them, right now: nothing to open, nothing to wait for.

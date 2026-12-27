@@ -2,7 +2,7 @@ import { useLaunchCopyMark } from './LaunchCopyHistory';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy, ExternalLink, Pencil } from 'lucide-react';
 import { Button, Collapse, Input, Textarea } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 export function CopyResultField({
   copyKey,
@@ -13,10 +13,8 @@ export function CopyResultField({
   onChange,
   editable = false,
   disabled = false,
-  compact = false,
   campaignOrdinal,
   campaignBudget,
-  hideLabel = false,
   openExternal = false,
   validate,
   onCopyOutcome,
@@ -31,10 +29,8 @@ export function CopyResultField({
   onChange?: (value: string) => void;
   editable?: boolean;
   disabled?: boolean;
-  compact?: boolean;
   campaignOrdinal?: string;
   campaignBudget?: string;
-  hideLabel?: boolean;
   openExternal?: boolean;
   validate?: (value: string) => boolean;
   onCopyOutcome?: (outcome: 'success' | 'failure') => void;
@@ -66,7 +62,7 @@ export function CopyResultField({
     value.length > 8192 ||
     /\p{Cc}/u.test(value) ||
     (validate ? !validate(value) : false);
-  const inlineEdit = compact && !campaignOrdinal;
+  const inlineEdit = !campaignOrdinal;
   useEffect(() => {
     setFlashValue(null);
     setSessionCopiedValue(null);
@@ -144,45 +140,36 @@ export function CopyResultField({
       }
     }
   };
+  const editButton = editable && (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="launch-result-edit"
+      disabled={disabled}
+      aria-label={editing ? t('launchesDone') : t('launchesEditField', { field: label })}
+      onClick={() => setEditing(v => !v)}
+    >
+      {editing ? <Check {...ICON} /> : <Pencil {...ICON} />}
+    </Button>
+  );
   return (
     <div
       ref={root}
-      className={`${alreadyCopied ? 'launch-result-already-copied ' : ''}${compact ? `launch-result-row${campaignOrdinal ? ' launch-result-campaign-row' : ''}${hideLabel ? ' launch-result-hide-label' : ''}` : 'flex min-w-0 flex-col gap-1 rounded-md border p-2'} ${compact ? (copied ? 'launch-result-copied' : changed ? 'launch-result-changed' : '') : copied ? 'border-success-border bg-success-soft' : changed ? 'border-warning-border bg-warning-soft' : 'border-neutral-border bg-surface'}`}
+      className={`${alreadyCopied ? 'launch-result-already-copied ' : ''}launch-result-row${campaignOrdinal ? ' launch-result-campaign-row' : ''} ${copied ? 'launch-result-copied' : changed ? 'launch-result-changed' : ''}`}
     >
       <div className="flex items-center justify-between gap-2">
         {!campaignOrdinal && <span className="min-w-0 font-medium">{displayLabel ?? label}</span>}
         <div className="flex shrink-0 items-center gap-1">
           {action}
-          {editable && !inlineEdit && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className={compact ? 'launch-result-edit' : undefined}
-              disabled={disabled}
-              aria-label={editing ? t('launchesDone') : t('launchesEditField', { field: label })}
-              onClick={() => setEditing(v => !v)}
-            >
-              {compact ? (
-                editing ? (
-                  <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                ) : (
-                  <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                )
-              ) : editing ? (
-                t('launchesDone')
-              ) : (
-                t('launchesEdit')
-              )}
-            </Button>
-          )}
+          {!inlineEdit && editButton}
         </div>
       </div>
-      {editing ? (
-        <div
-          className={`launch-result-value-actions${inlineEdit ? ' launch-result-inline-actions' : ''}`}
-        >
+      <div
+        className={`launch-result-value-actions${inlineEdit ? ' launch-result-inline-actions' : ''}`}
+      >
+        {editing ? (
           <Input
-            className={compact ? 'launch-result-editor' : undefined}
+            className="launch-result-editor"
             ref={editor}
             aria-label={label}
             autoComplete="off"
@@ -205,35 +192,7 @@ export function CopyResultField({
               if (e.key === 'Enter') setEditing(false);
             }}
           />
-          {inlineEdit && editable && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="launch-result-edit"
-              disabled={disabled}
-              aria-label={t('launchesDone')}
-              onClick={() => setEditing(false)}
-            >
-              <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </Button>
-          )}
-          {inlineEdit && openExternal && !invalid && (
-            <a
-              className="launch-result-external"
-              href={value}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={t('launchesOpenLink')}
-              onClick={event => event.stopPropagation()}
-            >
-              <ExternalLink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </a>
-          )}
-        </div>
-      ) : (
-        <div
-          className={`launch-result-value-actions${inlineEdit ? ' launch-result-inline-actions' : ''}`}
-        >
+        ) : (
           <Button
             ref={copyButton}
             variant="ghost"
@@ -252,44 +211,25 @@ export function CopyResultField({
             )}
             <span className="launch-result-text text-left">{value}</span>
             <span className="launch-copy-affordance">
-              {alreadyCopied || copied ? (
-                <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              ) : (
-                <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              )}
+              {alreadyCopied || copied ? <Check {...ICON} /> : <Copy {...ICON} />}
               <span>{t(alreadyCopied || copied ? 'launchesCopied' : 'launchesCopyValue')}</span>
             </span>
           </Button>
-          {inlineEdit && editable && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="launch-result-edit"
-              disabled={disabled}
-              aria-label={editing ? t('launchesDone') : t('launchesEditField', { field: label })}
-              onClick={() => setEditing(v => !v)}
-            >
-              {editing ? (
-                <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              ) : (
-                <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              )}
-            </Button>
-          )}
-          {openExternal && !invalid && (
-            <a
-              className="launch-result-external"
-              href={value}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={t('launchesOpenLink')}
-              onClick={event => event.stopPropagation()}
-            >
-              <ExternalLink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </a>
-          )}
-        </div>
-      )}
+        )}
+        {inlineEdit && editButton}
+        {(inlineEdit || !editing) && openExternal && !invalid && (
+          <a
+            className="launch-result-external"
+            href={value}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t('launchesOpenLink')}
+            onClick={event => event.stopPropagation()}
+          >
+            <ExternalLink {...ICON} />
+          </a>
+        )}
+      </div>
       {invalid && (
         <p role="alert" className="text-error-text">
           {t('launchesInvalid')}

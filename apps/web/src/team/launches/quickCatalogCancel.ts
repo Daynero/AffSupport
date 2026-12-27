@@ -179,7 +179,7 @@ export function useQuickCatalogCancellation(teamId: string, actorId: string | nu
       disposed = true;
       window.removeEventListener(CANCEL_WAKE, wake);
       window.removeEventListener('online', online);
-      window.clearInterval(interval);
+      clearInterval(interval);
     };
   }, [teamId, actorId]);
 }

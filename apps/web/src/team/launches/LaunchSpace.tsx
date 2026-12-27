@@ -65,7 +65,7 @@ import {
   Reveal,
   Skeleton
 } from '../../components/ui/index';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { useTeam } from '../TeamContext';
 import { teamErrorMessageFor } from '../errors';
@@ -147,8 +147,6 @@ const DETAIL_WARM_MS = 8_000;
 const DETAIL_DWELL_MS = 110;
 /** The smallest card and the gap between cards (`--launch-card-min-width`, `.team-task-grid`). */
 const LAUNCH_TILE = { min: 280, gap: 12 };
-/** Every icon here: one size and stroke, and silent beside its word. */
-const GLYPH = { size: ICON_SIZE, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 /** The batch block's code: read on entry to restore server-owned batches, and again to start one. */
 const loadBatch = () => import('./LaunchBatch.js');
 export function LaunchSpace({
@@ -227,7 +225,7 @@ function LaunchSpaceContent({
       setBatchesRead(true);
       setQuickRead(true);
     }, BATCH_READ_WAIT_MS);
-    return () => window.clearTimeout(timer);
+    return () => clearTimeout(timer);
   }, [batchesRead, quickRead]);
   const [setupRetry, setSetupRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -306,7 +304,7 @@ function LaunchSpaceContent({
   useEffect(() => {
     if (search === listSearch) return;
     const timer = window.setTimeout(() => setListSearch(search), SEARCH_PAUSE_MS);
-    return () => window.clearTimeout(timer);
+    return () => clearTimeout(timer);
   }, [search, listSearch]);
   const otherFiltersActive = Boolean(search.trim() || accountFilter || offerFilter);
   const filtersActive = otherFiltersActive || dates.kind !== 'all';
@@ -509,7 +507,7 @@ function LaunchSpaceContent({
     }
     return launchApi.detail(teamId, id, revisionId);
   };
-  const dwell = useRef<number | null>(null);
+  const dwell = useRef<number>(undefined);
   const cardUnder = (target: EventTarget | null) =>
     target instanceof Element
       ? (target.closest<HTMLElement>('[data-launch-id]')?.dataset.launchId ?? null)
@@ -530,7 +528,7 @@ function LaunchSpaceContent({
       preloadQuickCatalogs();
       prefetchCatalogVideoR2Availability(teamId, teamApi.catalogVideoR2);
     }, 1_500);
-    return () => window.clearTimeout(timer);
+    return () => clearTimeout(timer);
   }, [teamId]);
   const readList = useCallback(
     async (next: { id: string; date: string | null; createdAt?: string } | null = null) => {
@@ -666,7 +664,7 @@ function LaunchSpaceContent({
     window.addEventListener('focus', reconcile);
     window.addEventListener('online', reconcile);
     return () => {
-      window.clearInterval(timer);
+      clearInterval(timer);
       document.removeEventListener('visibilitychange', reconcile);
       window.removeEventListener('focus', reconcile);
       window.removeEventListener('online', reconcile);
@@ -1100,7 +1098,7 @@ function LaunchSpaceContent({
       className="team-board-selection-act"
       aria-label={label}
       disabled={disabled}
-      leading={<Icon {...GLYPH} />}
+      leading={<Icon {...ICON} />}
       onClick={onClick}
       {...props}
     >
@@ -1134,14 +1132,14 @@ function LaunchSpaceContent({
             }}
           />
         ) : (
-          <LoadingState shape="row" count={6} label={t('launchesBusy')} />
+          <LoadingState count={6} label={t('launchesBusy')} />
         )}
       </div>
     ) : (
       <DeferredLaunchSession
         key={sessionIdentity.current.key}
         teamId={teamId}
-        detail={open === 'new' ? null : visibleDetail}
+        detail={visibleDetail}
         initialSeed={initialSeed}
         defaults={defaults}
         accounts={accounts}
@@ -1272,13 +1270,10 @@ function LaunchSpaceContent({
         }}
         onPointerOver={event => {
           const id = cardUnder(event.target);
-          if (dwell.current !== null) window.clearTimeout(dwell.current);
-          dwell.current = id ? window.setTimeout(() => warmDetail(id), DETAIL_DWELL_MS) : null;
+          clearTimeout(dwell.current);
+          dwell.current = id ? window.setTimeout(() => warmDetail(id), DETAIL_DWELL_MS) : undefined;
         }}
-        onPointerLeave={() => {
-          if (dwell.current !== null) window.clearTimeout(dwell.current);
-          dwell.current = null;
-        }}
+        onPointerLeave={() => clearTimeout(dwell.current)}
       >
         {items.map(value => (
           <LaunchGridCard
@@ -1380,7 +1375,7 @@ function LaunchSpaceContent({
           way (070, phase 9ж). The row stays laid out under it, unseen and inert, so the bar has
           exactly its height and a rectangle's launch is never pushed out from under it. */}
       <div className={`team-board-controls${selectedIds.size > 0 ? ' is-selecting' : ''}`}>
-        <div className="launch-list-toolbar" inert={selectedIds.size > 0 ? true : undefined}>
+        <div className="launch-list-toolbar" inert={selectedIds.size > 0}>
           <SearchField
             className="launch-list-search"
             aria-label={t('launchesSearch')}
@@ -1440,27 +1435,25 @@ function LaunchSpaceContent({
               label={t('launchNameSettings')}
               onClick={() => setShowNameSettings('campaign')}
             >
-              <Settings2 {...GLYPH} />
+              <Settings2 {...ICON} />
             </IconButton>
             {actorId && can('upload') ? (
               <>
                 <Button
                   ref={createAnchor}
-                  type="button"
                   variant="primary"
                   aria-haspopup="menu"
                   aria-expanded={createOpen}
                   onClick={() => setCreateOpen(value => !value)}
                 >
-                  <Plus {...GLYPH} />
+                  <Plus {...ICON} />
                   {t('launchesNew')}
-                  <ChevronDown {...GLYPH} />
+                  <ChevronDown {...ICON} />
                 </Button>
                 <DropdownMenu
                   open={createOpen}
                   onClose={() => setCreateOpen(false)}
                   anchor={createAnchor}
-                  placement="bottom-end"
                   label={t('launchesNew')}
                   items={[
                     ...(can('edit')
@@ -1482,8 +1475,8 @@ function LaunchSpaceContent({
               </>
             ) : (
               can('edit') && (
-                <Button type="button" variant="primary" onClick={() => route('new', 'settings')}>
-                  <Plus {...GLYPH} />
+                <Button variant="primary" onClick={() => route('new', 'settings')}>
+                  <Plus {...ICON} />
                   {t('launchesNew')}
                 </Button>
               )
@@ -1530,20 +1523,18 @@ function LaunchSpaceContent({
                   )}
                 <IconButton
                   size="sm"
-                  variant="ghost"
                   label={t('teamTaskBulkActions')}
                   title=""
                   aria-haspopup="menu"
                   aria-expanded={bulkOpen}
                   onClick={() => setBulkOpen(current => !current)}
                 >
-                  <MoreHorizontal {...GLYPH} />
+                  <MoreHorizontal {...ICON} />
                 </IconButton>
                 <DropdownMenu
                   open={bulkOpen}
                   onClose={() => setBulkOpen(false)}
                   anchor={bulkAnchor}
-                  placement="bottom-end"
                   label={t('teamTaskBulkActions')}
                   items={[
                     /* "All loaded" belongs to a selection that has begun (070 T069). */
@@ -1552,10 +1543,9 @@ function LaunchSpaceContent({
                           {
                             id: 'select-loaded',
                             label: t('launchesBulkSelectAll'),
-                            icon: <ListChecks {...GLYPH} />,
+                            icon: <ListChecks {...ICON} />,
                             onSelect: () => {
                               setSelectedIds(new Set(items.map(i => i.id)));
-                              setBulkOpen(false);
                             }
                           }
                         ]
@@ -1565,10 +1555,9 @@ function LaunchSpaceContent({
                           {
                             id: 'create-task',
                             label: t('launchesCreateTask'),
-                            icon: <ListTodo {...GLYPH} />,
+                            icon: <ListTodo {...ICON} />,
                             disabled: creatingTask,
                             onSelect: () => {
-                              setBulkOpen(false);
                               void createTaskFromSelected();
                             }
                           }
@@ -1577,13 +1566,12 @@ function LaunchSpaceContent({
                     {
                       id: 'copy-links',
                       label: t('launchesCopySelectedLinks'),
-                      icon: <Link2 {...GLYPH} />,
+                      icon: <Link2 {...ICON} />,
                       onSelect: () => {
                         const links = selectedRows.map(item => launchUrl(teamId, item.id));
                         void navigator.clipboard.writeText(links.join('\n')).catch(() => {
                           setError(t('launchesCopyFailed'));
                         });
-                        setBulkOpen(false);
                       }
                     }
                   ]}

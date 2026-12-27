@@ -4,7 +4,7 @@ import { PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { ArrowLeft, ArrowRight, Braces, Plus, Undo2, X } from 'lucide-react';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON, ICON_SIZE } from '../../components/icons';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   CAMPAIGN_NAME_FIELDS,
@@ -517,7 +517,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               aria-expanded={adding}
               onClick={() => setAdding(!adding)}
             >
-              <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+              <Plus {...ICON} />
               {t('launchNameAddBlock')}
             </Button>
           )}
@@ -552,7 +552,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
         <div className="flex flex-wrap items-center gap-2">
           {history.length > 0 && JSON.stringify(stored) !== JSON.stringify(saved) && (
             <Button size="sm" variant="ghost" onClick={undo}>
-              <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+              <Undo2 {...ICON} />
               {t('launchNameUndo')}
             </Button>
           )}
@@ -614,7 +614,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                   disabled={blocks.length >= 99}
                   onClick={() => setSplitting(!splitting)}
                 >
-                  <Braces size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                  <Braces {...ICON} />
                   {t('launchNameInsertVariable')}
                 </Button>
                 <span className="text-caption text-ink-muted">{t('launchNameSplitHint')}</span>
@@ -670,7 +670,6 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
             <div className="flex items-center gap-1">
               <IconButton
                 size="sm"
-                variant="ghost"
                 label={t('launchNameMoveEarlier')}
                 disabled={selectedIndex === 0}
                 onClick={() => step(selectedIndex, -1)}
@@ -679,7 +678,6 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               </IconButton>
               <IconButton
                 size="sm"
-                variant="ghost"
                 label={t('launchNameMoveLater')}
                 disabled={selectedIndex === blocks.length - 1}
                 onClick={() => step(selectedIndex, 1)}
@@ -688,7 +686,6 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               </IconButton>
               <IconButton
                 size="sm"
-                variant="ghost"
                 label={t('launchNameRemove')}
                 onClick={() => {
                   change(blocks.filter(item => item !== current));
@@ -970,7 +967,6 @@ export function LaunchNameSettings({
         {editable && conflict ? (
           <Alert
             color="warning"
-            live="status"
             action={
               <Button size="sm" disabled={busy} onClick={() => void keepDraft()}>
                 {t('launchNameKeepDraft')}
@@ -1075,19 +1071,18 @@ export function LaunchNameSettings({
               ) && (
                 // Names are free text, so nothing breaks — but every catalog would be called
                 // the same and the owner could no longer tell them apart (079 UI review).
-                <Alert color="warning" live="status" className="mb-3">
+                <Alert color="warning" className="mb-3">
                   {t('launchNameCatalogWithoutCreative')}
                 </Alert>
               )}
               {catalogNumbersRunTogether(shownCatalog) && (
-                <Alert color="warning" live="status" className="mb-3">
+                <Alert color="warning" className="mb-3">
                   {t('launchNameCatalogNumbersRunTogether')}
                 </Alert>
               )}
               {catalogVariantMisplaced(shownCatalog) && (
                 <Alert
                   color="warning"
-                  live="status"
                   className="mb-3"
                   action={
                     (mine || editable) && !busy ? (

@@ -982,7 +982,6 @@ export const uk: Record<keyof typeof en, string> = {
   launchesEditField: 'Редагувати {field}',
   launchesCopyField: 'Копіювати {field}',
   launchesCopyValue: 'Копіювати',
-  launchesEdit: 'Змінити',
   launchesDone: 'Готово',
   launchesCopied: 'Скопійовано',
   launchesCopyFailed: 'Не вдалося скопіювати. Виділіть текст для ручного копіювання.',

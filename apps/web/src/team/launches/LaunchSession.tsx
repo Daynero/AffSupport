@@ -41,7 +41,7 @@ import {
   Tabs
 } from '../../components/ui/index';
 import { useInsideSidePanel } from '../../components/ui/SidePanel';
-import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { ICON, ICON_SIZE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
 import { previewCatalogName as previewCatalogNameFor } from './catalogNamePreview';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -1077,7 +1077,7 @@ export function LaunchSession({
       overridesRetryAttempt.current += 1;
       void run(() => overridesRetry.current());
     }, delay);
-    return () => window.clearTimeout(timer);
+    return () => clearTimeout(timer);
   }, [working]);
   const save = async () => {
     if (!saveIntent.current)
@@ -2066,7 +2066,7 @@ export function LaunchSession({
               onClick={close}
               aria-label={t('teamClose')}
             >
-              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <X {...ICON} />
             </Button>
           )}
           <Tabs
@@ -2104,14 +2104,13 @@ export function LaunchSession({
               }
               onClick={() => void run(copy)}
             >
-              <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <Copy {...ICON} />
             </Button>
           )}
           {detail && deletable && (
             <IconButton
               label={t('launchesArchive')}
               title=""
-              variant="ghost"
               color="error"
               className="launch-detail-delete"
               disabled={archiveLocked}
@@ -2132,7 +2131,7 @@ export function LaunchSession({
                 })
               }
             >
-              <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <Trash2 {...ICON} />
             </IconButton>
           )}
           {/* The receipt ends the line, beside the close, as Linear keeps "Saved" (070, 9и):
@@ -2148,7 +2147,7 @@ export function LaunchSession({
               {statusBusy ? (
                 <span className="ui-spinner" />
               ) : !unsavedChanges && detail ? (
-                <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                <Check {...ICON} />
               ) : null}
             </span>
             <span className="launch-draft-save-label" title={saveStatus}>
@@ -2481,11 +2480,9 @@ export function LaunchSession({
                   teamId={teamId}
                   launchId={detail.id}
                   sourceAgentRowId={draft.config.agentRowId ?? null}
-                  accounts={accounts}
                   // A settings check (preparationStatus) must not grey the switch out:
                   // assignment is independent of saved inputs; only real work locks it.
                   editable={editable && !working}
-                  hasResults={Boolean(detail.activeRevision)}
                   // Assigning the RK moves the launch's version; the editor reads it at once
                   // so its next save is not sent against the old one (1.8.2, owner, a copy).
                   onConfirmed={async () => {
@@ -2643,13 +2640,9 @@ export function LaunchSession({
               });
             }}
           >
-            <HistoryIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <HistoryIcon {...ICON} />
             {t('launchesHistory')}
-            <ChevronDown
-              className={historyOpen ? 'rotate-180' : ''}
-              size={ICON_SIZE}
-              aria-hidden="true"
-            />
+            <ChevronDown className={historyOpen ? 'rotate-180' : ''} size={ICON_SIZE} />
           </Button>
         </div>
       )}
