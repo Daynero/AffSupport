@@ -79,7 +79,7 @@ export async function inspectTariffClockState(db, namespace, body) {
     // columns and attnotnull were already checked above on both PG17 and PG18.
     // https://www.postgresql.org/docs/18/catalog-pg-constraint.html
     const extras = await db.query(
-      "select not exists(select 1 from pg_trigger where tgrelid='private.acceptance_tariff_clock'::regclass and not tgisinternal) and not exists(select 1 from pg_constraint where conrelid='private.acceptance_tariff_clock'::regclass and contype not in ('p','c','n')) and not exists(select 1 from pg_constraint where conrelid='private.acceptance_tariff_clock'::regclass and not convalidated) and not exists(select 1 from pg_policy where polrelid='private.acceptance_tariff_clock'::regclass) as valid"
+      "select not exists(select 1 from pg_trigger where tgrelid='private.acceptance_tariff_clock'::regclass and not tgisinternal and (tgname<>'task_cleanup_reference_fence' or tgfoid is distinct from to_regprocedure('private.guard_task_cleanup_reference()'))) and not exists(select 1 from pg_constraint where conrelid='private.acceptance_tariff_clock'::regclass and contype not in ('p','c','n')) and not exists(select 1 from pg_constraint where conrelid='private.acceptance_tariff_clock'::regclass and not convalidated) and not exists(select 1 from pg_policy where polrelid='private.acceptance_tariff_clock'::regclass) as valid"
     );
     if (extras.rows[0]?.valid !== true) throw Error('FOREIGN_OVERLAY');
     const constraints = await db.query(

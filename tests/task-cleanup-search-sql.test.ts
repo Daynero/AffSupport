@@ -256,25 +256,28 @@ it('undone, the older bodies stand and nothing of the search is left', async () 
   const material = await letGo();
   await searchTaskFiles(db);
   await db.root('begin');
-  const undo = readFileSync(
-    'supabase/rollback/20270408_task_files_are_searched_for_in_portions.sql',
-    'utf8'
-  ).replace(/^(begin|commit);$/gm, '');
-  await db.db.exec(undo);
-  expect(await db.root('select private.task_cleanup_coverage_verified() ok')).toEqual([
-    { ok: true }
-  ]);
-  await montage(material);
-  expect(
-    await db.root(
-      "select proname from pg_proc where proname like 'task\\_cleanup\\_%' and pronamespace='private'::regnamespace order by 1"
-    )
-  ).toEqual(
-    ['coverage_verified', 'has_reference', 'receipt', 'reference_tables'].map(name => ({
-      proname: `task_cleanup_${name}`
-    }))
-  );
-  await db.root('rollback');
+  try {
+    const undo = readFileSync(
+      'supabase/rollback/20270408_task_files_are_searched_for_in_portions.sql',
+      'utf8'
+    ).replace(/^(begin|commit);$/gm, '');
+    await db.db.exec(undo);
+    expect(await db.root('select private.task_cleanup_coverage_verified() ok')).toEqual([
+      { ok: true }
+    ]);
+    await montage(material);
+    expect(
+      await db.root(
+        "select proname from pg_proc where proname like 'task\\_cleanup\\_%' and pronamespace='private'::regnamespace order by 1"
+      )
+    ).toEqual(
+      ['coverage_verified', 'has_reference', 'receipt', 'reference_tables'].map(name => ({
+        proname: `task_cleanup_${name}`
+      }))
+    );
+  } finally {
+    await db.root('rollback');
+  }
 });
 
 it('no migration writes past the fences', () => {

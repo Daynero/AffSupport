@@ -141,24 +141,45 @@ describeRequiring(localPostgres, 'the search for a file and somebody who names i
     expect(await space.file(material)).toMatchObject(kept);
   });
 
-  it('the trash waits for one who is writing the name, and obeys what they decide', async () => {
+  it('the trash steps round a file whose name is being written, and obeys what is decided', async () => {
     for (const end of ['commit', 'rollback']) {
       const material = await space.letGo();
       await searchTaskFiles(db);
       await writer.root('begin');
       await name(material);
-      const met = await meets(
-        tidier,
-        () => tidier.root(CLAIM),
-        () => writer.root(end)
-      );
-      expect(met).toEqual({ waited: true, error: null });
+      // Not waited for: the claim holds other files, and somebody may be waiting for those.
+      await tidier.root("set lock_timeout = '1s'");
+      await tidier.root(CLAIM);
+      await tidier.root('reset lock_timeout');
+      expect(await space.file(material)).toMatchObject({ lifecycle: 'active', state: 'waiting' });
+      await writer.root(end);
+      await tidier.root(CLAIM);
       expect(await space.file(material)).toMatchObject(
         end === 'commit'
           ? { lifecycle: 'active', state: 'waiting', cleared: false }
           : { lifecycle: 'trashed' }
       );
     }
+  });
+
+  it('the trash and one who writes two names, in the order opposite to its own, do not stop each other', async () => {
+    const [first, second] = [await space.letGo(), await space.letGo()];
+    await searchTaskFiles(db);
+    await writer.root('begin');
+    await name(second);
+    await tidier.root('begin');
+    // Holds the first, and steps round the second, which the writer holds.
+    await tidier.root(CLAIM);
+    expect(
+      await meets(
+        writer,
+        () => name(first),
+        () => tidier.root('commit')
+      )
+    ).toEqual({ waited: true, error: null });
+    await writer.root('commit');
+    expect(await space.file(first)).toMatchObject(kept);
+    expect(await space.file(second)).toMatchObject({ lifecycle: 'active' });
   });
 
   it('one who writes the name while the file goes: a montage brings it back, a task is refused', async () => {
@@ -190,6 +211,20 @@ describeRequiring(localPostgres, 'the search for a file and somebody who names i
     );
     expect(met).toEqual({ waited: true, error: 'WRONG_STATE' });
     expect(await space.file(second)).toMatchObject({ lifecycle: 'trashed', state: 'trashed' });
+  });
+
+  it('two steps that begin together: one opens the pass, the other steps back', async () => {
+    const material = await space.letGo();
+    expect(await step()).toBe('noticed');
+    await tidier.root('begin');
+    expect(await tidier.root("select private.task_cleanup_search_step('infinity') answer")).toEqual(
+      [{ answer: 'started' }]
+    );
+    // Its pass is not to be seen yet, and this one neither waits for it nor opens a second.
+    expect(await step()).toBe(null);
+    await tidier.root('commit');
+    expect(await step()).toBe('finished');
+    expect(await space.file(material)).toMatchObject({ state: 'waiting', cleared: true });
   });
 
   it('the turn of the minute commits as it goes, and two turns at once do not meet', async () => {
@@ -231,9 +266,10 @@ describeRequiring(localPostgres, 'the search for a file and somebody who names i
       await db.root(
         "update private.task_cleanup_passes set started_at = started_at - interval '2 days' where state <> 'running'"
       );
-      // Back in the queue, whatever was found: the next pass has something to do.
+      // Let go of once more, whatever was found: the next pass has something to do. A row of its own
+      // each time, as task_detach_material makes one.
       await db.root(
-        "update private.task_attachment_cleanup set state='waiting', reason=null, pass_id=null, cleared_pass=null, noticed_xid=null where state='retained' and material_id = any($1)",
+        "update private.task_attachment_cleanup set id=gen_random_uuid(), operation_id=null, state='waiting', reason=null, pass_id=null, cleared_pass=null, noticed_xid=null where state='retained' and material_id = any($1)",
         [files]
       );
       for (let n = 0; n < 40; n++) {

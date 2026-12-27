@@ -52,6 +52,8 @@ begin
   select string_agg(p.oid::regprocedure::text, ', ') into callers
   from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
   where n.nspname in ('public', 'private')
+    -- A list of names (20270408100000): it calls none of them, and a name without a table does no harm.
+    and p.oid is distinct from to_regprocedure('private.task_cleanup_exempt_tables()')
     and p.prosrc ~ '\m(catalog_needs|catalog_promised|require_catalog_room|catalog_intent_room|team_pool_diagnosis)\M';
   if callers is not null then
     raise exception 'TEAM_POOL_ROLLBACK_REFUSED: still in use by %', callers using errcode = '55000';

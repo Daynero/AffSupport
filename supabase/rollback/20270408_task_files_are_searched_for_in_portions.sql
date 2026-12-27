@@ -45,7 +45,7 @@ AS $function$
    and not exists(select 1 from pg_catalog.pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped and a.atttypid in ('json'::regtype,'jsonb'::regtype)))
  and c.relname not in ('team_catalog_events','team_audit_events','team_bulk_trash_groups','team_bulk_trash_items','task_attachment_cleanup','task_owned_uploads')
 
-$function$
+$function$;
 
 
 -- private.guard_task_cleanup_reference();
@@ -59,7 +59,7 @@ AS $function$
  select not exists(select 1 from private.task_cleanup_reference_tables() t where not exists(
  select 1 from pg_catalog.pg_trigger tr join pg_catalog.pg_class c on c.oid=tr.tgrelid join pg_catalog.pg_namespace n on n.oid=c.relnamespace
  where n.nspname=t.schema_name and c.relname=t.table_name and tr.tgname='task_cleanup_reference_fence' and tr.tgenabled<>'D'))
-$function$
+$function$;
 
 
 -- private.task_cleanup_receipt(uuid);
@@ -131,7 +131,7 @@ begin
     or exists (select 1 from public.team_operations o where o.state in ('pending', 'running')
       and not exists (select 1 from private.task_attachment_cleanup c where c.operation_id = o.id and c.state = 'claimed')
       and (o.source_material_id = p_material or o.destination_folder_id = p_material or o.result_material_id = p_material));
-end $function$
+end $function$;
 
 
 -- private.migrate_material_marks();
@@ -160,7 +160,7 @@ begin
   if exists(select 1 from private.task_attachment_cleanup where id=candidate.id and state='claimed') then raise exception 'WRONG_STATE' using errcode='55000'; end if;
  end loop;
  return new;
-end $function$
+end $function$;
 
 
 -- undo_task_material_detach(uuid,uuid);
@@ -218,7 +218,7 @@ begin
   plans:=plans||jsonb_build_array(jsonb_build_object('id',r.id,'operationId',op,'fileId',u.drive_file_id,'parentId',u.parent_folder_id,'credentialId',c.credential_id,'rootId',c.root_folder_id));
  end loop;
  return plans;
-end $function$
+end $function$;
 
 
 -- service_settle_task_cleanup(uuid,text);
@@ -235,7 +235,7 @@ AS $function$
  where c.id=p_id and c.state='claimed' and private.task_cleanup_coverage_verified()
  and not private.task_cleanup_has_reference(c.material_id,u.drive_file_id) and private.can(c.team_id,'delete',c.actor_id)
  and m.lifecycle='active' and m.drive_file_id=u.drive_file_id and m.parent_folder_id=u.parent_folder_id)
-$function$
+$function$;
 
 
 -- private.invoke_catalog_updater_worker();
@@ -314,7 +314,7 @@ begin
   ) into request_id;
   return request_id;
 end;
-$function$
+$function$;
 
 
 -- private.task_cleanup_has_reference(uuid,text);
@@ -327,8 +327,8 @@ drop function private.task_cleanup_named_now(uuid);
 drop function private.task_cleanup_return_file(uuid);
 drop function private.task_cleanup_coverage();
 drop function private.task_cleanup_uncovered_tables();
+drop function private.task_cleanup_inventory();
 drop function private.task_cleanup_exempt_tables();
-drop function private.task_cleanup_signature(oid);
 drop table private.task_cleanup_passes;
 alter table private.task_attachment_cleanup
   drop column noticed_xid, drop column search_after, drop column pass_id, drop column cleared_pass;

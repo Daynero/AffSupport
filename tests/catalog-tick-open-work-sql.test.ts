@@ -163,6 +163,14 @@ it('goes back by ROLLBACK.md to the very bodies it replaced, and forward again',
       )
     ).map(row => [row.name, row.digest]);
   const now = await digests();
+  // Two have rewritten these bodies since. The waker's goes back first; ROLLBACK.md puts the other's over.
+  const LATER = [
+    '20270221120000_a_canceled_quick_catalog_waits_in_the_trash.sql',
+    '20270408100000_task_files_are_searched_for_in_portions.sql'
+  ];
+  await db.db.exec(
+    readFileSync('supabase/rollback/20270408_task_files_are_searched_for_in_portions.sql', 'utf8')
+  );
   const section = readFileSync('supabase/migrations/ROLLBACK.md', 'utf8')
     .split('\n## ')
     .find(part => part.startsWith('20270220110000 '))!;
@@ -177,6 +185,7 @@ it('goes back by ROLLBACK.md to the very bodies it replaced, and forward again',
     ['service_list_space_catalog_completions', '8f7bd97477a38b925d2bf8e884cff720']
   ]);
   await applyMigrationsAfter(db, BEFORE, '20270220110001');
+  await applyMigrationsAfter(db, BEFORE, undefined, file => LATER.includes(file));
   expect(await digests()).toEqual(now);
 }, 60_000);
 

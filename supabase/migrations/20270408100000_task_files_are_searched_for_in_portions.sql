@@ -54,19 +54,6 @@ update private.task_attachment_cleanup
 
 -- 2. Where a file can be named -------------------------------------------------------------------
 
--- The columns of a table that can hold an id; `>` marks a key to a file. Numbers, times and bytes cannot.
-create function private.task_cleanup_signature(p_table oid) returns text
-language sql stable set search_path = '' as $$
-  select string_agg(a.attname || case when a.attname <> 'team_id' and exists (
-      select 1 from pg_catalog.pg_constraint f
-       where f.conrelid = p_table and f.contype = 'f' and f.confrelid = 'public.team_materials'::regclass
-         and a.attnum = any(f.conkey)) then '>' else '' end, ',' order by a.attnum)
-    from pg_catalog.pg_attribute a
-   where a.attrelid = p_table and a.attnum > 0 and not a.attisdropped
-     and a.atttypid <> all(array['bool', 'int2', 'int4', 'int8', 'numeric', 'float4', 'float8', 'date', 'time',
-       'timetz', 'timestamp', 'timestamptz', 'interval', 'bytea', 'xid8', 'bit']::regtype[]::oid[])
-$$;
-
 -- Tables in which no row keeps a file in use, each as it was when somebody looked. A column more,
 -- and the table is unknown again.
 create function private.task_cleanup_exempt_tables()
@@ -97,7 +84,6 @@ language sql immutable set search_path = '' as $$
     ('private', 'billing_providers', 'code,kind', 'money and allowances'),
     ('private', 'billing_scheduled', 'tariff_id,plan_code', 'money and allowances'),
     ('private', 'bulk_trash_dismissals', 'group_id,actor_id', 'spaces, attempts and receipts'),
-    ('private', 'acceptance_tariff_clock', 'namespace', 'the clock of a test stand, never on production'),
     ('private', 'catalog_image_journal', 'team_id,job_id,entry_id,publication_id,stage,code,actor_id', 'ids of jobs, pictures and publications'),
     ('private', 'code_names', 'look', 'people, help and service settings'),
     ('private', 'commercial_access_journal', 'id,owner_id,team_id,kind', 'money and allowances'),
@@ -236,46 +222,62 @@ language sql immutable set search_path = '' as $$
     ('public', 'windows_app_waitlist', 'user_id,email', 'people, help and service settings')
 $$;
 
--- Every other table with a column that can hold an id.
+-- Every other table with a column that can hold an id, in one reading of the catalog. `signature` is
+-- those columns (numbers, times and bytes cannot hold one), and `>` marks a key to a file.
+create function private.task_cleanup_inventory()
+returns table (id oid, schema_name text, table_name text, signature text, fenced boolean)
+language sql stable set search_path = '' as $$
+  with keys as materialized (
+    select distinct f.conrelid, k.attnum
+      from pg_catalog.pg_constraint f cross join lateral unnest(f.conkey) k(attnum)
+     where f.contype = 'f' and f.confrelid = 'public.team_materials'::regclass
+  ), tables as materialized (
+    select c.oid as id, n.nspname::text as schema_name, c.relname::text as table_name,
+           string_agg(a.attname || case when k.attnum is not null and a.attname <> 'team_id' then '>' else '' end, ',' order by a.attnum) as signature
+      from pg_catalog.pg_class c
+      join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      join pg_catalog.pg_attribute a on a.attrelid = c.oid
+      left join keys k on k.conrelid = c.oid and k.attnum = a.attnum
+     where n.nspname in ('public', 'private') and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+       and a.atttypid <> all(array['bool', 'int2', 'int4', 'int8', 'numeric', 'float4', 'float8', 'date', 'time',
+         'timetz', 'timestamp', 'timestamptz', 'interval', 'bytea', 'xid8', 'bit']::regtype[]::oid[])
+     group by c.oid, n.nspname, c.relname
+  )
+  select t.id, t.schema_name, t.table_name, t.signature, exists (
+      select 1 from pg_catalog.pg_trigger g
+       where g.tgrelid = t.id and g.tgname = 'task_cleanup_reference_fence' and g.tgenabled in ('O', 'A')
+         and g.tgfoid = 'private.guard_task_cleanup_reference()'::regprocedure
+         -- Before every row that is written or changed, whatever column changed, without a condition.
+         and g.tgtype = 23 and g.tgqual is null and g.tgattr::text = '')
+    from tables t
+   where not exists (select 1 from private.task_cleanup_exempt_tables() e
+     where e.schema_name = t.schema_name and e.table_name = t.table_name and e.signature = t.signature)
+$$;
+
 create or replace function private.task_cleanup_reference_tables() returns table (schema_name text, table_name text)
 language sql stable set search_path = '' as $$
-  select n.nspname::text, c.relname::text
-    from pg_catalog.pg_class c
-    join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-    cross join lateral (select private.task_cleanup_signature(c.oid) as signature) s
-   where n.nspname in ('public', 'private') and c.relkind = 'r' and s.signature is not null
-     and not exists (select 1 from private.task_cleanup_exempt_tables() e
-       where e.schema_name = n.nspname and e.table_name = c.relname and e.signature = s.signature)
+  select i.schema_name, i.table_name from private.task_cleanup_inventory() i
 $$;
 
 -- The tables that stop the search: they can name a file, and no fence watches them. A new table is
--- either fenced (trigger task_cleanup_reference_fence) or added above with the reason.
+-- either fenced (trigger task_cleanup_reference_fence) or added above with the reason. A definer,
+-- because the view below calls it for whoever reads the view.
 create function private.task_cleanup_uncovered_tables() returns setof text
-language sql stable set search_path = '' as $$
-  select t.schema_name || '.' || t.table_name from private.task_cleanup_reference_tables() t
-   where not exists (
-     select 1 from pg_catalog.pg_trigger g
-      where g.tgrelid = format('%I.%I', t.schema_name, t.table_name)::regclass
-        and g.tgname = 'task_cleanup_reference_fence' and g.tgenabled in ('O', 'A')
-        and g.tgfoid = 'private.guard_task_cleanup_reference()'::regprocedure
-        -- Before every row that is written or changed, whatever column changed, without a condition.
-        and g.tgtype = 23 and g.tgqual is null and g.tgattr::text = '')
-   order by 1
+language sql stable security definer set search_path = '' as $$
+  select i.schema_name || '.' || i.table_name from private.task_cleanup_inventory() i where not i.fenced order by 1
 $$;
 
 create or replace function private.task_cleanup_coverage_verified() returns boolean
 language sql stable set search_path = '' as $$
-  select not exists (select 1 from private.task_cleanup_uncovered_tables())
+  select not exists (select 1 from private.task_cleanup_inventory() i where not i.fenced)
 $$;
 
 -- What a pass went by; null while a table is not covered.
 create function private.task_cleanup_coverage() returns text
 language sql stable set search_path = '' as $$
-  select case when private.task_cleanup_coverage_verified() then (
-    select md5(string_agg(t.schema_name || '.' || t.table_name || ':' || r.id::oid::text || ':'
-        || private.task_cleanup_signature(r.id), ';' order by t.schema_name collate "C", t.table_name collate "C"))
-      from private.task_cleanup_reference_tables() t
-      cross join lateral (select format('%I.%I', t.schema_name, t.table_name)::regclass as id) r) end
+  select case when bool_and(i.fenced) then md5(string_agg(i.schema_name || '.' || i.table_name || ':' || i.id::text || ':' || i.signature,
+      ';' order by i.schema_name collate "C", i.table_name collate "C")) end
+    from private.task_cleanup_inventory() i
 $$;
 
 -- 3. The fence -----------------------------------------------------------------------------------
@@ -288,6 +290,8 @@ declare q private.task_attachment_cleanup%rowtype;
 begin
   select * into q from private.task_attachment_cleanup where id = p_id;
   perform 1 from public.team_materials where id = q.material_id for update;
+  -- To the trash and back again the account is written in opposite orders: both take all of it first.
+  perform 1 from public.space_storage_usage where team_id = q.team_id order by category for update;
   update public.team_materials m
      set lifecycle = 'active', trashed_at = null, folder_trash_root = null, missing_at = null, placement_state = 'ready',
          -- Its folder may be gone by now: then it comes back in the root, as from the trash screen.
@@ -326,6 +330,15 @@ begin
     written := to_jsonb(new) - 'team_id' - 'actor_id';
     if tg_table_name = 'team_materials' then written := written - 'id' - 'drive_file_id'; end if;
     payload := written::text;
+  end if;
+  if is_project then
+    -- Every file at once and in one order, before any of them is brought back: that changes the space's
+    -- account of its room, and the claim takes the file first and the account after it.
+    perform 1 from public.team_materials m
+      where m.id in (select c.material_id from private.task_attachment_cleanup c join private.task_owned_uploads u on u.material_id = c.material_id
+                      where c.state in ('waiting', 'claimed', 'trashed')
+                        and (position(c.material_id::text in payload) > 0 or position(u.drive_file_id in payload) > 0))
+      order by m.id for update;
   end if;
   -- All matches in one order. The file first, then its row in the queue, as the claim takes them;
   -- both are held to the end of this transaction, so no pass begins or ends over this row.
@@ -438,6 +451,9 @@ declare
   v_ids uuid[]; v_materials text[]; v_drives text[]; v_uploads text[]; v_born timestamptz[]; v_named uuid[];
   v_file oid; v_blocks bigint; v_first bigint; v_step bigint; v_to bigint; v_ms numeric; n integer; v_schemas text[]; v_tables text[];
 begin
+  -- One step at a time. Two that begin together see no pass, either of them, and both would open one.
+  -- The lock goes after the commit is seen, and takes no transaction id (see below).
+  if not pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended('private.task_cleanup_search_step', 0)) then return null; end if;
   select * into p from private.task_cleanup_passes where state = 'running' for update skip locked;
   if not found then
     if exists (select 1 from private.task_cleanup_passes where state = 'running') then return null; end if;
@@ -624,7 +640,10 @@ begin
        and not_before <= clock_timestamp() and (lease_until is null or lease_until <= clock_timestamp())
      order by not_before limit p_limit
   loop
-    perform 1 from public.team_materials where id = r.material_id for update;
+    -- Never waited for: up to three files are held here to the end, and one who writes the names of two
+    -- would wait for the first while this waits for the second. A file in use goes at another call.
+    perform 1 from public.team_materials where id = r.material_id for update skip locked;
+    if not found then continue; end if;
     select * into r from private.task_attachment_cleanup
      where id = r.id and (state = 'claimed' or (state = 'waiting' and cleared_pass is not null))
        and (lease_until is null or lease_until <= clock_timestamp()) for update skip locked;
@@ -658,6 +677,8 @@ begin
     end if;
     -- 057 T031: an R2 file has no Drive copy to trash; it goes to the space's trash right here.
     if exists (select 1 from public.team_materials m where m.id = r.material_id and m.connection_id is null) then
+      -- The whole account of the room first: see private.task_cleanup_return_file.
+      perform 1 from public.space_storage_usage where team_id = r.team_id order by category for update;
       update public.team_materials set lifecycle = 'trashed', trashed_at = clock_timestamp() where id = r.material_id and lifecycle = 'active';
       update public.team_operations set state = 'succeeded', stage = 'completed', progress = 100, error_code = null, retryable = false,
         finished_at = clock_timestamp(), updated_at = clock_timestamp() where id = op;
@@ -691,8 +712,8 @@ language sql stable security definer set search_path = '' as $$
        and m.lifecycle = 'active' and m.drive_file_id = u.drive_file_id and m.parent_folder_id = u.parent_folder_id)
 $$;
 
--- The search of one file through everything at once: nobody asks it any more.
-drop function private.task_cleanup_has_reference(uuid, text);
+-- private.task_cleanup_has_reference(uuid, text), the search of one file through everything at once:
+-- nobody asks it any more. A migration may only add, so a later «-- soty:cleanup» one drops it.
 
 -- 6. When it runs, and what is seen of it --------------------------------------------------------
 
@@ -721,21 +742,23 @@ select (select count(*) from private.task_attachment_cleanup where state = 'wait
        p.schema_name || '.' || p.table_name as reading
   from (select 1) one left join lateral (select * from private.task_cleanup_passes order by id desc limit 1) p on true;
 revoke all on public.analytics_task_cleanup_search from public, anon, authenticated, service_role;
-do $grant$
-begin
-  if exists (select 1 from pg_catalog.pg_roles where rolname = 'wishly_analytics_ro') then
-    grant select on public.analytics_task_cleanup_search to wishly_analytics_ro;
-  end if;
-end;
-$grant$;
-
-revoke all on function private.task_cleanup_signature(oid), private.task_cleanup_exempt_tables(), private.task_cleanup_reference_tables(),
+revoke all on function private.task_cleanup_inventory(), private.task_cleanup_exempt_tables(), private.task_cleanup_reference_tables(),
   private.task_cleanup_uncovered_tables(), private.task_cleanup_coverage_verified(), private.task_cleanup_coverage(),
   private.task_cleanup_return_file(uuid), private.guard_task_cleanup_reference(),
   private.task_cleanup_named_in(text, text, bigint, bigint, uuid[], text[], text[], text[], timestamptz[]),
   private.task_cleanup_search_step(timestamptz), private.task_cleanup_named_now(uuid)
   from public, anon, authenticated, service_role;
 revoke all on procedure private.run_task_cleanup_search() from public, anon, authenticated, service_role;
+
+do $grant$
+begin
+  if exists (select 1 from pg_catalog.pg_roles where rolname = 'wishly_analytics_ro') then
+    grant select on public.analytics_task_cleanup_search to wishly_analytics_ro;
+    -- A function a view calls is checked against the reader.
+    grant execute on function private.task_cleanup_uncovered_tables() to wishly_analytics_ro;
+  end if;
+end;
+$grant$;
 
 do $check$
 begin
