@@ -5,7 +5,7 @@
 To stop it, nothing is rolled back: `select cron.unschedule('soty-task-cleanup-search');`. No pass is
 read, no file is cleared, and only what was cleared before still goes. Files wait. One thing stops with
 it: a file a montage names that could not leave the trash at once is no longer tried again, and the trash
-keeps it seven days. After stopping, and once more a day later, until it returns no row:
+keeps it seven days. After stopping, and every day for the next seven, until it returns no row:
 `select private.task_cleanup_return_file(id) from private.task_attachment_cleanup where state = 'trashed' and reason = 'cleanup_pending';`
 
 What waited when it was applied gets `search_after` a week later, and the lease 20270407110000 gave

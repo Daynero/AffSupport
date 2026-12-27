@@ -223,6 +223,29 @@ describeRequiring(localPostgres, 'the search for a file and somebody who names i
     expect(await space.file(material)).toMatchObject({ lifecycle: 'active' });
   });
 
+  it("a person takes out of Google's trash what has only just gone there", async () => {
+    const material = await space.letGo();
+    await searchTaskFiles(db);
+    await tidier.root(CLAIM);
+    const operation = (kind: string) =>
+      writer.root(
+        `insert into public.team_operations(team_id,actor_id,kind,state,stage,source_material_id,idempotency_key,request_nonce)
+         select team_id,actor_id,$2,'running','queued',$1::uuid,gen_random_uuid()::text,gen_random_uuid()::text
+           from private.task_attachment_cleanup where material_id=$1::uuid`,
+        [material, kind]
+      );
+    const intent = (action: string) =>
+      writer.root(
+        `insert into private.team_material_group_intents(team_id,source_material_id,action,member_snapshot)
+         values($1,$2::uuid,$3,jsonb_build_array($2::text))`,
+        [space.team, material, action]
+      );
+    await expect(operation('move')).rejects.toThrow('WRONG_STATE');
+    await expect(intent('move')).rejects.toThrow('WRONG_STATE');
+    await operation('restore');
+    await intent('restore');
+  });
+
   it('the trash gives way to one who holds the room of the space and asks for the space', async () => {
     const material = await space.letGo();
     await searchTaskFiles(db);

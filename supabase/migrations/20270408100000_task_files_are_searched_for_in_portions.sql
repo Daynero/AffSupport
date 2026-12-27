@@ -397,7 +397,8 @@ begin
     -- 'trashed': it went while this row waited for the file.
     if (item.state = 'claimed' or (item.state = 'trashed'
         -- A person takes it out of Google's trash.
-        and not (tg_table_name = 'team_operations' and written->>'kind' = 'restore'))) and not is_project then
+        and not (tg_table_name = 'team_operations' and written->>'kind' = 'restore')
+        and not (tg_table_name = 'team_material_group_intents' and written->>'action' = 'restore'))) and not is_project then
       raise exception 'WRONG_STATE' using errcode = '55000';
     end if;
     if item.state in ('waiting', 'claimed') and (item.pass_id is not null or item.cleared_pass is not null) then
