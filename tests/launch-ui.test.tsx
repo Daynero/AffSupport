@@ -208,7 +208,44 @@ describe('Launch UI primitives', () => {
     await waitFor(() => expect(write).toHaveBeenCalledWith('manual'));
     expect(screen.getByText('Changed manually')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Restore generated' }));
-    expect(screen.queryByText('Changed manually')).toBeNull();
+    // The line folds away: out of reach at once, with the focus back on the value.
+    expect(screen.queryByRole('button', { name: 'Restore generated' })).toBeNull();
+    expect(screen.getByText('Changed manually').closest('[inert]')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy Campaign' }));
+  });
+  it('lays only the pencil over a campaign name, and says it was changed on a line below', async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: write }
+    });
+    render(
+      <CopyResultField
+        compact
+        editable
+        campaignOrdinal="01"
+        campaignBudget="$10"
+        label="Campaign"
+        baseline="generated"
+        value="manual"
+      />
+    );
+    const copyButton = screen.getByRole('button', { name: 'Copy Campaign' });
+    const row = copyButton.closest('.launch-result-row')!;
+    const over = row.firstElementChild!;
+    // The copy button keeps room for one pencil: words here are drawn over its icon.
+    expect(over.textContent).toBe('');
+    expect([...over.querySelectorAll('button')]).toEqual([
+      screen.getByRole('button', { name: 'Edit Campaign' })
+    ]);
+    const line = screen.getByRole('button', { name: 'Restore generated' }).closest('.ui-collapse')!;
+    expect(line.textContent).toContain('Changed manually');
+    expect(line.parentElement).toBe(row);
+    expect(
+      copyButton.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    fireEvent.click(copyButton);
+    await waitFor(() => expect(write).toHaveBeenCalledWith('manual'));
   });
   it('does not claim copy success when clipboard is denied', async () => {
     Object.defineProperty(navigator, 'clipboard', {

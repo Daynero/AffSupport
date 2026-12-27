@@ -1,7 +1,7 @@
 import { useLaunchCopyMark } from './LaunchCopyHistory';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy, ExternalLink, Pencil } from 'lucide-react';
-import { Button, Input, Textarea } from '../../components/ui/index';
+import { Button, Collapse, Input, Textarea } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 export function CopyResultField({
@@ -54,6 +54,9 @@ export function CopyResultField({
   const copyButton = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
   const changed = value !== baseline;
+  // Kept once shown, so that restoring has a line to fold away.
+  const everChanged = useRef(false);
+  if (changed) everChanged.current = true;
   const mounted = useRef(false);
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -127,7 +130,6 @@ export function CopyResultField({
         {!campaignOrdinal && <span className="min-w-0 font-medium">{displayLabel ?? label}</span>}
         <div className="flex shrink-0 items-center gap-1">
           {action}
-          {changed && <span className="text-label text-warning-text">{t('launchesManual')}</span>}
           {editable && !inlineEdit && (
             <Button
               variant="ghost"
@@ -148,16 +150,6 @@ export function CopyResultField({
               ) : (
                 t('launchesEdit')
               )}
-            </Button>
-          )}
-          {editable && changed && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={disabled}
-              onClick={() => onChange?.(baseline)}
-            >
-              {t('launchesReset')}
             </Button>
           )}
         </div>
@@ -274,6 +266,30 @@ export function CopyResultField({
             </a>
           )}
         </div>
+      )}
+      {/* A line of its own: beside the value these words were drawn over its copy icon. */}
+      {(editable || changed) && (
+        <Collapse open={changed} className="launch-result-manual-fold">
+          {everChanged.current && (
+            <div className="launch-result-manual">
+              <span className="text-label text-warning-text">{t('launchesManual')}</span>
+              {editable && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => {
+                    // The line folds away with this button in it: the focus goes to the value.
+                    (editor.current ?? copyButton.current)?.focus();
+                    onChange?.(baseline);
+                  }}
+                >
+                  {t('launchesReset')}
+                </Button>
+              )}
+            </div>
+          )}
+        </Collapse>
       )}
       {invalid && (
         <p role="alert" className="text-error-text">
