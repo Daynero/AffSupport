@@ -309,7 +309,7 @@ const unsureShare = (checks: readonly LetterCheck[]) => {
 };
 
 /** The style takes the letters that were seen, on the whole video. */
-export function lettersCarry(checks: readonly LetterCheck[]): boolean {
+export function lettersCarry(checks: readonly LetterCheck[], loose = false): boolean {
   let seen = 0;
   let missed = 0;
   for (const check of checks) {
@@ -317,10 +317,12 @@ export function lettersCarry(checks: readonly LetterCheck[]): boolean {
     missed += check.missed;
   }
   // Letters nobody saw may be the very ones it loses: such a style is not trusted, unless it is
-  // the same in every frame. Words change; a logo does not.
+  // the same in every frame and nothing else may be words (`loose`). Words change; a logo does not.
   const kept = checks.map(check => check.kept);
   const still =
-    kept.length >= STILL_MIN_FRAMES && Math.max(...kept) - Math.min(...kept) <= STILL_PIECES;
+    !loose &&
+    kept.length >= STILL_MIN_FRAMES &&
+    Math.max(...kept) - Math.min(...kept) <= STILL_PIECES;
   return (
     (seen > 0 || still) &&
     missed <= seen * LETTERS_MISSED_SHARE &&
@@ -854,7 +856,7 @@ export class ReinsertScanner {
     if (!style.captions) return { captions: null, carry: lost, checks: [] };
     const { checks } = style;
     // A bar is carried whole, with whatever is written on it: there are no letters to miss.
-    const whole = style.captions.kind === 'bar' || lettersCarry(checks);
+    const whole = style.captions.kind === 'bar' || lettersCarry(checks, look.loose);
     const sure = style.sure && !look.elsewhere && !look.hint && whole;
     return { captions: style.captions, carry: sure ? 'sure' : 'unsure', checks };
   }

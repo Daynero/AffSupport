@@ -282,11 +282,11 @@ describe('the editor in replace-inserts mode', () => {
     await open({ ...laid!, found: null });
     await waitFor(() => expect(blocks()).toHaveLength(2), { timeout: 5_000 });
     expect(exporting().disabled).toBe(true);
-    expect(screen.getByText(/^Find the inserts again/u)).toBeTruthy();
+    expect(screen.getByText(/Find the inserts again to export/u)).toBeTruthy();
     expect(await screen.findByRole('button', { name: /^Find inserts/u })).toBeTruthy();
     // With no bought space there is no search to send them to: they are told what is lost.
     act(() => primeCellsVisible(false));
-    expect(await screen.findByText(/^The old search is out of date/u)).toBeTruthy();
+    expect(await screen.findByText(/will have no captions/u)).toBeTruthy();
     expect(exporting().disabled).toBe(false);
   }, 30_000);
 

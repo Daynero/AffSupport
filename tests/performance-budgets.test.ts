@@ -432,6 +432,14 @@ const FEATURE_STUDIO_BLUR_TOTAL_ALLOWANCE = 9_600;
 const FEATURE_STUDIO_BLUR_SHARED_ALLOWANCE = 7_920;
 const FEATURE_STUDIO_BLUR_053_ALLOWANCE = 9_748;
 const FEATURE_STUDIO_BLUR_045_GROWTH_ALLOWANCE = 8_074;
+// Captions that keep their white words when inserts are replaced (fix/reinsert-white-words), 2026-12-27:
+// the question before the paid step when the captions are not sure to stay, the places in doubt, and a
+// search of an older version that is asked for again. Measured in CI on cafad1b4b (run 52163705319),
+// gzip: the total 2 176 229 B is over by 196 B; shared, 053 and growth from the 045 base by 130 B each.
+// All of it is words and lazy code; the first screen is within its limit, which is not raised. t10k
+// allowed the measure and 384 B for a build's own spread, and no more than 550 B: the total is at that.
+const FEATURE_REINSERT_CAPTIONS_TOTAL_ALLOWANCE = 550;
+const FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE = 514;
 // Holiday themes (seasonal decorations, switchable), 2026-12-21, measured by their author on the
 // line (8b3dd626e -> 7808e6035), gzip:
 //   lazy, fetched only when the theme is on and the date is inside its window:
@@ -938,6 +946,7 @@ describeRequiring(
         FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
         FEATURE_STUDIO_BLUR_TOTAL_ALLOWANCE +
+        FEATURE_REINSERT_CAPTIONS_TOTAL_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE +
         // The total holds the Launch graph too, so what 091 was allowed there is allowed here:
         // the same bytes, not a second allowance. Without it CI read 1 814 965 B (macOS) and
@@ -1126,6 +1135,7 @@ describeRequiring(
             FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
             FEATURE_STUDIO_BLUR_053_ALLOWANCE +
+            FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       if (
@@ -1220,6 +1230,7 @@ describeRequiring(
             FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
             FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
             FEATURE_STUDIO_BLUR_045_GROWTH_ALLOWANCE +
+            FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
             FEATURE_088_092_FIRST_SCREEN_ALLOWANCE
         );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
@@ -1280,6 +1291,7 @@ describeRequiring(
         FEATURE_BETA_2512_3_LAZY_ALLOWANCE +
         FEATURE_BETA_2512_4_LAZY_ALLOWANCE +
         FEATURE_STUDIO_BLUR_SHARED_ALLOWANCE +
+        FEATURE_REINSERT_CAPTIONS_SHARED_ALLOWANCE +
         FEATURE_088_092_FIRST_SCREEN_ALLOWANCE;
       expect
         .soft(

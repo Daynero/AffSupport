@@ -420,6 +420,59 @@ describe('captions learned from a video cut between its phrases', () => {
     }
   }, 120_000);
 
+  it('does not trust a logo when what may be captions stands below it', async () => {
+    const logo = (f: Frame) => {
+      rect(f, 400, 40, 500, 90, [220, 20, 30]);
+      rect(f, 430, 55, 470, 75, WHITE);
+    };
+    // A script that joins its letters: every word is one piece.
+    const joined = await scan((f, n) => {
+      logo(f);
+      const said = n % SHOT >= 4 && n % SHOT < SHOT - 4;
+      for (let w = 0; said && w < 2; w++) {
+        const x = 80 + w * 190 - ((Math.floor(n / SHOT) * 11) % 41);
+        const colour = w === Math.floor(n / 6) % 2 ? YELLOW : WHITE;
+        for (const [grow, c] of [
+          [5, BLACK],
+          [0, colour]
+        ] as const) {
+          rect(f, x - grow, TOP + 16 - grow, x + 120 + grow, TOP + 22 + grow, c);
+          for (let i = 0; i < 5; i++)
+            rect(f, x + i * 28 - grow, TOP - grow, x + i * 28 + 7 + grow, TOP + 22 + grow, c);
+        }
+      }
+    });
+    expect(joined.asked).toBe('unsure');
+    const few = await scan((f, n) => {
+      logo(f);
+      const nth = [2, 7].indexOf(Math.floor(n / SHOT));
+      if (nth >= 0) captions(f, n, WHITE, YELLOW, BLACK, TOP, nth * 9 - 14);
+    });
+    expect(few.asked).toBe('unsure');
+  }, 120_000);
+
+  it('says so when a title that sways would be lost', async () => {
+    const { asked } = await scan((f, n) => {
+      const y = 200 + Math.round(7 * Math.sin(n / 9));
+      for (const [grow, c] of [
+        [5, BLACK],
+        [0, WHITE]
+      ] as const)
+        for (let i = 0; i < 7; i++)
+          for (const [a, b, x, d] of PARTS)
+            rect(
+              f,
+              120 + i * 32 + a - grow,
+              y + b - grow,
+              120 + i * 32 + x + grow,
+              y + d + grow,
+              c
+            );
+      captions(f, n, WHITE, YELLOW, BLACK);
+    });
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
   it('asks nothing about a print on the shirt before a hand-held camera', async () => {
     const { asked } = await scan((f, n) => {
       const shot = Math.floor(n / SHOT);
