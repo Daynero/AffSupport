@@ -1,5 +1,22 @@
 # Rollback notes
 
+## 20270409100000 — an update keeps the length and the end of the Launch
+
+Nothing is stored, so one function takes it back: every update works with the space's settings again,
+as before.
+
+```sql
+create or replace function private.catalog_restitch_settings(p_team uuid, p_actor uuid, p_catalog uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select private.effective_restitch_defaults_json(p_team, p_actor)
+$$;
+```
+
+Leave the other functions where they are: the bodies that read the settings call this one, and
+drive-ops and space-storage of this build call `service_draw_catalog_restitch_screens`. Sets and
+rounds already asked for keep the settings they were given. The functions of the build before this
+one work with the migration in place.
+
 ## 20270406100000 — a paid translation of a transcript that never arrives is refunded by itself
 
 Adds `private.refund_stale_transcript_translations(integer)` and the cron job
