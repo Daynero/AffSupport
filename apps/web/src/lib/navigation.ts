@@ -305,7 +305,8 @@ export function pushOverEntry() {
 /** The entry stays, as an ordinary one: its address is no longer the one under it. */
 export function settleOverEntry() {
   if (overEntry() === null) return;
-  const { [OVER_FIELD]: _over, ...rest } = history.state as Record<string, unknown>;
+  const rest = { ...(history.state as Record<string, unknown>) };
+  delete rest[OVER_FIELD];
   history.replaceState(rest, '');
 }
 
