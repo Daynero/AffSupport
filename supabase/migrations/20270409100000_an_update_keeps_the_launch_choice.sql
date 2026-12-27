@@ -28,10 +28,10 @@
 -- and so the basis, are the same to the byte.
 --
 -- service_claim_restitch_job answers one more key, `catalogSettings`; functions of an earlier build
--- ignore it. Order: this migration first, drive-ops and space-storage after it; both read a claim
+-- ignore it. Order: this migration first, drive-ops, space-storage and team-recovery after it; all read a claim
 -- without the key as before.
 --
--- AFTER both functions are out, what the build before made ahead is put aside by
+-- AFTER all three functions are out, what the build before made ahead is put aside by
 -- private.set_aside_other_choice_restitches. Nobody has to call it: 20270409110000 does.
 -- A video made ahead by the build before this one has the settings' length. An R2 round of the
 -- schedule would take it and write down the catalog's own choice as what it was made from; every
@@ -245,6 +245,8 @@ declare
   v_done integer := 0;
   v_busy integer := 0;
   v_more boolean := false;
+  v_teams uuid[] := '{}';
+  t uuid;
 begin
   if p_before is null or p_before > clock_timestamp() or p_limit is null or p_limit < 1 then
     raise exception 'SET_ASIDE_INVALID' using errcode = '22023';
@@ -342,14 +344,24 @@ begin
          and attempt.actual_changes ? '_restitchBasis'
          and (attempt.started_at < p_before
               or private.catalog_shows_other_choice(c.team_id, c.material_id, p_before));
-      perform private.queue_restitch_jobs(c.team_id);
       v_done := v_done + 1;
+      if not c.team_id = any (v_teams) then v_teams := v_teams || c.team_id; end if;
     exception when others then
       -- This one is as it was, and is asked for again; the rest are not kept waiting.
       v_busy := v_busy + 1;
       if sqlstate not in ('55P03', '40P01') then
         raise warning 'catalog % keeps its old restitch for now: % %', c.material_id, sqlstate, sqlerrm;
       end if;
+    end;
+  end loop;
+
+  -- Once for a space, not once for each of its catalogs. Whatever stands in the way here, the next
+  -- change or round of a catalog of that space queues the same.
+  foreach t in array v_teams loop
+    begin
+      perform private.queue_restitch_jobs(t);
+    exception when others then
+      raise warning 'restitch jobs of space % are queued later: % %', t, sqlstate, sqlerrm;
     end;
   end loop;
   return jsonb_build_object('done', v_done, 'busy', v_busy, 'more', v_more);

@@ -30,6 +30,7 @@ import {
   completeSpaceRecoveryJob,
   heartbeatSpaceRecoveryJob
 } from '../space-storage/updater-spare-recovery.ts';
+import { restitchChoiceBuildNote } from '../_shared/restitch-choice-build.ts';
 import { claimDerivativeJob, type SpaceDerivativeBucket } from '../space-storage/derivatives.ts';
 
 /** A claim reads no bucket: the job's bytes are read by the agent through its ticket. */
@@ -49,6 +50,9 @@ const DEFINITE_ADMISSION_REFUSALS = [
   'NOT_FOUND'
 ] as const;
 
+// It hands out an R2 space's spare videos with space-storage's code, bundled into this function.
+const noteBuild = restitchChoiceBuildNote('team-recovery');
+
 Deno.serve(async request => {
   const preflight = corsPreflight(request);
   if (preflight) return preflight;
@@ -62,6 +66,7 @@ Deno.serve(async request => {
     const service = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false }
     });
+    void noteBuild((name, args) => service.rpc(name, args));
     const hash = recoveryTokenHash;
     const randomToken = () =>
       btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))

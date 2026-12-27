@@ -508,7 +508,13 @@ describe('after the migration', () => {
       one<Json>('select to_jsonb(r) v from private.restitch_choice_rollout as r');
     const spokeAgo = (ago: string) =>
       db.db.exec(`update private.restitch_choice_rollout
-        set drive_ops_at=now()-interval '${ago}', space_storage_at=now()-interval '${ago}'`);
+        set drive_ops_at=now()-interval '${ago}', space_storage_at=now()-interval '${ago}',
+            team_recovery_at=now()-interval '${ago}'`);
+    /** What the portion answers, without six catalogs to make it say so. */
+    const portionSays = (body: string) =>
+      db.db.exec(`create or replace function private.set_aside_other_choice_restitches(
+          p_before timestamptz, p_limit integer default 5) returns jsonb language plpgsql as
+        $f$ begin ${body} end $f$`);
     const oldSpare = (at: Place) =>
       db.db.query(
         `insert into public.team_catalog_restitch_copies(material_id,catalog_material_id,team_id,role,drive_file_id,shared_link,operation_id,created_at)
@@ -524,7 +530,7 @@ describe('after the migration', () => {
         'update public.team_catalog_updater_items set round_due_at=null, lease_expires_at=null'
       );
 
-    it('waits for the word of both functions, and a quarter of an hour more', () =>
+    it('waits for the word of all three functions, and a quarter of an hour more', () =>
       rolledBack(async () => {
         await launch(r2);
         await quiet();
@@ -536,6 +542,12 @@ describe('after the migration', () => {
         );
         expect(await step()).toBe('waiting');
         await say('drive-ops');
+        await db.db.exec(
+          `update private.restitch_choice_rollout set drive_ops_at=now()-interval '2 days'`
+        );
+        // team-recovery makes them too, with a copy of the same code.
+        expect(await step()).toBe('waiting');
+        await say('team-recovery');
         expect(await step()).toBe('waiting');
         expect(await spares()).toBe(1);
         // A later word of the same function moves nothing.
@@ -569,7 +581,7 @@ describe('after the migration', () => {
         await quiet();
         expect(await step()).toBe('waiting');
         await db.db.exec(
-          `update private.restitch_choice_rollout set looked_at=now()-interval '11 minutes'`
+          `update private.restitch_choice_rollout set next_look_at=next_look_at-interval '11 minutes'`
         );
         expect(await step()).toBe('finished');
         expect(await spares()).toBe(0);
@@ -651,9 +663,60 @@ describe('after the migration', () => {
         ).toEqual({ done: 0, busy: 1, more: false });
       }));
 
-    it('commits each portion as a job of its own', async () => {
-      await db.db.exec('call private.run_restitch_choice_set_aside()');
-      expect(await rollout()).toMatchObject({ done: 0, looked_at: null, finished_at: null });
+    it('goes on at once while there is more', () =>
+      rolledBack(async () => {
+        await spokeAgo('1 hour');
+        await portionSays(`return '{"done":5,"busy":2,"more":true}'::jsonb;`);
+        expect(await step()).toBe('more');
+        expect(await step()).toBe('more');
+        expect(await rollout()).toMatchObject({ done: 10, next_look_at: null, finished_at: null });
+      }));
+
+    for (const [name, code] of [
+      ['fails', '55000'],
+      ['runs out of time', '57014']
+    ] as const)
+      it(`a look that ${name} is tried again in an hour, and not for ever`, () =>
+        rolledBack(async () => {
+          await spokeAgo('1 hour');
+          await portionSays(`raise exception 'no' using errcode='${code}';`);
+          expect(await step()).toBe('busy');
+          expect(await rollout()).toMatchObject({ done: 0, busy: null, finished_at: null });
+          expect(
+            await one<boolean>(
+              `select next_look_at > now()+interval '50 minutes' v from private.restitch_choice_rollout`
+            )
+          ).toBe(true);
+          expect(await step()).toBe('waiting');
+          await spokeAgo('15 days');
+          await db.db.exec('update private.restitch_choice_rollout set next_look_at=null');
+          expect(await step()).toBe('finished');
+        }));
+
+    it('the job commits by itself, and takes itself off the schedule at the end', async () => {
+      // Not rolled back: a procedure that commits cannot run inside a transaction.
+      await db.db.exec(`
+        create table public.unscheduled(id bigint);
+        insert into cron.job(jobid,jobname) values (77001,'soty-restitch-choice-set-aside');
+        create or replace function cron.unschedule(bigint) returns boolean language sql
+          as $f$ insert into public.unscheduled values ($1); select true $f$;`);
+      try {
+        await db.db.exec('call private.run_restitch_choice_set_aside()');
+        expect(await rollout()).toMatchObject({ next_look_at: null, finished_at: null });
+        expect(await one<number>('select count(*)::int v from public.unscheduled')).toBe(0);
+        await spokeAgo('1 hour');
+        await db.db.exec('call private.run_restitch_choice_set_aside()');
+        expect((await rollout()).finished_at).not.toBeNull();
+        expect(await one<number>('select max(id)::int v from public.unscheduled')).toBe(77001);
+      } finally {
+        await db.db.exec(`
+          drop table public.unscheduled;
+          delete from cron.job where jobid=77001;
+          create or replace function cron.unschedule(bigint) returns boolean language sql
+            as $f$ select true $f$;
+          update private.restitch_choice_rollout set drive_ops_at=null, space_storage_at=null,
+            team_recovery_at=null, done=0, busy=null, next_look_at=null, finished_at=null;`);
+      }
     });
 
     it('is not a table that stops the search for the files of tasks', async () => {
@@ -669,7 +732,7 @@ describe('after the migration', () => {
       ).toBe(0);
     });
 
-    it('takes the word of the service only, and only of these two', async () => {
+    it('takes the word of the service only, and only of these three', async () => {
       const fn = 'public.service_note_restitch_choice_build(text)';
       for (const [role, may] of [
         ['service_role', true],

@@ -1,12 +1,12 @@
 /**
  * Tells the database that this build is out: it makes the updater's videos with the length and the
- * end a catalog was created with (20270409100000). When drive-ops and space-storage have both said
- * so, the database puts aside what the build before made ahead (20270409110000); it has no other way
+ * end a catalog was created with (20270409100000). When drive-ops, space-storage and team-recovery have
+ * all said so, the database puts aside what the build before made ahead (20270409110000); it has no other way
  * to know. Said once in the life of a process, and never in the way of the request.
  */
 const RETRY_MS = 60_000;
 
-export type RestitchChoiceFunction = 'drive-ops' | 'space-storage';
+export type RestitchChoiceFunction = 'drive-ops' | 'space-storage' | 'team-recovery';
 
 export function restitchChoiceBuildNote(
   name: RestitchChoiceFunction,

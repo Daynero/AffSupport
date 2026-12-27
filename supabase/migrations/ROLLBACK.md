@@ -5,18 +5,22 @@
 To stop it, nothing is rolled back: `select cron.unschedule('soty-restitch-choice-set-aside');`. What it
 has put aside is made again anyway. To see it: `select * from private.restitch_choice_rollout;`.
 
-If drive-ops or space-storage goes back to an older build, it makes videos of the space's length again.
-Once the newer build is out for the second time, and a quarter of an hour has passed, start it anew:
+If drive-ops, space-storage or team-recovery goes back to an older build, it makes videos of the space's length again.
+Once the newer build of all three is out for the second time, start it anew; it waits a quarter of an
+hour from this moment by itself:
 
 ```sql
 update private.restitch_choice_rollout
    set drive_ops_at = clock_timestamp(), space_storage_at = clock_timestamp(),
-       done = 0, busy = null, looked_at = null, finished_at = null;
+       team_recovery_at = clock_timestamp(), done = 0, busy = null, next_look_at = null,
+       finished_at = null;
 select cron.schedule('soty-restitch-choice-set-aside', '* * * * *', 'call private.run_restitch_choice_set_aside()');
 ```
 
-The table and the functions may stay: nothing else reads them. Without them drive-ops and space-storage
-of this build work as before; their call fails unseen.
+The table and the functions may stay: nothing else reads them. Without them the functions of this
+build work as before; their call fails unseen.
+
+When it has ended with `busy` above 0 (a round open for two weeks), the same recipe starts it again.
 
 ## 20270409100000 — an update keeps the length and the end of the Launch
 
