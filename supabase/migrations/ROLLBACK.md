@@ -1,5 +1,27 @@
 # Rollback notes
 
+## 20270409100000 — an update keeps the length and the end of the Launch
+
+Nothing is stored, so one function takes it back: every update works with the space's settings again,
+as before.
+
+```sql
+create or replace function private.catalog_restitch_settings(p_team uuid, p_actor uuid, p_catalog uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select private.effective_restitch_defaults_json(p_team, p_actor)
+$$;
+```
+
+Do not run `private.set_aside_other_choice_restitches(...)` after that. It is the one step this
+migration asks for by hand: when drive-ops and space-storage of this build are out, with the moment five minutes after,
+and again with the same moment until it answers `more: false, busy: 0`. The videos it puts aside are
+made again; nothing needs to be put back.
+
+Leave the other functions where they are: the bodies that read the settings call this one, and
+drive-ops and space-storage of this build call `service_draw_catalog_restitch_screens`. Sets and
+rounds already asked for keep the settings they were given. The functions of the build before this
+one work with the migration in place.
+
 ## 20270408100000 — the files of tasks are searched for in portions
 
 To stop it, nothing is rolled back: `select cron.unschedule('soty-task-cleanup-search');`. No pass is

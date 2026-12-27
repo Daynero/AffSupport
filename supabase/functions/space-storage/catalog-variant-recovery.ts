@@ -187,7 +187,9 @@ export async function drawScreens(
   deps: SpaceVariantRecoveryDeps,
   teamId: string,
   settings: TeamRestitchDefaults | null,
-  refusals: Array<{ slot: string; materialId: string; checksum: string }>
+  refusals: Array<{ slot: string; materialId: string; checksum: string }>,
+  /** The catalog whose own end the space's pool is drawn for (its spare, 20270409100000). */
+  catalogId: string | null = null
 ): Promise<unknown[] | null | typeof SCREENS_REFUSED> {
   const excluded: string[] = [];
   // The slots a refused picture was drawn around in: proof that their pool is not empty.
@@ -204,7 +206,13 @@ export async function drawScreens(
             ...draw,
             p_settings: settings
           })
-        : await call(deps, 'service_draw_restitch_screens', draw);
+        : catalogId
+          ? await call(deps, 'service_draw_catalog_restitch_screens', {
+              p_team: teamId,
+              p_catalog: catalogId,
+              p_exclude: [...excluded]
+            })
+          : await call(deps, 'service_draw_restitch_screens', draw);
     } catch (cause) {
       // Nothing left once the refused pictures are left out; anything else is passing.
       return cause instanceof TeamFunctionError &&

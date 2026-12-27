@@ -57,6 +57,7 @@ function setup(
           overrides.claim !== null
           ? ((overrides.claim as { defaults?: unknown }).defaults ?? null)
           : claimed.defaults;
+      case 'service_draw_catalog_restitch_screens':
       case 'service_draw_restitch_screens': {
         const next = draws.shift();
         if (next instanceof Error) throw next;
@@ -337,6 +338,53 @@ describe('claiming', () => {
     await claimRestitchJob(broken.deps, ACTOR, { teamId: TEAM });
     expect(vi.mocked(broken.deps.startProcess).mock.calls[0]![1]).toMatchObject({
       destinationFolderId: 'folder'
+    });
+  });
+
+  describe('the choice the catalog was created with (20270409100000)', () => {
+    const space = {
+      operation: 'restitch',
+      configured: true,
+      sourceMode: 'drive',
+      finalDurationMode: 'random-40-50',
+      updatedAt: 'rev-1'
+    };
+    const chosen = {
+      ...space,
+      finalDurationMode: 'random-centered',
+      finalDurationRangeSeconds: [1800, 2400]
+    };
+    const body = { teamId: TEAM, restitchContractVersion: 2 };
+    const screenGrant = async () => ({ transferUrl: 'https://edge.test/range', grant: {} });
+
+    it('makes the spare with it, and draws the pictures for that catalog', async () => {
+      const { deps, rpc, call } = setup({
+        effective: space,
+        claim: { ...claimed, defaults: space, catalogSettings: chosen },
+        screenGrant
+      });
+      const result = await claimRestitchJob(deps, ACTOR, body);
+      expect(result.job?.options.defaults).toEqual(chosen);
+      expect(call('service_draw_catalog_restitch_screens')).toEqual({
+        p_team: TEAM,
+        p_catalog: result.job?.jobId,
+        p_exclude: []
+      });
+      expect(rpc.mock.calls.map(([name]) => name)).not.toContain('service_draw_restitch_screens');
+    });
+
+    it('a database without it leaves the space’s settings and draw', async () => {
+      const { deps, rpc, call } = setup({
+        effective: space,
+        claim: { ...claimed, defaults: space },
+        screenGrant
+      });
+      const result = await claimRestitchJob(deps, ACTOR, body);
+      expect(result.job?.options.defaults).toEqual(space);
+      expect(call('service_draw_restitch_screens')).toMatchObject({ p_actor: ACTOR });
+      expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+        'service_draw_catalog_restitch_screens'
+      );
     });
   });
 

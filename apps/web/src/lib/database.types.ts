@@ -12199,6 +12199,10 @@ export type GeneratedDatabase = {
           resource_key: string;
         }[];
       };
+      service_draw_catalog_restitch_screens: {
+        Args: { p_catalog: string; p_exclude?: string[]; p_team: string };
+        Returns: Json;
+      };
       service_draw_product_catalog_images_v2: {
         Args: { p_attempt?: string; p_count: number; p_scope?: string; p_team: string };
         Returns: Json;

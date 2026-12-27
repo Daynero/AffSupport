@@ -65,6 +65,27 @@ it('normalizes drawn screen download URLs to the configured public Supabase gate
   expect(job.options.screens[0]!.transfer.transferUrl).toContain('kong:8000');
 });
 
+it('an R2 spare’s clips are read at that gateway too, and asked for only by a Soty that cuts them', async () => {
+  const clip = { source: 'space', id: 'clip', transfer: job.options.screens[0]!.transfer };
+  invoke.mockResolvedValue({
+    data: {
+      ok: true,
+      value: { job: { ...job, options: { ...job.options, tailVideos: [clip] } } }
+    },
+    error: null
+  });
+  const result = await teamApi.claimSpaceRestitchJob('team', [], 2, 1);
+  expect(invoke.mock.calls[0]![1].body).toMatchObject({ tailVideo: 1 });
+  expect(result?.options.tailVideos).toMatchObject([
+    {
+      id: 'clip',
+      transfer: { transferUrl: 'http://127.0.0.1:54321/functions/v1/drive-transfer/range' }
+    }
+  ]);
+  await teamApi.claimSpaceRestitchJob('team', [], 2);
+  expect(invoke.mock.calls[1]![1].body).not.toHaveProperty('tailVideo');
+});
+
 it('preserves an empty claim without requiring any screen grants', async () => {
   invoke.mockResolvedValue({ data: { ok: true, value: { job: null } }, error: null });
   expect(await teamApi.claimRestitchJob('team')).toBeNull();

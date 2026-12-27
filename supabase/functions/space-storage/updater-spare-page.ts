@@ -44,7 +44,11 @@ export async function claimPageUpdaterSpare(deps: SpaceVariantRecoveryDeps, body
   const claimed = await claimSpaceUpdaterSpareJob(deps, {
     teamId: input.teamId,
     restitchContractVersion: version,
-    screenRefusals: input.screenRefusals
+    screenRefusals: input.screenRefusals,
+    // 086: only a page whose Soty can cut a video end says so; an earlier page gets the picture.
+    ...(typeof input.tailVideo === 'number' && Number.isSafeInteger(input.tailVideo)
+      ? { tailVideo: input.tailVideo }
+      : {})
   });
   // The page reads a source without a preparation as `null`, as a Drive claim says it.
   return claimed.job === null ? claimed : { job: { videoDriveVersion: null, ...claimed.job } };

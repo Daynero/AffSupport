@@ -10,12 +10,17 @@ import { afterEach, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   capability: 'yes' as 'yes' | 'too-old' | 'unreachable',
   version: 2,
+  tailVideo: false,
   invoke: vi.fn(),
   start: vi.fn()
 }));
 vi.mock('../apps/web/src/api/client', async original => ({
   ...(await original<typeof import('../apps/web/src/api/client')>()),
-  agentCanRunSpaceVariants: async () => state.capability,
+  spaceVariantAgent: async () => ({
+    restitch: state.capability,
+    together: true,
+    tailVideo: state.tailVideo
+  }),
   agentRestitchContractVersion: async () => state.version,
   getRestitchScreenRefusals: async () => [],
   startTeamAgentProcess: state.start
@@ -34,13 +39,14 @@ vi.mock('../apps/web/src/api/team', async original => {
   };
 });
 
-const { spaceRestitchPreparerClient } =
+const { runRestitchClaim, spaceRestitchPreparerClient } =
   await import('../apps/web/src/team/catalog-updater/useRestitchPreparer');
 const { isSpaceRun } = await import('../apps/web/src/api/space-operations');
 
 afterEach(() => {
   state.capability = 'yes';
   state.version = 2;
+  state.tailVideo = false;
   state.invoke.mockReset();
   state.start.mockReset();
 });
@@ -48,7 +54,32 @@ afterEach(() => {
 it('claims through space-storage with the installed contract', async () => {
   state.invoke.mockResolvedValue(null);
   await expect(spaceRestitchPreparerClient.claimRestitchJob('team')).resolves.toBeNull();
-  expect(state.invoke).toHaveBeenCalledWith('team', [], 2);
+  expect(state.invoke).toHaveBeenCalledWith('team', [], 2, undefined);
+});
+
+it('says that Soty can cut a video end, and hands it the clips (20270409100000)', async () => {
+  state.tailVideo = true;
+  const tailVideos = [{ source: 'space', id: 'clip' }];
+  state.invoke.mockResolvedValue({
+    jobId: 'job',
+    leaseToken: 'lease',
+    operationId: 'op-r2-tail',
+    toolId: 'restitch',
+    videoMaterialId: 'video',
+    videoDriveVersion: null,
+    options: { defaults: { endKind: 'video' }, prepared: null, screens: [], tailVideos },
+    sourceGrant: {},
+    finalizeGrant: {}
+  });
+  const claim = await spaceRestitchPreparerClient.claimRestitchJob('team');
+  expect(state.invoke).toHaveBeenCalledWith('team', [], 2, 1);
+  state.start.mockResolvedValue({ state: 'succeeded' });
+  await runRestitchClaim(
+    claim!,
+    { ...spaceRestitchPreparerClient, completeRestitchJob: async () => true },
+    () => false
+  );
+  expect(state.start.mock.calls[0]![0].options).toMatchObject({ tailVideos, screens: [] });
 });
 
 it('takes nothing while Soty is not reachable, and says when it is too old', async () => {
