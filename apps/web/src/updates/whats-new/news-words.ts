@@ -9,7 +9,8 @@ const en = {
   try: 'Try it',
   spaces: 'For spaces',
   also: 'Also',
-  list: 'News'
+  list: 'News',
+  dots: 'Go to'
 };
 const uk: typeof en = {
   title: 'Що нового',
@@ -19,6 +20,7 @@ const uk: typeof en = {
   try: 'Спробувати',
   spaces: 'Для просторів',
   also: 'І ще',
-  list: 'Новини'
+  list: 'Новини',
+  dots: 'Перейти до'
 };
 export const newsWords: Record<Language, typeof en> = { en, uk };

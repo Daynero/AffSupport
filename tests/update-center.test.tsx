@@ -13,6 +13,8 @@ import { useAgentStatus } from '../apps/web/src/AgentContext';
 import { UpdateCenter } from '../apps/web/src/updates/UpdateCenter';
 import UpdateEngine, { REMINDER_LOOK_MS } from '../apps/web/src/updates/UpdateEngine';
 import { openNativeAppUpdate } from '../apps/web/src/updates/openNativeAppUpdate';
+import { newsVersion } from '../apps/web/src/updates/whats-new/news-version';
+import { answerNews } from '../apps/web/src/updates/whats-new/open';
 import { localDay } from '../apps/web/src/updates/update-reminder';
 import { fakeAgentValue } from './support/fake-agent';
 import { nativeCandidate, nativeSnapshot } from './support/native-app-updates';
@@ -296,6 +298,39 @@ describe('an update by the app itself', () => {
     act(() => openNativeAppUpdate());
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  });
+});
+
+describe('the news of the version on offer', () => {
+  const offers = (version: string) =>
+    app({
+      agentVersion: '1.0.0',
+      releaseManifest: { status: 'ready', manifest: manifest(version) }
+    });
+  const openWindow = async (version: string) => {
+    drawn(offers(version));
+    await userEvent.click(await button(t('updateHintAvailable', { version })));
+    return within(await screen.findByRole('dialog'));
+  };
+  const name = t('updateWindowWhatsNew');
+
+  it('are a press away in the update window, which gives them its place', async () => {
+    localStorage.setItem('soty.flag.whatsNew', 'on');
+    const pressed = vi.fn();
+    answerNews(pressed);
+    const dialog = await openWindow(newsVersion());
+    await userEvent.click(dialog.getByRole('button', { name }));
+    expect(pressed).toHaveBeenCalledWith({ source: 'window', from: undefined });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    answerNews(null);
+  });
+
+  it('are not offered with another version, nor by a build without them', async () => {
+    localStorage.setItem('soty.flag.whatsNew', 'on');
+    expect((await openWindow('9.0.0')).queryByRole('button', { name })).toBeNull();
+    cleanup();
+    localStorage.removeItem('soty.flag.whatsNew');
+    expect((await openWindow(newsVersion())).queryByRole('button', { name })).toBeNull();
   });
 });
 

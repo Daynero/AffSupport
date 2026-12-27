@@ -31,6 +31,11 @@ export function keepSeen(ids: readonly string[]): boolean {
   }
 }
 
+/** For tests: a page that has shown nothing yet. */
+export const forgetSeen = () => {
+  seenHere = [];
+};
+
 export const unseen = (ids: readonly string[]) => {
   const seen = new Set(seenNews());
   return ids.filter(id => !seen.has(id));

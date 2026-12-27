@@ -3,7 +3,7 @@ import './ending.lazy.css';
 import { Pic, Pics, newsScene } from '../stage';
 
 const uk = {
-  title: 'Фінальне відео',
+  title: 'Фінал',
   picture: 'Картинка',
   video: 'Відео',
   end: 'Фінал',
@@ -13,7 +13,7 @@ const uk = {
   done: 'Готово'
 };
 const en: typeof uk = {
-  title: 'Final video',
+  title: 'Final',
   picture: 'Picture',
   video: 'Video',
   end: 'Final',

@@ -2,16 +2,27 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from 're
 import { useAgentStatus } from '../../AgentContext';
 import { analytics } from '../../analytics/service';
 import { useAuth } from '../../auth/AuthContext';
-import { isLocked } from '../../lib/feature-flags';
+import { paidAccessState } from '../../credits/access';
+import { isInBuild, isLocked } from '../../lib/feature-flags';
 import { navigateTo } from '../../lib/navigation';
 import { quietImport } from '../../lib/quiet-import';
+import { SIDE_PANEL } from '../../lib/side-panel-flag';
 import { readRememberedSpaceId, useTeam } from '../../team/TeamContext';
 import { useUpdateCenter } from '../UpdateCenter';
 import { pageActedOn, pageHoldsWork } from '../webAutoReload';
-import { alsoFor, newsFor, spaceFor, type NewsItem, type NewsWorld } from './news';
+import {
+  NEWS,
+  alsoFor,
+  besideList,
+  newsFor,
+  spaceFor,
+  type NewsItem,
+  type NewsWorld
+} from './news';
 import { newsVersion } from './news-version';
 import type { NewsPress } from './open';
 import { appHasNews, claimNews, keepSeen, newAccount, unseen } from './seen';
+import { withStyles } from './styles';
 import type { WhatsNewProps } from './WhatsNew';
 
 /** How often a page with news to show, and nobody acting on it yet, looks again. */
@@ -23,6 +34,8 @@ export interface WhatsNewRootProps {
   /** A press that has not been answered yet. */
   asked: NewsPress | null;
   onAnswered: () => void;
+  /** The code of the screen did not come to a press. */
+  onFailed: (press: NewsPress) => void;
 }
 
 interface Showing {
@@ -32,14 +45,21 @@ interface Showing {
   at: number;
 }
 
-const loadScreen = () => import('./WhatsNew').then(module => module.WhatsNew);
+const fetchScreen = () =>
+  import('./WhatsNew').then(
+    // While the recovery in main.tsx reloads the page, the import answers with no module at all.
+    (module?: typeof import('./WhatsNew')) => module?.WhatsNew
+  );
+
+/** A person who came to pay pays first. */
+const paying = () => window.location.pathname.startsWith('/billing');
 
 /**
  * Decides when the news are shown: once after an update, in the first seconds of a page and only
  * to a person who has not begun anything on it (otherwise a later visit offers them), and on a
  * press.
  */
-export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
+export default function WhatsNewRoot({ asked, onAnswered, onFailed }: WhatsNewRootProps) {
   const { connection, agentVersion, capabilities } = useAgentStatus();
   const { user, status } = useAuth();
   const { teams, activeTeamId, loading, error } = useTeam();
@@ -58,42 +78,58 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   const world: NewsWorld = {
     locked: isLocked,
     can: name => !connected || capabilities.includes(name),
+    // Read when it is asked: the answer may come after this was drawn.
+    get paid() {
+      return paidAccessState().paid === true;
+    },
+    built: feature => (feature === 'sidePanel' ? SIDE_PANEL && besideList() : isInBuild(feature)),
     spaces: [...teams.filter(team => team.id === here), ...teams.filter(team => team.id !== here)]
   };
   const latest = useRef(world);
   latest.current = world;
 
-  const show = useCallback(async (press: NewsPress | null) => {
-    if (press) pressed.current = press;
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      const Screen = await (press ? loadScreen() : quietImport(loadScreen));
-      let items = newsFor(latest.current);
-      const ids = items.map(item => item.id);
-      if (!pressed.current) {
-        // The code took its time: the person may have begun something, or another tab was first.
-        if (Date.now() > until.current! || pageActedOn() || pageHoldsWork()) return;
-        const mine = await claimNews(ids);
-        if (!pressed.current) {
-          if (mine.length === 0) return;
-          items = items.filter(item => mine.includes(item.id));
+  const show = useCallback(
+    async (press: NewsPress | null) => {
+      if (press) pressed.current = press;
+      if (busy.current) return;
+      busy.current = true;
+      try {
+        const Screen = await withStyles('screen', () =>
+          press ? fetchScreen() : quietImport(fetchScreen)
+        );
+        if (!Screen) {
+          pressed.current = null;
+          return;
         }
+        let items = newsFor(latest.current);
+        const ids = items.map(item => item.id);
+        if (!pressed.current) {
+          // The code took its time: the person may have begun something, or another tab was first.
+          if (Date.now() > until.current! || paying() || pageActedOn() || pageHoldsWork()) return;
+          const mine = await claimNews(ids);
+          if (!pressed.current) {
+            if (mine.length === 0) return;
+            items = items.filter(item => mine.includes(item.id));
+          }
+        }
+        const answered = pressed.current;
+        pressed.current = null;
+        if (answered) keepSeen(ids);
+        setShowing({ Screen, items, from: answered?.from ?? null, at: Date.now() });
+        analytics.track('whats_new_shown', { source_kind: answered?.source ?? 'update' });
+      } catch {
+        if (press) {
+          pressed.current = null;
+          onFailed(press);
+        } else failed.current = true;
+      } finally {
+        busy.current = false;
       }
-      const answered = pressed.current;
-      pressed.current = null;
-      if (answered) keepSeen(ids);
-      setShowing({ Screen, items, from: answered?.from ?? null, at: Date.now() });
-      analytics.track('whats_new_shown', { source_kind: answered?.source ?? 'update' });
-    } catch {
-      if (press) pressed.current = null;
-      else failed.current = true;
-    } finally {
-      busy.current = false;
-    }
-    // Pressed while a fetch of its own accord was failing: now it is asked for by a person.
-    if (pressed.current) void show(pressed.current);
-  }, []);
+      // Pressed while a fetch of its own accord was failing: now it is asked for by a person.
+      if (pressed.current) void show(pressed.current);
+    },
+    [onFailed]
+  );
 
   useEffect(() => {
     if (!asked) return;
@@ -112,12 +148,14 @@ export default function WhatsNewRoot({ asked, onAnswered }: WhatsNewRootProps) {
   useEffect(() => {
     if (!due) return;
     if (newAccount(born, Date.now())) {
-      keepSeen(newsFor(latest.current).map(item => item.id));
+      keepSeen(NEWS.map(item => item.id));
       return;
     }
     const look = () => {
       // Not marked as seen: they wait in the menu and for the next visit.
       if (Date.now() > until.current!) return window.clearInterval(timer);
+      // Which news are theirs is not known until the site says whether they have a bought space.
+      if (paying() || paidAccessState().paid === null) return;
       if (failed.current || unseen(newsFor(latest.current).map(item => item.id)).length === 0)
         return;
       if (!pageActedOn() && !pageHoldsWork()) void show(null);

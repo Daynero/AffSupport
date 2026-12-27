@@ -47,6 +47,7 @@ vi.mock('../apps/web/src/analytics/service.js', () => ({
 import { UserMenu } from '../apps/web/src/components/UserMenu';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { OPEN_NATIVE_APP_UPDATE } from '../apps/web/src/updates/openNativeAppUpdate';
+import { answerNews } from '../apps/web/src/updates/whats-new/open';
 import { fakeAgentValue } from './support/fake-agent';
 import { primeCellsVisible } from '../apps/web/src/credits/access';
 
@@ -58,6 +59,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  answerNews(null);
+  vi.unstubAllEnvs();
   referral.on = true;
   guides.on = false;
   vi.restoreAllMocks();
@@ -67,6 +70,23 @@ afterEach(() => {
 beforeEach(() => primeCellsVisible(true));
 
 describe('user menu', () => {
+  it('opens the news of the release, only in a build that has them', () => {
+    vi.stubEnv('VITE_WHATS_NEW', 'off');
+    render(<UserMenu />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));
+    expect(screen.queryByRole('menuitem', { name: 'What’s new' })).toBeNull();
+    cleanup();
+
+    vi.stubEnv('VITE_WHATS_NEW', 'on');
+    const pressed = vi.fn();
+    answerNews(pressed);
+    render(<UserMenu />);
+    const trigger = screen.getByRole('button', { name: 'Open user menu' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'What’s new' }));
+    expect(pressed).toHaveBeenCalledWith({ source: 'menu', from: trigger });
+  });
+
   it('has no atlas entry while the guides are hidden, and has it once they are on', () => {
     render(<UserMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Open user menu' }));

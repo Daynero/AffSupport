@@ -10,7 +10,7 @@ const uk = {
   now: 'Стало',
   no: 'Відмовитись',
   go: 'Замінити',
-  done: 'Відео замінено'
+  done: 'Замінено'
 };
 const en: typeof uk = {
   name: 'Serum_v3_catalog',
@@ -20,7 +20,7 @@ const en: typeof uk = {
   now: 'After',
   no: 'Decline',
   go: 'Replace',
-  done: 'Video replaced'
+  done: 'Replaced'
 };
 
 const gridOf = (phone: boolean) => (phone ? { count: 6, columns: 3 } : { count: 10, columns: 5 });
@@ -28,7 +28,7 @@ const gridOf = (phone: boolean) => (phone ? { count: 6, columns: 3 } : { count: 
 /** The catalog keeps its address; the video in every row is another one. */
 export default newsScene('swap', {
   ms: 8800,
-  still: 4960,
+  still: 6200,
   words: { uk, en },
   View: ({ phone, w }) => (
     <>

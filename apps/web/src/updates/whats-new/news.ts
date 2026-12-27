@@ -1,9 +1,11 @@
-import type { TeamPermissions } from '@video-compressor/shared';
+import { LANDING_EDITOR_CAPABILITY, type TeamPermissions } from '@video-compressor/shared';
 import {
+  CalendarClock,
   Clapperboard,
   Film,
   Link2,
-  ListChecks,
+  PanelRight,
+  PenLine,
   Replace,
   Sparkles,
   type LucideIcon
@@ -12,7 +14,7 @@ import type { Language } from '../../i18n';
 import type { FeatureId } from '../../lib/feature-flags';
 import { studioAvailable } from '../../studio/availability';
 import { formatShortcut } from '../../team/palette/keys';
-import { buildTeamRoute } from '../../team/routes';
+import { buildTeamRoute, LANDING_TOOL } from '../../team/routes';
 import type { SceneFor } from './stage';
 
 type Words = Record<Language, string>;
@@ -30,6 +32,10 @@ export interface NewsWorld {
   locked(feature: FeatureId): boolean;
   /** False only when the app has answered and cannot do it. */
   can(capability: string): boolean;
+  /** The person is known to have a bought space: a paid step is offered to nobody else. */
+  paid: boolean;
+  /** Whether this build carries the feature, and on a screen of this size. */
+  built(feature: 'sidePanel' | 'landingEditor'): boolean;
   /** The person's spaces, the one they work in first. */
   spaces: readonly NewsSpace[];
 }
@@ -53,6 +59,9 @@ const inSpace =
   (route: Omit<Parameters<typeof buildTeamRoute>[0], 'spaceId'>) => (spaceId: string | null) =>
     spaceId ? buildTeamRoute({ ...route, spaceId }) : '/team';
 
+/** On a narrow screen the panel covers all of it: nothing stands beside the list. */
+export const besideList = () => !window.matchMedia?.('(max-width: 768px)').matches;
+
 // The same questions the features ask before they show themselves.
 const inStudio = (space: NewsSpace) => studioAvailable(space.storageBackend, space.permissions);
 const changesCatalogs = ({ storageBackend, permissions }: NewsSpace) =>
@@ -69,16 +78,7 @@ export const NEWS: readonly NewsItem[] = [
     scene: () => import('./scenes/studio'),
     go: inSpace({ section: 'studio' }),
     space: inStudio,
-    when: ({ locked }) => !locked('studio')
-  },
-  {
-    id: 'replace-inserts',
-    title: { uk: 'Нові вставки в готовому ролику', en: 'New inserts in a finished video' },
-    icon: Replace,
-    scene: () => import('./scenes/inserts'),
-    go: inSpace({ section: 'studio', query: { studioTool: 'reinsert' } }),
-    space: inStudio,
-    when: ({ locked }) => !locked('studio')
+    when: ({ locked, paid }) => !locked('studio') && paid
   },
   {
     id: 'catalog-link',
@@ -89,20 +89,53 @@ export const NEWS: readonly NewsItem[] = [
     space: changesCatalogs
   },
   {
+    id: 'landing-editor',
+    title: { uk: 'Правте лендінг прямо на сторінці', en: 'Edit a landing right on the page' },
+    icon: PenLine,
+    scene: () => import('./scenes/landing'),
+    go: inSpace({ section: 'studio', query: { studioTool: LANDING_TOOL } }),
+    space: ({ permissions }) => permissions.view,
+    when: ({ built, can }) => built('landingEditor') && can(LANDING_EDITOR_CAPABILITY)
+  },
+  {
+    id: 'catalog-schedule',
+    title: {
+      uk: 'Каталог оновлюється сам із першого дня',
+      en: 'A catalog that updates from day one'
+    },
+    icon: CalendarClock,
+    scene: () => import('./scenes/schedule'),
+    go: inSpace({ section: 'launches', query: { quick: true } }),
+    space: space => changesCatalogs(space) && space.permissions.upload
+  },
+  {
+    id: 'side-panel',
+    title: {
+      uk: 'Запуск, завдання і файл — поруч зі списком',
+      en: 'Launches, tasks and files open beside the list'
+    },
+    icon: PanelRight,
+    scene: () => import('./scenes/panel'),
+    go: inSpace({ section: 'launches' }),
+    space: ({ permissions }) => permissions.view,
+    when: ({ built }) => built('sidePanel')
+  },
+  {
+    id: 'replace-inserts',
+    title: { uk: 'Нові вставки в готовому ролику', en: 'New inserts in a finished video' },
+    icon: Replace,
+    scene: () => import('./scenes/inserts'),
+    go: inSpace({ section: 'studio', query: { studioTool: 'reinsert' } }),
+    space: inStudio,
+    when: ({ locked, paid }) => !locked('studio') && paid
+  },
+  {
     id: 'catalog-video',
     title: { uk: 'Нове відео, каталог той самий', en: 'A new video, the same catalog' },
     icon: Film,
     scene: () => import('./scenes/swap'),
     go: inSpace({ query: { updater: true } }),
     space: changesCatalogs
-  },
-  {
-    id: 'task-catalog',
-    title: { uk: 'Каталог прямо із завдання', en: 'A catalog right from the task' },
-    icon: ListChecks,
-    scene: () => import('./scenes/task'),
-    go: inSpace({ section: 'tasks' }),
-    space: ({ permissions }) => permissions.upload
   },
   {
     id: 'final-video',
@@ -117,10 +150,46 @@ export const NEWS: readonly NewsItem[] = [
 /** Said in a line at the end. */
 export const ALSO: readonly { text: Words; when?: (world: NewsWorld) => boolean }[] = [
   {
+    text: { uk: 'Каталоги видно прямо в завданні', en: 'Catalogs show right in the task' },
+    when: ({ spaces }) => spaces.some(({ permissions }) => permissions.upload)
+  },
+  {
+    text: { uk: 'Один блюр на кілька вставок', en: 'One blur for several inserts' },
+    when: ({ locked, spaces }) => !locked('studio') && spaces.some(inStudio)
+  },
+  {
     text: {
-      uk: `${formatShortcut('mod+k')} знаходить файли, завдання й запуски`,
-      en: `${formatShortcut('mod+k')} finds files, tasks and launches`
+      uk: 'Відео можна кинути будь-де на сторінці інструмента',
+      en: 'Drop a video anywhere on a tool’s page'
     }
+  },
+  {
+    text: {
+      uk: 'На монтаж відео кидають просто з комп’ютера',
+      en: 'Drop a video on the timeline right from the computer'
+    },
+    when: ({ locked, spaces }) => !locked('studio') && spaces.some(inStudio)
+  },
+  {
+    text: {
+      uk: 'Історія запуску показує, що зміниться, і береже чернетку',
+      en: 'A launch’s history shows what will change and keeps the draft'
+    },
+    when: ({ spaces }) => spaces.some(({ permissions }) => permissions.edit)
+  },
+  {
+    text: {
+      uk: 'Видалений каталог можна повернути ще 7 днів',
+      en: 'A deleted catalog can be restored for 7 days'
+    },
+    when: ({ spaces }) => spaces.some(changesCatalogs)
+  },
+  {
+    text: {
+      uk: `${formatShortcut('mod+k')} знаходить і запуски`,
+      en: `${formatShortcut('mod+k')} finds launches too`
+    },
+    when: ({ spaces }) => spaces.length > 0
   },
   {
     text: { uk: 'Soty відкривається разом із комп’ютером', en: 'Soty starts with the computer' },

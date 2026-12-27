@@ -580,14 +580,16 @@ const FEATURE_FREE_TOOLS_SHARED_ALLOWANCE = 14_260;
 // line's own debt and are not covered here.
 const FEATURE_START_PAGE_SHARED_ALLOWANCE = 37_973;
 const FEATURE_HIVE_HOME_SHARED_ALLOWANCE = 18_515 + 150;
-// "What's new" (whats-new/): six live scenes after an update, off until a build turns them on.
-// Measured in Linux CI (run 51458418780), two builds on each side, on the line with the start page:
-// shared 1,810,407 -> 1,838,387 = +27,980. The first screen pays 462 B of it:
-// the lazy seam, the menu's row, the press that waits and the watcher's "does the page hold work".
-// The other 27,518 B come only when the news open, a scene at a time, none over 5 KB.
+// "What's new" (whats-new/): eight live scenes after an update, off until a build turns them on.
+// Measured in Linux CI, two builds on each side. Six scenes on the line with the start page (run
+// 51458418780): shared +27,980, of it 462 B on the first screen. The two of the landing editor and the
+// side panel, and the schedule's in place of a task's (run of 2026-12-27, f62e9fbe against e99a4263):
+// shared 2,046,230 -> 2,054,699 = +8,469, of it 54 B on the first screen.
+// The first screen pays for the lazy seam, the menu's row, the press that waits and the watcher's
+// "does the page hold work"; the rest comes only when the news open, a scene at a time, none over 5 KB.
 // 384 B over the measure is the room for a compiler's or a neighbour's shift.
-const FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE = 462 + 384;
-const FEATURE_WHATS_NEW_LAZY_ALLOWANCE = 27_518;
+const FEATURE_WHATS_NEW_FIRST_SCREEN_ALLOWANCE = 516 + 384;
+const FEATURE_WHATS_NEW_LAZY_ALLOWANCE = 35_933;
 // Studio limits (a long video is exported, one variation more is not a new montage), 2026-12-24.
 // MEASURED in CI (run 51470196545), five builds on each side, gzip: the candidate 596210500 without
 // this branch and with it, shared/existing 1 839 082 -> 1 842 705 = +3 623 B, launches unchanged.

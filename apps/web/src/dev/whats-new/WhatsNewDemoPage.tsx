@@ -2,7 +2,7 @@ import { ROLE_PERMISSIONS } from '@video-compressor/shared';
 import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { alsoFor, newsFor, type NewsWorld } from '../../updates/whats-new/news';
+import { alsoFor, besideList, newsFor, type NewsWorld } from '../../updates/whats-new/news';
 import { newsVersion } from '../../updates/whats-new/news-version';
 import { WhatsNew } from '../../updates/whats-new/WhatsNew';
 
@@ -20,6 +20,8 @@ export default function WhatsNewDemoPage() {
   const world: NewsWorld = {
     locked: () => false,
     can: () => true,
+    paid: true,
+    built: feature => feature !== 'sidePanel' || besideList(),
     spaces: hasSpace
       ? [{ id: 'demo', storageBackend: 'r2', permissions: ROLE_PERMISSIONS.owner }]
       : []
