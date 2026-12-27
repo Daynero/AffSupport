@@ -41,10 +41,10 @@ export const featureFlags: Record<FeatureId, FeatureFlag> = {
   // so every build that can open the page can also run it. The acknowledgement
   // was there for the window before that release, and that window is closed.
   videoStitcher: { protected: false },
-  // The studio, a tab of a space, is still being finished: its auto inserts need an agent
-  // with the `inserts` contract and the `inserts-plan` function with its migration, neither of
-  // which is in production yet. Locked, the tab is not shown; its address asks first.
-  studio: { protected: true },
+  // Open to everyone with the release after 1.8.6 (owner, 2026-12-27): the agent's `inserts`
+  // contract, the `inserts-plan` function and its migrations ship in 1.8.6. Whether a person has
+  // montages in a space is the studio's own question (studio/availability.ts).
+  studio: { protected: false },
   // The landing editor (097) needs an agent with `landing-editor-v1` and the `landing-text`
   // function with its migrations, none of which is in production yet. So a build carries it
   // only by saying so in its own environment, as the beta does.

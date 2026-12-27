@@ -43,7 +43,6 @@ let restoreDatabase = () => {};
 beforeEach(() => {
   restoreDatabase = replaceStudioDatabase(new MemoryStudioDatabase());
   localStorage.setItem('language', 'en');
-  localStorage.setItem('wishly.feature-unlock.studio', 'true');
 });
 afterEach(() => {
   restoreDatabase();
