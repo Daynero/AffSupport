@@ -157,11 +157,10 @@ export type BehaviourFlag = 'explorerInlineSearch' | 'updateButton' | 'whatsNew'
 
 const BEHAVIOUR_PREFIX = 'soty.flag.';
 
-/** On in a dev build and on the beta; a browser can override it either way (`on` / `off`). */
+/** What every build starts from; a browser can override it either way (`on` / `off`). */
 const BEHAVIOUR_DEFAULTS: Record<BehaviourFlag, () => boolean> = {
   // 070 US3: the explorer's search is the toolbar field, its results take the list's place.
-  explorerInlineSearch: () =>
-    import.meta.env.DEV === true || import.meta.env.VITE_APP_ENVIRONMENT === 'beta',
+  explorerInlineSearch: () => true,
   // 098: the header's update button and its reminders (`build-switches.ts`).
   updateButton: () => import.meta.env.VITE_UPDATE_BUTTON === 'on',
   // «What's new», once after an update and in the account menu (`build-switches.ts`).

@@ -82,7 +82,6 @@ describe('what else is not the same for people', () => {
       'apps/web/src/auth/AuthContext.tsx', // sign-in by a link and not by Google
       'apps/web/src/auth/AuthScreens.tsx', // the same, its screen
       'apps/web/src/lib/config.ts', // the addresses of the environment
-      'apps/web/src/lib/feature-flags.ts', // explorerInlineSearch: hidden in the release since 070
       'apps/web/src/lib/navigation.ts', // a handle for the tests that drive a browser
       'apps/web/src/release-manifest.ts', // the beta offers no app to download
       'apps/web/src/team/members/InvitationPanel.tsx' // the beta sends no letters, only a link
