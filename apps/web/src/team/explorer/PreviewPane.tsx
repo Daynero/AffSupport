@@ -358,7 +358,7 @@ export function PreviewPane({
                   companions={companions}
                   transcription={transcription}
                   textRefresh={textRefresh}
-                  onTranscribe={onTranscribe ? options => onTranscribe(row, options) : undefined}
+                  onTranscribe={onTranscribe ? (...how) => onTranscribe(row, ...how) : undefined}
                 />
               )}
             </div>
