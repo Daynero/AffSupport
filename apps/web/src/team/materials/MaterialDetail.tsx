@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react';
-import { ClipboardList, FileText, FolderOpen, Play } from 'lucide-react';
-import { Button } from '../../components/ui/index';
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { ClipboardList, FileText, FolderOpen, Maximize2, Play } from 'lucide-react';
+import { Button, IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { formatStorage } from '../../format';
+import { BeforeChange } from '../../lib/before-change';
+import { moveFromPlaces, rememberPlaces } from '../../lib/layout-move';
 import type { MaterialCompanions } from './actions';
 
 /**
@@ -38,6 +40,8 @@ export function MaterialDetail({
   openLink,
   preview,
   onOpen,
+  onPlay,
+  player,
   plays = false,
   notes,
   note,
@@ -57,6 +61,10 @@ export function MaterialDetail({
   preview: ReactNode;
   /** Opens the file itself: a press on its picture does. */
   onOpen?: () => void;
+  /** Plays it in the place of its picture; opening it is then a button beside. */
+  onPlay?: () => void;
+  /** What plays, once it does. */
+  player?: ReactNode;
   /** The picture is a frame of something that plays. */
   plays?: boolean;
   /** Why the preview is not what it should be, in the host's own words. */
@@ -108,16 +116,26 @@ export function MaterialDetail({
   const catalog = companions?.productCatalog;
   const transcript = companions?.transcript;
 
+  // The player is taller than the picture: what is under it slides down to make the room.
+  const root = useRef<HTMLDivElement>(null);
+  const playing = Boolean(player);
+  const remember = useCallback(() => rememberPlaces(root.current, ':scope > *'), []);
+  useLayoutEffect(() => {
+    moveFromPlaces(root.current);
+  }, [playing]);
+  const press = onPlay ?? onOpen;
+
   return (
-    <div className={['team-material-detail', className].filter(Boolean).join(' ')}>
-      <div className="team-material-detail-visual">
-        {preview}
-        {onOpen && (
+    <div ref={root} className={['team-material-detail', className].filter(Boolean).join(' ')}>
+      <BeforeChange of={playing} run={remember} />
+      <div className={`team-material-detail-visual${playing ? ' is-playing' : ''}`}>
+        {player ?? preview}
+        {press && !playing && (
           <Button
             variant="ghost"
             className="team-material-detail-open"
-            aria-label={t('teamExplorerOpenNamed', { name })}
-            onClick={onOpen}
+            aria-label={t(onPlay ? 'teamExplorerPlayNamed' : 'teamExplorerOpenNamed', { name })}
+            onClick={press}
           >
             {plays && (
               <span className="team-explorer-tile-play" aria-hidden="true">
@@ -125,6 +143,17 @@ export function MaterialDetail({
               </span>
             )}
           </Button>
+        )}
+        {onPlay && onOpen && (
+          <IconButton
+            size="sm"
+            variant="secondary"
+            className="team-material-detail-fullscreen"
+            label={t('teamExplorerFullscreen')}
+            onClick={onOpen}
+          >
+            <Maximize2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
         )}
       </div>
       <h3 className="team-material-detail-name" title={name}>

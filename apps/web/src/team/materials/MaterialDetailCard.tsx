@@ -8,6 +8,9 @@ import { KindIcon } from '../explorer/KindIcon';
 import { OpenLinkMark } from './OpenLinkMark';
 import { MaterialTags } from '../labels/MaterialTags';
 import { KIND_LABEL } from '../explorer/rowKinds';
+import { PaneNote } from '../explorer/PaneNote';
+import { PaneRank } from '../explorer/PaneRank';
+import { usePanePlayer } from '../explorer/usePanePlayer';
 import { MaterialRank } from '../ranks/MaterialRank';
 import { carriesRank } from '../ranks/creativeRanks';
 import type { MaterialCompanions } from './actions';
@@ -59,6 +62,7 @@ export function MaterialDetailCard({
   revision = 0,
   className,
   onOpen,
+  transcript,
   actions
 }: {
   material: DetailMaterial;
@@ -71,6 +75,8 @@ export function MaterialDetailCard({
   className?: string;
   /** Opens the file from its picture. */
   onOpen?: () => void;
+  /** The video's text as a line of its own, for a surface that has one. */
+  transcript?: (companions: MaterialCompanions | undefined) => ReactNode;
   actions?: (companions: MaterialCompanions | undefined, refresh: () => void) => ReactNode;
 }) {
   const inside = useInsideSidePanel();
@@ -97,11 +103,34 @@ export function MaterialDetailCard({
         ? null
         : material.sizeBytes;
 
+  const canEditNote = space?.permissions.manage_metadata === true;
+  const shown = shownPicture ? (
+    <FadeImage
+      src={shownPicture}
+      alt=""
+      decoding="async"
+      onError={() => setBrokenPicture(shownPicture)}
+    />
+  ) : (
+    <span className="team-explorer-tile-icon" aria-hidden="true">
+      <KindIcon kind={material.kind} />
+    </span>
+  );
+  const player = usePanePlayer({
+    teamId: material.teamId,
+    materialId: material.kind === 'video' && onOpen ? material.id : null,
+    enabled: inside,
+    picture: shown,
+    onOpen
+  });
+
   return (
     <MaterialDetail
       name={material.name}
       className={className}
-      onOpen={onOpen}
+      onOpen={player.onOpen}
+      onPlay={player.onPlay}
+      player={player.player}
       plays={material.kind === 'video' && Boolean(shownPicture)}
       facts={{
         kindLabel: t(KIND_LABEL[material.kind]),
@@ -110,19 +139,20 @@ export function MaterialDetailCard({
         folderName: folderName ?? null
       }}
       openLink={!isFolder && <OpenLinkMark teamId={material.teamId} id={material.id} worded />}
-      companions={companions}
+      companions={companions && transcript ? { ...companions, transcript: null } : companions}
       tags={
         <MaterialTags
           teamId={material.teamId}
           material={{ id: material.id, name: material.name }}
           labels={material.labels}
-          canEdit={space?.permissions.edit === true}
+          /* In the panel «Tags» is among what can be done; here only the tags there are. */
+          canEdit={!inside && space?.permissions.edit === true}
           limit={DETAIL_TAGS}
           className="team-material-detail-tags"
         />
       }
       rank={
-        carriesRank(material) ? (
+        !inside && carriesRank(material) ? (
           <MaterialRank
             key={material.id}
             teamId={material.teamId}
@@ -151,29 +181,36 @@ export function MaterialDetailCard({
         )
       }
       note={
-        isFolder ? null : (
+        inside ? (
+          <div className="team-explorer-pane-folds">
+            {!isFolder && (
+              <PaneNote
+                teamId={material.teamId}
+                materialId={material.id}
+                canEdit={canEditNote}
+                revision={revision}
+              />
+            )}
+            {carriesRank(material) && (
+              <PaneRank
+                teamId={material.teamId}
+                materialId={material.id}
+                isOwner={space?.role === 'owner'}
+                ranksRevision={ranksRevision}
+              />
+            )}
+            {transcript?.(companions)}
+          </div>
+        ) : isFolder ? null : (
           <MaterialNoteBlock
             teamId={material.teamId}
             materialId={material.id}
-            canEdit={space?.permissions.manage_metadata === true}
+            canEdit={canEditNote}
             revision={revision}
           />
         )
       }
-      preview={
-        shownPicture ? (
-          <FadeImage
-            src={shownPicture}
-            alt=""
-            decoding="async"
-            onError={() => setBrokenPicture(shownPicture)}
-          />
-        ) : (
-          <span className="team-explorer-tile-icon" aria-hidden="true">
-            <KindIcon kind={material.kind} />
-          </span>
-        )
-      }
+      preview={shown}
       notes={notes}
       actions={actions?.(companions, () => setMade(value => value + 1))}
     />

@@ -3,15 +3,14 @@ import type {
   TeamAnalyticsStorage,
   TeamPermissions
 } from '@video-compressor/shared';
-import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { SearchResultActions } from '../catalog/SearchResultActions';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import type { CatalogOpeners } from '../catalog/TeamCatalog';
-import { VideoTextActions } from '../library/VideoTextActions';
 import { MaterialDetailCard } from '../materials/MaterialDetailCard';
 import { resultKind } from './ResultList';
 import { PaneCard } from './PaneCard';
+import { PaneTranscript } from './PaneTranscript';
 
 /**
  * The details pane for a search result (070, T023): the folder's own card, drawn from the
@@ -50,7 +49,6 @@ export function ResultPane({
   revision: number;
 }) {
   const { t } = useI18n();
-  const { push } = useToasts();
   const facts = [
     material.geo ? `GEO: ${material.geo}` : null,
     material.language ? `${t('teamCatalogLanguage')}: ${material.language}` : null,
@@ -77,6 +75,13 @@ export function ResultPane({
             </ul>
           ) : null
         }
+        transcript={
+          material.category === 'video'
+            ? companions => (
+                <PaneTranscript teamId={material.teamId} video={material} companions={companions} />
+              )
+            : undefined
+        }
         actions={() => (
           <SearchResultActions
             inPane
@@ -97,20 +102,6 @@ export function ResultPane({
           />
         )}
       />
-      {material.category === 'video' && (
-        <div className="team-explorer-pane-transcript">
-          <p className="team-explorer-pane-transcript-title">{t('teamTranscriptSection')}</p>
-          <VideoTextActions
-            teamId={material.teamId}
-            videoId={material.id}
-            videoName={material.name}
-            onCopied={variant =>
-              push({ tone: 'success', text: t('textTranslationCopied', { variant }) })
-            }
-            compact
-          />
-        </div>
-      )}
     </PaneCard>
   );
 }

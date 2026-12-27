@@ -93,10 +93,12 @@ export function ExplorerPaneActs<T extends SelectedMaterial>({
         {others.map(action => (
           <SelectionAct key={action.id} action={action} list={list} look="pane" />
         ))}
-        <div className="team-explorer-pane-last">
-          {bin && <SelectionAct action={bin} list={list} look="pane" />}
-          <PaneMore label={t('teamTaskCardMore')} entries={more} />
-        </div>
+        <PaneMore label={t('teamTaskCardMore')} entries={more} />
+        {bin && (
+          <div className="team-explorer-pane-last">
+            <SelectionAct action={bin} list={list} look="pane" />
+          </div>
+        )}
       </div>
       {list.dialogs}
     </>

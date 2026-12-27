@@ -178,6 +178,20 @@ describe('the details pane (FR-021)', () => {
     expect(checkedNames()).toHaveLength(0);
   });
 
+  it('goes with Back, and only then does Back leave the folder', async () => {
+    window.history.pushState(null, '', '/before');
+    window.history.pushState(null, '', '/explorer');
+    renderExplorer([row(1), row(2)]);
+    await screen.findByText('file-2.png');
+    fireEvent.click(document.querySelector('.team-explorer-row')!);
+    await waitFor(() => expect(pane()?.textContent).toContain('file-1.png'));
+    act(() => window.history.back());
+    await waitFor(() => expect(pane()).toBeNull());
+    expect(window.location.pathname).toBe('/explorer');
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe('/before'));
+  });
+
   it('is there for somebody who had closed it before', async () => {
     localStorage.setItem('soty.team.explorer.details', 'closed');
     renderExplorer([row(1)]);

@@ -3,10 +3,13 @@ import type { TeamMaterialRow } from '@video-compressor/shared';
 import { SidePanel } from '../../components/ui/SidePanel';
 import { type SidePanelSize } from '../../components/ui/useSidePanelWidth';
 import { useI18n } from '../../i18n';
+import { useBackCloses } from '../../lib/back-closes';
+import { ChosenRows } from './ChosenPictures';
 import { DetailsSummary } from './DetailsSummary';
 import { LazyPaneActs } from './lazySelection';
 import type { SelectedMaterial } from './useSelectionActions';
 import { kindLabelKey } from './rowKinds';
+import type { ThumbnailSessionClient } from './useThumbnailSession';
 
 /**
  * What stands beside the files: one file in full, several as a summary, none — the open folder,
@@ -20,6 +23,7 @@ export function ExplorerSidePane({
   shown,
   searching,
   count,
+  client,
   described,
   folderName,
   folderCount,
@@ -36,9 +40,10 @@ export function ExplorerSidePane({
   searching: boolean;
   /** How many things are chosen, in the folder or among the results. */
   count: number;
+  client: ThumbnailSessionClient;
   described: readonly TeamMaterialRow[];
   folderName: string;
-  folderCount: number;
+  folderCount: number | null;
   /** What is on screen; the rest of what is chosen is elsewhere. */
   shownIds: ReadonlySet<string>;
   size: SidePanelSize;
@@ -54,6 +59,7 @@ export function ExplorerSidePane({
   const { t } = useI18n();
   const one = !searching && described.length === 1 ? described[0]! : null;
   const idle = count === 0;
+  useBackCloses(shown && !idle, onClose);
   /* The short card of the open folder unfolds into the whole panel when something is chosen. */
   const [wasIdle, setWasIdle] = useState(false);
   if (shown && idle && !wasIdle) setWasIdle(true);
@@ -98,7 +104,9 @@ export function ExplorerSidePane({
           folderName={folderName}
           folderCount={folderCount}
           elsewhere={elsewhere}
-        />
+        >
+          {described.length > 0 && <ChosenRows rows={described} client={client} />}
+        </DetailsSummary>
       )}
       <div ref={setHost} className="team-explorer-pane-host" />
     </SidePanel>

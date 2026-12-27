@@ -281,6 +281,34 @@ export function entryPushedFrom(state: unknown = history.state): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** Where the current entry stands in this tab's history; null for one made elsewhere. */
+export const entryPosition = (): number | null => stateIndex(history.state);
+
+/**
+ * An entry for something opened over the screen without an address of its own — the panel of a
+ * chosen file (`useBackCloses`): the same address once more, so Back has something to take away.
+ */
+const OVER_FIELD = 'sotyOver';
+
+/** The address under the current entry, when it is such an entry. */
+export function overEntry(): string | null {
+  const value = stateField(history.state, OVER_FIELD);
+  return typeof value === 'string' ? value : null;
+}
+
+export function pushOverEntry() {
+  const route = currentRoute();
+  rememberScroll();
+  history.pushState({ ...entryStateFor(route, false), [OVER_FIELD]: route }, '', route);
+}
+
+/** The entry stays, as an ordinary one: its address is no longer the one under it. */
+export function settleOverEntry() {
+  if (overEntry() === null) return;
+  const { [OVER_FIELD]: _over, ...rest } = history.state as Record<string, unknown>;
+  history.replaceState(rest, '');
+}
+
 function readLedger(): Ledger {
   try {
     const raw = sessionStorage.getItem(LEDGER_KEY);
@@ -346,8 +374,10 @@ function entryStateFor(path: string, replace: boolean): Record<string, unknown> 
   if (replace) {
     const from = entryPushedFrom(current);
     const linked = readLedger()[index]?.linked ?? false;
+    const over = overEntry();
     recordEntry(index, path, linked, false);
     return {
+      ...(over !== null ? { [OVER_FIELD]: over } : {}),
       [ENTRY_KEY_FIELD]: key,
       [INDEX_FIELD]: index,
       ...(from !== null ? { [FROM_FIELD]: from } : {})

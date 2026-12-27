@@ -11,7 +11,9 @@ import type { TeamRouteQuery } from '../routes';
 import type { ExplorerShellClient } from './ExplorerShell';
 import type { SelectionActs } from './ExplorerSelection';
 import { LazyPaneActs, LazySelection } from './lazySelection';
+import { ResultPicture } from './ChosenPictures';
 import { DetailsSummary } from './DetailsSummary';
+import { PaneChosen } from './PaneChosen';
 import { FULL_SCREEN } from './useExplorerSidePanel';
 import { useDescribed } from './usePaneSubject';
 import { useMediaQuery } from '../../lib/useMediaQuery';
@@ -348,7 +350,21 @@ function InlineResults({
                 elsewhere={
                   elsewhere > 0 ? t('teamExplorerSelectedOffResults', { count: elsewhere }) : null
                 }
-              />
+              >
+                {described.length > 0 && (
+                  <PaneChosen
+                    items={described.map(item => ({
+                      ...item,
+                      kind: resultKind(item),
+                      found: item
+                    }))}
+                    picture={({ found, kind }) => (
+                      <ResultPicture url={thumbnailFor(found)} kind={kind} />
+                    )}
+                    onRemove={({ found }) => selection.toggle(found)}
+                  />
+                )}
+              </DetailsSummary>
             )}
           </SidePanelContent>,
           hosts.pane

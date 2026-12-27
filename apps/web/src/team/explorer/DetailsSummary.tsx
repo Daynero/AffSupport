@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { formatStorage } from '../../format';
@@ -13,15 +14,18 @@ export function DetailsSummary({
   rows,
   folderName,
   folderCount,
-  elsewhere
+  elsewhere,
+  children
 }: {
   /** The chosen rows; empty when the pane shows the open folder. */
   rows: readonly Pick<TeamMaterialRow, 'kind' | 'category' | 'sizeBytes' | 'mimeType' | 'name'>[];
   folderName: string;
-  /** What the open folder holds, as far as it is loaded. */
-  folderCount: number;
+  /** What the open folder holds, as far as it is loaded; null while that is not known. */
+  folderCount: number | null;
   /** How many of the chosen are not on screen, in words. */
   elsewhere?: string | null;
+  /** The chosen files themselves, one by one. */
+  children?: ReactNode;
 }) {
   const { t, language } = useI18n();
   const lines: Array<[string, string]> = [];
@@ -39,7 +43,7 @@ export function DetailsSummary({
     }
     for (const [word, count] of counts) lines.push([t(word), String(count)]);
   } else {
-    lines.push([t('teamExplorerDetailsItems'), String(folderCount)]);
+    lines.push([t('teamExplorerDetailsItems'), folderCount === null ? '…' : String(folderCount)]);
   }
   return (
     <PaneCard>
@@ -54,6 +58,7 @@ export function DetailsSummary({
           </div>
         ))}
       </dl>
+      {children}
     </PaneCard>
   );
 }

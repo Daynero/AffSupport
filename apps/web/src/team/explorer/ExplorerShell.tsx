@@ -726,6 +726,7 @@ function ExplorerBody({
         shown={paneShown}
         searching={searching}
         count={chosen}
+        client={client}
         described={described}
         shownIds={shownIds}
         setActsHost={setActsHost}
@@ -733,7 +734,7 @@ function ExplorerBody({
         folderName={
           currentFolderId ? (nodeOf(currentFolderId)?.name ?? '') : t('teamExplorerRootLabel')
         }
-        folderCount={page.total ?? page.rows.length}
+        folderCount={page.total ?? (page.loading ? null : page.rows.length)}
         size={sidePanel.size}
         setHost={setPaneHost}
         list={() => mainRef.current?.querySelector<HTMLElement>('.team-explorer-content-keys')}
