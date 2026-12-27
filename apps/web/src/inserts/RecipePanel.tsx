@@ -324,7 +324,11 @@ export function RecipePanel({
   const search =
     replacing &&
     finding &&
-    (!withheld || finding.state === 'done' || finding.price === 0 || finding.error !== null);
+    (!withheld ||
+      finding.outdated ||
+      finding.state === 'done' ||
+      finding.price === 0 ||
+      finding.error !== null);
   const { setup } = recipe;
   return (
     <>
@@ -394,6 +398,7 @@ export function RecipePanel({
  */
 function Finding({ finding }: { finding: FindModel }) {
   const { t, language } = useI18n();
+  const withheld = useAiWithheld();
   const { state, price, error } = finding;
   return (
     <>
@@ -404,7 +409,7 @@ function Finding({ finding }: { finding: FindModel }) {
       )}
       {finding.outdated && (state === 'idle' || state === 'ready') && (
         <p className="montage-muted" role="status">
-          {t('reinsertOutdated')}
+          {t(withheld && finding.price !== 0 ? 'reinsertOutdatedBare' : 'reinsertOutdated')}
         </p>
       )}
       {state === 'done' && finding.captionsUnsure && finding.count > 0 && (

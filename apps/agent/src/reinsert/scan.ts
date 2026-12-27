@@ -100,6 +100,9 @@ const CHECK_FRAMES = 240;
 const BAND_CUTS = 80;
 /** The letters the style misses, of all that were seen: more than this and it is not trusted. */
 export const LETTERS_MISSED_SHARE = 0.1;
+/** What keeps this many pieces, give or take, in at least this many frames is a logo, not words. */
+export const STILL_PIECES = 1;
+export const STILL_MIN_FRAMES = 5;
 /** Letters may reach this much of their line past a strip that stayed put and still stand on it. */
 const BAR_LETTERS_OUT = 0.25;
 /** Left free beside the small frames: the pictures of the shots, and room for the other work. */
@@ -313,9 +316,13 @@ export function lettersCarry(checks: readonly LetterCheck[]): boolean {
     seen += check.seen;
     missed += check.missed;
   }
-  // Letters nobody saw may be the very ones it loses: such a style is not trusted.
+  // Letters nobody saw may be the very ones it loses: such a style is not trusted, unless it is
+  // the same in every frame. Words change; a logo does not.
+  const kept = checks.map(check => check.kept);
+  const still =
+    kept.length >= STILL_MIN_FRAMES && Math.max(...kept) - Math.min(...kept) <= STILL_PIECES;
   return (
-    seen > 0 &&
+    (seen > 0 || still) &&
     missed <= seen * LETTERS_MISSED_SHARE &&
     checks.some(check => check.kept > 0) &&
     unsureShare(checks) <= DOUBTFUL_UNSURE_SHARE
@@ -848,7 +855,7 @@ export class ReinsertScanner {
     const { checks } = style;
     // A bar is carried whole, with whatever is written on it: there are no letters to miss.
     const whole = style.captions.kind === 'bar' || lettersCarry(checks);
-    const sure = style.sure && !look.elsewhere && whole;
+    const sure = style.sure && !look.elsewhere && !look.hint && whole;
     return { captions: style.captions, carry: sure ? 'sure' : 'unsure', checks };
   }
 

@@ -306,6 +306,150 @@ describe('captions learned from a video cut between its phrases', () => {
     expect(carried(style, frameAt, WHITE, YELLOW)).toBe(1);
   }, 120_000);
 
+  it.each([
+    ['grey 70', [70, 70, 70]],
+    ['grey 90', [90, 90, 90]],
+    ['grey 115', [115, 115, 115]],
+    ['dark red', [150, 60, 60]],
+    ['dark blue', [40, 90, 150]]
+  ] as [string, Rgb][])(
+    'loses no %s words in silence',
+    async (_, ink) => {
+      const { asked, found, frameAt } = await scan((f, n) => captions(f, n, ink, YELLOW, BLACK));
+      const whole = found.captions ? carried(found.captions, frameAt, ink, YELLOW) : 0;
+      expect([asked, whole === 1]).not.toEqual(['sure', false]);
+      expect(asked).not.toBe('none');
+    },
+    120_000
+  );
+
+  it('loses no words that the picture shines through in silence', async () => {
+    const { asked } = await scan((f, n) => {
+      const under = f.slice();
+      captions(f, n, [1, 2, 3], YELLOW, BLACK);
+      for (let i = 0; i < f.length; i += 3)
+        if (f[i] === 1 && f[i + 1] === 2 && f[i + 2] === 3)
+          for (let k = 0; k < 3; k++) f[i + k] = 0.45 * 255 + 0.55 * under[i + k];
+    });
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
+  it.each([
+    [215, 165, 135],
+    [160, 130, 95],
+    [150, 152, 158]
+  ] as Rgb[])(
+    'takes pieces of the picture level with the words for no ink: %i %i %i',
+    async (...c) => {
+      const { asked, found } = await scan((f, n) => {
+        if ([3, 7].includes(Math.floor(n / SHOT)))
+          for (let i = 0; i < 4; i++) {
+            rect(f, 395 + i * 32, TOP - 5, 423 + i * 32, TOP + 31, [30, 28, 30]);
+            rect(f, 400 + i * 32, TOP + 4, 418 + i * 32, TOP + 26, c);
+            rect(f, 404 + i * 32, TOP, 414 + i * 32, TOP + 26, c);
+          }
+        const now = shown(n);
+        for (let word = 0; now >= 0 && word < 2; word++)
+          for (let i = 0; i < 4; i++) {
+            const x = at(word, i);
+            for (const [a, b, d, e] of PARTS)
+              rect(f, x + a - 5, TOP + b - 5, x + d + 5, TOP + e + 5, BLACK);
+            for (const [a, b, d, e] of PARTS)
+              rect(f, x + a, TOP + b, x + d, TOP + e, word === now % 2 ? YELLOW : WHITE);
+          }
+      });
+      expect(asked).toBe('sure');
+      expect(found.captions!.inks).toHaveLength(2);
+    },
+    120_000
+  );
+
+  it.each([
+    ['in the middle', 40, 500, 110, 430],
+    ['from the left', 40, 500, 40, 360]
+  ])(
+    'does not cut the longer line of a plate, lines %s',
+    async (_, a0, a1, b0, b1) => {
+      const { asked, found, frameAt } = await scan((f, n) => {
+        if (shown(n) >= 0) {
+          rect(f, a0, TOP - 16, a1, TOP + 42, BLACK);
+          rect(f, b0, TOP + 42, b1, TOP + 90, BLACK);
+          captions(f, n, WHITE, YELLOW, null);
+          for (let i = 0; i < 6; i++)
+            for (const [a, b, c, d] of PARTS)
+              rect(
+                f,
+                b0 + 25 + i * 32 + a,
+                TOP + 48 + b,
+                b0 + 25 + i * 32 + c,
+                TOP + 48 + d,
+                WHITE
+              );
+        }
+      });
+      const style = found.captions!;
+      const layerer = createCaptionLayerer(W, style);
+      const out = new Uint8ClampedArray(W * layerer.height * 4);
+      layerer.layer(frameAt(30).subarray(style.top * W * 3, style.bottom * W * 3), 3, out);
+      const row = TOP - 8 - style.top;
+      let left = W;
+      let right = 0;
+      for (let x = 0; x < W; x++)
+        if (out[(row * W + x) * 4 + 3] > 200) [left, right] = [Math.min(left, x), x + 1];
+      const intact = Math.abs(left - a0) <= 2 && Math.abs(right - a1) <= 2;
+      expect([asked, intact]).not.toEqual(['sure', false]);
+    },
+    120_000
+  );
+
+  it('asks nothing about a logo in a video with no captions', async () => {
+    for (const second of [YELLOW, WHITE]) {
+      const { asked } = await scan(f => {
+        rect(f, 400, 40, 500, 90, second === YELLOW ? YELLOW : [220, 20, 30]);
+        if (second === WHITE) rect(f, 430, 55, 470, 75, WHITE);
+      });
+      expect(asked).not.toBe('unsure');
+    }
+  }, 120_000);
+
+  it('asks nothing about a print on the shirt before a hand-held camera', async () => {
+    const { asked } = await scan((f, n) => {
+      const shot = Math.floor(n / SHOT);
+      if (shot % 2 === 0) {
+        const dx = ((shot * 5) % 13) - 6;
+        const dy = ((shot * 3) % 7) - 3;
+        rect(f, 100 + dx, 520 + dy, 440 + dx, H, [120, 60, 70]);
+        for (let i = 0; i < 6; i++)
+          for (const [a, b, c, d] of PARTS)
+            rect(
+              f,
+              170 + i * 32 + a + dx,
+              600 + b + dy,
+              170 + i * 32 + c + dx,
+              600 + d + dy,
+              WHITE
+            );
+      }
+    });
+    expect(asked).toBe('none');
+  }, 120_000);
+
+  it('does not trust a strip below when words without an outline stand above it', async () => {
+    const { asked } = await scan((f, n) => {
+      captions(f, n, WHITE, WHITE, null);
+      rect(f, 0, 860, W, H, [20, 20, 90]);
+      rect(f, 100, 890, 400, 920, YELLOW);
+    }, true);
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
+  it('says so when only a few shots have captions', async () => {
+    const { asked } = await scan((f, n) => {
+      if ([2, 5, 8, 11].includes(Math.floor(n / SHOT))) captions(f, n, WHITE, YELLOW, BLACK);
+    });
+    expect(asked).toBe('unsure');
+  }, 120_000);
+
   it('carries the second line that only some phrases have', async () => {
     const two = (shot: number) => shot % 4 === 1;
     const { asked, found, frameAt } = await scan((f, n) => {

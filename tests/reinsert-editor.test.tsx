@@ -284,6 +284,10 @@ describe('the editor in replace-inserts mode', () => {
     expect(exporting().disabled).toBe(true);
     expect(screen.getByText(/^Find the inserts again/u)).toBeTruthy();
     expect(await screen.findByRole('button', { name: /^Find inserts/u })).toBeTruthy();
+    // With no bought space there is no search to send them to: they are told what is lost.
+    act(() => primeCellsVisible(false));
+    expect(await screen.findByText(/^The old search is out of date/u)).toBeTruthy();
+    expect(exporting().disabled).toBe(false);
   }, 30_000);
 
   it('lets a person without a bought space lay the clips by hand and export', async () => {

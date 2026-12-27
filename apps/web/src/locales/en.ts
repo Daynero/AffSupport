@@ -6470,6 +6470,8 @@ export const en = {
     'The captions in this video are tricky: some or all of the words may vanish on new inserts.',
   reinsertOutdated:
     'Find the inserts again: the old search is out of date, and export needs a new one.',
+  reinsertOutdatedBare:
+    'The old search is out of date: new inserts will not have the captions of this video.',
   reinsertCaptionsUnsureStudio:
     'The captions of this video would not carry over whole. Replace the inserts in the Studio and check the result.',
   reinsertGoOn: 'Search anyway · {price}',

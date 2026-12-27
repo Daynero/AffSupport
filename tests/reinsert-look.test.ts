@@ -43,7 +43,7 @@ function look(shots: number, draw: (f: Uint8Array, shot: number) => void, light 
   for (let s = 0; s < shots; s++) {
     const f = picture(s, light);
     draw(f, s);
-    looker.push(f, s);
+    looker.push(f, s, s);
   }
   return looker.finish();
 }

@@ -91,7 +91,9 @@ export const BOX_START_SHARE = 0.85;
 export const BOX_LEAK_ROWS = 3;
 /** A picture runs into its side where this many columns (in box heights) are not as tall as it. */
 export const BOX_SIDE_LEAK = 0.5;
-/** Columns as tall as the box: within this share of its height. */
+/** One line of a box of two or three is at least this share of its height. */
+export const BOX_ONE_LINE = 0.3;
+/** Columns begin or end where the box does: within this share of its height. */
 export const BOX_SAME_HEIGHT = 0.12;
 /** A box is at least this large (reference width, squared)... */
 export const BOX_MIN_AREA = 2500;
@@ -203,8 +205,8 @@ export function createInkMasker(
 
   /**
    * The sides of a box in the shape of the first `used` pixels of `order`, that takes columns
-   * [x0, x1]: a picture of the same colour beside the box joins it. The box is as tall all along,
-   * the picture is not; and where the box ends under the picture cannot be seen, so that side
+   * [x0, x1]: a picture of the same colour beside the box joins it. The box begins or ends at the
+   * same height all along (one of two lines may be the longer), the picture does not; and where the box ends under the picture cannot be seen, so that side
    * gets as much room beside the letters as the other one has.
    */
   function boxSides(used: number, x0: number, x1: number): [number, number] {
@@ -216,18 +218,24 @@ export function createInkMasker(
       if (y < colLo[x]) colLo[x] = y;
       if (y > colHi[x]) colHi[x] = y;
     }
-    // The height most of the columns have, of those that end inside the band.
+    // The top, the bottom and the height most columns have, of those that end inside the band.
     const inside = (x: number) => colLo[x] > 0 && colHi[x] < height - 1;
-    tallness.fill(0);
-    let tall = 0;
-    for (let x = x0; x <= x1; x++) {
-      if (!inside(x)) continue;
-      const own = colHi[x] - colLo[x] + 1;
-      if (++tallness[own] > tallness[tall]) tall = own;
-    }
+    const most = (of: (x: number) => number) => {
+      tallness.fill(0);
+      let best = 0;
+      for (let x = x0; x <= x1; x++)
+        if (inside(x) && ++tallness[of(x)] > tallness[best]) best = of(x);
+      return best;
+    };
+    const tall = most(x => colHi[x] - colLo[x] + 1);
     if (!tall) return [x0, x1];
+    const up = most(x => colLo[x]);
+    const down = most(x => colHi[x]);
     const slack = Math.max(2, tall * BOX_SAME_HEIGHT);
-    const fits = (x: number) => inside(x) && Math.abs(colHi[x] - colLo[x] + 1 - tall) <= slack;
+    const fits = (x: number) =>
+      inside(x) &&
+      colHi[x] - colLo[x] + 1 >= tall * BOX_ONE_LINE &&
+      (Math.abs(colLo[x] - up) <= slack || Math.abs(colHi[x] - down) <= slack);
     let left = x0;
     let right = x1;
     while (left < right && !fits(left)) left++;

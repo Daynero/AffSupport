@@ -473,7 +473,7 @@ export function InsertsEditor({
             doing={doing}
             shown={shown}
             // A finished video has its captions in the picture: its words are not in the file.
-            disabled={!(replacing || analysis) || !montage.made || outdated}
+            disabled={!(replacing || analysis) || !montage.made || (outdated && !aside)}
             quiet={!begun}
             agent={agentReady && blurReady ? null : <AgentNote />}
             onPickFolder={() => setPicking('destination')}
