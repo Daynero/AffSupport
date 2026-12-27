@@ -154,6 +154,7 @@ describe('what else is not the same for people', () => {
     expect(closed.sort()).toEqual([
       'DRIVE_SYNC_ENABLED', // spaces on Google Drive are frozen since 12.12.2026
       'END_VIDEO_SINCE', // the version of the app that has it, set with the release
+      'KNOWLEDGE_TARIFF_ENABLED', // the atlas's article about the plan, while payments are closed
       'PILOT_OPEN', // «Заливи» on the home page, while the pilot is by invitation
       'RELEASE' // the version «What's new» speaks of, set with the release
     ]);

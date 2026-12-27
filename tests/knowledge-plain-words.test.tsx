@@ -9,6 +9,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
  * word of them for that person, in a name, in an article or in what the search finds.
  */
 
+// The article these words are in is closed with payments; its words must be right the day it opens.
+vi.mock('../apps/web/src/lib/knowledge-flag', async importOriginal => ({
+  ...(await importOriginal<typeof import('../apps/web/src/lib/knowledge-flag')>()),
+  KNOWLEDGE_TARIFF_ENABLED: true
+}));
 vi.mock('../apps/web/src/lib/supabase', async importOriginal => ({
   ...(await importOriginal<typeof import('../apps/web/src/lib/supabase')>()),
   requireSupabaseClient: () => ({

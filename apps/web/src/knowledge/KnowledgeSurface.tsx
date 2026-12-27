@@ -24,6 +24,7 @@ import { paidAccessState } from '../credits/access';
 import { RewardStage } from '../credits/reward-scene';
 import type { Language } from '../i18n';
 import { isInBuild } from '../lib/feature-flags';
+import { KNOWLEDGE_TARIFF_ENABLED } from '../lib/knowledge-flag';
 import { navigateTo } from '../lib/navigation';
 import { buildTeamRoute, type TeamRouteQuery, type TeamSection } from '../team/routes';
 import {
@@ -69,9 +70,11 @@ import './knowledge-surface.css';
  *   played, and only its answer ticks a video or pays (`useWatching.ts`, `RewardBadge.tsx`).
  */
 
-/** The places this build has: the landing editor is only in some builds. */
+/** The places this build has: the landing editor is only in some builds, the plan waits for payments. */
 const PLACES = KNOWLEDGE_PLACES.filter(
-  place => place.id !== 'landing-editor' || isInBuild('landingEditor')
+  place =>
+    (place.id !== 'landing-editor' || isInBuild('landingEditor')) &&
+    (place.id !== 'tariff' || KNOWLEDGE_TARIFF_ENABLED)
 );
 
 const useKnowledgeWords = () => useWords(knowledgeWords);
@@ -311,7 +314,9 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
   );
   const withVideo = PLACES.filter(place => snapshot.videos.has(place.id));
   const watched = withVideo.filter(place => watchedToEnd(snapshot, place.id)).length;
-  const selected: KnowledgePlaceId = request.place ?? fresh[0]?.id ?? PLACES[0].id;
+  // An address may name a place this build does not have: it opens the first page instead.
+  const asked = PLACES.some(place => place.id === request.place) ? request.place : null;
+  const selected: KnowledgePlaceId = asked ?? fresh[0]?.id ?? PLACES[0].id;
 
   const groups = useMemo(
     () =>
@@ -327,8 +332,8 @@ export function KnowledgeAtlas({ request }: { request: AtlasRequest }) {
   // One column on a narrow screen: the article stands under the whole contents, so the place
   // asked for is brought to the eye. Side by side both are at their top already.
   useEffect(() => {
-    if (request.place) article.current?.scrollIntoView?.({ block: 'start' });
-  }, [request.place]);
+    if (asked) article.current?.scrollIntoView?.({ block: 'start' });
+  }, [asked]);
 
   const entry = (place: KnowledgePlaceId, prefix: string) => {
     const current = place === selected;
