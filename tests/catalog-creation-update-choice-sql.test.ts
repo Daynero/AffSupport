@@ -546,16 +546,18 @@ describe('the settings journal and the rule of a live catalog', () => {
               ['active', 'trashed']
             ]) {
               await harness.root(
-                `update public.team_materials set category = $2, lifecycle = $3 where id = ${creative}`,
+                `update public.team_materials set category = $2, lifecycle = $3::text, trashed_at = case when $3::text = 'trashed' then now() end where id = ${creative}`,
                 [sheet, category, its]
               );
-              await harness.root('update public.team_materials set lifecycle = $2 where id = $1', [
-                sheet,
-                own
-              ]);
+              await harness.root(
+                "update public.team_materials set lifecycle = $2::text, trashed_at = case when $2::text = 'trashed' then now() end where id = $1",
+                [sheet, own]
+              );
               await harness.root(
                 `update public.team_product_catalogs
-                    set settings_snapshot = settings_snapshot || jsonb_build_object('_catalogCreativeKind', $2::text)
+                    set settings_snapshot = settings_snapshot || jsonb_build_object('_catalogCreativeKind', $2::text),
+                        video_link = case when $2::text is distinct from 'image'
+                          then 'https://drive.google.com/file/d/video/view?usp=sharing' end
                   where material_id = $1`,
                 [sheet, kind]
               );
