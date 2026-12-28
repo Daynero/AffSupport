@@ -37,10 +37,82 @@ export const isRoomy = (rect: ScreenRect) =>
 /** The most buttons a picture has in a row. */
 const ROW_WIDTH = 380;
 /** Roomy, but at the edge of the stage: a row in the middle of it would go past that edge. */
-export const isCramped = (rect: ScreenRect, stage: { width: number }) => {
+const isCramped = (rect: ScreenRect, stage: { width: number }) => {
   const middle = rect.left + rect.width / 2;
   return rect.width < ROW_WIDTH && (middle < ROW_WIDTH / 2 || middle > stage.width - ROW_WIDTH / 2);
 };
+
+/** As high as a row a finger can press. */
+const ROW_HEIGHT = 56;
+/** Room for the buttons that stand beside a small picture. */
+export const BESIDE_WIDTH = 460;
+
+/** The buttons of this picture would cover it, or go past the edge; `always`: as on a phone. */
+export const standsOut = (rect: ScreenRect, stage: { width: number }, always: boolean) =>
+  !isRoomy(rect) || always || isCramped(rect, stage);
+
+/** Where they stand then: under it, or above when there is no room. */
+export const outsideRow = (
+  rect: ScreenRect,
+  stage: { width: number; height: number }
+): ScreenRect => {
+  const below = rect.top + rect.height;
+  return {
+    left: Math.max(
+      0,
+      Math.min(rect.left + rect.width / 2 - BESIDE_WIDTH / 2, stage.width - BESIDE_WIDTH)
+    ),
+    top:
+      below + ROW_HEIGHT <= stage.height
+        ? below
+        : isRoomy(rect)
+          ? stage.height - ROW_HEIGHT
+          : Math.max(0, rect.top - ROW_HEIGHT),
+    width: Math.min(BESIDE_WIDTH, stage.width),
+    height: ROW_HEIGHT
+  };
+};
+
+/** The part of the stage the buttons of a picture take, on it or beside it. */
+export const rowOf = (
+  rect: ScreenRect,
+  stage: { width: number; height: number },
+  always: boolean
+): ScreenRect =>
+  standsOut(rect, stage, always)
+    ? outsideRow(rect, stage)
+    : { ...rect, top: rect.top + rect.height - ROW_HEIGHT, height: ROW_HEIGHT };
+
+const overlaps = (one: ScreenRect, other: ScreenRect) =>
+  one.left < other.left + other.width &&
+  other.left < one.left + one.width &&
+  one.top < other.top + other.height &&
+  other.top < one.top + one.height;
+
+/** Where the buttons of a link stand: by its words, and never over the buttons of a picture. */
+export function linkTop(
+  link: ScreenRect,
+  size: { left: number; width: number; height: number },
+  stage: { width: number; height: number },
+  rows: readonly ScreenRect[]
+): number {
+  const near = rows.filter(row => overlaps({ ...row, top: 0, height: 1 }, { ...size, top: 0 }));
+  const below = link.top + link.height;
+  const above = link.top - size.height;
+  const away = (top: number) => Math.max(top - below, above - top);
+  const free = [
+    below,
+    above,
+    ...near.flatMap(row => [row.top + row.height, row.top - size.height])
+  ].filter(
+    top =>
+      top >= 0 &&
+      top + size.height <= stage.height &&
+      ![link, ...near].some(one => overlaps({ ...size, top }, one))
+  );
+  // Under it rather than over it, when both are as near.
+  return free.sort((one, other) => away(one) - away(other))[0] ?? Math.max(0, above);
+}
 
 /** The seen part of each picture; a background repeated on several nodes keeps its largest one. */
 export function screenRects(

@@ -4,7 +4,7 @@ import { landingAddress, type LandingLink, type LandingSite } from '@video-compr
 import { ICON_STROKE } from '../components/icons';
 import { Badge, Button, IconButton, Input } from '../components/ui/index';
 import { useI18n } from '../i18n';
-import type { ScreenRect } from './media';
+import { linkTop, type ScreenRect } from './media';
 
 const ICON = { size: 18, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
 /** Time for the pointer to come from the link over to its button. */
@@ -44,6 +44,7 @@ export function LinkTools({
   site,
   shown,
   rect,
+  rows,
   stage,
   onHeld,
   onOpen,
@@ -52,6 +53,8 @@ export function LinkTools({
   site: LandingSite;
   shown: ShownLink;
   rect: ScreenRect;
+  /** The buttons of the pictures: these must stay free. */
+  rows: readonly ScreenRect[];
   stage: { width: number; height: number };
   /** The pointer is on the buttons, or the address is being typed: they must stay. */
   onHeld: (held: boolean) => void;
@@ -92,10 +95,10 @@ export function LinkTools({
     close();
     if (good !== href) onAddress(good);
   };
-  const below = rect.top + rect.height;
   // The line under the field has its place from the start.
   const tall = typed === null ? HEIGHT : 2 * HEIGHT;
   const wide = typed === null ? WIDTH : Math.min(TYPING_WIDTH, stage.width);
+  const left = Math.max(0, Math.min(rect.left, stage.width - wide));
   return (
     <div
       className="landing-editor-link"
@@ -103,8 +106,8 @@ export function LinkTools({
       aria-label={t('landingEditorLink')}
       // Beside the link, never over its words.
       style={{
-        left: Math.max(0, Math.min(rect.left, stage.width - wide)),
-        top: below + tall <= stage.height ? below : Math.max(0, rect.top - tall),
+        left,
+        top: linkTop(rect, { left, width: wide, height: tall }, stage, rows),
         width: typed === null ? undefined : wide,
         maxWidth: wide
       }}

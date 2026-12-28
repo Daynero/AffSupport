@@ -85,7 +85,7 @@ const projectView = (state: LandingEditState): LandingProjectView => ({
   name: 'landing.zip',
   previewUrl: BASE,
   pages: [{ path: 'index.html', title: 'Вигаданий ленд' }],
-  links: [],
+  links: [{ id: 'l1', page: 'index.html', via: 'link', href: '#form', to: null, broken: false }],
   blocks: ['b1', 'b2'].map(id => ({ id, page: 'index.html', source: 'Слова', marks: [] })),
   media,
   boxes: Object.fromEntries(
@@ -214,6 +214,16 @@ describe('what the frame says of a picture on its way', () => {
       y: 5,
       asked: false
     });
+    const scrolled = { ...head, type: 'scrolled', y: 5, asked: true };
+    const near = { at: 50, top: -12.5 };
+    expect(readFrameMessage({ ...scrolled, near: { ...near, more: 1 } }, 'c')).toEqual({
+      type: 'scrolled',
+      y: 5,
+      asked: true,
+      near
+    });
+    for (const bad of [null, 7, { at: -1, top: 0 }, { at: 1.5, top: 0 }, { at: 5, top: NaN }])
+      expect(readFrameMessage({ ...scrolled, near: bad }, 'c')).not.toHaveProperty('near');
   });
 
   it.each([
@@ -425,6 +435,32 @@ describe('a picture carried by hand', () => {
     await waitFor(() => expect(lastState().places.m2).toEqual({ to: { at: 10, side: 'before' } }));
     await waitFor(() => expect(frames().some(one => one !== page.frame)).toBe(true), {
       timeout: 3000
+    });
+  });
+
+  it('opens the new frame by the piece that was seen, not by the number alone', async () => {
+    const page = await open();
+    const near = { at: 50, top: 120 };
+    page.say({ type: 'scrolled', y: 900, asked: false, near });
+    page.carry('m1', 50, 'after');
+    await waitFor(() => expect(frames()).toHaveLength(2));
+    const next = stand(frames().find(one => one !== page.frame)!);
+    await next.load();
+    await waitFor(() =>
+      expect(next.sent.find(one => one.type === 'scroll')).toMatchObject({ y: 900, near })
+    );
+  });
+
+  it('has its handle free of the buttons of the link it is in', async () => {
+    const page = await open();
+    // Higher than the window; the link around it is as low as a line of words.
+    const picture = { id: 'm1', x: 400, y: 50, w: 640, h: 840, visible: true };
+    page.say({ type: 'rects', rects: [picture] });
+    page.say({ type: 'link', rect: { id: 'l1', x: 400, y: 876, w: 640, h: 18, visible: true } });
+    // The row of the picture is the last 56 px of it, and these stand right above.
+    await waitFor(() => {
+      const link = document.querySelector<HTMLElement>('.landing-editor-link');
+      expect(link?.style.top).toBe(`${890 - 56 - 48}px`);
     });
   });
 

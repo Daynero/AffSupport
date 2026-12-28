@@ -37,9 +37,11 @@ import { useI18n } from '../i18n';
 import { Corner, type Anchor } from './Corner';
 import { Grip, type GripActions } from './Grip';
 import {
+  BESIDE_WIDTH,
   bearsSign,
-  isCramped,
   isRoomy,
+  outsideRow,
+  standsOut,
   useVideoDuration,
   WORDS_WIDTH,
   type ScreenRect
@@ -47,10 +49,6 @@ import {
 import { SizeSlider, type SeenSize } from './SizeSlider';
 
 const ICON = { size: 18, strokeWidth: ICON_STROKE, 'aria-hidden': true } as const;
-/** Room for the buttons that stand beside a small picture. */
-const BESIDE_WIDTH = 460;
-/** As high as a row a finger can press. */
-export const OUTSIDE_HEIGHT = 56;
 /** «Reset» joins the row once something is changed, and its word needs room too. */
 const RESET_WIDTH = 120;
 /** The sign of a small picture, with the air around it. */
@@ -239,21 +237,7 @@ export function MediaTools({
     roomy &&
     place.width >= WORDS_WIDTH + (change?.file ? RESET_WIDTH : 0) &&
     media.kind !== 'background';
-  const under = !roomy || (kind === 'image' && (outside || isCramped(place, stage)));
-  const beside = {
-    left: Math.max(
-      0,
-      Math.min(place.left + place.width / 2 - BESIDE_WIDTH / 2, stage.width - BESIDE_WIDTH)
-    ),
-    top:
-      place.top + place.height + OUTSIDE_HEIGHT <= stage.height
-        ? place.top + place.height
-        : roomy
-          ? stage.height - OUTSIDE_HEIGHT
-          : Math.max(0, place.top - OUTSIDE_HEIGHT),
-    width: Math.min(BESIDE_WIDTH, stage.width),
-    height: OUTSIDE_HEIGHT
-  };
+  const under = kind === 'image' ? standsOut(place, stage, outside) : !roomy;
   const button = (label: string, icon: React.ReactNode, run: () => void) =>
     words ? (
       <Button
@@ -336,7 +320,7 @@ export function MediaTools({
         }}
         style={
           under
-            ? beside
+            ? outsideRow(place, stage)
             : { left: place.left, top: place.top, width: place.width, height: place.height }
         }
       >

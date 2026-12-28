@@ -29,15 +29,15 @@ import { sourceUrl, mediaUrl, type FrameContent, type FrameMode, type SizeTrial 
 import {
   acceptedTypes,
   fits,
-  isCramped,
   isRoomy,
   isSameKind,
   kindNow,
   mediaAt,
+  rowOf,
   screenRects,
   type ScreenRect
 } from './media';
-import { MediaTools, OUTSIDE_HEIGHT, type MediaActions } from './MediaTools';
+import { MediaTools, type MediaActions } from './MediaTools';
 import { hasOldWords } from './pictures';
 import { LinkTools, useLinger, type ShownLink } from './LinkTools';
 import { usePreview, type StageControl } from './usePreview';
@@ -520,23 +520,14 @@ export function Preview({
       boxes: known ? { ...boxes, [item.id]: [...(boxes[item.id] ?? []), known] } : boxes
     });
   };
-  /** The buttons of a picture inside the link stand under it, where those of the link would be. */
-  const linkRoom = (at: ScreenRect): ScreenRect => {
-    const taken =
-      mode.outline &&
-      media.some(item => {
-        const rect = item.kind === 'image' ? rects.get(item.id) : undefined;
-        const outside =
-          rect && (isRoomy(rect) ? phone || isCramped(rect, box) : selected === item.id);
-        return (
-          outside &&
-          rect.left + rect.width > at.left &&
-          rect.left < at.left + at.width &&
-          Math.abs(rect.top + rect.height - at.top - at.height) < OUTSIDE_HEIGHT
-        );
-      });
-    return taken ? { ...at, height: at.height + OUTSIDE_HEIGHT } : at;
-  };
+  /** What the buttons of the pictures take of the stage; a small one has them once chosen. */
+  const rowsNow = () =>
+    mode.outline
+      ? media.flatMap(item => {
+          const rect = item.kind === 'image' && !item.sprite ? rects.get(item.id) : undefined;
+          return rect && (isRoomy(rect) || selected === item.id) ? [rowOf(rect, box, phone)] : [];
+        })
+      : [];
   const videoUrl = (item: LandingMedia) => {
     const file = state.media[item.id]?.file;
     if (file) return files[file]?.kind === 'video' ? mediaUrl(previewUrl, file) : null;
@@ -659,12 +650,13 @@ export function Preview({
                 key={link.id}
                 site={site}
                 shown={shownLink(link)}
-                rect={linkRoom({
+                rect={{
                   left: linkRect.x * scale,
                   top: linkRect.y * scale,
                   width: linkRect.w * scale,
                   height: linkRect.h * scale
-                })}
+                }}
+                rows={rowsNow()}
                 stage={box}
                 onHeld={setLinkHeld}
                 onOpen={() => onOpenLink(link)}

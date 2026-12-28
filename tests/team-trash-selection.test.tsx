@@ -10,6 +10,12 @@ import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space
 import { TRASH_DAYS, trashLeft, trashRange } from '../apps/web/src/team/explorer/trashRows';
 import { translate } from '../apps/web/src/i18n';
 
+const team = vi.hoisted(() => ({ rights: null as string[] | null }));
+vi.mock('../apps/web/src/team/TeamContext', async original => ({
+  ...(await original<typeof import('../apps/web/src/team/TeamContext')>()),
+  useOptionalTeam: () => team.rights && { can: (right: string) => team.rights!.includes(right) }
+}));
+
 /**
  * 090, FR-040: the trash says where a file was, when it was deleted and how long it has left,
  * and several rows can be restored or deleted for good at once.
@@ -59,6 +65,7 @@ const choose = (name: string) =>
   userEvent.click(screen.getByRole('checkbox', { name: t('teamExplorerSelectNamed', { name }) }));
 
 beforeEach(() => {
+  team.rights = null;
   vi.spyOn(spaceStorageApi, 'deletionEffect').mockResolvedValue({ leaving: [], standing: [] });
   rememberSpaceBackend(R2, 'r2');
   rememberSpaceBackend(DRIVE, 'drive');
@@ -230,5 +237,32 @@ describe('several rows in the trash', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Delete forever (2)' })).toBeTruthy();
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Restore (2)' }));
     await waitFor(() => expect(api.restoreMaterial).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('the trash of a person', () => {
+  it('without the right to delete is only read: the server would refuse the rest', async () => {
+    team.rights = ['view'];
+    const api = client();
+    open(api);
+    const name = await screen.findByText('clip-1.mp4');
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+    expect(screen.queryByRole('button', { name: t('spaceStorageEmptyTrash') })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    const line = name.closest<HTMLElement>('[data-material-id]')!;
+    expect(within(line).queryAllByRole('button')).toEqual([]);
+    fireEvent.click(line);
+    expect(screen.queryByRole('toolbar', { name: t('teamExplorerSelectionRegion') })).toBeNull();
+    fireEvent.contextMenu(line);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('with that right has all of it', async () => {
+    team.rights = ['view', 'delete'];
+    open(client());
+    await screen.findByText('clip-1.mp4');
+    expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(3);
+    expect(screen.getByRole('button', { name: t('spaceStorageEmptyTrash') })).toBeTruthy();
+    expect(screen.getAllByRole('checkbox').length).toBeGreaterThanOrEqual(3);
   });
 });

@@ -32,6 +32,22 @@ const linked = `<!doctype html><html><head><script>${LANDING_BRIDGE_SOURCE}</scr
   <script>setInterval(()=>{online.textContent=200+Math.floor(Math.random()*50)},20)</script>
   </body></html>`;
 
+/** A long page: a header that sticks, a picture on top, a block higher than the window. */
+const long = `<!doctype html><html><head><script>${LANDING_BRIDGE_SOURCE}</script>
+  <style>body{margin:0}img{display:block}p{height:100px;margin:0}
+  header{position:sticky;top:0;height:40px;background:#222;z-index:5}</style></head><body>
+  <header data-soty-at="10"><span data-soty-at="20" style="display:block;height:40px">Menu</span></header>
+  <img data-soty-at="30" data-soty-media="m1" src="/a.svg">
+  <div id="fold" style="height:200px"></div>
+  <p data-soty-at="40">First</p>
+  <div data-soty-at="50" style="height:3000px">High</div>
+  <p data-soty-at="60">Second</p><p data-soty-at="70">Third</p><p data-soty-at="80">Fourth</p>
+  <div id="rest" style="height:2000px"></div></body></html>`;
+const longSpots = [10, 20, 30, 40, 50, 60, 70, 80].map(at => ({
+  at,
+  sides: at === 50 ? ['before', 'after', 'left', 'right'] : ['before', 'after']
+}));
+
 interface Stand {
   page: Page;
   frame: Frame;
@@ -43,7 +59,8 @@ interface Stand {
 async function inFrame(
   run: (stand: Stand) => Promise<void>,
   body = html,
-  media = ['m1']
+  media = ['m1'],
+  places: object[] = spots
 ): Promise<void> {
   const chrome = await chromium.launch();
   try {
@@ -70,7 +87,13 @@ async function inFrame(
         { v: LANDING_BRIDGE_VERSION, channel, ...message }
       );
     await waitFor(async () => (await said('ready')).length > 0, { describe: 'the page' });
-    await tell({ type: 'spots', spots, media, placed: {}, free: { free: [], phone: [] } });
+    await tell({
+      type: 'spots',
+      spots: places,
+      media,
+      placed: {},
+      free: { free: [], phone: [] }
+    });
     await run({ page, frame: page.frames()[1]!, said, tell });
   } finally {
     await chrome.close();
@@ -318,6 +341,188 @@ describe('a picture carried in the frame', () => {
         expect(await said('move')).toEqual([
           { type: 'move', id: 'm1', to: { at: 40, side: 'after' } }
         ]);
+      }),
+    60_000
+  );
+
+  type Spot = { to: { at: number; side: string } | null };
+  type Scrolled = { asked: boolean; near?: { at: number; top: number } };
+  const topOf = (frame: Frame, at: number) =>
+    frame.evaluate(
+      n => document.querySelector(`[data-soty-at="${n}"]`)!.getBoundingClientRect().top,
+      at
+    );
+  const goTo = (frame: Frame, y: number) =>
+    frame.evaluate(top => scrollTo({ top, behavior: 'instant' }), y);
+  const onLong = (run: (stand: Stand) => Promise<void>) => inFrame(run, long, ['m1'], longSpots);
+  const lineTop = (frame: Frame) =>
+    frame.evaluate(() => {
+      const line = document.querySelector<HTMLElement>('soty-line');
+      return line?.style.opacity === '1' ? line.getBoundingClientRect().top : null;
+    });
+  /** Over the page by the handle; the place that was told last. */
+  const heldAt = async ({ tell, said, frame }: Stand, x: number, y: number) => {
+    await tell({ type: 'drag', id: 'm1', phase: 'move', x: 300, y: 300 });
+    await tell({ type: 'drag', id: 'm1', phase: 'move', x, y });
+    await waitFor(async () => (await said('spot')).length > 0, { describe: 'the hand' });
+    await frame.evaluate(
+      () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    );
+    return ((await said('spot')).at(-1) as unknown as Spot).to;
+  };
+
+  itRequiring(
+    browser,
+    'goes to no place whose line is out of sight',
+    () =>
+      onLong(async stand => {
+        // Both ends of the high block are far from the window, and so is the middle of its side.
+        await goTo(stand.frame, 1200);
+        expect(await heldAt(stand, 300, 300)).toBeNull();
+        expect(await heldAt(stand, 5, 300)).toBeNull();
+        expect(await lineTop(stand.frame)).toBeNull();
+        // Its top is seen, and beside it the picture would stand far below.
+        await goTo(stand.frame, 300);
+        expect(await heldAt(stand, 5, 300)).toEqual({ at: 50, side: 'before' });
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'goes neither by a header that sticks nor into it',
+    () =>
+      onLong(async stand => {
+        // Near the edge the page goes up by itself: far enough from its top.
+        await goTo(stand.frame, 3000);
+        expect((await heldAt(stand, 300, 20))!.at).toBeGreaterThan(20);
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'has its line by its place when the page moves by itself and says nothing',
+    () =>
+      onLong(async stand => {
+        await goTo(stand.frame, 150);
+        expect(await heldAt(stand, 300, 270)).toEqual({ at: 40, side: 'after' });
+        // As much is added below: neither the height of the page nor its scroll changes.
+        await stand.frame.evaluate(() => {
+          document.documentElement.style.overflowAnchor = 'none';
+          document.querySelector<HTMLElement>('#fold')!.style.height = '180px';
+          document.querySelector<HTMLElement>('#rest')!.style.height = '2020px';
+        });
+        await waitFor(
+          async () => {
+            const { to } = (await stand.said('spot')).at(-1) as unknown as Spot;
+            const seen = await lineTop(stand.frame);
+            const edge = (await topOf(stand.frame, to!.at)) + (to!.side === 'after' ? 100 : 0) - 2;
+            return seen !== null && Math.abs(seen - edge) < 1;
+          },
+          { describe: 'the line by its place' }
+        );
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'leaves the page where it was seen, and stands where its line was',
+    () =>
+      onLong(async stand => {
+        const { frame, tell, said } = stand;
+        await frame.evaluate(() => {
+          document.documentElement.style.overflowAnchor = 'none';
+        });
+        const render = (at: number) =>
+          tell({
+            type: 'render',
+            blocks: {},
+            media: {},
+            css: '',
+            language: 'en',
+            places: { m1: { at, side: 'after' } }
+          });
+        const still = () =>
+          waitFor(
+            () =>
+              frame.evaluate(() =>
+                document.getAnimations().every(one => !one.pending && one.playState === 'finished')
+              ),
+            { describe: 'the end of its way' }
+          );
+        const moved = (after: number) =>
+          waitFor(
+            () =>
+              frame.evaluate(
+                n =>
+                  document
+                    .querySelector('[data-soty-put]')
+                    ?.previousElementSibling?.getAttribute('data-soty-at') === `${n}`,
+                after
+              ),
+            { describe: 'the picture in its place' }
+          );
+        // Carried from above to a line that is seen: what it leaves closes up over the window.
+        await goTo(frame, 3000);
+        const to = await heldAt(stand, 300, 510);
+        expect(to).toEqual({ at: 60, side: 'after' });
+        await goTo(frame, 3100);
+        await waitFor(async () => ((await said('spot')).at(-1) as unknown as Spot).to?.at === 70, {
+          describe: 'the line after the scroll'
+        });
+        const line = (await lineTop(frame))! + 2;
+        await tell({ type: 'drag', id: 'm1', phase: 'drop', x: 300, y: 510 });
+        await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
+        const { to: at } = (await said('move'))[0] as unknown as Spot;
+        await tell({
+          type: 'render',
+          blocks: {},
+          media: {},
+          css: '',
+          language: 'en',
+          places: { m1: at }
+        });
+        const put = () =>
+          frame.evaluate(
+            () => document.querySelector('[data-soty-put]')?.getBoundingClientRect().top ?? null
+          );
+        await waitFor(async () => (await put()) !== null, { describe: 'the picture there' });
+        await still();
+        expect(Math.abs((await put())! - line)).toBeLessThan(1);
+
+        // Moved by something else than a hand: what is seen does not stir.
+        const seen = await topOf(frame, 60);
+        await render(40);
+        await moved(40);
+        await still();
+        expect(Math.abs((await topOf(frame, 60)) - seen)).toBeLessThan(1);
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'opens anew where a piece was seen, and says by which one it can be found',
+    () =>
+      onLong(async ({ frame, said, tell }) => {
+        await frame.evaluate(() => {
+          document.documentElement.style.overflowAnchor = 'none';
+        });
+        // The number is of the page as it was: with all its pictures loaded.
+        await tell({ type: 'scroll', y: 100, near: { at: 60, top: 120 } });
+        const told = async () => (await said('scrolled')) as unknown as Scrolled[];
+        await waitFor(async () => (await told()).some(({ asked }) => asked), {
+          describe: 'the answer'
+        });
+        expect(Math.abs((await topOf(frame, 60)) - 120)).toBeLessThan(1);
+        await waitFor(async () => (await told()).some(({ near }) => near), {
+          describe: 'a piece that is seen'
+        });
+        const { near } = (await told()).filter(one => one.near).at(-1)!;
+        expect(near!.at).toBeGreaterThan(20);
+        expect(Math.abs((await topOf(frame, near!.at)) - near!.top)).toBeLessThan(1);
       }),
     60_000
   );

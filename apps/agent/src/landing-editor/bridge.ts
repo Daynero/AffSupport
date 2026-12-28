@@ -699,6 +699,11 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const { top, bottom } = node.getBoundingClientRect();
     return Math.abs(top - parseFloat(css.top)) < 1 || Math.abs(innerHeight - bottom - parseFloat(css.bottom)) < 1;
   };
+  const isInPinned = node => {
+    let up = node;
+    while (up && !isPinned(up)) up = up.parentElement;
+    return Boolean(up);
+  };
   /** The piece nearest to the top of what is seen that is no picture and goes with the page. */
   const standing = () => {
     let found = null;
@@ -708,9 +713,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       const away = Math.abs(box.top);
       if (away >= least || box.height <= 1) continue;
       if (node.closest('[data-soty-put],[data-soty-media]') || node.querySelector('[data-soty-media]')) continue;
-      let up = node;
-      while (up && !isPinned(up)) up = up.parentElement;
-      if (up) continue;
+      if (isInPinned(node)) continue;
       least = away;
       found = { at: Number(node.getAttribute('data-soty-at')), top: box.top };
     }
@@ -854,8 +857,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       const from = place.w < place.h ? place.y + place.h / 2 : place.y;
       return from + 4 > 0 && from < innerHeight;
     });
-    // By a header that goes along with the page is far from where it is seen.
-    return side && !(scrollY > 0 && isPinned(node)) ? { at, side } : null;
+    // In or by a header that goes along with the page is far from where it is seen.
+    return side && !(scrollY > 0 && isInPinned(node)) ? { at, side } : null;
   };
   const under = (unit, id, x, y) => {
     if (isIn(unit.getBoundingClientRect(), x, y)) return null;
@@ -879,7 +882,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   const ghost = document.createElement('soty-ghost');
   let carry = null;
   const drawLine = () => {
-    const place = carry.to && lineAt(carry.to, carry.id);
+    const place = (carry.place = carry.to && lineAt(carry.to, carry.id));
     line.style.opacity = place ? '1' : '0';
     if (!place) return;
     line.style.width = place.w + 'px';
@@ -963,12 +966,21 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     ghost.style.transform = 'translate(' + (carry.x + 14) + 'px,' + (carry.y + 14) + 'px)';
     setSpot(under(carry.unit, carry.id, carry.x, carry.y));
   };
+  /** The page may move under the line by itself, and no event says so: a menu folds, a banner opens. */
+  const follow = () => {
+    const { place, to, id } = carry;
+    const now = place && lineAt(to, id);
+    if (now && ['x', 'y', 'w', 'h'].some(one => now[one] !== place[one])) aim();
+  };
   const EDGE = 72;
   const creep = () => {
-    if (!carry || carry.keys) return;
-    const { y } = carry;
-    const past = y < EDGE ? y - EDGE : y > innerHeight - EDGE ? y - innerHeight + EDGE : 0;
+    if (!carry) return;
+    const { y, keys } = carry;
+    const was = scrollY;
+    const past = keys ? 0 : y < EDGE ? y - EDGE : y > innerHeight - EDGE ? y - innerHeight + EDGE : 0;
     if (past) scrollBy({ top: Math.max(-24, Math.min(24, past / 4)), behavior: 'instant' });
+    // A page that was scrolled says so, and is aimed at then.
+    if (!queued && scrollY === was) follow();
     carry.timer = requestAnimationFrame(creep);
   };
   const take = (id, keys, x = 0, y = 0) => {
@@ -995,9 +1007,9 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       const picture = node.currentSrc && node.localName === 'img' ? node.currentSrc : node.poster;
       ghost.style.backgroundImage = picture ? 'url("' + picture.replace(/["\\\n]/g, '\\$&') + '")' : '';
       document.documentElement.append(ghost);
-      creep();
     }
     setSpot(null, true);
+    creep();
     return true;
   };
   /** Where the line was that it was let go at: its place on the screen, whatever closes up above. */
