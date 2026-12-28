@@ -1,5 +1,5 @@
 begin;
-select plan(45);
+select plan(52);
 -- 20270411110000: what goes to the trash of an R2 space gives its room back at once, a catalog leaves
 -- with the copies Soty made for it, and all of it takes its room again when it comes back. The numbers
 -- are checked each time against a count of the rows themselves, not against other counters.
@@ -184,7 +184,25 @@ select ok(not private.space_trash_waits(pg_temp.team()), 'after which the trash 
 select is(pg_temp.act('restore','old'), 'kind ok', 'such a catalog comes back as well');
 select is(pg_temp.lies('old','old-copy')||' '||pg_temp.books(), 'active, active right', 'with its copy and its room');
 
--- 6. ------------------------------------------------------------------------------------------------------------
+-- 6. A file in the trash gets other bytes ------------------------------------------------------------------------
+select pg_temp.put('swap','swap',1700), pg_temp.put('lying','lying',400), pg_temp.put('spare','spare',90);
+select pg_temp.act('trash','lying');
+insert into seen select 'before-swap', to_jsonb(pg_temp.used());
+select private.space_exchange_material_objects(pg_temp.team(), pg_temp.id('swap'), pg_temp.id('lying'), null);
+select is(pg_temp.used() - (pg_temp.v('before-swap')#>>'{}')::bigint, (400 - 1700)::bigint, 'two files change places: the one outside the trash is what counts');
+select is(pg_temp.books(), 'right', 'every counter says so');
+select is((select string_agg(category||' '||counted, ', ') from public.space_object_refs where owner_id=pg_temp.id('lying')), 'trash false', 'the one in the trash still takes no room');
+select private.space_exchange_material_objects(pg_temp.team(), pg_temp.id('swap'), pg_temp.id('lying'), null);
+select is(pg_temp.used(), (pg_temp.v('before-swap')#>>'{}')::bigint, 'and back');
+select private.space_replace_material_object(pg_temp.team(), pg_temp.id('lying'),
+  (select space_object_id from public.team_materials where id=pg_temp.id('spare')), null, '{}');
+select is(pg_temp.used()||' '||pg_temp.books(), (pg_temp.v('before-swap')#>>'{}')||' right', 'new content of a file in the trash takes no room either');
+select pg_temp.act('trash','spare');
+select is((pg_temp.v('before-swap')#>>'{}')::bigint - pg_temp.used(), 90::bigint, 'bytes two files share are free when both are in the trash');
+select pg_temp.act('restore','lying','spare');
+select is(pg_temp.used()||' '||pg_temp.books(), (pg_temp.v('before-swap')#>>'{}')||' right', 'and count once when both are back');
+
+-- 7. ------------------------------------------------------------------------------------------------------------
 select ok(private.task_cleanup_coverage_verified(), 'the search for files of finished tasks still covers every table');
 select ok(not has_table_privilege('authenticated','private.space_catalog_uncounted','select')
   and not has_function_privilege('authenticated','private.space_catalog_settle(uuid,uuid)','execute'), 'nobody outside reads or runs any of it');

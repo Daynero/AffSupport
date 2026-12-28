@@ -223,6 +223,12 @@ export function pool(db: TeamTestDb, from = 0) {
       t.id,
       JSON.stringify({ action: 'trash', materialIds: [material] })
     ]);
+  const restore = (t: Team, material: string) =>
+    one('select public.service_mutate_space_materials($1, $2, $3::jsonb) as r', [
+      t.owner,
+      t.id,
+      JSON.stringify({ action: 'restore', materialIds: [material] })
+    ]);
   const empty = (t: Team, material: string) =>
     one('select public.service_empty_space_trash($1, $2, $3::uuid[]) as r', [
       t.owner,
@@ -297,6 +303,7 @@ export function pool(db: TeamTestDb, from = 0) {
     finish,
     store,
     trash,
+    restore,
     empty,
     catalog,
     copy,

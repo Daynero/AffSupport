@@ -1,5 +1,19 @@
 # Rollback notes
 
+## 20270411110000 — what is in the trash takes no room
+
+`supabase/rollback/20270411110000_what_is_in_the_trash_takes_no_room.sql` with `psql -v ON_ERROR_STOP=1`
+puts the older bodies back in one transaction and counts the trash again: files, public videos, pictures
+and feeds. If 20270420100000 is in place, undo that one first: its list of the trash reads what this one
+keeps. A space can stand over its limit after this. Nothing is erased for it; new uploads wait for room.
+
+Three functions stay on purpose. Without this `private.space_trash_delete_until` a catalog whose copies
+lie in the trash under it could not be erased, and `private.restitch_copy_kept_by_person` and
+`private.restitch_copy_taken` are read by a later migration. The copies that went to the trash with
+their catalog stay under it and come back with it.
+
+What was erased for good is not put back.
+
 ## 20270411100000 — the processing queue lets a deleted file go
 
 Nothing is stored and no table changes. One line takes it back: files the queue names stay in the trash

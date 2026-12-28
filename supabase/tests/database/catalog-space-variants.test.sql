@@ -194,8 +194,8 @@ select is(public.service_space_catalog_variant_run(pg_temp.team(), pg_temp.owner
 -- 6. Deleted with the catalog ---------------------------------------------------------------
 select public.service_mutate_space_materials(pg_temp.owner(), pg_temp.team(),
  jsonb_build_object('action','trash','materialIds',jsonb_build_array(pg_temp.v('feed')->>'materialId')));
-select ok((select lifecycle='active' from public.team_materials where id=(pg_temp.v('out0')->>'id')::uuid),
- 'a catalog in the trash keeps its variations');
+select ok((select lifecycle='trashed' from public.team_materials where id=(pg_temp.v('out0')->>'id')::uuid),
+ 'a catalog goes to the trash with its variations');
 select public.service_empty_space_trash(pg_temp.owner(), pg_temp.team(), array[(pg_temp.v('feed')->>'materialId')::uuid]);
 select is((select count(*)::integer from public.team_materials where id in ((pg_temp.v('out0')->>'id')::uuid,(pg_temp.v('out1')->>'id')::uuid)),
  0,'deleted for good, it takes its variations');
