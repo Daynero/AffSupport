@@ -830,15 +830,18 @@ try {
       // waited for exit before `usPostUninstall`, which is where the Run value goes.
       // A single read here raced it: green only while the update base (up to 1.8.5)
       // still carried a [Registry] entry that was removed earlier.
-      const deadline = Date.now() + 15_000;
+      const returned = Date.now();
+      const deadline = returned + 15_000;
       const leftover = () =>
         powershell(`(Get-ItemProperty -Path '${runKey}' -ErrorAction SilentlyContinue).Soty`);
       while (leftover()) {
-        if (Date.now() > deadline) throw new Error('autostart entry survived uninstall');
-        await new Promise(resolve => setTimeout(resolve, 500));
+        if (Date.now() > deadline)
+          throw new Error('autostart entry survived uninstall for 15 s after it returned');
+        await new Promise(resolve => setTimeout(resolve, 100));
       }
+      const goneAfterMs = Date.now() - returned;
       if (!existsSync(supportDir)) throw new Error('uninstall removed the user data directory');
-      return 'program files and Run key removed, user data untouched';
+      return `program files and Run key removed (gone ${goneAfterMs} ms after the uninstaller returned), user data untouched`;
     });
   } else {
     record('silent-uninstall', 'skipped', '--keep was passed');
