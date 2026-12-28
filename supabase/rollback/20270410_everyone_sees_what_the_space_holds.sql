@@ -48,8 +48,18 @@ select pg_temp.edit('public.list_space_storage_items(uuid,text,text,text,text,in
   $b$      catalog.created_by as author_id, catalog.created_at as at,$b$,
   $a$    where p_category in ('catalogs', 'trash') and catalog.team_id = p_team
       and (material.lifecycle = 'active') = (p_category = 'catalogs')$a$,
-  $b$    where p_category = 'catalogs' and catalog.team_id = p_team$b$);
+  $b$    where p_category = 'catalogs' and catalog.team_id = p_team$b$,
+  $a$      (breakdown ->> 'totalBytes')::bigint - coalesce(apart.bytes, 0) as bytes,
+      (breakdown ->> 'sharedBytes')::bigint - coalesce(apart.shared, 0) as shared_bytes,
+      (breakdown ->> 'freedBytes')::bigint - coalesce(apart.bytes - apart.shared, 0) as freed_bytes,$a$,
+  $b$      (breakdown ->> 'totalBytes')::bigint as bytes, (breakdown ->> 'sharedBytes')::bigint as shared_bytes,
+      (breakdown ->> 'freedBytes')::bigint as freed_bytes,$b$,
+  $a$
+    left join lateral private.space_catalog_filed_apart(p_team, catalog.material_id) as apart
+      on p_category = 'trash'$a$,
+  $b$$b$);
 
 drop function private.space_segments_with_trash(uuid, uuid[], jsonb);
+drop function private.space_catalog_filed_apart(uuid, uuid);
 
 commit;

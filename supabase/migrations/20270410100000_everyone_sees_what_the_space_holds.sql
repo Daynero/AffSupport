@@ -6,7 +6,9 @@
 --    just trashed 211 catalogs still read «Catalogs: 56.9 GB». Which bytes only trashed catalogs hold
 --    is asked when the numbers are read: no table changes, nothing is counted anew, and the sum stays
 --    what admission checks against. What a live catalog also uses stays with the catalogs, once.
--- 2. The list of `catalogs` shows the live ones; the trashed are in the list of `trash`.
+-- 2. The list of `catalogs` shows the live ones; the trashed are in the list of `trash`. A file of a
+--    catalog that lies in the trash by itself has its own row there, so its bytes are left out of
+--    the catalog's row: one file, one row.
 -- 3. Whoever lives in a share of the team's pool is also told what the whole space holds and has:
 --    three numbers, no segment, no name. Older clients do not read the key.
 --
@@ -106,6 +108,35 @@ $$;
 revoke all on function private.space_segments_with_trash(uuid, uuid[], jsonb)
   from public, anon, authenticated, service_role;
 
+-- A catalog's row in the trash leaves out its files that are listed there themselves. What it
+-- subtracts is counted as `space_catalog_breakdown` counts the variations.
+create function private.space_catalog_filed_apart(p_team uuid, p_catalog uuid)
+returns table (bytes bigint, shared bigint)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with outputs as (
+    select distinct v.output_material_id as material_id
+    from private.space_catalog_variant_sets as s
+    join private.space_catalog_variants as v on v.set_id = s.id
+    where s.catalog_material_id = p_catalog and s.team_id = p_team and s.state <> 'canceled'
+      and v.output_material_id is not null
+  )
+  select coalesce(sum(o.byte_size), 0)::bigint,
+    coalesce(sum(o.byte_size) filter (where exists (
+      select 1 from public.space_object_refs as ref
+      where ref.object_id = o.id and ref.counted
+        and not (ref.owner_kind = 'material' and ref.owner_id in (select material_id from outputs)))), 0)::bigint
+  from public.space_objects as o
+  where o.team_id = p_team and o.kind = 'original' and o.state = 'committed' and o.usage_category = 'trash'
+    and o.id in (select m.space_object_id from public.team_materials as m
+                 where m.team_id = p_team and m.id in (select material_id from outputs));
+$$;
+revoke all on function private.space_catalog_filed_apart(uuid, uuid)
+  from public, anon, authenticated, service_role;
+
 -- 2. Who reads them --------------------------------------------------------------------------------
 
 create or replace function pg_temp.edit(p_function regprocedure, variadic p_pairs text[])
@@ -154,6 +185,15 @@ select pg_temp.edit('public.list_space_storage_items(uuid,text,text,text,text,in
            else catalog.created_at end as at,$b$,
   $a$    where p_category = 'catalogs' and catalog.team_id = p_team$a$,
   $b$    where p_category in ('catalogs', 'trash') and catalog.team_id = p_team
-      and (material.lifecycle = 'active') = (p_category = 'catalogs')$b$);
+      and (material.lifecycle = 'active') = (p_category = 'catalogs')$b$,
+  $a$      (breakdown ->> 'totalBytes')::bigint as bytes, (breakdown ->> 'sharedBytes')::bigint as shared_bytes,
+      (breakdown ->> 'freedBytes')::bigint as freed_bytes,$a$,
+  $b$      (breakdown ->> 'totalBytes')::bigint - coalesce(apart.bytes, 0) as bytes,
+      (breakdown ->> 'sharedBytes')::bigint - coalesce(apart.shared, 0) as shared_bytes,
+      (breakdown ->> 'freedBytes')::bigint - coalesce(apart.bytes - apart.shared, 0) as freed_bytes,$b$,
+  $a$    cross join lateral (select private.space_catalog_breakdown(p_team, catalog.material_id) as breakdown) b$a$,
+  $b$    cross join lateral (select private.space_catalog_breakdown(p_team, catalog.material_id) as breakdown) b
+    left join lateral private.space_catalog_filed_apart(p_team, catalog.material_id) as apart
+      on p_category = 'trash'$b$);
 
 reset lock_timeout;
