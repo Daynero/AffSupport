@@ -1,5 +1,18 @@
 # Rollback notes
 
+## 20270411100000 — the processing queue lets a deleted file go
+
+Nothing is stored and no table changes. One line takes it back: files the queue names stay in the trash
+again, as before.
+
+```sql
+create or replace function private.release_library_work(p_team uuid, p_material uuid)
+returns void language sql security definer set search_path = '' as $$ select $$;
+```
+
+`private.space_trash_delete_until` keeps its call, which then does nothing. What was already erased with
+its file is not put back: the window «Transcribe» asks about a video again when it finds it.
+
 ## 20270409110000 — the old re-stitches are set aside by themselves
 
 To stop it, nothing is rolled back: `select cron.unschedule('soty-restitch-choice-set-aside');`. What it
