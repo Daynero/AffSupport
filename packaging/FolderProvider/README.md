@@ -172,7 +172,7 @@ defaults: nothing to show. Codes the app does not know may come: they have a tex
 | `GONE`               | Soty has erased it, see below    | «Показати у Finder»               |
 | any other, `UNKNOWN` | «Не вдалося надіслати»           | «Повторити»                       |
 
-`GONE`: a file was taken out of the trash of this Mac after its seven days in Soty. When its content is on this Mac it
+`GONE`: a file was taken out of the trash of this Mac after its day in Soty. When its content is on this Mac it
 goes to Soty as a new file, and there is no such row. The row is for a file nobody has the content of any more, and for a
 folder: what lies in it is sent when it is copied out.
 
@@ -252,7 +252,7 @@ let stage = try deletions.answer(.delete, to: question.group, shown: question.fi
 ```
 
 - **The question.** «З папки „Реклама“ зникло 190 файлів. Видалити їх із простору для всіх?» · «Їх можна повернути з
-  кошика Soty до 31 грудня.» (today + 7 days; with `gone` instead: «50 із них уже в кошику Soty, до 31 грудня.») ·
+  кошика Soty до 31 грудня.» (today + 1 day; with `gone` instead: «50 із них уже в кошику Soty, до 31 грудня.») ·
   «10 каталогів і їхні відео лишаться, посилання працюють.» · «Видалити» `.delete`, «Повернути» `.putBack`. Only the
   button «Видалити» is `.delete`. To close the window, Enter and Esc answer nothing, and the question stays.
 - `shown` is the number the person has seen. When `stage` is `.ask` again, more has vanished meanwhile and **nothing is
@@ -288,7 +288,7 @@ delete.
    render that grows for 11 minutes is not named. A call to the extension lasts up to 43 s: does the system bear it?
 4. Rename, move, and save a document from its program five times in a row. The id in Soty stays the same.
 5. Delete a file and a folder; ⌘Z. The trash of the Mac shows what lies in the folder; after ⌘Z all is in its place in
-   Soty. Then empty the trash: in Soty it stays for seven days.
+   Soty. Then empty the trash: in Soty it stays for a day.
 6. A video of a catalogue, a catalogue, a folder with ten catalogues, several files with one of them: the four windows
    before the deletion, with the names. The same with `rm`: the video comes back.
 7. The account without the right: one window, one button, for a file, a folder and for taking out. Its own file of the

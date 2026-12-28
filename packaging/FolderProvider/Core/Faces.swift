@@ -61,7 +61,7 @@ struct Face: Equatable {
     return [
       "isCatalog": item.kind == .catalog, "isFolder": item.kind == .folder, "isInBin": isInBin,
       "isHeld": isHeld, "catalogs": catalogs, "isKept": keep == true,
-      // Out of the trash of this Mac everybody may throw what they like: in Soty it has its seven days.
+      // Out of the trash of this Mac everybody may throw what they like: in Soty it has its day.
       "mayGo": mayGo || isInBin,
       "warning": warning.title, "warningMore": warning.more,
       "otherWarning": other.title, "otherWarningMore": other.more,

@@ -2,7 +2,7 @@ import Foundation
 
 /// The system empties a file as soon as it has been sent, whenever it wants room, and asks nobody. That is right only
 /// for what the space can bring again. What was thrown away may lie on this Mac and nowhere else: Soty erases it after
-/// its seven days, or as soon as somebody empties the trash there, and tells the Mac later or not at all. Such a file
+/// its day, or as soon as somebody empties the trash there, and tells the Mac later or not at all. Such a file
 /// is kept from the moment it lies in the trash of this Mac until the space has it again.
 extension Outbox {
   static let staysTable = """

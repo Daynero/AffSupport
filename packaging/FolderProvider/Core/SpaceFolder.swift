@@ -90,8 +90,8 @@ final class SpaceFolder {
   /// deletion, and the longest answer to it.
   static let courtesy = Deletions.quiet + SpaceFolderClient.longPatience
   static let look: TimeInterval = 0.25
-  /// The trash of Soty keeps a file so long.
-  static let trash: TimeInterval = 7 * 86_400
+  /// The trash of Soty keeps a file so long (migration 20270421100000).
+  static let trash: TimeInterval = 86_400
 
   let mirror: Mirror
   let outbox: Outbox
@@ -544,7 +544,7 @@ final class SpaceFolder {
     return try outbox.created(anew).map { try outbox.heir(of: $0, mirror, isOwn: true) }
   }
 
-  /// The row of a file in the trash of this Mac whose content only the space can have still, for seven days after it was
+  /// The row of a file in the trash of this Mac whose content only the space can have still, for a day after it was
   /// erased there. What the space has refused it never had, and an older version in its place would look like the last.
   private func erased(_ id: String) throws -> (row: SpaceItem, content: FileContent)? {
     guard let row = try outbox.inBin(id), let version = row.contentV, let size = row.size, try !outbox.isBehind(id)
@@ -563,7 +563,7 @@ final class SpaceFolder {
     do {
       return .item(try await finish(try await deliver(intent), of: intent), fetch: false)
     } catch Ending.gone {
-      // The seven days are over. The system asks about it again and again, and the space is not to be asked each time.
+      // The day is over. The system asks about it again and again, and the space is not to be asked each time.
       var row = erased.row
       if let name = try outbox.nameInBin(row.id) {
         row.size = nil
@@ -690,7 +690,7 @@ final class SpaceFolder {
       // It lies in the trash once more, and no longer where it was taken.
       try self.outbox.leave(taken: id)
       if fromTrash {
-        // In Soty it has its seven days. Were it brought back there meanwhile, the journal brings it here again.
+        // In Soty it has its day. Were it brought back there meanwhile, the journal brings it here again.
         try self.forget(copy: id)
         try self.outbox.close("restore:\(id)")
         // It had gone to the space anew before, and nobody has heard the answer. Nobody wants that one either.
