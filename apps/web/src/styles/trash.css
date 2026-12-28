@@ -9,7 +9,7 @@
 .team-trash-list {
   margin: 0 0 var(--space-4);
 }
-/* A Google Drive space: its trash says what Drive decides. */
+/* The trash's one line: what Drive decides, or that the trash takes no space. */
 .team-trash-note {
   margin: 0 0 var(--space-4);
   font-size: var(--text-label);

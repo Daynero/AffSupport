@@ -37,6 +37,7 @@ function client(): TrashViewClient & { emptyTrash: ReturnType<typeof vi.fn> } {
           name: 'old.mp4',
           kind: 'file' as const,
           trashedAt: '2026-11-20T10:00:00.000Z',
+          deleteAfter: null,
           parentPathHint: 'Root'
         }
       ])
@@ -59,7 +60,8 @@ describe('the trash of a space on Soty storage', () => {
     expect(screen.queryByText(/Google Drive/)).toBeNull();
     // The «Left» column says how long it stays; no paragraph repeats it under the heading.
     expect(screen.getByText(translate('en', 'teamTrashColumnLeft'))).toBeTruthy();
-    expect(screen.getByText(translate('en', 'teamTrashLastDay'))).toBeTruthy();
+    expect(screen.getByText(translate('en', 'teamTrashUnderHour'))).toBeTruthy();
+    expect(screen.getByText(translate('en', 'teamTrashNoSpace'))).toBeTruthy();
     expect(screen.queryByText(/7 days/)).toBeNull();
     expect(screen.queryByText(/30 days/)).toBeNull();
     await userEvent.click(

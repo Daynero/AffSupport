@@ -32,6 +32,7 @@ import {
   Popover,
   Progress,
   StageProgress,
+  StorageLine,
   StorageMeter,
   RadioGroup,
   SegmentedControl,
@@ -794,6 +795,16 @@ export default function DesignSystemPage() {
           <Row title="storage meter">
             <StorageMeterDemo />
           </Row>
+          <Row title="storage line">
+            <StorageLine usedBytes={42} capacityBytes={100} text="42 GB of 100 GB" />
+            <StorageLine
+              usedBytes={84}
+              capacityBytes={100}
+              level="warning"
+              text="84 GB of 100 GB"
+            />
+            <StorageLine usedBytes={100} capacityBytes={100} level="full" text="100 GB of 100 GB" />
+          </Row>
           <Row title="activity widget">
             <ActivityWidgetDemo />
           </Row>
@@ -1061,6 +1072,12 @@ function StorageMeterDemo() {
       </div>
       <StorageMeter
         segments={storageSegments(0.3)}
+        outside={{
+          category: 'trash',
+          label: 'Trash',
+          bytes: 2 * STORAGE_GB,
+          note: 'takes no space'
+        }}
         reservedBytes={0}
         capacityBytes={15 * STORAGE_GB}
         formatBytes={storageBytes}

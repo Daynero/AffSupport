@@ -37,7 +37,7 @@ import { useKnowledgeAnchor } from '../../knowledge/useKnowledgePlace';
 import { KindIcon } from '../explorer/KindIcon';
 import { suppressShiftTextSelection } from '../explorer/useSelectionGestures';
 import { useExplorerOptional } from '../explorer/ExplorerProvider';
-import { trashDaysLeft, trashLeftKey, trashRange, useTrashRowFacts } from '../explorer/trashRows';
+import { trashLeft, trashRange, useTrashRowFacts } from '../explorer/trashRows';
 import type { ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import {
   Badge,
@@ -148,10 +148,16 @@ function TrashViewScope({
   const { push, toasts } = useToasts();
   const [items, setItems] = useState<TeamTrashedMaterial[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // The hours left go on counting while the trash stays open.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute(minute => minute + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [loadingMore, setLoadingMore] = useState(false);
   const [exhausted, setExhausted] = useState(false);
   const [restoringIds, setRestoringIds] = useState<ReadonlySet<string>>(() => new Set());
-  // 057: an R2 space keeps its own trash (7 days, FR-048); Drive's retention is Drive's.
+  // 057: an R2 space keeps its own trash (FR-048); Drive's retention is Drive's.
   const r2 = isR2Space(teamId);
   const canDelete = useOptionalTeam()?.can('delete') !== false;
   const canPurge = r2 && canDelete && Boolean(client.emptyTrash);
@@ -524,9 +530,12 @@ function TrashViewScope({
       <div className="team-panel-heading" ref={knowledgeAnchor}>
         <h2 id="team-trash-title">{t('teamTrashTitle')}</h2>
       </div>
-      {/* A Soty-storage space says its days in the «Left» column. A Google Drive space has no such
+      {/* A Soty-storage space says the time in the «Left» column. A Google Drive space has no such
           column — Drive's own retention decides, and this view cannot change that. */}
       {!r2 && <p className="team-trash-note">{t('teamTrashKeepsDrive')}</p>}
+      {r2 && items !== null && items.length > 0 && (
+        <p className="team-trash-note">{t('teamTrashNoSpace')}</p>
+      )}
       {chosenItems.length > 0 ? (
         <SelectionBar
           className="team-explorer-selection-bar team-trash-selection-bar"
@@ -612,7 +621,7 @@ function TrashViewScope({
               ? t('spaceStorageDeleteForeverTitle', { name: purging[0]!.name })
               : t('teamTrashDeleteForeverManyTitle', { count: purging.length })
           }
-          body={t('teamTrashDeleteForeverBody')}
+          body={t('deleteItemsBodyForever')}
           {...erasedAlong}
           confirmLabel={t('spaceStorageDeleteForever')}
           cancelLabel={t('cancel')}
@@ -662,7 +671,7 @@ function TrashViewScope({
             {items.map(item => {
               const facts = factsOf(item);
               const isChosen = chosen.has(item.id);
-              const left = trashDaysLeft(item.trashedAt);
+              const left = trashLeft(item, language);
               const busy = restoringIds.has(item.id);
               return (
                 <TableRow
@@ -746,15 +755,15 @@ function TrashViewScope({
                     {formatMoment(Date.parse(item.trashedAt), language)}
                   </TableCell>
                   <TableCell className="team-trash-row-left">
-                    {/* A space on Soty storage lets go of a file after its days; Drive's bin is
-                      Drive's, so nothing is promised there. The last day is a warning, not red. */}
+                    {/* A space on Soty storage lets go of a file after its term; Drive's bin is
+                      Drive's, so nothing is promised there. The last hours are a warning. */}
                     {r2 &&
-                      (left <= 1 ? (
+                      (left.soon ? (
                         <Badge color="warning" size="xs">
-                          {t(trashLeftKey(language, left))}
+                          {t(left.key, { count: left.count })}
                         </Badge>
                       ) : (
-                        t(trashLeftKey(language, left), { count: left })
+                        t(left.key, { count: left.count })
                       ))}
                   </TableCell>
                   <TableCell

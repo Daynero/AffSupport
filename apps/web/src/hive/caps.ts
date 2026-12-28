@@ -118,6 +118,6 @@ export const HIVE_CAPS: readonly HiveCap[] = [
   cap(false, 'share', 'Посилання на файл', 'File links', [1, 0.5, 0.75]),
   cap(false, 'tags', 'Теги', 'Tags', [1, 0.65, 0.35]),
   cap(false, 'search', 'Пошук ⌘K', '⌘K search', [0.6, 0.5, 1]),
-  cap(false, 'trash', 'Кошик на 7 днів', 'Seven-day trash', [0.6, 0.55, 0.7]),
+  cap(false, 'trash', 'Кошик на 1 день', 'One-day trash', [0.6, 0.55, 0.7]),
   cap(false, 'meta', 'Заливи', 'Uploads', [0.45, 0.65, 1], 'pilot')
 ];

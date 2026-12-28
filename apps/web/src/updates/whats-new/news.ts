@@ -179,8 +179,8 @@ export const ALSO: readonly { text: Words; when?: (world: NewsWorld) => boolean 
   },
   {
     text: {
-      uk: 'Видалений каталог можна повернути ще 7 днів',
-      en: 'A deleted catalog can be restored for 7 days'
+      uk: 'Видалений каталог можна повернути ще 1 день',
+      en: 'A deleted catalog can be restored for 1 day'
     },
     when: ({ spaces }) => spaces.some(changesCatalogs)
   },

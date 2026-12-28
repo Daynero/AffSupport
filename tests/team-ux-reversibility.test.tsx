@@ -363,7 +363,8 @@ describe('the trash view', () => {
       name: 'same-time-' + index + '.mp4',
       kind: 'file' as const,
       trashedAt: '2026-08-20T10:00:00.000001Z',
-      parentPathHint: null
+      parentPathHint: null,
+      deleteAfter: null
     }));
     vi.mocked(client.listTrashedMaterials).mockResolvedValueOnce(page).mockResolvedValueOnce([]);
     render(
@@ -530,7 +531,8 @@ describe('the trash view', () => {
         name: 'Current catalog',
         kind: 'file',
         trashedAt: '2026-11-05T10:00:00Z',
-        parentPathHint: null
+        parentPathHint: null,
+        deleteAfter: null
       }
     ]);
     const view = render(
@@ -552,7 +554,8 @@ describe('the trash view', () => {
           name: 'Old catalog',
           kind: 'file',
           trashedAt: '2026-11-05T10:00:00Z',
-          parentPathHint: null
+          parentPathHint: null,
+          deleteAfter: null
         }
       ]);
     });

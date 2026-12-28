@@ -188,8 +188,10 @@ describe('R2 space signals', () => {
     const signal = events.get('team_space_storage_signals')!;
     act(() => signal({ new: { team_id: R2_TEAM, kind: 'derivative', folder_id: null } }));
     await waitFor(() => expect(listFolderPage).toHaveBeenCalledTimes(2));
+    // The space has one count, whoever read it first: what matters is that it rose by one.
+    const counted = view.result.current.usage;
     act(() => signal({ new: { team_id: R2_TEAM, kind: 'usage', folder_id: null } }));
-    expect(view.result.current.usage).toBe(1);
+    expect(view.result.current.usage).toBe(counted + 1);
     // A row of another space or of an unknown kind is not a signal.
     act(() => signal({ new: { team_id: DRIVE_TEAM, kind: 'content', folder_id: null } }));
     act(() => signal({ new: { team_id: R2_TEAM, kind: 'rename', folder_id: null } }));

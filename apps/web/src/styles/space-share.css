@@ -78,6 +78,7 @@
     'head ask'
     'bar bar'
     'legend legend'
+    'whole whole'
     'lists lists';
   align-items: center;
   gap: 0 var(--space-5);
@@ -204,6 +205,11 @@
   white-space: nowrap;
 }
 
+/* The whole space, under one's own scale (owner, 2026-12-28). */
+.share-card .space-storage-whole {
+  grid-area: whole;
+  margin-top: var(--space-3);
+}
 .share-card-lists {
   grid-area: lists;
   display: flex;
@@ -367,6 +373,7 @@
       'head'
       'bar'
       'legend'
+      'whole'
       'ask'
       'lists';
   }

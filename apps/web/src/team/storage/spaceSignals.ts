@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { isR2Space } from '../../api/space-storage';
 import { invalidateSpaceReads } from '../../api/space-reads';
 
@@ -50,9 +50,12 @@ export function parseSpaceStorageSignal(value: unknown): SpaceStorageSignal | nu
 
 type Listener = (signal: SpaceStorageSignal) => void;
 const listeners = new Map<string, Set<Listener>>();
+/** How many times a space's use was said to have changed: one count, so its readers share a read. */
+const usage = new Map<string, number>();
 
 export function publishSpaceStorageSignal(signal: SpaceStorageSignal): void {
   invalidateSpaceReads(signal.teamId, ['files', 'storage']);
+  if (signal.kind === 'usage') usage.set(signal.teamId, (usage.get(signal.teamId) ?? 0) + 1);
   for (const listener of [...(listeners.get(signal.teamId) ?? [])]) {
     try {
       listener(signal);
@@ -60,6 +63,14 @@ export function publishSpaceStorageSignal(signal: SpaceStorageSignal): void {
       // One screen's failure to follow a signal must not keep it from the others.
     }
   }
+}
+
+/**
+ * The space was read anew after signals may have been missed (a computer that slept, a channel that
+ * was lost, a visit elsewhere): what was read of its use before is no longer current.
+ */
+export function renewSpaceUsage(teamId: string): void {
+  publishSpaceStorageSignal({ teamId, kind: 'usage', folderId: null, revision: null });
 }
 
 export function subscribeSpaceStorageSignals(teamId: string, listener: Listener): () => void {
@@ -94,11 +105,13 @@ export function useSpaceStorageSignals(
  * Zero for a Drive space, which has no such signals.
  */
 export function useSpaceUsageRevision(teamId: string, enabled = true): number {
-  const [revision, setRevision] = useState(0);
-  useSpaceStorageSignals(teamId, enabled, signal => {
-    if (signal.kind === 'usage') setRevision(value => value + 1);
-  });
-  return revision;
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      enabled ? subscribeSpaceStorageSignals(teamId, notify) : () => undefined,
+    [enabled, teamId]
+  );
+  const count = () => (enabled ? (usage.get(teamId) ?? 0) : 0);
+  return useSyncExternalStore(subscribe, count, count);
 }
 
 /**

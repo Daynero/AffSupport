@@ -26,7 +26,7 @@ import {
 import { CatalogFreshness, CatalogFreshnessContext } from './catalog/CatalogFreshness';
 import { useWakeCatalogSync } from './useWakeCatalogSync';
 import { retainSpaceCache } from './storage/spaceCache';
-import { spaceOnR2 } from './storage/spaceSignals';
+import { renewSpaceUsage, spaceOnR2 } from './storage/spaceSignals';
 
 const ACTIVE_TEAM_STORAGE_KEY = 'wishly.active-team.v1';
 
@@ -326,6 +326,7 @@ export function TeamProvider({
                 ...(domains.includes('teams') ? (['members'] as const) : [])
               ]
         );
+      if (stale && broad) renewSpaceUsage(stale);
       if (broad || domains.includes('updater') || domains.includes('launches'))
         setUpdaterRevision(value => value + 1);
       if (broad || domains.includes('storage') || domains.includes('launches'))

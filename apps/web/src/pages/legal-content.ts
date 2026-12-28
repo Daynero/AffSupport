@@ -46,7 +46,7 @@ export const privacy: Record<Language, LegalSection[]> = {
       paragraphs: [
         'Files in Soty storage are kept in Cloudflare R2: what members add, what Soty creates in the space, and previews. Names, folders, sizes and dates, as well as tasks, accounts, launches, catalogs and the activity log, are stored in Supabase.',
         'Members of a space see files according to their permissions. A member creates a public link to a file, and it can be closed. The table, video and pictures of a product catalog are available by link, so that the advertising platform can read them.',
-        'A deleted file stays in the trash for 7 days and can be restored. A file that a task, a launch or a catalog uses can stay there longer. After the trash, the file disappears from the space, and 7 days later it is erased from storage.',
+        'A deleted file stays in the trash for 1 day and can be restored. A file that a task, a launch or a catalog uses can stay there longer. After the trash, the file disappears from the space, and 7 days later it is erased from storage.',
         'A deleted space can be restored within 7 days. Then it is erased with all its files.'
       ]
     },
@@ -140,7 +140,7 @@ export const privacy: Record<Language, LegalSection[]> = {
       paragraphs: [
         'Файли у сховищі Soty лежать у Cloudflare R2: те, що додають учасники, те, що Soty створює в просторі, і прев’ю. Назви, папки, розміри й дати, а також завдання, акаунти, запуски, каталоги та журнал дій зберігаються в Supabase.',
         'Файли бачать учасники простору відповідно до своїх дозволів. Публічне посилання на файл створює учасник, і його можна закрити. Таблиця, відео й картинки каталогу товарів доступні за посиланням, щоб їх могла прочитати рекламна платформа.',
-        'Видалений файл лежить у кошику 7 днів, його можна відновити. Файл, який використовує завдання, запуск або каталог, може лишатися там довше. Після кошика файл зникає з простору, а через 7 днів стирається зі сховища.',
+        'Видалений файл лежить у кошику 1 день, його можна відновити. Файл, який використовує завдання, запуск або каталог, може лишатися там довше. Після кошика файл зникає з простору, а через 7 днів стирається зі сховища.',
         'Видалений простір можна відновити протягом 7 днів. Потім він стирається разом з усіма файлами.'
       ]
     },

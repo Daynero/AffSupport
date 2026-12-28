@@ -108,7 +108,7 @@ export function QuickCatalogList({
   /**
    * The whole batch at once (owner, 2026-12-05: «щоб просто взяти і видалити … весь цей масовий
    * запуск», not row by row). The batch is canceled: what is still to make is not made, it
-   * leaves the list, and in an R2 space the catalogs it made go to the trash for seven days.
+   * leaves the list, and in an R2 space the catalogs it made go to the trash for one day.
    */
   // Gone from the list at the click (096): the answer took 1–3 s, with the dialog held open.
   // A refusal puts the batch back where it stood.

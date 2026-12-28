@@ -16,24 +16,37 @@ import { stableSpaceMediaUrl } from '../storage/spaceMediaUrls';
 import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
 
 /**
- * How long a space on Soty storage keeps a deleted file before it goes for good. The server
- * sweeps by this age (migration 20270101300000); the number is here only to say how much is left.
+ * The term of a server that does not say when a row goes: what it kept a deleted file for
+ * (migration 20270101300000). A newer server sends the date itself (`deleteAfter`).
  */
 export const TRASH_DAYS = 7;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** Only the last hours are a warning: with a one-day trash every row is on its last day. */
+const SOON_MS = 3 * HOUR_MS;
+/** A clock this far behind the server's does not make two days out of one. */
+const CLOCK_MS = 5 * 60 * 1000;
 
-/** Whole days left, counted up: a file with 2 h left still has "the last day". Never negative. */
-export function trashDaysLeft(trashedAt: string, now: number = Date.now()): number {
-  const left = Date.parse(trashedAt) + TRASH_DAYS * DAY_MS - now;
-  return Math.max(0, Math.ceil(left / DAY_MS));
-}
-
-/** The words for the days left; the last day gets its own, said louder by the row. */
-export function trashLeftKey(language: Language, days: number): TranslationKey {
-  if (days <= 1) return 'teamTrashLastDay';
-  const category = pluralRules(language).select(days);
-  if (category === 'one') return 'teamTrashDaysOne';
-  return category === 'few' ? 'teamTrashDaysFew' : 'teamTrashDaysMany';
+/**
+ * How long a row still has, in words: whole days above one day, then hours, both counted up.
+ */
+export function trashLeft(
+  item: Pick<TeamTrashedMaterial, 'trashedAt' | 'deleteAfter'>,
+  language: Language,
+  now: number = Date.now()
+): { key: TranslationKey; count: number; soon: boolean } {
+  const end = item.deleteAfter
+    ? Date.parse(item.deleteAfter)
+    : Date.parse(item.trashedAt) + TRASH_DAYS * DAY_MS;
+  const left = end - now;
+  const soon = left <= SOON_MS;
+  if (left < HOUR_MS) return { key: 'teamTrashUnderHour', count: 0, soon };
+  if (left <= DAY_MS + CLOCK_MS)
+    return { key: 'teamTrashHours', count: Math.min(24, Math.ceil(left / HOUR_MS)), soon };
+  const count = Math.ceil((left - CLOCK_MS) / DAY_MS);
+  const category = pluralRules(language).select(count);
+  if (category === 'one') return { key: 'teamTrashDaysOne', count, soon };
+  return { key: category === 'few' ? 'teamTrashDaysFew' : 'teamTrashDaysMany', count, soon };
 }
 
 /** A run of rows from the anchor to the row pressed, both ends included. */

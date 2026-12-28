@@ -15,13 +15,7 @@ import { useOptionalLibraryProcessing } from '../library/LibraryProcessingProvid
 import { ago, chipCopy, StorageChip, type StorageChipClient } from '../storage/StorageChip';
 import { SpaceStorageDialog } from '../storage/SpaceStorageDialog';
 import { spaceOnR2 } from '../storage/spaceSignals';
-import {
-  STORAGE_CATEGORY_LABEL,
-  storageLevelOf,
-  storageScopeLabels,
-  useSpaceStorage,
-  useStorageWords
-} from '../storage/useSpaceStorage';
+import { storageLevelOf, useSpaceStorage, useStorageWords } from '../storage/useSpaceStorage';
 import { useTeam } from '../TeamContext';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { agentActionKind } from '../../lib/agent-mode';
@@ -320,25 +314,7 @@ function HealthPanel({
                   <StorageMeter
                     summaryHidden
                     className="team-space-health-storage"
-                    level={storageLevel}
-                    segments={storage.summary.segments.map(segment => ({
-                      category: segment.category,
-                      label: t(STORAGE_CATEGORY_LABEL[segment.category]),
-                      bytes: Number(segment.bytes)
-                    }))}
-                    reservedBytes={Number(storage.summary.reservedBytes)}
-                    capacityBytes={Number(storage.summary.capacityBytes)}
-                    formatBytes={words.bytes}
-                    formatShare={words.share}
-                    labels={{
-                      name: t(storageScopeLabels(storage.summary).title),
-                      summary: words.summaryLine(storage.summary),
-                      reserved: t('spaceStorageReserved'),
-                      free: t('spaceStorageFree'),
-                      ...(storageLevel === 'ok'
-                        ? {}
-                        : { level: t(storageScopeLabels(storage.summary).level[storageLevel]) })
-                    }}
+                    {...words.scale(storage.summary)}
                   />
                 )
               }

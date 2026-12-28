@@ -77,7 +77,7 @@ export function StorageItemsList({
   client = spaceStorageApi,
   onOpen,
   canDelete = false,
-  categoryBytes,
+  ofShare = false,
   onChanged
 }: {
   teamId: string;
@@ -86,8 +86,12 @@ export function StorageItemsList({
   client?: StorageItemsClient;
   onOpen?: (item: StorageItemTarget) => void;
   canDelete?: boolean;
-  /** What the category holds on the scale, for «Очистити кошик». */
-  categoryBytes?: bigint;
+  /**
+   * The list is of one person's share. The trash is emptied for the whole space, others' files with
+   * it, so it is not offered beside a list and a size that are only theirs: each row still erases,
+   * and the space's trash, where everything is seen, empties.
+   */
+  ofShare?: boolean;
   /** After a delete: the scale reads its numbers again. */
   onChanged?: () => void;
 }) {
@@ -253,7 +257,7 @@ export function StorageItemsList({
     (item.kind === 'catalog' || (item.kind === 'file' && category !== 'attachments'));
   const deleteLabel = (item: SpaceStorageItem) =>
     item.trashed ? t('spaceStorageDeleteForever') : t('spaceStorageDelete');
-  const canEmptyTrash = canDelete && category === 'trash' && !!page && page.total > 0;
+  const canEmptyTrash = canDelete && !ofShare && category === 'trash' && !!page && page.total > 0;
 
   return (
     <section className="space-storage-list" aria-labelledby={titleId}>
@@ -320,7 +324,8 @@ export function StorageItemsList({
             return (
               <li key={key} className="space-storage-row" data-kind={item.kind}>
                 <div className="space-storage-row-title">
-                  {item.kind === 'catalog' ? (
+                  {/* What deleting frees is said while there is something to free: the trash takes no room. */}
+                  {item.kind === 'catalog' && !item.trashed ? (
                     <Button
                       size="xs"
                       variant="ghost"
@@ -347,7 +352,7 @@ export function StorageItemsList({
                       {t('spaceStorageInTrash')}
                     </Badge>
                   )}
-                  {item.kind === 'catalog' && expanded && (
+                  {item.kind === 'catalog' && !item.trashed && expanded && (
                     <dl className="space-storage-breakdown" data-testid="catalog-storage-breakdown">
                       <div>
                         <dt>{t('spaceStorageCatalogTotal')}</dt>
@@ -366,7 +371,7 @@ export function StorageItemsList({
                 </div>
                 <div className="space-storage-row-size">
                   <strong>{words.bytes(item.bytes)}</strong>
-                  {item.kind !== 'file' && item.freedBytes < item.bytes && (
+                  {item.kind !== 'file' && !item.trashed && item.freedBytes < item.bytes && (
                     <span>{t('spaceStorageFrees', { size: words.bytes(item.freedBytes) })}</span>
                   )}
                 </div>
@@ -428,7 +433,7 @@ export function StorageItemsList({
           onCancel={() => setConfirming(null)}
           onConfirm={() => void emptyTrash()}
           title={t('spaceStorageEmptyTrashTitle')}
-          body={t('spaceStorageEmptyTrashBody', { size: words.bytes(categoryBytes ?? 0n) })}
+          body={t('spaceStorageEmptyTrashBody')}
           {...erasedAlong}
           confirmLabel={t('spaceStorageEmptyTrash')}
           cancelLabel={t('cancel')}
@@ -440,7 +445,7 @@ export function StorageItemsList({
           onConfirm={() => void remove(confirming)}
           title={t('spaceStorageDeleteForeverTitle', { name: confirming.name ?? '' })}
           {...erasedAlong}
-          body={t('spaceStorageDeleteForeverBody', { size: words.bytes(confirming.freedBytes) })}
+          body={t('deleteItemsBodyForever')}
           confirmLabel={t('spaceStorageDeleteForever')}
           cancelLabel={t('cancel')}
         />

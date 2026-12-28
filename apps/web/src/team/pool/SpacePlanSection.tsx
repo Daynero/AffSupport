@@ -5,8 +5,9 @@ import type { TeamPoolClient } from '../../api/team-pool';
 import { Alert, Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
+import { SpaceStorageSection } from '../storage/SpaceStorageSection';
 import { SpaceTariffSection } from '../tariffs/SpaceTariffSection';
-import { PoolSkeletons } from './PoolSkeleton';
+import { PoolSkeleton, PoolSkeletons } from './PoolSkeleton';
 import type { PoolPlanClient } from './usePoolPlan';
 import { useTeamPool } from './useTeamPool';
 
@@ -34,7 +35,7 @@ function PoolUnread({ onRetry }: { onRetry: () => void }) {
 
 /**
  * The plan and the storage in the space's settings: a team's pool, for everybody in it; else the
- * tariff and the storage panel as they are, for the owner.
+ * storage for everybody, and the tariff under it for the owner.
  */
 export function SpacePlanSection({
   teamId,
@@ -54,7 +55,7 @@ export function SpacePlanSection({
   const { view, failed, act, reload } = useTeamPool(teamId, pool ? { client: pool } : {});
   if (view?.pool) {
     return (
-      <Suspense fallback={owner ? <PoolSkeletons /> : null}>
+      <Suspense fallback={owner ? <PoolSkeletons /> : <PoolSkeleton of="plan" />}>
         <TeamPoolSection
           teamId={teamId}
           spaceName={spaceName}
@@ -67,7 +68,11 @@ export function SpacePlanSection({
       </Suspense>
     );
   }
-  if (!owner) return failed && !view ? <PoolUnread onRetry={reload} /> : null;
+  if (!owner) {
+    if (failed && !view) return <PoolUnread onRetry={reload} />;
+    if (!isR2Space(teamId)) return null;
+    return view ? <SpaceStorageSection teamId={teamId} /> : <PoolSkeleton of="plan" />;
+  }
   if (isR2Space(teamId) && !view && !failed) return <PoolSkeletons />;
   return <SpaceTariffSection teamId={teamId} spaceName={spaceName} client={client} />;
 }

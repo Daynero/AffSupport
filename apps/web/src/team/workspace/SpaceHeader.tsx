@@ -21,6 +21,7 @@ import { PoolNews } from '../pool/LazyPool';
 import { PALETTE_KEYS, SHEET_KEYS, formatShortcut } from '../palette/keys';
 import type { SpaceFolderMenu } from '../space-folder/folder-menu';
 import { SpaceHealth, type SpaceHealthProps } from './SpaceHealth';
+import { SpaceStorageDoor } from './SpaceStorageDoor';
 import { SpaceSwitcher } from './SpaceSwitcher';
 
 export interface SpaceHeaderMenu {
@@ -170,6 +171,15 @@ export function SpaceHeader({
         </IconButton>
       </div>
       {health && <SpaceHealth {...health} />}
+      {/* What the space holds, for everybody in it and without a press (owner, 2026-12-28). */}
+      {health && activeTeam && isR2Space(activeTeam.id) && (
+        <SpaceStorageDoor
+          key={activeTeam.id}
+          teamId={activeTeam.id}
+          open={health.storageOpen}
+          onOpen={() => health.onStorageOpenChange(true)}
+        />
+      )}
       {activeTeam && isR2Space(activeTeam.id) && (
         <PoolNews teamId={activeTeam.id} settingsOpen={settingsOpen} onAsking={setAsking} />
       )}

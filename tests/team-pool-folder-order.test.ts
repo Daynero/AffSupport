@@ -13,9 +13,12 @@ import { GB, pool, type Team } from './support/team-pool';
 const MIGRATIONS = 'supabase/migrations';
 const FOLDER_UPLOADS = `${MIGRATIONS}/20270320140000_space_folder_uploads.sql`;
 const LINE = '20270320099999';
+/** These read who pays and the folder's trash, so they come after both and go before both. */
+const isOnBoth = (file: string) =>
+  /_(?:what_is_in_the_trash_takes_no_room|everyone_sees_what_the_space_holds)\.sql$/u.test(file);
 const isPool = (file: string) => file.startsWith('20270331');
 const isFolder = (file: string) =>
-  !isPool(file) && (/_space_folder_/u.test(file) || file.includes('_erased_bytes_wait_a_week'));
+  /_space_folder_/u.test(file) || file.includes('_erased_bytes_wait_a_week');
 
 const ADMIT = 'public.service_admit_space_upload(uuid,jsonb)';
 const FOLDER =
@@ -27,10 +30,15 @@ const PLACES = [
 ] as const;
 const SHARES = readFileSync(`${MIGRATIONS}/20270331100000_team_pool_shares.sql`, 'utf8');
 const ROLLBACKS = [
+  '20270420_everyone_sees_what_the_space_holds',
+  '20270411110000_what_is_in_the_trash_takes_no_room',
   '20270331120000_team_pool_catalog_room',
   '20270331110000_team_pool_manage',
   '20270331100000_team_pool_shares'
-].map(name => readFileSync(`supabase/rollback/${name}.sql`, 'utf8'));
+]
+  .map(name => `supabase/rollback/${name}.sql`)
+  .filter(file => existsSync(file))
+  .map(file => readFileSync(file, 'utf8'));
 
 interface Said {
   kind: string;
@@ -108,7 +116,7 @@ describeRequiring(folderHere, 'the pool and the folder', () => {
       const lay = (only: (file: string) => boolean) =>
         applyMigrationsAfter(db, LINE, undefined, only);
       if (order === 'the folder first') {
-        await lay(file => !isPool(file));
+        await lay(file => !isPool(file) && !isOnBoth(file));
         without = await bodies();
         // A body that somebody else has changed at that place is not guessed at.
         for (const [name, place] of PLACES) {
@@ -126,9 +134,10 @@ describeRequiring(folderHere, 'the pool and the folder', () => {
         }
         await lay(isPool);
       } else {
-        await lay(file => !isFolder(file));
+        await lay(file => !isFolder(file) && !isOnBoth(file));
         await lay(isFolder);
       }
+      await lay(isOnBoth);
       await p.openPaying();
       t = await p.team(2);
       buyer = await p.member(t, 'buyer');

@@ -4,7 +4,6 @@ import { ErrorState, LoadingState, StorageMeter } from '../../components/ui/inde
 import {
   STORAGE_CATEGORY_LABEL,
   storageLevelOf,
-  storageScopeLabels,
   useSpaceStorage,
   useStorageWords,
   type SpaceStorageClient
@@ -13,6 +12,7 @@ import { quietImport } from '../../lib/quiet-import';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
 import { MoreShare } from '../pool/LazyPool';
 import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
+import { WholeSpaceLine } from './WholeSpaceLine';
 
 /*
  * The list deletes and erases, so it brings the delete window's chunk: neither belongs to a
@@ -87,31 +87,15 @@ export function StorageMeterPanel({
     );
 
   const level = storageLevelOf(summary);
-  const labels = storageScopeLabels(summary);
   return (
     <div className="space-storage-panel" data-testid="space-storage-panel">
       <StorageMeter
         compact={narrow}
-        level={level}
-        segments={summary.segments.map(segment => ({
-          category: segment.category,
-          label: t(STORAGE_CATEGORY_LABEL[segment.category]),
-          bytes: Number(segment.bytes)
-        }))}
-        reservedBytes={Number(summary.reservedBytes)}
-        capacityBytes={Number(summary.capacityBytes)}
-        formatBytes={words.bytes}
-        formatShare={words.share}
+        {...words.scale(summary)}
         selected={category}
         onSelect={next => setCategory(current => (current === next ? null : next))}
-        labels={{
-          name: t(labels.title),
-          summary: words.summaryLine(summary),
-          reserved: t('spaceStorageReserved'),
-          free: t('spaceStorageFree'),
-          ...(level === 'ok' ? {} : { level: t(labels.level[level]) })
-        }}
       />
+      {summary.scope === 'share' && <WholeSpaceLine summary={summary} />}
       {summary.scope === 'share' && <MoreShare teamId={teamId} primary={level === 'full'} />}
       {summary.poolBytes > 0n && (
         <p className="space-storage-panel-note">
@@ -132,9 +116,7 @@ export function StorageMeterPanel({
             {...(itemsClient ? { client: itemsClient } : {})}
             {...(onOpenItem ? { onOpen: onOpenItem } : {})}
             canDelete={canDelete}
-            categoryBytes={
-              summary.segments.find(segment => segment.category === category)?.bytes ?? 0n
-            }
+            ofShare={summary.scope === 'share'}
             onChanged={reload}
           />
         </Suspense>

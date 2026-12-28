@@ -10293,6 +10293,7 @@ export type GeneratedDatabase = {
       list_team_trashed_materials_v2: {
         Args: { p_before?: string; p_before_id?: string; p_limit?: number; p_team: string };
         Returns: {
+          delete_after: string;
           id: string;
           kind: string;
           name: string;

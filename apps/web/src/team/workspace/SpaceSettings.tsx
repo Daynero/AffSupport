@@ -22,7 +22,7 @@ import { SpaceNameSection, type SpaceNameClient } from './SpaceNameSection';
 import { SpaceRemovalSection } from './SpaceRemovalSection';
 import type { SpaceRemovalClient } from '../lobby/SpaceRemovalDialog';
 import { CatalogSettingsSection, type CatalogSettingsClient } from './CatalogSettingsSection';
-import { PoolSkeletons } from '../pool/PoolSkeleton';
+import { PoolSkeleton, PoolSkeletons } from '../pool/PoolSkeleton';
 import { poolPieces } from '../pool/refusal';
 import { SpaceTariffSection } from '../tariffs/SpaceTariffSection';
 import { CatalogVideoR2UsageSection } from '../tariffs/CatalogVideoR2UsageSection';
@@ -294,7 +294,11 @@ export function SpaceSettings({
           <>
             {activeTeam?.role === 'owner' && <SpaceNameSection teamId={teamId} client={client} />}
             {isR2Space(teamId) ? (
-              <Suspense fallback={activeTeam?.role === 'owner' ? <PoolSkeletons /> : null}>
+              <Suspense
+                fallback={
+                  activeTeam?.role === 'owner' ? <PoolSkeletons /> : <PoolSkeleton of="plan" />
+                }
+              >
                 <SpacePlanSection
                   teamId={teamId}
                   spaceName={activeTeam?.name ?? ''}

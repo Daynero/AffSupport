@@ -250,6 +250,7 @@ describe('the storage row of an R2 space', () => {
     reservedBytes: 0n,
     revision: 1,
     poolBytes: 0n,
+    trashBytes: 0n,
     segments: (
       ['materials', 'catalogs', 'process', 'attachments', 'versions', 'trash'] as const
     ).map((category, index) => ({
