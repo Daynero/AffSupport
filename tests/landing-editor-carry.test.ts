@@ -410,7 +410,8 @@ describe('a picture carried in the frame', () => {
         // As much is added below: neither the height of the page nor its scroll changes, nor a mark.
         await stand.frame.evaluate(async () => {
           document.documentElement.style.overflowAnchor = 'none';
-          await new Promise(resolve => setTimeout(resolve, 100));
+          // What is told of a page that has just been touched is told by then.
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const grow = (id: string, from: number, to: number) =>
             document.querySelector(id)!.animate([{ height: `${from}px` }, { height: `${to}px` }], {
               duration: 150,
