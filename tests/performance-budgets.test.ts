@@ -722,6 +722,13 @@ const FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE = 59_862 + 29 + 384;
 // Allowed by the orchestrator (t10k) on 2026-12-27: the measure and 384 B for a build's own spread,
 // 7 154 at most.
 const FEATURE_FILES_PANE_SHARED_ALLOWANCE = 6_770 + 384;
+// storage-visible, 2026-12-28: how much of an R2 space's storage is used, in its header for everybody
+// in it (owner's word). Part of the first screen, since it is always there. No new dependency.
+// MEASURED in CI (run 52311751914), two builds side by side, gzip: 6038e2913 against 4f9a0b5f2, total
+// 2 253 111 -> 2 253 913 = +802 B, the first screen's code +706 B; over the ratchets by 169 B of shared
+// code and 106 B of the total. Allowed by the orchestrator (t10k) the same day, 850 B at most: here the
+// 169 and 384 for a build's own spread.
+const FEATURE_STORAGE_VISIBLE_SHARED_ALLOWANCE = 169 + 384;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -966,6 +973,7 @@ describeRequiring(
         FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
         FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
         FEATURE_FILES_PANE_SHARED_ALLOWANCE +
+        FEATURE_STORAGE_VISIBLE_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1158,6 +1166,7 @@ describeRequiring(
             FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
             FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
             FEATURE_FILES_PANE_SHARED_ALLOWANCE +
+            FEATURE_STORAGE_VISIBLE_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1256,6 +1265,7 @@ describeRequiring(
             FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
             FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
             FEATURE_FILES_PANE_SHARED_ALLOWANCE +
+            FEATURE_STORAGE_VISIBLE_SHARED_ALLOWANCE +
             FEATURE_090_LAZY_ALLOWANCE +
             FEATURE_094_LAZY_ALLOWANCE +
             FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
@@ -1320,6 +1330,7 @@ describeRequiring(
         FEATURE_TEAM_POOL_SHARED_ALLOWANCE +
         FEATURE_RELEASE_FLAGS_SHARED_ALLOWANCE +
         FEATURE_FILES_PANE_SHARED_ALLOWANCE +
+        FEATURE_STORAGE_VISIBLE_SHARED_ALLOWANCE +
         FEATURE_090_LAZY_ALLOWANCE +
         FEATURE_094_LAZY_ALLOWANCE +
         FEATURE_WATCH_BONUS_LAZY_ALLOWANCE +
