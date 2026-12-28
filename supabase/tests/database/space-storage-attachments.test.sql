@@ -82,7 +82,7 @@ select is(public.service_claim_task_cleanup(3),'[]'::jsonb,'no Drive plan is han
 select is((select lifecycle from public.team_materials where id=pg_temp.v('dropped'))||':'||
  (select state from private.task_attachment_cleanup where material_id=pg_temp.v('dropped')),'trashed:trashed',
  'it goes to the space''s trash at once');
-select is(pg_temp.usage(),'materials=100/0,trash=100/0','and its bytes count as trash');
+select is(pg_temp.usage(),'materials=100/0','and there its bytes take no room (20270411110000)');
 
 select * from finish();
 rollback;

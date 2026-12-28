@@ -125,7 +125,10 @@ create or replace function private.space_public_use_changed() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   if tg_table_name = 'catalog_video_r2_uses' then
-    if tg_op <> 'INSERT' then perform private.space_public_copy_recount(old.copy_id); end if;
+    -- A copy nobody uses any more is set aside by its own trigger (private.catalog_video_r2_use_removed).
+    if tg_op <> 'INSERT' and exists (select 1 from private.catalog_video_r2_uses link where link.copy_id = old.copy_id) then
+      perform private.space_public_copy_recount(old.copy_id);
+    end if;
     if tg_op <> 'DELETE' and (tg_op = 'INSERT' or new.copy_id <> old.copy_id) then
       perform private.space_public_copy_recount(new.copy_id);
     end if;
@@ -206,11 +209,18 @@ returns boolean language sql stable security definer set search_path = '' as $$
           where born.team_id = p_team and born.derivative_material_id = p_material and born.relation = 'processed_from'
             and (label.attached_at <= born.created_at or exists (
               select 1 from public.team_material_label_links original
-               where original.material_id = born.source_material_id and original.label_id = label.label_id))))
+               where original.material_id = born.source_material_id and original.label_id = label.label_id)))
+         -- The original may be gone, and that link with it; the run that made the copy is still known.
+         and not exists (
+         select 1 from public.team_operations made
+          join private.team_operation_intents intent on intent.operation_id = made.id
+          where made.team_id = p_team and made.result_material_id = p_material and made.kind = 'process'
+            and made.state = 'succeeded' and intent.tool_id = 'restitch' and label.attached_at <= made.finished_at))
     -- A file made out of it by hand; what the batch window made for it is the queue's.
     or exists (
       select 1 from public.team_material_links link
        where link.team_id = p_team and link.source_material_id = p_material
+         and link.tool_id is distinct from 'transcription'
          and not exists (select 1 from public.team_library_results result
                           where result.source_material_id = p_material and result.material_id = link.derivative_material_id)
          and not exists (select 1 from public.team_materials text
@@ -243,7 +253,6 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select private.space_material_in_live_catalog(p_team, p_material)
     or private.restitch_copy_kept_by_person(p_team, p_material);
 $$;
-
 revoke all on function private.restitch_copy_taken(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function private.restitch_copy_kept_by_person(uuid, uuid) from public, anon, authenticated, service_role;
 
@@ -271,6 +280,7 @@ declare
   v_root text;
   v_id uuid;
   v_flip boolean;
+  v_busy boolean;
 begin
   select material.lifecycle, material.trashed_at, record.feed_id, record.feed_bytes, record.feed_revision, record.created_by
     into own
@@ -280,6 +290,25 @@ begin
      for no key update of record;
   if not found or not private.space_is_r2(p_team) then return 0; end if;
   select coalesce(array_agg(made.id), '{}') into v_copies from private.space_catalog_own_copies(p_team, p_catalog) made(id);
+  -- Whoever finishes or erases a public copy holds its row and then asks for the space's numbers. Here
+  -- the numbers may be held already, so a copy is never waited for: with one busy, the files move now
+  -- and the room is settled by the sweeper.
+  with mine as (
+    select distinct link.copy_id from private.catalog_video_r2_uses link where link.catalog_material_id = p_catalog
+  ), held as (
+    select copy.id from private.catalog_video_r2_copies copy
+     where copy.id in (select mine.copy_id from mine) order by copy.id for update skip locked
+  )
+  select (select count(*) from mine) <> (select count(*) from held) into v_busy;
+  if not v_busy then
+    with mine as (
+      select distinct link.image_id from private.launch_creative_image_uses link where link.catalog_material_id = p_catalog
+    ), held as (
+      select image.id from private.launch_creative_images image
+       where image.id in (select mine.image_id from mine) order by image.id for update skip locked
+    )
+    select (select count(*) from mine) <> (select count(*) from held) into v_busy;
+  end if;
 
   if own.lifecycle = 'trashed' then
     with went as (
@@ -302,6 +331,7 @@ begin
       returning material_id
     )
     select coalesce(array_agg(told.material_id), '{}') into v_moved from told;
+    if v_busy then return cardinality(v_moved); end if;
     insert into private.space_catalog_uncounted (catalog_id, team_id) values (p_catalog, p_team)
     on conflict (catalog_id) do nothing;
     v_flip := found;
@@ -341,6 +371,7 @@ begin
      where material.id = any(v_moved) and material.parent_folder_id is not null and material.parent_folder_id <> v_root
        and not exists (select 1 from public.team_materials folder
                         where folder.id = material.parent_folder_id::uuid and folder.lifecycle = 'active');
+    if v_busy then return cardinality(v_moved); end if;
     delete from private.space_catalog_uncounted where catalog_id = p_catalog;
     v_flip := found;
     if v_flip and own.feed_id is not null and own.feed_revision > 0 then
@@ -371,7 +402,10 @@ begin
   v_moved := private.space_catalog_settle(p_team, p_catalog);
   perform private.clear_settle_row_failure('space_catalog_settle', p_catalog);
   return v_moved;
-exception when others then
+exception
+when lock_not_available or deadlock_detected then
+  return 0; -- Somebody works on it this moment: the sweeper comes back in a minute.
+when others then
   perform private.note_settle_row_failure('space_catalog_settle', p_catalog, sqlstate, sqlerrm);
   return 0;
 end;
@@ -561,7 +595,10 @@ declare
   v_id uuid;
   v_done integer := 0;
   v_here integer;
+  v_lock_timeout constant text := pg_catalog.current_setting('lock_timeout');
 begin
+  -- It gives way: no wait here is long enough to become somebody's deadlock (deadlock_timeout is 1 s).
+  perform pg_catalog.set_config('lock_timeout', '200ms', true);
   for v_team in
     select team.id from public.teams team
      where team.storage_backend = 'r2' and team.status = 'active'
@@ -577,19 +614,22 @@ begin
       if not found then continue; end if;
       for v_id in select ref.owner_id from public.space_object_refs ref
          where ref.team_id = v_team and ref.category = 'trash' and ref.counted and ref.owner_kind = 'material'
-         order by ref.owner_id limit 5000
+         order by ref.owner_id limit 500 for update skip locked
       loop
         exit when pg_catalog.clock_timestamp() >= p_deadline;
-        perform private.space_material_ref_sync(v_id);
-        v_here := v_here + 1;
+        begin
+          perform private.space_material_ref_sync(v_id);
+          v_here := v_here + 1;
+        exception when lock_not_available or deadlock_detected then null;
+        end;
       end loop;
-      for v_id in select waiting.id from private.space_catalogs_waiting(v_team) waiting(id) order by 1 limit 1000 loop
+      for v_id in select waiting.id from private.space_catalogs_waiting(v_team) waiting(id) order by 1 limit 25 loop
         exit when pg_catalog.clock_timestamp() >= p_deadline;
         perform private.space_catalog_settle_quietly(v_team, v_id);
         v_here := v_here + 1;
       end loop;
       for v_id in select copy.id from private.catalog_video_r2_copies copy
-         where copy.team_id = v_team and copy.state = 'retiring' and copy.space_counted order by copy.id limit 1000
+         where copy.team_id = v_team and copy.state = 'retiring' and copy.space_counted order by copy.id limit 200 for update skip locked
       loop
         exit when pg_catalog.clock_timestamp() >= p_deadline;
         perform private.space_public_copy_recount(v_id);
@@ -598,10 +638,13 @@ begin
       if v_here > 0 then perform private.space_content_changed(v_team, null, true); end if;
       perform private.clear_settle_row_failure('space_trash_settle', v_team);
       v_done := v_done + v_here;
-    exception when others then
+    exception
+    when lock_not_available or deadlock_detected then null;
+    when others then
       perform private.note_settle_row_failure('space_trash_settle', v_team, sqlstate, sqlerrm);
     end;
   end loop;
+  perform pg_catalog.set_config('lock_timeout', v_lock_timeout, true);
   return v_done;
 end;
 $$;
@@ -610,7 +653,7 @@ select pg_temp.patch_body('public.service_expire_space_trash(integer)'::regproce
 $a$  for t in
     select material.team_id,$a$,
 $b$  -- 20270411110000: first the room that what lies in the trash still takes.
-  perform private.space_trash_settle_waiting(v_deadline - interval '1 second');
+  perform private.space_trash_settle_waiting(least(v_deadline, pg_catalog.clock_timestamp() + interval '1 second'));
   for t in
     select material.team_id,$b$);
 select pg_temp.patch_body('public.service_expire_space_trash(integer)'::regprocedure,

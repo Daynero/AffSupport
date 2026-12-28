@@ -297,14 +297,13 @@ describe('whose it is', () => {
     expect([now[t.owner]!.gb, now[buyer]!.gb, await free()]).toEqual([29, 31, 30]);
   });
 
-  it('the trash stays in the share until it is emptied', async () => {
+  it('what goes to the trash leaves the share at once, and emptying it takes nothing twice', async () => {
     const t = await p.team(2);
     const file = await p.store(t, t.owner, 12);
-    await p.trash(t, file);
-    expect(await p.counted(t)).toEqual([
-      { user_id: t.owner, category: 'trash', bytes: 12 * GB, objects: 1 }
-    ]);
     expect((await p.shares(t))[t.owner]!.used).toBe(12);
+    await p.trash(t, file);
+    expect(await p.counted(t)).toEqual([]);
+    expect((await p.shares(t))[t.owner]!.used).toBe(0);
     await p.empty(t, file);
     expect(await p.counted(t)).toEqual([]);
     expect((await p.shares(t))[t.owner]!.used).toBe(0);
