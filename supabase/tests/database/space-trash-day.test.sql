@@ -1,18 +1,17 @@
 begin;
 select plan(19);
--- 20270421100000: the trash of an R2 space keeps a deleted thing for one day; what was deleted before
--- that migration keeps the seven days it was promised.
+-- 20270421100000: the trash of an R2 space can keep a deleted thing for one day. Until that is switched on
+-- everything has seven; after it, what was deleted before keeps the seven days it was promised.
 
-select ok(private.space_trash_day_since() <= clock_timestamp(), 'the moment is written down');
-select is(private.space_trash_until(private.space_trash_day_since() - interval '1 second'),
-  private.space_trash_day_since() - interval '1 second' + interval '7 days', 'a second before it: seven days');
-select is(private.space_trash_until(private.space_trash_day_since()),
-  private.space_trash_day_since() + interval '1 day', 'from that moment on: one');
+select is(private.space_trash_day_since(), 'infinity'::timestamptz, 'laid, it is not switched on');
+select is(private.space_trash_until(now()), now() + interval '7 days', 'what is deleted now has seven days');
+select is(private.space_trash_until(now() + interval '1 year'), now() + interval '1 year' + interval '7 days',
+  'and so it stays, however long nobody switches it');
 select is(private.space_trash_until(null), null, 'nothing deleted, no date');
 select ok(not has_function_privilege(who, 'private.space_trash_day_since()', 'execute'), who || ' may not ask for the moment')
   from unnest(array['anon', 'authenticated', 'service_role']) as who;
 
--- Here the change was made three days ago, and the repair of 20270221100000 long before.
+-- Here it was switched on three days ago, and the repair of 20270221100000 long before.
 create or replace function private.space_trash_day_since() returns timestamptz
   language sql stable set search_path = '' as $$ select now() - interval '3 days' $$;
 create or replace function private.space_trash_repaired_at() returns timestamptz

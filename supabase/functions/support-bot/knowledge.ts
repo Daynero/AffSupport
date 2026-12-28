@@ -464,15 +464,9 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
   {
     id: 'trash-restore',
     asks: ['Видалив файл, як повернути?', 'Де кошик?', 'Скільки файли лежать у кошику?'],
-    uk: 'Меню «Простір», далі «Кошик», і там «Відновити». У просторах зі сховищем Soty файл «Лежатиме в кошику 1 день». У просторах на Google Drive термін відновлення визначає Drive.',
-    en: 'Open the “Space” menu, then “Trash”, and use “Restore”. In spaces on Soty storage a file “stays in the trash for 1 day”. In Google Drive spaces, Drive decides how long files can be restored.',
-    keys: [
-      'knowledgePlaceSpace',
-      'teamTrashEntry',
-      'materialActionRestore',
-      'deleteItemsBody',
-      'teamTrashKeepsDrive'
-    ]
+    uk: 'Меню «Простір», далі «Кошик», і там «Відновити». Скільки файл там лежатиме, видно в самому кошику. У просторах на Google Drive термін відновлення визначає Drive.',
+    en: 'Open the “Space” menu, then “Trash”, and use “Restore”. The trash itself says how long a file stays there. In Google Drive spaces, Drive decides how long files can be restored.',
+    keys: ['knowledgePlaceSpace', 'teamTrashEntry', 'materialActionRestore', 'teamTrashKeepsDrive']
   },
   {
     id: 'trash-empty',

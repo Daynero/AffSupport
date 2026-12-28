@@ -12,7 +12,6 @@ const LAID = '20270411110000_zzz';
 
 let byNumber: TeamTestDb;
 let asLaid: TeamTestDb;
-let before: Date;
 
 const definitions = async (db: TeamTestDb) =>
   Object.fromEntries(
@@ -22,7 +21,7 @@ const definitions = async (db: TeamTestDb) =>
                 pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as body
            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
           where n.nspname in ('public', 'private') and p.prokind = 'f'
-            and p.proname not in ('space_trash_day_since', 'space_trash_repaired_at')`
+            and p.proname <> 'space_trash_repaired_at'`
       )
     ).map(({ name, body }) => [name, body])
   );
@@ -36,7 +35,6 @@ beforeAll(async () => {
       numbers.some(number => file.startsWith(number))
     );
   expect(await only('20270420100000')).toHaveLength(1);
-  before = await one<Date>(asLaid, 'select clock_timestamp() as v');
   for (const number of FIRST) expect(await only(number)).toHaveLength(1);
 }, 480_000);
 afterAll(async () => {
@@ -70,24 +68,56 @@ it('has every step of erasing once, and in its order', async () => {
   );
 });
 
-it('gives one day from the moment it is laid, and that moment stays', async () => {
-  const since = () => one<Date>(asLaid, 'select private.space_trash_day_since() as v');
-  const first = await since();
-  expect(first.getTime()).toBeGreaterThanOrEqual(before.getTime());
-  await applyMigrationsAfter(asLaid, LAID, undefined, file => file.startsWith('20270421100000'));
-  expect(await since()).toEqual(first);
-  const days = `select array[
-    extract(epoch from private.space_trash_until(private.space_trash_day_since() - interval '1 minute')
-      - (private.space_trash_day_since() - interval '1 minute')) / 86400,
-    extract(epoch from private.space_trash_until(private.space_trash_day_since()) - private.space_trash_day_since())
-      / 86400]::integer[] as v`;
-  expect(await one<number[]>(asLaid, days)).toEqual([7, 1]);
+const run = (file: string) => asLaid.db.exec(readFileSync(`supabase/${file}`, 'utf8'));
+const switchTo = (state: 'on' | 'off') =>
+  run(`switch/20270421100000_the_trash_keeps_a_day_${state}.sql`);
+const since = () => one<string>(asLaid, 'select private.space_trash_day_since()::text as v');
+/** Days for what was deleted a minute before `moment`, and for what is deleted at it. */
+const days = (moment: string) =>
+  one<number[]>(
+    asLaid,
+    `select array[
+       extract(epoch from private.space_trash_until(at - interval '1 minute') - at + interval '1 minute') / 86400,
+       extract(epoch from private.space_trash_until(at) - at) / 86400]::integer[] as v
+       from (select ${moment} as at) as asked`
+  );
+
+it('changes no term when it is laid, nor when it is laid again', async () => {
+  expect(await since()).toBe('infinity');
+  expect(await days('now()')).toEqual([7, 7]);
+  await run('migrations/20270421100000_the_trash_keeps_a_day.sql');
+  expect(await since()).toBe('infinity');
 });
 
-it('goes back to seven days for everything', async () => {
-  await asLaid.db.exec(
-    readFileSync('supabase/rollback/20270421100000_the_trash_keeps_a_day.sql', 'utf8')
-  );
+it('gives one day from the moment it is switched on, and that moment stays', async () => {
+  const before = await one<Date>(asLaid, 'select clock_timestamp() as v');
+  await switchTo('on');
+  const first = await since();
+  expect(Date.parse(first)).toBeGreaterThanOrEqual(before.getTime());
+  expect(await days('private.space_trash_day_since()')).toEqual([7, 1]);
+  await switchTo('on');
+  await run('migrations/20270421100000_the_trash_keeps_a_day.sql');
+  expect(await since()).toBe(first);
+  expect(
+    await one<boolean>(
+      asLaid,
+      `select bool_or(has_function_privilege(who, 'private.space_trash_day_since()', 'execute')) as v
+         from unnest(array['anon', 'authenticated', 'service_role']) as who`
+    )
+  ).toBe(false);
+});
+
+it('goes back to seven days for everything, and on again from a new moment', async () => {
+  const first = await since();
+  await switchTo('off');
+  expect(await since()).toBe('infinity');
+  expect(await days('now()')).toEqual([7, 7]);
+  await switchTo('on');
+  expect(Date.parse(await since())).toBeGreaterThan(Date.parse(first));
+});
+
+it('is not switched on where the migration is not laid', async () => {
+  await run('rollback/20270421100000_the_trash_keeps_a_day.sql');
   expect(
     await one<boolean>(
       asLaid,
@@ -95,4 +125,6 @@ it('goes back to seven days for everything', async () => {
           and to_regprocedure('private.space_trash_day_since()') is null as v`
     )
   ).toBe(true);
+  await expect(switchTo('on')).rejects.toThrow('TRASH_DAY_NOT_LAID');
+  await asLaid.db.exec('rollback');
 });
