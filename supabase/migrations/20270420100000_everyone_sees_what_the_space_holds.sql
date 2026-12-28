@@ -33,7 +33,10 @@ security definer
 set search_path = ''
 as $$
   with lying as materialized (
-    select c.material_id, case when c.feed_revision > 0 then c.feed_bytes else 0 end as feed
+    -- A feed the accounting has not let go of yet (20270411110000) is still in what is used.
+    select c.material_id, case when c.feed_revision > 0 and exists (
+      select 1 from private.space_catalog_uncounted as gone where gone.catalog_id = c.material_id)
+      then c.feed_bytes else 0 end as feed
     from public.team_product_catalogs as c
     join public.team_materials as m on m.id = c.material_id
     where c.team_id = p_team and m.lifecycle = 'trashed'
