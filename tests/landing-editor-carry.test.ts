@@ -419,6 +419,54 @@ describe('a picture carried in the frame', () => {
 
   itRequiring(
     browser,
+    'stands beside a paragraph where its line was, though the text grows as it makes room',
+    () =>
+      onLong(async stand => {
+        const { frame, tell, said } = stand;
+        await frame.evaluate(() => {
+          document.documentElement.style.overflowAnchor = 'none';
+          const text = document.querySelector<HTMLElement>('[data-soty-at="50"]')!;
+          text.style.cssText = 'height:auto;font:20px/30px monospace';
+          text.textContent = 'word '.repeat(360);
+        });
+        const high = () =>
+          frame.evaluate(() => {
+            const { top, height } = document
+              .querySelector('[data-soty-at="50"]')!
+              .getBoundingClientRect();
+            return { height, middle: top + height / 2 };
+          });
+        const before = await high();
+        expect(before.height).toBeGreaterThan(800);
+        await goTo(frame, (await topOf(frame, 50)) + 150);
+        expect(await heldAt(stand, 350, 300)).toEqual({ at: 50, side: 'right' });
+        const { middle } = await high();
+        await tell({ type: 'drag', id: 'm1', phase: 'drop', x: 350, y: 300 });
+        await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
+        await tell({
+          type: 'render',
+          blocks: {},
+          media: {},
+          css: '',
+          language: 'en',
+          places: { m1: { at: 50, side: 'right' } }
+        });
+        const put = () =>
+          frame.evaluate(() => {
+            const box = document.querySelector('[data-soty-put]')?.getBoundingClientRect();
+            return box && document.getAnimations().every(one => one.playState === 'finished')
+              ? box.top + box.height / 2
+              : null;
+          });
+        await waitFor(async () => (await put()) !== null, { describe: 'the picture there' });
+        expect((await high()).height).toBeGreaterThan(before.height + 100);
+        expect(Math.abs((await put())! - middle)).toBeLessThan(1);
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
     'goes neither by a header that sticks nor into it',
     () =>
       onLong(async stand => {

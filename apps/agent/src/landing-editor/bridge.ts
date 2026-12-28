@@ -1021,7 +1021,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     creep();
     return true;
   };
-  /** Where the line was that it was let go at: its place on the screen, whatever closes up above. */
+  /**
+   * Where the line was that it was let go at: its place on the screen, whatever closes up above.
+   * Beside a piece it is the middle that stands there: a paragraph made narrower grows.
+   */
   let landed = null;
   const letGo = drop => {
     if (!carry) return;
@@ -1041,7 +1044,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       } else unhold();
     }
     const spot = drop && to && lineAt(to, id);
-    landed = spot && spot.w > spot.h ? { id, y: spot.y + 2 } : null;
+    const beside = spot && spot.w < spot.h;
+    landed = spot && { id, beside, y: beside ? spot.y + spot.h / 2 : spot.y + 2 };
     if (drop && to) send({ type: 'move', id, to });
     send({ type: 'spot', id: null, to: null, near: '' });
   };
@@ -1454,9 +1458,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       sizes.textContent = message.css;
       for (const [id, to] of Object.entries(message.places)) place(id, to);
       const put = landed && putOf(landed.id);
-      if (put?.getClientRects().length)
-        scrollBy({ top: put.getBoundingClientRect().top - landed.y, behavior: 'instant' });
-      else hold(near);
+      if (put?.getClientRects().length) {
+        const { top, height } = put.getBoundingClientRect();
+        scrollBy({ top: top + (landed.beside ? height / 2 : 0) - landed.y, behavior: 'instant' });
+      } else hold(near);
       landed = null;
       lastY = Math.max(0, scrollY);
       tellNear();
