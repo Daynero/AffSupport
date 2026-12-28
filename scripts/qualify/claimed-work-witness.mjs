@@ -382,7 +382,7 @@ try {
   });
   const manager = page.getByRole('dialog').first();
   const restitch = manager.locator('[data-catalog-field="restitch"]');
-  const updateNow = manager.getByRole('button', { name: /^Оновити .+ зараз$|^Update .+ now$/u });
+  const updateNow = manager.getByRole('button', { name: /^(?:Оновити|Update): .+$/u });
   await updateNow.first().waitFor({ timeout: 60_000 });
   const catalogs = await updateNow.count();
   trace({ event: 'space', teamId, catalogs });
