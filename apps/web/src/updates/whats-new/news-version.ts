@@ -5,5 +5,5 @@ import { PRODUCT_VERSION } from '@video-compressor/shared';
  * The release that ships them writes its number here, or the first hotfix, which brings no news,
  * would show them as its own.
  */
-const RELEASE: string | null = '1.8.7';
+const RELEASE: string | null = '1.8.8';
 export const newsVersion = () => RELEASE ?? PRODUCT_VERSION;

@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.8.7",
-  "buildNumber": "116",
-  "buildId": "1.8.7+116",
+  "version": "1.8.8",
+  "buildNumber": "117",
+  "buildId": "1.8.8+117",
   "apiVersion": 6,
   "minimumSupportedVersion": "0.4.0",
-  "publishedAt": "2026-12-27T00:00:00.000Z",
+  "publishedAt": "2026-12-28T00:00:00.000Z",
   "summary": {
-    "uk": "Вставки, які самі стають на місце, нові вставки в готовому ролику, правки лендінгу прямо на сторінці, панель поруч зі списком, публічні посилання на файли, нове посилання на всі товари каталогу.",
-    "en": "Inserts that find their own place, new inserts in a finished video, landing edits right on the page, a panel beside the list, public links to files, one new link for every product of a catalog."
+    "uk": "Пам'ять простору видно всім учасникам, видалене одразу звільняє місце й лежить у кошику 1 день, картинки в лендінгах перетягуються й на справжніх сторінках.",
+    "en": "Every member sees the space's storage, what you delete frees its space at once and stays in the trash for 1 day, pictures in landings can be dragged on real pages too."
   },
   "artifacts": {
     "macos-arm64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.7/Soty-v1.8.7-macOS-arm64.dmg",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.8/Soty-v1.8.8-macOS-arm64.dmg",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "macos-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.7/Soty-v1.8.7-macOS-x64.dmg",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.8/Soty-v1.8.8-macOS-x64.dmg",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.7/Soty-v1.8.7-Windows-x64.exe",
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.8/Soty-v1.8.8-Windows-x64.exe",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
@@ -48,5 +48,5 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "RevP86tO0vrg7Po_LpzTMPa387WxEdhDl7dcMJTnHhpRLWBB-fPz804TYOVhE-Eone7pvSBNaGPpHKFCkREI4Q"
+  "signature": "wBFm0_lxv27yxNS-7vBYTq2C1vHoqC6XYQbQ7L0HPwW2OO4-DSVpRgmW32Uy9eLlCyNZHDS9I1hdo1pF5fBDlA"
 }

@@ -179,10 +179,27 @@ export const ALSO: readonly { text: Words; when?: (world: NewsWorld) => boolean 
   },
   {
     text: {
-      uk: 'Видалений каталог можна повернути ще 1 день',
-      en: 'A deleted catalog can be restored for 1 day'
+      uk: 'Пам’ять простору видно всім учасникам',
+      en: 'Every member sees the space’s storage'
+    },
+    when: ({ spaces }) => spaces.some(({ storageBackend }) => storageBackend === 'r2')
+  },
+  {
+    text: {
+      uk: 'Видалене одразу звільняє місце й лежить у кошику 1 день',
+      en: 'What you delete frees its space at once and stays in the trash for 1 day'
     },
     when: ({ spaces }) => spaces.some(changesCatalogs)
+  },
+  {
+    text: {
+      uk: 'Картинки в лендінгах перетягуються й на справжніх сторінках',
+      en: 'Pictures in landings can be dragged on real pages too'
+    },
+    when: ({ built, can, spaces }) =>
+      built('landingEditor') &&
+      can(LANDING_EDITOR_CAPABILITY) &&
+      spaces.some(({ permissions }) => permissions.view)
   },
   {
     text: {

@@ -149,7 +149,7 @@ describe('the list of news', () => {
     expect(idsFor({ can: () => false })).not.toContain('landing-editor');
     expect(alsoFor({ ...all, locked: () => true })).toHaveLength(ALSO.length - 2);
     expect(idsFor({ can: () => false })).not.toContain('final-video');
-    expect(alsoFor({ ...all, can: () => false })).toHaveLength(ALSO.length - 1);
+    expect(alsoFor({ ...all, can: () => false })).toHaveLength(ALSO.length - 2);
   });
 
   it('says nothing of a feature this build was made without', () => {
