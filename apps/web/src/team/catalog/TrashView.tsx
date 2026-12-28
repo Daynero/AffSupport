@@ -159,6 +159,8 @@ function TrashViewScope({
   const [restoringIds, setRestoringIds] = useState<ReadonlySet<string>>(() => new Set());
   // 057: an R2 space keeps its own trash (FR-048); Drive's retention is Drive's.
   const r2 = isR2Space(teamId);
+  // The server asks for the same right to bring a file back as to throw it away. Without it the
+  // rows are only read: nothing to choose them for, no menu.
   const canDelete = useOptionalTeam()?.can('delete') !== false;
   const canPurge = r2 && canDelete && Boolean(client.emptyTrash);
   const [emptying, setEmptying] = useState(false);
@@ -217,8 +219,8 @@ function TrashViewScope({
     return tree.nodeOf(parentId)?.name ?? t('teamExplorerRootLabel');
   };
   const chosenItems = useMemo(
-    () => (items ?? []).filter(item => chosen.has(item.id)),
-    [items, chosen]
+    () => (canDelete ? (items ?? []).filter(item => chosen.has(item.id)) : []),
+    [canDelete, items, chosen]
   );
 
   const load = useCallback(
@@ -469,6 +471,7 @@ function TrashViewScope({
   const ids = useMemo(() => (items ?? []).map(item => item.id), [items]);
   const heldCatalogs = useTrashCatalogs(teamId, r2 ? ids : [], client.trashCatalogs);
   const press = (item: TeamTrashedMaterial, modifiers: { shift: boolean; add: boolean }) => {
+    if (!canDelete) return;
     if (modifiers.shift) {
       const run = trashRange(ids, anchor.current, item.id);
       setChosen(current => new Set([...(modifiers.add ? current : []), ...run]));
@@ -488,6 +491,7 @@ function TrashViewScope({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!canDelete) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target?.closest('input[type="text"], textarea, [role="menu"], [role="dialog"]')) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
@@ -501,6 +505,7 @@ function TrashViewScope({
 
   /** The row's own menu, or the choice's when the row is one of several chosen (090). */
   const openMenu = (event: MouseEvent, item: TeamTrashedMaterial) => {
+    if (!canDelete) return;
     event.preventDefault();
     const inChoice = chosen.has(item.id) && chosen.size > 1;
     if (!inChoice) {
@@ -665,7 +670,7 @@ function TrashViewScope({
             </TableHeader>
             {items.map(item => {
               const facts = factsOf(item);
-              const isChosen = chosen.has(item.id);
+              const isChosen = canDelete && chosen.has(item.id);
               const left = trashLeft(item, language);
               const busy = restoringIds.has(item.id);
               return (
@@ -674,7 +679,7 @@ function TrashViewScope({
                   className={`team-explorer-row is-${facts.kind}${isChosen ? ' is-checked' : ''}`}
                   data-material-id={item.id}
                   selected={isChosen}
-                  interactive
+                  interactive={canDelete}
                   onMouseDown={suppressShiftTextSelection}
                   onClick={event =>
                     press(item, {
@@ -691,17 +696,19 @@ function TrashViewScope({
                     }}
                     onClick={event => event.stopPropagation()}
                   >
-                    <Checkbox
-                      size="sm"
-                      className="team-explorer-result-check"
-                      aria-label={t('teamExplorerSelectNamed', { name: item.name })}
-                      checked={isChosen}
-                      onChange={() => {
-                        // A label sends the press twice; the change is the one that counts.
-                        press(item, { shift: shiftHeld.current, add: true });
-                        shiftHeld.current = false;
-                      }}
-                    />
+                    {canDelete && (
+                      <Checkbox
+                        size="sm"
+                        className="team-explorer-result-check"
+                        aria-label={t('teamExplorerSelectNamed', { name: item.name })}
+                        checked={isChosen}
+                        onChange={() => {
+                          // A label sends the press twice; the change is the one that counts.
+                          press(item, { shift: shiftHeld.current, add: true });
+                          shiftHeld.current = false;
+                        }}
+                      />
+                    )}
                   </TableCell>
                   <TableCell
                     className="team-trash-row-glyph team-explorer-result-glyph"
@@ -770,16 +777,18 @@ function TrashViewScope({
                       one thing to do to each is said quietly beside it. */}
                     {/* Neutral, not honey (070 T069): a honey word on every row was a column of
                       the surface's loudest colour, ten primaries in a list. */}
-                    <Button
-                      color="neutral"
-                      variant="ghost"
-                      size="sm"
-                      loading={busy}
-                      disabled={restoringIds.size > 0 && !busy}
-                      onClick={() => void restore([item])}
-                    >
-                      {t('teamFileRestore')}
-                    </Button>
+                    {canDelete && (
+                      <Button
+                        color="neutral"
+                        variant="ghost"
+                        size="sm"
+                        loading={busy}
+                        disabled={restoringIds.size > 0 && !busy}
+                        onClick={() => void restore([item])}
+                      >
+                        {t('teamFileRestore')}
+                      </Button>
+                    )}
                     {/* The same quiet word, only where the space's own trash can let go of
                       one thing (an R2 space); Drive keeps its own bin. */}
                     {canPurge && (
@@ -802,7 +811,7 @@ function TrashViewScope({
         </div>
       )}
 
-      {menu && (
+      {menu && canDelete && (
         <ContextMenu
           at={menu.at}
           onClose={() => setMenu(null)}
