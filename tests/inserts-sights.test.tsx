@@ -153,8 +153,17 @@ describe('the clips looked at', () => {
 
     act(() => view.result.current.look());
     await quiet(view);
-    expect(looks().map(({ contentIds }) => contentIds.length)).toEqual([9, 9, 2]);
-    expect(looks().map(({ expectedPrice }) => expectedPrice)).toEqual([3, 3, 1]);
+    // Several batches go at once, and each waits for its key first: which is asked for before
+    // which is up to the machine. What each of them holds, and costs, is not.
+    const asked = looks()
+      .map(({ contentIds, expectedPrice }) => ({ contentIds, expectedPrice }))
+      .sort((a, b) => (a.contentIds[0]! < b.contentIds[0]! ? -1 : 1));
+    const ids = folder.clips.map(({ contentId }) => contentId);
+    expect(asked).toEqual([
+      { contentIds: ids.slice(0, 9), expectedPrice: 3 },
+      { contentIds: ids.slice(9, 18), expectedPrice: 3 },
+      { contentIds: ids.slice(18), expectedPrice: 1 }
+    ]);
     expect(mocks.sort).toHaveBeenCalledTimes(1);
     expect(view.result.current).toMatchObject({ waiting: 0, unsorted: false, error: null });
     expect(view.result.current.known?.get('f')?.themes).toEqual([THEME]);
