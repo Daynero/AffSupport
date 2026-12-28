@@ -299,4 +299,26 @@ describe('a picture carried in the frame', () => {
       }),
     60_000
   );
+
+  itRequiring(
+    browser,
+    'is let go when the handle has lost the pointer and a free one comes over the page',
+    () =>
+      inFrame(async ({ page, tell, said }) => {
+        await page.mouse.move(300, 20);
+        await tell({ type: 'drag', id: 'm1', phase: 'move', x: 100, y: 150 });
+        await tell({ type: 'drag', id: 'm1', phase: 'move', x: 100, y: 385 });
+        await waitFor(
+          async () => ((await said('spot')).at(-1) as { to: unknown } | undefined)?.to != null,
+          { describe: 'the line' }
+        );
+        expect(await said('move')).toEqual([]);
+        await page.mouse.move(310, 30);
+        await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
+        expect(await said('move')).toEqual([
+          { type: 'move', id: 'm1', to: { at: 40, side: 'after' } }
+        ]);
+      }),
+    60_000
+  );
 });

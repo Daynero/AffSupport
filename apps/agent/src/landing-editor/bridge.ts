@@ -1231,6 +1231,11 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   addEventListener('lostpointercapture', event => {
     if (carry && event.isTrusted && press?.pointer === event.pointerId) endPress(true);
   }, true);
+  // Carried by the handle, which holds the pointer: a free one here means that it lost it.
+  for (const name of ['pointermove', 'pointerup'])
+    addEventListener(name, event => {
+      if (carry && !carry.keys && !press && event.isTrusted && !(event.buttons & 1)) letGo(true);
+    }, true);
   for (const name of ['mousedown', 'mousemove', 'mouseup'])
     addEventListener(name, event => {
       if (!event.isTrusted || (!press && !(hushed && carry))) return;
