@@ -250,6 +250,24 @@ describe('a deletion the server does in portions', () => {
     expect(screen.queryByText(translate('en', 'spaceStorageTrashEmptied'))).toBeNull();
   });
 
+  it('empties a trash of hundreds in portions and says what tasks hold', async () => {
+    const api = client();
+    let left = 210;
+    api.emptyTrash.mockImplementation(async () => {
+      left -= 30;
+      return left
+        ? { deleted: 30, held: 0, remaining: left }
+        : { deleted: 26, held: 4, heldByTasks: 3, remaining: 0 };
+    });
+    await press(api, 'empty');
+    expect(
+      await screen.findByText(
+        translate('en', 'spaceStorageTrashKeptByTasks', { count: 4, tasks: 3 })
+      )
+    ).toBeTruthy();
+    expect(api.emptyTrash).toHaveBeenCalledTimes(7);
+  });
+
   it('says nothing more was erased when a later portion is refused for an unnamed catalog', async () => {
     const api = client();
     api.emptyTrash

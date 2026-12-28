@@ -6360,6 +6360,7 @@ export const en = {
     'Frees {size} at once. Nothing in it can be brought back; whatever a task or a catalog still uses stays in the trash.',
   spaceStorageTrashEmptied: 'Trash emptied',
   spaceStorageTrashKept: 'Left in the trash: {count}.',
+  spaceStorageTrashKeptByTasks: 'Left in the trash: {count}. Used in tasks: {tasks}.',
   shareTitle: 'Your files',
   shareOf: 'of {size}',
   shareAsk: 'Ask for more',

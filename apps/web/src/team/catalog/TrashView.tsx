@@ -22,7 +22,7 @@ import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
-import { catalogNames, emptyTrashFully } from '../deletionEffect';
+import { catalogNames, emptiedTrashToast, emptyTrashFully } from '../deletionEffect';
 import { useErasedAlong } from '../useErasedAlong';
 import { useTrashCatalogs } from '../useTrashCatalogs';
 import {
@@ -387,12 +387,7 @@ function TrashViewScope({
       const empty = client.emptyTrash;
       const emptied = await emptyTrashFully(() => empty(teamId));
       if (!owner.current()) return;
-      const left = emptied.held + emptied.remaining;
-      push(
-        left > 0
-          ? { tone: 'info', text: t('spaceStorageTrashKept', { count: left }) }
-          : { tone: 'success', text: t('spaceStorageTrashEmptied') }
-      );
+      push(emptiedTrashToast(t, emptied));
       setConfirmingEmpty(false);
       setChosen(new Set());
       // What a task or a catalog still uses stays in the trash: the list is read again.

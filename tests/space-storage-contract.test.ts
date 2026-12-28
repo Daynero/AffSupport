@@ -459,6 +459,11 @@ describe('materials and mutations (T023, T025)', () => {
     };
     expect(parseSpaceTrashEmptied(emptied)).toEqual({ ok: true, value: emptied });
     expect(parseSpaceTrashEmptied({ ...emptied, remaining: -1 }).ok).toBe(false);
+    expect(parseSpaceTrashEmptied({ ...emptied, heldByTasks: 1 })).toEqual({
+      ok: true,
+      value: { ...emptied, heldByTasks: 1 }
+    });
+    expect(parseSpaceTrashEmptied({ ...emptied, heldByTasks: -1 }).ok).toBe(false);
     const erased = { materials: [file], contentRevision: '4', deleted: 0, untoldCatalogs: 1 };
     expect(parseSpaceMutationResult(erased)).toMatchObject({ value: { untoldCatalogs: 1 } });
     expect(parseSpaceMutationResult({ ...erased, held: 'a' }).ok).toBe(false);

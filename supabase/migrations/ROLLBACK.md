@@ -1,5 +1,29 @@
 # Rollback notes
 
+## 20270411210000 — an erased catalog takes its copies out of the queue
+
+Three functions and no data. To take it back: run `private.space_catalog_variant_removed` from
+20261226380000 and the four-argument `service_empty_space_trash` from 20270221110000. What this one added to
+`private.space_trash_delete_until` may stay: files a task holds are tried last, and the copies that
+lie under a catalog are let go of it first. Without the second such a catalog is held for ever.
+Without it a catalog erased for good leaves behind the copies the batch window once asked about.
+
+It needs `private.release_library_work` (20270411100000): take this one back first.
+
+## 20270411200000 — the batch transcript leaves re-stitched copies out
+
+Run `scan_library_requirements`, `claim_library_job` and `retry_failed_library_jobs` from
+20261207090000, then 20261226930000 again: it taught the first two to read R2. The requests it put aside
+stay `stale`; to have them wait again:
+
+```sql
+update public.team_library_requirements requirement set state = 'pending'
+ where requirement.kind = 'transcription' and requirement.state = 'stale'
+   and private.restitch_output(requirement.team_id, requirement.source_material_id);
+```
+
+Then `private.restitch_output` may go.
+
 ## 20270409110000 — the old re-stitches are set aside by themselves
 
 To stop it, nothing is rolled back: `select cron.unschedule('soty-restitch-choice-set-aside');`. What it

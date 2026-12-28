@@ -23,7 +23,13 @@ import {
 import { teamErrorMessageFor } from '../errors';
 import { DeleteItemsDialog } from '../DeleteItemsDialog';
 import { trackMaterialAction } from '../materials/materialActionAnalytics';
-import { emptyTrashFully, keptInTrash, keptMessage, type DeletionTold } from '../deletionEffect';
+import {
+  emptiedTrashToast,
+  emptyTrashFully,
+  keptInTrash,
+  keptMessage,
+  type DeletionTold
+} from '../deletionEffect';
 import { useErasedAlong } from '../useErasedAlong';
 import { STORAGE_CATEGORY_LABEL, useStorageWords } from './useSpaceStorage';
 
@@ -230,12 +236,7 @@ export function StorageItemsList({
     setBusy(true);
     try {
       const emptied = await emptyTrashFully(() => client.emptyTrash(teamId));
-      const left = emptied.held + emptied.remaining;
-      toasts?.push(
-        left > 0
-          ? { tone: 'info', text: t('spaceStorageTrashKept', { count: left }) }
-          : { tone: 'success', text: t('spaceStorageTrashEmptied') }
-      );
+      toasts?.push(emptiedTrashToast(t, emptied));
       setConfirming(null);
       reread();
     } catch (cause) {
