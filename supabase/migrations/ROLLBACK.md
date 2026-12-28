@@ -1,5 +1,17 @@
 # Rollback notes
 
+## 20270420100000 — everybody sees what the space holds
+
+Only reads changed: nothing is stored, so nothing is put back. Run
+`supabase/rollback/20270420_everyone_sees_what_the_space_holds.sql` and nobody is told what lies in
+the trash, a share is told nothing of the space, and the storage list of «Trash» is empty again
+(20270411110000 takes a deleted thing out of the ledger that list reads). The web of this build works
+on both: without `trashBytes` and `space` it leaves those lines out, and without `delete_after` it
+counts seven days from the deletion, so on a one-day trash it then says too long a time.
+
+This one goes back before 20270411110000, never after it: the list of the trash asks
+`private.space_trash_until`, and without that function it fails in every R2 space.
+
 ## 20270409110000 — the old re-stitches are set aside by themselves
 
 To stop it, nothing is rolled back: `select cron.unschedule('soty-restitch-choice-set-aside');`. What it

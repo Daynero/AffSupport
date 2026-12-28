@@ -662,6 +662,66 @@ describe('what a buyer sees', () => {
     expect(await inside(t.owner, catalogs.theirs!)).toBeTruthy();
   });
 
+  it('is also told what the whole space holds and has, in three numbers only', async () => {
+    const summary = (who: string) =>
+      ask<Record<string, unknown>>(who, 'select public.get_space_storage_summary($1) as r', [t.id]);
+    const all = await summary(t.owner);
+    expect(all).not.toHaveProperty('space');
+    for (const who of [b, helper]) {
+      const own = await summary(who);
+      expect(own.space).toStrictEqual({
+        capacityBytes: all.capacityBytes,
+        usedBytes: all.usedBytes,
+        reservedBytes: all.reservedBytes
+      });
+      expect(Object.keys(own.space as object).sort()).toEqual([
+        'capacityBytes',
+        'reservedBytes',
+        'usedBytes'
+      ]);
+      // Beside the three numbers, the answer is the share's and tells of nobody else.
+      quiet({ ...own, space: null });
+      expect(Number(all.usedBytes)).toBeGreaterThan(Number(own.usedBytes));
+    }
+  });
+
+  it('their own deleted catalog lies in their trash, and nobody else does', async () => {
+    const summary = (who: string) =>
+      ask<{
+        usedBytes: string;
+        trashBytes: string;
+        segments: { category: string; bytes: string }[];
+      }>(who, 'select public.get_space_storage_summary($1) as r', [t.id]);
+    const bytes = (view: { segments: { category: string; bytes: string }[] }, category: string) =>
+      Number(view.segments.find(part => part.category === category)!.bytes);
+    const list = (who: string, category: string) =>
+      ask<{ total: number; items: { id: string }[] }>(
+        who,
+        'select public.list_space_storage_items($1, $2, $3, null, null, 50) as r',
+        [t.id, category, 'size']
+      ).then(answer => answer.items.map(item => item.id));
+    const before = await summary(b);
+    await p.trash(t, catalogs.theirs!);
+    expect(await summary(b)).toMatchObject({
+      segments: before.segments,
+      trashBytes: before.trashBytes
+    });
+    expect(await list(b, 'trash')).toEqual([]);
+    await p.trash(t, catalogs.mine!);
+    for (const who of [b, helper]) {
+      const after = await summary(who);
+      quiet({ ...after, space: null });
+      expect(Number(after.usedBytes)).toBe(Number(before.usedBytes) - 2_000_000);
+      expect(bytes(after, 'catalogs')).toBe(bytes(before, 'catalogs') - 2_000_000);
+      expect(bytes(after, 'trash')).toBe(0);
+      expect(Number(after.trashBytes)).toBe(Number(before.trashBytes) + 2_000_000);
+      expect(await list(who, 'catalogs')).toEqual([]);
+      expect(await list(who, 'trash')).toEqual([catalogs.mine]);
+    }
+    expect((await list(t.owner, 'trash')).sort()).toEqual([catalogs.mine, catalogs.theirs].sort());
+    expect(await list(c, 'trash')).toEqual([catalogs.theirs]);
+  });
+
   it('nothing else a member may ask knows how big the space is', async () => {
     const knows = await db.root<{ name: string }>(
       `select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
