@@ -108,9 +108,10 @@ create function pg_temp.life(p_label text) returns text language sql as $$
 create function pg_temp.ask(p_label text) returns void language sql as $$
   insert into public.team_library_requirements(team_id,source_material_id,source_version,kind,variant)
    values (pg_temp.team(),pg_temp.id(p_label),'v1','transcription','original') $$;
+-- «kind ok», not «ok»: psql prints the answer, and a line that begins with «ok» is a test to pgTAP.
 create function pg_temp.trash(p_label text) returns text language sql as $$
-  select public.service_mutate_space_materials(pg_temp.owner(), pg_temp.team(),
-    jsonb_build_object('action','trash','materialIds',jsonb_build_array(pg_temp.id(p_label))))->>'kind' $$;
+  select 'kind '||(public.service_mutate_space_materials(pg_temp.owner(), pg_temp.team(),
+    jsonb_build_object('action','trash','materialIds',jsonb_build_array(pg_temp.id(p_label))))->>'kind') $$;
 create function pg_temp.empty(p_label text) returns text language sql as $$
   select (answer->>'deleted')||' gone, '||(answer->>'held')||' held, '||coalesce(answer->>'heldByTasks','0')||' by tasks'
     from public.service_empty_space_trash(pg_temp.owner(), pg_temp.team(), array[pg_temp.id(p_label)]) answer $$;
@@ -120,7 +121,7 @@ select set_config('request.jwt.claim.sub', pg_temp.owner()::text, true);
 select pg_temp.ask('out0');
 select pg_temp.ask('out1');
 savepoint asked;
-select is(pg_temp.trash('feed'), 'ok', 'the catalog is deleted');
+select is(pg_temp.trash('feed'), 'kind ok', 'the catalog is deleted');
 select is(pg_temp.life('source'), 'active', 'the person''s video is not touched');
 select is(pg_temp.empty('feed'), '1 gone, 0 held, 0 by tasks', 'the trash lets the catalog go');
 select is(pg_temp.life('feed'), 'erased', 'the catalog is gone');
