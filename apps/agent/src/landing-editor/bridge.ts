@@ -346,6 +346,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     queued = false;
     tellLink();
     tellScroll(false);
+    tellRest();
     if (carry) aim();
     const list = [];
     for (const node of document.querySelectorAll('[data-soty-media],[data-soty-bg]')) {
@@ -690,24 +691,91 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     send({ type: 'measured', width: screenWidth(), boxes });
   };
 
+  /** Seen where the page is scrolled to, not where it stands in it. */
+  const isPinned = node => {
+    const css = getComputedStyle(node);
+    if (css.position === 'fixed') return true;
+    if (css.position !== 'sticky') return false;
+    const { top, bottom } = node.getBoundingClientRect();
+    return Math.abs(top - parseFloat(css.top)) < 1 || Math.abs(innerHeight - bottom - parseFloat(css.bottom)) < 1;
+  };
+  /** The piece nearest to the top of what is seen that is no picture and goes with the page. */
+  const standing = () => {
+    let found = null;
+    let least = innerHeight;
+    for (const node of document.querySelectorAll('[data-soty-at]')) {
+      const box = node.getBoundingClientRect();
+      const away = Math.abs(box.top);
+      if (away >= least || box.height <= 1) continue;
+      if (node.closest('[data-soty-put],[data-soty-media]') || node.querySelector('[data-soty-media]')) continue;
+      let up = node;
+      while (up && !isPinned(up)) up = up.parentElement;
+      if (up) continue;
+      least = away;
+      found = { at: Number(node.getAttribute('data-soty-at')), top: box.top };
+    }
+    return found;
+  };
+  /** That piece is put back where it was seen, whatever has changed above it. */
+  const hold = near => {
+    const node = near && find('data-soty-at', near.at);
+    if (node?.getClientRects().length)
+      scrollBy({ top: node.getBoundingClientRect().top - near.top, behavior: 'instant' });
+  };
   let lastY = -1;
+  let restTimer = 0;
+  let lastNear = '';
+  /** Also when nothing was scrolled: what loads or moves above changes what the number means. */
+  const tellNear = () => {
+    const near = standing();
+    const text = JSON.stringify(near);
+    if (!near || text === lastNear) return;
+    lastNear = text;
+    send({ type: 'scrolled', y: Math.max(0, scrollY), asked: false, near });
+  };
+  /** Till then the pieces are on their way, and are not seen where they stand. */
+  let travels = 0;
+  const tellRest = () => {
+    restTimer ||= setTimeout(() => {
+      restTimer = 0;
+      if (performance.now() < travels) tellRest();
+      else tellNear();
+    }, 80);
+  };
   const tellScroll = asked => {
     const y = Math.max(0, scrollY);
     if (!asked && y === lastY) return;
     lastY = y;
     send({ type: 'scrolled', y, asked });
+    lastNear = '';
   };
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  /** A page opened anew over the old one: scrolled as that was, and shown once it looks the same. */
-  const settleAt = async y => {
-    const go = () => scrollTo({ top: y, behavior: 'instant' });
+  /**
+   * A page opened anew over the old one: scrolled as that was, and shown once it looks the same.
+   * By a piece that was seen, when it is known: pictures above that load late have no height yet.
+   */
+  const settleAt = async (y, near) => {
+    const go = () => {
+      scrollTo({ top: y, behavior: 'instant' });
+      hold(near);
+    };
     go();
     if (document.readyState !== 'complete')
       await Promise.race([new Promise(resolve => addEventListener('load', resolve, { once: true })), wait(1500)]);
     go();
-    const seen = [...document.images].filter(one => drawn(one, '').visible);
-    await Promise.race([Promise.all(seen.map(one => one.decode().catch(() => {}))), wait(600)]);
-    go();
+    // One that loads late has no height yet, and lets others in after it.
+    const until = performance.now() + 600;
+    for (let left = 600; left > 0; left = until - performance.now()) {
+      const late = [...document.images].filter(one => {
+        const { top, bottom } = one.getBoundingClientRect();
+        return !one.complete && bottom >= -innerHeight && top <= 2 * innerHeight;
+      });
+      for (const one of late) one.loading = 'eager';
+      const seen = [...document.images].filter(one => drawn(one, '').visible);
+      await Promise.race([Promise.all([...late, ...seen].map(one => one.decode().catch(() => {}))), wait(left)]);
+      go();
+      if (!late.length) break;
+    }
     requestAnimationFrame(() => requestAnimationFrame(() => tellScroll(true)));
   };
 
@@ -762,44 +830,61 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     return list;
   };
   const isIn = (box, x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
-  const under = (unit, x, y) => {
+  /** The line of a place, on the screen. */
+  const lineAt = (to, id) => {
+    const last = queueAt(to, id).pop();
+    const node = last || find('data-soty-at', to.at);
+    if (!node) return null;
+    const box = node.getBoundingClientRect();
+    const late = last || to.side === 'after' || to.side === 'right';
+    return to.side === 'left' || to.side === 'right'
+      ? { x: (late ? box.right : box.left) - 2, y: box.top, w: 4, h: box.height }
+      : { x: box.left, y: (late ? box.bottom : box.top) - 2, w: box.width, h: 4 };
+  };
+  /** The side of this piece meant by the hand; null: its line would not be seen. */
+  const sideOf = ({ node, at, sides, box }, id, x, y) => {
+    const edge = Math.min(box.width / 4, 160);
+    const across = x < box.left + edge ? 'left' : x > box.right - edge ? 'right' : null;
+    const along = y < box.top + box.height / 2 ? ['before', 'after'] : ['after', 'before'];
+    const meant = [across, ...along].filter(one => sides.includes(one));
+    const side = (meant.length ? meant : sides).find(one => {
+      const place = lineAt({ at, side: one }, id);
+      if (!place) return false;
+      // Beside a piece it stands at the middle of it, and that may be far from this end.
+      const from = place.w < place.h ? place.y + place.h / 2 : place.y;
+      return from + 4 > 0 && from < innerHeight;
+    });
+    // By a header that goes along with the page is far from where it is seen.
+    return side && !(scrollY > 0 && isPinned(node)) ? { at, side } : null;
+  };
+  const under = (unit, id, x, y) => {
     if (isIn(unit.getBoundingClientRect(), x, y)) return null;
     let found = null;
     let least = [Infinity, Infinity];
     for (const one of targets(unit)) {
       const { box } = one;
+      if (box.bottom < 0 || box.top > innerHeight) continue;
       const away = Math.max(box.top - y, y - box.bottom, 0) * 2 + Math.max(box.left - x, x - box.right, 0);
       const area = box.width * box.height;
       if (away > least[0] || (away === least[0] && area >= least[1])) continue;
-      found = one;
+      const to = sideOf(one, id, x, y);
+      if (!to) continue;
+      found = to;
       least = [away, area];
     }
-    if (!found) return null;
-    const { at, sides, box } = found;
-    const edge = Math.min(box.width / 4, 160);
-    const across = x < box.left + edge ? 'left' : x > box.right - edge ? 'right' : null;
-    const along = y < box.top + box.height / 2 ? 'before' : 'after';
-    const side = [across, along].find(one => sides.includes(one)) || sides[0];
-    return { at, side };
+    return found;
   };
 
   const line = document.createElement('soty-line');
   const ghost = document.createElement('soty-ghost');
   let carry = null;
   const drawLine = () => {
-    const { to, id } = carry;
-    const last = to && queueAt(to, id).pop();
-    const node = last || (to && find('data-soty-at', to.at));
-    line.style.opacity = node ? '1' : '0';
-    if (!node) return;
-    const box = node.getBoundingClientRect();
-    const late = last || to.side === 'after' || to.side === 'right';
-    const upright = to.side === 'left' || to.side === 'right';
-    const x = upright ? (late ? box.right : box.left) - 2 : box.left;
-    const y = upright ? box.top : (late ? box.bottom : box.top) - 2;
-    line.style.width = (upright ? 4 : box.width) + 'px';
-    line.style.height = (upright ? box.height : 4) + 'px';
-    line.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    const place = carry.to && lineAt(carry.to, carry.id);
+    line.style.opacity = place ? '1' : '0';
+    if (!place) return;
+    line.style.width = place.w + 'px';
+    line.style.height = place.h + 'px';
+    line.style.transform = 'translate(' + place.x + 'px,' + place.y + 'px)';
   };
   const words = to => {
     const node = to && (find('data-soty-at', to.at) || queueAt(to).pop());
@@ -876,7 +961,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     }
     if (carry.keys) return drawLine();
     ghost.style.transform = 'translate(' + (carry.x + 14) + 'px,' + (carry.y + 14) + 'px)';
-    setSpot(under(carry.unit, carry.x, carry.y));
+    setSpot(under(carry.unit, carry.id, carry.x, carry.y));
   };
   const EDGE = 72;
   const creep = () => {
@@ -915,6 +1000,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     setSpot(null, true);
     return true;
   };
+  /** Where the line was that it was let go at: its place on the screen, whatever closes up above. */
+  let landed = null;
   const letGo = drop => {
     if (!carry) return;
     const { id, unit, to, timer, free: over } = carry;
@@ -932,6 +1019,8 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
         setTimeout(() => { if (held === over.node && !carry) unhold(); }, 1500);
       } else unhold();
     }
+    const spot = drop && to && lineAt(to, id);
+    landed = spot && spot.w > spot.h ? { id, y: spot.y + 2 } : null;
     if (drop && to) send({ type: 'move', id, to });
     send({ type: 'spot', id: null, to: null, near: '' });
   };
@@ -1019,6 +1108,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
         if (box.width > 0 && box.bottom > -innerHeight && box.top < 2 * innerHeight) before.set(node, box);
       }
     work();
+    travels = performance.now() + 260;
     const gone = [];
     for (const [node, was] of before) {
       if (gone.length > 80) break;
@@ -1339,8 +1429,17 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       queue();
     });
     const lay = () => quietly(() => travel(() => {
+      const near = standing();
       sizes.textContent = message.css;
       for (const [id, to] of Object.entries(message.places)) place(id, to);
+      const put = landed && putOf(landed.id);
+      if (put?.getClientRects().length)
+        scrollBy({ top: put.getBoundingClientRect().top - landed.y, behavior: 'instant' });
+      else hold(near);
+      landed = null;
+      lastY = Math.max(0, scrollY);
+      tellNear();
+      queue();
     }));
     if (message.type === 'render') {
       const other = language !== null && language !== message.language;
@@ -1377,7 +1476,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     } else if (message.type === 'step') step(message.id, message.key);
     else if (message.type === 'free') quietly(() => floatNow(message.id, message.css));
     else if (message.type === 'middle') send({ type: 'middle', to: middleOf() });
-    else if (message.type === 'scroll') settleAt(message.y);
+    else if (message.type === 'scroll') settleAt(message.y, message.near);
   }, true);
 
   const start = () => {

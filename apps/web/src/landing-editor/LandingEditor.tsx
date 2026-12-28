@@ -16,6 +16,7 @@ import type {
   LandingMedia,
   LandingProjectView,
   LandingReplace,
+  LandingScroll,
   LandingTarget
 } from '@video-compressor/shared';
 import {
@@ -428,7 +429,7 @@ export function LandingEditor({
   /** The painted page is kept past the limit: it is what is in sight meanwhile. */
   const inFrames = pages.kept.includes(painted) ? pages.kept : [...pages.kept, painted];
   const [hands, setHands] = useState(false);
-  const scrolled = useRef(new Map<string, number>());
+  const scrolled = useRef(new Map<string, LandingScroll>());
   const { shown: sheets, arrived } = useSheets({
     pages: inFrames,
     page,
@@ -752,13 +753,13 @@ export function LandingEditor({
                 opened={opened}
                 resume={
                   role === 'coming' && !editing && !hands
-                    ? () => scrolled.current.get(path) ?? 0
+                    ? () => scrolled.current.get(path) ?? { y: 0 }
                     : null
                 }
                 selected={selected[path] ?? null}
                 onSelect={id => select(path, id)}
                 onHands={setHands}
-                onScroll={y => scrolled.current.set(path, y)}
+                onScroll={to => scrolled.current.set(path, to)}
                 onMove={move}
                 onFree={float}
                 onRenew={renew}

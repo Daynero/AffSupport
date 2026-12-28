@@ -17,6 +17,7 @@ import {
   type LandingFreeOn,
   type LandingLink,
   type LandingMedia,
+  type LandingScroll,
   type LandingSite,
   type LandingTarget
 } from '@video-compressor/shared';
@@ -131,7 +132,7 @@ export function Preview({
   /** The landing as it was laid out when this frame was opened. */
   opened: LandingEditState;
   /** How far the page it comes in place of is scrolled; null: not now, a hand is on that one. */
-  resume: (() => number) | null;
+  resume: (() => LandingScroll) | null;
   /** The picture that has its buttons whatever its size. */
   selected: string | null;
   site: LandingSite;
@@ -160,7 +161,7 @@ export function Preview({
   onSelect: (mediaId: string | null) => void;
   /** A picture is carried, or its size is changed: the frame must not go from under the hand. */
   onHands: (busy: boolean) => void;
-  onScroll: (y: number) => void;
+  onScroll: (to: LandingScroll) => void;
   onMove: (mediaId: string, to: LandingTarget) => void;
   onFree: (mediaId: string, free: LandingFree, on: LandingFreeOn) => void;
   /** Soty here is too old for this: it asks for a newer one. null: it is not. */
@@ -257,7 +258,7 @@ export function Preview({
       // Kept in the widths of the original: a new size does not move it.
       onFree(id, { x: (x * (content.state.media[id]?.scale ?? 100)) / 100, y }, kind);
     },
-    onScroll: y => active && onScroll(y),
+    onScroll: to => active && onScroll(to),
     onGo: id => {
       const link = active ? links.get(id) : undefined;
       if (link) onOpenLink(link);

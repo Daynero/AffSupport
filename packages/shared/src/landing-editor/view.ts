@@ -110,7 +110,16 @@ export type LandingFrameMessage =
   /** The answer to `middle`: the place nearest to the middle of what is seen. */
   | { type: 'middle'; to: LandingTarget | null }
   /** How far the page is scrolled; `asked`: the answer to `scroll`, with the pictures there drawn. */
-  | { type: 'scrolled'; y: number; asked: boolean };
+  | ({ type: 'scrolled'; asked: boolean } & LandingScroll);
+
+/**
+ * How far a page is scrolled. `near`: a piece that is seen and how far it is from the top, once the
+ * page stands still; the same number is another place while pictures above have not loaded.
+ */
+export interface LandingScroll {
+  y: number;
+  near?: { at: number; top: number };
+}
 
 /** One picture on the screen just measured. */
 export type LandingMeasured = Omit<LandingBox, 'v'> & { id: string };
@@ -155,7 +164,7 @@ export type LandingPageMessage =
   | { type: 'drag'; id: string; phase: 'move' | 'drop' | 'cancel'; x: number; y: number }
   | { type: 'step'; id: string; key: LandingStepKey }
   | { type: 'middle' }
-  | { type: 'scroll'; y: number };
+  | ({ type: 'scroll' } & LandingScroll);
 
 export type LandingEnvelope<Message> = Message & { v: number; channel: string };
 
@@ -256,8 +265,19 @@ export function readFrameMessage(value: unknown, channel: string): LandingFrameM
     return { type: 'free', id, x, y };
   }
   if (data.type === 'middle') return { type: 'middle', to: readTarget(data.to) };
-  if (data.type === 'scrolled')
-    return length(data.y) ? { type: 'scrolled', y: data.y, asked: data.asked === true } : null;
+  if (data.type === 'scrolled') {
+    if (!length(data.y)) return null;
+    const near = record(data.near);
+    const known = near && Number.isSafeInteger(near.at) && (near.at as number) >= 0;
+    return {
+      type: 'scrolled',
+      y: data.y,
+      asked: data.asked === true,
+      ...(known && length(near.top, -1_000_000)
+        ? { near: { at: near.at as number, top: near.top } }
+        : {})
+    };
+  }
   return null;
 }
 

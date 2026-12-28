@@ -3,6 +3,7 @@ import type {
   LandingEditState,
   LandingFree,
   LandingPageMessage,
+  LandingScroll,
   LandingRect,
   LandingStepKey,
   LandingTarget
@@ -67,6 +68,10 @@ export interface Carry {
   near: string;
 }
 
+const isThere = (one: LandingScroll, other: LandingScroll) =>
+  Math.abs(one.y - other.y) <= 1 &&
+  one.near?.at === other.near?.at &&
+  Math.abs((one.near?.top ?? 0) - (other.near?.top ?? 0)) <= 1;
 const isSame = (one: LandingTarget | null, other: LandingTarget | null) =>
   one?.at === other?.at && one?.side === other?.side;
 
@@ -141,7 +146,7 @@ export function usePreview({
   /** The landing as it was laid out when the frame was opened. */
   opened: LandingEditState;
   /** How far to scroll it before it is shown; null: not now. */
-  resume: (() => number) | null;
+  resume: (() => LandingScroll) | null;
   /**
    * `language`: the one the block stood in when the person began to type. `group`: one step of
    * Undo; edits nobody made by hand are all one, so they cannot push the real steps out.
@@ -155,7 +160,7 @@ export function usePreview({
   onMove: (mediaId: string, to: LandingTarget) => void;
   /** Over the page: so far from its place, `x` in per cent of the width it is seen with. */
   onFree: (mediaId: string, free: LandingFree) => void;
-  onScroll: (y: number) => void;
+  onScroll: (to: LandingScroll) => void;
   /** Text is no longer being typed: the page's own shortcuts should work again. */
   returnFocus: () => void;
 }): PreviewHandle {
@@ -173,6 +178,8 @@ export function usePreview({
   const [still, setStill] = useState(false);
   const [carry, setCarry] = useState<Carry | null>(null);
   const [resumed, setResumed] = useState(false);
+  /** Where a page opened anew was asked to be: its own number may differ until all has loaded. */
+  const scrolledTo = useRef<LandingScroll>({ y: 0 });
   const [pressed, setPressed] = useState(false);
   const { language, layout } = content;
   const latest = {
@@ -346,13 +353,16 @@ export function usePreview({
         handlers.current.onFree(id, { x, y });
       } else if (message.type === 'middle') middleTold.current(message.to);
       else if (message.type === 'scrolled') {
-        handlers.current.onScroll(message.y);
+        const { y, near } = message;
+        handlers.current.onScroll(near ? { y, near } : { y });
         const { resume } = handlers.current;
         if (!message.asked || !resume) return;
         // The page that is seen went on meanwhile.
-        if (Math.abs(resume() - message.y) > 1 && asks < MOST_ASKS) {
+        const to = resume();
+        if (!isThere(to, scrolledTo.current) && asks < MOST_ASKS) {
           asks += 1;
-          postToFrame(frame.current, channel, { type: 'scroll', y: resume() });
+          scrolledTo.current = to;
+          postToFrame(frame.current, channel, { type: 'scroll', ...to });
         } else setResumed(true);
       }
     };
@@ -391,7 +401,8 @@ export function usePreview({
   const waits = resume !== null;
   useEffect(() => {
     if (!loads || !waits || resumed) return;
-    send({ type: 'scroll', y: handlers.current.resume?.() ?? 0 });
+    scrolledTo.current = handlers.current.resume?.() ?? { y: 0 };
+    send({ type: 'scroll', ...scrolledTo.current });
     const timer = window.setTimeout(() => setResumed(true), RESUME_MS);
     return () => window.clearTimeout(timer);
   }, [loads, waits, resumed, send]);
