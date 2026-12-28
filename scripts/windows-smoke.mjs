@@ -817,7 +817,7 @@ try {
   });
 
   if (!keepInstall) {
-    await check('silent-uninstall', () => {
+    await check('silent-uninstall', async () => {
       const uninstaller = path.join(installDir, 'unins000.exe');
       if (!existsSync(uninstaller)) throw new Error('no uninstaller in the install directory');
       execFileSync(uninstaller, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], {
@@ -826,10 +826,17 @@ try {
       if (existsSync(path.join(installDir, 'SotyAgentHost.exe'))) {
         throw new Error('program files were not removed');
       }
-      const leftover = powershell(
-        `(Get-ItemProperty -Path '${runKey}' -ErrorAction SilentlyContinue).Soty`
-      );
-      if (leftover) throw new Error('autostart entry survived uninstall');
+      // Inno's uninstaller hands over to a copy of itself and lets the process we
+      // waited for exit before `usPostUninstall`, which is where the Run value goes.
+      // A single read here raced it: green only while the update base (up to 1.8.5)
+      // still carried a [Registry] entry that was removed earlier.
+      const deadline = Date.now() + 15_000;
+      const leftover = () =>
+        powershell(`(Get-ItemProperty -Path '${runKey}' -ErrorAction SilentlyContinue).Soty`);
+      while (leftover()) {
+        if (Date.now() > deadline) throw new Error('autostart entry survived uninstall');
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
       if (!existsSync(supportDir)) throw new Error('uninstall removed the user data directory');
       return 'program files and Run key removed, user data untouched';
     });
