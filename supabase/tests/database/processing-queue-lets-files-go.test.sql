@@ -27,9 +27,10 @@ begin
   perform public.service_mark_space_upload_completing(v_upload, pg_temp.team(), pg_temp.owner(), p_content, repeat('e',32)||'-1');
   insert into seen values (p_label, public.service_complete_space_upload(v_upload, pg_temp.team(), pg_temp.owner(), v_facts));
 end $$;
+-- «kind ok», not «ok»: psql prints the answer, and a line that begins with «ok» is a test to pgTAP.
 create function pg_temp.trash(p_label text) returns text language sql as $$
-  select public.service_mutate_space_materials(pg_temp.owner(), pg_temp.team(),
-    jsonb_build_object('action','trash','materialIds',jsonb_build_array(pg_temp.id(p_label))))->>'kind' $$;
+  select 'kind '||(public.service_mutate_space_materials(pg_temp.owner(), pg_temp.team(),
+    jsonb_build_object('action','trash','materialIds',jsonb_build_array(pg_temp.id(p_label))))->>'kind') $$;
 create function pg_temp.empty(p_label text) returns text language sql as $$
   select (answer->>'deleted')||' gone, '||(answer->>'held')||' held'
     from public.service_empty_space_trash(pg_temp.owner(), pg_temp.team(), array[pg_temp.id(p_label)]) answer $$;
@@ -49,7 +50,7 @@ select set_config('request.jwt.claim.sub', pg_temp.owner()::text, true);
 select pg_temp.upload('asked', repeat('a',64), 'video');
 select is(pg_temp.scan(true), 1, 'the batch window puts the video in the queue');
 select is(pg_temp.queue('asked'), 'pending', 'as a request that waits');
-select is(pg_temp.trash('asked'), 'ok', 'the video is deleted');
+select is(pg_temp.trash('asked'), 'kind ok', 'the video is deleted');
 select is(pg_temp.empty('asked'), '1 gone, 0 held', 'and emptying the trash erases it');
 select is(pg_temp.queue('asked'), 'none', 'with its request');
 
