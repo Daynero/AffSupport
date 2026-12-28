@@ -2349,6 +2349,8 @@ export interface TeamTrashedMaterial {
   name: string;
   kind: MaterialKind;
   trashedAt: string;
+  /** When the server erases it; null when an older server does not say. */
+  deleteAfter: string | null;
   /** Name of the folder the material sat in, or null when it can no longer be resolved. */
   parentPathHint: string | null;
 }
@@ -2375,6 +2377,10 @@ function mapTrashedMaterial(value: unknown): TeamTrashedMaterial | null {
     name: row.name,
     kind: row.kind,
     trashedAt: row.trashed_at,
+    deleteAfter:
+      typeof row.delete_after === 'string' && Number.isFinite(Date.parse(row.delete_after))
+        ? row.delete_after
+        : null,
     parentPathHint: row.parent_path_hint
   };
 }

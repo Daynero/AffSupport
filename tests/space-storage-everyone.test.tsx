@@ -7,6 +7,7 @@ import {
   render,
   renderHook,
   screen,
+  waitFor,
   within
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
@@ -78,9 +79,11 @@ function raw(usedGb: number, capacityGb: number, extra: Record<string, unknown> 
     usedBytes: bytes(usedGb),
     reservedBytes: '0',
     poolBytes: '0',
+    // Kept in the trash, and in none of the numbers above.
+    trashBytes: bytes(2),
     revision: 1,
     segments: SPACE_STORAGE_CATEGORIES.map(category => {
-      const held = category === 'materials' ? usedGb - 1 : category === 'trash' ? 1 : 0;
+      const held = category === 'materials' ? usedGb - 1 : category === 'catalogs' ? 1 : 0;
       return { category, bytes: bytes(held), objects: held > 0 ? 1 : 0, sharedBytes: '0' };
     }),
     ...extra
@@ -290,6 +293,30 @@ describe('the space’s storage in its header', () => {
   });
 });
 
+describe('what lies in the trash, on the scale', () => {
+  it.each(ROLES)('%s: is told its size and that it takes no space', async role => {
+    summary.mockImplementation(async () => whole());
+    inSpace(role, POOL_SPACE, <StorageMeterPanel teamId={POOL_SPACE} />);
+    const note = await screen.findByText('takes no space');
+    expect(note.closest('li')!.textContent).toMatch(/Trash/u);
+    expect(note.closest('li')!.textContent).toMatch(/2\sGB/u);
+    expect(document.querySelector('.ui-storage-meter-segment[data-category="trash"]')).toBeNull();
+    expect(screen.getByTestId('space-storage-panel').textContent).toMatch(/4\sGB of 10\sGB/u);
+  });
+
+  it('is not said by a server that does not tell it', async () => {
+    const old: Record<string, unknown> = raw(4, 10);
+    delete old.trashBytes;
+    expect(parsed(old).trashBytes).toBe(0n);
+    for (const trashBytes of [5, '-1', 'many'])
+      expect(parseSpaceStorageSummary({ ...old, trashBytes }).ok).toBe(false);
+    summary.mockImplementation(async () => parsed(old));
+    inSpace('viewer', POOL_SPACE, <StorageMeterPanel teamId={POOL_SPACE} />);
+    await screen.findByTestId('space-storage-panel');
+    expect(screen.queryByText('takes no space')).toBeNull();
+  });
+});
+
 describe('the space’s storage in its settings, without a pool', () => {
   function settings(role: TeamRole) {
     const getTeamTariff = vi.fn(async () => poolTariff({}));
@@ -329,6 +356,26 @@ describe('beside one’s own share', () => {
     const line = await screen.findByTestId('space-storage-whole');
     expect(line.textContent).toMatch(/^Space storageUsed 150\sGB of 200\sGB$/u);
     expect(document.querySelector('.share-card-number')!.textContent).toMatch(/41/u);
+  });
+
+  it('says one’s own trash beside the numbers, and nothing of an empty one', async () => {
+    summary.mockImplementation(async () => share());
+    const view = shareView(calmShare({ used: [31, 8, 2, 0, 0, 0] }));
+    const panel = () => <MySharePanel teamId={POOL_SPACE} view={view} act={vi.fn()} />;
+    inSpace('editor', POOL_SPACE, panel());
+    const note = await screen.findByText('takes no space');
+    expect(note.closest('li')!.textContent).toMatch(/^Trash2\sGBtakes no space$/u);
+    // No part of the bar, and the number stays the 41 GB of what is counted.
+    expect(
+      document.querySelector('.share-bar-layer[data-last]')!.getAttribute('data-category')
+    ).toBe('process');
+    expect(document.querySelector('.share-card-number')!.textContent).toMatch(/41/u);
+    cleanup();
+    clearSpaceStorageReads();
+    summary.mockImplementation(async () => parsed(raw(41, 60, { trashBytes: '0' })));
+    inSpace('editor', POOL_SPACE, panel());
+    await waitFor(() => expect(summary).toHaveBeenCalled());
+    expect(screen.queryByText('takes no space')).toBeNull();
   });
 
   it('the scale of a share has the space’s line; the space’s own scale does not', async () => {
@@ -431,31 +478,36 @@ describe('a share of somebody who may delete', () => {
 });
 
 describe('a catalog that lies in the trash', () => {
-  it('is a row of the trash: its three numbers, a way to it, and erasing for good', async () => {
-    const onOpen = vi.fn();
-    inSpace(
-      'admin',
-      POOL_SPACE,
-      <StorageItemsList
-        teamId={POOL_SPACE}
-        category="trash"
-        revision={1}
-        onOpen={onOpen}
-        canDelete
-      />
-    );
-    const row = (await screen.findByRole('button', { name: 'ID-29 catalog' })).closest('li')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'ID-29 catalog' }));
-    expect(within(row).getByTestId('catalog-storage-breakdown')).toBeTruthy();
-    // Under «Trash» a row does not say it is in the trash.
-    expect(row.querySelector('.space-storage-row-trashed')).toBeNull();
-    expect(within(row).queryByRole('button', { name: 'Move to trash' })).toBeNull();
-    expect(within(row).getByRole('button', { name: 'Delete forever' })).toBeTruthy();
-    fireEvent.click(within(row).getByRole('button', { name: 'Open' }));
-    expect(onOpen).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'catalog', id: trashedCatalog.id, trashed: true })
-    );
-  });
+  it(
+    'is a row of the trash: a way to it and erasing for good, and no word of freeing room',
+    { timeout: 30_000 },
+    async () => {
+      const onOpen = vi.fn();
+      inSpace(
+        'admin',
+        POOL_SPACE,
+        <StorageItemsList
+          teamId={POOL_SPACE}
+          category="trash"
+          revision={1}
+          onOpen={onOpen}
+          canDelete
+        />
+      );
+      const row = (await screen.findByText('ID-29 catalog')).closest('li')!;
+      // It takes no room, so there are no numbers to open and nothing to free.
+      expect(within(row).queryByTestId('catalog-storage-breakdown')).toBeNull();
+      expect(row.textContent).not.toMatch(/frees/iu);
+      // Under «Trash» a row does not say it is in the trash.
+      expect(row.querySelector('.space-storage-row-trashed')).toBeNull();
+      expect(within(row).queryByRole('button', { name: 'Move to trash' })).toBeNull();
+      expect(within(row).getByRole('button', { name: 'Delete forever' })).toBeTruthy();
+      fireEvent.click(within(row).getByRole('button', { name: 'Open' }));
+      expect(onOpen).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'catalog', id: trashedCatalog.id, trashed: true })
+      );
+    }
+  );
 });
 
 describe('the whole space’s numbers as they are read', () => {

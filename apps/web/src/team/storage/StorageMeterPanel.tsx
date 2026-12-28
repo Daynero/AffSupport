@@ -99,6 +99,12 @@ export function StorageMeterPanel({
           label: t(STORAGE_CATEGORY_LABEL[segment.category]),
           bytes: Number(segment.bytes)
         }))}
+        outside={{
+          category: 'trash',
+          label: t(STORAGE_CATEGORY_LABEL.trash),
+          bytes: Number(summary.trashBytes),
+          note: t('spaceStorageTrashFree')
+        }}
         reservedBytes={Number(summary.reservedBytes)}
         capacityBytes={Number(summary.capacityBytes)}
         formatBytes={words.bytes}
@@ -135,9 +141,6 @@ export function StorageMeterPanel({
             {...(onOpenItem ? { onOpen: onOpenItem } : {})}
             canDelete={canDelete}
             ofShare={summary.scope === 'share'}
-            categoryBytes={
-              summary.segments.find(segment => segment.category === category)?.bytes ?? 0n
-            }
             onChanged={reload}
           />
         </Suspense>

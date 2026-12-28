@@ -13,7 +13,9 @@ import { GB, pool, type Team } from './support/team-pool';
 const MIGRATIONS = 'supabase/migrations';
 const FOLDER_UPLOADS = `${MIGRATIONS}/20270320140000_space_folder_uploads.sql`;
 const LINE = '20270320099999';
-const isPool = (file: string) => file.startsWith('20270331');
+/** Reads who pays for what, so it comes after the pool and goes before it. */
+const ON_POOL = '_everyone_sees_what_the_space_holds';
+const isPool = (file: string) => file.startsWith('20270331') || file.includes(ON_POOL);
 const isFolder = (file: string) =>
   !isPool(file) && (/_space_folder_/u.test(file) || file.includes('_erased_bytes_wait_a_week'));
 
@@ -27,6 +29,7 @@ const PLACES = [
 ] as const;
 const SHARES = readFileSync(`${MIGRATIONS}/20270331100000_team_pool_shares.sql`, 'utf8');
 const ROLLBACKS = [
+  `20270420${ON_POOL}`,
   '20270331120000_team_pool_catalog_room',
   '20270331110000_team_pool_manage',
   '20270331100000_team_pool_shares'

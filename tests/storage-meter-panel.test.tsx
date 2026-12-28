@@ -47,6 +47,7 @@ function summary(usedGb: number, reservedGb = 0): SpaceStorageSummary {
     reservedBytes: BigInt(Math.round(reservedGb * 1000)) * 1_000_000n,
     revision: 1,
     poolBytes: 0n,
+    trashBytes: 0n,
     segments: [
       { category: 'materials', bytes: used, objects: 1, sharedBytes: 0n },
       { category: 'catalogs', bytes: 0n, objects: 0, sharedBytes: 0n },
@@ -337,7 +338,7 @@ describe('StorageItemsList', () => {
       fireEvent.click(within(rowOf('Catalog one')).getByRole('button', { name: 'Move to trash' }));
       const dialog = await screen.findByRole('dialog');
       expect(dialog.textContent).toContain('Delete “Catalog one”?');
-      expect(dialog.textContent).toContain('It stays in the trash for 7 days.');
+      expect(dialog.textContent).toContain('It stays in the trash for 1 day.');
       expect(dialog.textContent).not.toMatch(/Google|Drive/u);
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
       await waitFor(() =>
@@ -393,7 +394,6 @@ describe('StorageItemsList', () => {
           revision={1}
           client={client}
           canDelete
-          categoryBytes={1_997n}
           onChanged={onChanged}
         />
       </ToastProvider>
@@ -403,7 +403,8 @@ describe('StorageItemsList', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Empty trash' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('Empty the trash?');
-    expect(dialog.textContent).toContain('Frees 2 KB at once');
+    expect(dialog.textContent).toContain('Nothing in it can be brought back');
+    expect(dialog.textContent).not.toMatch(/Frees/u);
     const confirm = await screen.findAllByRole('button', { name: 'Empty trash' });
     fireEvent.click(confirm[confirm.length - 1]!);
     await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM));

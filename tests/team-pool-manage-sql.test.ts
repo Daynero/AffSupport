@@ -687,11 +687,11 @@ describe('what a buyer sees', () => {
 
   it('their own deleted catalog lies in their trash, and nobody else does', async () => {
     const summary = (who: string) =>
-      ask<{ usedBytes: string; segments: { category: string; bytes: string }[] }>(
-        who,
-        'select public.get_space_storage_summary($1) as r',
-        [t.id]
-      );
+      ask<{
+        usedBytes: string;
+        trashBytes: string;
+        segments: { category: string; bytes: string }[];
+      }>(who, 'select public.get_space_storage_summary($1) as r', [t.id]);
     const bytes = (view: { segments: { category: string; bytes: string }[] }, category: string) =>
       Number(view.segments.find(part => part.category === category)!.bytes);
     const list = (who: string, category: string) =>
@@ -702,15 +702,19 @@ describe('what a buyer sees', () => {
       ).then(answer => answer.items.map(item => item.id));
     const before = await summary(b);
     await p.trash(t, catalogs.theirs!);
-    expect(await summary(b)).toMatchObject({ segments: before.segments });
+    expect(await summary(b)).toMatchObject({
+      segments: before.segments,
+      trashBytes: before.trashBytes
+    });
     expect(await list(b, 'trash')).toEqual([]);
     await p.trash(t, catalogs.mine!);
     for (const who of [b, helper]) {
       const after = await summary(who);
       quiet({ ...after, space: null });
-      expect(after.usedBytes).toBe(before.usedBytes);
+      expect(Number(after.usedBytes)).toBe(Number(before.usedBytes) - 2_000_000);
       expect(bytes(after, 'catalogs')).toBe(bytes(before, 'catalogs') - 2_000_000);
-      expect(bytes(after, 'trash')).toBe(bytes(before, 'trash') + 2_000_000);
+      expect(bytes(after, 'trash')).toBe(0);
+      expect(Number(after.trashBytes)).toBe(Number(before.trashBytes) + 2_000_000);
       expect(await list(who, 'catalogs')).toEqual([]);
       expect(await list(who, 'trash')).toEqual([catalogs.mine]);
     }

@@ -28,6 +28,12 @@ export interface StorageMeterSegment {
   bytes: number;
 }
 
+/** Something kept beside the scale: it has a size and opens its list, and takes none of the room. */
+export interface StorageMeterOutside extends StorageMeterSegment {
+  /** Said after the size: «місця не займає». */
+  note: string;
+}
+
 export type StorageMeterLevel = 'ok' | 'warning' | 'critical' | 'full';
 
 export interface StorageMeterLabels {
@@ -43,6 +49,8 @@ export interface StorageMeterLabels {
 
 export interface StorageMeterProps {
   segments: readonly StorageMeterSegment[];
+  /** The last entry of the legend, with no part of the bar. */
+  outside?: StorageMeterOutside | undefined;
   reservedBytes: number;
   capacityBytes: number;
   labels: StorageMeterLabels;
@@ -101,6 +109,7 @@ interface Entry {
   label: string;
   bytes: number;
   share: number;
+  note?: string;
 }
 
 const clampShare = (value: number) =>
@@ -108,6 +117,7 @@ const clampShare = (value: number) =>
 
 export function StorageMeter({
   segments,
+  outside,
   reservedBytes,
   capacityBytes,
   labels,
@@ -149,10 +159,24 @@ export function StorageMeter({
   ];
   const entries: Entry[] = [
     ...filled,
-    { key: 'free', label: labels.free, bytes: free, share: share(free) }
+    { key: 'free', label: labels.free, bytes: free, share: share(free) },
+    ...(outside && outside.bytes > 0
+      ? [
+          {
+            key: outside.category,
+            label: outside.label,
+            bytes: outside.bytes,
+            share: 0,
+            note: outside.note
+          }
+        ]
+      : [])
   ];
   const hint = (entry: Entry) =>
-    `${entry.label} · ${formatBytes(entry.bytes)} · ${formatShare(entry.share)}`;
+    `${entry.label} · ${formatBytes(entry.bytes)} · ${entry.note ?? formatShare(entry.share)}`;
+  const entryClass = (entry: Entry) => `ui-storage-meter-entry${entry.note ? ' is-outside' : ''}`;
+  // An older count may keep a part of the same kind on the bar for a while.
+  const reactKey = (entry: Entry) => (entry.note ? `outside-${entry.key}` : entry.key);
   const choosable = (entry: Entry): entry is Entry & { key: StorageMeterCategory } =>
     entry.key !== 'reserved' && entry.key !== 'free';
 
@@ -241,18 +265,19 @@ export function StorageMeter({
               />
               <span className="ui-storage-meter-name">{entry.label}</span>
               <span className="ui-storage-meter-value">{formatBytes(entry.bytes)}</span>
+              {entry.note && <span className="ui-storage-meter-note">{entry.note}</span>}
             </>
           );
           if (!onSelect || !choosable(entry))
             return (
-              <li key={entry.key} className="ui-storage-meter-entry" data-category={entry.key}>
+              <li key={reactKey(entry)} className={entryClass(entry)} data-category={entry.key}>
                 <span className="ui-storage-meter-item" aria-label={hint(entry)}>
                   {body}
                 </span>
               </li>
             );
           return (
-            <li key={entry.key} className="ui-storage-meter-entry" data-category={entry.key}>
+            <li key={reactKey(entry)} className={entryClass(entry)} data-category={entry.key}>
               <Tooltip label={hint(entry)} asChild>
                 <button
                   type="button"

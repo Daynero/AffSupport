@@ -464,8 +464,8 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
   {
     id: 'trash-restore',
     asks: ['Видалив файл, як повернути?', 'Де кошик?', 'Скільки файли лежать у кошику?'],
-    uk: 'Меню «Простір», далі «Кошик», і там «Відновити». У просторах зі сховищем Soty файл «Лежатиме в кошику 7 днів». У просторах на Google Drive термін відновлення визначає Drive.',
-    en: 'Open the “Space” menu, then “Trash”, and use “Restore”. In spaces on Soty storage a file “stays in the trash for 7 days”. In Google Drive spaces, Drive decides how long files can be restored.',
+    uk: 'Меню «Простір», далі «Кошик», і там «Відновити». У просторах зі сховищем Soty файл «Лежатиме в кошику 1 день». У просторах на Google Drive термін відновлення визначає Drive.',
+    en: 'Open the “Space” menu, then “Trash”, and use “Restore”. In spaces on Soty storage a file “stays in the trash for 1 day”. In Google Drive spaces, Drive decides how long files can be restored.',
     keys: [
       'knowledgePlaceSpace',
       'teamTrashEntry',
@@ -477,9 +477,9 @@ export const KNOWLEDGE: readonly KnowledgeEntry[] = [
   {
     id: 'trash-empty',
     asks: ['Як очистити кошик?', 'Як звільнити місце, видаливши все з кошика?'],
-    uk: 'Меню «Простір», далі «Кошик» і «Очистити кошик». Очищене не повернути. Те, що ще використовують завдання чи каталоги, лишиться. Кнопка є в просторах зі сховищем Soty, якщо у вас є право видаляти й не виділено жодного файлу.',
-    en: 'Open the “Space” menu, then “Trash” and “Empty trash”. What you empty cannot be brought back. Items still used by tasks or catalogs stay. The button is there in Soty storage spaces if you may delete and no files are selected.',
-    keys: ['knowledgePlaceSpace', 'teamTrashEntry', 'spaceStorageEmptyTrash']
+    uk: 'Меню «Простір», далі «Кошик» і «Очистити кошик». Очищене не повернути. «Кошик не займає місця». Те, що ще використовують завдання чи каталоги, лишиться. Кнопка є в просторах зі сховищем Soty, якщо у вас є право видаляти й не виділено жодного файлу.',
+    en: 'Open the “Space” menu, then “Trash” and “Empty trash”. What you empty cannot be brought back. “The trash takes no space”. Items still used by tasks or catalogs stay. The button is there in Soty storage spaces if you may delete and no files are selected.',
+    keys: ['knowledgePlaceSpace', 'teamTrashEntry', 'spaceStorageEmptyTrash', 'teamTrashNoSpace']
   },
   {
     id: 'trash-cannot-delete',

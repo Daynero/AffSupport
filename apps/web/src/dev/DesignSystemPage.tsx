@@ -1072,6 +1072,12 @@ function StorageMeterDemo() {
       </div>
       <StorageMeter
         segments={storageSegments(0.3)}
+        outside={{
+          category: 'trash',
+          label: 'Trash',
+          bytes: 2 * STORAGE_GB,
+          note: 'takes no space'
+        }}
         reservedBytes={0}
         capacityBytes={15 * STORAGE_GB}
         formatBytes={storageBytes}

@@ -170,6 +170,10 @@ button.ui-storage-meter-item.is-selected {
   white-space: nowrap;
 }
 
+.ui-storage-meter-note {
+  color: var(--color-neutral-text-muted);
+}
+
 /* The phone's form: a thinner bar, the legend in two even columns, each entry a full row a
    thumb can hit. */
 .ui-storage-meter.is-compact .ui-storage-meter-track {
@@ -188,6 +192,13 @@ button.ui-storage-meter-item.is-selected {
   text-overflow: ellipsis;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.ui-storage-meter.is-compact .is-outside {
+  grid-column: 1 / -1;
+}
+.ui-storage-meter.is-compact .is-outside .ui-storage-meter-name {
+  flex: none;
 }
 
 /* The scale in one line: a quiet fill and the words. Its tone changes only when room runs out,

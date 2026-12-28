@@ -70,6 +70,7 @@ export function MySharePanel({
   const [opening, setOpening] = useState<string | null>(null);
   const { summary } = useSpaceStorage(teamId);
   const { taken, capacity, near, full } = shareState(view);
+  const inTrash = Number(summary?.trashBytes ?? 0n);
 
   const size = words.bytes;
   // Whole gigabytes on the way between two numbers.
@@ -186,6 +187,15 @@ export function MySharePanel({
               <span className="share-card-size">{size(kind.bytes)}</span>
             </li>
           ))}
+          {/* Kept, but not counted: no part of the bar. */}
+          {inTrash > 0 && (
+            <li key="outside">
+              <span className="ui-storage-meter-swatch" data-category="trash" aria-hidden="true" />
+              {t(STORAGE_CATEGORY_LABEL.trash)}
+              <span className="share-card-size">{size(inTrash)}</span>
+              <span className="ui-storage-meter-note">{t('spaceStorageTrashFree')}</span>
+            </li>
+          )}
         </ul>
         <WholeSpaceLine summary={summary} />
         {(view.largest.length > 0 || people) && (

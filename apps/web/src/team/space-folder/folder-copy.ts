@@ -50,7 +50,7 @@ const words = {
   TooLarge: ['Over 100 GB', 'Понад 100 ГБ'],
   StillOpen: ['A program still has the file open', 'Програма ще не закрила файл'],
   Program: ['Programs for the Mac stay here', 'Програми для Mac лишаються тут'],
-  Expired: ['Its seven days in the trash are over', 'Сім днів у кошику минули'],
+  Expired: ['Its time in the trash is over', 'Термін у кошику минув'],
   BadName: ['This name cannot be used', 'Така назва не підходить'],
   TooDeep: ['Too many folders inside one another', 'Забагато папок одна в одній'],
   Refused: ['Could not be sent', 'Не вдалося надіслати'],

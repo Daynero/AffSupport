@@ -689,6 +689,11 @@ export interface SpaceStorageSummary {
    * scale, never part of `usedBytes` — the space neither stores nor frees them. Zero when absent.
    */
   poolBytes: bigint;
+  /**
+   * What lies in the trash, held at Soty's expense (owner, 2026-12-28): a deleted thing leaves
+   * `usedBytes` at once. Zero from a server that still counts it, as the segment `trash`.
+   */
+  trashBytes: bigint;
   /** The numbers are the person's share of the team's pool; absent, they are the whole space's. */
   scope?: 'share';
   /** Beside a share: what the whole space holds and has. Nothing else of it is told. */
@@ -736,7 +741,8 @@ export function parseSpaceStorageSummary(value: unknown): SpaceParsed<SpaceStora
   if (new Set(segments.map(segment => segment.category)).size !== segments.length) return fail;
   if (segments.reduce((sum, segment) => sum + segment.bytes, 0n) !== usedBytes) return fail;
   const poolBytes = value.poolBytes === undefined ? 0n : parseByteCount(value.poolBytes);
-  if (poolBytes === null) return fail;
+  const trashBytes = value.trashBytes === undefined ? 0n : parseByteCount(value.trashBytes);
+  if (poolBytes === null || trashBytes === null) return fail;
   const space = value.space === undefined ? undefined : parseSpaceStorageTotal(value.space);
   if (space === null) return fail;
   return okValue({
@@ -746,6 +752,7 @@ export function parseSpaceStorageSummary(value: unknown): SpaceParsed<SpaceStora
     segments,
     revision: value.revision,
     poolBytes,
+    trashBytes,
     ...(value.scope === 'share' ? { scope: 'share' as const } : {}),
     ...(space ? { space } : {})
   });

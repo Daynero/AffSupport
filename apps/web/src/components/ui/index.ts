@@ -228,6 +228,7 @@ export type {
   StorageMeterCategory,
   StorageMeterLabels,
   StorageMeterLevel,
+  StorageMeterOutside,
   StorageMeterProps,
   StorageMeterSegment
 } from './StorageMeter';

@@ -7,12 +7,7 @@ import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TrashView, type TrashViewClient } from '../apps/web/src/team/catalog/TrashView';
 import { rememberSpaceBackend, spaceStorageApi } from '../apps/web/src/api/space-storage';
-import {
-  TRASH_DAYS,
-  trashDaysLeft,
-  trashLeftKey,
-  trashRange
-} from '../apps/web/src/team/explorer/trashRows';
+import { TRASH_DAYS, trashLeft, trashRange } from '../apps/web/src/team/explorer/trashRows';
 import { translate } from '../apps/web/src/i18n';
 
 /**
@@ -31,6 +26,7 @@ function row(n: number, ageDays: number, parent: string | null = 'Videos') {
     name: `clip-${n}.mp4`,
     kind: 'file' as const,
     trashedAt: new Date(Date.now() - ageDays * DAY).toISOString(),
+    deleteAfter: null as string | null,
     parentPathHint: parent
   };
 }
@@ -75,22 +71,37 @@ afterEach(() => {
   setPrivateCacheScope(null, 'trash-ended');
 });
 
-describe('the days a deleted file has left', () => {
-  it('counts whole days up, and calls the last one the last day', () => {
-    const now = Date.parse('2026-12-21T12:00:00Z');
-    const ago = (days: number) => new Date(now - days * DAY).toISOString();
-    expect(trashDaysLeft(ago(0), now)).toBe(TRASH_DAYS);
-    expect(trashDaysLeft(ago(5.5), now)).toBe(2);
-    expect(trashDaysLeft(ago(6.5), now)).toBe(1);
-    expect(trashDaysLeft(ago(9), now)).toBe(0);
-    expect(trashLeftKey('en', 1)).toBe('teamTrashLastDay');
-    expect(trashLeftKey('en', 0)).toBe('teamTrashLastDay');
-    expect(trashLeftKey('uk', 2)).toBe('teamTrashDaysFew');
-    expect(trashLeftKey('uk', 5)).toBe('teamTrashDaysMany');
+describe('the time a deleted file has left', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  const HOUR = DAY / 24;
+  const at = (ms: number) => new Date(now + ms).toISOString();
+  /** A row of a server that says the date: it goes in `ms`. */
+  const until = (ms: number) => trashLeft({ trashedAt: at(0), deleteAfter: at(ms) }, 'en', now);
+  /** A row of an older server: thrown away `days` ago, seven days of term. */
+  const old = (days: number) =>
+    trashLeft({ trashedAt: at(-days * DAY), deleteAfter: null }, 'en', now);
+
+  it('counts whole days above one day, then hours, both up', () => {
+    expect(until(7 * DAY)).toEqual({ key: 'teamTrashDaysMany', count: 7, soon: false });
+    expect(until(DAY + HOUR)).toMatchObject({ count: 2, soon: false });
+    expect(until(DAY)).toEqual({ key: 'teamTrashHours', count: 24, soon: false });
+    expect(until(3 * HOUR + 1)).toMatchObject({ count: 4, soon: false });
+    expect(until(3 * HOUR)).toEqual({ key: 'teamTrashHours', count: 3, soon: true });
+    expect(until(HOUR)).toMatchObject({ key: 'teamTrashHours', count: 1 });
+    expect(until(HOUR - 1)).toMatchObject({ key: 'teamTrashUnderHour', soon: true });
+    expect(until(-DAY)).toMatchObject({ key: 'teamTrashUnderHour', soon: true });
+  });
+
+  it('keeps the seven days for a server that says no date', () => {
+    expect(old(0)).toMatchObject({ count: TRASH_DAYS });
+    expect(old(6.5)).toEqual({ key: 'teamTrashHours', count: 12, soon: false });
   });
 
   it('says the days in Ukrainian in all three forms', () => {
-    const words = (days: number) => translate('uk', trashLeftKey('uk', days), { count: days });
+    const words = (days: number) => {
+      const left = trashLeft({ trashedAt: at(0), deleteAfter: at(days * DAY) }, 'uk', now);
+      return translate('uk', left.key, { count: left.count });
+    };
     expect(words(21)).toBe('21 день');
     expect(words(2)).toBe('2 дні');
     expect(words(7)).toBe('7 днів');
@@ -106,20 +117,29 @@ describe('the days a deleted file has left', () => {
 });
 
 describe('the trash rows', () => {
-  it('say where from, when and how long is left — the last day as a warning', async () => {
-    open(client());
+  it('say where from, when and how long is left — the last hours as a warning', async () => {
+    const soon = (ms: number) => new Date(Date.now() + ms - 60_000).toISOString();
+    const hour = DAY / 24;
+    open(
+      client([
+        { ...row(1, 0), deleteAfter: soon(7 * DAY) },
+        { ...row(2, 0), deleteAfter: soon(DAY) },
+        { ...row(3, 0), deleteAfter: soon(hour / 2) }
+      ])
+    );
     expect(await screen.findByText('clip-1.mp4')).toBeTruthy();
     expect(screen.getAllByText('Videos').length).toBe(3);
-    expect(screen.getByText(t('teamTrashDaysMany', { count: TRASH_DAYS }))).toBeTruthy();
-    expect(screen.getByText(t('teamTrashDaysMany', { count: 6 }))).toBeTruthy();
-    expect(screen.getByText(t('teamTrashLastDay'))).toBeTruthy();
+    expect(screen.getByText(t('teamTrashDaysMany', { count: 7 }))).toBeTruthy();
+    expect(screen.getByText(t('teamTrashHours', { count: 24 }))).toBeTruthy();
+    expect(screen.getByText(t('teamTrashUnderHour'))).toBeTruthy();
+    expect(screen.getByText(t('teamTrashNoSpace'))).toBeTruthy();
   });
 
-  it('promise no days in a Drive space, where Drive keeps its own bin', async () => {
+  it('promise no time and no free trash in a Drive space', async () => {
     open(client(), DRIVE);
     expect(await screen.findByText('clip-1.mp4')).toBeTruthy();
-    expect(screen.queryByText(t('teamTrashLastDay'))).toBeNull();
     expect(screen.queryByText(t('teamTrashDaysMany', { count: TRASH_DAYS }))).toBeNull();
+    expect(screen.queryByText(t('teamTrashNoSpace'))).toBeNull();
   });
 });
 

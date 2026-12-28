@@ -20,6 +20,8 @@ export interface FakeShare {
   wantsSeats: number;
   helpers: { id: string; name: string | null }[];
   seats: number;
+  /** Gigabytes in the trash: kept, in none of the numbers. */
+  trash?: number;
   largest: { id: string; name: string; bytes: string; category: string }[];
 }
 
@@ -83,6 +85,7 @@ export function shareSummary(share: FakeShare, scope?: 'share'): SpaceStorageSum
     usedBytes: gb(total(share)),
     reservedBytes: gb(share.reserved),
     poolBytes: '0',
+    trashBytes: gb(share.trash ?? 0),
     revision: 1,
     segments: segments(share),
     // Beside a share the server says what the whole space holds and has.

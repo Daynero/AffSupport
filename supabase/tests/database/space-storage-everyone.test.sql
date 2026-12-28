@@ -1,10 +1,10 @@
 begin;
-select plan(48);
+select plan(44);
 
--- 20270410100000: what an R2 space holds is told to everybody in it, and a catalog in the trash
--- counts under the trash. Two catalogs of one space share a video copy and a launch picture; they
--- are put into the trash and brought back the way a person does it. What is used never changes,
--- what is shared counts once and stays with the catalogs while one of them lives.
+-- 20270420100000: what an R2 space holds is told to everybody in it, and what lies in the trash is
+-- told beside it, counted in nothing. Two catalogs of one space share a video copy and a launch
+-- picture; they are put into the trash and brought back the way a person does it. What is used and
+-- what is in the trash always make the same sum; what is shared stays with the living catalog.
 
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data)
 select ('05740000-0000-4000-8000-00000000000'||n)::uuid,'authenticated','authenticated',
@@ -90,13 +90,23 @@ create function pg_temp.segment(p_label text, p_category text) returns bigint la
   select (s->>'bytes')::bigint from jsonb_array_elements(pg_temp.v(p_label||':summary')->'segments') as e(s)
   where s->>'category' = p_category $$;
 create function pg_temp.scale(p_label text) returns text language sql as $$
-  select pg_temp.segment(p_label,'catalogs')||' '||pg_temp.segment(p_label,'trash')||' '||(pg_temp.v(p_label||':summary')->>'usedBytes') $$;
-create function pg_temp.added(p_label text) returns text language sql as $$
-  select sum((s->>'bytes')::bigint)::text||' '||sum((s->>'objects')::bigint)::text
-  from jsonb_array_elements(pg_temp.v(p_label||':summary')->'segments') as e(s) $$;
+  select pg_temp.segment(p_label,'catalogs')||' '||(pg_temp.v(p_label||':summary')->>'trashBytes')||' '||(pg_temp.v(p_label||':summary')->>'usedBytes') $$;
+-- The segments, the trash among them, are what is used; the list of the trash is what lies there.
+create function pg_temp.adds_up(p_label text) returns boolean language sql as $$
+  select (select sum((s->>'bytes')::bigint) from jsonb_array_elements(pg_temp.v(p_label||':summary')->'segments') as e(s))
+      = (pg_temp.v(p_label||':summary')->>'usedBytes')::bigint
+    and pg_temp.segment(p_label,'trash') = 0
+    and coalesce((select sum((i->>'bytes')::bigint) from jsonb_array_elements(pg_temp.v(p_label||':trash')->'items') as e(i)), 0)
+      = (pg_temp.v(p_label||':summary')->>'trashBytes')::bigint
+    and coalesce((select bool_and(i->>'freedBytes' = '0' and i->>'sharedBytes' = '0' and (i->>'trashed')::boolean)
+      from jsonb_array_elements(pg_temp.v(p_label||':trash')->'items') as e(i)), true) $$;
 create function pg_temp.names(p_label text, p_category text) returns text language sql as $$
   select coalesce(string_agg((i->>'name')||'='||(i->>'bytes'), ', ' order by i->>'name'),'')
   from jsonb_array_elements(pg_temp.v(p_label||':'||p_category)->'items') as e(i) $$;
+
+create function pg_temp.until() returns table (id uuid, at timestamptz) language sql security definer as $$
+  select m.id, private.space_trash_until(m.trashed_at) from public.team_materials as m
+  where m.team_id = pg_temp.team() and m.lifecycle = 'trashed' and m.folder_trash_root is null $$;
 
 -- The fixture -------------------------------------------------------------------------------------
 insert into seen select 'space', public.service_create_r2_space(pg_temp.who(1),'Everyone space','everyone-space-key1');
@@ -121,8 +131,9 @@ select pg_temp.picture(2, pg_temp.id('b'), 50, array[pg_temp.id('one')]);
 
 -- 1. Before the trash -----------------------------------------------------------------------------
 select pg_temp.look('before');
-select is(pg_temp.scale('before'), '1030 300 4330',
- 'catalogs: feeds 200, variations 40, the copy 700, pictures 90; the trashed clip; all of it used');
+select is(pg_temp.scale('before'), '1030 300 4030',
+ 'catalogs: feeds 200, variations 40, the copy 700, pictures 90; the deleted clip lies in the trash and is not used');
+select ok(pg_temp.adds_up('before'), 'the segments are what is used, the list is what the trash holds');
 select is(pg_temp.names('before','catalogs'), 'Catalog one=910, Catalog two=860', 'both catalogs are listed with the catalogs');
 select is(pg_temp.names('before','trash'), 'Clip C.mp4=300', 'the trash holds the clip');
 select ok(not (pg_temp.v('before:summary') ? 'space'), 'a summary of the whole space carries no second key');
@@ -130,65 +141,43 @@ select ok(not (pg_temp.v('before:summary') ? 'space'), 'a summary of the whole s
 -- 2. One in the trash -----------------------------------------------------------------------------
 select is(pg_temp.act(1, 'trash', 'one'), 'ok', 'catalog one is deleted');
 select pg_temp.look('one');
-select is(pg_temp.scale('one'), '860 470 4330',
- 'its feed, variations and its own picture move to the trash; what catalog two also uses stays, once');
-select is(pg_temp.added('one'), pg_temp.added('before'), 'the segments hold the same bytes and objects');
-select is((select sum((s->>'bytes')::bigint)::text from jsonb_array_elements(pg_temp.v('one:summary')->'segments') as e(s)),
- pg_temp.v('one:summary')->>'usedBytes', 'and add up to what is used');
+select is(pg_temp.scale('one'), '860 470 3860',
+ 'its feed, variations and its own picture leave the space for the trash; what catalog two also uses stays');
+select ok(pg_temp.adds_up('one'), 'both sums hold');
 select is(pg_temp.names('one','catalogs'), 'Catalog two=860', 'the list of catalogs has the live one only');
-select is(pg_temp.names('one','trash'), 'Catalog one=910, Clip C.mp4=300',
+select is(pg_temp.names('one','trash'), 'Catalog one=170, Clip C.mp4=300',
  'the deleted one is in the list of the trash, once, and none of its files stands beside it');
-select ok((select bool_and((i->>'trashed')::boolean) from jsonb_array_elements(pg_temp.v('one:trash')->'items') as e(i)),
- 'marked as trashed');
 select is((pg_temp.v('one:trash')->>'total'), '2', 'and the total says two');
 
 -- 3. Both in the trash ----------------------------------------------------------------------------
 select is(pg_temp.act(1, 'trash', 'two'), 'ok', 'catalog two is deleted');
 select pg_temp.look('both');
-select is(pg_temp.scale('both'), '0 1330 4330', 'the shared copy and picture go with the last catalog, once');
-select is(pg_temp.added('both'), pg_temp.added('before'), 'still the same bytes and objects');
+select is(pg_temp.scale('both'), '0 1330 3000', 'the shared copy and picture go with the last catalog, once');
+select ok(pg_temp.adds_up('both'), 'both sums hold: a shared copy is in one row');
 select is(pg_temp.names('both','catalogs'), '', 'no catalog is listed with the catalogs');
-select is(pg_temp.names('both','trash'), 'Catalog one=910, Catalog two=860, Clip C.mp4=300', 'both are in the trash');
+select is((pg_temp.v('both:trash')->>'total'), '3', 'both are in the trash');
 
 -- 4. Both restored --------------------------------------------------------------------------------
 select is(pg_temp.act(1, 'restore', 'one') || pg_temp.act(1, 'restore', 'two'), 'okok', 'both come back');
 select pg_temp.look('after');
 select is(pg_temp.scale('after'), pg_temp.scale('before'), 'the scale is as it was');
+select ok(pg_temp.adds_up('after'), 'and both sums');
 select is(pg_temp.names('after','catalogs'), pg_temp.names('before','catalogs'), 'and so is the list of catalogs');
 select is(pg_temp.names('after','trash'), pg_temp.names('before','trash'), 'and of the trash');
 
 -- 5. A variation in the trash by itself is counted once -------------------------------------------
 select is(pg_temp.act(1, 'trash', 'one0'), 'ok', 'a variation file is deleted by itself');
 select pg_temp.look('file');
-select is(pg_temp.scale('file'), '1020 310 4330', 'its ten bytes are in the trash');
+select is(pg_temp.scale('file'), '1020 310 4020', 'its ten bytes are in the trash');
 select is(pg_temp.act(1, 'trash', 'one'), 'ok', 'then its catalog');
 select pg_temp.look('filecat');
-select is(pg_temp.scale('filecat'), '860 470 4330', 'and the scale does not count the variation twice');
-select is(pg_temp.names('filecat','trash'), 'Catalog one=900, Clip C.mp4=300, one variation 0.mp4=10',
+select is(pg_temp.scale('filecat'), '860 470 3860', 'and the variation is not counted twice');
+select ok(pg_temp.adds_up('filecat'), 'both sums hold');
+select is(pg_temp.names('filecat','trash'), 'Catalog one=160, Clip C.mp4=300, one variation 0.mp4=10',
  'the file deleted before its catalog is listed by itself only');
 select is(pg_temp.act(1, 'restore', 'one') || pg_temp.act(1, 'restore', 'one0'), 'okok', 'both come back');
-
--- The catalog and the files of its variations, put into the trash together -------------------------
--- They lie there as ordinary files: each byte once, in the scale and in the list.
-select is(public.service_mutate_space_materials(pg_temp.who(1), pg_temp.team(), jsonb_build_object('action','trash',
-  'materialIds', jsonb_build_array(pg_temp.id('one'), pg_temp.id('one0'), pg_temp.id('one1'))))->>'kind',
- 'ok', 'a catalog goes to the trash together with the files of its variations');
-select pg_temp.look('whole');
-select is(pg_temp.scale('whole'), '860 470 4330', 'the trash holds their bytes once');
-select is((select sum((s->>'bytes')::bigint)::text from jsonb_array_elements(pg_temp.v('whole:summary')->'segments') as e(s)),
- pg_temp.v('whole:summary')->>'usedBytes', 'the segments add up to what is used');
-select is(pg_temp.added('whole'), pg_temp.added('before'), 'with the same bytes and objects');
-select is(pg_temp.names('whole','trash'),
- 'Catalog one=890, Clip C.mp4=300, one variation 0.mp4=10, one variation 1.mp4=10',
- 'a file with a row of its own is not in its catalog''s row too');
-select is((select (i->>'sharedBytes')||' '||(i->>'freedBytes')
-  from jsonb_array_elements(pg_temp.v('whole:trash')->'items') as e(i) where i->>'name' = 'Catalog one'),
- '740 150', 'the row''s other two numbers leave them out too');
-select is(public.service_mutate_space_materials(pg_temp.who(1), pg_temp.team(), jsonb_build_object('action','restore',
-  'materialIds', jsonb_build_array(pg_temp.id('one'), pg_temp.id('one0'), pg_temp.id('one1'))))->>'kind',
- 'ok', 'all of it comes back');
 select pg_temp.look('back');
-select is(pg_temp.scale('back'), pg_temp.scale('before'), 'into the catalogs, as before');
+select is(pg_temp.scale('back'), pg_temp.scale('before'), 'into the space, as before');
 select is(pg_temp.names('back','catalogs') || ' / ' || pg_temp.names('back','trash'),
  pg_temp.names('before','catalogs') || ' / ' || pg_temp.names('before','trash'), 'in both lists');
 
@@ -217,6 +206,16 @@ select throws_ok($$select pg_temp.list('catalogs')$$, 'PERMISSION_DENIED', 'nor 
 reset role;
 select throws_ok($$select pg_temp.act(3, 'trash', 'two')$$, 'PERMISSION_DENIED', 'a viewer deletes nothing');
 select throws_ok($$select pg_temp.act(3, 'restore', 'one')$$, 'PERMISSION_DENIED', 'and restores nothing');
+
+-- 7. When it goes ---------------------------------------------------------------------------------
+set local role authenticated;
+select pg_temp.sign_in(3);
+select is((select array_agg(t.delete_after order by t.id) from public.list_team_trashed_materials_v2(pg_temp.team()) as t),
+ (select array_agg(private_until.at order by private_until.id) from pg_temp.until() as private_until),
+ 'the trash says of each thing the moment the sweeper goes by');
+select ok((select bool_and(t.delete_after > t.trashed_at) from public.list_team_trashed_materials_v2(pg_temp.team()) as t),
+ 'which is after it was deleted');
+reset role;
 
 select * from finish();
 rollback;

@@ -815,7 +815,7 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogBatchDeleteBody:
     'Запуск зникне зі списку, а ще не створені каталоги створюватись не будуть. Уже створені каталоги лишаться в менеджері каталогів.',
   quickCatalogBatchDeleteBodyR2:
-    'Запуск зникне зі списку. Каталоги, які він створив, лежатимуть у кошику 7 днів — доти їх можна повернути, і посилання лишаться ті самі.',
+    'Запуск зникне зі списку. Каталоги, які він створив, лежатимуть у кошику 1 день — доти їх можна повернути, і посилання лишаться ті самі.',
   quickCatalogRemoveRow: 'Видалити каталог {number}',
   quickCatalogClose: 'Закрити',
   quickCatalogCopyAll: 'Копіювати всі посилання',
@@ -4297,7 +4297,9 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashDaysOne: '{count} день',
   teamTrashDaysFew: '{count} дні',
   teamTrashDaysMany: '{count} днів',
-  teamTrashLastDay: 'Останній день',
+  teamTrashHours: '{count} год',
+  teamTrashUnderHour: 'Менше години',
+  teamTrashNoSpace: 'Кошик не займає місця.',
   teamTrashRestoredMany: 'Відновлено: {count}',
   teamTrashRestoredPartial: 'Відновлено: {done}, не вдалося: {failed}',
   teamTrashDeleteForeverManyTitle: 'Видалити назавжди ({count})?',
@@ -4307,10 +4309,9 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashLoadMore: 'Показати давніші',
   teamTrashClearSelection: 'Скинути вибір',
   teamTrashKeepsDrive: 'Кошик Google Drive: термін відновлення визначає Drive',
-  teamTrashDeleteForeverBody: 'Місце звільниться одразу. Повернути не вийде.',
   teamTrashDeleteKept: '«{name}» ще використовує завдання чи каталог — лишається в кошику.',
   teamTrashEmptyBodyR2:
-    'Усе з кошика буде видалено назавжди, місце звільниться одразу. Повернути не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
+    'Повернути нічого не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
   teamTaskCardActions: 'Дії для «{name}»',
   teamTaskBulkActions: 'Зробити з усіма',
   teamTaskBulkDone: 'Готово для {count}',
@@ -5145,8 +5146,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageSpaceLimitMany: 'Можна мати не більше {max} просторів у сховищі Soty.',
   spaceStorageErrorClientUpdate:
     'Ця версія Soty не відкриває простори зі сховищем Soty. Перезавантажте сторінку або оновіть Soty.',
-  spaceStorageErrorQuota:
-    'У просторі не вистачає місця для цього файлу. Звільніть місце або очистіть кошик.',
+  spaceStorageErrorQuota: 'У просторі не вистачає місця для цього файлу. Звільніть місце.',
   spaceStorageErrorTooLarge: 'Файл більший за 100 ГБ, тож Soty не може його зберегти.',
   spaceStorageErrorRevisionConflict:
     'Хтось щойно це змінив. Показано свіжу версію — спробуйте ще раз.',
@@ -6103,7 +6103,7 @@ export const uk: Record<keyof typeof en, string> = {
   assistantToolSum: 'Разом: {sum}',
   assistantToolOverwrites: 'Замінить уже внесені значення: {count}.',
   assistantToolTrashNote: 'Підуть у кошик Google Drive — звідти їх можна відновити.',
-  assistantToolTrashNoteR2: 'Підуть у кошик простору — звідти їх можна відновити протягом 7 днів.',
+  assistantToolTrashNoteR2: 'Підуть у кошик простору — звідти їх можна відновити протягом 1 дня.',
   assistantToolRemoveNote:
     'Доступ до простору зникне; файли, які вони відкривали на Drive напряму, лишаться в них.',
   assistantToolRemoveNoteR2: 'Доступ до простору зникне.',
@@ -6262,6 +6262,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageCategoryAttachments: 'Вкладення завдань',
   spaceStorageCategoryVersions: 'Попередні версії',
   spaceStorageCategoryTrash: 'Кошик',
+  spaceStorageTrashFree: 'місця не займає',
   spaceStorageReserved: 'Резервується',
   spaceStorageFree: 'Вільно',
   spaceStorageLevelWarning: 'Майже заповнено',
@@ -6287,7 +6288,7 @@ export const uk: Record<keyof typeof en, string> = {
   deleteForeverDone: 'Видалено назавжди: {count}',
   openLinkMark: 'Посилання відкрите',
   deleteItemsTitle: 'Видалити «{name}»?',
-  deleteItemsBody: 'Лежатиме в кошику 7 днів.',
+  deleteItemsBody: 'Лежатиме в кошику 1 день.',
   deleteItemsBodyForever: 'Відновити буде неможливо.',
   deleteItemsConfirm: 'Видалити',
   deleteEffectName: '«{name}»',
@@ -6308,7 +6309,6 @@ export const uk: Record<keyof typeof en, string> = {
   deleteItemsManyTitleFew: 'Видалити {count} елементи?',
   deleteItemsManyTitleMany: 'Видалити {count} елементів?',
   spaceStorageDeleteForeverTitle: 'Видалити «{name}» назавжди?',
-  spaceStorageDeleteForeverBody: 'Звільнить {size} одразу. Повернути файл не вийде.',
   spaceStorageDeleted: 'Готово: «{name}»',
   spaceStorageShared: 'спільне — не звільниться',
   spaceStorageFrees: 'звільнить {size}',
@@ -6326,7 +6326,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageEmptyTrash: 'Очистити кошик',
   spaceStorageEmptyTrashTitle: 'Очистити кошик?',
   spaceStorageEmptyTrashBody:
-    'Звільнить {size} одразу. Повернути нічого не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
+    'Повернути нічого не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
   spaceStorageTrashEmptied: 'Кошик очищено',
   spaceStorageTrashKept: 'У кошику лишилось: {count}.',
   shareTitle: 'Ваші файли',
