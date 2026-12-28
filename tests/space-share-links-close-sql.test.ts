@@ -411,6 +411,10 @@ describe('ads', () => {
     expect(users.map(row => row.proname)).toEqual([
       // 20270309100000: the window that deletes a space says how many links close; it only counts.
       'get_space_removal_preview',
+      // 20270411210000: when a catalog is erased, a copy (or its transcript) that a person shared by an
+      // open link stays. They only read the link to keep the file; no ad is given its address.
+      'release_restitch_copy',
+      'restitch_copy_kept_by_person',
       // What a link gives (20270314100000): its clean copy, and when that copy may go.
       'service_claim_space_object_purges',
       'service_claim_space_share_file',
