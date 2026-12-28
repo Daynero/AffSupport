@@ -136,7 +136,8 @@ with held as (
 insert into private.team_library_attempts(requirement_id,team_id,actor_id,agent_instance_id,lease_token_hash,lease_expires_at)
  select id, pg_temp.team(), pg_temp.owner(), '0411c000-0000-4000-8000-0000000000e1', extensions.digest('t','sha256'), clock_timestamp()+interval '90 seconds' from held;
 select pg_temp.trash('feed');
-select is(pg_temp.empty('feed'), '1 gone, 0 held, 0 by tasks', 'the catalog goes all the same');
+-- Its copies lie in the trash with it (20270411110000), so the one in work is counted among what stays.
+select is(pg_temp.empty('feed'), '1 gone, 1 held, 0 by tasks', 'the catalog goes all the same');
 select is(pg_temp.life('out0')||' '||pg_temp.life('out1'), 'trashed erased', 'the copy in work waits in the trash, not among the files');
 select is((select count(*) from private.team_library_attempts where state='leased'), 1::bigint, 'the work is not torn');
 update private.team_library_attempts set lease_expires_at=clock_timestamp()-interval '1 second';
@@ -259,9 +260,9 @@ select is(pg_temp.empty('plain'), '1 gone, 0 held, 0 by tasks', 'a public pictur
 rollback to touched;
 select is(pg_temp.erase_after($q$insert into public.team_materials(team_id,parent_folder_id,name,kind,category,companion_of,companion_kind,space_object_id,placement_state)
    select team_id,parent_folder_id,'Clip.txt','file','transcript',id,'transcript',space_object_id,'ready' from public.team_materials where id=pg_temp.id('out0')$q$),
- '1 gone, 0 held, 0 by tasks: erased erased', 'a transcript does not hold a copy');
-select is((select companion_of is null and companion_kind is null and lifecycle='trashed' from public.team_materials where team_id=pg_temp.team() and name='Clip.txt'),
- true, 'and waits in the trash as a file of its own');
+ '2 gone, 0 held, 0 by tasks: erased erased', 'a transcript does not hold a copy');
+select is((select count(*) from public.team_materials where team_id=pg_temp.team() and name='Clip.txt'),
+ 0::bigint, 'it lay in the trash with the copy (20270411110000), and is erased with it');
 rollback to touched;
 select is((select count(*) from (values (pg_temp.id('out0')),(pg_temp.id('out1'))) copy(id) where private.restitch_copy_taken(pg_temp.team(), copy.id)),
  2::bigint, 'while the catalog is alive it needs its copies');
