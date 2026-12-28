@@ -2,11 +2,19 @@
 
 ## 20270411210000 — an erased catalog takes its copies out of the queue
 
-Three functions and no data. To take it back: run `private.space_catalog_variant_removed` from
-20261226380000 and the four-argument `service_empty_space_trash` from 20270221110000. What this one added to
-`private.space_trash_delete_until` may stay: files a task holds are tried last, and the copies that
-lie under a catalog are let go of it first. Without the second such a catalog is held for ever.
-Without it a catalog erased for good leaves behind the copies the batch window once asked about.
+Functions and no data. To take it back, run from the older files:
+
+- `private.space_catalog_variant_removed` from 20261226380000;
+- `private.space_catalog_copy_removed` from 20261227220000;
+- `public.service_retire_space_restitch_copies` from 20261227200000;
+- the four-argument `service_empty_space_trash` from 20270221110000.
+
+Then a catalog erased for good leaves behind the copies the batch window once asked about, and again
+takes with it a copy that a person renamed or shared.
+
+What this one added to `private.space_trash_delete_until` may stay: files a task holds are tried last,
+and the copies that lie under a catalog are let go of first. Without the second such a catalog is held
+for ever.
 
 It needs `private.release_library_work` (20270411100000): take this one back first.
 
@@ -23,6 +31,19 @@ update public.team_library_requirements requirement set state = 'pending'
 ```
 
 Then `private.restitch_output` may go.
+
+## 20270411100000 — the processing queue lets a deleted file go
+
+Nothing is stored and no table changes. One line takes it back: files the queue names stay in the trash
+again, as before.
+
+```sql
+create or replace function private.release_library_work(p_team uuid, p_material uuid)
+returns void language sql security definer set search_path = '' as $$ select $$;
+```
+
+`private.space_trash_delete_until` keeps its call, which then does nothing. What was already erased with
+its file is not put back: the window «Transcribe» asks about a video again when it finds it.
 
 ## 20270409110000 — the old re-stitches are set aside by themselves
 
