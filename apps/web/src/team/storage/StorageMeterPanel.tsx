@@ -13,6 +13,7 @@ import { quietImport } from '../../lib/quiet-import';
 import { recoverableLazy } from '../../lib/recoverable-lazy';
 import { MoreShare } from '../pool/LazyPool';
 import type { StorageItemsClient, StorageItemTarget } from './StorageItemsList';
+import { WholeSpaceLine } from './WholeSpaceLine';
 
 /*
  * The list deletes and erases, so it brings the delete window's chunk: neither belongs to a
@@ -112,6 +113,7 @@ export function StorageMeterPanel({
           ...(level === 'ok' ? {} : { level: t(labels.level[level]) })
         }}
       />
+      {summary.scope === 'share' && <WholeSpaceLine summary={summary} />}
       {summary.scope === 'share' && <MoreShare teamId={teamId} primary={level === 'full'} />}
       {summary.poolBytes > 0n && (
         <p className="space-storage-panel-note">

@@ -6255,6 +6255,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceHealthStorageUnknown: 'Ще не перевірено',
   spaceStorageTitle: 'Пам’ять простору',
   spaceStorageUsedOf: 'Зайнято {used} з {capacity}',
+  spaceStorageShort: '{used} з {capacity}',
   spaceStorageCategoryMaterials: 'Матеріали',
   spaceStorageCategoryCatalogs: 'Каталоги',
   spaceStorageCategoryProcess: 'Результати обробки',

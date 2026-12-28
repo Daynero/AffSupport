@@ -6286,6 +6286,7 @@ export const en = {
   spaceHealthStorageUnknown: 'Not checked yet',
   spaceStorageTitle: 'Space storage',
   spaceStorageUsedOf: 'Used {used} of {capacity}',
+  spaceStorageShort: '{used} of {capacity}',
   spaceStorageCategoryMaterials: 'Materials',
   spaceStorageCategoryCatalogs: 'Catalogs',
   spaceStorageCategoryProcess: 'Processing results',

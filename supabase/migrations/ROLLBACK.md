@@ -1,5 +1,12 @@
 # Rollback notes
 
+## 20270410100000 — everybody sees what the space holds
+
+Only reads changed: nothing is stored, so nothing is put back. To count trashed catalogs under
+«Catalogs» again and to tell a share nothing of the space, run
+`supabase/rollback/20270410_everyone_sees_what_the_space_holds.sql`. The web of this build works on
+both: without `space` in the answer it shows only the share.
+
 ## 20270409110000 — the old re-stitches are set aside by themselves
 
 To stop it, nothing is rolled back: `select cron.unschedule('soty-restitch-choice-set-aside');`. What it

@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
-import { BadgeCheck, HardDrive } from 'lucide-react';
+import { BadgeCheck } from 'lucide-react';
 import type { TeamTariff } from '@video-compressor/shared';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { Badge } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { isR2Space } from '../../api/space-storage';
-import { navigateTo } from '../../lib/navigation';
-import { storageItemRoute } from '../storage/SpaceStorageDialog';
-import { StorageMeterPanel } from '../storage/StorageMeterPanel';
-import { useOptionalTeam } from '../TeamContext';
+import { SpaceStorageSection } from '../storage/SpaceStorageSection';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { ContactAdminButton } from './ContactAdminButton';
 import { formatTariffDay, planName } from './format';
@@ -33,26 +30,6 @@ export function SpaceTariffSection(props: {
       {isR2Space(props.teamId) && <SpaceStorageSection teamId={props.teamId} />}
       <TariffSection {...props} />
     </>
-  );
-}
-
-/** «Пам'ять простору» in the settings: the same panel the space's state opens. */
-function SpaceStorageSection({ teamId }: { teamId: string }) {
-  const { t } = useI18n();
-  const activeTeam = useOptionalTeam()?.activeTeam ?? null;
-  return (
-    <SettingsSection
-      icon={HardDrive}
-      titleId="team-space-storage-title"
-      title={t('spaceStorageTitle')}
-      className="space-storage-settings"
-    >
-      <StorageMeterPanel
-        teamId={teamId}
-        canDelete={Boolean(activeTeam?.permissions?.delete)}
-        onOpenItem={item => navigateTo(storageItemRoute(teamId, item))}
-      />
-    </SettingsSection>
   );
 }
 

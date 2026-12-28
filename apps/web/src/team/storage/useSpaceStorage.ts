@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   SPACE_STORAGE_CATEGORIES,
   spaceStorageLevel,
   type SpaceStorageCategory,
   type SpaceStorageLevel,
-  type SpaceStorageSummary
+  type SpaceStorageSummary,
+  type SpaceStorageTotal
 } from '@video-compressor/shared';
 import { isR2Space, spaceStorageApi } from '../../api/space-storage';
 import { formatStorage, sizeUnits } from '../../format';
@@ -82,13 +83,45 @@ export function clearSpaceStorageReads(): void {
   entries.clear();
 }
 
+/**
+ * The latest `value`, but no sooner than `paceMs` after the one before, and not while the page is
+ * hidden. The first change is told at once. Without a pace every change is.
+ */
+function usePaced(value: number, paceMs: number | undefined): number {
+  const [paced, setPaced] = useState(value);
+  const told = useRef(Number.NEGATIVE_INFINITY);
+  useEffect(() => {
+    if (paceMs === undefined || paced === value) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tell = () => {
+      if (document.visibilityState === 'hidden') return;
+      told.current = Date.now();
+      setPaced(value);
+    };
+    const wait = told.current + paceMs - Date.now();
+    if (wait > 0) timer = setTimeout(tell, wait);
+    else tell();
+    document.addEventListener('visibilitychange', tell);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', tell);
+    };
+  }, [paced, paceMs, value]);
+  return paceMs === undefined ? value : paced;
+}
+
 export function useSpaceStorage(
   teamId: string,
-  options: { enabled?: boolean; client?: SpaceStorageClient } = {}
+  options: {
+    enabled?: boolean;
+    client?: SpaceStorageClient;
+    /** For numbers that are always on screen: read again at most this often, and only when seen. */
+    paceMs?: number;
+  } = {}
 ): { summary: SpaceStorageSummary | null; failed: boolean; reload: () => void } {
   const client = options.client ?? spaceStorageApi;
   const enabled = (options.enabled ?? true) && isR2Space(teamId);
-  const signals = useSpaceUsageRevision(teamId, enabled);
+  const signals = usePaced(useSpaceUsageRevision(teamId, enabled), options.paceMs);
   const [manual, setManual] = useState(0);
   const [state, setState] = useState<{ summary: SpaceStorageSummary | null; failed: boolean }>(
     () => ({ summary: enabled ? lastSpaceStorage(teamId) : null, failed: false })
@@ -120,10 +153,7 @@ export function useSpaceStorage(
 }
 
 /** How full the space is, counting what an action about to run would add (US9.4). */
-export function storageLevelOf(
-  summary: SpaceStorageSummary | null,
-  addBytes = 0
-): SpaceStorageLevel {
+export function storageLevelOf(summary: SpaceStorageTotal | null, addBytes = 0): SpaceStorageLevel {
   if (!summary) return 'ok';
   return spaceStorageLevel({
     usedBytes: summary.usedBytes,
@@ -174,10 +204,20 @@ export function useStorageWords() {
     Number(value) === 0 ? `0 ${sizeUnits(language)[3]}` : formatStorage(Number(value), language);
   const share = (value: number) =>
     new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 }).format(value);
-  const summaryLine = (summary: SpaceStorageSummary) =>
-    t('spaceStorageUsedOf', {
-      used: bytes(summary.usedBytes),
-      capacity: bytes(summary.capacityBytes)
-    });
-  return { t, language, bytes, share, summaryLine, categories: SPACE_STORAGE_CATEGORIES };
+  const sizes = (total: SpaceStorageTotal) => ({
+    used: bytes(total.usedBytes),
+    capacity: bytes(total.capacityBytes)
+  });
+  const summaryLine = (total: SpaceStorageTotal) => t('spaceStorageUsedOf', sizes(total));
+  /** The same without the verb, for a place whose bar says it. */
+  const shortLine = (total: SpaceStorageTotal) => t('spaceStorageShort', sizes(total));
+  return {
+    t,
+    language,
+    bytes,
+    share,
+    summaryLine,
+    shortLine,
+    categories: SPACE_STORAGE_CATEGORIES
+  };
 }

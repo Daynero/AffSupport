@@ -11,7 +11,12 @@ import { initials } from '../../components/UserAvatar';
 import { navigateTo } from '../../lib/navigation';
 import type { StorageItemTarget } from '../storage/StorageItemsList';
 import { storageItemRoute } from '../storage/storageItemRoute';
-import { STORAGE_CATEGORY_LABEL, useStorageWords } from '../storage/useSpaceStorage';
+import {
+  STORAGE_CATEGORY_LABEL,
+  useSpaceStorage,
+  useStorageWords
+} from '../storage/useSpaceStorage';
+import { WholeSpaceLine } from '../storage/WholeSpaceLine';
 import { ShareAsk, type TeamPoolAct } from './ShareAsk';
 
 const GB = 1_000_000_000;
@@ -44,7 +49,8 @@ function LargestIcon({ name }: { name: string }) {
 
 /**
  * A buyer's share of the team's pool, as the buyer and their helpers see it: what it holds, what
- * of it is largest, who else works in it, and the way to ask for more. Not a word of the pool.
+ * of it is largest, who else works in it, and the way to ask for more. Of the pool only what the
+ * whole space holds and has (owner, 2026-12-28): not a name, not another share.
  */
 export function MySharePanel({
   teamId,
@@ -62,6 +68,7 @@ export function MySharePanel({
   const me = useOptionalAuth()?.user?.id;
   const id = useId();
   const [opening, setOpening] = useState<string | null>(null);
+  const { summary } = useSpaceStorage(teamId);
   const { taken, capacity, near, full } = shareState(view);
 
   const size = words.bytes;
@@ -180,6 +187,7 @@ export function MySharePanel({
             </li>
           ))}
         </ul>
+        <WholeSpaceLine summary={summary} />
         {(view.largest.length > 0 || people) && (
           <div className="share-card-lists">
             {view.largest.length > 0 && (

@@ -61,6 +61,41 @@ export interface StorageMeterProps {
   className?: string;
 }
 
+export interface StorageLineProps {
+  usedBytes: number;
+  capacityBytes: number;
+  /** «4,2 ГБ з 15 ГБ», beside the bar. */
+  text: string;
+  level?: StorageMeterLevel;
+  className?: string;
+}
+
+/**
+ * The scale in one line: how much of the room is taken, and the words. For a place that is on
+ * screen all the time and leads to the scale itself. The bar is a picture of the words, so it is
+ * silent for a reader; the fill moves by a transform.
+ */
+export function StorageLine({
+  usedBytes,
+  capacityBytes,
+  text,
+  level = 'ok',
+  className
+}: StorageLineProps) {
+  const share = capacityBytes > 0 ? clampShare(usedBytes / capacityBytes) : 0;
+  return (
+    <span className={`ui-storage-line${className ? ` ${className}` : ''}`} data-level={level}>
+      <span className="ui-storage-line-track" aria-hidden="true">
+        <span
+          className="ui-storage-line-fill"
+          style={{ '--storage-share': share } as CSSProperties}
+        />
+      </span>
+      <span className="ui-storage-line-text">{text}</span>
+    </span>
+  );
+}
+
 interface Entry {
   key: StorageMeterCategory | 'reserved' | 'free';
   label: string;

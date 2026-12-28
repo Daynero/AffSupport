@@ -190,9 +190,51 @@ button.ui-storage-meter-item.is-selected {
   min-width: 0;
 }
 
+/* The scale in one line: a quiet fill and the words. Its tone changes only when room runs out,
+   and the words beside it say how much is left in any case. */
+.ui-storage-line {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ui-storage-line-track {
+  flex: 1 1 calc(var(--space-8) * 2);
+  min-width: var(--space-8);
+  height: var(--space-1-5);
+  overflow: hidden;
+  background: var(--color-neutral-surface-muted);
+  box-shadow: inset 0 0 0 var(--space-px) var(--color-neutral-border);
+  border-radius: var(--radius-full);
+}
+.ui-storage-line-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-storage-materials);
+  border-radius: inherit;
+  transform: scaleX(var(--storage-share));
+  transform-origin: left center;
+  transition: transform var(--motion-slow) var(--ease-out-curve);
+}
+.ui-storage-line[data-level='warning'] .ui-storage-line-fill {
+  background: var(--color-warning-solid);
+}
+.ui-storage-line:is([data-level='critical'], [data-level='full']) .ui-storage-line-fill {
+  background: var(--color-error-solid);
+}
+.ui-storage-line-text {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-storage-meter-track {
     animation: none;
+  }
+  .ui-storage-line-fill {
+    transition: none;
   }
 }
 
@@ -203,6 +245,19 @@ button.ui-storage-meter-item.is-selected {
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
+}
+/* Beside one's own share: the whole space, in one line. */
+.space-storage-whole {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+.space-storage-whole-name {
+  color: var(--color-neutral-text);
 }
 .space-storage-panel-note {
   max-width: 70ch;

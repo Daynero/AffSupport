@@ -691,6 +691,29 @@ export interface SpaceStorageSummary {
   poolBytes: bigint;
   /** The numbers are the person's share of the team's pool; absent, they are the whole space's. */
   scope?: 'share';
+  /** Beside a share: what the whole space holds and has. Nothing else of it is told. */
+  space?: SpaceStorageTotal;
+}
+
+/** How much room there is and how much of it is taken, without what takes it. */
+export type SpaceStorageTotal = Pick<
+  SpaceStorageSummary,
+  'capacityBytes' | 'usedBytes' | 'reservedBytes'
+>;
+
+/** What the whole space holds, whichever summary tells it; null when an older server said only the share. */
+export function spaceStorageTotal(summary: SpaceStorageSummary | null): SpaceStorageTotal | null {
+  if (summary?.scope !== 'share') return summary;
+  return summary.space ?? null;
+}
+
+function parseSpaceStorageTotal(value: unknown): SpaceStorageTotal | null {
+  if (!isRecord(value)) return null;
+  const capacityBytes = parseByteCount(value.capacityBytes);
+  const usedBytes = parseByteCount(value.usedBytes);
+  const reservedBytes = parseByteCount(value.reservedBytes);
+  if (capacityBytes === null || usedBytes === null || reservedBytes === null) return null;
+  return { capacityBytes, usedBytes, reservedBytes };
 }
 
 /** `get_space_storage_summary`: the segments must add up to `usedBytes`, each category once. */
@@ -714,6 +737,8 @@ export function parseSpaceStorageSummary(value: unknown): SpaceParsed<SpaceStora
   if (segments.reduce((sum, segment) => sum + segment.bytes, 0n) !== usedBytes) return fail;
   const poolBytes = value.poolBytes === undefined ? 0n : parseByteCount(value.poolBytes);
   if (poolBytes === null) return fail;
+  const space = value.space === undefined ? undefined : parseSpaceStorageTotal(value.space);
+  if (space === null) return fail;
   return okValue({
     capacityBytes,
     usedBytes,
@@ -721,7 +746,8 @@ export function parseSpaceStorageSummary(value: unknown): SpaceParsed<SpaceStora
     segments,
     revision: value.revision,
     poolBytes,
-    ...(value.scope === 'share' ? { scope: 'share' as const } : {})
+    ...(value.scope === 'share' ? { scope: 'share' as const } : {}),
+    ...(space ? { space } : {})
   });
 }
 

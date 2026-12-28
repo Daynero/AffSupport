@@ -545,6 +545,36 @@
   }
 }
 
+/* ---- What the space holds, always in its header (owner, 2026-12-28) -------------------------
+
+   One of the header's pills. Where the row has no room for it, it is a row of its own under the
+   name, the whole width: the number is never the thing that gives way. */
+.team-space-storage.ui-button {
+  flex: none;
+}
+.team-space-storage .ui-button-label {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+@media (1024px < width <= 1280px) {
+  .team-space-storage .ui-storage-line-track {
+    display: none;
+  }
+}
+@media (width <= 1024px) {
+  .team-space-shell-header:has(> .team-space-storage) {
+    flex-wrap: wrap;
+  }
+  .team-space-shell-header:has(> .team-space-storage) > .team-space-shell-identity {
+    flex-basis: 0;
+  }
+  .team-space-storage.ui-button {
+    order: 4;
+    flex: 1 1 100%;
+  }
+}
+
 /* On the chips' own surface (024). The header sits on the live hexagon field,
    and a bare muted link over a lit cell was unreadable; the chip beside it
    never was, because it carries its own ground. One row, one ground. */
