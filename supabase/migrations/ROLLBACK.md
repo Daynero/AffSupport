@@ -2,7 +2,9 @@
 
 ## 20270411210000 — an erased catalog takes its copies out of the queue
 
-Functions and no data. To take it back, run from the older files:
+Functions and no data. To take it back, run these bodies from the older files, each as
+`create or replace function` (two of the files say `create function`, which would stop on «already
+exists»):
 
 - `private.space_catalog_variant_removed` from 20261226380000;
 - `private.space_catalog_copy_removed` from 20261227220000;
@@ -13,8 +15,9 @@ Then a catalog erased for good leaves behind the copies the batch window once as
 takes with it a copy that a person renamed or shared.
 
 What this one added to `private.space_trash_delete_until` may stay: files a task holds are tried last,
-and the copies that lie under a catalog are let go of first. Without the second such a catalog is held
-for ever.
+the copies that lie under a catalog are let go of first (without that such a catalog is held for ever),
+and `private.release_service_rows` lets go of former catalog names, purged public pictures and finished
+runs. The two `release_…` functions and `restitch_copy_…` stay with it.
 
 It needs `private.release_library_work` (20270411100000): take this one back first.
 

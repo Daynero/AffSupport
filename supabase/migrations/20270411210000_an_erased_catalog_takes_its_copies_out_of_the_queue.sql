@@ -15,7 +15,7 @@ begin;
 set local lock_timeout = '1900ms';
 
 -- Does anyone but its own catalog need this copy? Another catalog, a launch, a task, a shared link, or
--- a person who made it theirs: gave it a name, a place, a note, a label. The name and the place Soty
+-- a person who made it theirs: gave it a name, a place, a note, a label of its own. The name and the place Soty
 -- gave are read from the run that made the copy; without that run only the rest is asked.
 create or replace function private.restitch_copy_kept_by_person(p_team uuid, p_material uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
@@ -23,9 +23,24 @@ returns boolean language sql stable security definer set search_path = '' as $$
     or exists (select 1 from public.team_task_attachments attached where attached.material_id = p_material)
     or exists (select 1 from public.space_share_links link
                 where link.material_id = p_material and link.revoked_at is null)
-    or exists (select 1 from public.team_material_label_links label where label.material_id = p_material)
-    or exists (select 1 from public.team_material_links link
-                where link.team_id = p_team and link.source_material_id = p_material)
+    -- A copy is born with the labels of its original: those are not a person's word about the copy.
+    or exists (
+      select 1 from public.team_material_label_links label
+       where label.material_id = p_material and not exists (
+         select 1 from public.team_material_links born
+          where born.team_id = p_team and born.derivative_material_id = p_material and born.relation = 'processed_from'
+            and (label.attached_at <= born.created_at or exists (
+              select 1 from public.team_material_label_links original
+               where original.material_id = born.source_material_id and original.label_id = label.label_id))))
+    -- A file made out of it by hand; what the batch window made for it is the queue's.
+    or exists (
+      select 1 from public.team_material_links link
+       where link.team_id = p_team and link.source_material_id = p_material
+         and not exists (select 1 from public.team_library_results result
+                          where result.source_material_id = p_material and result.material_id = link.derivative_material_id)
+         and not exists (select 1 from public.team_materials text
+                          where text.id = link.derivative_material_id and text.companion_of = p_material
+                            and text.companion_kind = 'transcript'))
     or exists (
       select 1 from public.team_materials file
        where file.id = p_material and file.team_id = p_team
@@ -54,6 +69,64 @@ returns boolean language sql stable security definer set search_path = '' as $$
     or private.restitch_copy_kept_by_person(p_team, p_material);
 $$;
 
+-- Rows Soty keeps for itself that name a file and would hold it in the trash for good.
+create or replace function private.release_service_rows(p_team uuid, p_material uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  -- The former names of a catalog: there is no catalog to find by them any more.
+  delete from private.catalog_name_aliases alias where alias.team_id = p_team and alias.material_id = p_material;
+  -- The public picture a creative used: its object is gone from the storage already.
+  delete from private.launch_creative_images image
+   where image.team_id = p_team and image.material_id = p_material and image.state = 'purged'
+     and not exists (select 1 from private.launch_creative_image_uses used where used.image_id = image.id)
+     and not exists (select 1 from private.catalog_publication_target_segments shown where shown.image_id = image.id);
+  -- A finished run that was to replace this file; one still going keeps it.
+  begin
+    update private.team_operation_intents intent set version_of_material_id = null
+      from public.team_operations run
+     where intent.version_of_material_id = p_material and intent.team_id = p_team
+       and run.id = intent.operation_id and run.state in ('succeeded', 'failed', 'canceled');
+  exception when object_not_in_prerequisite_state then
+    null; -- A launch still names it (private.guard_launch_output_intent): the file stays, as before.
+  end;
+end;
+$$;
+revoke all on function private.release_service_rows(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- Everything of Soty's own that stands on a copy goes; its transcript goes to the trash, or stays as a
+-- file of its own when a task, a link or a person's hand holds it.
+create or replace function private.release_restitch_copy(p_team uuid, p_material uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_texts uuid[];
+  v_others uuid[];
+  v_other uuid;
+begin
+  select coalesce(array_agg(text.id), '{}') into v_texts from public.team_materials text
+   where text.companion_of = p_material and text.team_id = p_team and text.companion_kind = 'transcript';
+  perform private.release_library_work(p_team, p_material);
+  perform private.release_service_rows(p_team, p_material);
+  with gone as (
+    delete from public.team_material_links link
+     where link.team_id = p_team and link.relation = 'processed_from'
+       and (link.derivative_material_id = p_material or link.source_material_id = p_material)
+    returning case when link.derivative_material_id = p_material
+      then link.source_material_id else link.derivative_material_id end as other)
+  select coalesce(array_agg(distinct other), '{}') into v_others from gone;
+  -- The pair of columns goes together.
+  update public.team_materials set companion_of = null, companion_kind = null where id = any(v_texts);
+  update public.team_materials text
+     set lifecycle = 'trashed', trashed_at = now(), placement_state = 'ready', folder_trash_root = null
+   where text.id = any(v_texts) and text.lifecycle = 'active' and coalesce(text.note, '') = ''
+     and not exists (select 1 from public.team_task_attachments attached where attached.material_id = text.id)
+     and not exists (select 1 from public.space_share_links link where link.material_id = text.id and link.revoked_at is null);
+  foreach v_other in array v_others loop
+    perform private.space_material_ref_sync(v_other);
+  end loop;
+end;
+$$;
+revoke all on function private.release_restitch_copy(uuid, uuid) from public, anon, authenticated, service_role;
+
 -- Erases a copy whose catalog is gone. What someone needs stays where it is; what a computer works on
 -- this minute waits in the trash and leaves by itself.
 create or replace function private.erase_restitch_copy(p_team uuid, p_material uuid)
@@ -64,23 +137,19 @@ declare
   v_previous text := coalesce(pg_catalog.current_setting('soty.space_purge_reason', true), '');
 begin
   select material.lifecycle into v_lifecycle from public.team_materials material
-   where material.id = p_material and material.team_id = p_team and material.connection_id is null;
+   where material.id = p_material and material.team_id = p_team and material.connection_id is null
+     for update;
   -- In the trash already: whoever put it there has answered.
   if not found or (v_lifecycle <> 'trashed' and private.restitch_copy_taken(p_team, p_material)) then return; end if;
   perform pg_catalog.set_config('soty.space_purge_reason', 'catalog_deleted', true);
   begin
     -- The batch window may have asked for this copy's transcript: that request goes with it.
     begin
-      perform private.release_library_work(p_team, p_material);
+      perform private.release_restitch_copy(p_team, p_material);
     exception when integrity_constraint_violation then
       v_busy := true;
       raise;
     end;
-    delete from public.team_material_links
-     where team_id = p_team and derivative_material_id = p_material and relation = 'processed_from';
-    -- A transcript that stays becomes a file of its own: the pair of columns goes together.
-    update public.team_materials set companion_of = null, companion_kind = null
-     where companion_of = p_material and team_id = p_team and companion_kind = 'transcript';
     delete from public.team_materials
      where id = p_material and team_id = p_team and connection_id is null;
   exception when integrity_constraint_violation then
@@ -136,22 +205,28 @@ begin
 end;
 $function$;
 
--- The copies an updater replaced: the queue does not hold them, a person's hand does.
+-- The copies an updater replaced: the queue does not hold them, a person's hand does. One a person
+-- keeps is passed over, as one a launch keeps was, and takes no place among those due.
 do $patch$
 declare
   v_function constant regprocedure := 'public.service_retire_space_restitch_copies(integer)'::regprocedure;
   v_body text := pg_catalog.pg_get_functiondef(v_function);
+  v_pick constant text := $a$and not private.launch_output_retained(copy.team_id, copy.material_id)$a$;
   v_from constant text := $a$      perform pg_catalog.set_config('soty.space_purge_reason', 'catalog_deleted', true);$a$;
-  v_to constant text := $a$      if private.restitch_copy_kept_by_person(due.team_id, due.material_id) then
+  v_to constant text := $a$      -- Read again under the lock: a person may have named it theirs meanwhile.
+      perform 1 from public.team_materials where id = due.material_id for update;
+      if private.restitch_copy_kept_by_person(due.team_id, due.material_id) then
         raise exception 'IN_USE' using errcode = '23503';
       end if;
-      perform private.release_library_work(due.team_id, due.material_id);
+      perform private.release_restitch_copy(due.team_id, due.material_id);
       perform pg_catalog.set_config('soty.space_purge_reason', 'catalog_deleted', true);$a$;
 begin
-  if position('private.release_library_work(due.team_id' in v_body) > 0 then return; end if;
-  if (length(v_body) - length(replace(v_body, v_from, ''))) <> length(v_from) then
+  if position('private.release_restitch_copy(due.team_id' in v_body) > 0 then return; end if;
+  if (length(v_body) - length(replace(v_body, v_from, ''))) <> length(v_from)
+    or (length(v_body) - length(replace(v_body, v_pick, ''))) <> length(v_pick) then
     raise exception 'RETIRE_COPIES_BODY_MOVED' using errcode = '55000';
   end if;
+  v_body := replace(v_body, v_pick, 'and not private.restitch_copy_kept_by_person(copy.team_id, copy.material_id)');
   execute replace(v_body, v_from, v_to);
 end;
 $patch$;
@@ -235,7 +310,8 @@ declare
   v_function constant regprocedure := 'private.space_trash_delete_until(uuid,uuid[],text,timestamptz)'::regprocedure;
   v_body text := pg_catalog.pg_get_functiondef(v_function);
   v_from constant text := $a$      delete from public.team_materials where id = v_id and team_id = p_team and lifecycle = 'trashed';$a$;
-  v_to constant text := $a$      -- The copies that lie under a catalog leave with it, or after it as rows of their own.
+  v_to constant text := $a$      perform private.release_service_rows(p_team, v_id);
+      -- The copies that lie under a catalog leave with it, or after it as rows of their own.
       update public.team_materials copy set folder_trash_root = null
        where copy.team_id = p_team and copy.folder_trash_root = v_id and copy.lifecycle = 'trashed'
          and exists (select 1 from public.team_materials own where own.id = v_id and own.companion_kind = 'product_catalog');

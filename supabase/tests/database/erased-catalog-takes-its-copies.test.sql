@@ -1,5 +1,5 @@
 begin;
-select plan(26);
+select plan(38);
 
 -- 20270411210000: a catalog erased for good takes the copies Soty re-stitched for it, also the ones
 -- the batch window «Transcribe» once asked about. Emptying the trash says what a task holds.
@@ -192,11 +192,70 @@ rollback to touched;
 select is(pg_temp.erase_after($q$update public.team_materials set name='Best one.mp4', lifecycle='trashed', trashed_at=now() where id=pg_temp.id('out0')$q$),
  '1 gone, 0 held, 0 by tasks: erased erased', 'a copy the person put in the trash does not stay for its name');
 rollback to touched;
+insert into public.team_labels(id,team_id,created_by,name,color,scope) values
+ ('0411c000-0000-4000-8000-000000000a01',pg_temp.team(),pg_temp.owner(),'Of the video','green','material'),
+ ('0411c000-0000-4000-8000-000000000a02',pg_temp.team(),pg_temp.owner(),'Of the copy','green','material');
+insert into public.team_material_label_links(team_id,material_id,label_id,attached_by)
+ values (pg_temp.team(),pg_temp.id('source'),'0411c000-0000-4000-8000-000000000a01',pg_temp.owner());
+select private.copy_material_labels(pg_temp.id('source'),pg_temp.id('out0')), private.copy_material_labels(pg_temp.id('source'),pg_temp.id('out1'));
+savepoint labelled;
+select is(pg_temp.erase_after('select 1'), '1 gone, 0 held, 0 by tasks: erased erased', 'the labels of the original do not hold its copies');
+rollback to labelled;
+delete from public.team_material_label_links where material_id=pg_temp.id('source');
+select is(pg_temp.erase_after('select 1'), '1 gone, 0 held, 0 by tasks: erased erased', 'nor when the original lost them later');
+rollback to labelled;
+select is(pg_temp.erase_after($q$insert into public.team_material_label_links(team_id,material_id,label_id,attached_by,attached_at)
+   values (pg_temp.team(),pg_temp.id('out0'),'0411c000-0000-4000-8000-000000000a02',pg_temp.owner(),now()+interval '1 minute')$q$),
+ '1 gone, 0 held, 0 by tasks: active erased', 'a label a person put on the copy itself does');
+rollback to touched;
+-- The batch window transcribed a copy to the end: the queue's own answer, with its link.
+create function pg_temp.transcribed() returns text language plpgsql as $$
+declare v_attempt uuid; v_text jsonb;
+begin
+  v_text := pg_temp.upload('erased-copies-text1', repeat('9',64), 10, 'Clip.txt', 'agent_output', pg_temp.root());
+  insert into seen values ('text', v_text);
+  update public.team_materials set category='transcript' where id=pg_temp.id('text');
+  with held as (
+    update public.team_library_requirements r set state='leased',
+      source_version=(select o.content_id from public.team_materials m join public.space_objects o on o.id=m.space_object_id where m.id=r.source_material_id)
+     where source_material_id=pg_temp.id('out0') returning id)
+  insert into private.team_library_attempts(requirement_id,team_id,actor_id,agent_instance_id,lease_token_hash,lease_expires_at)
+   select id, pg_temp.team(), pg_temp.owner(), '0411c000-0000-4000-8000-0000000000e1', extensions.digest('t','sha256'), clock_timestamp()+interval '90 seconds' from held
+   returning id into v_attempt;
+  return public.service_accept_library_result(pg_temp.team(), v_attempt, pg_temp.owner(), '0411c000-0000-4000-8000-0000000000e1', 't',
+    pg_temp.id('text'), (select source_version from public.team_library_requirements where source_material_id=pg_temp.id('out0')))->>'state';
+end $$;
+select is(pg_temp.transcribed(), 'accepted', 'a copy is transcribed');
+select ok(exists(select 1 from public.team_material_links where source_material_id=pg_temp.id('out0')), 'which links the text to the copy');
+select is(pg_temp.erase_after('select 1'), '1 gone, 0 held, 0 by tasks: erased erased', 'its text does not hold the copy');
+select is(pg_temp.life('source'), 'active', 'and the person''s video stays');
+rollback to touched;
+-- Rows Soty keeps for itself.
+alter table private.catalog_name_aliases disable trigger unused_catalog_alias_skipped;
+select is(pg_temp.erase_after($q$insert into private.catalog_name_aliases(team_id,material_id,name) values (pg_temp.team(),pg_temp.id('feed'),'Old name')$q$),
+ '1 gone, 0 held, 0 by tasks: erased erased', 'a former name does not hold a catalog');
+rollback to touched;
+insert into seen select 'plain', pg_temp.upload('erased-copies-plain', repeat('8',64), 100, 'Plain.mp4', 'explorer', pg_temp.root());
+insert into seen select 'replaceop', to_jsonb(op) from public.service_start_team_operation(pg_temp.team(), pg_temp.owner(),'process',
+ 'replace:1','request:replace:1',pg_temp.id('plain'),pg_temp.root(),'plain new.mp4',now()+interval '1 hour',100) op;
+select public.service_set_team_operation_intent((pg_temp.v('replaceop')->>'operation_id')::uuid, pg_temp.owner(), 'Plain.mp4', 'video/mp4', null, null, pg_temp.id('plain'), 'convert', 1);
+update public.team_materials set lifecycle='trashed', trashed_at=now() where id=pg_temp.id('plain');
+select is((select version_of_material_id from private.team_operation_intents where operation_id=(pg_temp.v('replaceop')->>'operation_id')::uuid), pg_temp.id('plain'), 'a run was to replace a file');
+select is(pg_temp.empty('plain'), '0 gone, 1 held, 0 by tasks', 'while it goes on the file stays');
+update public.team_operations set state='failed', finished_at=now() where id=(pg_temp.v('replaceop')->>'operation_id')::uuid;
+select is(pg_temp.empty('plain'), '1 gone, 0 held, 0 by tasks', 'once it is over the file leaves');
+rollback to touched;
+insert into seen select 'plain', pg_temp.upload('erased-copies-plain', repeat('8',64), 100, 'Plain.mp4', 'explorer', pg_temp.root());
+insert into private.launch_creative_images(team_id,material_id,source_version,source_checksum,object_key,attempt_id,state)
+ values (pg_temp.team(),pg_temp.id('plain'),'v1',repeat('8',32),'c1/0411c000-0000-4000-8000-0000000000aa',gen_random_uuid(),'purged');
+update public.team_materials set lifecycle='trashed', trashed_at=now() where id=pg_temp.id('plain');
+select is(pg_temp.empty('plain'), '1 gone, 0 held, 0 by tasks', 'a public picture that is gone does not hold its file');
+rollback to touched;
 select is(pg_temp.erase_after($q$insert into public.team_materials(team_id,parent_folder_id,name,kind,category,companion_of,companion_kind,space_object_id,placement_state)
    select team_id,parent_folder_id,'Clip.txt','file','transcript',id,'transcript',space_object_id,'ready' from public.team_materials where id=pg_temp.id('out0')$q$),
  '1 gone, 0 held, 0 by tasks: erased erased', 'a transcript does not hold a copy');
-select is((select companion_of is null and companion_kind is null and lifecycle='active' from public.team_materials where team_id=pg_temp.team() and name='Clip.txt'),
- true, 'and becomes a file of its own');
+select is((select companion_of is null and companion_kind is null and lifecycle='trashed' from public.team_materials where team_id=pg_temp.team() and name='Clip.txt'),
+ true, 'and waits in the trash as a file of its own');
 rollback to touched;
 select is((select count(*) from (values (pg_temp.id('out0')),(pg_temp.id('out1'))) copy(id) where private.restitch_copy_taken(pg_temp.team(), copy.id)),
  2::bigint, 'while the catalog is alive it needs its copies');
