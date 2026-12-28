@@ -5,7 +5,7 @@ import { Button, StorageLine } from '../../components/ui/index';
 import { storageLevelOf, useSpaceStorage, useStorageWords } from '../storage/useSpaceStorage';
 
 /** Every open window of the space shows it, so an upload of many files is not a read for each. */
-const PACE_MS = 5_000;
+const PACE_MS = 15_000;
 
 /**
  * How much of the space's storage is used, in its header (owner, 2026-12-28): whoever is in the

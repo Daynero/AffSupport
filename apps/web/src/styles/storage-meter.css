@@ -200,8 +200,8 @@ button.ui-storage-meter-item.is-selected {
   min-width: 0;
 }
 .ui-storage-line-track {
-  flex: 1 1 calc(var(--space-8) * 2);
-  min-width: var(--space-8);
+  flex: 1 1 calc(var(--space-4) * 4);
+  min-width: calc(var(--space-4) * 2);
   height: var(--space-1-5);
   overflow: hidden;
   background: var(--color-neutral-surface-muted);

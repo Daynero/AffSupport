@@ -78,6 +78,7 @@ export function StorageItemsList({
   onOpen,
   canDelete = false,
   categoryBytes,
+  ofShare = false,
   onChanged
 }: {
   teamId: string;
@@ -88,6 +89,12 @@ export function StorageItemsList({
   canDelete?: boolean;
   /** What the category holds on the scale, for «Очистити кошик». */
   categoryBytes?: bigint;
+  /**
+   * The list is of one person's share. The trash is emptied for the whole space, others' files with
+   * it, so it is not offered beside a list and a size that are only theirs: each row still erases,
+   * and the space's trash, where everything is seen, empties.
+   */
+  ofShare?: boolean;
   /** After a delete: the scale reads its numbers again. */
   onChanged?: () => void;
 }) {
@@ -253,7 +260,7 @@ export function StorageItemsList({
     (item.kind === 'catalog' || (item.kind === 'file' && category !== 'attachments'));
   const deleteLabel = (item: SpaceStorageItem) =>
     item.trashed ? t('spaceStorageDeleteForever') : t('spaceStorageDelete');
-  const canEmptyTrash = canDelete && category === 'trash' && !!page && page.total > 0;
+  const canEmptyTrash = canDelete && !ofShare && category === 'trash' && !!page && page.total > 0;
 
   return (
     <section className="space-storage-list" aria-labelledby={titleId}>
