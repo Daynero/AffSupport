@@ -39,6 +39,17 @@ $b$  -- 20270411110000: a file in the trash takes no room.
   where public.space_object_refs.category is distinct from excluded.category
      or public.space_object_refs.counted is distinct from excluded.counted;$b$);
 
+-- Two people stored the same bytes: whose file goes to the trash no longer pays for the other's.
+select pg_temp.patch_body('private.space_payer_changed()'::regprocedure,
+$a$  if tg_op = 'DELETE' then
+    perform private.space_object_recharge(old.object_id, true);$a$,
+$b$  if tg_table_name = 'space_object_refs' then
+    perform private.space_object_recharge(old.object_id, true);$b$);
+drop trigger if exists space_object_refs_payer_counted on public.space_object_refs;
+create trigger space_object_refs_payer_counted after update of counted on public.space_object_refs
+  for each row when (old.owner_kind = 'material' and old.counted is distinct from new.counted)
+  execute function private.space_payer_changed();
+
 -- 3. Public videos and pictures of catalogs --------------------------------------------------------
 -- Nobody has taken it yet, or somebody outside the trash has.
 create or replace function private.space_public_copy_wanted(p_copy uuid) returns boolean
@@ -438,8 +449,9 @@ $b$     and video.lifecycle = 'trashed' and video.folder_trash_root is null;
 end;$b$);
 
 -- 6. Coming back ------------------------------------------------------------------------------------
--- The room these would take again.
-create or replace function private.space_restore_bytes(p_team uuid, p_ids uuid[]) returns bigint
+-- What would take room again if these came back with everything that comes with them, and whose it is.
+create or replace function private.space_restore_weighs(p_team uuid, p_ids uuid[])
+returns table (payer uuid, bytes bigint)
 language sql stable security definer set search_path = '' as $$
   with recursive back as (
     select material.id, material.companion_kind, material.companion_of, material.space_object_id
@@ -452,20 +464,51 @@ language sql stable security definer set search_path = '' as $$
         on other.folder_trash_root = back.id or (back.companion_kind = 'product_catalog' and other.id = back.companion_of)
      where other.team_id = p_team and other.connection_id is null and other.lifecycle = 'trashed'
   ), catalogs as (
-    select record.material_id, record.feed_bytes from back
+    select record.material_id, record.feed_bytes, record.created_by from back
       join public.team_product_catalogs record on record.material_id = back.id
       join private.space_catalog_uncounted gone on gone.catalog_id = record.material_id
   )
-  select (coalesce((select sum(object.byte_size) from public.space_objects object
-             where object.usage_category is null and object.id in (select back.space_object_id from back)), 0)
-    + coalesce((select sum(catalogs.feed_bytes) from catalogs), 0)
-    + coalesce((select sum(copy.size_bytes) from private.catalog_video_r2_copies copy
-             where copy.state = 'ready' and not copy.space_counted and copy.id in (
-               select link.copy_id from private.catalog_video_r2_uses link join catalogs on catalogs.material_id = link.catalog_material_id)), 0)
-    + coalesce((select sum(image.size_bytes) from private.launch_creative_images image
-             where image.state = 'ready' and not image.space_counted and image.id in (
-               select link.image_id from private.launch_creative_image_uses link join catalogs on catalogs.material_id = link.catalog_material_id)), 0))::bigint;
+  select object.charged_to, object.byte_size from public.space_objects object
+   where object.usage_category is null and object.id in (select back.space_object_id from back)
+  union all
+  select catalogs.created_by, catalogs.feed_bytes from catalogs
+  union all
+  select copy.charged_to, copy.size_bytes from private.catalog_video_r2_copies copy
+   where copy.state = 'ready' and not copy.space_counted and copy.id in (
+     select link.copy_id from private.catalog_video_r2_uses link join catalogs on catalogs.material_id = link.catalog_material_id)
+  union all
+  select image.charged_to, image.size_bytes from private.launch_creative_images image
+   where image.state = 'ready' and not image.space_counted and image.id in (
+     select link.image_id from private.launch_creative_image_uses link join catalogs on catalogs.material_id = link.catalog_material_id);
 $$;
+
+-- Asked before anything moves, for all of it together: the space's room, and the share of whoever pays.
+create or replace function private.space_restore_fits(p_team uuid, p_ids uuid[]) returns void
+language plpgsql stable security definer set search_path = '' as $$
+declare v_bytes bigint;
+begin
+  if not private.space_is_r2(p_team) then return; end if;
+  select coalesce(sum(back.bytes), 0) into v_bytes from private.space_restore_weighs(p_team, p_ids) back;
+  if v_bytes = 0 then return; end if;
+  if private.space_used_bytes(p_team) + private.space_reserved_bytes(p_team) + v_bytes > private.space_capacity_bytes(p_team)
+     or exists (
+       select 1 from (
+         select private.pool_head(p_team, back.payer) as head, sum(back.bytes) as bytes
+           from private.space_restore_weighs(p_team, p_ids) back where back.payer is not null group by 1) whose
+        where whose.head is not null and private.pool_room(p_team, whose.head) < whose.bytes) then
+    raise exception 'STORAGE_QUOTA_EXCEEDED' using errcode = '55000';
+  end if;
+end;
+$$;
+select pg_temp.patch_body('public.service_mutate_space_materials(uuid,uuid,jsonb)'::regprocedure,
+$a$    perform private.space_restore_transcripts_apart(p_team, v_ids);$a$,
+$b$    perform private.space_restore_fits(p_team, v_ids);
+    perform private.space_restore_transcripts_apart(p_team, v_ids);$b$);
+select pg_temp.patch_body((select p.oid::regprocedure from pg_catalog.pg_proc p
+    where p.proname = 'space_folder_mutate' and p.pronamespace = 'private'::regnamespace),
+$a$    perform private.space_restore_transcripts_apart(m.team_id, p_ids);$a$,
+$b$    perform private.space_restore_fits(m.team_id, p_ids);
+    perform private.space_restore_transcripts_apart(m.team_id, p_ids);$b$);
 
 select pg_temp.patch_body('private.space_restore_within_capacity()'::regprocedure,
 $a$  if private.space_used_bytes(new.team_id) + private.space_reserved_bytes(new.team_id)
@@ -482,7 +525,6 @@ begin$a$,
 $b$  v_videos uuid[];
   v_came uuid[];
   v_catalog uuid;
-  v_weighs boolean;
 begin$b$);
 select pg_temp.patch_body('private.space_restore_companions(uuid,uuid[])'::regprocedure,
 $a$    returning material.id
@@ -512,14 +554,6 @@ $b$                      where folder.id = material.parent_folder_id::uuid and f
   loop
     perform private.space_catalog_settle(p_team, v_catalog);
   end loop;
-  -- Each file asked for its own bytes; here all of them are asked together.
-  v_weighs := exists (select 1 from public.team_materials material
-    where material.id = any(v_came) and material.team_id = p_team and material.lifecycle = 'active'
-      and (material.space_object_id is not null or material.companion_kind = 'product_catalog'));
-  if v_weighs and private.space_is_r2(p_team)
-     and private.space_used_bytes(p_team) + private.space_reserved_bytes(p_team) > private.space_capacity_bytes(p_team) then
-    raise exception 'STORAGE_QUOTA_EXCEEDED' using errcode = '55000';
-  end if;
 end;$b$);
 
 select pg_temp.patch_body((select p.oid::regprocedure from pg_catalog.pg_proc p
@@ -531,7 +565,7 @@ $a$    -- The space is over its limit as it is: `need` is how much has to be fre
 $b$    -- 20270411110000: `need` is what would count again; `free` is below zero in a space over its limit.
     return private.space_folder_refused('QUOTA') || jsonb_build_object('free', 0,
       'need', greatest(0, private.space_used_bytes(m.team_id) + private.space_reserved_bytes(m.team_id)
-        + private.space_restore_bytes(m.team_id, v_back) - private.space_capacity_bytes(m.team_id)));$b$);
+        + (select coalesce(sum(back.bytes), 0) from private.space_restore_weighs(m.team_id, v_back) back) - private.space_capacity_bytes(m.team_id)));$b$);
 
 -- 7. The same bytes uploaded again -------------------------------------------------------------------
 -- Content that lies only in the trash counts for nobody: it needs its room like new bytes.
@@ -680,7 +714,8 @@ $b$    where p_category = 'catalogs' and catalog.team_id = p_team and material.l
 revoke all on function private.space_public_copy_wanted(uuid), private.space_launch_image_wanted(uuid),
   private.space_public_copy_recount(uuid), private.space_launch_image_recount(uuid), private.space_public_use_changed(),
   private.space_catalog_own_copies(uuid, uuid), private.space_catalog_settle(uuid, uuid),
-  private.space_catalog_settle_quietly(uuid, uuid), private.space_restore_bytes(uuid, uuid[]),
+  private.space_catalog_settle_quietly(uuid, uuid), private.space_restore_weighs(uuid, uuid[]),
+  private.space_restore_fits(uuid, uuid[]),
   private.space_trash_waits(uuid), private.space_catalogs_waiting(uuid), private.space_trash_settle_waiting(timestamptz)
   from public, anon, authenticated, service_role;
 
