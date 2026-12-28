@@ -216,6 +216,8 @@ const PHASES = {
           'run',
           '--project=unit',
           'tests/performance-budgets.test.ts',
+          // How the chunks import each other is only seen in a built web.
+          'tests/space-core-chunk.test.ts',
           '--maxWorkers=1',
           '--no-file-parallelism',
           '--reporter=dot'

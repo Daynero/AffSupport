@@ -10,7 +10,7 @@ import {
 } from '../materials/actions';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
 import { useMaterialActionList, type MaterialActionList } from '../materials/useMaterialActionList';
-import { usePaneMenu } from './detailsPane';
+import { usePaneMenu } from './paneMenu';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 
 /**

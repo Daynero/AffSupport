@@ -10,7 +10,7 @@ import { useTeam } from '../TeamContext';
 import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
 import { MaterialInlineActions } from '../materials/MaterialInlineActions';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
-import { usePaneMenu } from '../explorer/detailsPane';
+import { usePaneMenu } from '../explorer/paneMenu';
 import { useMaterialActionList, type MaterialActionList } from '../materials/useMaterialActionList';
 import type { FolderPickerClient } from './FolderPicker';
 
