@@ -1059,6 +1059,8 @@ export interface SpaceTrashEmptied {
   remaining?: number;
   /** Files that stay in the trash because something stands on them. */
   held?: number;
+  /** How many of those a task holds (20270411210000). */
+  heldByTasks?: number;
   /** Catalogs the person was not told about would leave too: nothing was erased (20270221110000). */
   untoldCatalogs: number;
 }
@@ -1071,6 +1073,7 @@ export function parseSpaceTrashEmptied(value: unknown): SpaceParsed<SpaceTrashEm
     !decimal(value.contentRevision) ||
     (value.remaining !== undefined && !count(value.remaining)) ||
     (value.held !== undefined && !count(value.held)) ||
+    (value.heldByTasks !== undefined && !count(value.heldByTasks)) ||
     (value.untoldCatalogs !== undefined && !count(value.untoldCatalogs))
   )
     return fail;
@@ -1080,6 +1083,7 @@ export function parseSpaceTrashEmptied(value: unknown): SpaceParsed<SpaceTrashEm
     contentRevision: value.contentRevision as string,
     ...(value.remaining === undefined ? {} : { remaining: value.remaining }),
     ...(value.held === undefined ? {} : { held: value.held }),
+    ...(value.heldByTasks === undefined ? {} : { heldByTasks: value.heldByTasks }),
     untoldCatalogs: value.untoldCatalogs ?? 0
   });
 }

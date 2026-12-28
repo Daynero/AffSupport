@@ -6329,6 +6329,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Повернути нічого не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
   spaceStorageTrashEmptied: 'Кошик очищено',
   spaceStorageTrashKept: 'У кошику лишилось: {count}.',
+  spaceStorageTrashKeptByTasks: 'У кошику лишилось: {count}. З них у завданнях: {tasks}.',
   shareTitle: 'Ваші файли',
   shareOf: 'з {size}',
   shareAsk: 'Попросити ще',

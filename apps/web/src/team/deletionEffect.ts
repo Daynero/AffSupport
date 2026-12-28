@@ -225,6 +225,8 @@ export interface EmptiedTrash {
   deleted: number | undefined;
   /** Stays because something still uses it. */
   held: number;
+  /** How many of those a task holds, when the server says so. */
+  heldByTasks?: number;
   /** Not reached: the server cuts the work by time. */
   remaining: number;
   /** Set when the server refused a portion: a catalog the person was not told about would go. */
@@ -237,13 +239,20 @@ export interface EmptiedTrash {
  */
 export async function emptyTrashFully(empty: () => Promise<unknown>): Promise<EmptiedTrash> {
   type Answer =
-    | { deleted?: number; held?: number; remaining?: number; untoldCatalogs?: number }
+    | {
+        deleted?: number;
+        held?: number;
+        heldByTasks?: number;
+        remaining?: number;
+        untoldCatalogs?: number;
+      }
     | null
     | undefined;
   let answer = (await empty()) as Answer;
   const total: EmptiedTrash = {
     deleted: answer?.deleted,
     held: answer?.held ?? 0,
+    heldByTasks: answer?.heldByTasks,
     remaining: answer?.remaining ?? 0,
     ...(answer?.untoldCatalogs ? { untoldCatalogs: answer.untoldCatalogs } : {})
   };
@@ -261,8 +270,24 @@ export async function emptyTrashFully(empty: () => Promise<unknown>): Promise<Em
     }
     total.deleted = (total.deleted ?? 0) + (answer.deleted ?? 0);
     total.held = answer.held ?? 0;
+    total.heldByTasks = answer.heldByTasks;
     total.remaining = answer.remaining ?? 0;
     if (!answer.deleted) break;
   }
   return total;
+}
+
+/** What to say once the trash was emptied: how much stayed, and how much of it tasks hold. */
+export function emptiedTrashToast(
+  t: Translate,
+  emptied: EmptiedTrash
+): { tone: 'info' | 'success'; text: string } {
+  const count = emptied.held + emptied.remaining;
+  if (count === 0) return { tone: 'success', text: t('spaceStorageTrashEmptied') };
+  return {
+    tone: 'info',
+    text: emptied.heldByTasks
+      ? t('spaceStorageTrashKeptByTasks', { count, tasks: emptied.heldByTasks })
+      : t('spaceStorageTrashKept', { count })
+  };
 }

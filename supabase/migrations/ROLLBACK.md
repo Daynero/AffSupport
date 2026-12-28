@@ -12,6 +12,41 @@ counts seven days from the deletion, so on a one-day trash it then says too long
 This one goes back before 20270411110000, never after it: the list of the trash asks
 `private.space_trash_until`, and without that function it fails in every R2 space.
 
+## 20270411210000 — an erased catalog takes its copies out of the queue
+
+Functions and no data. To take it back, run these bodies from the older files, each as
+`create or replace function` (two of the files say `create function`, which would stop on «already
+exists»):
+
+- `private.space_catalog_variant_removed` from 20261226380000;
+- `private.space_catalog_copy_removed` from 20261227220000;
+- `public.service_retire_space_restitch_copies` from 20261227200000;
+- the four-argument `service_empty_space_trash` from 20270221110000.
+
+Then a catalog erased for good leaves behind the copies the batch window once asked about, and again
+takes with it a copy that a person renamed or shared.
+
+What this one added to `private.space_trash_delete_until` may stay: files a task holds are tried last,
+the copies that lie under a catalog are let go of first (without that such a catalog is held for ever),
+and `private.release_service_rows` lets go of former catalog names, purged public pictures and finished
+runs. The two `release_…` functions and `restitch_copy_…` stay with it.
+
+It needs `private.release_library_work` (20270411100000): take this one back first.
+
+## 20270411200000 — the batch transcript leaves re-stitched copies out
+
+Run `scan_library_requirements`, `claim_library_job` and `retry_failed_library_jobs` from
+20261207090000, then 20261226930000 again: it taught the first two to read R2. The requests it put aside
+stay `stale`; to have them wait again:
+
+```sql
+update public.team_library_requirements requirement set state = 'pending'
+ where requirement.kind = 'transcription' and requirement.state = 'stale'
+   and private.restitch_output(requirement.team_id, requirement.source_material_id);
+```
+
+Then `private.restitch_output` may go.
+
 ## 20270411110000 — what is in the trash takes no room
 
 `supabase/rollback/20270411110000_what_is_in_the_trash_takes_no_room.sql` with `psql -v ON_ERROR_STOP=1`
