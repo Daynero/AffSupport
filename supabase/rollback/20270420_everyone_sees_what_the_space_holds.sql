@@ -34,6 +34,31 @@ select pg_temp.edit('private.pool_share_summary(uuid,uuid)'::regprocedure,
       'reservedBytes', private.space_reserved_bytes(p_team)::text))$a$,
   $b$    'segments', v.r -> 'segments')$b$);
 
+select pg_temp.edit('public.list_space_storage_items(uuid,text,text,text,text,integer)'::regprocedure,
+  $a$    where p_category = 'catalogs' and catalog.team_id = p_team and material.lifecycle = 'active'$a$,
+  $b$    where p_category = 'catalogs' and catalog.team_id = p_team$b$,
+  $a$  gone as (
+    select items.* from items
+    union all
+    -- What lies in the trash takes no space, so erasing it frees none.
+    select lying.kind, lying.id, material.name, lying.bytes, 0::bigint, 0::bigint,
+      case when lying.kind = 'catalog'
+        then (select catalog.created_by from public.team_product_catalogs catalog where catalog.material_id = lying.id)
+        else (select upload.actor_id from public.space_uploads upload
+          where upload.object_id = lying.object_id and upload.state = 'committed'
+          order by upload.created_at limit 1) end,
+      material.trashed_at, material.parent_folder_id,
+      case when lying.kind = 'file' then material.category end,
+      case when lying.kind = 'file' then material.mime_type end, material.lifecycle
+    from private.space_trash_items(p_team, v_mine) lying
+    join public.team_materials material on material.id = lying.id
+    where p_category = 'trash'
+  ),
+  named as ($a$,
+  $b$  named as ($b$,
+  $a$    from gone as items left join public.profiles profile on profile.id = items.author_id$a$,
+  $b$    from items left join public.profiles profile on profile.id = items.author_id$b$);
+
 select pg_temp.edit('private.space_catalog_breakdown(uuid,uuid)'::regprocedure,
   $a$where other.copy_id = copy.id and other.catalog_material_id <> p_catalog
           and exists (select 1 from public.team_materials m where m.id = other.catalog_material_id and m.lifecycle = 'active'))$a$,
@@ -99,5 +124,6 @@ grant execute on function public.list_team_trashed_materials_v2(uuid, integer, t
   to authenticated;
 
 drop function private.space_trash_bytes(uuid, uuid[]);
+drop function private.space_trash_items(uuid, uuid[]);
 
 commit;
