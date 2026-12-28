@@ -112,7 +112,7 @@ select is((select array_agg(lifecycle||':'||coalesce(folder_trash_root::text,'-'
   where id in (pg_temp.id('a'),pg_temp.id('b'),pg_temp.id('f1'),pg_temp.id('copy'))),
  array['trashed:-','trashed:'||pg_temp.id('a'),'trashed:'||pg_temp.id('a'),'trashed:'||pg_temp.id('a')],'trashing a folder takes its subtree');
 select is((select string_agg(category||'='||bytes, ',' order by category) from public.space_storage_usage where team_id=pg_temp.team() and bytes>0),
- 'trash=100','its bytes count as trash');
+ null,'in the trash its bytes take no room (20270411110000)');
 select pg_temp.mutate(pg_temp.editor(), jsonb_build_object('action','restore','materialIds',jsonb_build_array(pg_temp.id('a'))));
 select is(private.bulk_trash_snapshot('05724000-0000-4000-8000-000000000090') #>> '{items,0,state}',
  'confirmed','restoring a file does not reopen a completed trash request');

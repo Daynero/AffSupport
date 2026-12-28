@@ -123,8 +123,8 @@ select is((select lifecycle from public.team_materials where id=pg_temp.id('note
 select ok(exists(select 1 from public.team_product_catalogs where material_id=pg_temp.id('kept'))
   and exists(select 1 from public.team_materials where id=pg_temp.id('other-spare') and lifecycle='active'),
  'another catalog of the same video keeps its row and its spare');
-select is((pg_temp.v('used-before')#>>'{}')::bigint - pg_temp.used(), (1024 + 150 + 160)::bigint,
- 'the space''s memory gives back exactly its feed and its two copies');
+select is((pg_temp.v('used-before')#>>'{}')::bigint - pg_temp.used(), (1024 + 150 + 160 + 70)::bigint,
+ 'the space''s memory gives back exactly its feed, its two copies and the file in the trash');
 
 -- 4. A copy forgotten while its catalog lives keeps its file -----------------------------------
 delete from public.team_catalog_restitch_copies where material_id=pg_temp.id('other-spare');

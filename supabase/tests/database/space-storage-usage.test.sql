@@ -132,13 +132,13 @@ reset role;
 select is(pg_temp.segment('materials'), '3500/1000', 'materials: three clips, the copied one shared and counted once');
 select is(pg_temp.segment('catalogs'), '1800/500', 'catalogs: feeds, variations, the one copy and the library');
 select is(pg_temp.segment('attachments'), '400/0', 'attachments: what the task brought in');
-select is(pg_temp.segment('trash'), '300/0', 'trash');
+select is(pg_temp.segment('trash'), '0/0', 'what is in the trash takes no room (20270411110000)');
 select is(pg_temp.segment('process') || ' ' || pg_temp.segment('versions'), '0/0 0/0', 'empty categories are segments of zero');
 select is((select sum((s->>'bytes')::bigint) from jsonb_array_elements(pg_temp.v('summary')->'segments') as e(s))::text,
  pg_temp.v('summary')->>'usedBytes', 'the segments sum to usedBytes');
 select is(pg_temp.v('summary')->>'usedBytes', private.space_used_bytes(pg_temp.team())::text,
  'usedBytes is the number admission checks against');
-select is(pg_temp.v('summary')->>'usedBytes', '6000', 'and to the byte what the fixture holds');
+select is(pg_temp.v('summary')->>'usedBytes', '5700', 'and to the byte what the fixture holds outside the trash');
 select is(pg_temp.v('summary')->>'capacityBytes', '100000', 'capacity is the pilot''s');
 select is(pg_temp.v('summary')->>'poolBytes', '800', 'the pool picture is shown beside, never added');
 select is((select array_agg(s->>'category' order by ordinality) from jsonb_array_elements(pg_temp.v('summary')->'segments') with ordinality as e(s, ordinality)),
