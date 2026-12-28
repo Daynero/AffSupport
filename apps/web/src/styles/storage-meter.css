@@ -165,6 +165,8 @@ button.ui-storage-meter-item.is-selected {
   white-space: nowrap;
 }
 .ui-storage-meter-value {
+  /* The size is said whole; the name beside it gives way. */
+  flex: none;
   color: var(--color-neutral-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
