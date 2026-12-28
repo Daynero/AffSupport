@@ -4,7 +4,6 @@ import { ErrorState, LoadingState, StorageMeter } from '../../components/ui/inde
 import {
   STORAGE_CATEGORY_LABEL,
   storageLevelOf,
-  storageScopeLabels,
   useSpaceStorage,
   useStorageWords,
   type SpaceStorageClient
@@ -88,36 +87,13 @@ export function StorageMeterPanel({
     );
 
   const level = storageLevelOf(summary);
-  const labels = storageScopeLabels(summary);
   return (
     <div className="space-storage-panel" data-testid="space-storage-panel">
       <StorageMeter
         compact={narrow}
-        level={level}
-        segments={summary.segments.map(segment => ({
-          category: segment.category,
-          label: t(STORAGE_CATEGORY_LABEL[segment.category]),
-          bytes: Number(segment.bytes)
-        }))}
-        outside={{
-          category: 'trash',
-          label: t(STORAGE_CATEGORY_LABEL.trash),
-          bytes: Number(summary.trashBytes),
-          note: t('spaceStorageTrashFree')
-        }}
-        reservedBytes={Number(summary.reservedBytes)}
-        capacityBytes={Number(summary.capacityBytes)}
-        formatBytes={words.bytes}
-        formatShare={words.share}
+        {...words.scale(summary)}
         selected={category}
         onSelect={next => setCategory(current => (current === next ? null : next))}
-        labels={{
-          name: t(labels.title),
-          summary: words.summaryLine(summary),
-          reserved: t('spaceStorageReserved'),
-          free: t('spaceStorageFree'),
-          ...(level === 'ok' ? {} : { level: t(labels.level[level]) })
-        }}
       />
       {summary.scope === 'share' && <WholeSpaceLine summary={summary} />}
       {summary.scope === 'share' && <MoreShare teamId={teamId} primary={level === 'full'} />}

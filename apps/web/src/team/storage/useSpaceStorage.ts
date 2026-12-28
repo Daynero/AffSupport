@@ -211,6 +211,32 @@ export function useStorageWords() {
   const summaryLine = (total: SpaceStorageTotal) => t('spaceStorageUsedOf', sizes(total));
   /** The same without the verb, for a place whose bar says it. */
   const shortLine = (total: SpaceStorageTotal) => t('spaceStorageShort', sizes(total));
+  /** What the scale draws of a summary, wherever it stands. The trash is beside the bar. */
+  const scale = (summary: SpaceStorageSummary) => {
+    const level = storageLevelOf(summary);
+    const labels = storageScopeLabels(summary);
+    const segment = (category: SpaceStorageCategory, size: bigint) => ({
+      category,
+      label: t(STORAGE_CATEGORY_LABEL[category]),
+      bytes: Number(size)
+    });
+    return {
+      level,
+      segments: summary.segments.map(part => segment(part.category, part.bytes)),
+      outside: { ...segment('trash', summary.trashBytes), note: t('spaceStorageTrashFree') },
+      reservedBytes: Number(summary.reservedBytes),
+      capacityBytes: Number(summary.capacityBytes),
+      formatBytes: bytes,
+      formatShare: share,
+      labels: {
+        name: t(labels.title),
+        summary: summaryLine(summary),
+        reserved: t('spaceStorageReserved'),
+        free: t('spaceStorageFree'),
+        ...(level === 'ok' ? {} : { level: t(labels.level[level]) })
+      }
+    };
+  };
   return {
     t,
     language,
@@ -218,6 +244,7 @@ export function useStorageWords() {
     share,
     summaryLine,
     shortLine,
+    scale,
     categories: SPACE_STORAGE_CATEGORIES
   };
 }

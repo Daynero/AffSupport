@@ -75,7 +75,6 @@ export interface StorageLineProps {
   /** «4,2 ГБ з 15 ГБ», beside the bar. */
   text: string;
   level?: StorageMeterLevel;
-  className?: string;
 }
 
 /**
@@ -83,16 +82,10 @@ export interface StorageLineProps {
  * screen all the time and leads to the scale itself. The bar is a picture of the words, so it is
  * silent for a reader; the fill moves by a transform.
  */
-export function StorageLine({
-  usedBytes,
-  capacityBytes,
-  text,
-  level = 'ok',
-  className
-}: StorageLineProps) {
+export function StorageLine({ usedBytes, capacityBytes, text, level = 'ok' }: StorageLineProps) {
   const share = capacityBytes > 0 ? clampShare(usedBytes / capacityBytes) : 0;
   return (
-    <span className={`ui-storage-line${className ? ` ${className}` : ''}`} data-level={level}>
+    <span className="ui-storage-line" data-level={level}>
       <span className="ui-storage-line-track" aria-hidden="true">
         <span
           className="ui-storage-line-fill"
@@ -160,17 +153,7 @@ export function StorageMeter({
   const entries: Entry[] = [
     ...filled,
     { key: 'free', label: labels.free, bytes: free, share: share(free) },
-    ...(outside && outside.bytes > 0
-      ? [
-          {
-            key: outside.category,
-            label: outside.label,
-            bytes: outside.bytes,
-            share: 0,
-            note: outside.note
-          }
-        ]
-      : [])
+    ...(outside && outside.bytes > 0 ? [{ ...outside, key: outside.category, share: 0 }] : [])
   ];
   const hint = (entry: Entry) =>
     `${entry.label} · ${formatBytes(entry.bytes)} · ${entry.note ?? formatShare(entry.share)}`;

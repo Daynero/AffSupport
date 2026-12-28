@@ -45,13 +45,8 @@ export function trashLeft(
     return { key: 'teamTrashHours', count: Math.min(24, Math.ceil(left / HOUR_MS)), soon };
   const count = Math.ceil((left - CLOCK_MS) / DAY_MS);
   const category = pluralRules(language).select(count);
-  const key =
-    category === 'one'
-      ? 'teamTrashDaysOne'
-      : category === 'few'
-        ? 'teamTrashDaysFew'
-        : 'teamTrashDaysMany';
-  return { key, count, soon };
+  if (category === 'one') return { key: 'teamTrashDaysOne', count, soon };
+  return { key: category === 'few' ? 'teamTrashDaysFew' : 'teamTrashDaysMany', count, soon };
 }
 
 /** A run of rows from the anchor to the row pressed, both ends included. */
