@@ -205,7 +205,10 @@ describe('qualification matrix', () => {
       .map(match => match[1].replace(/\$\{(\w+)\}/gu, '<$1>'))
       .sort();
     expect(said).toEqual([
+      // macOS 27 draws the prompt inside a group; macOS 26 straight in the window.
+      '<prompt> to click (first button of group 1 of window 1 whose description is "<label>")',
       '<prompt> to click button "<label>" of window 1',
+      '<prompt> to get value of every static text of group 1 of window 1',
       '<prompt> to get value of every static text of window 1'
     ]);
     expect(worker).toContain("const REFUSALS = ['Скасувати', 'Cancel'];");

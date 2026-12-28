@@ -53,6 +53,11 @@ const refuse = () => {
   for (const label of REFUSALS) {
     result = osa(`${prompt} to click button "${label}" of window 1`);
     if (!result.startsWith('error')) break;
+    // macOS 27 draws the prompt inside a hosting group and names the button by description.
+    result = osa(
+      `${prompt} to click (first button of group 1 of window 1 whose description is "${label}")`
+    );
+    if (!result.startsWith('error')) break;
   }
   return result;
 };
@@ -73,7 +78,8 @@ while (Date.now() - started < 240_000) {
     continue;
   }
   looks++;
-  const dialog = osa(`${prompt} to get value of every static text of window 1`);
+  let dialog = osa(`${prompt} to get value of every static text of window 1`);
+  if (!dialog) dialog = osa(`${prompt} to get value of every static text of group 1 of window 1`);
   if (dialog.startsWith('error')) {
     const said = dialog.replace(/\d+:\d+: /u, '');
     absent.set(said, (absent.get(said) ?? 0) + 1);
