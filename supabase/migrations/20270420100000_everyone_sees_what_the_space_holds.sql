@@ -3,11 +3,10 @@
 -- 1. What lies in the trash is told apart. It takes none of the space (20270411110000 takes a
 --    deleted thing out of the ledger), so no segment has it; `trashBytes` beside the segments says
 --    how much is still kept there. Whoever lives in a share is told of their own.
--- 2. The list of `catalogs` shows the live ones; the trashed are in the list of `trash`, a catalog
---    with the files that went along as one row. Erasing anything there frees nothing.
--- 3. Whoever lives in a share of the team's pool is also told what the whole space holds and has:
+--    The rows of the trash and their list are 20270411110000's (private.space_trash_items).
+-- 2. Whoever lives in a share of the team's pool is also told what the whole space holds and has:
 --    three numbers, no segment, no name.
--- 4. The trash says of each thing when it goes: what was deleted before the one-day trash keeps
+-- 3. The trash says of each thing when it goes: what was deleted before the one-day trash keeps
 --    its seven days, so the day is the server's to tell.
 --
 -- Older clients do not read the new keys. Only reads change. Rollback: supabase/migrations/ROLLBACK.md.
@@ -15,79 +14,9 @@
 set lock_timeout = '1900ms';
 
 -- The accounting stands first: without it the trash of every R2 space would fail at the first look.
-select 'private.space_trash_until(timestamptz)'::regprocedure;
+select 'private.space_trash_until(timestamptz)'::regprocedure, 'private.space_trash_items(uuid,uuid[])'::regprocedure;
 
 -- 1. What the trash holds --------------------------------------------------------------------------
-
--- One row for each thing that lies there, and each byte once. A catalog weighs its feed, the videos
--- and pictures only trashed catalogs still use (a shared one is the first catalog's), and the files
--- that went into the trash with it; a file deleted by itself has its own row. `p_people` null is
--- the whole space; otherwise what those people are charged for, as their ledger (20270331100000)
--- counts it, under catalogs of their own: what another's catalog still holds is not named here.
-create function private.space_trash_items(p_team uuid, p_people uuid[])
-returns table (kind text, id uuid, object_id uuid, bytes bigint)
-language sql
-stable
-rows 200
-security definer
-set search_path = ''
-as $$
-  with lying as materialized (
-    -- A feed the accounting has not let go of yet (20270411110000) is still in what is used.
-    select c.material_id, case when c.feed_revision > 0 and exists (
-      select 1 from private.space_catalog_uncounted as gone where gone.catalog_id = c.material_id)
-      then c.feed_bytes else 0 end as feed
-    from public.team_product_catalogs as c
-    join public.team_materials as m on m.id = c.material_id
-    where c.team_id = p_team and m.lifecycle = 'trashed'
-      and (p_people is null or c.created_by = any (p_people))
-  ), files as (
-    select distinct on (o.id) o.id as object_id, o.byte_size, m.id, l.material_id as catalog
-    from public.space_objects as o
-    join public.team_materials as m
-      on m.space_object_id = o.id and m.team_id = p_team and m.lifecycle = 'trashed'
-    left join lying as l on l.material_id = m.folder_trash_root
-    where o.team_id = p_team and o.kind = 'original' and o.state = 'committed'
-      and (p_people is null or o.charged_to = any (p_people))
-      and o.id in (select ref.object_id from public.space_object_refs as ref
-                   where ref.team_id = p_team and ref.category = 'trash')
-      and not exists (select 1 from public.space_object_refs as ref
-                      where ref.object_id = o.id and ref.counted)
-    order by o.id, l.material_id nulls first, m.created_at, m.id
-  ), media as (
-    select (select u.catalog_material_id from private.catalog_video_r2_uses as u
-            join lying as l on l.material_id = u.catalog_material_id
-            where u.copy_id = copy.id order by u.catalog_material_id limit 1) as catalog, copy.size_bytes
-    from private.catalog_video_r2_copies as copy
-    where copy.team_id = p_team and copy.state in ('ready', 'retiring') and not copy.space_counted
-      and (p_people is null or copy.charged_to = any (p_people))
-      and not exists (select 1 from private.catalog_video_r2_uses as u
-                      join public.team_materials as m on m.id = u.catalog_material_id
-                      where u.copy_id = copy.id and m.lifecycle = 'active')
-    union all
-    select (select u.catalog_material_id from private.launch_creative_image_uses as u
-            join lying as l on l.material_id = u.catalog_material_id
-            where u.image_id = image.id order by u.catalog_material_id limit 1), image.size_bytes
-    from private.launch_creative_images as image
-    where image.team_id = p_team and image.state in ('ready', 'retiring') and not image.space_counted
-      and (p_people is null or image.charged_to = any (p_people))
-      and not exists (select 1 from private.launch_creative_image_uses as u
-                      join public.team_materials as m on m.id = u.catalog_material_id
-                      where u.image_id = image.id and m.lifecycle = 'active')
-  ), weight as (
-    select held.catalog, sum(held.bytes) as bytes
-    from (
-      select f.catalog, f.byte_size as bytes from files as f
-      union all select media.catalog, media.size_bytes from media
-      union all select l.material_id, l.feed from lying as l) as held
-    where held.catalog is not null
-    group by held.catalog
-  )
-  select 'file', f.id, f.object_id, f.byte_size from files as f where f.catalog is null
-  union all
-  select 'catalog', w.catalog, null, w.bytes::bigint from weight as w;
-$$;
-revoke all on function private.space_trash_items(uuid, uuid[]) from public, anon, authenticated, service_role;
 
 create function private.space_trash_bytes(p_team uuid, p_people uuid[])
 returns bigint
@@ -133,31 +62,6 @@ select pg_temp.edit('private.pool_share_summary(uuid,uuid)'::regprocedure,
       'capacityBytes', private.space_capacity_bytes(p_team)::text,
       'usedBytes', private.space_used_bytes(p_team)::text,
       'reservedBytes', private.space_reserved_bytes(p_team)::text))$b$);
-
-select pg_temp.edit('public.list_space_storage_items(uuid,text,text,text,text,integer)'::regprocedure,
-  $a$    where p_category = 'catalogs' and catalog.team_id = p_team$a$,
-  $b$    where p_category = 'catalogs' and catalog.team_id = p_team and material.lifecycle = 'active'$b$,
-  $a$  named as ($a$,
-  $b$  gone as (
-    select items.* from items
-    union all
-    -- What lies in the trash takes no space, so erasing it frees none.
-    select lying.kind, lying.id, material.name, lying.bytes, 0::bigint, 0::bigint,
-      case when lying.kind = 'catalog'
-        then (select catalog.created_by from public.team_product_catalogs catalog where catalog.material_id = lying.id)
-        else (select upload.actor_id from public.space_uploads upload
-          where upload.object_id = lying.object_id and upload.state = 'committed'
-          order by upload.created_at limit 1) end,
-      material.trashed_at, material.parent_folder_id,
-      case when lying.kind = 'file' then material.category end,
-      case when lying.kind = 'file' then material.mime_type end, material.lifecycle
-    from private.space_trash_items(p_team, v_mine) lying
-    join public.team_materials material on material.id = lying.id
-    where p_category = 'trash'
-  ),
-  named as ($b$,
-  $a$    from items left join public.profiles profile on profile.id = items.author_id$a$,
-  $b$    from gone as items left join public.profiles profile on profile.id = items.author_id$b$);
 
 -- What only a trashed catalog shares goes with this one: it is no reason to say «shared».
 select pg_temp.edit('private.space_catalog_breakdown(uuid,uuid)'::regprocedure,
