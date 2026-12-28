@@ -393,6 +393,70 @@ describe('a picture carried by hand', () => {
     await waitFor(() => expect(frames()).toHaveLength(2), { timeout: 3000 });
   });
 
+  /** A picture was moved and the next frame is ready: it only has to say that it looks the same. */
+  const almostOpen = async () => {
+    const page = await open();
+    page.carry('m1', 50, 'after');
+    await waitFor(() => expect(frames()).toHaveLength(2));
+    const next = stand(frames().find(one => one !== page.frame)!);
+    await next.load();
+    await waitFor(() => expect(next.sent.some(one => one.type === 'scroll')).toBe(true));
+    return { page, next, come: () => next.say({ type: 'scrolled', y: 0, asked: true }) };
+  };
+  const isLive = ({ frame }: { frame: HTMLIFrameElement }) =>
+    frame.isConnected && !frame.closest('[aria-hidden]');
+  const gripOf = async (id: string) =>
+    (await tools(id)).querySelector<HTMLElement>('.landing-editor-grip')!;
+
+  it('keeps the frame under a hand from the press on, and opens the new one after it', async () => {
+    const { page, come } = await almostOpen();
+    const grip = await gripOf('m2');
+    fireEvent.pointerDown(grip, { button: 0, buttons: 1, clientX: 100, clientY: 300 });
+    come();
+    await act(async () => void (await new Promise(resolve => setTimeout(resolve, 50))));
+    expect(isLive(page)).toBe(true);
+    expect(grip.isConnected).toBe(true);
+    fireEvent.pointerMove(grip, { buttons: 1, clientX: 100, clientY: 340 });
+    page.say({ type: 'spot', id: 'm2', to: { at: 10, side: 'before' }, near: '' });
+    fireEvent.pointerUp(grip, { clientX: 100, clientY: 340 });
+    expect(page.sent.at(-1)).toMatchObject({ type: 'drag', id: 'm2', phase: 'drop' });
+    page.say({ type: 'move', id: 'm2', to: { at: 10, side: 'before' } });
+    page.say({ type: 'spot', id: null, to: null, near: '' });
+    await waitFor(() => expect(lastState().places.m2).toEqual({ to: { at: 10, side: 'before' } }));
+    await waitFor(() => expect(frames().some(one => one !== page.frame)).toBe(true), {
+      timeout: 3000
+    });
+  });
+
+  it('keeps the frame while a picture is pressed in it', async () => {
+    const { page, come } = await almostOpen();
+    page.say({ type: 'hold', on: true });
+    come();
+    await act(async () => void (await new Promise(resolve => setTimeout(resolve, 50))));
+    expect(isLive(page)).toBe(true);
+    page.say({ type: 'hold', on: false });
+    // Another one is opened in place of the one that was not let in.
+    await waitFor(() => expect(frames().some(one => one !== page.frame)).toBe(true), {
+      timeout: 3000
+    });
+  });
+
+  it.each(['lostPointerCapture', 'pointerMove'] as const)(
+    'is let go where it was seen last when the end of the press is only told by %s',
+    async name => {
+      const { sent } = await open();
+      const grip = await gripOf('m1');
+      fireEvent.pointerDown(grip, { button: 0, buttons: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(grip, { buttons: 1, clientX: 100, clientY: 340 });
+      expect(sent.at(-1)).toMatchObject({ type: 'drag', phase: 'move', y: 340 });
+      fireEvent[name](grip, { buttons: 0, clientX: 500, clientY: 20 });
+      expect(sent.at(-1)).toMatchObject({ type: 'drag', phase: 'drop', x: 100, y: 340 });
+      const told = sent.length;
+      fireEvent.pointerMove(grip, { buttons: 0, clientX: 300, clientY: 300 });
+      expect(sent).toHaveLength(told);
+    }
+  );
+
   it('lets the buttons go when the page never took it', async () => {
     await open();
     const button = () =>

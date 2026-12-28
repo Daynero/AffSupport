@@ -19,6 +19,19 @@ const html = `<!doctype html><html><head><script>${LANDING_BRIDGE_SOURCE}</scrip
   <p data-soty-at="40" style="height:100px;margin:0"><span style="display:block">Third</span>w<b>ord</b></p></body></html>`;
 const spots = [10, 20, 30, 40].map(at => ({ at, sides: ['before', 'after'] }));
 
+/** As sales pages are made: a link takes the presses of its picture, a header sticks, a script counts. */
+const linked = `<!doctype html><html><head><script>${LANDING_BRIDGE_SOURCE}</script>
+  <style>body{margin:0}.img a img{pointer-events:none;display:block}p{height:100px;margin:0}
+  header{position:sticky;top:0;height:40px;background:#222;color:#fff;z-index:5}</style></head><body>
+  <header><b id="online">200</b> online</header>
+  <p data-soty-at="10">First</p>
+  <div class="img" data-soty-at="20"><a href="#order"><img data-soty-media="m1" src="/a.svg"></a></div>
+  <p data-soty-at="30">Second</p>
+  <div class="img"><a href="#order"><img data-soty-media="m2" src="/a.svg"></a></div>
+  <p data-soty-at="40">Third</p>
+  <script>setInterval(()=>{online.textContent=200+Math.floor(Math.random()*50)},20)</script>
+  </body></html>`;
+
 interface Stand {
   page: Page;
   frame: Frame;
@@ -27,7 +40,11 @@ interface Stand {
   tell: (message: object) => Promise<void>;
 }
 
-async function inFrame(run: (stand: Stand) => Promise<void>): Promise<void> {
+async function inFrame(
+  run: (stand: Stand) => Promise<void>,
+  body = html,
+  media = ['m1']
+): Promise<void> {
   const chrome = await chromium.launch();
   try {
     const page = await chrome.newPage();
@@ -37,7 +54,7 @@ async function inFrame(run: (stand: Stand) => Promise<void>): Promise<void> {
         : route.fulfill({
             contentType: 'text/html',
             body: route.request().url().includes('/frame')
-              ? html
+              ? body
               : `<body style="margin:0"><script>window.said=[];addEventListener('message',e=>said.push(e.data))</script>
                 <iframe sandbox="allow-scripts" style="border:0" width="600" height="600" src="/frame?soty-channel=${channel}"></iframe>`
           })
@@ -53,7 +70,7 @@ async function inFrame(run: (stand: Stand) => Promise<void>): Promise<void> {
         { v: LANDING_BRIDGE_VERSION, channel, ...message }
       );
     await waitFor(async () => (await said('ready')).length > 0, { describe: 'the page' });
-    await tell({ type: 'spots', spots, media: ['m1'], placed: {}, free: { free: [], phone: [] } });
+    await tell({ type: 'spots', spots, media, placed: {}, free: { free: [], phone: [] } });
     await run({ page, frame: page.frames()[1]!, said, tell });
   } finally {
     await chrome.close();
@@ -191,6 +208,94 @@ describe('a picture carried in the frame', () => {
         await tell({ type: 'drag', id: 'm1', phase: 'drop', x: -900, y: 200 });
         await waitFor(async () => (await told()).length > 2, { describe: 'the edge' });
         expect((await told())[2]!.x).toBe(0);
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'is taken and chosen through the link that hides it from the mouse',
+    () =>
+      inFrame(
+        async ({ page, said }) => {
+          await page.mouse.click(100, 190);
+          await waitFor(async () => (await said('focus')).length > 0, { describe: 'the choice' });
+          expect((await said('focus')).at(-1)).toMatchObject({ mediaId: 'm1' });
+
+          await page.mouse.move(100, 190);
+          await page.mouse.down();
+          expect(await said('spot')).toEqual([]);
+          await page.mouse.move(110, 300, { steps: 3 });
+          await page.mouse.move(100, 520, { steps: 5 });
+          await waitFor(async () => (await said('spot')).length > 1, { describe: 'the line' });
+          await page.mouse.up();
+          await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
+          expect(await said('move')).toEqual([
+            { type: 'move', id: 'm1', to: { at: 40, side: 'after' } }
+          ]);
+          // The words beside it are no part of it.
+          await page.mouse.click(100, 90);
+          await waitFor(
+            async () => ((await said('focus')).at(-1) as { mediaId: unknown }).mediaId === null,
+            { describe: 'the words' }
+          );
+        },
+        linked,
+        ['m1', 'm2']
+      ),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'does not stay in the air when nobody told the page that it was let go',
+    () =>
+      inFrame(async ({ page, frame, said }) => {
+        const inAir = () =>
+          frame.evaluate(
+            () => document.querySelectorAll('soty-ghost,soty-line,[data-soty-carried]').length
+          );
+        const carry = async () => {
+          await page.mouse.move(100, 150);
+          await page.mouse.down();
+          await page.mouse.move(110, 200, { steps: 3 });
+          await page.mouse.move(100, 385, { steps: 5 });
+          await waitFor(async () => (await inAir()) === 3, { describe: 'the picture in the air' });
+        };
+        /** What the browser would say of the end of the press never comes to Soty. */
+        const deaf = (names: string[]) =>
+          frame.evaluate(list => {
+            const proto = PointerEvent.prototype;
+            const real = Object.getOwnPropertyDescriptor(proto, 'pointerId')!;
+            Object.defineProperty(proto, 'pointerId', {
+              configurable: true,
+              get(this: PointerEvent) {
+                return list.includes(this.type) ? -1 : real.get!.call(this);
+              }
+            });
+          }, names);
+
+        await carry();
+        await deaf(['pointerup']);
+        await page.mouse.up();
+        // The browser takes its capture back, and that is heard.
+        await waitFor(async () => (await inAir()) === 0, { describe: 'the end by the capture' });
+        await waitFor(async () => (await said('move')).length === 1, { describe: 'the drop' });
+
+        await deaf(['pointerup', 'lostpointercapture']);
+        await carry();
+        await page.mouse.up();
+        expect(await inAir()).toBe(3);
+        await page.mouse.move(120, 50);
+        await waitFor(async () => (await inAir()) === 0, { describe: 'the end by a free hand' });
+        await waitFor(async () => (await said('move')).length === 2, { describe: 'the second' });
+        // Where its line was, not where the hand has come since.
+        expect((await said('move')).at(-1)).toEqual({
+          type: 'move',
+          id: 'm1',
+          to: { at: 40, side: 'after' }
+        });
+        expect((await said('hold')).at(-1)).toEqual({ type: 'hold', on: false });
       }),
     60_000
   );

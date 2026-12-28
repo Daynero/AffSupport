@@ -36,7 +36,9 @@ export function Grip({
   disabled: boolean;
 }) {
   const { t } = useI18n();
-  const press = useRef<{ x: number; y: number; away: boolean } | null>(null);
+  const press = useRef<{ x: number; y: number; away: boolean; last: [number, number] } | null>(
+    null
+  );
   const tell = useRef({ onDrag, onStep, carried });
   tell.current = { onDrag, onStep, carried };
 
@@ -45,6 +47,8 @@ export function Grip({
     press.current = null;
     if (was?.away) tell.current.onDrag(phase, x, y);
   };
+  /** Its end was not heard: it is let go where it was seen last. */
+  const lost = () => end('drop', ...(press.current?.last ?? []));
   const ending = useRef(end);
   ending.current = end;
   // Undo may take the picture away, and its buttons with it.
@@ -73,21 +77,26 @@ export function Grip({
       className="landing-editor-grip"
       onPointerDownCapture={event => {
         if (disabled || event.button !== 0) return;
+        lost();
         event.currentTarget.setPointerCapture?.(event.pointerId);
-        press.current = { x: event.clientX, y: event.clientY, away: false };
+        const { clientX: x, clientY: y } = event;
+        press.current = { x, y, away: false, last: [x, y] };
       }}
       onPointerMove={event => {
         const from = press.current;
         if (!from) return;
+        if (!(event.buttons & 1)) return lost();
         const { clientX: x, clientY: y } = event;
         if (!from.away && Math.hypot(x - from.x, y - from.y) < FAR) return;
         // From where it was pressed: a quick hand is far from there already.
         if (!from.away) onDrag('move', from.x, from.y);
         from.away = true;
+        from.last = [x, y];
         onDrag('move', x, y);
       }}
       onPointerUp={event => end('drop', event.clientX, event.clientY)}
       onPointerCancel={() => end('cancel')}
+      onLostPointerCapture={lost}
       onKeyDownCapture={event => {
         const key = KEYS[event.key];
         if (!key || disabled || (!carried && (key === 'drop' || key === 'cancel'))) return;

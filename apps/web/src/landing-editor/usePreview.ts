@@ -92,6 +92,10 @@ export interface PreviewHandle extends Omit<StageControl, 'focus'> {
   link: LandingRect | null;
   /** The picture being carried. */
   carry: Carry | null;
+  /** A picture is pressed in the frame. */
+  pressed: boolean;
+  /** Nothing is pressed any more, whatever the frame has heard. */
+  release: () => void;
   /** Carries it by a handle of Soty's own; the place is in the pixels of the page. */
   drag: (id: string, phase: 'move' | 'drop' | 'cancel', x?: number, y?: number) => void;
   /** Carries it with the keys. */
@@ -169,6 +173,7 @@ export function usePreview({
   const [still, setStill] = useState(false);
   const [carry, setCarry] = useState<Carry | null>(null);
   const [resumed, setResumed] = useState(false);
+  const [pressed, setPressed] = useState(false);
   const { language, layout } = content;
   const latest = {
     onEdit,
@@ -248,6 +253,7 @@ export function usePreview({
         // The page loaded anew under the hands: nothing is typed in it.
         setTyping(null);
         setLink(null);
+        setPressed(false);
         setCarry((carried.current.now = null));
         const wait = Math.max(0, readyAt + READY_GAP_MS - performance.now());
         window.clearTimeout(readyTimer);
@@ -298,7 +304,8 @@ export function usePreview({
       } else if (message.type === 'link') setLink(message.rect);
       else if (message.type === 'go') {
         if (inFrame && byHand()) handlers.current.onGo(message.linkId);
-      } else if (message.type === 'spot') {
+      } else if (message.type === 'hold') setPressed(message.on);
+      else if (message.type === 'spot') {
         const { now, asked } = carried.current;
         const { id, to, near } = message;
         if (id === null) {
@@ -432,6 +439,7 @@ export function usePreview({
     [send]
   );
 
+  const release = useCallback(() => setPressed(false), []);
   const editing = useCallback(() => typing.current !== null, []);
   const finish = useCallback(() => {
     if (!typing.current) return Promise.resolve();
@@ -475,6 +483,8 @@ export function usePreview({
     moving,
     link,
     carry,
+    pressed,
+    release,
     drag,
     step,
     float,

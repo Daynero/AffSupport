@@ -98,6 +98,8 @@ export type LandingFrameMessage =
   | { type: 'measured'; width: number; boxes: LandingMeasured[] }
   /** A picture is being carried and would stand here; `id` is null once it is let go. */
   | { type: 'spot'; id: string | null; to: LandingTarget | null; near: string }
+  /** A picture is pressed, and may be carried next: the frame must not go from under the hand. */
+  | { type: 'hold'; on: boolean }
   /** It was let go there. Soty decides whether it goes. */
   | { type: 'move'; id: string; to: LandingTarget }
   /**
@@ -243,6 +245,7 @@ export function readFrameMessage(value: unknown, channel: string): LandingFrameM
     const near = typeof data.near === 'string' ? data.near.slice(0, LANDING_MAX_NEAR) : '';
     return { type: 'spot', id: data.id, to, near };
   }
+  if (data.type === 'hold') return { type: 'hold', on: data.on === true };
   if (data.type === 'move') {
     const to = readTarget(data.to);
     return to && isLandingId(data.id) ? { type: 'move', id: data.id, to } : null;

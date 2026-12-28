@@ -284,7 +284,28 @@ export function Preview({
   const shown = (preview.drawn && arrived) || preview.stuck;
   const told = useRef({ onReady, onShown, onTarget, onHands });
   told.current = { onReady, onShown, onTarget, onHands };
-  const hands = carry !== null || pinned !== null || picking !== null || menu || linkHeld;
+  /** From the press on, not from the first move: in between the frame could go with the button. */
+  const [pressed, setPressed] = useState(false);
+  const { release } = preview;
+  const anyPress = pressed || preview.pressed;
+  useEffect(() => {
+    if (!anyPress) return;
+    const end = () => {
+      setPressed(false);
+      release();
+    };
+    const look = (event: PointerEvent) => event.buttons === 0 && end();
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    window.addEventListener('pointermove', look, true);
+    return () => {
+      window.removeEventListener('pointerup', end, true);
+      window.removeEventListener('pointercancel', end, true);
+      window.removeEventListener('pointermove', look, true);
+    };
+  }, [anyPress, release]);
+  const hands =
+    anyPress || carry !== null || pinned !== null || picking !== null || menu || linkHeld;
   useEffect(() => {
     if (active) told.current.onHands(hands);
   }, [active, hands]);
@@ -558,6 +579,7 @@ export function Preview({
           ref={layer}
           data-turning={settled !== device || undefined}
           data-carrying={(carry !== null && !byKeys) || undefined}
+          onPointerDownCapture={() => setPressed(true)}
         >
           {(active || leaving || (coming && shown)) && mode.outline && (
             <div className="landing-editor-layer" ref={leaving ? null : fadeAway}>

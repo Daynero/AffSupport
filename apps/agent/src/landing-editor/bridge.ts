@@ -1117,6 +1117,18 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
 
   // Capture phase, first script of the page: links, buttons and the landing's handlers stay quiet.
   const target = event => (event.target instanceof Element ? event.target : null);
+  /** The page may let a press through its picture, to the link around it: here it is the picture's. */
+  const pictureAt = (at, x, y, which) => {
+    const own = at.closest(which);
+    if (own) return own;
+    const through = [...at.querySelectorAll(which)].filter(node => {
+      const { left, right, top, bottom } = node.getBoundingClientRect();
+      return x >= left && x < right && y >= top && y < bottom &&
+        getComputedStyle(node).pointerEvents === 'none' &&
+        node.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false;
+    });
+    return through.pop() || null;
+  };
   addEventListener('click', event => {
     let at = target(event);
     if (!event.isTrusted || !at) return;
@@ -1141,7 +1153,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     const root = at.closest('[data-soty-id]');
     if (editing && root === editing) { event.preventDefault(); event.stopImmediatePropagation(); return; }
     if (at.closest('a,area,button,[type=submit],label')) event.preventDefault();
-    const picture = at.closest('[data-soty-media],[data-soty-bg]');
+    const picture = pictureAt(at, event.clientX, event.clientY, '[data-soty-media],[data-soty-bg]');
     if (picture && (!root || root.contains(picture))) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1171,25 +1183,37 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
   let press = null;
   /** The press ended a move, and is no click. */
   let hushed = false;
-  addEventListener('pointerdown', event => {
+  /** Every press ends here, however it ended: what is carried never stays in the air. */
+  const endPress = drop => {
+    if (!press) return;
     press = null;
+    letGo(drop);
+    send({ type: 'hold', on: false });
+  };
+  addEventListener('pointerdown', event => {
+    // The end of the last one was never told: it stands where its line was.
+    endPress(true);
     hushed = false;
     if (!event.isTrusted || event.button !== 0 || event.pointerType === 'touch' || event.ctrlKey || event.metaKey) return;
-    const node = target(event)?.closest('[data-soty-media]');
+    const at = target(event);
+    const node = at && pictureAt(at, event.clientX, event.clientY, '[data-soty-media]');
     const id = node?.getAttribute('data-soty-media');
     if (!id || !movable.has(id)) return;
     // A carousel would turn under the hand, and wait for ever for the end of its own swipe.
     event.stopImmediatePropagation();
     press = { id, x: event.clientX, y: event.clientY, pointer: event.pointerId };
+    send({ type: 'hold', on: true });
   }, true);
   addEventListener('pointermove', event => {
     if (!event.isTrusted || press?.pointer !== event.pointerId) return;
     event.stopImmediatePropagation();
+    // Let go where the page could not hear it.
+    if (!(event.buttons & 1)) return endPress(true);
     const { clientX: x, clientY: y } = event;
     if (!carry) {
       if (Math.hypot(x - press.x, y - press.y) < FAR) return;
       // From where it was pressed: a quick hand is far from there already.
-      if (!take(press.id, false, press.x, press.y)) { press = null; return; }
+      if (!take(press.id, false, press.x, press.y)) return endPress(false);
       hushed = true;
       try { document.documentElement.setPointerCapture(event.pointerId); } catch {}
     }
@@ -1201,9 +1225,12 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     addEventListener(name, event => {
       if (!event.isTrusted || press?.pointer !== event.pointerId) return;
       event.stopImmediatePropagation();
-      press = null;
-      letGo(drop);
+      endPress(drop);
     }, true);
+  // It comes after the end of a press; without one the end will not be heard any more.
+  addEventListener('lostpointercapture', event => {
+    if (carry && event.isTrusted && press?.pointer === event.pointerId) endPress(true);
+  }, true);
   for (const name of ['mousedown', 'mousemove', 'mouseup'])
     addEventListener(name, event => {
       if (!event.isTrusted || (!press && !(hushed && carry))) return;
@@ -1225,7 +1252,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     if (carry && event.isTrusted) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (event.key === 'Escape') { press = null; letGo(false); }
+      if (event.key === 'Escape') { endPress(false); letGo(false); }
       return;
     }
     if (!editing || !event.isTrusted) return;
@@ -1337,6 +1364,7 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       document.documentElement.classList.toggle('soty-moves', movable.size > 0);
     } else if (message.type === 'drag') {
       if (message.phase !== 'move') return letGo(message.phase === 'drop');
+      if (carry && carry.id !== message.id) letGo(false);
       if (!carry && !take(message.id, false, message.x, message.y)) return;
       carry.x = message.x;
       carry.y = message.y;

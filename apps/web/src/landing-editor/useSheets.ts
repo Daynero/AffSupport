@@ -53,6 +53,8 @@ export function useSheets({
   const born = useRef({ base, sheets: new Map<string, Sheet>() });
   if (born.current.base !== base) born.current = { base, sheets: new Map() };
   const { sheets } = born.current;
+  const hand = useRef(held);
+  hand.current = held;
   for (const path of sheets.keys()) if (!pages.includes(path)) sheets.delete(path);
   const liveOf = (path: string): Sheet => {
     const known = sheets.get(path);
@@ -91,12 +93,16 @@ export function useSheets({
     return () => window.clearTimeout(timer);
   }, [old]);
 
-  /** The new frame looks like the one over it; false: the landing has gone on meanwhile. */
+  /** The new frame looks like the one over it; false: the landing or a hand is still busy. */
   const arrived = useCallback(
     (turn: number): boolean => {
       if (next?.turn !== turn || next.page !== page || next.base !== born.current.base)
         return false;
-      if (layoutKey(current(), page, media) !== layoutKey(next.state, page, media)) {
+      if (
+        hand.current ||
+        layoutKey(current(), page, media) !== layoutKey(next.state, page, media)
+      ) {
+        // Not from under a hand: a press on the old frame would never end.
         // It is told once that it has come, so another one is opened in its place.
         setNext(null);
         return false;
