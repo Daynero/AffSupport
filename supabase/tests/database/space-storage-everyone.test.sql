@@ -1,5 +1,5 @@
 begin;
-select plan(44);
+select plan(46);
 
 -- 20270420100000: what an R2 space holds is told to everybody in it, and what lies in the trash is
 -- told beside it, counted in nothing. Two catalogs of one space share a video copy and a launch
@@ -104,6 +104,9 @@ create function pg_temp.names(p_label text, p_category text) returns text langua
   select coalesce(string_agg((i->>'name')||'='||(i->>'bytes'), ', ' order by i->>'name'),'')
   from jsonb_array_elements(pg_temp.v(p_label||':'||p_category)->'items') as e(i) $$;
 
+create function pg_temp.freed(p_label text, p_name text) returns text language sql as $$
+  select i->>'freedBytes' from jsonb_array_elements(pg_temp.v(p_label||':catalogs')->'items') as e(i) where i->>'name' = p_name $$;
+
 create function pg_temp.until() returns table (id uuid, at timestamptz) language sql security definer as $$
   select m.id, private.space_trash_until(m.trashed_at) from public.team_materials as m
   where m.team_id = pg_temp.team() and m.lifecycle = 'trashed' and m.folder_trash_root is null $$;
@@ -138,6 +141,8 @@ select is(pg_temp.names('before','catalogs'), 'Catalog one=910, Catalog two=860'
 select is(pg_temp.names('before','trash'), 'Clip C.mp4=300', 'the trash holds the clip');
 select ok(not (pg_temp.v('before:summary') ? 'space'), 'a summary of the whole space carries no second key');
 
+select is(pg_temp.freed('before','Catalog two'), '120', 'deleting catalog two would free what it does not share');
+
 -- 2. One in the trash -----------------------------------------------------------------------------
 select is(pg_temp.act(1, 'trash', 'one'), 'ok', 'catalog one is deleted');
 select pg_temp.look('one');
@@ -147,6 +152,7 @@ select ok(pg_temp.adds_up('one'), 'both sums hold');
 select is(pg_temp.names('one','catalogs'), 'Catalog two=860', 'the list of catalogs has the live one only');
 select is(pg_temp.names('one','trash'), 'Catalog one=170, Clip C.mp4=300',
  'the deleted one is in the list of the trash, once, and none of its files stands beside it');
+select is(pg_temp.freed('one','Catalog two'), '860', 'and with catalog one in the trash, all of it');
 select is((pg_temp.v('one:trash')->>'total'), '2', 'and the total says two');
 
 -- 3. Both in the trash ----------------------------------------------------------------------------

@@ -14,40 +14,43 @@
 
 set lock_timeout = '1900ms';
 
+-- The accounting stands first: without it the trash of every R2 space would fail at the first look.
+select 'private.space_trash_until(timestamptz)'::regprocedure;
+
 -- 1. What the trash holds --------------------------------------------------------------------------
 
 -- One row for each thing that lies there, and each byte once. A catalog weighs its feed, the videos
 -- and pictures only trashed catalogs still use (a shared one is the first catalog's), and the files
 -- that went into the trash with it; a file deleted by itself has its own row. `p_people` null is
 -- the whole space; otherwise what those people are charged for, as their ledger (20270331100000)
--- counts it.
+-- counts it, under catalogs of their own: what another's catalog still holds is not named here.
 create function private.space_trash_items(p_team uuid, p_people uuid[])
 returns table (kind text, id uuid, object_id uuid, bytes bigint)
 language sql
 stable
+rows 200
 security definer
 set search_path = ''
 as $$
   with lying as materialized (
-    select c.material_id, c.created_by, case when c.feed_revision > 0 then c.feed_bytes else 0 end as feed
+    select c.material_id, case when c.feed_revision > 0 then c.feed_bytes else 0 end as feed
     from public.team_product_catalogs as c
     join public.team_materials as m on m.id = c.material_id
     where c.team_id = p_team and m.lifecycle = 'trashed'
+      and (p_people is null or c.created_by = any (p_people))
   ), files as (
-    select o.id as object_id, o.byte_size, holder.id, holder.catalog
+    select distinct on (o.id) o.id as object_id, o.byte_size, m.id, l.material_id as catalog
     from public.space_objects as o
-    cross join lateral (
-      select m.id, (select l.material_id from lying as l where l.material_id = m.folder_trash_root) as catalog
-      from public.team_materials as m
-      where m.space_object_id = o.id and m.team_id = p_team and m.lifecycle = 'trashed'
-      order by 2 nulls first, m.created_at, m.id
-      limit 1) as holder
+    join public.team_materials as m
+      on m.space_object_id = o.id and m.team_id = p_team and m.lifecycle = 'trashed'
+    left join lying as l on l.material_id = m.folder_trash_root
     where o.team_id = p_team and o.kind = 'original' and o.state = 'committed'
       and (p_people is null or o.charged_to = any (p_people))
       and o.id in (select ref.object_id from public.space_object_refs as ref
                    where ref.team_id = p_team and ref.category = 'trash')
       and not exists (select 1 from public.space_object_refs as ref
                       where ref.object_id = o.id and ref.counted)
+    order by o.id, l.material_id nulls first, m.created_at, m.id
   ), media as (
     select (select u.catalog_material_id from private.catalog_video_r2_uses as u
             join lying as l on l.material_id = u.catalog_material_id
@@ -73,8 +76,7 @@ as $$
     from (
       select f.catalog, f.byte_size as bytes from files as f
       union all select media.catalog, media.size_bytes from media
-      union all select l.material_id, l.feed from lying as l
-        where p_people is null or l.created_by = any (p_people)) as held
+      union all select l.material_id, l.feed from lying as l) as held
     where held.catalog is not null
     group by held.catalog
   )
@@ -153,6 +155,15 @@ select pg_temp.edit('public.list_space_storage_items(uuid,text,text,text,text,in
   named as ($b$,
   $a$    from items left join public.profiles profile on profile.id = items.author_id$a$,
   $b$    from gone as items left join public.profiles profile on profile.id = items.author_id$b$);
+
+-- What only a trashed catalog shares goes with this one: it is no reason to say «shared».
+select pg_temp.edit('private.space_catalog_breakdown(uuid,uuid)'::regprocedure,
+  $a$where other.copy_id = copy.id and other.catalog_material_id <> p_catalog)$a$,
+  $b$where other.copy_id = copy.id and other.catalog_material_id <> p_catalog
+          and exists (select 1 from public.team_materials m where m.id = other.catalog_material_id and m.lifecycle = 'active'))$b$,
+  $a$where other.image_id = image.id and other.catalog_material_id <> p_catalog)$a$,
+  $b$where other.image_id = image.id and other.catalog_material_id <> p_catalog
+          and exists (select 1 from public.team_materials m where m.id = other.catalog_material_id and m.lifecycle = 'active'))$b$);
 
 -- 3. When a deleted thing goes ---------------------------------------------------------------------
 

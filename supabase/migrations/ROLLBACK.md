@@ -9,6 +9,9 @@ the trash, a share is told nothing of the space, and the storage list of «Trash
 on both: without `trashBytes` and `space` it leaves those lines out, and without `delete_after` it
 counts seven days from the deletion, so on a one-day trash it then says too long a time.
 
+This one goes back before 20270411110000, never after it: the list of the trash asks
+`private.space_trash_until`, and without that function it fails in every R2 space.
+
 ## 20270409110000 — the old re-stitches are set aside by themselves
 
 To stop it, nothing is rolled back: `select cron.unschedule('soty-restitch-choice-set-aside');`. What it

@@ -85,6 +85,9 @@ describe('the time a deleted file has left', () => {
     expect(until(7 * DAY)).toEqual({ key: 'teamTrashDaysMany', count: 7, soon: false });
     expect(until(DAY + HOUR)).toMatchObject({ count: 2, soon: false });
     expect(until(DAY)).toEqual({ key: 'teamTrashHours', count: 24, soon: false });
+    // This computer's clock is a minute behind the server's.
+    expect(until(DAY + 60_000)).toMatchObject({ key: 'teamTrashHours', count: 24 });
+    expect(until(7 * DAY + 60_000)).toMatchObject({ count: 7 });
     expect(until(3 * HOUR + 1)).toMatchObject({ count: 4, soon: false });
     expect(until(3 * HOUR)).toEqual({ key: 'teamTrashHours', count: 3, soon: true });
     expect(until(HOUR)).toMatchObject({ key: 'teamTrashHours', count: 1 });

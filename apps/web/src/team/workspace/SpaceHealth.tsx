@@ -326,6 +326,12 @@ function HealthPanel({
                       label: t(STORAGE_CATEGORY_LABEL[segment.category]),
                       bytes: Number(segment.bytes)
                     }))}
+                    outside={{
+                      category: 'trash',
+                      label: t(STORAGE_CATEGORY_LABEL.trash),
+                      bytes: Number(storage.summary.trashBytes),
+                      note: t('spaceStorageTrashFree')
+                    }}
                     reservedBytes={Number(storage.summary.reservedBytes)}
                     capacityBytes={Number(storage.summary.capacityBytes)}
                     formatBytes={words.bytes}

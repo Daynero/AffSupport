@@ -59,6 +59,14 @@ select pg_temp.edit('public.list_space_storage_items(uuid,text,text,text,text,in
   $a$    from gone as items left join public.profiles profile on profile.id = items.author_id$a$,
   $b$    from items left join public.profiles profile on profile.id = items.author_id$b$);
 
+select pg_temp.edit('private.space_catalog_breakdown(uuid,uuid)'::regprocedure,
+  $a$where other.copy_id = copy.id and other.catalog_material_id <> p_catalog
+          and exists (select 1 from public.team_materials m where m.id = other.catalog_material_id and m.lifecycle = 'active'))$a$,
+  $b$where other.copy_id = copy.id and other.catalog_material_id <> p_catalog)$b$,
+  $a$where other.image_id = image.id and other.catalog_material_id <> p_catalog
+          and exists (select 1 from public.team_materials m where m.id = other.catalog_material_id and m.lifecycle = 'active'))$a$,
+  $b$where other.image_id = image.id and other.catalog_material_id <> p_catalog)$b$);
+
 drop function public.list_team_trashed_materials_v2(uuid, integer, timestamptz, uuid);
 CREATE FUNCTION public.list_team_trashed_materials_v2(p_team uuid, p_limit integer DEFAULT 50, p_before timestamp with time zone DEFAULT NULL::timestamp with time zone, p_before_id uuid DEFAULT NULL::uuid)
  RETURNS TABLE(id uuid, name text, kind text, trashed_at timestamp with time zone, parent_path_hint text)

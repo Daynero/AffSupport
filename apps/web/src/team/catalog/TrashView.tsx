@@ -148,6 +148,12 @@ function TrashViewScope({
   const { push, toasts } = useToasts();
   const [items, setItems] = useState<TeamTrashedMaterial[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // The hours left go on counting while the trash stays open.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute(minute => minute + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [loadingMore, setLoadingMore] = useState(false);
   const [exhausted, setExhausted] = useState(false);
   const [restoringIds, setRestoringIds] = useState<ReadonlySet<string>>(() => new Set());

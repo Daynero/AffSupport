@@ -24,6 +24,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 /** Only the last hours are a warning: with a one-day trash every row is on its last day. */
 const SOON_MS = 3 * HOUR_MS;
+/** A clock this far behind the server's does not make two days out of one. */
+const CLOCK_MS = 5 * 60 * 1000;
 
 /**
  * How long a row still has, in words: whole days above one day, then hours, both counted up.
@@ -39,8 +41,9 @@ export function trashLeft(
   const left = end - now;
   const soon = left <= SOON_MS;
   if (left < HOUR_MS) return { key: 'teamTrashUnderHour', count: 0, soon };
-  if (left <= DAY_MS) return { key: 'teamTrashHours', count: Math.ceil(left / HOUR_MS), soon };
-  const count = Math.ceil(left / DAY_MS);
+  if (left <= DAY_MS + CLOCK_MS)
+    return { key: 'teamTrashHours', count: Math.min(24, Math.ceil(left / HOUR_MS)), soon };
+  const count = Math.ceil((left - CLOCK_MS) / DAY_MS);
   const category = pluralRules(language).select(count);
   const key =
     category === 'one'
