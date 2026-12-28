@@ -210,8 +210,8 @@ select is((select object_id from public.space_object_refs where owner_kind='mate
  (select space_object_id from public.team_materials where id=pg_temp.v('clip')), 'the video''s reference follows its object');
 select is((select count(*)::integer from public.space_object_refs where owner_kind='material' and owner_id in (pg_temp.v('clip'), pg_temp.made('run3'))), 2,
  'one reference each, none left over');
-select is((select to_jsonb(sum(bytes)) from public.space_storage_usage where team_id=pg_temp.team()), pg_temp.j('usage-before'),
- 'the space counts the same bytes');
+select is((select sum(bytes)::bigint from public.space_storage_usage where team_id=pg_temp.team()),
+ (pg_temp.j('usage-before')#>>'{}')::bigint - 1000, 'the old version is in the trash and takes no room');
 select is((pg_temp.candidate(pg_temp.v('c3'))).state||':'||(pg_temp.candidate(pg_temp.v('c3'))).accepted_content_id||':'||(pg_temp.candidate(pg_temp.v('c3'))).previous_content_id,
  'accepted:'||pg_temp.cid('d')||':'||pg_temp.cid('a'), 'the candidate is accepted with both contents');
 select is(pg_temp.accept(pg_temp.v('c3')), pg_temp.j('accepted'), 'accepting again is the same answer and changes nothing');

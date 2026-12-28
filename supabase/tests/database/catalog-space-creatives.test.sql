@@ -71,16 +71,16 @@ select is(public.service_reserve_space_creative_image(pg_temp.team(), pg_temp.ow
  pg_temp.v('reserved')->>'id', 'a lost attempt hands the same reservation on');
 select is(pg_temp.used(), 0::bigint, 'a reservation is not counted yet');
 
--- 2. Published, it counts once; purged, it is given back ---------------------------------------
+-- 2. Published and taken, it counts once; retired, it is given back ----------------------------
 insert into seen select 'committed', public.service_commit_launch_creative_image((pg_temp.v('reserved')->>'id')::uuid,
   (pg_temp.image((pg_temp.v('reserved')->>'id')::uuid)).attempt_id,
   'https://images.test/'||(pg_temp.v('reserved')->>'objectKey'), 'image/png', 2500);
 select is(pg_temp.v('committed')->>'state', 'ready', 'the published picture is ready');
-select is(pg_temp.used(), 2500::bigint, 'and counts in the space''s catalogs');
+select is(pg_temp.used(), 0::bigint, 'and takes no room until a catalog takes it');
 select is(public.service_reserve_space_creative_image(pg_temp.team(), pg_temp.owner(), pg_temp.cover(), repeat('3',64), gen_random_uuid())->>'url',
  'https://images.test/'||(pg_temp.v('reserved')->>'objectKey'), 'the same content reuses the published picture');
 update private.launch_creative_images set state='ready' where id=(pg_temp.v('reserved')->>'id')::uuid;
-select is(pg_temp.used(), 2500::bigint, 'counted once whatever its state does');
+select is(pg_temp.used(), 2500::bigint, 'taken, it counts in the space''s catalogs');
 update private.launch_creative_images set state='retiring', retire_after=now(), sweep_lease_until=now()+interval '5 minutes'
  where id=(pg_temp.v('reserved')->>'id')::uuid;
 select lives_ok($$select public.service_mark_launch_creative_image_purged((pg_temp.v('reserved')->>'id')::uuid)$$, 'the swept picture is purged');

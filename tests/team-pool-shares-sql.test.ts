@@ -297,17 +297,63 @@ describe('whose it is', () => {
     expect([now[t.owner]!.gb, now[buyer]!.gb, await free()]).toEqual([29, 31, 30]);
   });
 
-  it('the trash stays in the share until it is emptied', async () => {
+  it('what goes to the trash leaves the share at once, and emptying it takes nothing twice', async () => {
     const t = await p.team(2);
     const file = await p.store(t, t.owner, 12);
-    await p.trash(t, file);
-    expect(await p.counted(t)).toEqual([
-      { user_id: t.owner, category: 'trash', bytes: 12 * GB, objects: 1 }
-    ]);
     expect((await p.shares(t))[t.owner]!.used).toBe(12);
+    await p.trash(t, file);
+    expect(await p.counted(t)).toEqual([]);
+    expect((await p.shares(t))[t.owner]!.used).toBe(0);
     await p.empty(t, file);
     expect(await p.counted(t)).toEqual([]);
     expect((await p.shares(t))[t.owner]!.used).toBe(0);
+  });
+
+  it('what comes back from the trash needs room in the share of whoever pays for it', async () => {
+    const t = await p.team(2);
+    const buyer = await p.member(t, 'buyer');
+    await p.give(t, { [t.owner]: 20, [buyer]: 40 });
+    const file = await p.store(t, t.owner, 12);
+    await p.trash(t, file);
+    const later = await p.store(t, t.owner, 15);
+    // The space has 45 free; the owner's share has 5.
+    expect(await failure(p.restore(t, file))).toContain('STORAGE_QUOTA_EXCEEDED');
+    expect((await p.shares(t))[t.owner]!.used).toBe(15);
+    await adds(t);
+    await p.trash(t, later);
+    await p.restore(t, file);
+    expect((await p.shares(t))[t.owner]!.used).toBe(12);
+    await adds(t);
+  });
+
+  it('a file two people brought is paid for by the one whose is not in the trash', async () => {
+    const t = await p.team(2);
+    const buyer = await p.member(t, 'buyer');
+    const content = p.hex();
+    const first = await p.store(t, t.owner, 10, content);
+    const folder = await p.one<string>(
+      `insert into public.team_materials (team_id, parent_folder_id, name, kind, placement_state)
+       values ($1, $2, 'Theirs', 'folder', 'ready') returning id as r`,
+      [t.id, t.root]
+    );
+    expect((await p.admit(t, buyer, 10, content, { parentMaterialId: folder })).kind).toBe(
+      'exists'
+    );
+    const used = async () => {
+      const now = await p.shares(t);
+      return [now[t.owner]!.used, now[buyer]!.used];
+    };
+    expect(await used()).toEqual([10, 0]);
+    await p.trash(t, first);
+    expect(await used()).toEqual([0, 10]);
+    await adds(t);
+    await p.restore(t, first);
+    expect((await used()).reduce((sum, gb) => sum + gb, 0)).toBe(10);
+    await adds(t);
+    await p.trash(t, first);
+    await p.empty(t, first);
+    expect(await used()).toEqual([0, 10]);
+    await adds(t);
   });
 
   it('a public copy of a catalog’s video is the catalog’s maker’s, and stops at their share', async () => {
