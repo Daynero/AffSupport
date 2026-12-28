@@ -73,6 +73,9 @@ export function shareView(share: FakeShare): TeamPoolShare {
   return parsed.value;
 }
 
+/** The space the share is part of, as large as it is told beside the share. */
+const SPACE_TOTAL = { capacityBytes: gb(200), usedBytes: gb(150), reservedBytes: '0' };
+
 /** The storage scale: of the share, or of a whole space as large where there is no pool. */
 export function shareSummary(share: FakeShare, scope?: 'share'): SpaceStorageSummary {
   const parsed = parseSpaceStorageSummary({
@@ -82,7 +85,8 @@ export function shareSummary(share: FakeShare, scope?: 'share'): SpaceStorageSum
     poolBytes: '0',
     revision: 1,
     segments: segments(share),
-    ...(scope ? { scope } : {})
+    // Beside a share the server says what the whole space holds and has.
+    ...(scope ? { scope, space: SPACE_TOTAL } : {})
   });
   if (!parsed.ok) throw new Error('the fake scale answers in a shape the screen does not read');
   return parsed.value;

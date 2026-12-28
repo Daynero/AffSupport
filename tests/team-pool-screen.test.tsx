@@ -3,7 +3,11 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TeamPoolView } from '@video-compressor/shared';
-import { clearSpaceStorageCaches, rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import {
+  clearSpaceStorageCaches,
+  rememberSpaceBackend,
+  spaceStorageApi
+} from '../apps/web/src/api/space-storage';
 import { AuthContextOverride, type AuthContextValue } from '../apps/web/src/auth/AuthContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import {
@@ -36,6 +40,7 @@ import {
   type FakePool,
   type FakePoolState
 } from './fixtures/team-pool';
+import { calmShare, shareSummary } from './fixtures/team-share';
 
 vi.mock('../apps/web/src/team/tariffs/SpaceTariffSection', () => ({
   SpaceTariffSection: () => <div data-testid="old-sections" />
@@ -275,12 +280,15 @@ describe('who sees what', () => {
     expect(screen.queryByText('Не вдалося прочитати сховище.')).toBeNull();
   });
 
-  it('nothing at all for a member of a space without a pool', async () => {
+  it('the space’s memory and nothing else for a member of a space without a pool', async () => {
+    vi.spyOn(spaceStorageApi, 'storageSummary').mockResolvedValue(shareSummary(calmShare()));
     const pool = fakePool(calmPool({ pays: false }));
     pool.read = async () => ({ pool: false });
     const { container } = open(pool);
-    await act(async () => {});
-    expect(container.querySelector('section')).toBeNull();
+    expect(await screen.findByTestId('space-storage-panel')).toBeTruthy();
+    expect(container.querySelectorAll('section.space-storage-settings')).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: 'Пул' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Команда' })).toBeNull();
     expect(screen.queryByTestId('old-sections')).toBeNull();
   });
 });
