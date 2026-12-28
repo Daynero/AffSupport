@@ -1460,7 +1460,10 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       const put = landed && putOf(landed.id);
       if (put?.getClientRects().length) {
         const { top, height } = put.getBoundingClientRect();
-        scrollBy({ top: top + (landed.beside ? height / 2 : 0) - landed.y, behavior: 'instant' });
+        // By a line at the very foot of the window it would be out of sight: some of it is shown.
+        const seen = innerHeight - Math.min(height, 48);
+        const y = Math.min(landed.y - (landed.beside ? height / 2 : 0), seen);
+        scrollBy({ top: top - y, behavior: 'instant' });
       } else hold(near);
       landed = null;
       lastY = Math.max(0, scrollY);

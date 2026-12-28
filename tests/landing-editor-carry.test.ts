@@ -467,6 +467,41 @@ describe('a picture carried in the frame', () => {
 
   itRequiring(
     browser,
+    'is seen after it was let go at a line at the very foot of the window',
+    () =>
+      onLong(async stand => {
+        const { frame, tell, said } = stand;
+        await frame.evaluate(() => {
+          document.documentElement.style.overflowAnchor = 'none';
+        });
+        await goTo(frame, (await topOf(frame, 60)) - 595);
+        expect(await heldAt(stand, 300, 300)).toEqual({ at: 50, side: 'after' });
+        expect(await lineTop(frame)).toBe(593);
+        await tell({ type: 'drag', id: 'm1', phase: 'drop', x: 300, y: 300 });
+        await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
+        await tell({
+          type: 'render',
+          blocks: {},
+          media: {},
+          css: '',
+          language: 'en',
+          places: { m1: { at: 50, side: 'after' } }
+        });
+        const seen = () =>
+          frame.evaluate(() => {
+            const box = document.querySelector('[data-soty-put]')?.getBoundingClientRect();
+            return box && document.getAnimations().every(one => one.playState === 'finished')
+              ? innerHeight - box.top
+              : null;
+          });
+        await waitFor(async () => (await seen()) !== null, { describe: 'the picture there' });
+        expect(Math.round((await seen())!)).toBe(48);
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
     'goes neither by a header that sticks nor into it',
     () =>
       onLong(async stand => {
@@ -595,19 +630,23 @@ describe('a picture carried in the frame', () => {
         await frame.evaluate(() => {
           document.documentElement.style.overflowAnchor = 'none';
         });
+        const told = async () => (await said('scrolled')) as unknown as Scrolled[];
+        // It has told of a piece already, as it does when it is slow to open.
+        await goTo(frame, 60);
+        await waitFor(async () => (await told()).some(({ near }) => near), {
+          describe: 'a piece that was seen before'
+        });
         // The number is of the page as it was: with all its pictures loaded.
         await tell({ type: 'scroll', y: 100, near: { at: 60, top: 120 } });
-        const told = async () => (await said('scrolled')) as unknown as Scrolled[];
         await waitFor(async () => (await told()).some(({ asked }) => asked), {
           describe: 'the answer'
         });
         expect(Math.abs((await topOf(frame, 60)) - 120)).toBeLessThan(1);
-        await waitFor(async () => (await told()).some(({ near }) => near), {
-          describe: 'a piece that is seen'
-        });
-        const { near } = (await told()).filter(one => one.near).at(-1)!;
-        expect(near!.at).toBeGreaterThan(20);
-        expect(Math.abs((await topOf(frame, near!.at)) - near!.top)).toBeLessThan(1);
+        const found = async () => {
+          const { near } = (await told()).filter(one => one.near).at(-1)!;
+          return near!.at > 20 && Math.abs((await topOf(frame, near!.at)) - near!.top) < 1;
+        };
+        await waitFor(found, { describe: 'the piece told of to be where it was said to be' });
       }),
     60_000
   );
