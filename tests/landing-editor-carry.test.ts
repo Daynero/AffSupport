@@ -407,11 +407,18 @@ describe('a picture carried in the frame', () => {
       onLong(async stand => {
         await goTo(stand.frame, 150);
         expect(await heldAt(stand, 300, 270)).toEqual({ at: 40, side: 'after' });
-        // As much is added below: neither the height of the page nor its scroll changes.
-        await stand.frame.evaluate(() => {
+        // As much is added below: neither the height of the page nor its scroll changes, nor a mark.
+        await stand.frame.evaluate(async () => {
           document.documentElement.style.overflowAnchor = 'none';
-          document.querySelector<HTMLElement>('#fold')!.style.height = '180px';
-          document.querySelector<HTMLElement>('#rest')!.style.height = '2020px';
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const grow = (id: string, from: number, to: number) =>
+            document.querySelector(id)!.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+              duration: 150,
+              // At once: halfway the two do not sum up to the very same height.
+              easing: 'steps(1, end)',
+              fill: 'forwards'
+            }).finished;
+          await Promise.all([grow('#fold', 200, 180), grow('#rest', 2000, 2020)]);
         });
         await waitFor(
           async () => {
