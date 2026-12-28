@@ -1,5 +1,5 @@
 begin;
-select plan(38);
+select plan(40);
 
 -- 20270411210000: a catalog erased for good takes the copies Soty re-stitched for it, also the ones
 -- the batch window «Transcribe» once asked about. Emptying the trash says what a task holds.
@@ -205,6 +205,10 @@ rollback to labelled;
 delete from public.team_material_label_links where material_id=pg_temp.id('source');
 select is(pg_temp.erase_after('select 1'), '1 gone, 0 held, 0 by tasks: erased erased', 'nor when the original lost them later');
 rollback to labelled;
+delete from public.team_material_label_links where material_id=pg_temp.id('source');
+delete from public.team_material_links where derivative_material_id in (pg_temp.id('out0'),pg_temp.id('out1'));
+select is(pg_temp.erase_after('select 1'), '1 gone, 0 held, 0 by tasks: erased erased', 'nor when the original is gone with its links');
+rollback to labelled;
 select is(pg_temp.erase_after($q$insert into public.team_material_label_links(team_id,material_id,label_id,attached_by,attached_at)
    values (pg_temp.team(),pg_temp.id('out0'),'0411c000-0000-4000-8000-000000000a02',pg_temp.owner(),now()+interval '1 minute')$q$),
  '1 gone, 0 held, 0 by tasks: active erased', 'a label a person put on the copy itself does');
@@ -229,6 +233,7 @@ end $$;
 select is(pg_temp.transcribed(), 'accepted', 'a copy is transcribed');
 select ok(exists(select 1 from public.team_material_links where source_material_id=pg_temp.id('out0')), 'which links the text to the copy');
 select is(pg_temp.erase_after('select 1'), '1 gone, 0 held, 0 by tasks: erased erased', 'its text does not hold the copy');
+select is(pg_temp.life('text'), 'trashed', 'the text waits in the trash');
 select is(pg_temp.life('source'), 'active', 'and the person''s video stays');
 rollback to touched;
 -- Rows Soty keeps for itself.

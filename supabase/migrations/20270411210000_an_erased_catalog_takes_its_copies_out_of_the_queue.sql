@@ -31,11 +31,18 @@ returns boolean language sql stable security definer set search_path = '' as $$
           where born.team_id = p_team and born.derivative_material_id = p_material and born.relation = 'processed_from'
             and (label.attached_at <= born.created_at or exists (
               select 1 from public.team_material_label_links original
-               where original.material_id = born.source_material_id and original.label_id = label.label_id))))
+               where original.material_id = born.source_material_id and original.label_id = label.label_id)))
+         -- The original may be gone, and that link with it; the run that made the copy is still known.
+         and not exists (
+         select 1 from public.team_operations made
+          join private.team_operation_intents intent on intent.operation_id = made.id
+          where made.team_id = p_team and made.result_material_id = p_material and made.kind = 'process'
+            and made.state = 'succeeded' and intent.tool_id = 'restitch' and label.attached_at <= made.finished_at))
     -- A file made out of it by hand; what the batch window made for it is the queue's.
     or exists (
       select 1 from public.team_material_links link
        where link.team_id = p_team and link.source_material_id = p_material
+         and link.tool_id is distinct from 'transcription'
          and not exists (select 1 from public.team_library_results result
                           where result.source_material_id = p_material and result.material_id = link.derivative_material_id)
          and not exists (select 1 from public.team_materials text
@@ -103,7 +110,10 @@ declare
   v_other uuid;
 begin
   select coalesce(array_agg(text.id), '{}') into v_texts from public.team_materials text
-   where text.companion_of = p_material and text.team_id = p_team and text.companion_kind = 'transcript';
+   where text.team_id = p_team and text.category = 'transcript'
+     and ((text.companion_of = p_material and text.companion_kind = 'transcript')
+       or text.id in (select result.material_id from public.team_library_results result
+                       where result.team_id = p_team and result.source_material_id = p_material));
   perform private.release_library_work(p_team, p_material);
   perform private.release_service_rows(p_team, p_material);
   with gone as (
@@ -118,6 +128,7 @@ begin
   update public.team_materials text
      set lifecycle = 'trashed', trashed_at = now(), placement_state = 'ready', folder_trash_root = null
    where text.id = any(v_texts) and text.lifecycle = 'active' and coalesce(text.note, '') = ''
+     and not exists (select 1 from public.team_material_links made where made.source_material_id = text.id)
      and not exists (select 1 from public.team_task_attachments attached where attached.material_id = text.id)
      and not exists (select 1 from public.space_share_links link where link.material_id = text.id and link.revoked_at is null);
   foreach v_other in array v_others loop
@@ -212,6 +223,18 @@ declare
   v_function constant regprocedure := 'public.service_retire_space_restitch_copies(integer)'::regprocedure;
   v_body text := pg_catalog.pg_get_functiondef(v_function);
   v_pick constant text := $a$and not private.launch_output_retained(copy.team_id, copy.material_id)$a$;
+  v_loop constant text := $a$  for due in
+    select copy.material_id, copy.team_id$a$;
+  v_later constant text := $a$  -- A copy a person keeps is asked about once a day: while it is due the clock wakes the worker for it.
+  update public.team_catalog_restitch_copies as copy set next_delete_at = clock_timestamp() + interval '1 day'
+   where copy.material_id in (
+     select waiting.material_id from public.team_catalog_restitch_copies as waiting
+      join public.team_materials as file on file.id = waiting.material_id
+      where waiting.role = 'retired' and waiting.next_delete_at <= clock_timestamp()
+        and file.connection_id is null and private.space_is_r2(waiting.team_id)
+        and private.restitch_copy_kept_by_person(waiting.team_id, waiting.material_id)
+      order by waiting.next_delete_at limit 50 for update of waiting skip locked);
+$a$;
   v_from constant text := $a$      perform pg_catalog.set_config('soty.space_purge_reason', 'catalog_deleted', true);$a$;
   v_to constant text := $a$      -- Read again under the lock: a person may have named it theirs meanwhile.
       perform 1 from public.team_materials where id = due.material_id for update;
@@ -223,10 +246,12 @@ declare
 begin
   if position('private.release_restitch_copy(due.team_id' in v_body) > 0 then return; end if;
   if (length(v_body) - length(replace(v_body, v_from, ''))) <> length(v_from)
+    or (length(v_body) - length(replace(v_body, v_loop, ''))) <> length(v_loop)
     or (length(v_body) - length(replace(v_body, v_pick, ''))) <> length(v_pick) then
     raise exception 'RETIRE_COPIES_BODY_MOVED' using errcode = '55000';
   end if;
   v_body := replace(v_body, v_pick, 'and not private.restitch_copy_kept_by_person(copy.team_id, copy.material_id)');
+  v_body := replace(v_body, v_loop, v_later || v_loop);
   execute replace(v_body, v_from, v_to);
 end;
 $patch$;

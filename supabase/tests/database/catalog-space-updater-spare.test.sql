@@ -153,8 +153,8 @@ select is((select state from private.catalog_restitch_jobs where catalog_materia
 savepoint renamed;
 update public.team_materials set name='Mine now.mp4' where id=(pg_temp.v('done1')->>'outputId')::uuid;
 select is(public.service_retire_space_restitch_copies(10), 0,'a retired copy a person renamed stays');
-select is((select delete_attempts from public.team_catalog_restitch_copies where material_id=(pg_temp.v('done1')->>'outputId')::uuid), 0,
- 'and takes no place among those due');
+select ok((select delete_attempts=0 and next_delete_at > now()+interval '23 hours' from public.team_catalog_restitch_copies
+  where material_id=(pg_temp.v('done1')->>'outputId')::uuid), 'and does not wake the worker every minute');
 rollback to renamed;
 insert into public.team_library_requirements(team_id,source_material_id,source_version,kind,variant)
  values (pg_temp.team(),(pg_temp.v('done1')->>'outputId')::uuid,'v1','transcription','original');
