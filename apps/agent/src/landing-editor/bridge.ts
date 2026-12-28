@@ -844,13 +844,17 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
       ? { x: (late ? box.right : box.left) - 2, y: box.top, w: 4, h: box.height }
       : { x: box.left, y: (late ? box.bottom : box.top) - 2, w: box.width, h: 4 };
   };
-  /** The side of this piece meant by the hand; null: its line would not be seen. */
-  const sideOf = ({ node, at, sides, box }, id, x, y) => {
+  /**
+   * The side of this piece meant by the hand; null: its line would not be seen. \`beside\`: left or
+   * right of it, however far from its edge the hand is.
+   */
+  const sideOf = ({ node, at, sides, box }, id, x, y, beside) => {
     const edge = Math.min(box.width / 4, 160);
     const across = x < box.left + edge ? 'left' : x > box.right - edge ? 'right' : null;
     const along = y < box.top + box.height / 2 ? ['before', 'after'] : ['after', 'before'];
-    const meant = [across, ...along].filter(one => sides.includes(one));
-    const side = (meant.length ? meant : sides).find(one => {
+    const nearer = x < box.left + box.width / 2 ? ['left', 'right'] : ['right', 'left'];
+    const meant = (beside ? nearer : [across, ...along]).filter(one => sides.includes(one));
+    const side = (meant.length || beside ? meant : sides).find(one => {
       const place = lineAt({ at, side: one }, id);
       if (!place) return false;
       // Beside a piece it stands at the middle of it, and that may be far from this end.
@@ -860,22 +864,27 @@ export const LANDING_BRIDGE_SOURCE = String.raw`(() => {
     // In or by a header that goes along with the page is far from where it is seen.
     return side && !(scrollY > 0 && isInPinned(node)) ? { at, side } : null;
   };
-  const under = (unit, id, x, y) => {
-    if (isIn(unit.getBoundingClientRect(), x, y)) return null;
+  const nearest = (list, id, x, y, beside) => {
     let found = null;
     let least = [Infinity, Infinity];
-    for (const one of targets(unit)) {
+    for (const one of list) {
       const { box } = one;
       if (box.bottom < 0 || box.top > innerHeight) continue;
       const away = Math.max(box.top - y, y - box.bottom, 0) * 2 + Math.max(box.left - x, x - box.right, 0);
       const area = box.width * box.height;
       if (away > least[0] || (away === least[0] && area >= least[1])) continue;
-      const to = sideOf(one, id, x, y);
+      const to = sideOf(one, id, x, y, beside);
       if (!to) continue;
       found = to;
       least = [away, area];
     }
     return found;
+  };
+  /** A long paragraph may fill the window, both its ends out of sight: beside it there is a place. */
+  const under = (unit, id, x, y) => {
+    if (isIn(unit.getBoundingClientRect(), x, y)) return null;
+    const list = targets(unit);
+    return nearest(list, id, x, y, false) || nearest(list, id, x, y, true);
   };
 
   const line = document.createElement('soty-line');

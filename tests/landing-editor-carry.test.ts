@@ -390,6 +390,35 @@ describe('a picture carried in the frame', () => {
 
   itRequiring(
     browser,
+    'goes beside a paragraph that fills the window, from any point of it',
+    () =>
+      onLong(async stand => {
+        // Higher than the window, but not so high that the middle of its side is out of sight.
+        await stand.frame.evaluate(() => {
+          document.querySelector<HTMLElement>('[data-soty-at="50"]')!.style.height = '900px';
+        });
+        const top = await topOf(stand.frame, 50);
+        await goTo(stand.frame, top + 150);
+        expect(await topOf(stand.frame, 50)).toBe(-150);
+        expect(await heldAt(stand, 250, 300)).toEqual({ at: 50, side: 'left' });
+        expect(await lineTop(stand.frame)).toBe(-150);
+        expect(await heldAt(stand, 350, 300)).toEqual({ at: 50, side: 'right' });
+
+        await stand.tell({ type: 'drag', id: 'm1', phase: 'drop', x: 350, y: 300 });
+        await waitFor(async () => (await stand.said('move')).length > 0, { describe: 'the drop' });
+        expect(await stand.said('move')).toEqual([
+          { type: 'move', id: 'm1', to: { at: 50, side: 'right' } }
+        ]);
+
+        // While one of its ends is seen, the place is there as before.
+        await goTo(stand.frame, top - 100);
+        expect(await heldAt(stand, 250, 300)).toEqual({ at: 50, side: 'before' });
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
     'goes neither by a header that sticks nor into it',
     () =>
       onLong(async stand => {
