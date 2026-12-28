@@ -1,5 +1,5 @@
 begin;
-select plan(32);
+select plan(34);
 
 -- 20261227200000: the catalog updater's spare video in an R2 space. The job a catalog with
 -- auto-update and re-stitch asks for is claimed for the member's background Soty; its run is a
@@ -149,6 +149,15 @@ select is((select role from public.team_catalog_restitch_copies where material_i
 select is((select state from private.catalog_restitch_jobs where catalog_material_id=pg_temp.catalog()),'queued','and asked for again');
 
 -- 5. Old copies leave the space ------------------------------------------------------------------
+-- What a person renamed is theirs; what the batch transcript asked about does not hold it (20270411210000).
+savepoint renamed;
+update public.team_materials set name='Mine now.mp4' where id=(pg_temp.v('done1')->>'outputId')::uuid;
+select is(public.service_retire_space_restitch_copies(10), 0,'a retired copy a person renamed stays');
+select ok((select next_delete_at > now() from public.team_catalog_restitch_copies where material_id=(pg_temp.v('done1')->>'outputId')::uuid),
+ 'and is looked at again later');
+rollback to renamed;
+insert into public.team_library_requirements(team_id,source_material_id,source_version,kind,variant)
+ values (pg_temp.team(),(pg_temp.v('done1')->>'outputId')::uuid,'v1','transcription','original');
 select is(public.service_retire_space_restitch_copies(10), 1,'a retired copy of an R2 space is removed');
 select ok(not exists(select 1 from public.team_materials where id=(pg_temp.v('done1')->>'outputId')::uuid)
   and not exists(select 1 from public.team_catalog_restitch_copies where material_id=(pg_temp.v('done1')->>'outputId')::uuid),

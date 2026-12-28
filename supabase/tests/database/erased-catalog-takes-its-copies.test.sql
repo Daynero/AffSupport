@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(26);
 
 -- 20270411210000: a catalog erased for good takes the copies Soty re-stitched for it, also the ones
 -- the batch window «Transcribe» once asked about. Emptying the trash says what a task holds.
@@ -164,7 +164,49 @@ insert into public.team_task_attachments(team_id,task_id,material_id,position,at
 update public.team_materials set lifecycle='trashed', trashed_at=now() where id=pg_temp.id('source');
 select is(pg_temp.empty('source'), '0 gone, 1 held, 1 by tasks', 'the trash says that a task holds the file');
 
+rollback to asked;
+
+-- 7b. A copy someone made theirs, or needs, stays among the files; the other one leaves ---------------
+create function pg_temp.erase_after(p_change text) returns text language plpgsql as $$
+begin
+  execute p_change;
+  perform pg_temp.trash('feed');
+  return pg_temp.empty('feed')||': '||pg_temp.life('out0')||' '||pg_temp.life('out1');
+end $$;
+savepoint touched;
+select is(pg_temp.erase_after($q$update public.team_materials set name='Best one.mp4' where id=pg_temp.id('out0')$q$),
+ '1 gone, 0 held, 0 by tasks: active erased', 'a renamed copy stays');
+rollback to touched;
+select is(pg_temp.erase_after($q$update public.team_materials set note='keep' where id=pg_temp.id('out0')$q$),
+ '1 gone, 0 held, 0 by tasks: active erased', 'a copy with a note stays');
+rollback to touched;
+select is(pg_temp.erase_after($q$insert into public.team_materials(id,team_id,parent_folder_id,name,kind,placement_state)
+   values ('0411c000-0000-4000-8000-0000000000d1',pg_temp.team(),pg_temp.root()::text,'Mine','folder','ready');
+  update public.team_materials set parent_folder_id='0411c000-0000-4000-8000-0000000000d1' where id=pg_temp.id('out0')$q$),
+ '1 gone, 0 held, 0 by tasks: active erased', 'a copy moved to another folder stays');
+rollback to touched;
+select is(pg_temp.erase_after($q$insert into public.space_share_links(team_id,material_id,token,created_by)
+   values (pg_temp.team(),pg_temp.id('out0'),repeat('s',43),pg_temp.owner())$q$),
+ '1 gone, 0 held, 0 by tasks: active erased', 'a copy with an open link stays');
+rollback to touched;
+select is(pg_temp.erase_after($q$update public.team_materials set name='Best one.mp4', lifecycle='trashed', trashed_at=now() where id=pg_temp.id('out0')$q$),
+ '1 gone, 0 held, 0 by tasks: erased erased', 'a copy the person put in the trash does not stay for its name');
+rollback to touched;
+select is(pg_temp.erase_after($q$insert into public.team_materials(team_id,parent_folder_id,name,kind,category,companion_of,companion_kind,space_object_id,placement_state)
+   select team_id,parent_folder_id,'Clip.txt','file','transcript',id,'transcript',space_object_id,'ready' from public.team_materials where id=pg_temp.id('out0')$q$),
+ '1 gone, 0 held, 0 by tasks: erased erased', 'a transcript does not hold a copy');
+select is((select companion_of is null and companion_kind is null and lifecycle='active' from public.team_materials where team_id=pg_temp.team() and name='Clip.txt'),
+ true, 'and becomes a file of its own');
+rollback to touched;
+select is((select count(*) from (values (pg_temp.id('out0')),(pg_temp.id('out1'))) copy(id) where private.restitch_copy_taken(pg_temp.team(), copy.id)),
+ 2::bigint, 'while the catalog is alive it needs its copies');
+rollback to touched;
+
 -- 8. What cannot leave is tried last ---------------------------------------------------------------
+insert into public.team_tasks(id,team_id,title,created_by) values ('0411c000-0000-4000-8000-0000000000f2',pg_temp.team(),'Check it',pg_temp.owner());
+insert into public.team_task_attachments(team_id,task_id,material_id,position,attached_by)
+ values (pg_temp.team(),'0411c000-0000-4000-8000-0000000000f2',pg_temp.id('source'),0,pg_temp.owner());
+update public.team_materials set lifecycle='trashed', trashed_at=now() where id=pg_temp.id('source');
 insert into seen select 'free', pg_temp.upload('erased-copies-free1', repeat('f',64), 100, 'Free.mp4', 'explorer', pg_temp.root());
 update public.team_materials set lifecycle='trashed', trashed_at=now() where id=pg_temp.id('free');
 select is((select deleted||'/'||cardinality(held)||'/'||remaining from private.space_trash_delete_until(pg_temp.team(), null, 'trash_emptied', now())),
