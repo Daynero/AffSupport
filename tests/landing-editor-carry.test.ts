@@ -390,6 +390,118 @@ describe('a picture carried in the frame', () => {
 
   itRequiring(
     browser,
+    'goes beside a paragraph that fills the window, from any point of it',
+    () =>
+      onLong(async stand => {
+        // Higher than the window, but not so high that the middle of its side is out of sight.
+        await stand.frame.evaluate(() => {
+          document.querySelector<HTMLElement>('[data-soty-at="50"]')!.style.height = '900px';
+        });
+        const top = await topOf(stand.frame, 50);
+        await goTo(stand.frame, top + 150);
+        expect(await topOf(stand.frame, 50)).toBe(-150);
+        expect(await heldAt(stand, 250, 300)).toEqual({ at: 50, side: 'left' });
+        expect(await lineTop(stand.frame)).toBe(-150);
+        expect(await heldAt(stand, 350, 300)).toEqual({ at: 50, side: 'right' });
+
+        await stand.tell({ type: 'drag', id: 'm1', phase: 'drop', x: 350, y: 300 });
+        await waitFor(async () => (await stand.said('move')).length > 0, { describe: 'the drop' });
+        expect(await stand.said('move')).toEqual([
+          { type: 'move', id: 'm1', to: { at: 50, side: 'right' } }
+        ]);
+
+        // While one of its ends is seen, the place is there as before.
+        await goTo(stand.frame, top - 100);
+        expect(await heldAt(stand, 250, 300)).toEqual({ at: 50, side: 'before' });
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'stands beside a paragraph where its line was, though the text grows as it makes room',
+    () =>
+      onLong(async stand => {
+        const { frame, tell, said } = stand;
+        await frame.evaluate(() => {
+          document.documentElement.style.overflowAnchor = 'none';
+          const text = document.querySelector<HTMLElement>('[data-soty-at="50"]')!;
+          text.style.cssText = 'height:auto;font:20px/30px monospace';
+          text.textContent = 'word '.repeat(360);
+        });
+        const high = () =>
+          frame.evaluate(() => {
+            const { top, height } = document
+              .querySelector('[data-soty-at="50"]')!
+              .getBoundingClientRect();
+            return { height, middle: top + height / 2 };
+          });
+        const before = await high();
+        expect(before.height).toBeGreaterThan(800);
+        await goTo(frame, (await topOf(frame, 50)) + 150);
+        expect(await heldAt(stand, 350, 300)).toEqual({ at: 50, side: 'right' });
+        const { middle } = await high();
+        await tell({ type: 'drag', id: 'm1', phase: 'drop', x: 350, y: 300 });
+        await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
+        await tell({
+          type: 'render',
+          blocks: {},
+          media: {},
+          css: '',
+          language: 'en',
+          places: { m1: { at: 50, side: 'right' } }
+        });
+        const put = () =>
+          frame.evaluate(() => {
+            const box = document.querySelector('[data-soty-put]')?.getBoundingClientRect();
+            return box && document.getAnimations().every(one => one.playState === 'finished')
+              ? box.top + box.height / 2
+              : null;
+          });
+        await waitFor(async () => (await put()) !== null, { describe: 'the picture there' });
+        expect((await high()).height).toBeGreaterThan(before.height + 100);
+        expect(Math.abs((await put())! - middle)).toBeLessThan(1);
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
+    'is seen after it was let go at a line at the very foot of the window',
+    () =>
+      onLong(async stand => {
+        const { frame, tell, said } = stand;
+        await frame.evaluate(() => {
+          document.documentElement.style.overflowAnchor = 'none';
+        });
+        await goTo(frame, (await topOf(frame, 60)) - 595);
+        expect(await heldAt(stand, 300, 300)).toEqual({ at: 50, side: 'after' });
+        expect(await lineTop(frame)).toBe(593);
+        await tell({ type: 'drag', id: 'm1', phase: 'drop', x: 300, y: 300 });
+        await waitFor(async () => (await said('move')).length > 0, { describe: 'the drop' });
+        await tell({
+          type: 'render',
+          blocks: {},
+          media: {},
+          css: '',
+          language: 'en',
+          places: { m1: { at: 50, side: 'after' } }
+        });
+        const seen = () =>
+          frame.evaluate(() => {
+            const box = document.querySelector('[data-soty-put]')?.getBoundingClientRect();
+            return box && document.getAnimations().every(one => one.playState === 'finished')
+              ? innerHeight - box.top
+              : null;
+          });
+        await waitFor(async () => (await seen()) !== null, { describe: 'the picture there' });
+        expect(Math.round((await seen())!)).toBe(48);
+      }),
+    60_000
+  );
+
+  itRequiring(
+    browser,
     'goes neither by a header that sticks nor into it',
     () =>
       onLong(async stand => {
@@ -518,19 +630,23 @@ describe('a picture carried in the frame', () => {
         await frame.evaluate(() => {
           document.documentElement.style.overflowAnchor = 'none';
         });
+        const told = async () => (await said('scrolled')) as unknown as Scrolled[];
+        // It has told of a piece already, as it does when it is slow to open.
+        await goTo(frame, 60);
+        await waitFor(async () => (await told()).some(({ near }) => near), {
+          describe: 'a piece that was seen before'
+        });
         // The number is of the page as it was: with all its pictures loaded.
         await tell({ type: 'scroll', y: 100, near: { at: 60, top: 120 } });
-        const told = async () => (await said('scrolled')) as unknown as Scrolled[];
         await waitFor(async () => (await told()).some(({ asked }) => asked), {
           describe: 'the answer'
         });
         expect(Math.abs((await topOf(frame, 60)) - 120)).toBeLessThan(1);
-        await waitFor(async () => (await told()).some(({ near }) => near), {
-          describe: 'a piece that is seen'
-        });
-        const { near } = (await told()).filter(one => one.near).at(-1)!;
-        expect(near!.at).toBeGreaterThan(20);
-        expect(Math.abs((await topOf(frame, near!.at)) - near!.top)).toBeLessThan(1);
+        const found = async () => {
+          const { near } = (await told()).filter(one => one.near).at(-1)!;
+          return near!.at > 20 && Math.abs((await topOf(frame, near!.at)) - near!.top) < 1;
+        };
+        await waitFor(found, { describe: 'the piece told of to be where it was said to be' });
       }),
     60_000
   );
