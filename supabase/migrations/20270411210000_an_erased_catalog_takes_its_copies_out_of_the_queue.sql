@@ -329,24 +329,32 @@ begin
 end;
 $patch$;
 
--- A catalog whose copies lie in the trash under it was held by them, and they by its set of variations.
+-- Two things before a row goes, each added on its own: 20270411110000 may have brought the second.
+-- Soty's own rows let go of the file; and a catalog lets go of the copies that lie in the trash under
+-- it, for they held the catalog, and its set of variations held them.
 do $patch$
 declare
   v_function constant regprocedure := 'private.space_trash_delete_until(uuid,uuid[],text,timestamptz)'::regprocedure;
   v_body text := pg_catalog.pg_get_functiondef(v_function);
-  v_from constant text := $a$      delete from public.team_materials where id = v_id and team_id = p_team and lifecycle = 'trashed';$a$;
-  v_to constant text := $a$      perform private.release_service_rows(p_team, v_id);
-      -- The copies that lie under a catalog leave with it, or after it as rows of their own.
+  v_delete constant text := $a$      delete from public.team_materials where id = v_id and team_id = p_team and lifecycle = 'trashed';$a$;
+  v_copies constant text := $a$      -- The copies that lie under a catalog leave with it, or after it as rows of their own.
       update public.team_materials copy set folder_trash_root = null
        where copy.team_id = p_team and copy.folder_trash_root = v_id and copy.lifecycle = 'trashed'
          and exists (select 1 from public.team_materials own where own.id = v_id and own.companion_kind = 'product_catalog');
-      delete from public.team_materials where id = v_id and team_id = p_team and lifecycle = 'trashed';$a$;
+$a$;
+  v_rows constant text := $a$      perform private.release_service_rows(p_team, v_id);
+$a$;
 begin
-  if position('copy.folder_trash_root = v_id' in v_body) > 0 then return; end if;
-  if (length(v_body) - length(replace(v_body, v_from, ''))) <> length(v_from) then
+  if (length(v_body) - length(replace(v_body, v_delete, ''))) <> length(v_delete) then
     raise exception 'TRASH_DELETE_BODY_MOVED' using errcode = '55000';
   end if;
-  execute replace(v_body, v_from, v_to);
+  if position('copy.folder_trash_root = v_id' in v_body) = 0 then
+    v_body := replace(v_body, v_delete, v_copies || v_delete);
+  end if;
+  if position('private.release_service_rows(p_team, v_id)' in v_body) = 0 then
+    v_body := replace(v_body, v_delete, v_rows || v_delete);
+  end if;
+  execute v_body;
 end;
 $patch$;
 
