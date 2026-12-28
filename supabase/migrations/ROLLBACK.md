@@ -1,5 +1,13 @@
 # Rollback notes
 
+## 20270421100000 — the trash keeps a day
+
+`supabase/rollback/20270421100000_the_trash_keeps_a_day.sql` with `psql -v ON_ERROR_STOP=1`: everything in
+the trash has seven days again, also what was deleted while it had one. What was erased meanwhile is not
+put back. The web may stay: it shows the date the server gives. Applied again after that, it takes a new
+moment, and what was deleted before it keeps seven days. This one goes back before 20270420100000 and
+20270411110000.
+
 ## 20270420100000 — everybody sees what the space holds
 
 Only reads changed: nothing is stored, so nothing is put back. Run
