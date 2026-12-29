@@ -36,7 +36,7 @@ begin
 end;
 $$;
 select pg_temp.edit('private.task_cleanup_exempt_tables()'::regprocedure,
-$a$    ('private', 'crew_spaces', 'team_id,home_id,added_by', 'spaces, attempts and receipts'),
+$a$    ('private', 'crew_spaces', 'team_id,home_id,plan_id,added_by', 'spaces, attempts and receipts'),
     ('private', 'crew_asks', 'id,home_id,email,asked_by', 'spaces, attempts and receipts'),
     ('private', 'crew_past', 'team_id,home_id', 'spaces, attempts and receipts'),
 $a$, '');

@@ -122,6 +122,96 @@ describe('joining', () => {
     await kept(buyer, 'r2');
   });
 
+  it('of a space moved off Google Drive is with the tariff its owner pays for the old one', async () => {
+    const old = buyer;
+    const made = async (name: string) => {
+      await db.root('insert into public.admin_users(user_id) values ($1)', [BUYER]);
+      const [space] = await db.asUser<{ id: string }>(
+        BUYER,
+        'select id from public.create_team($1)',
+        [name]
+      );
+      await db.root('delete from public.admin_users where user_id = $1', [BUYER]);
+      await kept(space!.id, 'r2');
+      return space!.id;
+    };
+    const dry = (teams: string[]) =>
+      db.asUser<{ space_id: string; plan_id: string; verdict: string }>(
+        SOTY,
+        'select * from public.admin_crew_add_spaces($1, $2, true)',
+        [home, teams]
+      );
+    const pairs = async () =>
+      (
+        await db.asUser<{ plan_id: string; space_id: string | null; choose: boolean }>(
+          SOTY,
+          'select plan_id, space_id, choose from public.admin_crew_candidates()'
+        )
+      ).filter(row => row.plan_id === old);
+    const plans = () =>
+      db.root('select * from public.space_tariffs where team_id = $1 order by id', [old]);
+    const before = await plans();
+
+    await kept(old, 'drive');
+    expect(await pairs()).toEqual([{ plan_id: old, space_id: null, choose: false }]);
+    const moved = await made('Buyer (R2)');
+    expect(await pairs()).toEqual([{ plan_id: old, space_id: moved, choose: false }]);
+    expect(await dry([old, moved])).toEqual(
+      [
+        { space_id: old, plan_id: old, verdict: 'drive' },
+        { space_id: moved, plan_id: old, verdict: 'add' }
+      ].sort((a, b) => (a.space_id < b.space_id ? -1 : 1))
+    );
+
+    // Two of them for one tariff: a person picks, and neither has it by itself.
+    const second = await made('Buyer, one more');
+    expect((await pairs()).map(row => row.choose)).toEqual([true, true]);
+    expect((await dry([moved, second])).map(row => row.verdict)).toEqual(['choose', 'choose']);
+    await expect(
+      db.asUser(SOTY, 'select * from public.admin_crew_add_spaces($1, $2, false)', [
+        home,
+        [moved, second]
+      ])
+    ).rejects.toThrow('WRONG_STATE');
+    expect(await crew()).toEqual([]);
+    expect(await one('select private.crew_plan_at($1, now()) as v', [moved])).toBeNull();
+    // The copy of the old space is known for one.
+    await db.root('set session_replication_role = replica');
+    await db.root(
+      `insert into private.space_copy_runs (source_team_id, target_team_id, actor_id, idempotency_key)
+       values ($1, $2, $3, 'crew-of-spaces-copy-01')`,
+      [old, moved, BUYER]
+    );
+    await db.root('set session_replication_role = origin');
+    expect(await one('select private.crew_plan_at($1, now()) as v', [moved])).toBe(old);
+    expect(await one('select private.crew_plan_at($1, now()) as v', [second])).toBeNull();
+
+    // The other one was picked: it is on the team with that tariff, and the tariff is nobody else's.
+    await join(BUYER, second);
+    expect(await onTeam(second)).toBe(true);
+    expect(await onTeam(moved)).toBe(false);
+    expect((await dry([moved, second])).map(row => [row.space_id, row.verdict]).sort()).toEqual(
+      [
+        [moved, 'no_tariff'],
+        [second, 'already']
+      ].sort()
+    );
+    await call(BUYER, 'public.crew_leave($1)', [second]);
+    expect(await onTeam(second)).toBe(false);
+    expect(await one('select private.crew_plan_at($1, now()) as v', [moved])).toBe(old);
+
+    // In and out leave the record of the tariff as it was.
+    expect(await plans()).toEqual(before);
+    await db.root('delete from private.space_copy_runs where target_team_id = $1', [moved]);
+    await db.root('set session_replication_role = replica');
+    await db.root("update public.teams set status = 'archived' where id = any($1)", [
+      [moved, second]
+    ]);
+    await db.root('delete from private.crew_past');
+    await db.root('set session_replication_role = origin');
+    await kept(old, 'r2');
+  });
+
   it('is agreed to by the person asked, with a space of their own', async () => {
     const asked = await ask();
     await expect(call(OTHER, 'public.crew_join($1, $2)', [asked, other])).rejects.toThrow(
