@@ -5531,7 +5531,7 @@ export const uk: Record<keyof typeof en, string> = {
   tariffStatePaused: 'Призупинено',
   tariffStatePending: 'Чекає входу',
   tariffStatePendingExpired: 'Чекає входу, строк минув',
-  tariffStateLegacy: 'Доступ через адміна Soty',
+  tariffStateLegacy: 'Є адмін Soty',
   tariffStateInternal: 'Внутрішній',
   adminTabTariffs: 'Тарифи',
   adminTabCodes: 'Коди',

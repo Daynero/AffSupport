@@ -5562,7 +5562,7 @@ export const en = {
   tariffStatePaused: 'Paused',
   tariffStatePending: 'Waiting for sign-in',
   tariffStatePendingExpired: 'Waiting for sign-in, term over',
-  tariffStateLegacy: 'Access through a Soty admin',
+  tariffStateLegacy: 'Soty admin',
   tariffStateInternal: 'Internal',
   adminTabTariffs: 'Plans',
   adminTabCodes: 'Codes',
