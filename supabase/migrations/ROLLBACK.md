@@ -8486,3 +8486,13 @@ the three replaced functions' earlier bodies from the files above as `create or 
 `alter function private.catalog_intent_variants_failed_park() security invoker;`), then drop the three
 added functions. The view may keep the code; without it creations of a full space read `UNKNOWN`. Creations already closed with `STORAGE_QUOTA_EXCEEDED` stay so; every web build since
 R2 spaces knows that code. An interrupted creation already parked keeps `next_attempt_at = infinity`.
+
+## 20270422110000 — a team of spaces
+
+Adds the tables `private.crew_spaces`, `private.crew_asks`, `private.crew_past`, the column
+`private.billing_price_rules.team_clips_month`, the trigger `teams_crew_archived` on `public.teams`
+and the functions `crew_*`, `admin_crew_*`, `space_home`, `space_on_team`, `space_on_team_at` and
+`person_label`. No row that exists is changed. To stop it without taking it out:
+`revoke execute on function public.crew_ask(uuid, text), public.crew_join(uuid, uuid) from authenticated;`
+and nobody joins any more. To take it out, run `supabase/rollback/20270422110000_crew_of_spaces.sql`
+after the rollbacks of the later migrations that stand on it; who was in a team is lost.
