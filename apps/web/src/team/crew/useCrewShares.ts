@@ -32,7 +32,20 @@ export function withShare(shares: CrewShares, id: string, next: CrewAmount): Cre
  * The shares of a team, moved under the hand at once and sent one after another. A refusal brings
  * back what the server has; an answer to anything but the last move is already old.
  */
-export function useCrewShares(teamId: string, client: CrewSharesClient = crewSharesApi) {
+export function useCrewShares(
+  teamId: string,
+  {
+    client = crewSharesApi,
+    crew = '',
+    onGiven
+  }: {
+    client?: CrewSharesClient;
+    /** Who is in the team: another answer means other shares. */
+    crew?: string;
+    /** A share was changed; how full a space is may be said elsewhere too. */
+    onGiven?: () => void;
+  } = {}
+) {
   const { t } = useI18n();
   const [shares, setShares] = useState<CrewShares | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -45,9 +58,14 @@ export function useCrewShares(teamId: string, client: CrewSharesClient = crewSha
   }, []);
   const words = useRef(t);
   words.current = t;
+  const given = useRef(onGiven);
+  given.current = onGiven;
 
   const load = useCallback(async () => {
     const mine = (turn.current += 1);
+    // What is on its way is in the answer, not lost to it.
+    await sending.current;
+    if (mine !== turn.current) return;
     try {
       const next = await client.read(teamId);
       if (mine === turn.current) show(next);
@@ -67,6 +85,13 @@ export function useCrewShares(teamId: string, client: CrewSharesClient = crewSha
       document.removeEventListener('visibilitychange', look);
     };
   }, [load, show]);
+
+  const known = useRef(crew);
+  useEffect(() => {
+    if (known.current === crew) return;
+    known.current = crew;
+    void load();
+  }, [crew, load]);
 
   const give = useCallback(
     (id: string, change: Partial<CrewAmount>): Promise<void> => {
@@ -88,6 +113,7 @@ export function useCrewShares(teamId: string, client: CrewSharesClient = crewSha
       return sent.then(
         reply => {
           if (mine === turn.current) show(reply);
+          given.current?.();
         },
         async (error: unknown) => {
           const said = teamErrorMessageFor(error, words.current);
@@ -98,5 +124,5 @@ export function useCrewShares(teamId: string, client: CrewSharesClient = crewSha
     },
     [client, load, show, teamId]
   );
-  return { shares, problem, give, reload: load };
+  return { shares, problem, give };
 }

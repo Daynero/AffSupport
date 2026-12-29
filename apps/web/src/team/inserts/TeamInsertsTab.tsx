@@ -23,6 +23,7 @@ import { useI18n } from '../../i18n';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessageFor } from '../errors';
 import { dayAndMonth } from '../lobby/day-and-month';
+import { CrewShares } from '../crew/CrewShares';
 import { useStorageWords } from '../storage/useSpaceStorage';
 import { CrewMembership, CrewView } from './CrewView';
 import { crewStore, insertsReview, refreshGivenInserts } from './givenStore';
@@ -273,6 +274,11 @@ function SpaceCrew({ teamId, crew }: { teamId: string; crew: Crew }) {
           {teamErrorMessageFor(refused, t)}
         </p>
       )}
+      <CrewShares
+        teamId={teamId}
+        crew={crew.role === 'head' ? crew.spaces.map(({ id }) => id).join() : crew.role}
+        onGiven={() => void crewStore.refresh(teamId)}
+      />
     </>
   );
 }

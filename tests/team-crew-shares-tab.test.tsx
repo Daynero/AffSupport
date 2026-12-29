@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+/** The shares where they stand: under the spaces of the team, in «Вставки команди» of the settings. */
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Crew } from '../apps/web/src/api/team-inserts';
+import type { CrewAmount, CrewShares } from '../apps/web/src/api/crew-shares';
+
+const server = vi.hoisted(() => ({
+  joined: ['b', 'c'],
+  share: { gb: 30, buyers: 2, helpers: 1 },
+  role: 'head' as 'head' | 'joined' | 'none',
+  readShares: vi.fn(),
+  readCrew: vi.fn(),
+  give: vi.fn(),
+  remove: vi.fn()
+}));
+vi.mock('../apps/web/src/api/team-inserts', async load => {
+  const real = await load<typeof import('../apps/web/src/api/team-inserts')>();
+  return {
+    ...real,
+    readCrew: server.readCrew,
+    readInsertsReview: async () => null,
+    readGivenInserts: async () => null,
+    crewApi: { ...real.crewApi, remove: server.remove }
+  };
+});
+vi.mock('../apps/web/src/api/crew-shares', async load => ({
+  ...(await load<typeof import('../apps/web/src/api/crew-shares')>()),
+  crewSharesApi: { read: server.readShares, give: server.give }
+}));
+const { TeamInsertsTab } = await import('../apps/web/src/team/inserts/TeamInsertsTab');
+
+const names: Record<string, string> = { a: 'Goor', b: 'Обід', c: 'Вечеря' };
+const crew = (): Crew => {
+  if (server.role === 'none') return { role: 'none' };
+  if (server.role === 'joined')
+    return {
+      role: 'joined',
+      head: 'head@example.com',
+      home: 'Goor',
+      gives: 'off',
+      clips: 0,
+      spaces: 2,
+      bySoty: false
+    };
+  return {
+    role: 'head',
+    asks: [],
+    spaces: ['a', ...server.joined].map(id => ({
+      id,
+      name: names[id]!,
+      owner: `${id}@example.com`,
+      own: id === 'a',
+      people: [],
+      usedBytes: 0,
+      capacityBytes: (id === 'b' ? server.share.gb : 10) * 1024 ** 3,
+      lapsed: false,
+      gives: 'off',
+      clips: null,
+      total: null
+    }))
+  };
+};
+const shares = (): CrewShares => {
+  if (server.role === 'none') return { role: 'none' };
+  if (server.role === 'joined') return { role: 'joined', ...server.share };
+  return {
+    role: 'head',
+    needs: { gb: 1, buyers: 1, helpers: 0 },
+    shared: {
+      until: '2027-01-28',
+      pool: { gb: 120, buyers: 9, helpers: 3 },
+      free: { gb: 40, buyers: 3, helpers: 1 },
+      spaces: ['a', ...server.joined].map(id => ({
+        id,
+        name: names[id]!,
+        owner: `${id}@example.com`,
+        own: id === 'a',
+        usedGb: 0,
+        usedBuyers: 1,
+        people: 1,
+        ...(id === 'b' ? server.share : { gb: 10, buyers: 1, helpers: 0 })
+      }))
+    }
+  };
+};
+const open = (teamId: string) =>
+  render(<TeamInsertsTab teamId={teamId} client={{} as never} />).container;
+const dividing = () => screen.findByRole('region', { name: 'Частки тарифу' });
+
+beforeEach(() => {
+  localStorage.setItem('language', 'uk');
+  server.joined = ['b', 'c'];
+  server.share = { gb: 30, buyers: 2, helpers: 1 };
+  server.role = 'head';
+  server.readCrew.mockReset().mockImplementation(async () => crew());
+  server.readShares.mockReset().mockImplementation(async () => shares());
+  server.give.mockReset().mockImplementation(async (_home, _id, share: CrewAmount) => {
+    server.share = share;
+    return shares();
+  });
+  server.remove.mockReset().mockImplementation(async (_home, id: string) => {
+    server.joined = server.joined.filter(one => one !== id);
+  });
+});
+afterEach(cleanup);
+
+it('has the shares of a space gone with the space', async () => {
+  open('tab-remove');
+  expect(within(await dividing()).getByText('Вечеря')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Дії: Вечеря' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Прибрати з команди' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Прибрати з команди' }));
+  await waitFor(() => expect(server.remove).toHaveBeenCalledWith('tab-remove', 'c'));
+  await waitFor(() => expect(screen.queryByText('Вечеря')).toBeNull());
+  expect(within(await dividing()).getByText('Обід')).toBeTruthy();
+  expect(server.readShares).toHaveBeenCalledTimes(2);
+});
+
+it('says at once how much room a space has after its share is changed', async () => {
+  open('tab-give');
+  const second = within(
+    within(await dividing())
+      .getByText('Обід')
+      .closest('li')!
+  );
+  await waitFor(() => expect(server.readCrew).toHaveBeenCalledTimes(1));
+  fireEvent.click(second.getByRole('button', { name: 'Обід: Більше баєрів' }));
+  await waitFor(() => expect(server.give).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(server.readCrew).toHaveBeenCalledTimes(2));
+  // The team is the same one, so the shares were not read again.
+  expect(server.readShares).toHaveBeenCalledTimes(1);
+});
+
+it('shows whoever joined their share, and a space of no team nothing', async () => {
+  server.role = 'joined';
+  open('tab-joined');
+  expect(await screen.findByText('30 ГБ · 2 баєри · 1 помічник')).toBeTruthy();
+  cleanup();
+  server.role = 'none';
+  const container = open('tab-none');
+  await waitFor(() => expect(server.readCrew).toHaveBeenCalledWith('tab-none'));
+  expect(container.textContent).toBe('');
+});

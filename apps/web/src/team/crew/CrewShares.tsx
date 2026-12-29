@@ -27,11 +27,22 @@ const said = (language: Parameters<typeof counted>[0], share: CrewAmount, gb: st
  * The head's plan between the spaces of the team (101): gigabytes, places of buyers and of
  * helpers. Whoever joined sees what is theirs; a space of no team has nothing here.
  */
-export function CrewShares({ teamId, client }: { teamId: string; client?: CrewSharesClient }) {
+export function CrewShares({
+  teamId,
+  crew,
+  client,
+  onGiven
+}: {
+  teamId: string;
+  /** Who is in the team, in any words: the shares are read again when it is another one. */
+  crew?: string;
+  client?: CrewSharesClient;
+  onGiven?: () => void;
+}) {
   const { t, language, gb, count } = usePoolWords();
   const titleId = useId();
   const paying = useBillingOpen();
-  const { shares, problem, give } = useCrewShares(teamId, client);
+  const { shares, problem, give } = useCrewShares(teamId, { client, crew, onGiven });
   const [drag, setDrag] = useState<{ id: string; gb: number } | null>(null);
   if (!shares || shares.role === 'none') return null;
 
