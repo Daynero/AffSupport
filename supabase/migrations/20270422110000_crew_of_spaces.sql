@@ -128,9 +128,10 @@ $$;
 create function private.crew_refusal(p_home uuid, p_teams uuid[]) returns text
 language sql stable security definer set search_path = '' as $$ select null::text; $$;
 
+-- Of a person of another space: never their address, which some have for a name.
 create function private.person_label(p_user uuid) returns text
 language sql stable security definer set search_path = '' as $$
-  select coalesce(nullif(btrim(p.display_name), ''), split_part(p.email, '@', 1), '')
+  select coalesce(btrim(split_part(coalesce(nullif(btrim(p.display_name), ''), p.email), '@', 1)), '')
     from public.profiles as p where p.id = p_user;
 $$;
 
@@ -489,6 +490,28 @@ end;
 $$;
 
 -- 7. Who may call what ----------------------------------------------------------------------------
+
+-- None of these keeps a file in use, so the search for files of finished tasks may pass them by. Without
+-- these lines that search stops for the whole database (private.task_cleanup_coverage_verified).
+create or replace function pg_temp.edit(p_function regprocedure, p_old text, p_new text) returns void
+language plpgsql as $$
+declare
+  body text := pg_get_functiondef(p_function);
+begin
+  if (length(body) - length(replace(body, p_old, ''))) <> length(p_old) then
+    raise exception 'CREW_PATCH_MISSING: % in %', left(p_old, 80), p_function;
+  end if;
+  execute replace(body, p_old, p_new);
+end;
+$$;
+select pg_temp.edit('private.task_cleanup_exempt_tables()'::regprocedure,
+$a$    ('private', 'space_catalog_uncounted', 'catalog_id,team_id', 'stored bytes, not the file that shows them'),
+$a$,
+$b$    ('private', 'space_catalog_uncounted', 'catalog_id,team_id', 'stored bytes, not the file that shows them'),
+    ('private', 'crew_spaces', 'team_id,home_id,added_by', 'spaces, attempts and receipts'),
+    ('private', 'crew_asks', 'id,home_id,email,asked_by', 'spaces, attempts and receipts'),
+    ('private', 'crew_past', 'team_id,home_id', 'spaces, attempts and receipts'),
+$b$);
 
 do $grants$
 declare

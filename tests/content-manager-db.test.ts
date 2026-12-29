@@ -251,7 +251,12 @@ describe('taking it back', () => {
     });
     const was = await state(before);
     await before.close();
-    for (const file of ['20270422105000_content_manager_reads', '20270422100000_content_manager'])
+    for (const file of [
+      '20270422120000_team_inserts',
+      '20270422110000_crew_of_spaces',
+      '20270422105000_content_manager_reads',
+      '20270422100000_content_manager'
+    ])
       await db.db.exec(readFileSync(`supabase/rollback/${file}.sql`, 'utf8'));
     const now = await state(db);
     for (const part of ['functions', 'policies', 'triggers', 'columns'] as const) {

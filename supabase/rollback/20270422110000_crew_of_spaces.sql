@@ -24,4 +24,21 @@ $doors$;
 drop table private.crew_past, private.crew_asks, private.crew_spaces;
 alter table private.billing_price_rules drop column team_clips_month;
 
+create or replace function pg_temp.edit(p_function regprocedure, p_old text, p_new text) returns void
+language plpgsql as $$
+declare
+  body text := pg_get_functiondef(p_function);
+begin
+  if (length(body) - length(replace(body, p_old, ''))) <> length(p_old) then
+    raise exception 'CREW_PATCH_MISSING: % in %', left(p_old, 80), p_function;
+  end if;
+  execute replace(body, p_old, p_new);
+end;
+$$;
+select pg_temp.edit('private.task_cleanup_exempt_tables()'::regprocedure,
+$a$    ('private', 'crew_spaces', 'team_id,home_id,added_by', 'spaces, attempts and receipts'),
+    ('private', 'crew_asks', 'id,home_id,email,asked_by', 'spaces, attempts and receipts'),
+    ('private', 'crew_past', 'team_id,home_id', 'spaces, attempts and receipts'),
+$a$, '');
+
 commit;
