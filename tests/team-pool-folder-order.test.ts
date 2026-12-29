@@ -13,8 +13,12 @@ import { GB, pool, type Team } from './support/team-pool';
 const MIGRATIONS = 'supabase/migrations';
 const FOLDER_UPLOADS = `${MIGRATIONS}/20270320140000_space_folder_uploads.sql`;
 const LINE = '20270320099999';
-/** These read who pays and the folder's trash, so they come after both and go before both. */
+/**
+ * These read who pays and the folder's trash, so they come after both and go before both. So does
+ * everything of the team of spaces (100, 101), which edits what the two have made.
+ */
 const isOnBoth = (file: string) =>
+  file >= '20270422' ||
   /_(?:what_is_in_the_trash_takes_no_room|everyone_sees_what_the_space_holds)\.sql$/u.test(file);
 const isPool = (file: string) => file.startsWith('20270331');
 const isFolder = (file: string) =>
@@ -30,6 +34,13 @@ const PLACES = [
 ] as const;
 const SHARES = readFileSync(`${MIGRATIONS}/20270331100000_team_pool_shares.sql`, 'utf8');
 const ROLLBACKS = [
+  '20270423130000_team_trial_analytics',
+  '20270423110000_team_shares',
+  '20270423100000_team_tariff_trial',
+  '20270422120000_team_inserts',
+  '20270422110000_crew_of_spaces',
+  '20270422105000_content_manager_reads',
+  '20270422100000_content_manager',
   '20270420_everyone_sees_what_the_space_holds',
   '20270411110000_what_is_in_the_trash_takes_no_room',
   '20270331120000_team_pool_catalog_room',
