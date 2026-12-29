@@ -22,7 +22,7 @@ import {
 import { ICON_STROKE } from '../../components/icons';
 import { useAuth } from '../../auth/AuthContext';
 import { useToasts } from '../../components/toast';
-import { counted } from '../../billing/format';
+import { counted } from '../../billing/counted';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';

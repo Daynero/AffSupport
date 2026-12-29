@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BadgeCheck } from 'lucide-react';
 import type { TeamTariff } from '@video-compressor/shared';
 import { useOptionalAuth } from '../../auth/AuthContext';
-import { counted } from '../../billing/format';
+import { counted } from '../../billing/counted';
 import { Badge } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { isR2Space } from '../../api/space-storage';
