@@ -92,6 +92,10 @@ describe('the object noun', () => {
     'crewHead',
     'crewAsksYou',
     'crewLeave',
+    'crewAskInvites',
+    'crewAddedBySoty',
+    'historyCrewJoined',
+    'historyCrewLeft',
     'insertsOfTeam'
   ]);
   const objectNounOffenders = (entries: { key: string; value: string }[], pattern: RegExp) =>

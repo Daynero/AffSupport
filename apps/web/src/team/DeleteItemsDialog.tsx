@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { Button, Checkbox, Collapse, Modal } from '../components/ui';
 import { deleteItemsManyTitleKey, useI18n } from '../i18n';
 import { useDeleteForever } from './deleteForeverPreference';
+import { useGivenInserts } from './inserts/givenStore';
 import {
   leavingSentence,
   standingSentence,
@@ -50,6 +51,14 @@ export function DeleteItemsDialog({
   const choice = useDeleteForever(teamId);
   const { effect, pending } = useDeletionEffect(teamId, ids);
   const bodyId = useId();
+  // The clips the Studio loses with a folder that is given as inserts (100).
+  const given = useGivenInserts(folder ? teamId : null);
+  const clips = (given?.sources ?? [])
+    .filter(source => source.teamId === teamId)
+    .flatMap(source => source.roots)
+    .filter(root => ids.includes(root.id) && given?.folders.includes(root.id))
+    .flatMap(root => root.groups)
+    .reduce((sum, group) => sum + group.clips, 0);
   const along = leavingSentence(t, effect, ids, choice.checked);
   const standing = choice.checked ? standingSentence(t, effect?.standing ?? []) : '';
   // With one file that stays, «it cannot be restored» would be untrue.
@@ -105,6 +114,9 @@ export function DeleteItemsDialog({
           <p className="prose">
             {t(choice.checked ? 'deleteItemsBodyForever' : 'deleteItemsBody')}
           </p>
+        </Collapse>
+        <Collapse open={clips > 0}>
+          {clips > 0 && <p className="prose">{t('teamInsertsDeleting', { count: clips })}</p>}
         </Collapse>
         <Collapse open={Boolean(standing)}>
           <p className="prose">{standing}</p>

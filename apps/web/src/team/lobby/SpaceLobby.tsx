@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { TeamContextSnapshot } from '../../api/team';
 import { FolderPlus } from 'lucide-react';
 import { ICON_STROKE } from '../../components/icons';
@@ -8,6 +9,7 @@ import { SpaceCard } from './SpaceCard';
 import { InvitationList, type InvitationListClient } from './InvitationList';
 import { RemovedSpaceList, type RemovedSpaceClient } from './RemovedSpaceList';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
+import { LazyCrewAskList } from '../inserts/lazyCrewNotices';
 
 /**
  * The space picker. Deliberately minimal: the user's teams as simple cards plus
@@ -41,6 +43,11 @@ export function SpaceLobby({
   invitationClient?: InvitationListClient;
 }) {
   const { t } = useI18n();
+  const crew = (
+    <Suspense fallback={null}>
+      <LazyCrewAskList />
+    </Suspense>
+  );
   const removed = removedClient && onRestored && (
     <RemovedSpaceList
       client={removedClient}
@@ -70,6 +77,7 @@ export function SpaceLobby({
           client={invitationClient}
           hideWhenEmpty
         />
+        {crew}
         <Empty
           size="lg"
           icon={<FolderPlus size={26} strokeWidth={ICON_STROKE} aria-hidden="true" />}
@@ -99,6 +107,7 @@ export function SpaceLobby({
         </div>
       </header>
       <InvitationList headingId="team-lobby-invitations" client={invitationClient} hideWhenEmpty />
+      {crew}
       {error && <ErrorState message={error} />}
       <ul className="team-space-card-grid">
         {teams.map(space => (

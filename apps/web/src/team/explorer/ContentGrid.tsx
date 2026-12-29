@@ -42,7 +42,7 @@ import { TileHoverFrames } from './TileHoverFrames';
 import { useSpriteRecipesVersion } from '../storage/spriteRecipes';
 import { KIND_REASON, kindLabelKey, previewSummary } from './rowKinds';
 import { knownBroken, markBroken } from './brokenPictures';
-import { KindIcon } from './KindIcon';
+import { ExplorerKindIcon } from './ExplorerKindIcon';
 import { KindNote } from './KindNote';
 import { useMaterialDrag } from './materialDrag';
 import { suppressShiftTextSelection, useRowPress } from './useSelectionGestures';
@@ -491,9 +491,9 @@ function Tile({
             className={`team-explorer-tile-icon${fellBack ? ' is-fallback' : ''}${
               previewPending ? ' is-pending' : ''
             }`}
-            aria-hidden={previewPending ? undefined : 'true'}
+            aria-hidden={previewPending || row.kind === 'folder' ? undefined : 'true'}
           >
-            <KindIcon kind={row.kind} />
+            <ExplorerKindIcon kind={row.kind} teamId={row.teamId} id={row.id} />
             {previewPending && (
               <span className="team-explorer-tile-pending">
                 {t(sotyAway ? 'teamExplorerPreviewBySoty' : 'teamExplorerPreviewPending')}
@@ -695,7 +695,7 @@ function TileCompanions({
                   setOpen(false);
                 }}
               >
-                <KindIcon kind={row.kind} />
+                <ExplorerKindIcon kind={row.kind} teamId={row.teamId} id={row.id} />
                 <span className="team-explorer-companion-copy">
                   <span className="team-explorer-companion-name" title={row.name}>
                     {row.name}

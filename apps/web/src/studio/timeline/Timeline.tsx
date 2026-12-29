@@ -527,6 +527,28 @@ export function Timeline(props: TimelineProps) {
     view.reveal(next.startMs);
   };
 
+  // Blocks whose clip the space no longer has, in the order they are seen.
+  const gone = (key: string) => context.facts(key)?.gone === true;
+  const lost = [
+    ...(doc.hook && gone(doc.hook.clipKey) ? [{ target: 'hook' as const, startMs: 0 }] : []),
+    ...doc.placements
+      .filter(item => gone(item.clipKey))
+      .map(item => ({ target: item.slotIndex, startMs: item.startMs }))
+      .sort((a, b) => a.startMs - b.startMs)
+  ];
+
+  /** The next lost block is selected and the clips are opened for it, as «Замінити» does. */
+  const replaceLost = () => {
+    const at = lost.findIndex(item => item.target === selection);
+    const next = lost[(at + 1) % lost.length];
+    if (!next) return;
+    clock.pause();
+    onSelect(next.target);
+    clock.seek(next.startMs);
+    view.reveal(next.startMs);
+    actions.replace(next.target);
+  };
+
   const toggleCaptions = () => {
     if (doc.captions !== 'none') lastCaptions.current = doc.captions;
     const next = doc.captions === 'none' ? lastCaptions.current : 'none';
@@ -673,6 +695,8 @@ export function Timeline(props: TimelineProps) {
         duplicate={actions.duplicate}
         repeats={repeats.length}
         nextRepeat={nextRepeat}
+        lost={lost.length > 0}
+        replaceLost={replaceLost}
         empty={empty}
         fitted={view.fitted}
         fit={view.fitAll}

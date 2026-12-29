@@ -26,6 +26,7 @@ import { recoverableLazy } from '../../lib/recoverable-lazy';
 import { useRootMark } from '../../lib/root-mark';
 import type { PaletteOpenedBy } from '../palette/PaletteHost';
 import { SpaceHistory } from './HistoryDialog';
+import { LazyCrewNotices } from '../inserts/lazyCrewNotices';
 import {
   LazyProcessScopeDialog as ProcessScopeDialog,
   preloadProcessScopeDialog
@@ -1555,6 +1556,12 @@ export function WorkspaceShell({
                   {/* 034 — the term running out, and the updater the pause left off. */}
                   <TariffBanner teamId={teamId} />
                   <UpdaterResumeNotice teamId={teamId} onResumed={catalogUpdater.reload} />
+                  {/* 100 — a team of spaces asks, or Soty put this one into a team. */}
+                  {activeTeam?.role === 'owner' && (
+                    <Suspense fallback={null}>
+                      <LazyCrewNotices teamId={teamId} onSoty={spaceOnR2(teamId, activeTeam)} />
+                    </Suspense>
+                  )}
                   <SotyUpdateNotice
                     teamId={teamId}
                     status={restitchPreparer.backgroundStatus}

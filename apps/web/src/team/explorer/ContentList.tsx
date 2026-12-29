@@ -25,7 +25,7 @@ import { useExplorer } from './ExplorerProvider';
 import { MorePages } from './MorePages';
 import { sortByColumn, type ExplorerSort, type SortKey } from './sort';
 import type { FolderPageState } from './useFolderPage';
-import { KindIcon } from './KindIcon';
+import { ExplorerKindIcon } from './ExplorerKindIcon';
 import { RowThumbnail, hasRowPicture } from './RowThumbnail';
 import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
 import { KindNote } from './KindNote';
@@ -456,10 +456,10 @@ function Row({
           <RowThumbnail row={row} client={client} session={session} />
         ) : pictures ? (
           <span className="team-explorer-row-thumb is-icon">
-            <KindIcon kind={row.kind} />
+            <ExplorerKindIcon kind={row.kind} teamId={row.teamId} id={row.id} />
           </span>
         ) : (
-          <KindIcon kind={row.kind} />
+          <ExplorerKindIcon kind={row.kind} teamId={row.teamId} id={row.id} />
         )}{' '}
         <RowName row={row} actions={actions}>
           <Button

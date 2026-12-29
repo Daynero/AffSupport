@@ -61,6 +61,11 @@ export interface FreeContext {
   clips: readonly ClipFacts[];
   /** The same clips in the folders they were read from: a fill without words has no use of themes. */
   read: readonly ClipFacts[];
+  /**
+   * The folders the clips were read from, the team's among them: the words of blur name folders
+   * by them. The recipe itself holds only the person's own when the team's are taken.
+   */
+  folders: InsertsSetup['folders'];
   /** The themes of the clips are still being read: what the answer names cannot be found yet. */
   unsettled?: boolean;
   hooks: Pool;
@@ -181,6 +186,9 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
     /** Replace-inserts: the places, and whether the montage still waits for its first fill. */
     const fill = { ...first };
 
+    /** The recipe with the folders the montage takes, which `recipe` alone does not name. */
+    const overTaken = (setup: InsertsSetup): InsertsSetup =>
+      context ? { ...setup, folders: context.folders } : setup;
     const applied = () =>
       studioAttempt('edit', kept.current.flow ?? crypto.randomUUID())('applied', 'success');
     const edit = (change: (doc: MontageDoc, index: number) => MontageDoc) => {
@@ -220,7 +228,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
         fill.pending = false;
         return;
       }
-      const { setup } = replacing;
+      const setup = overTaken(replacing.setup);
       const fixed = reinsertPlaces(fill.found, known.read);
       if (!fixed.length) return;
       fill.pending = false;
@@ -303,7 +311,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           {
             ...composition,
             scope,
-            setup,
+            setup: overTaken(setup),
             words: known.words,
             durationMs: known.totalMs,
             clips: known.clips
@@ -337,7 +345,7 @@ export function useFreeChanges(options: FreeChangesOptions): FreeChanges {
           }
           const start = blurBefore!;
           editOn('blur', (doc, index) =>
-            rewished(doc, start.docs[index] ?? doc, start.rules, after, context)
+            rewished(doc, start.docs[index] ?? doc, start.rules, overTaken(after), context)
           );
         }
 

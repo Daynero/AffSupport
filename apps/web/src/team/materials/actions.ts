@@ -5,6 +5,7 @@ import { browserDownloadVerdict, type DownloadMetadata } from './download-materi
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
+  Clapperboard,
   ClipboardPaste,
   ClipboardType,
   Copy,
@@ -79,6 +80,7 @@ export const MATERIAL_ACTION_IDS = [
   'provenance',
   'studioInserts',
   'reinsert',
+  'teamInserts',
   // get
   'copyLink',
   'share',
@@ -215,6 +217,8 @@ export interface ActionContext {
    * is the public feed, or the sheet its owner shares, so it asks for no «Скачувати».
    */
   copiesCatalogAddress?: boolean;
+  /** The folder is given to the Studio as inserts, and the reader keeps them (100). */
+  insertsFolder?: boolean;
 }
 
 /**
@@ -534,6 +538,16 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     icon: GitBranch,
     inlinePriority: null,
     applies: material => Boolean(material.hasLineage),
+    available: material => ready(material)
+  },
+  {
+    id: 'teamInserts',
+    group: 'open',
+    order: 9,
+    labelKey: 'teamInsertsTitle',
+    icon: Clapperboard,
+    inlinePriority: null,
+    applies: (material, context) => isFolder(material) && context.insertsFolder === true,
     available: material => ready(material)
   },
 

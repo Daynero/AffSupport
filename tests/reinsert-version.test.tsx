@@ -867,6 +867,7 @@ describe('the same run as the editor’s', () => {
       facts: () => null,
       clips: CLIPS,
       read: CLIPS,
+      folders: FOLDERS,
       hooks: { folderId: null, clips: [] },
       music: { folderId: null, clips: [] }
     });

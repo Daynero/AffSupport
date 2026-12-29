@@ -111,7 +111,12 @@ function areaOf(action: string): Exclude<Area, 'all'> | 'storage' {
   if (action.startsWith('catalog.')) return 'files';
   if (action.startsWith('agent.')) return 'accounts';
   if (action.startsWith('material.') || action.startsWith('operation.')) return 'files';
-  if (action.startsWith('membership.') || action.startsWith('invitation.')) return 'people';
+  if (
+    action.startsWith('membership.') ||
+    action.startsWith('invitation.') ||
+    action.startsWith('crew.')
+  )
+    return 'people';
   return 'storage';
 }
 
@@ -131,7 +136,9 @@ const WORK_LABEL: Record<string, TranslationKey> = {
   'task.agent_tagged': 'historyTaskAgentTagged',
   'catalog.updated': 'historyCatalogUpdated',
   'agent.run_added': 'historyRunAdded',
-  'agent.run_removed': 'historyRunRemoved'
+  'agent.run_removed': 'historyRunRemoved',
+  'crew.joined': 'historyCrewJoined',
+  'crew.left': 'historyCrewLeft'
 };
 
 const isCatalog = (name: string | null) => Boolean(name && /_v\d+_catalog$/iu.test(name));
@@ -150,6 +157,8 @@ function fold(events: readonly TeamAuditEventSummary[]): Line[] {
       last.event.action === event.action &&
       last.event.actorLabel === event.actorLabel &&
       last.event.subjectLabel === event.subjectLabel &&
+      // Spaces joining one after another differ only in the name their line carries.
+      last.event.target.note === event.target.note &&
       last.event.result === event.result &&
       Date.parse(last.event.occurredAt) - Date.parse(event.occurredAt) < FOLD_MS
     ) {
@@ -266,6 +275,9 @@ export function HistoryDialog({
     }
     if (event.action === 'task.assigned') {
       return target.to ? t('historyTaskAssigned', { name: target.to }) : t('historyTaskUnassigned');
+    }
+    if (event.action === 'crew.joined' || event.action === 'crew.left') {
+      return t(WORK_LABEL[event.action]!, { space: target.note ?? '' });
     }
     if (event.action === 'agent.run_added' || event.action === 'agent.run_removed') {
       return t(WORK_LABEL[event.action]!, { agent: target.agent ?? '' });

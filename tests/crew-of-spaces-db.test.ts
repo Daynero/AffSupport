@@ -202,6 +202,16 @@ describe('joining', () => {
 
     // In and out leave the record of the tariff as it was.
     expect(await plans()).toEqual(before);
+    // With people in the old plan the copy is on the team by itself, in no team of spaces.
+    const plan = (code: string) =>
+      db.root('update public.space_tariffs set plan_code = $2 where team_id = $1', [old, code]);
+    const solo = (before[0] as { plan_code: string }).plan_code;
+    await plan(
+      await one<string>('select code as v from public.tariff_plans where invites_allowed limit 1')
+    );
+    expect(await onTeam(moved)).toBe(true);
+    expect(await onTeam(second)).toBe(false);
+    await plan(solo);
     await db.root('delete from private.space_copy_runs where target_team_id = $1', [moved]);
     await db.root('set session_replication_role = replica');
     await db.root("update public.teams set status = 'archived' where id = any($1)", [

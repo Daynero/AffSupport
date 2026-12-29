@@ -572,11 +572,23 @@ export function useReading(options: ReadingOptions): ReadingHandle {
             clips: library.clips,
             unsettled: sights.loading,
             read: clips.value?.clips ?? [],
+            folders: setup.folders,
             hooks: { folderId: hooksFolder, clips: library.hooks },
             music: { folderId: musicFolder, clips: library.music }
           }
     );
-  }, [free, media, totalMs, words, library, sights.loading, clips.value, hooksFolder, musicFolder]);
+  }, [
+    free,
+    media,
+    totalMs,
+    words,
+    library,
+    sights.loading,
+    clips.value,
+    setup.folders,
+    hooksFolder,
+    musicFolder
+  ]);
 
   const pools = [clips, hooks, music];
   const libraryStatus: ReadingModel['clips'] =

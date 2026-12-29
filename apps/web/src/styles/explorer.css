@@ -2503,3 +2503,26 @@
 .team-explorer-content-keys:focus-visible:has([aria-selected='true']) {
   outline: none;
 }
+
+/* A folder the space gives to the Studio as inserts (100): a small sign on the folder's corner. */
+.team-kind-marked {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+.team-kind-mark {
+  position: absolute;
+  right: calc(-1 * var(--space-1));
+  bottom: calc(-1 * var(--space-1));
+  display: grid;
+  place-items: center;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.team-kind-mark svg {
+  width: 80%;
+  height: 80%;
+}

@@ -6,6 +6,7 @@
 import { isR2Space } from '../../api/space-storage';
 import {
   readCrew,
+  readCrewAsks,
   readGivenInserts,
   readInsertsReview,
   type GivenInserts
@@ -15,6 +16,8 @@ import { createSpaceStore } from './spaceStore';
 const given = createSpaceStore((teamId: string) => readGivenInserts(teamId));
 export const insertsReview = createSpaceStore((teamId: string) => readInsertsReview(teamId));
 export const crewStore = createSpaceStore((teamId: string) => readCrew(teamId));
+/** The asks to join a team wait for the person, not for a space: always read under one key. */
+export const crewAsks = createSpaceStore(() => readCrewAsks());
 
 export const refreshGivenInserts = given.refresh;
 

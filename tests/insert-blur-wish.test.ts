@@ -205,6 +205,7 @@ describe('a place filled from another folder than it names', () => {
         facts: () => null,
         clips: clips('Природа'),
         read: [],
+        folders: setup('').folders,
         hooks: none,
         music: none
       });
@@ -352,6 +353,7 @@ describe('another clip in the place of a hidden one', () => {
         facts: () => null,
         clips: [],
         read: [],
+        folders: after.folders,
         hooks: { folderId: 'H2', clips: clips('hook') },
         music: none
       });
@@ -523,6 +525,7 @@ describe('what is hidden is remembered', () => {
         facts: () => null,
         clips: [],
         read: [],
+        folders: after.folders,
         hooks: { folderId: 'H2', clips: clips('hook') },
         music: { folderId: null, clips: [] }
       });

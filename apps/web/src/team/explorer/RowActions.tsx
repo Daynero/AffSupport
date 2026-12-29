@@ -27,6 +27,9 @@ import {
 } from '../materials/useMaterialActionList';
 import { useCatalogAddress } from '../product-catalog/useCatalogAddress';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
+import { useGivenInserts } from '../inserts/givenStore';
+import { spaceRouteFor } from '../SpaceSettingsLink';
+import { navigateTo } from '../../lib/navigation';
 import { spaceOf, type ActionContext } from '../materials/actions';
 import { materialRefOf } from './rowMaterialRef';
 import { startInlineRename } from './inlineRename';
@@ -119,6 +122,10 @@ export function RowActions({
     menuOpen && row.kind !== 'folder' && CATALOG_NAME.test(row.name.trim())
   );
 
+  // A folder the space gives as inserts has a door to their settings, for who keeps them (100).
+  const given = useGivenInserts(row.kind === 'folder' ? teamId : null);
+  const insertsFolder = Boolean(given?.team && given.manage && given.folders.includes(row.id));
+
   const context: ActionContext = {
     host: 'explorer-row',
     permissions: permissions ?? space?.permissions ?? null,
@@ -129,7 +136,8 @@ export function RowActions({
     storageConnected: space?.connectionState === 'connected' || space?.storageBackend === 'r2',
     restitchConfigured: true,
     catalogSettingsReady: true,
-    copiesCatalogAddress: Boolean(catalogAddress)
+    copiesCatalogAddress: Boolean(catalogAddress),
+    insertsFolder
   };
 
   const host = useMaterialActionHost({
@@ -167,6 +175,7 @@ export function RowActions({
     cutToClipboard: clipboard ? () => clipboard.take('cut', row) : undefined,
     pasteInto: clipboard?.pasteInto ? () => clipboard.pasteInto?.(row) : undefined,
     open: onOpen ? () => onOpen(row) : undefined,
+    teamInserts: () => navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'inserts' })),
     createTask: onCreateTask ? () => onCreateTask(row) : undefined,
     addToTask: addToTask ? () => addToTask([{ id: row.id, name: row.name }]) : undefined,
     process: onProcess ? () => onProcess(row) : undefined,

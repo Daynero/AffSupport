@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, ChevronsDownUp, Trash2 } from 'lucide-react'
 import type { TeamFolderNode } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { KindIcon } from './KindIcon';
+import { ExplorerKindIcon } from './ExplorerKindIcon';
 import { useExplorer } from './ExplorerProvider';
 import { DRAG_TYPE } from './rowKinds';
 import { dropZoneProps, ROOT_DROP, TRASH_DROP } from './materialDrag';
@@ -38,6 +38,7 @@ export function FolderTree({
   const [rootDrop, setRootDrop] = useState(false);
   const [trashDrop, setTrashDrop] = useState(false);
   const {
+    teamId,
     nodes,
     loading,
     error,
@@ -214,7 +215,7 @@ export function FolderTree({
                 tabIndex={-1}
                 onClick={() => openFolder(id)}
               >
-                <KindIcon kind="folder" /> {node.name}
+                <ExplorerKindIcon kind="folder" teamId={teamId} id={node.id} /> {node.name}
               </button>
               <span
                 className="team-explorer-tree-count"

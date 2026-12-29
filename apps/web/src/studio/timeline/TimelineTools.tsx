@@ -40,6 +40,9 @@ export interface TimelineToolsProps {
   /** How many inserts repeat a clip shown before; the button is not drawn at 0. */
   repeats: number;
   nextRepeat: () => void;
+  /** An insert or the hook stands on a clip the space no longer has. */
+  lost: boolean;
+  replaceLost: () => void;
   /** No video yet: there is nothing to zoom. */
   empty: boolean;
   fitted: boolean;
@@ -100,6 +103,11 @@ export function TimelineTools(props: TimelineToolsProps) {
       {props.repeats > 0 ? (
         <Button size="sm" variant="ghost" onClick={props.nextRepeat}>
           {t('studioRepeatNext', { count: props.repeats })}
+        </Button>
+      ) : null}
+      {props.lost ? (
+        <Button size="sm" variant="ghost" onClick={props.replaceLost}>
+          {t('montageReplaceGone')}
         </Button>
       ) : null}
       <div className="montage-tools-end">
