@@ -13,6 +13,8 @@ export interface PaidButtonProps {
   label: TranslationKey;
   /** How many things it makes, for words with `{count}` in them. */
   count?: number;
+  /** Other values its words name. */
+  values?: Readonly<Record<string, string | number>>;
   /** The action's words when it costs nothing (it was paid for before): no price is shown. */
   free?: TranslationKey;
   /** In чарунки; null when it cannot be told: the button is there and cannot be pressed. */
@@ -30,6 +32,7 @@ export interface PaidButtonProps {
 export function PaidButton({
   label,
   count = 1,
+  values,
   free,
   price,
   missing,
@@ -46,8 +49,12 @@ export function PaidButton({
   // Without чарунки the label is the action alone: its «· {price}» goes with the price.
   const words =
     !cells || price === null
-      ? t(label, { count, price: '' }).replace(/\s*·\s*$/u, '')
-      : t(label, { count, price: t(creditsCountKey(language, price), { count: price }) });
+      ? t(label, { ...values, count, price: '' }).replace(/\s*·\s*$/u, '')
+      : t(label, {
+          ...values,
+          count,
+          price: t(creditsCountKey(language, price), { count: price })
+        });
   return (
     <>
       <Button

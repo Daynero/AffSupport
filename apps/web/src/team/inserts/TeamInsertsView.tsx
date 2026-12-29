@@ -1,6 +1,6 @@
 import '../../styles/team-inserts.lazy.css';
 import { useId, useState } from 'react';
-import { Clapperboard, ChevronDown, Folder, FolderPlus, FolderX, X } from 'lucide-react';
+import { Clapperboard, ChevronDown, Folder, FolderPlus, FolderX, Undo2, X } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
@@ -12,6 +12,7 @@ import {
   Progress,
   Skeleton
 } from '../../components/ui/index';
+import { Describe } from '../../inserts/Describe';
 import { PaidButton } from '../../studio/ai/PaidButton';
 import { SettingsSection } from '../workspace/SettingsSection';
 
@@ -29,6 +30,10 @@ const CHANGE_WORDS: Record<InsertChange, TranslationKey> = {
 export interface InsertsRootRow {
   id: string;
   name: string;
+  /** What the plan is told of the folder. */
+  description: string;
+  /** It goes with the next press of the button; until then the team still has it. */
+  leaving: boolean;
   /** In the trash, or erased: its clips are with nobody until it is back. */
   state: 'live' | 'trashed' | 'gone';
   folders: number;
@@ -54,12 +59,10 @@ export interface TeamInsertsViewProps {
   ready: { clips: number; when: string } | null;
   /** Something the team does not have yet, whether it costs anything or not. */
   changed: boolean;
-  /** Clips nobody has looked at yet, and how many of them today's чарунки are enough for. */
+  /** Clips nobody has looked at yet, and how many of them one press can do today. */
   waiting: number;
   today: number;
-  /** How many days one press takes; 1 when today is enough. */
-  days: number;
-  /** Of today's part. */
+  /** Of today's part: nothing within the tariff of the team. */
   price: number;
   missing: number;
   /** More folders or clips than the studio reads. */
@@ -69,7 +72,9 @@ export interface TeamInsertsViewProps {
   /** The space gives its inserts to a whole team of spaces. */
   spaces: number | null;
   onAdd(): void;
-  onRemove(id: string): void;
+  /** Marks the folder to go, or lets it stay. */
+  onLeaving(id: string, leaving: boolean): void;
+  onDescribe(id: string, description: string): void;
   onRefresh(): void;
   onStop(): void;
 }
@@ -111,7 +116,8 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
                   key={root.id}
                   root={root}
                   locked={working}
-                  onRemove={() => props.onRemove(root.id)}
+                  onLeaving={leaving => props.onLeaving(root.id, leaving)}
+                  onDescribe={description => props.onDescribe(root.id, description)}
                 />
               ))}
             </ul>
@@ -142,8 +148,7 @@ export function TeamInsertsView(props: TeamInsertsViewProps) {
 }
 
 function Refresh(props: TeamInsertsViewProps) {
-  const { t } = useI18n();
-  const { ready, waiting, today, days, price, missing, limit, changed } = props;
+  const { ready, waiting, today, price, missing, limit, changed } = props;
   if (!changed) return null;
   const part = waiting > 0 && today < waiting;
   return (
@@ -151,21 +156,21 @@ function Refresh(props: TeamInsertsViewProps) {
       {limit ? (
         <p className="team-inserts-limit">{limit}</p>
       ) : (
-        <>
-          {part && (
-            <span className="team-inserts-part">
-              {t('teamInsertsToday', { count: today, total: waiting, days })}
-            </span>
-          )}
-          <PaidButton
-            label={ready ? 'teamInsertsRefresh' : 'teamInsertsLook'}
-            free={ready ? 'teamInsertsRefreshFree' : 'teamInsertsGive'}
-            price={price}
-            missing={missing}
-            foot
-            onPress={props.onRefresh}
-          />
-        </>
+        <PaidButton
+          label={part ? 'teamInsertsLookPart' : ready ? 'teamInsertsRefresh' : 'teamInsertsLook'}
+          values={{ part: today, total: waiting }}
+          free={
+            ready
+              ? 'teamInsertsRefreshFree'
+              : waiting > 0
+                ? 'teamInsertsLookFree'
+                : 'teamInsertsGive'
+          }
+          price={price}
+          missing={missing}
+          foot
+          onPress={props.onRefresh}
+        />
       )}
     </div>
   );
@@ -191,9 +196,9 @@ function Run({ run, onStop }: { run: TeamInsertsRun; onStop(): void }) {
         />
       </span>
       {!run.by && (
-        <IconButton size="sm" label={t('insertsLookStop')} onClick={onStop}>
-          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
+        <Button size="sm" variant="ghost" color="neutral" onClick={onStop}>
+          {t('insertsLookStop')}
+        </Button>
       )}
     </div>
   );
@@ -202,22 +207,32 @@ function Run({ run, onStop }: { run: TeamInsertsRun; onStop(): void }) {
 function Root({
   root,
   locked,
-  onRemove
+  onLeaving,
+  onDescribe
 }: {
   root: InsertsRootRow;
   locked: boolean;
-  onRemove(): void;
+  onLeaving(leaving: boolean): void;
+  onDescribe(description: string): void;
 }) {
   const { t } = useI18n();
   const [shown, setShown] = useState<InsertChange | null>(null);
+  const [describing, setDescribing] = useState(false);
   // What was open last stays drawn while it folds away.
   const [last, setLast] = useState<InsertChange>('added');
   const listId = useId();
-  const live = root.state === 'live';
-  const Icon = live ? Folder : FolderX;
+  const live = root.state === 'live' && !root.leaving;
+  const describe = {
+    group: { description: root.description, off: !live },
+    name: root.name,
+    describing,
+    onDescribing: setDescribing,
+    onSave: onDescribe
+  };
+  const Icon = root.state === 'live' ? Folder : FolderX;
   const names = root.changes[last];
   return (
-    <li className="team-inserts-root" data-state={root.state}>
+    <li className="team-inserts-root" data-state={live ? 'live' : 'away'}>
       <div className="team-inserts-row">
         <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         <span className="team-inserts-copy">
@@ -227,7 +242,13 @@ function Root({
           <span>
             {live
               ? t('insertsScanFound', { folders: root.folders, clips: root.clips })
-              : t(root.state === 'trashed' ? 'teamInsertsTrashed' : 'teamInsertsGone')}
+              : t(
+                  root.leaving
+                    ? 'teamInsertsLeaving'
+                    : root.state === 'trashed'
+                      ? 'teamInsertsTrashed'
+                      : 'teamInsertsGone'
+                )}
           </span>
         </span>
         <span className="team-inserts-changes">
@@ -257,15 +278,23 @@ function Root({
               </Button>
             ))}
         </span>
-        <IconButton
-          size="sm"
-          label={t('insertsRemoveFolder', { name: root.name })}
-          disabled={locked}
-          onClick={onRemove}
-        >
-          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
+        <span className="team-inserts-acts">
+          <Describe {...describe} part="button" />
+          <IconButton
+            size="sm"
+            label={t(root.leaving ? 'teamInsertsKeep' : 'insertsRemoveFolder', { name: root.name })}
+            disabled={locked}
+            onClick={() => onLeaving(!root.leaving)}
+          >
+            {root.leaving ? (
+              <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            ) : (
+              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            )}
+          </IconButton>
+        </span>
       </div>
+      <Describe {...describe} part="line" />
       <Collapse open={shown !== null}>
         <ul id={listId} className="team-inserts-names">
           {names.names.map((name, index) => (
