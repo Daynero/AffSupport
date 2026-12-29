@@ -26,6 +26,7 @@ import {
   type ClipThemeName
 } from '../../../packages/shared/dist/clip-looks.js';
 import { recordModelUsage } from '../_shared/ai-allowance.ts';
+import { callUpperUsd } from '../_shared/ai-credits.ts';
 import { requireBoughtSpace } from '../_shared/bought-space.ts';
 import {
   callStructured,
@@ -34,7 +35,7 @@ import {
   type StructuredOutcome
 } from '../_shared/claude.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
-import { runPaidStep, type PaidStepDeps } from '../_shared/paid-step.ts';
+import { runPaidStep, type PaidAnswer, type PaidStepDeps } from '../_shared/paid-step.ts';
 import type { SpaceR2 } from '../_shared/r2-space.ts';
 
 /**
@@ -45,6 +46,8 @@ import type { SpaceR2 } from '../_shared/r2-space.ts';
  * halves, so one clip costs its neighbours nothing; a clip refused alone is kept as refused and
  * is not paid for. A sprite that cannot be read is kept apart: it says nothing of the clip.
  * What nobody pressed for is limited by the database, whatever the page asks.
+ * The clips of a team's inserts are within its tariff (100): the same question, counted against
+ * the month of the team instead of anybody's чарунки.
  * `sort` is free: it names the themes of a folder and sorts into them what was looked at.
  */
 
@@ -125,6 +128,7 @@ export function parseClipLooksJob(body: unknown): ClipLooksJob {
     contentIds: contentIds as string[],
     // Without a clear yes it is not a press, and only the day's few are looked at.
     pressed: raw.pressed === true,
+    ...(raw.inserts === true ? { inserts: true as const } : {}),
     jobKey,
     expectedPrice:
       typeof raw.expectedPrice === 'number' && Number.isInteger(raw.expectedPrice)
@@ -144,6 +148,8 @@ async function call(
   if (!error) return data;
   if (error.code === '42501')
     throw new TeamFunctionError('PERMISSION_DENIED', { retryable: false });
+  if ((error.message ?? '').includes('AI_MONTH_EXHAUSTED'))
+    throw new TeamFunctionError('AI_MONTH_EXHAUSTED', { retryable: false });
   console.error(`${name} failed`, error.code ?? 'unknown');
   return unavailable();
 }
@@ -296,15 +302,17 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
   // Before anything is written or charged: a free account, no model or no bucket.
   await requireBoughtSpace(deps.callerRpc);
   if (!deps.client || !bucket) unavailable();
-  const batch = await call(deps, 'service_space_clip_looks_batch', {
+  const asked = {
     p_user: deps.userId,
     p_team: job.teamId,
     p_folder: job.folderId,
     p_contents: job.contentIds,
     p_job: job.jobKey,
-    p_version: CLIP_LOOKS_VERSION,
-    p_pressed: job.pressed
-  });
+    p_version: CLIP_LOOKS_VERSION
+  };
+  const batch = job.inserts
+    ? await call(deps, 'service_crew_looks_batch', asked)
+    : await call(deps, 'service_space_clip_looks_batch', { ...asked, p_pressed: job.pressed });
   /** Nothing was kept or paid: the clips are not held from others until the time runs out. */
   const release = () =>
     call(deps, 'service_space_clip_looks_release', {
@@ -364,6 +372,97 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
     }
     return { looks: checked };
   };
+  const answer = async (
+    ask: (request: ClaudeRequest) => Promise<StructuredOutcome>
+  ): Promise<PaidAnswer> => {
+    try {
+      const untaken = new Map<string, boolean>();
+      const looks = await lookAt(sprites, ask, untaken);
+      // All of them turned back is a fault of the request or of the account, unless the
+      // pictures are named. A clip turned back at the door is not one the model refused: the
+      // account may have run dry between two calls.
+      if (untaken.size === sprites.length && [...untaken.values()].includes(false))
+        throw new ModelFailure();
+      const told = looks.map(entry =>
+        untaken.has(entry.contentId) ? { ...entry, unread: true as const } : entry
+      );
+      return { ok: true, value: { looks: told } };
+    } catch (error) {
+      if (error instanceof ModelFailure) return { ok: false, reason: 'unavailable' };
+      throw error;
+    }
+  };
+
+  if (job.inserts) {
+    const taken = await call(deps, 'service_crew_looks_take', {
+      p_user: deps.userId,
+      p_team: job.teamId,
+      p_contents: contentIds,
+      p_job: job.jobKey,
+      p_usd_upper: callUpperUsd(
+        CLIP_LOOKS_MODEL,
+        CLIP_LOOKS_MAX_INPUT_TOKENS,
+        CLIP_LOOKS_MAX_TOKENS
+      )
+    }).catch(async error => {
+      await release();
+      throw error;
+    });
+    // The same press is being answered already: ask again in a moment.
+    if (taken === 'running')
+      throw new TeamFunctionError('IDEMPOTENCY_CONFLICT', { retryable: true });
+    if (taken === 'included') {
+      const settle = (kept: boolean) => {
+        const once = () =>
+          call(deps, 'service_crew_looks_settle', {
+            p_user: deps.userId,
+            p_team: job.teamId,
+            p_job: job.jobKey,
+            p_kept: kept
+          });
+        // What stays unsettled runs out by itself, so the looks that are kept are not lost to it.
+        return once()
+          .catch(once)
+          .catch(() => undefined);
+      };
+      try {
+        const { client } = deps;
+        const outcome = await answer(request =>
+          callStructured(client, request, {
+            signal,
+            ...(deps.now ? { now: deps.now } : {}),
+            record: entry =>
+              recordModelUsage(deps.serviceRpc, {
+                feature: CLIP_LOOKS_FEATURE,
+                userId: deps.userId,
+                subjectId: null,
+                entry,
+                opKey: `crew_looks:${deps.userId}:${job.jobKey}`
+              })
+          })
+        );
+        if (!outcome.ok) unavailable();
+        let looks: Looked[];
+        try {
+          ({ looks } = read(outcome.value));
+        } catch {
+          // Every one refused is kept as it is in a paid step; anything else does not fit.
+          const kept = refused as Looked[] | null;
+          if (!kept) throw new TeamFunctionError('MODEL_OUTPUT_REJECTED', { retryable: false });
+          looks = kept;
+        }
+        await save(looks);
+        await settle(looks.some(entry => entry.look));
+        return { looked: blind.length + looks.length, price: 0, reused: false, credits: null };
+      } catch (error) {
+        await settle(false);
+        await release();
+        throw error;
+      }
+    }
+    // `paid`: the month of the team is spent, and whoever pressed pays, once the button said so.
+  }
+
   const price = clipLooksPrice(sprites.length);
   try {
     const { result, ...receipt } = await runPaidStep<{ looks: Looked[] }>(
@@ -374,24 +473,7 @@ async function look(job: Extract<ClipLooksJob, { op: 'look' }>, deps: ClipLooksD
         expectedPrice: job.expectedPrice,
         priceVersion: job.priceVersion,
         request: clipLooksCall(sprites),
-        answer: async ask => {
-          try {
-            const untaken = new Map<string, boolean>();
-            const looks = await lookAt(sprites, ask, untaken);
-            // All of them turned back is a fault of the request or of the account, unless the
-            // pictures are named. A clip turned back at the door is not one the model refused: the
-            // account may have run dry between two calls.
-            if (untaken.size === sprites.length && [...untaken.values()].includes(false))
-              throw new ModelFailure();
-            const told = looks.map(entry =>
-              untaken.has(entry.contentId) ? { ...entry, unread: true as const } : entry
-            );
-            return { ok: true, value: { looks: told } };
-          } catch (error) {
-            if (error instanceof ModelFailure) return { ok: false, reason: 'unavailable' };
-            throw error;
-          }
-        },
+        answer,
         maxInputTokens: CLIP_LOOKS_MAX_INPUT_TOKENS,
         read,
         revive: read,

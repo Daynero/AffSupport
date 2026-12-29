@@ -78,7 +78,21 @@ describe('the object noun', () => {
     // The pricing page names the same plan where add-ons are offered (093).
     'publicMoreScope',
     // …and says which plan alone sells a seat.
-    'publicMoreSeatOnly'
+    'publicMoreSeatOnly',
+    // Several spaces on one Team tariff, and the inserts they share, are a team (100). Nobody
+    // outside that tariff is shown any of these.
+    'teamRoleContentDescription',
+    'teamInsertsTitle',
+    'teamInsertsGive',
+    'crewTitle',
+    'crewRemove',
+    'crewRemoveTitle',
+    'crewLeaveTitle',
+    'crewGivesYours',
+    'crewHead',
+    'crewAsksYou',
+    'crewLeave',
+    'insertsOfTeam'
   ]);
   const objectNounOffenders = (entries: { key: string; value: string }[], pattern: RegExp) =>
     entries.filter(

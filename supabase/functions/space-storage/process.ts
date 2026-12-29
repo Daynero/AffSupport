@@ -57,6 +57,7 @@ import {
   isSpaceContentId,
   isSpaceUuid,
   parseByteCount,
+  parseSpaceMaterialSnapshot,
   spaceFilesUrl,
   spaceObjectKey,
   SPACE_STORAGE_LIMITS
@@ -69,7 +70,7 @@ import {
   displayDriveName,
   PROCESS_TOOL_RULES
 } from '../drive-ops/handler.ts';
-import { requireSpaceRequest, spaceRpcError, type Rpc } from './handler.ts';
+import { isNotAllowed, requireSpaceRequest, spaceRpcError, type Rpc } from './handler.ts';
 import { readMaterials } from './mutate.ts';
 import { issueReadGrant, type SpaceReadGrantConfig } from './read.ts';
 import {
@@ -601,6 +602,37 @@ function uploadDeps(deps: ProcessDeps, grant: ConsumedGrant) {
   };
 }
 
+/**
+ * One file of a space, for a person who takes it out: one of the space's own people, or one of the
+ * team it gives this clip to (100).
+ */
+async function fileToTake(
+  teamId: string,
+  materialId: string,
+  permission: 'view' | 'download',
+  { actorId, rpc }: { actorId: string; rpc: Rpc }
+) {
+  try {
+    if (permission !== 'view') await requireSpaceRequest(rpc, { teamId, actorId, permission });
+    const { materials } = await readMaterials(
+      { teamId, materialIds: [materialId] },
+      { actorId, rpc }
+    );
+    return materials.find(item => item.id === materialId);
+  } catch (error) {
+    if (!isNotAllowed(error)) throw error;
+    const given = parseSpaceMaterialSnapshot(
+      await call(rpc, 'service_space_insert_file', {
+        p_user: actorId,
+        p_source: teamId,
+        p_material: materialId
+      })
+    );
+    if (!given.ok) throw error;
+    return given.value;
+  }
+}
+
 // /agent/source -----------------------------------------------------------------------------
 
 export interface AgentSource {
@@ -621,11 +653,10 @@ export async function agentSource(body: unknown, deps: ProcessDeps): Promise<Age
   if (body.purpose !== undefined && body.purpose !== purpose) return refuse('INVALID_INPUT');
   const grant = await consumeTicket(deps.rpc, body, purpose);
   if (!grant.materialId || !isSpaceUuid(grant.materialId)) return refuse('PERMISSION_DENIED');
-  const { materials } = await readMaterials(
-    { teamId: grant.teamId, materialIds: [grant.materialId] },
-    { actorId: grant.actorId, rpc: deps.rpc }
-  );
-  const material = materials.find(item => item.id === grant.materialId);
+  const material = await fileToTake(grant.teamId, grant.materialId, 'view', {
+    actorId: grant.actorId,
+    rpc: deps.rpc
+  });
   if (
     !material ||
     material.kind !== 'file' ||
@@ -678,12 +709,10 @@ export async function issueAgentDownloadGrant(
   const actorId = deps.actorId ?? refuse('PERMISSION_DENIED');
   if (!isRecord(body) || !isSpaceUuid(body.teamId) || !isSpaceUuid(body.materialId))
     return refuse('INVALID_INPUT');
-  await requireSpaceRequest(deps.rpc, { teamId: body.teamId, actorId, permission: 'download' });
-  const { materials } = await readMaterials(
-    { teamId: body.teamId, materialIds: [body.materialId] },
-    { actorId, rpc: deps.rpc }
-  );
-  const material = materials.find(item => item.id === body.materialId);
+  const material = await fileToTake(body.teamId, body.materialId, 'download', {
+    actorId,
+    rpc: deps.rpc
+  });
   if (!material || material.kind !== 'file' || material.lifecycle !== 'active')
     return refuse('NOT_FOUND');
   const ticket = (deps.ticket ?? randomTicket)();

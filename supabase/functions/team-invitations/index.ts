@@ -100,6 +100,14 @@ function invitationIdFromUrl(url: URL, body: Record<string, unknown>): unknown {
   return parts.length >= 2 ? parts.at(-2) : undefined;
 }
 
+/** The duty that comes with the seat: a content manager is an editor and nobody's helper. */
+function dutyOf(body: Record<string, unknown>): { duty?: 'content' } {
+  if (body.duty === undefined) return {};
+  if (body.duty !== 'content' || body.initialRole !== 'editor' || body.helperOf !== undefined)
+    throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
+  return { duty: 'content' };
+}
+
 function parseCommand(url: URL, body: Record<string, unknown>): InvitationCommand {
   const action = actionFromUrl(url, body);
   if (action === 'create') {
@@ -124,7 +132,8 @@ function parseCommand(url: URL, body: Record<string, unknown>): InvitationComman
       email: email.value,
       initialRole: initialRole.value,
       idempotencyKey: idempotencyKey.value,
-      ...(helperOf ? { helperOf: helperOf.value } : {})
+      ...(helperOf ? { helperOf: helperOf.value } : {}),
+      ...dutyOf(body)
     };
   }
   if (action === 'direct-add') {
@@ -138,7 +147,8 @@ function parseCommand(url: URL, body: Record<string, unknown>): InvitationComman
       action,
       teamId: teamId.value,
       email: email.value,
-      initialRole: initialRole.value
+      initialRole: initialRole.value,
+      ...dutyOf(body)
     };
   }
   if (action === 'resend' || action === 'revoke') {

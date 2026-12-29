@@ -27,8 +27,14 @@ const env =
       ...overrides
     })[name];
 
-function context(allowed: boolean, epoch = '7') {
+/** `given`: the epoch the space says to a person of the team it gives its inserts to. */
+function context(allowed: boolean, epoch = '7', given: string | null = null) {
   return vi.fn(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'service_space_insert_reader') {
+      expect(allowed).toBe(false);
+      expect(args).toEqual({ p_user: ACTOR, p_source: TEAM });
+      return given;
+    }
     expect(name).toBe('service_space_storage_context');
     expect(args.p_permission).toBe('view');
     return {
@@ -123,6 +129,29 @@ describe('read grant', () => {
     await expect(
       issueReadGrant({ teamId: TEAM }, { ...base, rpc: context(true), config: null })
     ).rejects.toThrow('STORAGE_UNAVAILABLE');
+  });
+
+  it('opens the files of a space to the team it gives its inserts to', async () => {
+    const result = await issueReadGrant(
+      { teamId: TEAM },
+      {
+        actorId: ACTOR,
+        rpc: context(false, '7', '9'),
+        config: await readSpaceReadGrantConfig(env()),
+        journal: async () => true,
+        operationId: '05727000-0000-4000-8000-0000000000ff',
+        client: { kind: 'web', version: '1.8.0+110' },
+        nowSeconds: () => 1_800_000_000
+      }
+    );
+    const verdict = await verifySpaceReadGrant(result.grant, {
+      environment: 'beta',
+      keys: new Map([[1, await importSpaceReadGrantKey(RAW)]]),
+      teamId: TEAM,
+      nowSeconds: 1_800_000_001,
+      currentEpoch: 9n
+    });
+    expect(verdict).toMatchObject({ ok: true, claims: { userId: ACTOR, accessEpoch: 9n } });
   });
 
   it('reads its configuration strictly', async () => {

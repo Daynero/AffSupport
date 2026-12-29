@@ -252,6 +252,29 @@ export async function requireSpaceRequest(
   return checkSpaceRequest(context);
 }
 
+/**
+ * The epoch for whoever may open the files of a space: its own people and, of a space that gives the
+ * team its inserts (100), the people of the team. The second are asked about once the first are not.
+ */
+export async function spaceReaderEpoch(
+  rpc: Rpc,
+  input: { teamId: string; actorId: string }
+): Promise<bigint> {
+  try {
+    return (await requireSpaceRequest(rpc, { ...input, permission: 'view' })).accessEpoch;
+  } catch (error) {
+    if (!isNotAllowed(error)) throw error;
+    const epoch = parseByteCount(
+      await rpc('service_space_insert_reader', { p_user: input.actorId, p_source: input.teamId })
+    );
+    if (epoch === null) throw error;
+    return epoch;
+  }
+}
+
+export const isNotAllowed = (error: unknown): boolean =>
+  error instanceof TeamFunctionError && error.code === 'PERMISSION_DENIED';
+
 /** The 503s of calls the database undid as a whole: these may be asked again at once. */
 const undone = new WeakSet<Error>();
 export const isUndoneSpaceCall = (error: unknown): boolean =>

@@ -233,7 +233,7 @@ function Space({
             </>
           ) : space.gives === 'asked' ? (
             <>
-              <span>{t('crewInsertsAsked')}</span>
+              <span>{t('crewInsertsWait')}</span>
               <IconButton
                 size="xs"
                 disabled={busy}
@@ -289,6 +289,7 @@ export function CrewMembership({
   asked,
   gives,
   clips,
+  spaces,
   busy,
   onJoin,
   onDecline,
@@ -300,8 +301,9 @@ export function CrewMembership({
   asked: boolean;
   /** `asked`: the head wants the inserts of this space. */
   gives: CrewGives;
-  /** The clips the space has ready to give. */
+  /** The clips the space has ready to give, and the spaces of the team that will read them. */
   clips: number;
+  spaces: number;
   busy: boolean;
   onJoin(): void;
   onDecline(): void;
@@ -339,7 +341,7 @@ export function CrewMembership({
         <div className="team-crew-mine is-second">
           <span className="team-inserts-copy">
             <strong>{t(gives === 'asked' ? 'crewWantsInserts' : 'crewGivesYours')}</strong>
-            <span>{t('crewClips', { count: clips })}</span>
+            <span>{t('crewReaders', { spaces, count: clips })}</span>
           </span>
           {gives === 'asked' ? (
             <>

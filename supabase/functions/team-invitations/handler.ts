@@ -13,12 +13,15 @@ export type InvitationCommand =
       idempotencyKey: string;
       /** The buyer whose helper the person will be: they take a helper's seat of that buyer. */
       helperOf?: string;
+      /** What the person will do in the space (100): a content manager keeps its inserts, as an editor. */
+      duty?: 'content';
     }
   | {
       action: 'direct-add';
       teamId: string;
       email: string;
       initialRole: BaseRole;
+      duty?: 'content';
     }
   | { action: 'resend'; invitationId: string }
   | { action: 'revoke'; invitationId: string }
@@ -198,7 +201,7 @@ export async function executeInvitationCommand(
     if (!directAddLookupExists(lookup)) {
       throw new TeamFunctionError('NOT_FOUND', { retryable: false });
     }
-    return unwrap(
+    const added = unwrap(
       await dependencies.rpc('service_direct_add_registered_member', {
         p_actor: dependencies.actorId,
         p_team: command.teamId,
@@ -206,6 +209,16 @@ export async function executeInvitationCommand(
         p_base_role: command.initialRole
       })
     );
+    const member = Array.isArray(added) ? (added[0] as { user_id?: unknown } | undefined) : null;
+    if (command.duty && typeof member?.user_id === 'string')
+      unwrap(
+        await dependencies.rpc('set_member_duty', {
+          p_team: command.teamId,
+          p_member: member.user_id,
+          p_duty: command.duty
+        })
+      );
+    return added;
   }
 
   if (command.action === 'accept' || command.action === 'decline') {
@@ -230,16 +243,22 @@ export async function executeInvitationCommand(
   const tokenHash = await sha256Hex(token);
   const rpcResult =
     command.action === 'create'
-      ? await dependencies.rpc(
-          command.helperOf ? 'create_helper_invitation' : 'create_invitation',
-          {
+      ? command.duty
+        ? await dependencies.rpc('create_content_invitation', {
             p_team: command.teamId,
             p_email: command.email,
-            p_initial_role: command.initialRole,
-            p_token_hash: tokenHash,
-            ...(command.helperOf ? { p_buyer: command.helperOf } : {})
-          }
-        )
+            p_token_hash: tokenHash
+          })
+        : await dependencies.rpc(
+            command.helperOf ? 'create_helper_invitation' : 'create_invitation',
+            {
+              p_team: command.teamId,
+              p_email: command.email,
+              p_initial_role: command.initialRole,
+              p_token_hash: tokenHash,
+              ...(command.helperOf ? { p_buyer: command.helperOf } : {})
+            }
+          )
       : await dependencies.rpc('resend_invitation', {
           p_invitation: command.invitationId,
           p_token_hash: tokenHash

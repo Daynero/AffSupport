@@ -62,6 +62,8 @@ interface World {
   saveFails?: number;
   leaseLost?: boolean;
   bought?: boolean;
+  /** What the month of the team says of a batch of its inserts. */
+  taken?: 'included' | 'paid' | 'running';
 }
 
 function world(options: World, client: ClaudeClient | null) {
@@ -73,7 +75,8 @@ function world(options: World, client: ClaudeClient | null) {
     calls.push([name, args]);
     const key = String(args.p_op_key);
     let data: unknown = null;
-    if (name === 'service_space_clip_looks_batch')
+    if (name === 'service_crew_looks_take') data = options.taken;
+    if (name === 'service_space_clip_looks_batch' || name === 'service_crew_looks_batch')
       data = {
         clips: (options.waiting ?? []).map(n => ({
           contentId: content(n),
@@ -418,6 +421,77 @@ const placed = (w: ReturnType<typeof world>) => {
   };
 };
 const isNaming = (request: ClaudeRequest) => request.effort === 'high';
+
+describe('clip-looks: the inserts of a team', () => {
+  const press = (clips: number[], deps: ClipLooksDeps, expectedPrice = 0) =>
+    clipLooksJob(parseClipLooksJob({ ...lookBody(clips), inserts: true, expectedPrice }), deps);
+  const settled = (w: ReturnType<typeof world>) =>
+    w.sent('service_crew_looks_settle').map(args => args.p_kept);
+
+  it('are looked at within the tariff: the cost is written down, no чарунка is taken', async () => {
+    const { client, calls } = model(described);
+    const w = world({ waiting: [2, 1], taken: 'included' }, client);
+    await expect(press([1, 2], w.deps)).resolves.toEqual({
+      looked: 2,
+      price: 0,
+      reused: false,
+      credits: null
+    });
+    expect(calls).toHaveLength(1);
+    expect(saved(w)).toEqual(['clip 1', 'clip 2']);
+    expect(settled(w)).toEqual([true]);
+    const [take] = w.sent('service_crew_looks_take');
+    expect(take!.p_contents).toEqual([content(1), content(2)]);
+    expect(Number(take!.p_usd_upper)).toBeGreaterThan(0);
+    const [spent] = w.sent('service_ai_usage_record_v2');
+    expect(spent).toMatchObject({ p_feature: 'clip_looks', p_user: USER });
+    expect(Number(spent!.p_cost_micro_usd)).toBeGreaterThan(0);
+    expect(w.balance()).toBe(100);
+    expect(w.calls.filter(([name]) => /credit|ai_job/u.test(name))).toEqual([]);
+    expect(w.sent('service_space_clip_looks_batch')).toHaveLength(0);
+  });
+
+  it('are paid for past the month of the team, once the button has said the price', async () => {
+    const { client, calls } = model(described);
+    const w = world({ waiting: [1, 2, 3, 4], taken: 'paid' }, client);
+    await expect(press([1, 2, 3, 4], w.deps, 2)).resolves.toMatchObject({ price: 2 });
+    expect(calls).toHaveLength(1);
+    expect(w.balance()).toBe(98);
+    expect(settled(w)).toEqual([]);
+  });
+
+  it('are one job for a press that is sent twice', async () => {
+    const { client, calls } = model(described);
+    const w = world({ waiting: [1], taken: 'running' }, client);
+    await expect(press([1], w.deps)).rejects.toMatchObject({
+      code: 'IDEMPOTENCY_CONFLICT',
+      retryable: true
+    });
+    expect(calls).toHaveLength(0);
+    // The clips are held by the very same job: letting them go would be the other's loss.
+    expect(w.sent('service_space_clip_looks_release')).toHaveLength(0);
+  });
+
+  it('are not counted when the model is away, or the looks are not kept', async () => {
+    const away = world({ waiting: [1], taken: 'included' }, model(() => new Error('down')).client);
+    await expect(press([1], away.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    const lost = world({ waiting: [1], taken: 'included', saveFails: 2 }, model(described).client);
+    await expect(press([1], lost.deps)).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE' });
+    for (const w of [away, lost]) {
+      expect(settled(w)).toEqual([false]);
+      expect(w.sent('service_space_clip_looks_release')).toHaveLength(1);
+      expect(w.balance()).toBe(100);
+    }
+  });
+
+  it('keeps what was refused, and does not count it', async () => {
+    const { client } = model(() => ({ stop: 'refusal' }));
+    const w = world({ waiting: [1], taken: 'included' }, client);
+    await expect(press([1], w.deps)).resolves.toMatchObject({ looked: 1, price: 0 });
+    expect(saved(w)).toEqual([null]);
+    expect(settled(w)).toEqual([false]);
+  });
+});
 
 describe('clip-looks: sort', () => {
   it('names the themes of a new folder, then sorts into them', async () => {

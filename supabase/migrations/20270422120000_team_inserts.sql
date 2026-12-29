@@ -331,15 +331,26 @@ begin
 end;
 $$;
 
--- For the key that opens a space's files, and for the local app: the epoch of the space, or null.
-create function public.service_space_insert_reader(p_user uuid, p_source uuid, p_materials uuid[] default null)
-returns bigint
+-- One clip of the inserts of that space, by whoever reads them.
+create function private.reads_insert(p_user uuid, p_source uuid, p_material uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select t.access_epoch from public.teams as t
-   where t.id = p_source and t.status = 'active' and private.insert_reader(p_user, p_source)
-     and (p_materials is null or (cardinality(p_materials) between 1 and 500
-       and not exists (select 1 from unnest(p_materials) as asked(id)
-                        where asked.id not in (select private.insert_materials(p_source, p_materials)))));
+  select coalesce(p_material in (select private.insert_materials(p_source, array[p_material]))
+    and private.insert_reader(p_user, p_source), false);
+$$;
+
+-- For the key that opens a space's files: the epoch of the space, or null.
+create function public.service_space_insert_reader(p_user uuid, p_source uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select t.access_epoch::text from public.teams as t
+   where t.id = p_source and t.status = 'active' and private.insert_reader(p_user, p_source);
+$$;
+
+-- For the local app that renders a montage: the clip as `service_read_space_materials` says it, or null.
+create function public.service_space_insert_file(p_user uuid, p_source uuid, p_material uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select private.space_material_snapshot(m.id) from public.team_materials as m
+   where m.id = p_material and m.team_id = p_source and m.lifecycle = 'active'
+     and private.reads_insert(p_user, p_source, p_material);
 $$;
 
 -- 5. The settings of the space ---------------------------------------------------------------------
@@ -750,6 +761,13 @@ $b$    ('private', 'space_catalog_uncounted', 'catalog_id,team_id', 'stored byte
     ('private', 'crew_looks', 'home_id,content_id,counted_by,holder', 'what a picture shows, by its content'),
 $b$);
 
+-- The ticket the local app downloads a clip with.
+select pg_temp.edit('private.consume_team_transfer_grant(bytea,text)'::regprocedure,
+$a$if not private.can(grant_row.team_id, permission, grant_row.actor_id) then$a$,
+$b$if not private.can(grant_row.team_id, permission, grant_row.actor_id)
+     and not (grant_row.purpose = 'download_range'
+       and private.reads_insert(grant_row.actor_id, grant_row.team_id, grant_row.material_id)) then$b$);
+
 do $grants$
 declare
   made regprocedure;
@@ -758,14 +776,15 @@ begin
     'private.inserts_manage(uuid, uuid)', 'private.inserts_manager(uuid)', 'private.insert_sources(uuid)',
     'private.crew_reads(uuid, uuid)', 'private.insert_reader(uuid, uuid)', 'private.space_insert_tree(uuid)',
     'private.space_insert_state(uuid, integer)', 'private.space_insert_given(uuid)',
-    'private.insert_materials(uuid, uuid[])', 'private.space_inserts_left(uuid)', 'private.space_insert_run(uuid)',
+    'private.insert_materials(uuid, uuid[])', 'private.reads_insert(uuid, uuid, uuid)',
+    'private.space_inserts_left(uuid)', 'private.space_insert_run(uuid)',
     'public.space_inserts(uuid)', 'public.space_insert_clips(uuid, uuid, uuid[])',
     'public.space_insert_facts(uuid, uuid[])', 'public.space_inserts_review(uuid, integer)',
     'public.space_inserts_work(uuid, integer)', 'public.add_space_insert_roots(uuid, uuid[])',
     'public.set_space_insert_root(uuid, uuid, boolean, text)',
     'public.hold_space_inserts(uuid, text, text, integer, integer)', 'public.refresh_space_inserts(uuid, integer)',
     'public.crew_overview(uuid)', 'public.my_crew_asks()',
-    'public.service_space_insert_reader(uuid, uuid, uuid[])',
+    'public.service_space_insert_reader(uuid, uuid)', 'public.service_space_insert_file(uuid, uuid, uuid)',
     'public.service_crew_looks_batch(uuid, uuid, uuid, text[], text, integer)',
     'public.service_crew_looks_take(uuid, uuid, text[], text, numeric)',
     'public.service_crew_looks_settle(uuid, uuid, text, boolean)'
