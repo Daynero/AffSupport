@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BadgeCheck } from 'lucide-react';
 import type { TeamTariff } from '@video-compressor/shared';
 import { useOptionalAuth } from '../../auth/AuthContext';
+import { counted } from '../../billing/format';
 import { Badge } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { isR2Space } from '../../api/space-storage';
@@ -18,6 +19,8 @@ import { useOptionalSpaceAccess } from './useSpaceAccess';
  * the seats counted with the owner, and a line to the administrator. Only for
  * a space that is on a running plan — one the old rule or an administrator
  * holds open has nothing here to say (US2), so the section is not drawn.
+ * On a team (101) the plan is its head's: the owner reads whose, and that the
+ * days of their own wait. There is nothing to ask the administrator for.
  */
 export function SpaceTariffSection(props: {
   teamId: string;
@@ -70,6 +73,8 @@ function TariffSection({
   }
 
   const plan = planName(tariff, language);
+  const { onTeam } = tariff;
+  const ownDays = onTeam?.ownDaysLeft ?? 0;
   const email = spaceAccess?.access?.showcase?.email || auth?.user?.email || '';
 
   return (
@@ -97,24 +102,33 @@ function TariffSection({
                 plan,
                 date: formatTariffDay(tariff.endsOn, language, tariff.tariffToday)
               })
-            : plan}
+            : [plan, onTeam?.home].filter(Boolean).join(' · ')}
         </p>
         <p className="text-ink-muted">
           {t('tariffSettingsSeats', { used: tariff.seatsUsed, total: tariff.seatsTotal })}
         </p>
-        <div>
-          <ContactAdminButton
-            contact={spaceAccess?.access?.showcase?.contact}
-            variant="link"
-            color="secondary"
-            size="sm"
-            icon={false}
-            label={t('tariffSettingsContact')}
-            buy={tariff.isOwner ? { screen: 'home', space: teamId } : null}
-            subject={t('tariffMessageSubject')}
-            message={t('tariffMessageRenewOrSeats', { plan, space: spaceName, email })}
-          />
-        </div>
+        {onTeam && ownDays > 0 && (
+          <p className="text-ink-muted">
+            {t(onTeam.stands ? 'tariffSettingsOwnWaits' : 'tariffSettingsOwn', {
+              days: counted(language, 'day', ownDays)
+            })}
+          </p>
+        )}
+        {!onTeam && (
+          <div>
+            <ContactAdminButton
+              contact={spaceAccess?.access?.showcase?.contact}
+              variant="link"
+              color="secondary"
+              size="sm"
+              icon={false}
+              label={t('tariffSettingsContact')}
+              buy={tariff.isOwner ? { screen: 'home', space: teamId } : null}
+              subject={t('tariffMessageSubject')}
+              message={t('tariffMessageRenewOrSeats', { plan, space: spaceName, email })}
+            />
+          </div>
+        )}
       </div>
     </SettingsSection>
   );

@@ -83,6 +83,22 @@ describe('the space history', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'People' }));
     expect(screen.queryByText('Brief.pdf')).toBeNull();
   });
+  it('says who came to the team, who left, and what a space was given', async () => {
+    renderHistory([
+      event({ action: 'crew.joined', subjectLabel: 'Alpha' }),
+      event({ action: 'crew.left', subjectLabel: 'Beta', occurredAt: at(2) }),
+      event({
+        action: 'crew.share',
+        subjectLabel: 'Alpha',
+        target: { from: '30 · 1 · 0', to: '60 · 3 · 1' },
+        occurredAt: at(3)
+      })
+    ]);
+    expect(await screen.findByText('Space joined the team')).toBeTruthy();
+    expect(screen.getByText('Space left the team')).toBeTruthy();
+    expect(screen.getByText(/60 GB · 3 buyers · 1 helper/)).toBeTruthy();
+    expect(screen.queryByText(/crew\./)).toBeNull();
+  });
   it('pages earlier events with the oldest cursor and retains loaded events after a read failure', async () => {
     const first = Array.from({ length: 50 }, (_, n) =>
       event({ subjectLabel: `Creative ${n}`, occurredAt: at(n) })

@@ -114,6 +114,8 @@ export interface TeamTariff {
   updaterPausedByTariff: boolean;
   /** A paid tariff covers the space today, grace days included; absent on older servers. */
   current?: boolean;
+  /** The space lives on the plan of a team (101); absent when it lives on its own. */
+  onTeam?: { home: string; stands: boolean; ownDaysLeft: number | null };
   recovery?: WorkspaceRecovery | null;
 }
 
@@ -438,6 +440,8 @@ export const EMPTY_TEAM_TARIFF: TeamTariff = Object.freeze({
 
 export function parseTeamTariff(value: unknown): TeamTariff | null {
   const row = object(value);
+  const team = object(row?.onTeam);
+  const home = text(team?.home);
   if (!row || (row.tariffToday !== undefined && !tariffCalendar(row.tariffToday))) return null;
   return {
     ...(row.tariffToday !== undefined ? { tariffToday: row.tariffToday as string } : {}),
@@ -456,6 +460,9 @@ export function parseTeamTariff(value: unknown): TeamTariff | null {
     isOwner: flag(row.isOwner),
     updaterPausedByTariff: flag(row.updaterPausedByTariff),
     ...(typeof row.current === 'boolean' ? { current: row.current } : {}),
+    ...(team && home
+      ? { onTeam: { home, stands: flag(team.stands), ownDaysLeft: integer(team.ownDaysLeft) } }
+      : {}),
     ...(row.recovery !== undefined ? { recovery: parseWorkspaceRecovery(row.recovery) } : {})
   };
 }

@@ -158,6 +158,21 @@ beforeEach(() => {
 afterEach(() => localStorage.clear());
 
 describe('the tariffs ledger', () => {
+  it('names the team a space lives on, on that row only', async () => {
+    const onTeam = tariff({
+      id: 'tariff-joined',
+      ownerEmail: 'joined@test.invalid',
+      teamId: 'team-joined',
+      teamName: 'Joined',
+      state: 'active',
+      daysLeft: 6,
+      onTeam: 'Head space'
+    });
+    renderPanel(fakeClient({ listTariffs: vi.fn(async () => [alpha, onTeam]) }));
+    await screen.findByRole('table', { name: 'Plans' });
+    expect(within(rowOf('joined@test.invalid')).getByText(/Head space/)).toBeTruthy();
+    expect(within(rowOf('alpha@test.invalid')).queryByText(/Head space/)).toBeNull();
+  });
   it('lists every space with what needs attention first, and finds one by owner or space', async () => {
     const user = userEvent.setup();
     renderPanel(fakeClient());

@@ -11,6 +11,9 @@ import BillingPage from '../apps/web/src/billing/BillingPage';
 import { billingRoute } from '../apps/web/src/billing/route';
 import { BillingTrialCard } from '../apps/web/src/pages/admin/BillingTrialCard';
 import { CrewShares } from '../apps/web/src/team/crew/CrewShares';
+import { ToastProvider } from '../apps/web/src/components/toast';
+import { SpaceTariffSection } from '../apps/web/src/team/tariffs/SpaceTariffSection';
+import { parseTeamTariff } from '../packages/shared/src/team/tariffs';
 import {
   BILLING_SPACE,
   billingInvoice,
@@ -296,6 +299,58 @@ describe('the shares of a team', () => {
       give: vi.fn()
     });
     expect(await screen.findByText('Команді треба: 60 ГБ · 3 баєри · 1 помічник')).toBeTruthy();
+  });
+});
+
+describe('the plan of a space on a team', () => {
+  const RENEW = 'Продовжити чи додати місця — написати адміністратору';
+  const answer = {
+    state: 'active',
+    planCode: 'lead',
+    planNameUk: 'Команда',
+    planNameEn: 'Team',
+    seatsTotal: 3,
+    seatsUsed: 2,
+    isOwner: true,
+    current: true
+  };
+  const show = (onTeam?: unknown) =>
+    render(
+      <ToastProvider>
+        <SpaceTariffSection
+          teamId={BILLING_SPACE}
+          spaceName="Alpha"
+          client={{ getTeamTariff: async () => parseTeamTariff({ ...answer, onTeam })! }}
+        />
+      </ToastProvider>
+    );
+
+  it('says whose it is and that the days of one’s own wait, and offers nothing to renew', async () => {
+    show({ home: 'Soty', stands: true, ownDaysLeft: 6 });
+    expect(await screen.findByText('Команда · Soty')).toBeTruthy();
+    expect(screen.getByText('Власний тариф чекає: 6 днів')).toBeTruthy();
+    expect(screen.queryByText(RENEW)).toBeNull();
+  });
+
+  it('says how many are left when they go by, and nothing when there are none', async () => {
+    show({ home: 'Soty', stands: false, ownDaysLeft: 6 });
+    expect(await screen.findByText('Власний тариф: 6 днів')).toBeTruthy();
+    cleanup();
+    for (const ownDaysLeft of [null, 0, -9]) {
+      show({ home: 'Soty', stands: true, ownDaysLeft });
+      expect(await screen.findByText('Команда · Soty')).toBeTruthy();
+      expect(screen.queryByText(/Власний тариф/)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('is as it was for a space on its own plan, and for an answer without a name', async () => {
+    for (const onTeam of [undefined, null, { stands: true }]) {
+      show(onTeam);
+      expect(await screen.findByText('Команда')).toBeTruthy();
+      expect(screen.getByText(RENEW)).toBeTruthy();
+      cleanup();
+    }
   });
 });
 
