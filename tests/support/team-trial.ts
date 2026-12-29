@@ -55,6 +55,15 @@ export function trialWorld(db: () => TeamTestDb, first = 0) {
       [team, owner, plan, endsIn]
     );
 
+  /** The plan that is there is the one «paid» for on the trial, with none before it. */
+  const bought = (user: string, team: string) =>
+    db().root(
+      `update private.billing_trials as t set tariff_id = plan.id, started_on = private.kyiv_today()
+         from public.space_tariffs as plan
+        where t.user_id = $1 and plan.team_id = $2 and plan.revoked_at is null`,
+      [user, team]
+    );
+
   async function create(user: string, c: Choice): Promise<Made> {
     seq += 1;
     const args = [
@@ -137,6 +146,7 @@ export function trialWorld(db: () => TeamTestDb, first = 0) {
     person,
     space,
     own,
+    bought,
     create,
     event,
     pay,

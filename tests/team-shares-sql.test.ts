@@ -33,8 +33,21 @@ const GB = 1_000_000_000;
 
 let db: TeamTestDb;
 let before: Snapshot;
-const { staff, person, space, create, event, pay, refusal, count, value, asPerson, put, turn } =
-  trialWorld(() => db, 5000);
+const {
+  staff,
+  person,
+  space,
+  bought,
+  create,
+  event,
+  pay,
+  refusal,
+  count,
+  value,
+  asPerson,
+  put,
+  turn
+} = trialWorld(() => db, 5000);
 
 const at = (day: string) => startClockAt(`${day}T10:00:00Z`);
 interface Plan {
@@ -51,12 +64,13 @@ const plan = (team: string, owner: string, p: Plan) =>
      select u.email, u.id, $1, $3, $4::date, 'manual', now(), now(), $5, $6, $7 from auth.users as u where u.id = $2`,
     [team, owner, p.plan ?? 'solo', p.until, p.extra ?? 0, p.helpers ?? 0, p.storage ?? 0]
   );
-/** A head with a «Team» plan that nobody paid for; places for twenty and what comes with them. */
+/** A head with a «Team» plan of the trial; places for twenty and what comes with them. */
 async function headWith(p: Partial<Plan> = {}) {
   const user = await person();
   const team = await space(user);
   await put(user);
   await plan(team, user, { plan: 'lead', until: '2027-06-30', extra: 18, ...p });
+  await bought(user, team);
   return { user, team };
 }
 async function buyer(p?: Plan) {
@@ -171,15 +185,62 @@ describe('the days of a plan of one’s own', () => {
     }
   });
 
+  it('are counted anew from the day the owner says otherwise', async () => {
+    const { team: home } = await headWith();
+    const [stood, went] = [
+      await buyer({ until: '2027-01-05' }),
+      await buyer({ until: '2027-01-05' })
+    ];
+    const say = (on: boolean) =>
+      db.root('update private.billing_settings set crew_days_stand = $1', [on]);
+    try {
+      await join(home, stood.team);
+      at('2027-01-09');
+      await say(false);
+      // Ten days stood until now, and are given back; from now on they go by.
+      expect(await until(stood.team)).toBe('2027-01-15');
+      await join(home, went.team);
+      at('2027-01-12');
+      await say(true);
+      at('2027-01-14');
+      for (const { team } of [stood, went]) await leave(team);
+      expect(await until(stood.team)).toBe('2027-01-17');
+      expect(await until(went.team)).toBe('2027-01-07');
+    } finally {
+      await say(true);
+    }
+  });
+
+  const mutate = async (team: string, action: string, input: object) =>
+    asPerson(
+      await staff(),
+      `public.admin_mutate_space_tariff((select id from public.space_tariffs where team_id = $1), gen_random_uuid(),
+         (select updated_at from public.space_tariffs where team_id = $1), $2, $3::jsonb)`,
+      [team, action, JSON.stringify(input)]
+    );
+  const terms = { plan: 'solo', extraSeats: 0, note: null, externalRef: null };
+
+  it('are counted from the day an administrator named another one', async () => {
+    const { team: home } = await headWith();
+    const [named, ended] = [
+      await buyer({ until: '2027-01-05' }),
+      await buyer({ until: '2027-02-05' })
+    ];
+    for (const { team } of [named, ended]) await join(home, team);
+    at('2027-01-15');
+    await mutate(named.team, 'update', { ...terms, endsOn: '2027-02-10' });
+    expect(await until(named.team)).toBe('2027-02-10');
+    // «Ends today» is today, not today and the days it stood.
+    await mutate(ended.team, 'end', { now: false });
+    expect(await until(ended.team)).toBe('2027-01-15');
+    at('2027-01-20');
+    for (const { team } of [named, ended]) await leave(team);
+    expect(await until(named.team)).toBe('2027-02-15');
+    expect(await until(ended.team)).toBe('2027-01-20');
+  });
+
   it('are the same whatever is done to that plan meanwhile', async () => {
     const { team: home } = await headWith();
-    const mutate = async (team: string, action: string, input: object) =>
-      asPerson(
-        await staff(),
-        `public.admin_mutate_space_tariff((select id from public.space_tariffs where team_id = $1), gen_random_uuid(),
-           (select updated_at from public.space_tariffs where team_id = $1), $2, $3::jsonb)`,
-        [team, action, JSON.stringify(input)]
-      );
     const longer = await buyer({ until: '2027-01-05' });
     const over = await buyer({ until: '2026-12-10' });
     const noted = await buyer({ until: '2027-01-05' });
@@ -189,13 +250,7 @@ describe('the days of a plan of one’s own', () => {
     // Six days were left; a month more is a month more. A plan that was over begins today.
     await mutate(longer.team, 'extend', { months: 1 });
     await mutate(over.team, 'extend', { months: 1 });
-    await mutate(noted.team, 'update', {
-      plan: 'solo',
-      endsOn: '2027-01-05',
-      extraSeats: 0,
-      note: 'x',
-      externalRef: null
-    });
+    await mutate(noted.team, 'update', { ...terms, endsOn: '2027-01-05', note: 'x' });
     await plan(none.team, none.user, { until: '2027-01-31' });
     at('2027-01-20');
     for (const { team } of [longer, over, noted, none]) await leave(team);
@@ -447,6 +502,41 @@ describe('a plan on the old Google Drive space, and the work in a new one', () =
     expect(await until(old)).toBe('2027-02-03');
   });
 
+  it('is warned of by no letter in its last days', async () => {
+    const { team: home } = await headWith();
+    const { user, team } = await moved({ until: '2027-01-02' });
+    const [own] = await plans(user);
+    await join(home, team);
+    for (const day of ['2026-12-30', '2027-01-01', '2027-01-04', '2027-01-08']) {
+      at(day);
+      await db.root('select private.queue_tariff_notices(now())');
+    }
+    expect(await count('public.space_tariff_notices where tariff_id = $1', [own!.id])).toBe(0);
+  });
+
+  it('stands no more for its first owner once it is another person’s', async () => {
+    const { team: home } = await headWith();
+    const { old, team } = await moved({ until: '2027-01-05', extra: 1 });
+    const heir = await person();
+    await db.root(
+      `insert into public.team_members (team_id, user_id, base_role) values ($1, $2, 'editor')`,
+      [old, heir]
+    );
+    await join(home, team);
+    at('2027-01-10');
+    await asPerson(
+      await staff(),
+      `public.admin_reassign_space_tariff((select id from public.space_tariffs where team_id = $1), $2, true)`,
+      [old, heir]
+    );
+    // The days it stood until now went with it, and no more of them.
+    expect(await until(old)).toBe('2027-01-16');
+    expect(await held(team)).toBe(true);
+    at('2027-01-20');
+    await leave(team);
+    expect(await until(old)).toBe('2027-01-16');
+  });
+
   it('goes by when the owner says so, and closes the old space only', async () => {
     const { team: home } = await headWith();
     const { old, team } = await moved({ until: '2027-01-05' });
@@ -621,6 +711,27 @@ describe('a share', () => {
 });
 
 describe('the head’s plan', () => {
+  it('that was given by hand is shared with nobody until one is bought on the trial', async () => {
+    const user = await person();
+    const home = await space(user);
+    await put(user);
+    await plan(home, user, { plan: 'lead', until: '2027-01-08', extra: 1 });
+    const { team } = await buyer({ until: '2027-01-05' });
+    await join(home, team);
+    expect(await value('private.crew_sync_due()')).toBe(0);
+    expect(await held(team)).toBe(false);
+    at('2027-01-03');
+    const invoice = await pay(user, { team: home, buyers: 6 });
+    expect(await held(team)).toBe(true);
+    // The «money» back: both are on their own plans, each with the days it had left on the 3rd.
+    at('2027-01-13');
+    expect(await event('refunded', invoice)).toBe('refunded');
+    expect(await held(team)).toBe(false);
+    expect(await until(team)).toBe('2027-01-15');
+    expect(await until(home)).toBe('2027-01-18');
+    expect(await value('private.crew_sync_due()')).toBe(0);
+  });
+
   it('is bought for everybody in the team', async () => {
     const user = await person();
     const home = await space(user);

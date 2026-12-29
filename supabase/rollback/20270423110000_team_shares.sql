@@ -47,7 +47,8 @@ $$;
 do $back$
 begin
   perform pg_temp.share_edit('public.delete_space(uuid)', '  perform private.crew_plan_follows(p_team);
-', '');
+  -- Its tariff goes back to its owner, for the next space they create.',
+    '  -- Its tariff goes back to its owner, for the next space they create.');
   perform pg_temp.share_edit('public.delete_space(uuid)', '  if exists (select 1 from public.teams as team where team.id = p_team and team.owner_id = actor) then
     perform private.crew_lock(c.home_id, c.team_id) from private.crew_spaces as c where p_team in (c.team_id, c.plan_id);
     perform private.crew_lock_space(p_team);
@@ -66,6 +67,12 @@ begin
      set status = case',
     '  update private.billing_invoices as i
      set status = case');
+  perform pg_temp.share_edit('private.trial_back(private.billing_trials,boolean)', '  -- Whoever lived on this plan is back on their own, before the plan is what it was.
+  perform private.crew_sync(previous.team_id);
+  delete from private.billing_scheduled as s where s.tariff_id = previous.id;
+',
+    '  delete from private.billing_scheduled as s where s.tariff_id = previous.id;
+');
   perform pg_temp.share_edit('private.trial_end(uuid,boolean)', '    perform 1 from public.teams as tm where tm.id = previous.team_id for update;
     if private.crew_plan_of(previous.team_id) is not null then
       perform private.crew_rest(previous.team_id, today);
@@ -86,7 +93,16 @@ begin
 ');
   perform pg_temp.share_edit('public.admin_extend_space_tariff(uuid,integer,boolean)', 'or (row_state in (''legacy'', ''active'') and previous.ends_on + 3',
     'or (row_state = ''legacy'' and previous.ends_on + 3');
-  perform pg_temp.share_edit('public.admin_mutate_space_tariff(uuid,uuid,timestamp with time zone,text,jsonb)', ' if p_action <> ''update'' then perform private.crew_rest(current_row.team_id, private.kyiv_today()); end if;
+  perform pg_temp.share_edit('public.admin_reassign_space_tariff(uuid,uuid,boolean)', ' perform 1 from public.teams where id=previous.team_id for update;
+ perform private.crew_rest(previous.team_id, private.kyiv_today());
+ update private.crew_shares set plan_id = null where plan_id = previous.team_id and held_from is not null;
+ update private.crew_spaces set plan_id = team_id where plan_id = previous.team_id and team_id <> previous.team_id;
+',
+    ' perform 1 from public.teams where id=previous.team_id for update;
+');
+  perform pg_temp.share_edit('public.admin_mutate_space_tariff(uuid,uuid,timestamp with time zone,text,jsonb)', ' if p_action <> ''update'' or (p_input->>''endsOn'')::date <> current_row.ends_on then
+  perform private.crew_rest(current_row.team_id, private.kyiv_today());
+ end if;
  perform set_config(''soty.tariff_mutation'',''on'',true);
 ',
     ' perform set_config(''soty.tariff_mutation'',''on'',true);
@@ -215,14 +231,19 @@ begin
 ');
   perform pg_temp.share_edit('private.team_tariff_json(uuid,uuid)', '    ''current'', private.crew_open(p_team) or exists (',
     '    ''current'', exists (');
-  perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)', 'private.team_current_tariff(p_team, p_at) as current_tariff;
-  tariff.ends_on := tariff.ends_on + private.crew_stood(p_team, p_at);
-', 'private.team_current_tariff(p_team, p_at) as current_tariff;
+  perform pg_temp.share_edit('private.queue_tariff_notices(timestamp with time zone)', '    if st.tariff_id = tariff.id and not coalesce(private.crew_stands(tariff.team_id), false) then
+',
+    '    if st.tariff_id = tariff.id then
 ');
   perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)', 'or resolved = ''blocked'') then greatest(0, plan_seats - (
         select coalesce(sum(s.buyers + s.helpers), 0)::integer from private.crew_shares as s
          where s.home_id = p_team and s.held_from is not null))',
     'or resolved = ''blocked'') then plan_seats');
+  perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)', 'private.team_current_tariff(p_team, p_at) as current_tariff;
+  tariff.ends_on := tariff.ends_on + private.crew_stood(p_team, p_at);
+',
+    'private.team_current_tariff(p_team, p_at) as current_tariff;
+');
   perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)', '  select s.buyers + s.helpers into on_team from private.crew_shares as s
    where s.team_id = p_team and s.held_from is not null;
   if on_team is not null then
@@ -269,6 +290,8 @@ drop function public.admin_crew_needs(uuid, uuid[]);
 drop function public.crew_shares(uuid);
 drop function public.crew_share_set(uuid, uuid, integer, integer, integer);
 drop function private.billing_people_fit(uuid, integer, integer, text);
+drop trigger billing_settings_crew_days on private.billing_settings;
+drop function private.crew_days_switched();
 drop function private.crew_plan_comes();
 drop function private.crew_plan_planned();
 drop function private.crew_plan_moved();

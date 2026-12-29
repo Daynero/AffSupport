@@ -77,6 +77,25 @@ begin
             || case when exists (select 1 from private.billing_trials as kept where kept.tariff_id = tariff.id)
                  then jsonb_build_object(''trial'', true) else ''{}''::jsonb end);',
     'private.space_tariff_snapshot(previous), private.space_tariff_snapshot(tariff));');
+  perform pg_temp.trial_edit('public.redeem_promo_code(text)', '    if exists (select 1 from private.billing_trials as kept where kept.tariff_id = existing.id) then
+      return private.promo_reject(uid, ''PROMO_HAS_PLAN'');
+    end if;
+    -- A plan outside the four known ones is never replaced by a code.
+',
+    '    -- A plan outside the four known ones is never replaced by a code.
+');
+  perform pg_temp.trial_edit('private.billing_change(uuid,text,integer,integer,integer)', '  lost_days := case when private.billing_on_trial(tariff.owner_id)
+      and not exists (select 1 from private.billing_trials as kept where kept.tariff_id = tariff.id) then 0
+    else greatest(0, tariff.ends_on - today - credit_days) end;',
+    '  lost_days := greatest(0, tariff.ends_on - today - credit_days);');
+  perform pg_temp.trial_edit('private.billing_take_back(uuid)', '  if inv.trial and private.trial_refunded(inv.id) then
+    return null;
+  end if;
+
+  if inv.kind = ''adjust'' and not exists (
+    select 1 from private.billing_credits',
+    '  if inv.kind = ''adjust'' and not exists (
+    select 1 from private.billing_credits');
   perform pg_temp.trial_edit('private.billing_take_back(uuid)', '|| jsonb_build_object(''invoiceId'', inv.id)
             || case when inv.trial then jsonb_build_object(''trial'', true) else ''{}''::jsonb end);',
     '|| jsonb_build_object(''invoiceId'', inv.id));');
@@ -207,6 +226,8 @@ drop function public.service_billing_trial_invoice(uuid, uuid);
 drop function public.billing_trial_rewind(integer);
 drop function private.trial_alone(uuid);
 drop function private.trial_end(uuid, boolean);
+drop function private.trial_refunded(uuid);
+drop function private.trial_back(private.billing_trials, boolean);
 drop function private.trial_keep(uuid, uuid, public.space_tariffs);
 drop function private.trial_space(uuid);
 drop function private.trial_invoice_open(uuid, text);

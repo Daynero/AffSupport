@@ -115,6 +115,7 @@ async function head(extra = 8): Promise<Head> {
     h.team,
     extra
   ]);
+  await w.bought(h.user, h.team);
   return h;
 }
 async function joiner(people = 1, plan = 'solo'): Promise<Head> {
@@ -302,6 +303,51 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
         expect(await w.tariff(h.team)).toMatchObject({ plan_code: 'solo', days: 10 });
       } finally {
         await w.turn(true);
+      }
+    }
+  });
+
+  it('a space joins while the «money» of the head is given back', async () => {
+    for (const first of ['joins', 'back']) {
+      const h = await w.head();
+      await w.own(h.team, h.user, 'solo', 10);
+      const bill = await w.pay(h.user, { team: h.team, buyers: 5 });
+      const j = await joiner();
+      const back = (s: Side) => s.w.event('refunded', bill);
+      const joins = put(h.team, j.team);
+      const met = first === 'joins' ? await meet(joins, back) : await meet(back, joins);
+      expect(met.waited).toBe(true);
+      expect(met.two.error).toBeUndefined();
+      expect([await held(j.team), await allowed(j.team), await days(j.team)]).toEqual([
+        false,
+        true,
+        20
+      ]);
+      expect(await w.tariff(h.team)).toMatchObject({ plan_code: 'solo', days: 10 });
+    }
+  });
+
+  it('a space leaves while its days are told to go by', async () => {
+    const say = (on: boolean) => (s: Side) =>
+      s.db.root('update private.billing_settings set crew_days_stand = $1', [on]);
+    for (const first of ['leaves', 'says']) {
+      const h = await head();
+      const j = await joiner();
+      await db.root('select private.crew_put($1, $2, null)', [h.team, j.team]);
+      await db.root('update private.crew_shares set held_from = held_from - 5 where team_id = $1', [
+        j.team
+      ]);
+      try {
+        const met =
+          first === 'leaves'
+            ? await meet(drop(j.team), say(false))
+            : await meet(say(false), drop(j.team));
+        expect(met.waited).toBe(true);
+        expect(met.two.error).toBeUndefined();
+        // The five days that stood are given back once, whoever was the first.
+        expect([await held(j.team), await days(j.team)]).toEqual([false, 25]);
+      } finally {
+        await db.root('update private.billing_settings set crew_days_stand = true');
       }
     }
   });
