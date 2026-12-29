@@ -16,10 +16,13 @@ import { crewAsks, crewStore, refreshGivenInserts } from './givenStore';
 
 export function CrewAskList({
   teamId,
+  className = 'tariff-page tariff-invitations',
   onAnswered
 }: {
   /** The space being looked at. */
   teamId?: string;
+  /** The card of the page it stands on. */
+  className?: string;
   /** A space that joined may be open again: the screen reads its access anew. */
   onAnswered?(): void;
 }) {
@@ -62,7 +65,7 @@ export function CrewAskList({
   };
 
   return (
-    <div className="tariff-page tariff-invitations">
+    <div className={className}>
       <section className="team-invitation-inbox" aria-labelledby={titleId}>
         <h3 id={titleId}>{t('crewTitle')}</h3>
         <div className="team-invitation-rows">

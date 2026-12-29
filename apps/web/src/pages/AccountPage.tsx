@@ -254,7 +254,7 @@ function AccountSections({ profile, provider }: { profile: Profile; provider: st
           </Card>
         )}
         <Suspense fallback={null}>
-          <LazyCrewAskList />
+          <LazyCrewAskList className="team-panel settings-section account-invitations" />
         </Suspense>
       </ToastProvider>
       <ProfileSection profile={profile} provider={provider} />
