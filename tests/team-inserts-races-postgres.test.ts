@@ -179,7 +179,7 @@ describeRequiring(localPostgres, 'two presses on the inserts of a team at once',
       batch(DESIGNER, 'same-clips-1', clips),
       batch(HEAD, 'same-clips-2', clips)
     );
-    expect(met.one.toSorted()).toEqual(clips);
+    expect([...met.one].sort()).toEqual(clips);
     expect(met.two).toEqual({ value: [] });
     const taken = await meet(
       take(DESIGNER, 'same-clips-1', clips),
