@@ -41,6 +41,9 @@ alter table private.billing_price_rules
 create table private.crew_spaces (
   team_id uuid primary key references public.teams (id) on delete cascade,
   home_id uuid not null references public.teams (id) on delete cascade,
+  -- The space whose tariff it came in with: its own, or the old Google Drive one of the same owner. One
+  -- tariff is counted for one space, so its days cannot be given back twice.
+  plan_id uuid references public.teams (id) on delete set null,
   gives_inserts boolean not null default false,
   gave_at timestamptz,
   -- The head asked for the inserts of this space, and its owner has not answered.
@@ -51,6 +54,7 @@ create table private.crew_spaces (
   added_by uuid
 );
 create index crew_spaces_home_idx on private.crew_spaces (home_id);
+create unique index crew_spaces_plan_idx on private.crew_spaces (plan_id);
 
 create table private.crew_asks (
   id uuid primary key default gen_random_uuid(),
@@ -88,23 +92,80 @@ language sql stable security definer set search_path = '' as $$
   select c.home_id from private.crew_spaces as c where c.team_id = p_team;
 $$;
 
--- On a team tariff at a moment: a live tariff with people in it (three days of grace, as everywhere),
--- a space of a Soty administrator, or a live tariff in a space whose head is on one.
+-- A live tariff of its own at a moment, with the three days of grace, as everywhere.
+create function private.crew_plan_live(p_team uuid, p_at timestamptz) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.space_tariffs as t
+                  where t.team_id = p_team and t.starts_at <= p_at
+                    and (t.revoked_at is null or t.revoked_at > p_at)
+                    and p_at < private.kyiv_day_end(t.ends_on + 3));
+$$;
+
+-- The spaces moved off Google Drive (20261226860000) are open without a tariff, as storage pilots, and
+-- their owners go on paying for the old ones. So the tariff of a space without its own is that of an old
+-- space of the same owner: of the one it was copied from, or of any when it is the owner's only space on
+-- Soty's storage. `p_chosen`: a person named this very space, and which of several it is, is settled.
+create function private.crew_plan_else(p_team uuid, p_at timestamptz, p_chosen boolean) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select old.id
+    from public.teams as me
+    join public.teams as old on old.owner_id = me.owner_id and old.status = 'active' and old.storage_backend = 'drive'
+    left join lateral (
+      select run.target_team_id as id from private.space_copy_runs as run
+        join public.teams as made on made.id = run.target_team_id
+         and made.status = 'active' and made.owner_id = old.owner_id
+       where run.source_team_id = old.id
+       order by run.created_at desc limit 1) as copy on true
+   where me.id = p_team and me.status = 'active' and private.space_is_r2(me.id)
+     and private.crew_plan_live(old.id, p_at)
+     and not exists (select 1 from private.crew_spaces as c where c.plan_id = old.id and c.team_id <> me.id)
+     and (p_chosen or copy.id = me.id or (copy.id is null and not exists (
+           select 1 from public.teams as twin
+            where twin.owner_id = me.owner_id and twin.id <> me.id and twin.status = 'active'
+              and private.space_is_r2(twin.id))))
+   order by (copy.id is not distinct from me.id) desc, old.created_at, old.id
+   limit 1;
+$$;
+
+-- The space whose tariff this one lives on at a moment; null when there is none.
+create function private.crew_plan_at(p_team uuid, p_at timestamptz) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select coalesce(
+    (select p_team where private.crew_plan_live(p_team, p_at)),
+    (select c.plan_id from private.crew_spaces as c
+       join public.teams as me on me.id = c.team_id
+       join public.teams as old on old.id = c.plan_id and old.owner_id = me.owner_id
+      where c.team_id = p_team),
+    private.crew_plan_else(p_team, p_at, false));
+$$;
+
+-- The one it is in a team with, or would come in with.
+create function private.crew_plan(p_team uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select coalesce(private.crew_plan_at(p_team, private.tariff_now()),
+                  private.crew_plan_else(p_team, private.tariff_now(), true));
+$$;
+
+-- On a team tariff at a moment: a live tariff with people in it, a space of a Soty administrator, or a
+-- live tariff in a space whose head is on one.
 create function private.space_on_team_at(p_team uuid, p_at timestamptz) returns boolean
 language sql stable security definer set search_path = '' as $$
-  with tariff as (
-    select t.team_id, plan.invites_allowed
-      from public.space_tariffs as t
+  with side as (
+    select s.id, s.owner_id, private.crew_plan_at(s.id, p_at) as plan_id
+      from public.teams as s
+     where s.id in (p_team, private.space_home(p_team)) and s.status = 'active'
+  ), tariff as (
+    select side.id as team_id, plan.invites_allowed
+      from side
+      join public.space_tariffs as t on t.team_id = side.plan_id
       join public.tariff_plans as plan on plan.code = t.plan_code
-     where t.team_id in (p_team, private.space_home(p_team))
-       and t.starts_at <= p_at
+     where t.starts_at <= p_at
        and (t.revoked_at is null or t.revoked_at > p_at)
        and p_at < private.kyiv_day_end(t.ends_on + 3)
   ), team as (
     select s.id, exists (select 1 from public.admin_users as a where a.user_id = s.owner_id)
              or exists (select 1 from tariff where tariff.team_id = s.id and tariff.invites_allowed) as whole
-      from public.teams as s
-     where s.id in (p_team, private.space_home(p_team)) and s.status = 'active'
+      from side as s
   )
   select coalesce((
     select mine.whole or (
@@ -169,6 +230,7 @@ create function private.crew_put(p_home uuid, p_team uuid, p_actor uuid) returns
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   refusal text;
+  plan uuid;
 begin
   perform private.crew_lock(p_home, p_team);
   if p_home = p_team
@@ -186,10 +248,14 @@ begin
   if refusal is not null then
     raise exception '%', refusal using errcode = 'PT409';
   end if;
-  insert into private.crew_spaces (team_id, home_id, gives_inserts, gave_at, added_by)
-  values (p_home, p_home, true, now(), p_actor)
+  -- Two spaces of one owner may be let in at once, and there is one tariff for them: the second waits
+  -- here, and then does not find it.
+  perform 1 from public.teams as t where t.id = private.crew_plan(p_team) for update;
+  plan := private.crew_plan(p_team);
+  insert into private.crew_spaces (team_id, home_id, plan_id, gives_inserts, gave_at, added_by)
+  values (p_home, p_home, private.crew_plan(p_home), true, now(), p_actor)
   on conflict (team_id) do nothing;
-  insert into private.crew_spaces (team_id, home_id, added_by) values (p_team, p_home, p_actor);
+  insert into private.crew_spaces (team_id, home_id, plan_id, added_by) values (p_team, p_home, plan, p_actor);
   delete from private.crew_past as p where p.team_id = p_team and p.home_id = p_home;
   perform private.crew_told(p_home, p_team, p_actor, 'crew.joined');
 end;
@@ -414,36 +480,44 @@ language sql stable security definer set search_path = '' as $$
     when p_team = p_home or private.space_home(p_team) = p_home then 'already'
     when private.space_home(p_team) is not null then 'other_crew'
     when not private.space_is_r2(p_team) then 'drive'
-    when not exists (select 1 from public.space_tariffs as t
-                      where t.team_id = p_team and (t.revoked_at is null or t.revoked_at > private.tariff_now())
-                        and private.tariff_now() < private.kyiv_day_end(t.ends_on + 3)) then 'no_tariff'
+    when private.crew_plan(p_team) is null then 'no_tariff'
     else 'add' end;
 $$;
 
+-- Every live tariff, and the space that would come into a team with it: the one it is on, or, for an old
+-- one on Google Drive, the space of the same owner on Soty's storage. `space_id` is null when there is no
+-- such space; `choose` says that there are several, each in a row of its own, and a person picks one.
 create function public.admin_crew_candidates()
-returns table (space_id uuid, space text, owner text, plan text, ends_on date, people integer,
-               used_bytes bigint, home_id uuid)
+returns table (plan_id uuid, plan_space text, space_id uuid, space text, choose boolean, owner text, plan text,
+               ends_on date, people integer, used_bytes bigint, home_id uuid)
 language plpgsql stable security definer rows 50 set search_path = '' as $$
 begin
   perform private.crew_admin();
   return query
-  select t.id, t.name, private.person_label(t.owner_id), live.plan_code, live.ends_on,
-         (select count(*)::integer from public.team_members as m where m.team_id = t.id and m.status = 'active'),
-         private.space_used_bytes(t.id), private.space_home(t.id)
+  select t.id, t.name, comes.id, comes.name, coalesce(comes.several, false),
+         private.person_label(t.owner_id), live.plan_code, live.ends_on,
+         (select count(*)::integer from public.team_members as m where m.team_id = comes.id and m.status = 'active'),
+         private.space_used_bytes(comes.id), private.space_home(comes.id)
     from public.teams as t
     join lateral (
       select s.plan_code, s.ends_on from public.space_tariffs as s
        where s.team_id = t.id and (s.revoked_at is null or s.revoked_at > private.tariff_now())
          and private.tariff_now() < private.kyiv_day_end(s.ends_on + 3)
        order by s.ends_on desc limit 1) as live on true
+    left join lateral (
+      select r.id, r.name, count(*) over () > 1 as several from public.teams as r
+       where r.owner_id = t.owner_id and r.status = 'active' and private.space_is_r2(r.id)
+         and (r.id = t.id or (t.storage_backend = 'drive'
+              and not private.crew_plan_live(r.id, private.tariff_now())))) as comes on true
    where t.status = 'active'
-   order by t.name, t.id;
+   order by t.name, t.id, comes.name, comes.id;
 end;
 $$;
 
--- All of them or none: one that cannot be taken in stops the rest, and the dry run says which.
+-- All of them or none: one that cannot be taken in stops the rest, and the dry run says which, and with
+-- whose tariff each comes. Two that would come with one tariff are `choose`.
 create function public.admin_crew_add_spaces(p_home uuid, p_teams uuid[], p_dry_run boolean default true)
-returns table (space_id uuid, verdict text)
+returns table (space_id uuid, plan_id uuid, verdict text)
 language plpgsql volatile security definer rows 50 set search_path = '' as $$
 declare
   asked uuid;
@@ -465,10 +539,12 @@ begin
     end loop;
   end if;
   return query
-  select x.id, case when v.said = 'add' then coalesce(refusal, 'add') else v.said end
-    from (select distinct u.id from unnest(p_teams) as u(id)) as x
-    cross join lateral (select private.crew_verdict(p_home, x.id) as said) as v
-   order by x.id;
+  select v.id, v.plan, case when v.said <> 'add' then v.said
+                            when count(*) filter (where v.said = 'add') over (partition by v.plan) > 1 then 'choose'
+                            else coalesce(refusal, 'add') end
+    from (select x.id, private.crew_plan(x.id) as plan, private.crew_verdict(p_home, x.id) as said
+            from (select distinct u.id from unnest(p_teams) as u(id)) as x) as v
+   order by v.id;
 end;
 $$;
 
@@ -511,7 +587,7 @@ select pg_temp.edit('private.task_cleanup_exempt_tables()'::regprocedure,
 $a$    ('private', 'space_catalog_uncounted', 'catalog_id,team_id', 'stored bytes, not the file that shows them'),
 $a$,
 $b$    ('private', 'space_catalog_uncounted', 'catalog_id,team_id', 'stored bytes, not the file that shows them'),
-    ('private', 'crew_spaces', 'team_id,home_id,added_by', 'spaces, attempts and receipts'),
+    ('private', 'crew_spaces', 'team_id,home_id,plan_id,added_by', 'spaces, attempts and receipts'),
     ('private', 'crew_asks', 'id,home_id,email,asked_by', 'spaces, attempts and receipts'),
     ('private', 'crew_past', 'team_id,home_id', 'spaces, attempts and receipts'),
 $b$);
@@ -521,6 +597,8 @@ declare
   made regprocedure;
 begin
   foreach made in array array[
+    'private.crew_plan_live(uuid, timestamptz)', 'private.crew_plan_else(uuid, timestamptz, boolean)',
+    'private.crew_plan_at(uuid, timestamptz)', 'private.crew_plan(uuid)',
     'private.space_home(uuid)', 'private.space_on_team_at(uuid, timestamptz)', 'private.space_on_team(uuid)',
     'private.crew_runs(uuid, uuid)', 'private.crew_refusal(uuid, uuid[])', 'private.person_label(uuid)',
     'private.crew_keeps()', 'private.crew_lock(uuid, uuid)', 'private.crew_put(uuid, uuid, uuid)',
