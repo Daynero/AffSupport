@@ -178,7 +178,7 @@ Deno.serve(async request => {
     const serviceRpc = asRpc(service as unknown as RpcClient);
     const value = await executeInvitationCommand(command, {
       rpc: (name, parameters) =>
-        name === 'set_invitation_delivery_state' || name === 'service_direct_add_registered_member'
+        name === 'set_invitation_delivery_state' || name.startsWith('service_direct_add_')
           ? serviceRpc(name, parameters)
           : callerRpc(name, parameters),
       deliver: requestValue =>

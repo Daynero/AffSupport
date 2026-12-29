@@ -36,6 +36,8 @@ beforeAll(async () => {
     );
   expect(await only('20270420100000')).toHaveLength(1);
   for (const number of FIRST) expect(await only(number)).toHaveLength(1);
+  // What came later meets production in the order of its numbers.
+  await applyMigrationsAfter(asLaid, `${FIRST.at(-1)}_zzz`);
 }, 480_000);
 afterAll(async () => {
   await byNumber?.close();

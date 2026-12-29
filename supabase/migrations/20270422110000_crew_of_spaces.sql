@@ -457,6 +457,11 @@ declare
 begin
   if p_on is null then raise exception 'INVALID_INPUT' using errcode = '22023'; end if;
   if home is null then raise exception 'NOT_FOUND' using errcode = 'P0002'; end if;
+  -- «On» answers an ask of the head: a team is given nothing it did not ask for.
+  if p_on and not exists (select 1 from private.crew_spaces as c
+      where c.team_id = p_team and (c.gives_inserts or c.gives_asked_at is not null)) then
+    raise exception 'WRONG_STATE' using errcode = 'PT409';
+  end if;
   perform private.crew_gives(home, p_team, p_on, true);
 end;
 $$;

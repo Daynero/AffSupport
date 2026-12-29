@@ -108,10 +108,16 @@ describe('team invitation delivery', () => {
     ]);
     calls.length = 0;
     await executeInvitationCommand({ action: 'direct-add', ...person }, dependencies);
-    expect(calls.at(-1)).toEqual([
-      'set_member_duty',
-      { p_team: TEAM, p_member: USER, p_duty: 'content' }
+    // One call for both: nobody is in as an editor because the second one never came.
+    expect(calls.map(([name]) => name)).toEqual([
+      'lookup_invitable_account',
+      'service_direct_add_content_manager'
     ]);
+    expect(calls.at(-1)?.[1]).toEqual({
+      p_actor: dependencies.actorId,
+      p_team: TEAM,
+      p_email: 'content@example.test'
+    });
   });
 
   it('invites a helper of the buyer who is named', async () => {

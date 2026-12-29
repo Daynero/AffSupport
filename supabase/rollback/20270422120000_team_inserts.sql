@@ -22,6 +22,7 @@ $b$if not private.can(grant_row.team_id, permission, grant_row.actor_id)
        and private.reads_insert(grant_row.actor_id, grant_row.team_id, grant_row.material_id)) then$b$,
 $a$if not private.can(grant_row.team_id, permission, grant_row.actor_id) then$a$);
 
+drop trigger space_insert_moved on public.team_materials;
 drop function public.space_inserts(uuid), public.space_insert_clips(uuid, uuid, uuid[]),
   public.space_insert_facts(uuid, uuid[]), public.space_inserts_review(uuid, integer),
   public.space_inserts_work(uuid, integer), public.add_space_insert_roots(uuid, uuid[]),
@@ -36,7 +37,7 @@ drop function private.space_insert_run(uuid), private.space_insert_total(uuid), 
   private.insert_materials(uuid, uuid[]), private.space_insert_given(uuid),
   private.space_insert_state(uuid, integer), private.space_insert_tree(uuid), private.insert_reader(uuid, uuid),
   private.crew_reads(uuid, uuid), private.insert_sources(uuid), private.inserts_manager(uuid),
-  private.inserts_manage(uuid, uuid);
+  private.inserts_manage(uuid, uuid), private.space_gives_inserts(uuid), private.space_insert_moved();
 delete from private.ai_month_holds where op_key like 'crew\_looks:%';
 drop table private.crew_looks, private.space_insert_clips, private.space_insert_sets, private.space_insert_roots;
 

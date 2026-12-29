@@ -141,6 +141,29 @@ begin
 end;
 $$;
 
+-- Somebody who is added at once, without a letter: in and with the duty, or not in at all.
+create function public.service_direct_add_content_manager(p_actor uuid, p_team uuid, p_email text)
+returns table (
+  membership_id uuid, user_id uuid, display_name text, email text, role text, base_role text,
+  permission_overrides jsonb, effective_permissions jsonb, joined_at timestamptz
+)
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  added record;
+begin
+  select * into strict added
+    from public.service_direct_add_registered_member(p_actor, p_team, p_email, 'editor');
+  update public.team_members as m
+     set duty = 'content',
+         permission_overrides = m.permission_overrides || private.content_overrides(p_team, p_actor)
+   where m.id = added.membership_id
+  returning m.permission_overrides into strict added.permission_overrides;
+  return query select added.membership_id, added.user_id, added.display_name, added.email, added.role,
+    added.base_role, added.permission_overrides, private.effective_permissions(p_team, added.user_id),
+    added.joined_at;
+end;
+$$;
+
 -- Whose duty is what, for the sites that know of it.
 create function public.space_duties(p_team uuid) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -259,5 +282,8 @@ begin
     execute 'revoke all on function public.' || f || ' from public, anon, authenticated, service_role';
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;
+  revoke all on function public.service_direct_add_content_manager(uuid, uuid, text)
+    from public, anon, authenticated, service_role;
+  grant execute on function public.service_direct_add_content_manager(uuid, uuid, text) to service_role;
 end
 $grants$;

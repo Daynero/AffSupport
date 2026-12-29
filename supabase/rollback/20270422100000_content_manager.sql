@@ -43,7 +43,8 @@ end
 $keys$;
 
 drop function public.my_duties(), public.space_duties(uuid), public.set_member_duty(uuid, uuid, text),
-  public.create_content_invitation(uuid, text, bytea), private.invitation_duty_given(),
+  public.create_content_invitation(uuid, text, bytea),
+  public.service_direct_add_content_manager(uuid, uuid, text), private.invitation_duty_given(),
   private.member_duty_kept(), private.guard_content_manager(), private.guard_content_manager_launch(),
   private.content_overrides(uuid, uuid), private.is_content_manager(uuid, uuid);
 drop index public.team_members_duty_idx;

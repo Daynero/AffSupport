@@ -8,7 +8,6 @@ import { useEffect } from 'react';
 import { isR2Space } from '../../api/space-storage';
 import { readInsertsReview } from '../../api/team-inserts';
 import { useCredits } from '../../credits/store';
-import { startInserts } from './insertsRun';
 import { useGivenInserts } from './givenStore';
 
 const keyOf = (teamId: string) => `soty:inserts-day:${teamId}`;
@@ -40,8 +39,9 @@ export function useInsertsKeeper(teamId: string | null): void {
   useEffect(() => {
     if (!space || !waits || !day || lastTurn(space) === day) return;
     hadItsTurn(space, day);
-    void readInsertsReview(space).then(
-      review => review && startInserts(space, review, { cells }),
+    // Everybody's first screen has this hook: the run itself comes only where one waits.
+    void Promise.all([readInsertsReview(space), import('./insertsRun')]).then(
+      ([review, { startInserts }]) => review && startInserts(space, review, { cells }),
       () => undefined
     );
   }, [space, waits, day, cells]);

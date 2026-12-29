@@ -201,24 +201,19 @@ export async function executeInvitationCommand(
     if (!directAddLookupExists(lookup)) {
       throw new TeamFunctionError('NOT_FOUND', { retryable: false });
     }
-    const added = unwrap(
-      await dependencies.rpc('service_direct_add_registered_member', {
-        p_actor: dependencies.actorId,
-        p_team: command.teamId,
-        p_email: command.email,
-        p_base_role: command.initialRole
-      })
+    const person = {
+      p_actor: dependencies.actorId,
+      p_team: command.teamId,
+      p_email: command.email
+    };
+    return unwrap(
+      command.duty
+        ? await dependencies.rpc('service_direct_add_content_manager', person)
+        : await dependencies.rpc('service_direct_add_registered_member', {
+            ...person,
+            p_base_role: command.initialRole
+          })
     );
-    const member = Array.isArray(added) ? (added[0] as { user_id?: unknown } | undefined) : null;
-    if (command.duty && typeof member?.user_id === 'string')
-      unwrap(
-        await dependencies.rpc('set_member_duty', {
-          p_team: command.teamId,
-          p_member: member.user_id,
-          p_duty: command.duty
-        })
-      );
-    return added;
   }
 
   if (command.action === 'accept' || command.action === 'decline') {

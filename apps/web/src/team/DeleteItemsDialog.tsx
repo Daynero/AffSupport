@@ -56,8 +56,15 @@ export function DeleteItemsDialog({
   const clips = (given?.sources ?? [])
     .filter(source => source.teamId === teamId)
     .flatMap(source => source.roots)
-    .filter(root => ids.includes(root.id) && given?.folders.includes(root.id))
-    .flatMap(root => root.groups)
+    .filter(root => given?.folders.includes(root.id))
+    .flatMap(root => {
+      if (ids.includes(root.id)) return root.groups;
+      // A folder inside: it goes with every folder under it.
+      const gone = root.groups.filter(group => ids.includes(group.id));
+      return root.groups.filter(({ path }) =>
+        gone.some(folder => folder.path.every((name, depth) => path[depth] === name))
+      );
+    })
     .reduce((sum, group) => sum + group.clips, 0);
   const along = leavingSentence(t, effect, ids, choice.checked);
   const standing = choice.checked ? standingSentence(t, effect?.standing ?? []) : '';

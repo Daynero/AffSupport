@@ -436,6 +436,41 @@ describe('another space of the team', () => {
     expect(await facts(BUYER, [clips['owl.mp4']!.id])).toHaveLength(0);
   });
 
+  it('begins that week when the clip is moved, with nobody pressing anything', async () => {
+    const [cat, dog] = [clips['cat.mp4']!.id, clips['dog.mp4']!.id];
+    const out = async () =>
+      (
+        await db.root<{ name: string }>(
+          'select name from private.space_insert_clips where out_at is not null order by name'
+        )
+      ).map(one => one.name);
+    const move = (id: string, to: string) =>
+      db.root('update public.team_materials set parent_folder_id = $2 where id = $1', [id, to]);
+    const before = await out();
+    const given = await facts(BUYER, [dog]);
+    expect(given).toHaveLength(1);
+    // The clip itself, there and back.
+    await move(dog, root);
+    expect(await out()).toEqual([...before, 'dog.mp4']);
+    expect(await facts(BUYER, [dog])).toHaveLength(1);
+    await db.root("update private.space_insert_clips set out_at = out_at - interval '8 days'");
+    expect(await facts(BUYER, [dog])).toHaveLength(0);
+    expect(await file(BUYER, dog)).toBeNull();
+    await move(dog, folders.Cats!);
+    expect(await out()).toEqual(before);
+    expect(await facts(BUYER, [dog])).toEqual(given);
+    // A whole folder of them, and what the designer is told of it.
+    await move(folders.Cats!, root);
+    expect(await out()).toContain('dog.mp4');
+    expect((await review()).changed).toBe(true);
+    await move(folders.Cats!, folders.Animals!);
+    expect(await out()).toEqual(before);
+    // From one picked place to another it is not out.
+    await move(cat, folders.Animals!);
+    await move(cat, folders.Cats!);
+    expect(await out()).toEqual(before);
+  });
+
   it('is told of the head, and the head of the spaces, in numbers', async () => {
     const seen = await as<Record<string, unknown>>(BUYER, 'public.crew_overview($1)', [buyer]);
     expect(seen).toEqual({
@@ -548,6 +583,27 @@ describe('looking within the tariff', () => {
       'PERMISSION_DENIED'
     );
     expect(await take(EDITOR, 'press-five', [content])).toBe('paid');
+  });
+
+  it('is not for a space that keeps its inserts to itself', async () => {
+    const ask = await as<string>(HEAD, 'public.crew_ask($1, $2)', [home, 'buyer@example.test']);
+    await as(BUYER, 'public.crew_join($1, $2)', [ask, buyer]);
+    const left = (team: string) => v<number>('select private.space_inserts_left($1) as v', [team]);
+    const press = () =>
+      v<string>('select public.service_crew_looks_take($1, $2, $3, $4, 0.01) as v', [
+        BUYER,
+        buyer,
+        [clips['yak.mp4']!.content],
+        'press-six'
+      ]);
+    expect(await left(home)).toBeGreaterThan(0);
+    expect(await left(buyer)).toBe(0);
+    expect(await press()).toBe('paid');
+    // Given to the team by their owner, they are looked at within the month of the team.
+    await as(HEAD, 'public.crew_set_gives($1, $2, true)', [home, buyer]);
+    await as(BUYER, 'public.crew_answer_gives($1, true)', [buyer]);
+    expect(await left(buyer)).toBe(await left(home));
+    expect(await press()).not.toBe('paid');
   });
 });
 

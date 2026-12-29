@@ -16,12 +16,12 @@
 
 set local lock_timeout = '250ms';
 
--- The foreign keys lock public.teams (as 20270331100000).
+-- The foreign keys lock public.teams (as 20270331100000), the trigger public.team_materials.
 do $locks$
 begin
   for attempt in 1..200 loop
     begin
-      lock table public.teams in share row exclusive mode nowait;
+      lock table public.teams, public.team_materials in share row exclusive mode nowait;
       return;
     exception when lock_not_available then
       perform pg_sleep(0.05);
@@ -72,6 +72,8 @@ create table private.space_insert_clips (
   name text not null,
   -- Null while the team takes it; then until when what was composed of it reads it.
   until timestamptz,
+  -- When it was moved out of the folders: the week begins then, not with the next refresh.
+  out_at timestamptz,
   primary key (team_id, material_id)
 );
 
@@ -216,6 +218,34 @@ language sql stable security definer rows 1000 set search_path = '' as $$
       on g.team_id = p_team and g.material_id = clip.material_id and g.content_id = clip.content_id and g.until is null;
 $$;
 
+-- A clip or a folder of clips that is moved out of the folders, or back. What lies in the trash is read
+-- by nobody, so only the place counts.
+create function private.space_insert_moved() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from private.space_insert_clips as g
+                  where g.team_id = new.team_id and g.until is null
+                    and (new.kind = 'folder' or g.material_id = new.id)) then
+    return null;
+  end if;
+  update private.space_insert_clips as g
+     set out_at = case when place.within then null else now() end
+    from (
+      select m.id, m.parent_folder_id in (select t.folder_id::text from private.space_insert_tree(new.team_id) as t)
+               as within
+        from private.space_insert_clips as c
+        join public.team_materials as m on m.id = c.material_id and m.team_id = c.team_id
+       where c.team_id = new.team_id and c.until is null and (new.kind = 'folder' or c.material_id = new.id)
+    ) as place
+   where g.team_id = new.team_id and g.material_id = place.id
+     and (g.out_at is null) is distinct from coalesce(place.within, false);
+  return null;
+end;
+$$;
+create trigger space_insert_moved after update of parent_folder_id on public.team_materials
+  for each row when (old.parent_folder_id is distinct from new.parent_folder_id and new.connection_id is null)
+  execute function private.space_insert_moved();
+
 -- What the team takes of a space now: written down by the last refresh, and still in the folders.
 create function private.space_insert_given(p_team uuid)
 returns table (root_id uuid, place bigint, folder_id uuid, path text[], material_id uuid, content_id text)
@@ -322,7 +352,9 @@ $$;
 create function private.insert_materials(p_source uuid, p_materials uuid[]) returns setof uuid
 language sql stable security definer rows 100 set search_path = '' as $$
   select g.material_id from private.space_insert_clips as g
-   where g.team_id = p_source and g.material_id = any (p_materials) and (g.until is null or g.until > now());
+   where g.team_id = p_source and g.material_id = any (p_materials)
+     and (g.until is null or g.until > now())
+     and (g.out_at is null or g.out_at > now() - private.crew_keeps());
 $$;
 
 -- As space_clip_facts, for the clips of a montage that lie in another space of the team.
@@ -369,12 +401,20 @@ $$;
 
 -- 5. The settings of the space ---------------------------------------------------------------------
 
+-- The month of the team is for the inserts the team is given: the head's own, and those of the spaces that
+-- give theirs. A space that keeps its inserts to itself pays for its own, as any space does.
+create function private.space_gives_inserts(p_team uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select c.gives_inserts from private.crew_spaces as c
+                    where c.team_id = p_team and c.home_id <> p_team), true);
+$$;
+
 create function private.space_inserts_left(p_team uuid) returns integer
 language sql stable security definer set search_path = '' as $$
-  select greatest(0, (select r.team_clips_month from private.billing_price_rules as r)
+  select case when not private.space_gives_inserts(p_team) then 0 else greatest(0, (select r.team_clips_month from private.billing_price_rules as r)
     - (select count(*)::integer from private.crew_looks as l
         where l.home_id = coalesce(private.space_home(p_team), p_team)
-          and l.month = private.ai_month_of(private.kyiv_today())));
+          and l.month = private.ai_month_of(private.kyiv_today()))) end;
 $$;
 
 create function public.space_inserts_review(p_team uuid, p_version integer) returns jsonb
@@ -575,12 +615,13 @@ begin
     select p_team, n.material_id, n.content_id, n.root_id, n.folder_id, n.name, null from now_in as n
     on conflict (team_id, material_id) do update
       set content_id = excluded.content_id, root_id = excluded.root_id, folder_id = excluded.folder_id,
-          name = excluded.name, until = null
+          name = excluded.name, until = null, out_at = null
       where (g.content_id, g.root_id, g.folder_id, g.name) is distinct from
-            (excluded.content_id, excluded.root_id, excluded.folder_id, excluded.name) or g.until is not null
+            (excluded.content_id, excluded.root_id, excluded.folder_id, excluded.name)
+            or g.until is not null or g.out_at is not null
     returning 1
   ), gone as (
-    update private.space_insert_clips as g set until = now() + private.crew_keeps()
+    update private.space_insert_clips as g set until = coalesce(g.out_at, now()) + private.crew_keeps()
      where g.team_id = p_team and g.until is null
        and not exists (select 1 from now_in as n where n.material_id = g.material_id)
     returning 1
@@ -624,7 +665,8 @@ end;
 $$;
 
 -- Counts the clips of a batch that `service_crew_looks_batch` holds for this job. `included`: within the
--- tariff, and the money it may cost is held; `paid`: the month is spent, or the tariff is not there;
+-- tariff, and the money it may cost is held; `paid`: the month is spent, the tariff is not there, or the
+-- space gives its inserts to nobody;
 -- `running`: the same press is at work already.
 create function public.service_crew_looks_take(
   p_user uuid, p_team uuid, p_contents text[], p_job text, p_usd_upper numeric
@@ -639,7 +681,10 @@ begin
      or p_usd_upper is null or p_usd_upper < 0 or p_usd_upper > 10 then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
-  if not private.inserts_manage(p_team, p_user) or not private.space_on_team(p_team) then return 'paid'; end if;
+  if not private.inserts_manage(p_team, p_user) or not private.space_on_team(p_team)
+     or not private.space_gives_inserts(p_team) then
+    return 'paid';
+  end if;
   -- One count at a time for a team, whoever presses and in whichever of its spaces.
   perform pg_advisory_xact_lock(hashtextextended('crew_looks:' || home::text, 0));
   if exists (select 1 from private.ai_month_holds as h
@@ -797,7 +842,8 @@ begin
     'private.crew_reads(uuid, uuid)', 'private.insert_reader(uuid, uuid)', 'private.space_insert_tree(uuid)',
     'private.space_insert_state(uuid, integer)', 'private.space_insert_given(uuid)',
     'private.insert_materials(uuid, uuid[])', 'private.reads_insert(uuid, uuid, uuid)',
-    'private.space_inserts_left(uuid)', 'private.space_insert_run(uuid)', 'private.space_insert_total(uuid)',
+    'private.space_inserts_left(uuid)', 'private.space_gives_inserts(uuid)', 'private.space_insert_moved()',
+    'private.space_insert_run(uuid)', 'private.space_insert_total(uuid)',
     'public.space_inserts(uuid)', 'public.space_insert_clips(uuid, uuid, uuid[])',
     'public.space_insert_facts(uuid, uuid[])', 'public.space_inserts_review(uuid, integer)',
     'public.space_inserts_work(uuid, integer)', 'public.add_space_insert_roots(uuid, uuid[])',

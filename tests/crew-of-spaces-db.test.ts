@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { hasPurchasedSpace, parseSpaceAccess } from '../packages/shared/src/team/tariffs';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /** A team of spaces (20270422110000) on the real migration chain. */
@@ -241,6 +242,33 @@ describe('joining', () => {
     );
   });
 
+  it('lets whoever has no tariff of their own ask for what only a bought space may', async () => {
+    const may = async () => {
+      const [row] = await db.asUser<{ v: unknown }>(
+        BUYER,
+        'select public.get_my_space_access() as v'
+      );
+      return hasPurchasedSpace(parseSpaceAccess(row!.v)!);
+    };
+    const ends = (days: number) =>
+      db.root(
+        'update public.space_tariffs set ends_on = current_date + $2::int where team_id = $1',
+        [buyer, days]
+      );
+    await db.root('begin');
+    await ends(-30);
+    expect(await may()).toBe(false);
+    // The space lives on the plan of the head.
+    await db.root(
+      `insert into private.crew_shares as s (team_id, home_id, gb, buyers, helpers, held_from)
+       values ($1, $2, 30, 1, 0, current_date)
+       on conflict (team_id) do update set held_from = excluded.held_from`,
+      [buyer, home]
+    );
+    expect(await may()).toBe(true);
+    await db.root('rollback');
+  });
+
   it('stands in the history of the head, in words every site reads', async () => {
     const [last] = await db.root<{ action: string; target: Record<string, string> }>(
       `select action, target from public.team_audit_events where team_id = $1 order by occurred_at desc limit 1`,
@@ -278,6 +306,9 @@ describe('the inserts of a space', () => {
     )[0]!;
 
   it('are given by their owner, and only asked for by the head', async () => {
+    await expect(call(BUYER, 'public.crew_answer_gives($1, true)', [buyer])).rejects.toThrow(
+      'WRONG_STATE'
+    );
     await call(HEAD, 'public.crew_set_gives($1, $2, true)', [home, buyer]);
     expect(await gives(buyer)).toEqual({ on: false, asked: true, keeps: false });
     await expect(call(HEAD, 'public.crew_answer_gives($1, true)', [buyer])).rejects.toThrow(

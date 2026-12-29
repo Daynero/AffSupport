@@ -178,6 +178,10 @@ it('says before such a folder is deleted how many clips the Studio loses', () =>
   ask([FOLDER]);
   expect(within(screen.getByRole('dialog')).getByText(/leave the Studio: 7/u)).toBeTruthy();
   cleanup();
+  // A folder inside it takes only its own.
+  ask(['sub']);
+  expect(within(screen.getByRole('dialog')).getByText(/leave the Studio: 4/u)).toBeTruthy();
+  cleanup();
   ask(['other']);
   expect(screen.queryByText(/leave the Studio/u)).toBeNull();
 });

@@ -227,6 +227,38 @@ describe('the duty', () => {
     expect(await told(INVITED)).toEqual([team]);
   });
 
+  it('is given with the place to whoever is added at once, or nobody is added', async () => {
+    const ADDED = '10000000-0000-4000-8000-00000000ad01';
+    await createUser(db, { id: ADDED, email: 'added@example.test' });
+    const add = (actor: string) =>
+      db.root<{ user_id: string; role: string; permission_overrides: Record<string, boolean> }>(
+        "select * from public.service_direct_add_content_manager($1, $2, 'added@example.test')",
+        [actor, team]
+      );
+    await expect(add(EDITOR)).rejects.toThrow('PERMISSION_DENIED');
+    await db.db.exec(`create function pg_temp.fail() returns trigger language plpgsql as
+        $$ begin raise exception 'NO_DUTY'; end $$;
+      create trigger zz_fail before update on public.team_members for each row
+        when (new.duty is not null) execute function pg_temp.fail();`);
+    await expect(add(OWNER)).rejects.toThrow('NO_DUTY');
+    expect(await member(ADDED)).toBeUndefined();
+    await db.root('drop trigger zz_fail on public.team_members');
+    const [added] = await add(OWNER);
+    expect(added).toMatchObject({
+      user_id: ADDED,
+      role: 'editor',
+      permission_overrides: { delete: true }
+    });
+    expect(await member(ADDED)).toMatchObject({ base_role: 'editor', duty: 'content' });
+    const [open] = await db.root<{ user: boolean; service: boolean }>(
+      `select has_function_privilege('authenticated', f, 'execute') as user,
+              has_function_privilege('service_role', f, 'execute') as service
+         from (values ('public.service_direct_add_content_manager(uuid,uuid,text)')) as one(f)`
+    );
+    expect(open).toEqual({ user: false, service: true });
+    await db.root('delete from public.team_members where user_id = $1', [ADDED]);
+  });
+
   it('goes with the role, changed by a site that knows nothing of it', async () => {
     await db.asUser(OWNER, `select public.update_membership($1, $2, 'viewer', '{}'::jsonb)`, [
       team,

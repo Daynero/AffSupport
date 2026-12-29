@@ -8525,7 +8525,10 @@ after the rollbacks of the later migrations that stand on it; who was in a team 
 
 Adds the tables `private.space_insert_roots`, `private.space_insert_sets`, `private.space_insert_clips`
 and `private.crew_looks`, and the functions behind the «Team inserts» settings, the studio's team
-folders and the clips looked at within the tariff. No row that exists is changed. To stop only the
+folders and the clips looked at within the tariff. No row that exists is changed. A trigger on
+`public.team_materials`, `space_insert_moved`, writes when a clip or its folder is moved out of the
+team's folders; to stop it alone: `alter table public.team_materials disable trigger space_insert_moved;`
+(the week of a moved clip then begins with the next refresh). To stop only the
 looks within the tariff (whoever presses pays again): `update private.billing_price_rules set
 team_clips_month = 0;`. To take the team's folders out of the studio and leave the rest: `revoke execute
 on function public.space_inserts(uuid) from authenticated;`. To take it all out, run
