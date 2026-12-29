@@ -9,6 +9,17 @@ import {
 } from './support/database-snapshot';
 import { applyMigrationsAfter, createTeamTestDb, type TeamTestDb } from './support/team-db';
 import { trialWorld } from './support/team-trial';
+import { parseBillingOpen } from '../packages/shared/src/team/billing';
+import {
+  parseBillingOverview,
+  parseBillingQuote
+} from '../packages/shared/src/team/billing-replies';
+import {
+  parseAdminTariffEvents,
+  parseAdminTariffRows,
+  parseSpaceAccess,
+  parseTeamTariff
+} from '../packages/shared/src/team/tariffs';
 
 /**
  * 101 — the spaces of a team live on the head's plan (20270423110000). Each has a share of it, and the
@@ -561,6 +572,72 @@ it('keeps its rows away from everybody and does not stop the search for files of
       role === 'authenticated' ? ['admin_crew_needs', 'crew_share_set', 'crew_shares'] : []
     );
   }
+});
+
+/**
+ * These parsers are the ones of the site of 1.8.8 (80e34af23), and the site of 1.8.5 (d4ceb62db) has the
+ * same without `paid`, `switched` and `current`. New keys are left out by all of them.
+ */
+describe('what the sites that are out read', () => {
+  it('of a space on a team whose own plan would be over: open, on «Team», with no dates', async () => {
+    const h = await headWith();
+    const j = await buyer({ until: '2027-01-02' });
+    const tariff = { state: 'active', planCode: 'lead' };
+    for (const day of ['2027-01-01', '2027-01-04', '2027-01-20']) {
+      at('2026-12-30');
+      await join(h.team, j.team);
+      at(day);
+      const access = parseSpaceAccess(await asPerson(j.user, 'public.get_my_space_access()'));
+      expect(access).toMatchObject({ mode: 'workspace', banner: null, toast: null });
+      expect(access!.teams).toHaveLength(1);
+      expect(access!.teams[0]).toMatchObject({
+        accessState: 'allowed',
+        tariff: { ...tariff, endsOn: null, graceUntil: null, daysLeft: null, isOwner: true }
+      });
+      expect(
+        parseTeamTariff(await asPerson(j.user, 'public.get_team_tariff($1)', [j.team]))
+      ).toMatchObject({ ...tariff, endsOn: null, seatsUsed: 1, current: true });
+      const rows = parseAdminTariffRows(
+        await asPerson(await staff(), 'public.admin_list_space_tariffs()')
+      );
+      // The administrator sees the day of the space's own plan.
+      expect(rows?.find(row => row.teamId === j.team)).toMatchObject({ endsOn: '2027-01-02' });
+    }
+    at('2027-01-20');
+    await leave(j.team);
+    const events = parseAdminTariffEvents(
+      await asPerson(
+        await staff(),
+        'public.admin_list_space_tariff_events((select id from public.space_tariffs where team_id = $1))',
+        [j.team]
+      )
+    );
+    expect(events?.some(event => event.kind === 'switched')).toBe(true);
+  });
+
+  it('of paying: closed for everybody, open for the one on the trial, refused for a space on a team', async () => {
+    const h = await headWith();
+    const j = await buyer({ until: '2027-01-05' });
+    const open = (who: string) => asPerson(who, 'public.billing_open()');
+    const overview = async (who: string) =>
+      parseBillingOverview(await asPerson(who, 'public.billing_overview()'));
+    expect(parseBillingOpen(await open(j.user))).toBeNull();
+    expect(await overview(j.user)).toEqual({ enabled: false });
+    expect(parseBillingOpen(await open(h.user))).not.toBeNull();
+    expect(await overview(h.user)).toMatchObject({ enabled: true, bonusCents: 0 });
+
+    await join(h.team, j.team);
+    await put(j.user);
+    expect(await overview(j.user)).toMatchObject({ enabled: true });
+    const quote = parseBillingQuote(
+      await asPerson(
+        j.user,
+        `public.billing_quote($1, 'plan', 'solo', null, null, null, 'month', null)`,
+        [j.team]
+      )
+    );
+    expect(quote).toMatchObject({ ok: false });
+  });
 });
 
 describe('the way back', () => {
