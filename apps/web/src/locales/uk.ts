@@ -5511,6 +5511,8 @@ export const uk: Record<keyof typeof en, string> = {
   tariffSettingsTitle: 'Тариф',
   tariffSettingsPlanUntil: '{plan} · діє до {date} включно',
   tariffSettingsSeats: 'Місць: {used} з {total} (разом із вами)',
+  tariffSettingsOwn: 'Власний тариф: {days}',
+  tariffSettingsOwnWaits: 'Власний тариф чекає: {days}',
   tariffSettingsContact: 'Продовжити чи додати місця — написати адміністратору',
   spaceComingSoonTitle: 'Простір у розробці',
   spaceComingSoonHome: 'На головну',

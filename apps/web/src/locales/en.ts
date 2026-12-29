@@ -5542,6 +5542,8 @@ export const en = {
   tariffSettingsTitle: 'Plan',
   tariffSettingsPlanUntil: '{plan} · runs until {date} inclusive',
   tariffSettingsSeats: 'Seats: {used} of {total} (you included)',
+  tariffSettingsOwn: 'Your own plan: {days}',
+  tariffSettingsOwnWaits: 'Your own plan waits: {days}',
   tariffSettingsContact: 'Renew or add seats — write to the administrator',
   spaceComingSoonTitle: 'Workspace in development',
   spaceComingSoonHome: 'Go to the home page',
