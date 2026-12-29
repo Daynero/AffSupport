@@ -56,6 +56,14 @@
 .team-space-settings .team-preferences p.ui-field-error {
   font-size: var(--text-caption);
 }
+/* The quiet lines of the team's inserts, and what a folder is described with under its name. This
+   sheet is in no layer, so what it gives every paragraph is taken back here. */
+.team-space-settings .team-inserts p:not([role='alert']) {
+  font-size: var(--text-caption);
+}
+.team-space-settings .team-inserts .montage-description {
+  margin: 0 0 var(--space-3) calc(20px + var(--space-3));
+}
 .team-space-settings .team-space-name-form {
   max-width: 44rem;
   gap: var(--space-3);
@@ -98,6 +106,10 @@
   }
   .team-space-settings .settings-field-grid > .field-group {
     flex-basis: 100%;
+  }
+  /* A long title breaks beside its icon, not under it. */
+  .team-space-settings .settings-section .ui-card-title {
+    flex: 1 1 60%;
   }
   .team-space-settings .settings-field-grid select {
     max-width: 100%;

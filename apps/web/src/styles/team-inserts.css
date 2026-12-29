@@ -72,6 +72,9 @@
 .team-inserts-root > .montage-describe {
   margin: 0 0 var(--space-3) calc(20px + var(--space-3));
 }
+.team-inserts-root > .montage-description {
+  padding-inline-start: 0;
+}
 .team-inserts-turn {
   transition: transform var(--motion-fast) var(--ease-standard);
 }
@@ -109,12 +112,12 @@
   gap: var(--space-1);
   font-size: var(--text-label);
 }
-.team-inserts-limit,
 .team-inserts-error {
   margin: 0;
   color: var(--color-error-text);
   font-size: var(--text-label);
 }
+.team-inserts-limit,
 .team-inserts-preparing {
   margin: 0;
   color: var(--color-neutral-text-muted);
@@ -195,8 +198,16 @@
     flex-direction: column;
     text-align: center;
   }
+  /* What the next part costs is one long line: on a phone it is two. */
   .team-inserts-refresh > .ui-button {
     width: 100%;
+    height: auto;
+    min-height: var(--control-height-md);
+    padding-block: var(--space-1-5);
+    white-space: normal;
+  }
+  .team-inserts-refresh .ui-button-label {
+    min-width: 0;
   }
   .team-inserts-run {
     flex: none;
