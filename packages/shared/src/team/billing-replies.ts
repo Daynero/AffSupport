@@ -66,8 +66,12 @@ export const BILLING_REFUSALS = [
 ] as const;
 export type BillingRefusal = (typeof BILLING_REFUSALS)[number];
 
+/** Where a plan came from: `paid` is a payment, `manual` an administrator, `trial` the first days. */
+export const BILLING_SOURCES = ['manual', 'trial', 'paid'] as const;
+export type BillingSource = (typeof BILLING_SOURCES)[number];
+
 export interface BillingSubscription extends BillingTerms {
-  source: string;
+  source: BillingSource;
   monthCents: number | null;
   endsOn: string;
   daysLeft: number;
@@ -182,7 +186,7 @@ function parseSubscription(value: unknown): BillingSubscription | null {
   const laterTerms = later && parseTerms(later);
   return {
     ...terms,
-    source: textOrNull(value.source) ?? 'manual',
+    source: BILLING_SOURCES.find(known => known === value.source) ?? 'manual',
     monthCents: int(value.monthCents) ? value.monthCents : null,
     endsOn: value.endsOn,
     daysLeft: int(value.daysLeft) ? value.daysLeft : 0,

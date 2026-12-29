@@ -19,6 +19,10 @@
 .team-space-settings .settings-section .ui-card-heading {
   flex-wrap: wrap;
 }
+/* A long title breaks beside its icon, never under it. */
+.team-space-settings .settings-section .ui-card-title {
+  max-width: calc(100% - var(--space-5) - var(--space-3));
+}
 .team-space-settings .settings-section .ui-card-description,
 .team-space-settings .settings-section p,
 .team-space-settings .team-panel > p {

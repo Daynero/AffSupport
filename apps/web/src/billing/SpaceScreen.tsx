@@ -62,7 +62,7 @@ export const renewal = (plan: BillingSubscription): BillingOrder => ({
 
 /** This plan was «paid» for on the trial (101): it is the one the trial has, and it sells no cells. */
 const onTrial = (overview: Open, plan: BillingSubscription | null) =>
-  overview.trial === true && plan?.source === 'billing';
+  overview.trial === true && plan?.source === 'paid';
 const trialTaken = (overview: Open) =>
   [overview.waiting, ...overview.spaces.map(space => space.subscription)].some(plan =>
     onTrial(overview, plan)
