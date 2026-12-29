@@ -363,6 +363,58 @@ describeRequiring(localPostgres, 'two at the same moment on a plan without money
       expect([await held(team), await allowed(team), await days(team)]).toEqual([false, true, 20]);
   }, 120_000);
 
+  /** The plan is on the old Google Drive space, and there are two new ones. */
+  async function moved() {
+    const { user, team: old } = await joiner(3);
+    const teams = [await w.space(user), await w.space(user)];
+    const set = async (sql: string, args: unknown[]) => {
+      await db.root('set session_replication_role = replica');
+      await db.root(sql, args);
+      await db.root('set session_replication_role = origin');
+    };
+    await set(`update public.teams set storage_backend = 'drive' where id = $1`, [old]);
+    await set(
+      `delete from public.team_members where team_id = $1 and user_id <> (select owner_id from public.teams where id = $1)`,
+      [old]
+    );
+    return { user, old, teams };
+  }
+
+  it('two new spaces come with one plan of an old one: it stands for one of them', async () => {
+    const [h, other] = [await head(20), await head(20)];
+    const { old, teams } = await moved();
+    const met = await meet(put(h.team, teams[0]!), put(other.team, teams[1]!));
+    expect(met.waited).toBe(true);
+    expect(met.two.error).toBeUndefined();
+    const rows = await db.root<{ team_id: string }>(
+      'select team_id from private.crew_shares where plan_id = $1 and held_from is not null',
+      [old]
+    );
+    expect(rows).toEqual([{ team_id: teams[0] }]);
+    for (const team of teams) await drop(team)(a);
+    expect(await days(old)).toBe(20);
+  });
+
+  it.each([true, false])(
+    'an old space is deleted while the new one joins or leaves (deleted first: %s)',
+    async deleted => {
+      const h = await head(20);
+      const { user, old, teams } = await moved();
+      const gone = (s: Side) => s.w.asPerson(user, 'public.delete_space($1)', [old]);
+      for (const step of [put(h.team, teams[0]!), drop(teams[0]!)]) {
+        const met = await (deleted ? meet(gone, step) : meet(step, gone));
+        expect(met.two.error).toBeUndefined();
+      }
+      // One plan, with its twenty days, wherever it waits now.
+      const left = await db.root<{ days: number }>(
+        `select ends_on - private.kyiv_today() as days from public.space_tariffs where owner_id = $1 and revoked_at is null`,
+        [user]
+      );
+      expect(left).toEqual([{ days: 20 }]);
+      expect(await held(teams[0]!)).toBe(false);
+    }
+  );
+
   it('is taken out while spaces live on the plan of a head, and goes back in', async () => {
     const h = await head();
     const own = [await joiner(2), await joiner(3)];

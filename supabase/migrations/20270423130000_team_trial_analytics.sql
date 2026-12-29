@@ -36,10 +36,12 @@ language sql stable security definer set search_path = '' as $$
         jsonb_build_object('gb', s.gb, 'buyers', s.buyers, 'helpers', s.helpers) end,
       'uses', jsonb_build_object('gb', b.used_gb, 'buyers', b.used_buyers, 'people', b.people),
       'days_stand', (select x.crew_days_stand from private.billing_settings as x where x.id),
-      -- The space's own plan, untouched while it is on the team.
-      'own', (select jsonb_build_object('plan', own.plan_code, 'ends_on', own.ends_on,
+      -- The plan of its own, untouched while it is on the team, and the space where it lies: this one, or
+      -- the old one of the same owner.
+      'own', (select jsonb_build_object('space_id', own.team_id, 'plan', own.plan_code, 'ends_on', own.ends_on,
                 'revoked', own.revoked_at is not null and own.revoked_at <= private.tariff_now())
-                from private.team_current_tariff(p_team, private.tariff_now()) as own where own.id is not null))
+                from private.team_current_tariff(coalesce(s.plan_id, private.crew_plan(p_team), p_team),
+                  private.tariff_now()) as own where own.id is not null))
     || case when c.home_id = p_team and lead.held then jsonb_build_object(
       'pool', (select to_jsonb(x) from private.crew_pool(p_team) as x),
       'free', (select to_jsonb(x) from private.crew_free(p_team) as x)) else '{}'::jsonb end

@@ -231,6 +231,157 @@ describe('the days of a plan of one’s own', () => {
   });
 });
 
+describe('a plan on the old Google Drive space, and the work in a new one', () => {
+  /** What most who pay have: the plan on the old space, the new one open to a storage pilot. */
+  async function moved(p: Plan, spaces = 1) {
+    const { user, team: old } = await buyer(p);
+    await db.root('set session_replication_role = replica');
+    await db.root("update public.teams set storage_backend = 'drive' where id = $1", [old]);
+    await db.root('set session_replication_role = origin');
+    await db.root(
+      'insert into public.storage_r2_pilots (user_id, max_space_bytes, max_spaces) values ($1, 25000000000, 5)',
+      [user]
+    );
+    const teams: string[] = [];
+    for (let i = 0; i < spaces; i += 1) {
+      const team = await space(user);
+      await db.root(`update public.teams set storage_pilot = true, name = $2 where id = $1`, [
+        team,
+        `New ${i}`
+      ]);
+      teams.push(team);
+    }
+    return { user, old, team: teams[0]!, teams };
+  }
+  const plans = (user: string) =>
+    db.root(
+      'select id, team_id, plan_code, ends_on::text, revoked_at from public.space_tariffs where owner_id = $1 order by id',
+      [user]
+    );
+  const drop = (user: string, team: string) =>
+    asPerson(user, 'public.delete_space($1)', [team]).then(
+      () => undefined,
+      (error: Error) => error.message
+    );
+
+  it.each([
+    ['would have ended meanwhile', '2027-01-05', '2027-01-20', '2027-01-26'],
+    ['is longer than the team', '2027-03-01', '2027-01-20', '2027-03-22'],
+    ['left the same day', '2027-01-05', '2026-12-30', '2027-01-05']
+  ])('stands and is given back once: %s', async (_, own, exit, becomes) => {
+    const { team: home } = await headWith({ helpers: 4 });
+    const { user, old, team } = await moved({ until: own, extra: 2, helpers: 1 });
+    const before = await plans(user);
+    await join(home, team);
+    // It came with the places of that plan.
+    expect(await limits(team)).toMatchObject({ seats: 3, buyers: 2 });
+    expect(await plans(user)).toEqual(before);
+    at(exit);
+    const said = await value<Record<string, unknown>>('private.team_tariff_json($1, $2)', [
+      old,
+      user
+    ]);
+    const first = Math.round((Date.parse(own) - Date.parse('2026-12-30')) / 86_400_000);
+    expect(said).toMatchObject({ planCode: 'solo', daysLeft: first, current: true });
+    expect(await value('private.team_tariff_json($1, $2)', [team, user])).toMatchObject({
+      onTeam: { stands: true, ownDaysLeft: first }
+    });
+    expect(await allowed(old)).toBe(true);
+    await leave(team);
+    await leave(team);
+    await value('private.crew_sync_due()');
+    expect(await until(old)).toBe(becomes);
+    expect(await until(team)).toBeNull();
+    expect([await allowed(old), await allowed(team)]).toEqual([true, true]);
+    // And once more in and out on one day gives nothing.
+    await join(home, team);
+    await leave(team);
+    expect(await until(old)).toBe(becomes);
+  });
+
+  it('is given back when the head’s plan is over, and stands again with it', async () => {
+    const { team: home } = await headWith({ until: '2027-01-30' });
+    const { old, team } = await moved({ until: '2027-01-05' });
+    await join(home, team);
+    at('2027-02-20');
+    expect(await value('private.crew_sync_due()')).toBe(1);
+    expect(await until(old)).toBe('2027-02-09');
+    await db.root("update public.space_tariffs set ends_on = '2027-04-30' where team_id = $1", [
+      home
+    ]);
+    expect(await held(team)).toBe(true);
+    at('2027-02-25');
+    await leave(team);
+    expect(await until(old)).toBe('2027-02-14');
+  });
+
+  it('stands for one of two new spaces only', async () => {
+    const { team: home } = await headWith();
+    const { old, teams } = await moved({ until: '2027-01-05', extra: 2 }, 2);
+    await join(home, teams[1]!);
+    await join(home, teams[0]!);
+    expect((await limits(teams[1]!)).seats).toBe(3);
+    expect((await limits(teams[0]!)).seats).toBe(1);
+    at('2027-01-20');
+    await leave(teams[0]!);
+    expect(await until(old)).toBe('2027-01-05');
+    await leave(teams[1]!);
+    expect(await until(old)).toBe('2027-01-26');
+  });
+
+  it('is not sold a second time, warned of, or lost with the old space', async () => {
+    const { team: home } = await headWith();
+    const { user, old, team } = await moved({ until: '2027-01-02' });
+    const [before] = await plans(user);
+    await join(home, team);
+    await put(user);
+    const quote = parseBillingQuote(
+      await asPerson(
+        user,
+        `public.billing_quote($1, 'plan', 'solo', null, null, null, 'month', null)`,
+        [old]
+      )
+    );
+    expect(quote).toMatchObject({ ok: false });
+    at('2027-01-20');
+    await db.root('select private.queue_tariff_notices(now())');
+    expect(
+      await count(
+        `public.space_tariff_notices as n where n.tariff_id = $1 and n.kind in ('grace', 'blocked')`,
+        [before!.id]
+      )
+    ).toBe(0);
+    // The old space is deleted: the plan goes where the work is, and stands on.
+    expect(await drop(user, old)).toBeUndefined();
+    expect(await plans(user)).toEqual([{ ...before, team_id: team }]);
+    at('2027-01-25');
+    await leave(team);
+    expect(await until(team)).toBe('2027-01-28');
+  });
+
+  it('gives way to a plan of the new space itself', async () => {
+    const { team: home } = await headWith();
+    const { user, old, team } = await moved({ until: '2027-01-05' });
+    await join(home, team);
+    at('2027-01-10');
+    await plan(team, user, { until: '2027-02-10' });
+    at('2027-01-20');
+    await leave(team);
+    // Eleven days stood for the first, ten for the second.
+    expect([await until(old), await until(team)]).toEqual(['2027-01-16', '2027-02-20']);
+  });
+
+  it('comes back to the old space when the new one is deleted', async () => {
+    const { team: home } = await headWith();
+    const { user, old, team } = await moved({ until: '2027-01-05' });
+    await join(home, team);
+    at('2027-01-20');
+    expect(await drop(user, team)).toBeUndefined();
+    expect(await until(old)).toBe('2027-01-26');
+    expect(await count('private.crew_shares where plan_id = $1', [old])).toBe(0);
+  });
+});
+
 describe('a share', () => {
   it('begins with what the space had and leaves the rest to the head', async () => {
     const { user, team: home } = await headWith({ helpers: 4 });
@@ -563,7 +714,7 @@ it('keeps its rows away from everybody and does not stop the search for files of
       `select p.proname as name from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
         where n.nspname in ('private', 'public') and has_function_privilege($1, p.oid, 'execute')
           and p.proname in ('crew_sync', 'crew_sync_due', 'crew_let_go', 'crew_rest', 'crew_lock_space', 'crew_lead',
-            'crew_brings', 'crew_pool', 'crew_free', 'crew_needs', 'crew_held', 'crew_stands', 'space_own_capacity_bytes',
+            'crew_brings', 'crew_pool', 'crew_free', 'crew_needs', 'crew_held', 'crew_stands', 'crew_stood', 'crew_open', 'crew_plan_of', 'crew_plan_follows', 'space_own_capacity_bytes',
             'team_own_seat_limit', 'team_own_buyer_limit', 'admin_crew_needs', 'crew_shares', 'crew_share_set')
         order by 1`,
       [role]
@@ -672,7 +823,7 @@ describe('what the analytics reads (20270423130000)', () => {
       share: { gb: 40, buyers: 2, helpers: 1 },
       uses: { gb: 3, buyers: 1, people: 1 },
       days_stand: true,
-      own: { plan: 'solo', ends_on: '2027-01-05', revoked: false }
+      own: { space_id: team, plan: 'solo', ends_on: '2027-01-05', revoked: false }
     });
     expect(await crew(home)).toMatchObject({
       head: true,

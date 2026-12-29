@@ -46,9 +46,11 @@ $$;
 
 do $back$
 begin
-  perform pg_temp.share_edit('public.delete_space(uuid)', '  if private.space_home(p_team) is not null
-     and exists (select 1 from public.teams as team where team.id = p_team and team.owner_id = actor) then
-    perform private.crew_lock(private.space_home(p_team), p_team);
+  perform pg_temp.share_edit('public.delete_space(uuid)', '  perform private.crew_plan_follows(p_team);
+', '');
+  perform pg_temp.share_edit('public.delete_space(uuid)', '  if exists (select 1 from public.teams as team where team.id = p_team and team.owner_id = actor) then
+    perform private.crew_lock(c.home_id, c.team_id) from private.crew_spaces as c where p_team in (c.team_id, c.plan_id);
+    perform private.crew_lock_space(p_team);
   end if;
   perform 1 from public.teams as team where team.id = p_team and team.owner_id = actor for update;
 ',
@@ -65,7 +67,7 @@ begin
     '  update private.billing_invoices as i
      set status = case');
   perform pg_temp.share_edit('private.trial_end(uuid,boolean)', '    perform 1 from public.teams as tm where tm.id = previous.team_id for update;
-    if private.crew_held(previous.team_id) then
+    if private.crew_plan_of(previous.team_id) is not null then
       perform private.crew_rest(previous.team_id, today);
       select * into previous from public.space_tariffs as t where t.id = previous.id;
     end if;
@@ -73,7 +75,7 @@ begin
     '    perform 1 from public.teams as tm where tm.id = previous.team_id for update;
 ');
   perform pg_temp.share_edit('public.redeem_promo_code(text)', '  if existing.id is not null then
-    if private.crew_held(existing.team_id) then
+    if private.crew_plan_of(existing.team_id) is not null then
       perform private.crew_rest(existing.team_id, today);
       select * into existing from public.space_tariffs as t where t.id = existing.id;
     end if;
@@ -103,7 +105,7 @@ begin
     '    where s.current_ends_on < private.kyiv_today()
 ');
   perform pg_temp.share_edit('private.billing_take_back(uuid)', '    perform 1 from public.teams as tm where tm.id = previous.team_id for update;
-    if private.crew_held(previous.team_id) then
+    if private.crew_plan_of(previous.team_id) is not null then
       perform private.crew_rest(previous.team_id, today);
       select * into previous from public.space_tariffs as t where t.id = previous.id;
     end if;
@@ -119,7 +121,7 @@ begin
 ');
   perform pg_temp.share_edit('private.billing_fulfil(uuid)', '      return ''SPACE_NOT_YOURS'';
     end if;
-    if private.crew_held(team) then
+    if private.crew_plan_of(team) is not null then
       perform private.crew_rest(team, private.kyiv_today());
       select * into previous from public.space_tariffs as t where t.id = target;
     end if;
@@ -135,7 +137,7 @@ begin
     'plan.base_seats + inv.extra_seats - inv.helper_seats) then');
   perform pg_temp.share_edit('private.billing_terms(uuid,uuid,text,text,integer,integer,integer,text,integer)', 'private.billing_people_fit(p_team, buyers + helper_seats, buyers, plan.code)',
     'private.billing_people_fit(p_team, buyers + helper_seats, buyers)');
-  perform pg_temp.share_edit('private.billing_terms(uuid,uuid,text,text,integer,integer,integer,text,integer)', '  if p_kind <> ''cells'' and private.crew_held(p_team) then
+  perform pg_temp.share_edit('private.billing_terms(uuid,uuid,text,text,integer,integer,integer,text,integer)', '  if p_kind <> ''cells'' and (private.crew_held(p_team) or private.crew_plan_of(p_team) is not null) then
     reason := ''SPACE_ON_TEAM'';
     return;
   end if;
@@ -145,7 +147,7 @@ begin
     '  select * into tariff from public.space_tariffs as t
   where t.id = private.billing_target_tariff(p_user, p_team);
 ');
-  perform pg_temp.share_edit('private.billing_terms(uuid,uuid,text,text,integer,integer,integer,text,integer)', 'where tm.owner_id = p_user and tm.status = ''active'' and not private.crew_held(tm.id) and not exists (',
+  perform pg_temp.share_edit('private.billing_terms(uuid,uuid,text,text,integer,integer,integer,text,integer)', 'where tm.owner_id = p_user and tm.status = ''active'' and not private.crew_held(tm.id) and private.crew_plan_of(tm.id) is null and not exists (',
     'where tm.owner_id = p_user and tm.status = ''active'' and not exists (');
   perform pg_temp.share_edit('private.pool_plan(uuid)', '  where live.code = ''lead'' and private.billing_open_to(live.owner_id) and not private.crew_held(p_team);',
     '  where live.code = ''lead'' and private.billing_open_to(live.owner_id);');
@@ -181,16 +183,16 @@ begin
            t.cents as told, coalesce(t.unused, 0) as unused, t.ahead
     from public.tariff_payments as p
 ');
-  perform pg_temp.share_edit('private.knowledge_reward_cells(uuid)', '        private.crew_held(team.id)
+  perform pg_temp.share_edit('private.knowledge_reward_cells(uuid)', '        private.crew_open(team.id)
         or exists (select 1 from public.admin_users a where a.user_id = team.owner_id)',
     '        exists (select 1 from public.admin_users a where a.user_id = team.owner_id)');
   perform pg_temp.share_edit('private.space_on_team_at(uuid,timestamp with time zone)', 'select mine.whole or private.crew_held(p_team) or (',
     'select mine.whole or (');
-  perform pg_temp.share_edit('private.commercial_drive_allowed(uuid,uuid)', ' and (private.crew_held(p_team) or exists(select 1 from public.admin_users where user_id=p_actor)',
+  perform pg_temp.share_edit('private.commercial_drive_allowed(uuid,uuid)', ' and (private.crew_open(p_team) or exists(select 1 from public.admin_users where user_id=p_actor)',
     ' and (exists(select 1 from public.admin_users where user_id=p_actor)');
   perform pg_temp.share_edit('private.admin_tariff_row(uuid)', '    ''legacyAlso'', coalesce(row_state.legacy_also, false),
     ''onTeam'', (select home.name from private.crew_shares as share join public.teams as home on home.id = share.home_id
-                where share.team_id = tariff.team_id and share.held_from is not null and tariff.revoked_at is null),
+                where share.team_id = private.crew_plan_of(tariff.team_id) and tariff.revoked_at is null),
 ',
     '    ''legacyAlso'', coalesce(row_state.legacy_also, false),
 ');
@@ -203,13 +205,20 @@ begin
         from private.crew_shares as share
         join public.teams as home on home.id = share.home_id
         join private.billing_settings as b on b.id
-        left join public.space_tariffs as own on own.id = st.tariff_id and own.revoked_at is null
+        left join lateral (
+          select t.ends_on from public.space_tariffs as t
+           where t.team_id = coalesce(share.plan_id, share.team_id) and t.revoked_at is null
+           order by t.ends_on desc, t.created_at desc limit 1) as own on true
        where share.team_id = p_team and share.held_from is not null),
 ',
     '    ''isOwner'', is_owner,
 ');
-  perform pg_temp.share_edit('private.team_tariff_json(uuid,uuid)', '    ''current'', private.crew_held(p_team) or exists (',
+  perform pg_temp.share_edit('private.team_tariff_json(uuid,uuid)', '    ''current'', private.crew_open(p_team) or exists (',
     '    ''current'', exists (');
+  perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)', 'private.team_current_tariff(p_team, p_at) as current_tariff;
+  tariff.ends_on := tariff.ends_on + private.crew_stood(p_team, p_at);
+', 'private.team_current_tariff(p_team, p_at) as current_tariff;
+');
   perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)', 'or resolved = ''blocked'') then greatest(0, plan_seats - (
         select coalesce(sum(s.buyers + s.helpers), 0)::integer from private.crew_shares as s
          where s.home_id = p_team and s.held_from is not null))',
@@ -228,11 +237,11 @@ begin
 ',
     '  remaining integer;
 ');
-  perform pg_temp.share_edit('private.team_workspace_allowed(uuid)', '        private.crew_held(team.id)
+  perform pg_temp.share_edit('private.team_workspace_allowed(uuid)', '        private.crew_open(team.id)
         or (team.storage_pilot and private.is_storage_r2_pilot_user(team.owner_id))',
     '        (team.storage_pilot and private.is_storage_r2_pilot_user(team.owner_id))');
   perform pg_temp.share_edit('private.task_cleanup_exempt_tables()', '    (''private'', ''billing_trials'', ''user_id,added_by,tariff_id,was_plan,was_source'', ''money and allowances''),
-    (''private'', ''crew_shares'', ''team_id,home_id'', ''money and allowances''),
+    (''private'', ''crew_shares'', ''team_id,home_id,plan_id'', ''money and allowances''),
 ',
     '    (''private'', ''billing_trials'', ''user_id,added_by,tariff_id,was_plan,was_source'', ''money and allowances''),
 ');
@@ -274,7 +283,11 @@ drop function private.crew_free(uuid);
 drop function private.crew_pool(uuid);
 drop function private.crew_brings(uuid);
 drop function private.crew_lead(uuid);
+drop function private.crew_plan_follows(uuid);
+drop function private.crew_open(uuid);
+drop function private.crew_stood(uuid, timestamptz);
 drop function private.crew_stands(uuid);
+drop function private.crew_plan_of(uuid);
 drop function private.crew_held(uuid);
 drop function private.space_own_capacity_bytes(uuid);
 drop function private.team_own_seat_limit(uuid);

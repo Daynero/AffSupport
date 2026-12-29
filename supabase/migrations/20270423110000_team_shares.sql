@@ -5,6 +5,7 @@
 --   the pool inside it divides that among its buyers with no change.
 -- * The plan a joined space had of its own is not touched meanwhile. Its days stand, and are given
 --   back once, when the space is off the team: by the head, by itself, or because the head's plan ended.
+--   That plan may lie on the old Google Drive space of the same owner (private.crew_plan).
 -- * Off the team everything reads the space's own plan again. A space of nobody's team, and every space
 --   while no head has the plan, is answered as before.
 --
@@ -42,9 +43,12 @@ create table private.crew_shares (
   -- The first day whose own days are not given back yet. Null: the space is on its own plan, and the
   -- numbers are what the head gave it last.
   held_from date,
-  check (team_id <> home_id)
+  -- The old space of the same owner on which the plan that stands lies. Null: on this one.
+  plan_id uuid references public.teams (id) on delete set null,
+  check (team_id <> home_id and plan_id <> team_id)
 );
 create index crew_shares_home_idx on private.crew_shares (home_id);
+create unique index crew_shares_plan_idx on private.crew_shares (plan_id) where held_from is not null;
 alter table private.crew_shares enable row level security;
 revoke all on private.crew_shares from public, anon, authenticated, service_role;
 
@@ -67,10 +71,35 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from private.crew_shares as s where s.team_id = p_team and s.held_from is not null);
 $$;
 
--- Its own days stand: nothing that is due by the calendar may happen to its own plan.
+-- The space on a team whose own plan lies here.
+create function private.crew_plan_of(p_team uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select s.team_id from private.crew_shares as s
+   where s.held_from is not null and (s.plan_id = p_team or (s.team_id = p_team and s.plan_id is null));
+$$;
+
+-- The days of the plan that lies here stand: nothing that is due by the calendar may happen to it.
 create function private.crew_stands(p_team uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select private.crew_held(p_team) and (select b.crew_days_stand from private.billing_settings as b where b.id);
+  select private.crew_plan_of(p_team) is not null
+     and (select b.crew_days_stand from private.billing_settings as b where b.id);
+$$;
+
+-- How many it has stood and not been given back yet.
+create function private.crew_stood(p_team uuid, p_at timestamptz) returns integer
+language sql stable security definer set search_path = '' as $$
+  select coalesce((
+    select greatest(0, private.kyiv_today(p_at) - s.held_from) from private.crew_shares as s
+     where s.team_id = private.crew_plan_of(p_team) and private.crew_stands(p_team)), 0);
+$$;
+
+-- Open whatever the calendar says of its plan: it lives on the head's, or its own stands meanwhile.
+create function private.crew_open(p_team uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from private.crew_shares as s
+     where s.held_from is not null and (s.team_id = p_team or (s.plan_id = p_team
+       and (select b.crew_days_stand from private.billing_settings as b where b.id))));
 $$;
 
 create or replace function private.space_capacity_bytes(p_team uuid) returns bigint
@@ -157,7 +186,7 @@ begin
   people := private.team_seats_used(p_team);
   gb := greatest(used_gb, ceil(private.space_own_capacity_bytes(p_team) / 1000000000.0)::integer);
   select plan.base_seats + t.extra_seats - t.helper_seats, t.helper_seats into buyers, helpers
-    from private.team_current_tariff(p_team, private.tariff_now()) as t
+    from private.team_current_tariff(private.crew_plan(p_team), private.tariff_now()) as t
     join public.tariff_plans as plan on plan.code = t.plan_code
    where (t.revoked_at is null or t.revoked_at > private.tariff_now())
      and private.tariff_now() < private.kyiv_day_end(t.ends_on + 3);
@@ -222,17 +251,21 @@ $$;
 -- The order everywhere: the head's plan, the head's space, then of each joined space its plan and itself.
 create function private.crew_lock_space(p_team uuid) returns void
 language plpgsql security definer set search_path = '' as $$
+declare
+  plan uuid := case when private.crew_held(p_team)
+    then (select s.plan_id from private.crew_shares as s where s.team_id = p_team) else private.crew_plan(p_team) end;
 begin
-  perform 1 from public.space_tariffs as t where t.team_id = p_team order by t.id for update;
+  perform 1 from public.space_tariffs as t where t.team_id in (p_team, plan) order by t.id for update;
   perform 1 from public.teams as t where t.id = p_team for update;
 end;
 $$;
 
--- Gives the plan of a joined space the days it stood until now, and counts on from this day. Called
--- before anything that changes that plan, and once more when the space is off the team.
+-- Gives the plan that lies on this space the days it stood until now, and counts on from this day.
+-- Called before anything that changes that plan, and once more when the space that joined is off the team.
 create function private.crew_rest(p_team uuid, p_day date) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
+  joined uuid := private.crew_plan_of(p_team);
   since date;
   stood integer;
   previous public.space_tariffs%rowtype;
@@ -240,12 +273,12 @@ declare
   flag text := coalesce(nullif(current_setting('soty.billing', true), ''), 'off');
 begin
   select s.held_from into since from private.crew_shares as s
-   where s.team_id = p_team and s.held_from is not null for update;
+   where s.team_id = joined and s.held_from is not null for update;
   if since is null or p_day <= since then
     return;
   end if;
   stood := p_day - since;
-  update private.crew_shares as s set held_from = p_day where s.team_id = p_team;
+  update private.crew_shares as s set held_from = p_day where s.team_id = joined;
   if not (select b.crew_days_stand from private.billing_settings as b where b.id) then
     return;
   end if;
@@ -289,7 +322,8 @@ $$;
 create function private.crew_let_go(p_team uuid, p_day date) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
-  perform private.crew_rest(p_team, p_day);
+  perform private.crew_rest(coalesce(
+    (select s.plan_id from private.crew_shares as s where s.team_id = p_team), p_team), p_day);
   update private.crew_shares as s set held_from = null where s.team_id = p_team and s.held_from is not null;
   if not found then
     return;
@@ -318,6 +352,7 @@ declare
   given integer;
   was_held boolean;
   was_allowed boolean;
+  plan uuid;
 begin
   if not exists (select 1 from private.crew_shares as s where s.home_id = p_home)
      and not exists (select 1 from private.crew_spaces as c where c.home_id = p_home and c.team_id <> p_home) then
@@ -382,11 +417,17 @@ begin
   for i in 1 .. cardinality(ids) loop
     was_held := private.crew_held(ids[i]);
     was_allowed := private.team_workspace_allowed(ids[i]);
-    insert into private.crew_shares as s (team_id, home_id, gb, buyers, helpers, held_from)
-    values (ids[i], p_home, gb[i], buyers[i], helpers[i], today)
+    if not was_held then
+      -- It may be another one than on the day it joined: the head's plan was over for a while.
+      plan := private.crew_plan(ids[i]);
+      update private.crew_spaces as c set plan_id = plan where c.team_id = ids[i] and c.plan_id is distinct from plan;
+    end if;
+    insert into private.crew_shares as s (team_id, home_id, gb, buyers, helpers, held_from, plan_id)
+    values (ids[i], p_home, gb[i], buyers[i], helpers[i], today, nullif(plan, ids[i]))
     on conflict (team_id) do update
        set home_id = excluded.home_id, gb = excluded.gb, buyers = excluded.buyers, helpers = excluded.helpers,
-           held_from = coalesce(s.held_from, excluded.held_from)
+           held_from = coalesce(s.held_from, excluded.held_from),
+           plan_id = case when s.held_from is null then excluded.plan_id else s.plan_id end
      where (s.home_id, s.gb, s.buyers, s.helpers) is distinct from
            (excluded.home_id, excluded.gb, excluded.buyers, excluded.helpers) or s.held_from is null;
     if not was_held then
@@ -478,15 +519,56 @@ create trigger billing_scheduled_crew after insert or update on private.billing_
 -- A plan that comes to a space already on the team stands from this day, not from the day it joined.
 create function private.crew_plan_comes() returns trigger
 language plpgsql security definer set search_path = '' as $$
+declare
+  old_space uuid;
 begin
-  if new.team_id is not null and (tg_op = 'INSERT' or new.team_id is distinct from old.team_id) then
-    perform private.crew_rest(new.team_id, private.kyiv_today());
+  if new.team_id is null or (tg_op = 'UPDATE' and new.team_id is not distinct from old.team_id) then
+    return new;
   end if;
+  select s.plan_id into old_space from private.crew_shares as s
+   where s.team_id = new.team_id and s.held_from is not null and new.revoked_at is null;
+  if old_space is null then
+    perform private.crew_rest(new.team_id, private.kyiv_today());
+    return new;
+  end if;
+  -- It stood on the plan of an old space. That very plan, moved over, stands on; another takes its place.
+  if tg_op = 'INSERT' or old.team_id is distinct from old_space then
+    perform private.crew_rest(old_space, private.kyiv_today());
+  end if;
+  update private.crew_shares as s set plan_id = null where s.team_id = new.team_id;
+  update private.crew_spaces as c set plan_id = new.team_id where c.team_id = new.team_id;
   return new;
 end;
 $$;
 create trigger space_tariffs_crew_comes before insert or update of team_id on public.space_tariffs
   for each row execute function private.crew_plan_comes();
+
+-- An old space is deleted while its plan stands for another of the same owner: the plan moves there and
+-- stands on. Else it would wait for a space that is not made yet, and its days would go by.
+create function private.crew_plan_follows(p_team uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  joined uuid;
+  moved uuid;
+begin
+  select s.team_id into joined from private.crew_shares as s where s.plan_id = p_team and s.held_from is not null;
+  if joined is null then
+    return;
+  end if;
+  if exists (select 1 from public.space_tariffs as t where t.team_id = joined and t.revoked_at is null) then
+    perform private.crew_rest(p_team, private.kyiv_today());
+    update private.crew_shares as s set plan_id = null where s.team_id = joined;
+    update private.crew_spaces as c set plan_id = null where c.team_id = joined;
+    return;
+  end if;
+  update public.space_tariffs as t set team_id = joined, bound_at = clock_timestamp(), updated_at = clock_timestamp()
+   where t.team_id = p_team and t.revoked_at is null returning t.id into moved;
+  if moved is not null then
+    insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, after)
+    values (moved, joined, auth.uid(), 'bound', jsonb_build_object('teamId', joined));
+  end if;
+end;
+$$;
 
 -- 4. Joining --------------------------------------------------------------------------------------
 
@@ -653,13 +735,13 @@ begin
     '    (''private'', ''billing_trials'', ''user_id,added_by,tariff_id,was_plan,was_source'', ''money and allowances''),
 ',
     '    (''private'', ''billing_trials'', ''user_id,added_by,tariff_id,was_plan,was_source'', ''money and allowances''),
-    (''private'', ''crew_shares'', ''team_id,home_id'', ''money and allowances''),
+    (''private'', ''crew_shares'', ''team_id,home_id,plan_id'', ''money and allowances''),
 ');
 
   -- The space is open, whatever its own plan says.
   perform pg_temp.share_edit('private.team_workspace_allowed(uuid)',
     '        (team.storage_pilot and private.is_storage_r2_pilot_user(team.owner_id))',
-    '        private.crew_held(team.id)
+    '        private.crew_open(team.id)
         or (team.storage_pilot and private.is_storage_r2_pilot_user(team.owner_id))');
   -- Its own plan stays in the answer, so that plan's row knows itself. The dates are the head's business.
   perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)',
@@ -678,13 +760,18 @@ begin
   end if;
   if exists (select 1 from public.admin_users as owner_admin where owner_admin.user_id = owner)');
   perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)',
+    'private.team_current_tariff(p_team, p_at) as current_tariff;
+', 'private.team_current_tariff(p_team, p_at) as current_tariff;
+  tariff.ends_on := tariff.ends_on + private.crew_stood(p_team, p_at);
+');
+  perform pg_temp.share_edit('private.space_tariff_state(uuid,timestamp with time zone)',
     'or resolved = ''blocked'') then plan_seats',
     'or resolved = ''blocked'') then greatest(0, plan_seats - (
         select coalesce(sum(s.buyers + s.helpers), 0)::integer from private.crew_shares as s
          where s.home_id = p_team and s.held_from is not null))');
   perform pg_temp.share_edit('private.team_tariff_json(uuid,uuid)',
     '    ''current'', exists (',
-    '    ''current'', private.crew_held(p_team) or exists (');
+    '    ''current'', private.crew_open(p_team) or exists (');
   perform pg_temp.share_edit('private.team_tariff_json(uuid,uuid)',
     '    ''isOwner'', is_owner,
 ', '    ''isOwner'', is_owner,
@@ -696,23 +783,26 @@ begin
         from private.crew_shares as share
         join public.teams as home on home.id = share.home_id
         join private.billing_settings as b on b.id
-        left join public.space_tariffs as own on own.id = st.tariff_id and own.revoked_at is null
+        left join lateral (
+          select t.ends_on from public.space_tariffs as t
+           where t.team_id = coalesce(share.plan_id, share.team_id) and t.revoked_at is null
+           order by t.ends_on desc, t.created_at desc limit 1) as own on true
        where share.team_id = p_team and share.held_from is not null),
 ');
   perform pg_temp.share_edit('private.admin_tariff_row(uuid)',
     '    ''legacyAlso'', coalesce(row_state.legacy_also, false),
 ', '    ''legacyAlso'', coalesce(row_state.legacy_also, false),
     ''onTeam'', (select home.name from private.crew_shares as share join public.teams as home on home.id = share.home_id
-                where share.team_id = tariff.team_id and share.held_from is not null and tariff.revoked_at is null),
+                where share.team_id = private.crew_plan_of(tariff.team_id) and tariff.revoked_at is null),
 ');
   perform pg_temp.share_edit('private.commercial_drive_allowed(uuid,uuid)',
     ' and (exists(select 1 from public.admin_users where user_id=p_actor)',
-    ' and (private.crew_held(p_team) or exists(select 1 from public.admin_users where user_id=p_actor)');
+    ' and (private.crew_open(p_team) or exists(select 1 from public.admin_users where user_id=p_actor)');
   perform pg_temp.share_edit('private.space_on_team_at(uuid,timestamp with time zone)',
     'select mine.whole or (', 'select mine.whole or private.crew_held(p_team) or (');
   perform pg_temp.share_edit('private.knowledge_reward_cells(uuid)',
     '        exists (select 1 from public.admin_users a where a.user_id = team.owner_id)',
-    '        private.crew_held(team.id)
+    '        private.crew_open(team.id)
         or exists (select 1 from public.admin_users a where a.user_id = team.owner_id)');
   -- The guess for a payment without named days knew nothing of the days the plan stood.
   perform pg_temp.share_edit('private.billing_unused(uuid)',
@@ -756,11 +846,11 @@ begin
   -- Buying. Whoever is on a team buys no plan for that space; their cells they may.
   perform pg_temp.share_edit(terms_fn,
     'where tm.owner_id = p_user and tm.status = ''active'' and not exists (',
-    'where tm.owner_id = p_user and tm.status = ''active'' and not private.crew_held(tm.id) and not exists (');
+    'where tm.owner_id = p_user and tm.status = ''active'' and not private.crew_held(tm.id) and private.crew_plan_of(tm.id) is null and not exists (');
   perform pg_temp.share_edit(terms_fn,
     '  select * into tariff from public.space_tariffs as t
   where t.id = private.billing_target_tariff(p_user, p_team);
-', '  if p_kind <> ''cells'' and private.crew_held(p_team) then
+', '  if p_kind <> ''cells'' and (private.crew_held(p_team) or private.crew_plan_of(p_team) is not null) then
     reason := ''SPACE_ON_TEAM'';
     return;
   end if;
@@ -783,7 +873,7 @@ begin
     was_allowed := private.team_workspace_allowed(team);
 ', '      return ''SPACE_NOT_YOURS'';
     end if;
-    if private.crew_held(team) then
+    if private.crew_plan_of(team) is not null then
       perform private.crew_rest(team, private.kyiv_today());
       select * into previous from public.space_tariffs as t where t.id = target;
     end if;
@@ -799,7 +889,7 @@ begin
     '    perform 1 from public.teams as tm where tm.id = previous.team_id for update;
   end if;
 ', '    perform 1 from public.teams as tm where tm.id = previous.team_id for update;
-    if private.crew_held(previous.team_id) then
+    if private.crew_plan_of(previous.team_id) is not null then
       perform private.crew_rest(previous.team_id, today);
       select * into previous from public.space_tariffs as t where t.id = previous.id;
     end if;
@@ -833,7 +923,7 @@ begin
     '  if existing.id is not null then
     stopped := existing.ends_on + 3 < today;
 ', '  if existing.id is not null then
-    if private.crew_held(existing.team_id) then
+    if private.crew_plan_of(existing.team_id) is not null then
       perform private.crew_rest(existing.team_id, today);
       select * into existing from public.space_tariffs as t where t.id = existing.id;
     end if;
@@ -844,7 +934,7 @@ begin
   perform pg_temp.share_edit('private.trial_end(uuid,boolean)',
     '    perform 1 from public.teams as tm where tm.id = previous.team_id for update;
 ', '    perform 1 from public.teams as tm where tm.id = previous.team_id for update;
-    if private.crew_held(previous.team_id) then
+    if private.crew_plan_of(previous.team_id) is not null then
       perform private.crew_rest(previous.team_id, today);
       select * into previous from public.space_tariffs as t where t.id = previous.id;
     end if;
@@ -863,12 +953,15 @@ begin
     '    perform 1 from public.teams as t where t.id = p_team for update;', '    perform private.crew_lock_space(p_team);');
   perform pg_temp.share_edit('public.delete_space(uuid)',
     '  perform 1 from public.teams as team where team.id = p_team and team.owner_id = actor for update;
-', '  if private.space_home(p_team) is not null
-     and exists (select 1 from public.teams as team where team.id = p_team and team.owner_id = actor) then
-    perform private.crew_lock(private.space_home(p_team), p_team);
+', '  if exists (select 1 from public.teams as team where team.id = p_team and team.owner_id = actor) then
+    perform private.crew_lock(c.home_id, c.team_id) from private.crew_spaces as c where p_team in (c.team_id, c.plan_id);
+    perform private.crew_lock_space(p_team);
   end if;
   perform 1 from public.teams as team where team.id = p_team and team.owner_id = actor for update;
 ');
+  perform pg_temp.share_edit('public.delete_space(uuid)',
+    '  -- Its tariff goes back to its owner, for the next space they create.', '  perform private.crew_plan_follows(p_team);
+  -- Its tariff goes back to its owner, for the next space they create.');
 end
 $asks$;
 
@@ -880,7 +973,8 @@ declare
 begin
   foreach fn in array array[
     'private.space_own_capacity_bytes(uuid)', 'private.team_own_seat_limit(uuid)', 'private.team_own_buyer_limit(uuid)',
-    'private.crew_held(uuid)', 'private.crew_stands(uuid)', 'private.crew_lead(uuid)', 'private.crew_brings(uuid)',
+    'private.crew_held(uuid)', 'private.crew_plan_of(uuid)', 'private.crew_stands(uuid)',
+    'private.crew_stood(uuid,timestamptz)', 'private.crew_open(uuid)', 'private.crew_plan_follows(uuid)', 'private.crew_lead(uuid)', 'private.crew_brings(uuid)',
     'private.crew_pool(uuid)', 'private.crew_free(uuid)', 'private.crew_needs(uuid,uuid[])',
     'private.crew_lock_space(uuid)', 'private.crew_rest(uuid,date)', 'private.crew_let_go(uuid,date)',
     'private.crew_sync(uuid)', 'private.crew_sync_due()', 'private.crew_moved()', 'private.crew_plan_moved()',
