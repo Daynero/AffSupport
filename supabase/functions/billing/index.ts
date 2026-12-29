@@ -1,10 +1,12 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.110.7';
 import { authorizeCaller } from '../_shared/auth.ts';
+import { fields } from '../_shared/billing-provider.ts';
 import { billingProviders } from '../_shared/billing-providers.ts';
 import { corsHeadersForRequest } from '../_shared/cors.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { readBoundedBody } from '../_shared/http-body.ts';
 import { BillingInputError, startPayment } from './handler.ts';
+import { playTrialEvent } from './trial.ts';
 
 /** 099 — opens a payment for the signed-in person. Off until `billing_settings.enabled`. */
 Deno.serve(async request => {
@@ -28,6 +30,17 @@ Deno.serve(async request => {
     } catch {
       return refuse('INVALID_INPUT', 400);
     }
+    const log = (message: string, detail: Record<string, unknown>) =>
+      console.error(message, JSON.stringify(detail));
+    const trial = fields(fields(input)?.trial);
+    if (trial)
+      return Response.json(
+        await playTrialEvent(trial, userId, {
+          rpc: async (name, args) => await service.rpc(name, args),
+          log
+        }),
+        { headers }
+      );
     return Response.json(
       await startPayment(input, userId, {
         rpc: async (name, args) => {
@@ -36,7 +49,7 @@ Deno.serve(async request => {
           return data;
         },
         providers: billingProviders(name => Deno.env.get(name)),
-        log: (message, detail) => console.error(message, JSON.stringify(detail))
+        log
       }),
       { headers }
     );

@@ -91,8 +91,13 @@ export async function startPayment(
   }
   const invoice = record(created.invoice);
   if (!invoice || typeof invoice.id !== 'string') throw new Error('INVALID_RESPONSE');
-  // Paid from the bonus account, closed since, or the page is there from the first press.
-  if (invoice.status !== 'open' || typeof invoice.checkoutUrl === 'string')
+  // Paid from the bonus account, closed since, or the page is there from the first press. An
+  // invoice of the trial (101) has no page of a provider: Soty itself shows the stand-in.
+  if (
+    invoice.status !== 'open' ||
+    typeof invoice.checkoutUrl === 'string' ||
+    invoice.trial === true
+  )
     return { ok: true, invoice };
 
   const provider = deps.providers.get(String(created.provider));
