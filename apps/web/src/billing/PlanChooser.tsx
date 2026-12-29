@@ -486,7 +486,7 @@ function Counter({
           <small>
             {t('billingOneMore')} +
             <Tween value={next.cents} format={cents => money(language, cents)} />
-            {next.less > 0 && <em className="billing-gain"> −{next.less} %</em>}
+            {next.less > 0 && <em className="billing-gain">{` −${next.less}\u00a0%`}</em>}
           </small>
         )}
       </span>
