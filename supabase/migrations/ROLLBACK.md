@@ -3,8 +3,9 @@
 ## 20270423110000 — the shares of a team
 
 To let the days of the joined spaces go by, and not stand, leave the database:
-`update private.billing_settings set crew_days_stand = false`. It counts from the next time a space
-leaves the team or its plan is changed; the days given back before stay given.
+`update private.billing_settings set crew_days_stand = false`. It counts from that day: the days that
+stood until then are given back by the same statement, and those after it go by. Back to `true`: the
+days that went by stay gone.
 
 To take it out: `supabase/rollback/20270423110000_team_shares.sql` with `psql -v ON_ERROR_STOP=1`,
 **before** 20270423100000, 20270422120000 and 20270422110000, in this order. Every joined space goes back
@@ -23,6 +24,15 @@ To take it out: `supabase/rollback/20270423100000_team_tariff_trial.sql` with
 out of the payment functions; it stops, changing nothing, if one of them is gone. The column
 `private.billing_invoices.trial` stays: without the mark those invoices would read as sales. The
 migration can be applied again after it.
+
+What stays of the history: the events of `public.space_tariff_events` with `trial` or `stoodDays`. The
+functions of before take them for days given or taken by hand, so what is left of a recorded payment may
+read lower for those spaces. Nobody is asked for money while payments are closed; look at those plans by
+hand before payments are opened without this migration.
+
+Before payments open for everybody: end the trial first (`admin_set_billing_trial(false)`) and empty the
+list, or a person on it goes on «paying» without money. From that day the plan of every head on «Team»,
+one given by hand too, is shared with the spaces already on the team.
 
 ## 20270422105000 — a content manager is not told of accounts and launches
 

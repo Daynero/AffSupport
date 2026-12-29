@@ -170,7 +170,12 @@ begin
     held := false;
     closes := least(closes, private.kyiv_today(tariff.revoked_at));
   end if;
-  if held and not private.billing_open_to(head.owner_id) then
+  -- While payments are closed for the rest, only a plan «paid» for on the trial is shared. One given by hand
+  -- is its owner's alone.
+  if held and not private.billing_is_open() and not exists (
+    select 1 from private.billing_trials as t
+     where t.tariff_id = tariff.id and t.user_id = head.owner_id and private.billing_on_trial(t.user_id)
+  ) then
     held := false;
   end if;
 end;
@@ -332,6 +337,28 @@ begin
   perform private.after_space_tariff_change(p_team, true);
 end;
 $$;
+
+-- «The days stand» is switched from this day on: until now they stood, or went by, as they did.
+create function private.crew_days_switched() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  one record;
+begin
+  for one in
+    select s.home_id, s.team_id, coalesce(s.plan_id, s.team_id) as plan from private.crew_shares as s
+     where s.held_from is not null order by s.home_id, s.team_id
+  loop
+    perform 1 from public.teams as t where t.id = one.home_id for update;
+    perform private.crew_lock_space(one.team_id);
+    -- Reads the switch as it was.
+    perform private.crew_rest(one.plan, private.kyiv_today());
+  end loop;
+  return new;
+end;
+$$;
+create trigger billing_settings_crew_days before update of crew_days_stand on private.billing_settings
+  for each row when (old.crew_days_stand is distinct from new.crew_days_stand)
+  execute function private.crew_days_switched();
 
 -- Brings the shares in line with the team and with the head's plan. Called again, it changes nothing.
 create function private.crew_sync(p_home uuid) returns void
@@ -769,6 +796,11 @@ begin
     'or resolved = ''blocked'') then greatest(0, plan_seats - (
         select coalesce(sum(s.buyers + s.helpers), 0)::integer from private.crew_shares as s
          where s.home_id = p_team and s.held_from is not null))');
+  -- The old space whose plan stands has as many days tomorrow as today: nothing to warn of.
+  perform pg_temp.share_edit('private.queue_tariff_notices(timestamp with time zone)',
+    '    if st.tariff_id = tariff.id then
+', '    if st.tariff_id = tariff.id and not coalesce(private.crew_stands(tariff.team_id), false) then
+');
   perform pg_temp.share_edit('private.team_tariff_json(uuid,uuid)',
     '    ''current'', exists (',
     '    ''current'', private.crew_open(p_team) or exists (');
@@ -911,11 +943,22 @@ begin
     perform private.crew_sync(previous.team_id);
 ');
 
-  -- Changes of a standing plan from other hands. «Update» names the day itself and is left as it is.
+  -- Changes of a standing plan from other hands. A day that is named is meant as of today; the same day again
+  -- comes with every change of the note or the places.
   perform pg_temp.share_edit('public.admin_mutate_space_tariff(uuid,uuid,timestamp with time zone,text,jsonb)',
     ' perform set_config(''soty.tariff_mutation'',''on'',true);
-', ' if p_action <> ''update'' then perform private.crew_rest(current_row.team_id, private.kyiv_today()); end if;
+', ' if p_action <> ''update'' or (p_input->>''endsOn'')::date <> current_row.ends_on then
+  perform private.crew_rest(current_row.team_id, private.kyiv_today());
+ end if;
  perform set_config(''soty.tariff_mutation'',''on'',true);
+');
+  -- An old space goes to another person with its plan: it stands no more for the new space of the first one.
+  perform pg_temp.share_edit('public.admin_reassign_space_tariff(uuid,uuid,boolean)',
+    ' perform 1 from public.teams where id=previous.team_id for update;
+', ' perform 1 from public.teams where id=previous.team_id for update;
+ perform private.crew_rest(previous.team_id, private.kyiv_today());
+ update private.crew_shares set plan_id = null where plan_id = previous.team_id and held_from is not null;
+ update private.crew_spaces set plan_id = team_id where plan_id = previous.team_id and team_id <> previous.team_id;
 ');
   perform pg_temp.share_edit('public.admin_extend_space_tariff(uuid,integer,boolean)',
     'or (row_state = ''legacy'' and previous.ends_on + 3', 'or (row_state in (''legacy'', ''active'') and previous.ends_on + 3');
@@ -938,6 +981,12 @@ begin
       perform private.crew_rest(previous.team_id, today);
       select * into previous from public.space_tariffs as t where t.id = previous.id;
     end if;
+');
+  perform pg_temp.share_edit('private.trial_back(private.billing_trials,boolean)',
+    '  delete from private.billing_scheduled as s where s.tariff_id = previous.id;
+', '  -- Whoever lived on this plan is back on their own, before the plan is what it was.
+  perform private.crew_sync(previous.team_id);
+  delete from private.billing_scheduled as s where s.tariff_id = previous.id;
 ');
   perform pg_temp.share_edit('private.trial_end(uuid,boolean)',
     '  update private.billing_invoices as i
@@ -978,7 +1027,7 @@ begin
     'private.crew_pool(uuid)', 'private.crew_free(uuid)', 'private.crew_needs(uuid,uuid[])',
     'private.crew_lock_space(uuid)', 'private.crew_rest(uuid,date)', 'private.crew_let_go(uuid,date)',
     'private.crew_sync(uuid)', 'private.crew_sync_due()', 'private.crew_moved()', 'private.crew_plan_moved()',
-    'private.crew_plan_planned()', 'private.crew_plan_comes()',
+    'private.crew_plan_planned()', 'private.crew_plan_comes()', 'private.crew_days_switched()',
     'private.billing_people_fit(uuid,integer,integer,text)', 'public.admin_crew_needs(uuid,uuid[])',
     'public.crew_shares(uuid)', 'public.crew_share_set(uuid,uuid,integer,integer,integer)']::regprocedure[]
   loop

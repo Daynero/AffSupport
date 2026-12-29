@@ -245,6 +245,84 @@ describe('its end', () => {
     startClockAt('2026-12-26T10:00:00Z');
   });
 
+  it.each([
+    ['whose last day passed meanwhile', 6, '2027-01-08', '2027-01-14'],
+    ['with days left yet', 41, '2026-12-27', '2027-02-06']
+  ])('comes with the «money» given back, for a plan of before %s', async (_, days, day, until) => {
+    const { user, team } = await head();
+    await own(team, user, 'solo', days);
+    const was = await tariff(team);
+    const first = await pay(user, { team, buyers: 4 });
+    const more = await pay(user, { team, kind: 'adjust', storage: 100 });
+    startClockAt(`${day}T10:00:00Z`);
+    expect(await event('refunded', first)).toBe('refunded');
+    // The same days are left as on the first day, and they go on from here.
+    expect(await tariff(team)).toEqual(was);
+    // What was added to the plan of the trial went with it: its money too, and nothing else changes.
+    expect(await event('refunded', more)).toBe('refunded');
+    expect(await tariff(team)).toEqual(was);
+    startClockAt('2027-03-30T10:00:00Z');
+    await put(user, false);
+    expect(
+      await value('(select ends_on::text from public.space_tariffs where team_id = $1)', [team])
+    ).toBe(until);
+    startClockAt('2026-12-26T10:00:00Z');
+  });
+
+  it('waits for the last invoice that holds the plan', async () => {
+    const { user, team } = await head();
+    await own(team, user, 'solo', 30);
+    const was = await tariff(team);
+    const first = await pay(user, { team, buyers: 4 });
+    const second = await pay(user, { team, buyers: 4 });
+    expect(await event('refunded', first)).toBe('refunded');
+    expect(await tariff(team)).toMatchObject({ plan_code: 'lead', source: 'paid', live: true });
+    expect(await event('refunded', second)).toBe('refunded');
+    expect(await tariff(team)).toEqual(was);
+    // A bigger plan bought on top of the first: its «money» back leaves the first.
+    const solo = await pay(user, { team, plan: 'lead', buyers: 3 });
+    const bigger = await pay(user, { team, plan: 'lead', buyers: 9 });
+    expect(await event('refunded', bigger)).toBe('refunded');
+    expect(await tariff(team)).toMatchObject({ plan_code: 'lead', source: 'paid', extra_seats: 1 });
+    expect(await event('refunded', solo)).toBe('refunded');
+    expect(await tariff(team)).toEqual(was);
+  });
+
+  it('gives back every day also when it comes long after the plan of the trial was over', async () => {
+    const { user, team } = await head();
+    await own(team, user, 'solo', 40);
+    const was = await tariff(team);
+    await pay(user, { team });
+    startClockAt('2027-03-20T10:00:00Z');
+    expect(await value('private.team_workspace_allowed($1)', [team])).toBe(false);
+    await put(user, false);
+    expect(await tariff(team)).toEqual(was);
+    startClockAt('2026-12-26T10:00:00Z');
+  });
+
+  it('says that no day of the plan of before is lost, and spends no code meanwhile', async () => {
+    const { user, team } = await head();
+    await own(team, user, 'solo', 30);
+    const lost = () =>
+      value<number>(
+        `(select lost_days from private.billing_terms($1, $2, 'plan', 'lead', 4, null, null, 'month', null))`,
+        [user, team]
+      );
+    expect(await lost()).toBe(0);
+    await pay(user, { team, buyers: 3 });
+    await db.root(
+      `insert into public.promo_codes (code, plan_code, days, max_redemptions, created_by)
+       values ('TRIALCODE', 'lead', 30, 5, $1)`,
+      [await staff()]
+    );
+    const was = await tariff(team);
+    expect(await asPerson(user, `public.redeem_promo_code('TRIALCODE')`)).toMatchObject({
+      ok: false
+    });
+    expect(await tariff(team)).toEqual(was);
+    expect(await count('public.promo_redemptions where user_id = $1', [user])).toBe(0);
+  });
+
   it('closes a plan that was not there before, and what waits to be paid', async () => {
     const { user, team } = await head();
     await pay(user, { team });

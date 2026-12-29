@@ -133,15 +133,88 @@ begin
 end;
 $$;
 
--- The end of the trial for one person. The plan goes back to what it was, with the days it had left
--- on the day of the first «payment». `p_forget` takes the person off the list too.
+-- The plan goes back to what it was before the first «payment», with the days it had left on that day. All
+-- of them: it served nobody meanwhile, nor after the plan of the trial was over. None before: it is closed.
+create function private.trial_back(p_kept private.billing_trials, p_was_allowed boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  today date := private.kyiv_today();
+  previous public.space_tariffs%rowtype;
+  tariff public.space_tariffs%rowtype;
+begin
+  select * into previous from public.space_tariffs as t where t.id = p_kept.tariff_id for update;
+  if previous.id is null or previous.revoked_at is not null then
+    return;
+  end if;
+  delete from private.billing_scheduled as s where s.tariff_id = previous.id;
+  perform set_config('soty.billing', 'on', true);
+  if p_kept.was_plan is null then
+    update public.space_tariffs as t set revoked_at = clock_timestamp(), updated_at = clock_timestamp()
+     where t.id = previous.id returning * into tariff;
+  else
+    update public.space_tariffs as t
+       set plan_code = p_kept.was_plan, extra_seats = p_kept.was_extra_seats, helper_seats = p_kept.was_helper_seats,
+           extra_storage_gb = p_kept.was_extra_storage_gb, source = p_kept.was_source,
+           ends_on = p_kept.was_ends_on + (today - p_kept.started_on), updated_at = clock_timestamp()
+     where t.id = previous.id returning * into tariff;
+  end if;
+  perform set_config('soty.billing', 'off', true);
+  insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, before, after)
+  values (tariff.id, tariff.team_id, auth.uid(), 'switched',
+          private.space_tariff_snapshot(previous),
+          private.space_tariff_snapshot(tariff)
+            || jsonb_build_object('stoodFrom', p_kept.started_on, 'stoodDays', today - p_kept.started_on));
+  perform private.billing_fit_seats(tariff.team_id);
+  perform private.after_space_tariff_change(tariff.team_id, p_was_allowed);
+end;
+$$;
+
+-- «Money» given back for all that holds the plan: the plan of before goes on from this day, and the next
+-- «payment» begins anew. False: another invoice of the trial holds it still, or there was no plan before,
+-- and the way of every refund is right.
+create function private.trial_refunded(p_invoice uuid) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  today date := private.kyiv_today();
+  inv private.billing_invoices%rowtype;
+  kept private.billing_trials%rowtype;
+  was_allowed boolean;
+begin
+  select * into inv from private.billing_invoices as i where i.id = p_invoice;
+  select * into kept from private.billing_trials as t where t.user_id = inv.user_id for update;
+  if kept.tariff_id is distinct from inv.tariff_id then
+    -- The plan of before is back already: this invoice holds nothing.
+    return true;
+  end if;
+  if inv.kind <> 'plan' or kept.was_plan is null or exists (
+    select 1 from private.billing_invoices as o
+    where o.tariff_id = inv.tariff_id and o.trial and o.kind = 'plan' and o.id <> inv.id and o.given_at is not null
+      and (o.period_to > today or exists (
+        select 1 from private.billing_credits as c
+        where c.from_invoice = o.id and c.to_invoice = inv.id and c.closed_at is null))
+  ) then
+    return false;
+  end if;
+  was_allowed := private.team_workspace_allowed((select t.team_id from public.space_tariffs as t where t.id = inv.tariff_id));
+  update private.billing_trials as t
+     set tariff_id = null, started_on = null, was_plan = null, was_extra_seats = null, was_helper_seats = null,
+         was_extra_storage_gb = null, was_ends_on = null, was_source = null
+   where t.user_id = kept.user_id;
+  update private.billing_invoices as i
+     set period_from = least(i.period_from, today), period_to = least(i.period_to, today)
+   where i.tariff_id = inv.tariff_id and i.trial and i.period_to > today;
+  perform private.trial_back(kept, was_allowed);
+  return true;
+end;
+$$;
+
+-- The end of the trial for one person. `p_forget` takes the person off the list too.
 create function private.trial_end(p_user uuid, p_forget boolean) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   today date := private.kyiv_today();
   kept private.billing_trials%rowtype;
   previous public.space_tariffs%rowtype;
-  tariff public.space_tariffs%rowtype;
   was_allowed boolean;
 begin
   perform private.billing_lock_person(p_user);
@@ -171,30 +244,7 @@ begin
   update private.billing_invoices as i
      set period_from = least(i.period_from, today), period_to = least(i.period_to, today)
    where i.user_id = p_user and i.trial and i.period_to > today;
-  if previous.id is null or previous.revoked_at is not null then
-    return;
-  end if;
-
-  delete from private.billing_scheduled as s where s.tariff_id = previous.id;
-  perform set_config('soty.billing', 'on', true);
-  if kept.was_plan is null then
-    update public.space_tariffs as t set revoked_at = clock_timestamp(), updated_at = clock_timestamp()
-     where t.id = previous.id returning * into tariff;
-  else
-    update public.space_tariffs as t
-       set plan_code = kept.was_plan, extra_seats = kept.was_extra_seats, helper_seats = kept.was_helper_seats,
-           extra_storage_gb = kept.was_extra_storage_gb, source = kept.was_source,
-           ends_on = kept.was_ends_on + (today - kept.started_on), updated_at = clock_timestamp()
-     where t.id = previous.id returning * into tariff;
-  end if;
-  perform set_config('soty.billing', 'off', true);
-  insert into public.space_tariff_events (tariff_id, team_id, actor_id, kind, before, after)
-  values (tariff.id, tariff.team_id, auth.uid(), 'switched',
-          private.space_tariff_snapshot(previous),
-          private.space_tariff_snapshot(tariff)
-            || jsonb_build_object('stoodFrom', kept.started_on, 'stoodDays', today - kept.started_on));
-  perform private.billing_fit_seats(tariff.team_id);
-  perform private.after_space_tariff_change(tariff.team_id, was_allowed);
+  perform private.trial_back(kept, was_allowed);
 end;
 $$;
 
@@ -498,6 +548,27 @@ begin');
   perform pg_temp.trial_edit('private.billing_take_back(uuid)', '|| jsonb_build_object(''invoiceId'', inv.id));',
     '|| jsonb_build_object(''invoiceId'', inv.id)
             || case when inv.trial then jsonb_build_object(''trial'', true) else ''{}''::jsonb end);');
+  perform pg_temp.trial_edit('private.billing_take_back(uuid)', '  if inv.kind = ''adjust'' and not exists (
+    select 1 from private.billing_credits', '  if inv.trial and private.trial_refunded(inv.id) then
+    return null;
+  end if;
+
+  if inv.kind = ''adjust'' and not exists (
+    select 1 from private.billing_credits');
+  -- The days of the plan of before stand: the first «payment» loses none.
+  perform pg_temp.trial_edit('private.billing_change(uuid,text,integer,integer,integer)',
+    '  lost_days := greatest(0, tariff.ends_on - today - credit_days);',
+    '  lost_days := case when private.billing_on_trial(tariff.owner_id)
+      and not exists (select 1 from private.billing_trials as kept where kept.tariff_id = tariff.id) then 0
+    else greatest(0, tariff.ends_on - today - credit_days) end;');
+  -- Its days would go with the trial: the code stays unspent.
+  perform pg_temp.trial_edit('public.redeem_promo_code(text)',
+    '    -- A plan outside the four known ones is never replaced by a code.
+', '    if exists (select 1 from private.billing_trials as kept where kept.tariff_id = existing.id) then
+      return private.promo_reject(uid, ''PROMO_HAS_PLAN'');
+    end if;
+    -- A plan outside the four known ones is never replaced by a code.
+');
   perform pg_temp.trial_edit('private.billing_switch_tariff(uuid)',
     'private.space_tariff_snapshot(previous), private.space_tariff_snapshot(tariff));',
     'private.space_tariff_snapshot(previous), private.space_tariff_snapshot(tariff)
@@ -562,6 +633,7 @@ begin
     'private.billing_trial_mark_stays()', 'private.billing_on_trial(uuid)', 'private.billing_open_to(uuid)',
     'private.trial_invoice_open(uuid,text)', 'private.trial_space(uuid)', 'private.trial_alone(uuid)',
     'private.trial_keep(uuid,uuid,public.space_tariffs)', 'private.trial_end(uuid,boolean)',
+    'private.trial_back(private.billing_trials,boolean)', 'private.trial_refunded(uuid)',
     'public.admin_billing_trials()', 'public.admin_set_billing_trial(boolean)',
     'public.admin_set_billing_trial_person(uuid,boolean)', 'public.service_billing_trial_invoice(uuid,uuid)',
     'public.billing_trial_rewind(integer)']::regprocedure[]
