@@ -371,6 +371,97 @@ describe('a plan on the old Google Drive space, and the work in a new one', () =
     expect([await until(old), await until(team)]).toEqual(['2027-01-16', '2027-02-20']);
   });
 
+  it('stands on in the new space when the plan itself is moved there', async () => {
+    const { team: home } = await headWith();
+    const { old, team } = await moved({ until: '2027-01-05' });
+    await join(home, team);
+    at('2027-01-10');
+    await db.root('update public.space_tariffs set team_id = $2 where team_id = $1', [old, team]);
+    expect([await until(old), await until(team)]).toEqual([null, '2027-01-05']);
+    expect(await value('private.crew_plan_of($1)', [old])).toBeNull();
+    expect(await value('private.crew_plan_of($1)', [team])).toBe(team);
+    at('2027-01-20');
+    await leave(team);
+    expect(await until(team)).toBe('2027-01-26');
+  });
+
+  it('takes money that was on its way, and gives back only what that money brought', async () => {
+    const { team: home } = await headWith();
+    const { user, old, team } = await moved({ until: '2027-01-05' });
+    await put(user);
+    await pay(user, { team: old, plan: 'solo' });
+    const first = await until(old);
+    const more = await create(user, { team: old, plan: 'solo' });
+    expect(more).toMatchObject({ ok: true });
+    await join(home, team);
+    expect(await create(user, { team: old, plan: 'solo' })).toMatchObject({
+      ok: false,
+      code: 'SPACE_ON_TEAM'
+    });
+    at('2027-01-10');
+    expect(await event('paid', more.invoice!.id, more.invoice!.dueCents)).toBe('paid');
+    at('2027-01-20');
+    await leave(team);
+    const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
+    const [bought] = await db.root<{ n: number }>(
+      'select period_to - period_from as n from private.billing_invoices where id = $1',
+      [more.invoice!.id]
+    );
+    expect(days(first, await until(old))).toBe(21 + bought!.n);
+    expect(await until(team)).toBeNull();
+    expect(await event('refunded', more.invoice!.id, more.invoice!.dueCents)).toBe('refunded');
+    expect(days(first, await until(old))).toBe(21);
+  });
+
+  it('takes the days of a code on top of those that stood', async () => {
+    const { team: home } = await headWith();
+    const { user, old, team } = await moved({ until: '2027-01-05' });
+    await db.root(
+      `insert into public.promo_codes (code, plan_code, days, max_redemptions) values ('OLDDRIVE', 'solo', 14, 5)`
+    );
+    await join(home, team);
+    at('2027-01-10');
+    expect(await asPerson(user, 'public.redeem_promo_code($1)', ['OLDDRIVE'])).toMatchObject({
+      ok: true,
+      teamId: old,
+      endsOn: '2027-01-30'
+    });
+    at('2027-01-20');
+    await leave(team);
+    expect(await until(old)).toBe('2027-02-09');
+  });
+
+  it('is what it was when its owner’s own trial ends meanwhile', async () => {
+    const { team: home } = await headWith();
+    const { user, old, team } = await moved({ until: '2027-01-08' });
+    await put(user);
+    await pay(user, { team: old, plan: 'solo' });
+    at('2027-01-04');
+    await join(home, team);
+    at('2027-01-20');
+    await put(user, false);
+    expect(await until(old)).toBe('2027-01-29');
+    expect(await held(team)).toBe(true);
+    at('2027-01-25');
+    await leave(team);
+    expect(await until(old)).toBe('2027-02-03');
+  });
+
+  it('goes by when the owner says so, and closes the old space only', async () => {
+    const { team: home } = await headWith();
+    const { old, team } = await moved({ until: '2027-01-05' });
+    await db.root('update private.billing_settings set crew_days_stand = false');
+    try {
+      await join(home, team);
+      at('2027-01-20');
+      expect([await allowed(old), await allowed(team)]).toEqual([false, true]);
+      await leave(team);
+      expect(await until(old)).toBe('2027-01-05');
+    } finally {
+      await db.root('update private.billing_settings set crew_days_stand = true');
+    }
+  });
+
   it('comes back to the old space when the new one is deleted', async () => {
     const { team: home } = await headWith();
     const { user, old, team } = await moved({ until: '2027-01-05' });
