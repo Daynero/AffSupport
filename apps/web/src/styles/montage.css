@@ -451,6 +451,14 @@
   margin-inline-end: calc(var(--space-1) * -1);
 }
 
+/* A team's folder is not taken away here: its count stands where the others' do. */
+.montage-folders:has(> li > .montage-folder:not(.is-team)) .montage-folder.is-team {
+  padding-inline-end: calc(var(--control-height-xs) + var(--space-5));
+}
+.montage-source-switch {
+  margin-block-end: var(--space-1);
+}
+
 /* Adding one more stands where the next one will, its sign under the others'. */
 .montage-add {
   justify-self: start;

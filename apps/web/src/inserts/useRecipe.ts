@@ -163,6 +163,7 @@ export function useRecipe(options: RecipeOptions): RecipeModel {
   const model = useMemo<RecipeModel>(
     () => ({
       setup,
+      team: null,
       change(patch) {
         const before = latest.current;
         const after = { ...before, ...patch };

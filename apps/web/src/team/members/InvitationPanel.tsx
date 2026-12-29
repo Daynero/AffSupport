@@ -45,6 +45,7 @@ export interface InvitationPanelClient {
     email: string;
     initialRole?: TeamBaseRole;
     helperOf?: string;
+    duty?: 'content';
   }) => Promise<
     Pick<TeamInvitationSummary, 'id' | 'targetEmail' | 'state' | 'deliveryState' | 'expiresAt'> &
       Partial<TeamInvitationSummary>
@@ -64,17 +65,28 @@ export interface InvitationPanelClient {
 const SEATED_STATES = new Set<TeamTariff['state']>(['active', 'expiring', 'grace']);
 
 const NOBODY: readonly TeamMemberSummary[] = [];
-const INVITE_ROLES: readonly TeamBaseRole[] = ['admin', 'editor', 'viewer'];
+/** A content manager is an editor with a duty of their own (100): one role in the list here. */
+type InviteRole = TeamBaseRole | 'content';
+const baseRole = (role: InviteRole): TeamBaseRole => (role === 'content' ? 'editor' : role);
+const INVITE_ROLES: readonly InviteRole[] = ['admin', 'editor', 'content', 'viewer'];
 const ROLE_LABEL = {
   admin: 'teamRoleAdmin',
+  content: 'teamRoleContent',
   editor: 'teamRoleEditor',
   viewer: 'teamRoleViewer'
-} as const satisfies Partial<Record<TeamBaseRole, TranslationKey>>;
+} as const satisfies Partial<Record<InviteRole, TranslationKey>>;
+const ROLE_SUMMARY = {
+  admin: 'teamInviteAdminSummary',
+  content: 'teamInviteContentSummary',
+  editor: 'teamInviteEditorSummary',
+  viewer: 'teamInviteViewerSummary'
+} as const satisfies Partial<Record<InviteRole, TranslationKey>>;
 const ROLE_DESCRIPTION = {
   admin: 'teamRoleAdminDescription',
+  content: 'teamRoleContentDescription',
   editor: 'teamRoleEditorDescription',
   viewer: 'teamRoleViewerDescription'
-} as const satisfies Partial<Record<TeamBaseRole, TranslationKey>>;
+} as const satisfies Partial<Record<InviteRole, TranslationKey>>;
 
 /**
  * The role the last invitation from this browser used, for this space (024). The one invited is
@@ -82,15 +94,15 @@ const ROLE_DESCRIPTION = {
  * picker used to reset to Viewer, which a designer cannot work with. Editor when nothing is kept.
  */
 const roleKey = (teamId: string) => `soty.inviteRole.${teamId}`;
-function rememberedRole(teamId: string): TeamBaseRole {
+function rememberedRole(teamId: string): InviteRole {
   try {
     const kept = localStorage.getItem(roleKey(teamId));
-    return INVITE_ROLES.includes(kept as TeamBaseRole) ? (kept as TeamBaseRole) : 'editor';
+    return INVITE_ROLES.includes(kept as InviteRole) ? (kept as InviteRole) : 'editor';
   } catch {
     return 'editor';
   }
 }
-function rememberRole(teamId: string, role: TeamBaseRole) {
+function rememberRole(teamId: string, role: InviteRole) {
   try {
     localStorage.setItem(roleKey(teamId), role);
   } catch {
@@ -143,7 +155,7 @@ export function InvitationPanel({
   const [confirmingRevoke, setConfirmingRevoke] = useState<string | null>(null);
   const revokeTitleId = useId();
   const [email, setEmail] = useState('');
-  const [chosenRole, setRole] = useState<TeamBaseRole>(() => rememberedRole(teamId));
+  const [chosenRole, setRole] = useState<InviteRole>(() => rememberedRole(teamId));
   const emailId = useId();
   const roleId = useId();
   const roleHelpAnchor = useRef<HTMLButtonElement>(null);
@@ -188,8 +200,15 @@ export function InvitationPanel({
   const spaceAccess = useOptionalSpaceAccess();
   /* Nobody invites above themselves; a role kept from before falls back to the highest left. */
   const authority = team?.teams.find(item => item.id === teamId);
-  const inviteRoles = INVITE_ROLES.filter(value => withinReach(authority, value));
-  const role = inviteRoles.includes(chosenRole) ? chosenRole : (inviteRoles[0] ?? 'viewer');
+  const inviteRoles = INVITE_ROLES.filter(
+    value =>
+      withinReach(authority, baseRole(value)) &&
+      // Only a new invitation carries the duty, and only a space on Soty's storage has inserts.
+      (value !== 'content' || (!directAdd && isR2Space(teamId)))
+  );
+  /* The duty is not offered everywhere: without it the person is still the editor they were to be. */
+  const kept = inviteRoles.includes(chosenRole) ? chosenRole : baseRole(chosenRole);
+  const role = inviteRoles.includes(kept) ? kept : (inviteRoles[0] ?? 'viewer');
   const [helper, setHelper] = useState<HelperPick | null>(null);
   const [noPlace, setNoPlace] = useState(false);
   /* Lost while the form is on screen: it stays, with what was typed, and only cannot be sent. */
@@ -282,7 +301,11 @@ export function InvitationPanel({
           throw new TeamApiError('WRONG_STATE', false);
         }
         rememberRole(teamId, role);
-        await client.directAddMember({ teamId, email: normalizedEmail, initialRole: role });
+        await client.directAddMember({
+          teamId,
+          email: normalizedEmail,
+          initialRole: baseRole(role)
+        });
         setSuccess(t('teamDirectAddSucceeded'));
       } else {
         rememberRole(teamId, role);
@@ -290,10 +313,11 @@ export function InvitationPanel({
           await client.createInvitation({
             teamId,
             email: normalizedEmail,
-            initialRole: role,
+            initialRole: baseRole(role),
+            ...(role === 'content' ? { duty: 'content' as const } : {}),
             ...(helper?.helperOf ? { helperOf: helper.helperOf } : {})
           }),
-          role
+          baseRole(role)
         );
         setInvitations(current => [created, ...current.filter(item => item.id !== created.id)]);
         // An environment that does not deliver invitation mail hands the link
@@ -489,14 +513,14 @@ export function InvitationPanel({
                 value,
                 label: t(ROLE_LABEL[value])
               }))}
-              onChange={next => setRole(next as TeamBaseRole)}
+              onChange={next => setRole(next as InviteRole)}
             />
           </FormField>
           {seats && !directAdd && isR2Space(teamId) && (
             <HelperField
               teamId={teamId}
               me={auth?.user?.id ?? null}
-              role={role}
+              role={baseRole(role)}
               seats={canManage ? seats : null}
               members={members}
               disabled={submitting || lost}
@@ -505,15 +529,7 @@ export function InvitationPanel({
           )}
           {/* What the chosen role may do, said where it is chosen (024). */}
           <div className="team-invite-role-hint team-invite-role-summary">
-            <span>
-              {t(
-                role === 'admin'
-                  ? 'teamInviteAdminSummary'
-                  : role === 'editor'
-                    ? 'teamInviteEditorSummary'
-                    : 'teamInviteViewerSummary'
-              )}
-            </span>
+            <span>{t(ROLE_SUMMARY[role])}</span>
             <IconButton
               ref={roleHelpAnchor}
               type="button"

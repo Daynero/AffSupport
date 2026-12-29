@@ -8,13 +8,19 @@
 
 import type { ClipFacts, Picked } from '../studio/montage/types';
 import type { VoiceoverAnalysis } from './api';
-import type { InsertsGroup, InsertsSetup } from './job';
+import type { InsertSource, InsertsGroup, InsertsRoot, InsertsSetup } from './job';
 import type { LibraryScan } from './library';
 
 /** What the montage is to be made from, and how. Changing it never touches the montage. */
 export interface RecipeModel {
   setup: InsertsSetup;
   change(patch: Partial<InsertsSetup>): void;
+  /** The team's folders and whose are taken; null where no team gives any. */
+  team: {
+    source: InsertSource;
+    choose(source: InsertSource): void;
+    folders: readonly InsertsRoot[];
+  } | null;
   /**
    * Adds a folder and looks through everything under it, unless `scan` says what is there; one
    * added before is looked at again.

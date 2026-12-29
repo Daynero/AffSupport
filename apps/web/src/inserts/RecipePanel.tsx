@@ -19,7 +19,7 @@ import {
   type InsertTimingSettings,
   type InsertZoom
 } from '@video-compressor/shared';
-import { ChevronRight, Film, Folder, Pencil, Plus, Replace, X } from 'lucide-react';
+import { ChevronRight, Film, Folder, Pencil, Plus, Replace, UsersRound, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
 import {
@@ -48,6 +48,7 @@ import { useCellsVisible } from '../credits/useCellsVisible';
 import { crossfadePart, leaveCopy } from '../lib/auto-crossfade';
 import { BeforeChange } from '../lib/before-change';
 import { moveFromPlaces, rememberPlaces } from '../lib/layout-move';
+import { SourceSwitch } from './SourceSwitch';
 import { PaidButton } from '../studio/ai/PaidButton';
 import { useFacts, useTile } from '../studio/media/hooks';
 import { MenuValue, PanelValue, SettingRow } from '../studio/montage/settings';
@@ -649,7 +650,10 @@ function Folders({
   onAdd(): void;
 }) {
   const { t } = useI18n();
-  const { folders } = recipe.setup;
+  const { team } = recipe;
+  const source = team?.source ?? 'mine';
+  const own = source === 'team' ? [] : recipe.setup.folders;
+  const folders = team && source !== 'mine' ? [...team.folders, ...own] : own;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [describing, setDescribing] = useState<string | null>(null);
 
@@ -673,6 +677,7 @@ function Folders({
 
   return (
     <>
+      {team && <SourceSwitch value={source} onChange={team.choose} />}
       {folders.length > 0 && (
         <ul className="montage-folders">
           {folders.map(root => (
@@ -692,7 +697,7 @@ function Folders({
         </ul>
       )}
       {limit && <p className="montage-muted montage-limit">{limit}</p>}
-      {folders.length < INSERTS_MAX_FOLDERS && (
+      {source !== 'team' && own.length < INSERTS_MAX_FOLDERS && (
         <Button
           size="sm"
           variant="ghost"
@@ -740,15 +745,17 @@ function FolderRow({
   const many = subfolders(own);
   // A folder with no folders of its own to switch is described as a whole.
   const whole = !many ? own[0] : undefined;
+  const title = root.team?.space ? `${root.team.space} / ${root.name}` : root.name;
+  const Icon = root.team ? UsersRound : Folder;
   const icon = searching ? (
     <Spinner />
   ) : (
-    <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+    <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
   );
 
   return (
     <li className="montage-folder-item">
-      <div className="montage-folder">
+      <div className={root.team ? 'montage-folder is-team' : 'montage-folder'}>
         {many ? (
           <Button
             size="sm"
@@ -758,7 +765,8 @@ function FolderRow({
             onClick={onToggle}
           >
             {icon}
-            <span className="montage-folder-name" title={root.name}>
+            <span className="montage-folder-name" title={title}>
+              {root.team?.space && <span className="montage-muted">{root.team.space} / </span>}
               {root.name}
             </span>
             <ChevronRight
@@ -771,7 +779,8 @@ function FolderRow({
         ) : (
           <span className="montage-folder-main">
             {icon}
-            <span className="montage-folder-name" title={root.name}>
+            <span className="montage-folder-name" title={title}>
+              {root.team?.space && <span className="montage-muted">{root.team.space} / </span>}
               {root.name}
             </span>
           </span>
@@ -779,7 +788,7 @@ function FolderRow({
         <span className="montage-muted" aria-live="polite">
           {count}
         </span>
-        {whole && (
+        {whole && !root.team && (
           <Describe
             group={whole}
             name={root.name}
@@ -789,16 +798,18 @@ function FolderRow({
             part="button"
           />
         )}
-        <IconButton
-          size="xs"
-          label={t('insertsRemoveFolder', { name: root.name })}
-          title=""
-          onClick={onRemove}
-        >
-          <X size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
+        {!root.team && (
+          <IconButton
+            size="xs"
+            label={t('insertsRemoveFolder', { name: root.name })}
+            title=""
+            onClick={onRemove}
+          >
+            <X size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
+        )}
       </div>
-      {whole && (
+      {whole && !root.team && (
         <Describe
           group={whole}
           name={root.name}
@@ -841,23 +852,27 @@ function FolderRow({
                     onChange={next => onGroup(group.id, { off: !next })}
                   />
                   <span className="montage-muted">{group.clips}</span>
+                  {!root.team && (
+                    <Describe
+                      group={group}
+                      name={label}
+                      describing={describing === group.id}
+                      onDescribing={next => onDescribing(next ? group.id : null)}
+                      onSave={description => onGroup(group.id, { description })}
+                      part="button"
+                    />
+                  )}
+                </div>
+                {!root.team && (
                   <Describe
                     group={group}
                     name={label}
                     describing={describing === group.id}
                     onDescribing={next => onDescribing(next ? group.id : null)}
                     onSave={description => onGroup(group.id, { description })}
-                    part="button"
+                    part="line"
                   />
-                </div>
-                <Describe
-                  group={group}
-                  name={label}
-                  describing={describing === group.id}
-                  onDescribing={next => onDescribing(next ? group.id : null)}
-                  onSave={description => onGroup(group.id, { description })}
-                  part="line"
-                />
+                )}
               </li>
             );
           })}

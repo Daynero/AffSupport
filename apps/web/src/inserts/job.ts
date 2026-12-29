@@ -42,6 +42,11 @@ export interface InsertsRoot extends Picked {
   groups: InsertsGroup[] | null;
   /** The search stopped at a limit; what it found is still used. */
   capped: boolean;
+  /** Given by the team: read as it is, with nothing to pay, describe or take away. */
+  team?: {
+    /** Said when it lies in another space of the team. */
+    space: string | null;
+  };
 }
 
 /** Every group of the picked folders once: one reached from two picks stays with the first. */
