@@ -206,7 +206,7 @@ export function OrderScreen({
     : overview.waiting;
   // A code counts with the first payment: nobody who has paid is asked for one.
   const paid = [overview.waiting, ...overview.spaces.map(item => item.subscription)].some(
-    item => item?.source === 'billing'
+    item => item?.source === 'paid'
   );
   const plan = order.kind === 'plan' ? billingPlan(overview.catalog, order.planCode) : null;
   const cells =

@@ -83,7 +83,7 @@ export const billingSubscription = (
   buyers: 1,
   helpers: 0,
   storageGb: 0,
-  source: 'billing',
+  source: 'paid',
   monthCents: 2000,
   endsOn: '2027-01-20',
   daysLeft: 12,

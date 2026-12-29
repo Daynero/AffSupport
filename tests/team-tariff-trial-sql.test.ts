@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { parseBillingOverview } from '@video-compressor/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { restoreClock, startClockAt } from './support/clock';
 import {
@@ -77,6 +78,18 @@ describe('who it is for', () => {
       ]
     });
     expect(await value('private.billing_is_open()')).toBe(false);
+  });
+
+  it('calls the plan «paid», the word by which the screens know the trial', async () => {
+    const { user, team } = await head();
+    const made = await create(user, { team });
+    await event('paid', made.invoice!.id, made.invoice!.dueCents);
+    const overview = parseBillingOverview(await asPerson(user, 'public.billing_overview()'));
+    expect(overview).toMatchObject({
+      enabled: true,
+      trial: true,
+      spaces: [{ id: team, subscription: { source: 'paid', planCode: 'lead' } }]
+    });
   });
 
   it('is given by a Soty administrator only', async () => {

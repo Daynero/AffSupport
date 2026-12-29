@@ -140,7 +140,7 @@ describe('a code on the order', () => {
   });
 
   it('is not asked for with cells, nor from a person who has paid', async () => {
-    const paid = billingSubscription({ source: 'billing' });
+    const paid = billingSubscription({ source: 'paid' });
     const spaces = [{ id: BILLING_SPACE, name: 'Goor', storage: true, subscription: paid }];
     const cells = { kind: 'cells', cells: 500 } as const;
     open(fakeBilling(), billingRoute({ screen: 'order', space: BILLING_SPACE, order: cells }));
